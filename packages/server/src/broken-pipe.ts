@@ -16,10 +16,6 @@ function isBrokenPipeError(error: z.input<typeof errorCodeSchema>): boolean {
   return parsed.success && parsed.data.code === 'EPIPE'
 }
 
-/**
- * A closed launcher pipe is a normal shutdown condition. Keep its asynchronous
- * stream error from becoming an uncaught exception, then skip later writes.
- */
 export function installBrokenPipeGuard(stream: ErrorStream): BrokenPipeGuard {
   let isBroken = false
 

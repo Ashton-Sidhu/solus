@@ -53,11 +53,7 @@ function validateCommitMessage(raw: string): string {
   return trimmed
 }
 
-/** Paths `git status` reports as untracked (`??`), scoped to the given set —
- *  the only selected-file kind `git commit -- <pathspec>` can't see on its own. */
 async function untrackedPathsAmong(cwd: string, paths: string[]): Promise<string[]> {
-  // `-z` and raw output keep each path exact: without them git quotes a path
-  // that holds whitespace, and trimming drops its leading or trailing spaces.
   const out = await runAsync('git', ['status', '--porcelain=v1', '-z', '--', ...paths], cwd, { raw: true })
   const untracked = new Set<string>()
   for (const entry of out.split('\0')) {
@@ -66,16 +62,6 @@ async function untrackedPathsAmong(cwd: string, paths: string[]): Promise<string
   return paths.filter((filePath) => untracked.has(filePath))
 }
 
-/**
- * Commits only the given paths, using Git's own pathspec-restricted commit
- * (the standard `-o`/`--only` mode Git enters whenever paths are given without
- * `-a`/`-i`): it reads each named path's current worktree content into a
- * throwaway tree, commits that, and updates the real index only for those
- * paths — every other staged or unstaged change is left exactly as it was.
- * Untracked paths must be staged first (`commit -- <pathspec>` otherwise
- * rejects them as unknown); on failure that staging is rolled back so the
- * repository ends up untouched.
- */
 async function commitSelectedFiles(
   cwd: string,
   filePaths: string[],
@@ -202,7 +188,6 @@ async function runGitActionUnlocked(
     || request.action === 'commit_push_pull_request'
     || (request.action === 'create_pull_request'
       && (!initialUpstream.upstreamRef || initialUpstream.aheadCount > 0))
-  // A member without a GitHub connection never commits or pushes as anyone else.
   const unavailable = commitRequested || pushRequested ? await currentIdentity('a commit or push').gitUnavailableReason() : null
   if (unavailable) throw new Error(unavailable)
   const phases: GitActionPhase[] = [
@@ -231,7 +216,6 @@ async function runGitActionUnlocked(
     let commitStep: GitActionResult['commit'] = { status: 'skipped' }
     if (commitRequested) {
       currentPhase = 'commit'
-      // Writing the message is the slow part of a commit, so it reports itself.
       const commitSubject = async (): Promise<string> => {
         const known = manualCommitMessage ?? generatedSubject
         if (known) return known

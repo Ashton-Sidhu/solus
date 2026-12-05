@@ -5,11 +5,6 @@ import type { PolicyCloudRequests } from '@solus/client-core/settings-requests'
 import { accountSettingsRequests } from '../../../contexts/account/account-sync.store.svelte'
 import { checkPolicyText, newPolicyDocument, policyResultMessage, policyText, readPolicy, type ReadPolicy } from './lib/policy-editor'
 
-/**
- * One organization's policies as this account reads them (plans/030 §5.2, §7).
- * `forbidden`: not a member, or the organization is gone. Members read; only
- * `canManage` — computed by Solus Cloud — makes the editors writable.
- */
 export type OrganizationPoliciesView =
   | { status: 'loading' }
   | { status: 'forbidden' }
@@ -19,44 +14,28 @@ export type OrganizationPoliciesView =
   | {
       status: 'ready'
       organization: OrganizationPolicyResponse
-      /** Null while it loads, or when its read failed (`hostPoliciesError`). */
       hostPolicies: HostPoliciesResponse | null
       hostPoliciesError: string | null
-      /** An assignment in flight or refused, by host. */
       assigning: string | null
       assignmentError: string | null
     }
 
 type ReadyView = Extract<OrganizationPoliciesView, { status: 'ready' }>
 
-/** The organization policy, or one host policy by id. */
 export type PolicyEditorTarget = { kind: 'organization' } | { kind: 'host'; policyId: string }
 
-/**
- * An owner's unsaved edit of one document, kept apart from what was read, saved
- * against the revision that was read, and never queued offline. A conflict
- * keeps the text beside what the other owner saved until the owner chooses.
- */
 export interface PolicyDraft {
-  /** What was read. */
   saved: ReadPolicy
   text: string
   saving: boolean
   error: string | null
-  /** What the other owner saved. */
   conflict: ReadPolicy | null
 }
 
-/**
- * The policies of each organization by account origin. Final authority is Solus
- * Cloud for writes and, for work, the host.
- */
 export class PolicyStore {
   readonly views = new SvelteMap<string, OrganizationPoliciesView>()
   readonly drafts = new SvelteMap<string, PolicyDraft>()
-  /** The organization Settings shows. Chosen here only: it changes no window's or session's organization. */
   selectedOrganizationId = $state<string | null>(null)
-  /** An MDM policy file anyone can write and download, without an organization. */
   builderText = $state(policyText(newPolicyDocument('mdm', 'My organization')))
   private readonly loads = new Map<string, symbol>()
 
@@ -84,13 +63,11 @@ export class PolicyStore {
     if (this.loads.get(key) !== load) return
     if (organization.kind !== 'ok') {
       const previous = this.views.get(key)
-      // Offline or a failed read keeps what is on screen; a lost membership does not.
       if (previous?.status === 'ready' && (organization.kind === 'offline' || organization.kind === 'error')) return
       this.views.set(key, failedView(organization))
       return
     }
     const previous = this.views.get(key)
-    // A proxy, so an assignment in flight changes one field, not the view.
     const ready = $state<ReadyView>({
       status: 'ready',
       organization: organization.value,
@@ -108,7 +85,6 @@ export class PolicyStore {
     }
   }
 
-  /** Changes the owner's draft. A member, a save in flight, or an open conflict changes nothing. */
   edit(origin: string, organizationId: string, target: PolicyEditorTarget, text: string): void {
     const draft = this.draftFor(origin, organizationId, target)
     if (!draft || draft.saving || draft.conflict || !this.ready(origin, organizationId)?.organization.canManage) return
@@ -116,7 +92,6 @@ export class PolicyStore {
     draft.error = null
   }
 
-  /** Cancel: the text returns to what was last read. */
   cancel(origin: string, organizationId: string, target: PolicyEditorTarget): void {
     const draft = this.draftFor(origin, organizationId, target)
     if (!draft || draft.saving) return
@@ -125,10 +100,6 @@ export class PolicyStore {
     draft.conflict = null
   }
 
-  /**
-   * After a conflict: `use-theirs` drops the edit for what the other owner saved;
-   * `keep-mine` keeps the edit over their revision, to be saved again on purpose.
-   */
   resolveConflict(origin: string, organizationId: string, target: PolicyEditorTarget, choice: 'use-theirs' | 'keep-mine'): void {
     const draft = this.draftFor(origin, organizationId, target)
     if (!draft?.conflict) return
@@ -139,7 +110,6 @@ export class PolicyStore {
     draft.error = null
   }
 
-  /** Saves the draft against the revision read. The document is checked here first, so a bad one never leaves the client. */
   async save(origin: string, organizationId: string, target: PolicyEditorTarget): Promise<void> {
     const draft = this.draftFor(origin, organizationId, target)
     const requests = this.requests()
@@ -167,14 +137,12 @@ export class PolicyStore {
       return
     }
     if (result.kind === 'forbidden') {
-      // Permission lost while editing: the drafts go, and the page says so.
       this.views.set(viewKey(origin, organizationId), { status: 'forbidden' })
       return
     }
     draft.error = policyResultMessage(result)
   }
 
-  /** A new host policy from a document: its id, or the reason it was refused. */
   async createHostPolicy(origin: string, organizationId: string, name: string, text: string): Promise<{ policyId: string } | { error: string }> {
     const requests = this.requests()
     if (!requests) return { error: 'Sign in to Solus again to change policies.' }
@@ -196,7 +164,6 @@ export class PolicyStore {
     return null
   }
 
-  /** Assigns `policyId` to a host, or removes this organization's assignment with null. */
   async assign(origin: string, organizationId: string, hostId: string, policyId: string | null): Promise<void> {
     const requests = this.requests()
     const view = this.ready(origin, organizationId)
@@ -216,7 +183,6 @@ export class PolicyStore {
     const hosts = current.hostPolicies?.hosts
     const index = hosts?.findIndex((host) => host.hostId === hostId) ?? -1
     if (hosts && index >= 0) hosts[index] = result.value
-    // Each policy's host list changed too.
     void this.load(origin, organizationId)
   }
 
@@ -225,12 +191,10 @@ export class PolicyStore {
     return view?.status === 'ready' ? view : null
   }
 
-  /** A fresh read replaces what was read; an edit in progress stays, and a revision change under it is a conflict. */
   private reconcileDraft(origin: string, organizationId: string, target: PolicyEditorTarget, read: ReadPolicy): void {
     const key = draftKey(origin, organizationId, target)
     const draft = this.drafts.get(key)
     if (!draft) {
-      // A proxy, so each keystroke changes one field.
       const created = $state<PolicyDraft>({ saved: read, text: read.text, saving: false, error: null, conflict: null })
       this.drafts.set(key, created)
       return

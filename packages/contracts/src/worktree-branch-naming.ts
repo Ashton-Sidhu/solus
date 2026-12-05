@@ -1,28 +1,19 @@
 import { z } from 'zod'
 
-// ─── Worktree branch naming ───
-//
-// How Solus names the branch of a worktree it creates. The host config holds
-// the default; a project's `.solus/config.json` can override it. Every mode is
-// a template:
-//
-// - `generated` is `{prefix}/{slug}`. The worktree starts on a temporary branch
-//   (`{slug}` is the short id) and is renamed when a title is generated.
-// - `static` is `{prefix}/{id}`. The first name is the final name.
-// - `custom` is the user's template. It is renamed only when it uses `{slug}`.
-//
-// This module is pure, so the server and the Settings preview give the same
-// answer. A name is never left invalid: a template that does not make a valid
-// git branch falls back to the default.
+
+
+
+
+
+
+
 
 export const WORKTREE_BRANCH_NAMING_MODES = ['generated', 'static', 'custom'] as const
 export type WorktreeBranchNamingMode = (typeof WORKTREE_BRANCH_NAMING_MODES)[number]
 
 export interface WorktreeBranchNaming {
   mode: WorktreeBranchNamingMode
-  /** The `{prefix}` token. Empty means no prefix. */
   prefix: string
-  /** Read only in `custom` mode. */
   template: string
 }
 
@@ -41,23 +32,18 @@ export const worktreeBranchNamingSchema = z.object({
   template: z.string().max(200),
 }).strict()
 
-/** What the server knows when it names a branch. */
 export interface WorktreeBranchNamer {
   naming: WorktreeBranchNaming
-  /** The git user, already a slug. Null when git has none. */
   user: string | null
 }
 
 export interface WorktreeBranchValues {
-  /** Eight lowercase hex characters. */
   id: string
-  /** Null until a title is generated: `{slug}` then takes the id. */
   slug: string | null
 }
 
 const TOKEN_PATTERN = /\{([^{}]*)\}/g
 const SHORT_ID_PATTERN = '[0-9a-f]{8}'
-/** Survives `cleanBranchName` unchanged, so a rendered sample can become a pattern. */
 const ID_SENTINEL = 'qidsentinelq'
 
 function isToken(name: string): name is WorktreeBranchToken {
@@ -70,13 +56,10 @@ export function worktreeBranchTemplate(naming: WorktreeBranchNaming): string {
   return '{prefix}/{slug}'
 }
 
-/** A branch named from a title starts on a temporary name and is renamed
- *  later. Reads the effective naming, so an unusable template answers as the default. */
 export function namesFromTitle(naming: WorktreeBranchNaming): boolean {
   return worktreeBranchTemplate(effectiveWorktreeBranchNaming(naming)).includes('{slug}')
 }
 
-/** The words of a title as a branch slug, or empty when no usable word is left. */
 export function slugifyBranchTitle(text: string): string {
   return text
     .toLowerCase()
@@ -88,10 +71,6 @@ export function slugifyBranchTitle(text: string): string {
     .replace(/-+$/, '')
 }
 
-/**
- * The rules of `git check-ref-format --branch`, so a client can check a name
- * without git and the server does not spawn a process per candidate.
- */
 export function isValidBranchName(name: string): boolean {
   if (!name || name === '@' || name === 'HEAD' || name.length > 200) return false
   if (name.startsWith('-') || name.startsWith('/') || name.endsWith('/') || name.endsWith('.')) return false
@@ -101,11 +80,6 @@ export function isValidBranchName(name: string): boolean {
   return name.split('/').every((part) => !part.startsWith('.') && !part.endsWith('.lock'))
 }
 
-/**
- * Turns any text into a likely branch name: forbidden characters become `-`,
- * repeated separators collapse, and each path part loses the leading dots and
- * the trailing `.lock` git refuses. `isValidBranchName` still has the last word.
- */
 export function cleanBranchName(raw: string): string {
   return raw
     .trim()
@@ -119,7 +93,6 @@ export function cleanBranchName(raw: string): string {
     .join('/')
 }
 
-/** Why a naming cannot be used, or null when it can. Shown in Settings. */
 export function worktreeBranchNamingError(naming: WorktreeBranchNaming): string | null {
   const template = worktreeBranchTemplate(naming)
   if (!template) return 'Enter a template.'
@@ -132,7 +105,6 @@ export function worktreeBranchNamingError(naming: WorktreeBranchNaming): string 
   return null
 }
 
-/** The naming a host uses: the configured one, or the default when it is not usable. */
 export function effectiveWorktreeBranchNaming(naming: WorktreeBranchNaming | null | undefined): WorktreeBranchNaming {
   return naming && !worktreeBranchNamingError(naming) ? naming : DEFAULT_WORKTREE_BRANCH_NAMING
 }
@@ -155,23 +127,12 @@ function render(naming: WorktreeBranchNaming, values: WorktreeBranchValues, user
   return isValidBranchName(name) ? name : null
 }
 
-/**
- * The branch a new worktree starts on. Always a valid name: when the naming
- * cannot make one (for example `{user}` alone with no git user), the default
- * naming makes it, so a session never waits for, or lacks, a branch.
- */
 export function initialWorktreeBranchName(namer: WorktreeBranchNamer, id: string): string {
   const values = { id, slug: null }
   return render(effectiveWorktreeBranchNaming(namer.naming), values, namer.user)
     ?? render(DEFAULT_WORKTREE_BRANCH_NAMING, values, null)!
 }
 
-/**
- * The branch a generated title becomes, or null when the title has no usable
- * word, the naming does not use a title, or the result is not a valid branch.
- * Null keeps the temporary branch. `id` is the temporary branch's id, so a
- * template with both `{id}` and `{slug}` keeps the same id.
- */
 export function generatedWorktreeBranchName(title: string, namer: WorktreeBranchNamer, id: string): string | null {
   const naming = effectiveWorktreeBranchNaming(namer.naming)
   if (!namesFromTitle(naming)) return null
@@ -184,13 +145,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/**
- * The id of a branch that is still the temporary name of this naming, with
- * or without a collision suffix, or null for any other branch. Only a
- * temporary branch is renamed: a name a person or agent chose stays. The
- * flat form (`solus-<id>`) counts too: the server uses it when a branch named
- * like a parent segment (`solus`) blocks the namespace.
- */
 export function temporaryWorktreeBranchId(branch: string, namer: WorktreeBranchNamer): string | null {
   const naming = effectiveWorktreeBranchNaming(namer.naming)
   if (!namesFromTitle(naming)) return null
@@ -198,7 +152,6 @@ export function temporaryWorktreeBranchId(branch: string, namer: WorktreeBranchN
   if (!sample) return null
   for (const form of new Set([sample, sample.replace(/\//g, '-')])) {
     const [first, ...rest] = escapeRegExp(form).split(ID_SENTINEL)
-    // The first id captures; a repeat (`{id}` and `{slug}`) must be the same id.
     const pattern = first + rest.map((part, index) => (index === 0 ? `(${SHORT_ID_PATTERN})` : '\\1') + part).join('')
     const id = new RegExp(`^${pattern}(?:-\\d+)?$`).exec(branch)?.[1]
     if (id) return id
@@ -206,7 +159,6 @@ export function temporaryWorktreeBranchId(branch: string, namer: WorktreeBranchN
   return null
 }
 
-/** An example of the final name, for the Settings preview. */
 export function worktreeBranchPreview(naming: WorktreeBranchNaming, user: string | null = 'you'): string {
   const effective = effectiveWorktreeBranchNaming(naming)
   return render(effective, { id: '0a1b2c3d', slug: 'fix-login-redirect' }, user)

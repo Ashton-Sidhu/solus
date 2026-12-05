@@ -2,14 +2,13 @@ import type { ToolResultAudio } from "@solus/contracts/types";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { audioPlayedFraction, audioSeekForKey, audioSeekForPointer, formatAudioTime } from "@solus/client-core/tool-audio";
 import { memo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, Text as SystemText, View } from "react-native";
 import { useApp } from "../../app/app-context";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import type { ConversationStore } from "../conversation/conversation-store";
 import { useHostMediaUrl } from "../files/host-media-url";
 
-/** Audio a tool returned, played inside the open tool call. The host signs its URL when the call opens. */
 export const ThreadToolAudio = memo(function ThreadToolAudio(props: {
   readonly audio: ToolResultAudio;
   readonly label: string;
@@ -24,9 +23,13 @@ export const ThreadToolAudio = memo(function ThreadToolAudio(props: {
     <View className="gap-1">
       <Text className="text-2xs text-foreground-muted">{props.label}</Text>
       {state.kind === "failed" ? (
-        <Text className="text-2xs text-foreground-muted">This file is no longer available.</Text>
+        <View className="h-11 flex-row items-center rounded-xl bg-subtle px-3">
+          <Text className="text-2xs text-foreground-muted">This file is no longer available.</Text>
+        </View>
       ) : uri === null ? (
-        <Text className="text-2xs text-foreground-muted">Loading audio…</Text>
+        <View className="h-11 flex-row items-center rounded-xl bg-subtle px-3">
+          <Text className="text-2xs text-foreground-muted">Loading audio…</Text>
+        </View>
       ) : (
         <ToolAudioControls
           key={uri}
@@ -45,11 +48,15 @@ function ToolAudioControls(props: { uri: string; label: string; canRetry: boolea
   const status = useAudioPlayerStatus(player);
   const [trackWidth, setTrackWidth] = useState(0);
   if (!props.uri || (status.error && !props.canRetry)) {
-    return <Text className="text-2xs text-foreground-muted">This file is no longer available.</Text>;
+    return (
+      <View className="h-11 flex-row items-center rounded-xl bg-subtle px-3">
+        <Text className="text-2xs text-foreground-muted">This file is no longer available.</Text>
+      </View>
+    );
   }
   if (status.error) {
     return (
-      <Pressable accessibilityRole="button" onPress={props.onRetry} className="min-h-11 justify-center self-start">
+      <Pressable accessibilityRole="button" onPress={props.onRetry} className="h-11 justify-center rounded-xl bg-subtle px-3">
         <Text className="text-2xs text-foreground">This audio could not be played. Try again</Text>
       </Pressable>
     );
@@ -59,7 +66,6 @@ function ToolAudioControls(props: { uri: string; label: string; canRetry: boolea
   const seek = (to: number | null) => {
     if (to !== null) void player.seekTo(to);
   };
-  // The desktop and web player in the native style: play and pause, the time, and a seek bar.
   return (
     <View className="h-11 flex-row items-center gap-2 rounded-xl bg-subtle pr-3">
       <Pressable
@@ -75,7 +81,12 @@ function ToolAudioControls(props: { uri: string; label: string; canRetry: boolea
       >
         <SymbolView name={status.playing ? "pause.fill" : "play.fill"} size={16} tintColorClassName="accent-icon" type="monochrome" />
       </Pressable>
-      <Text className="text-2xs text-foreground-muted">{formatAudioTime(current)}</Text>
+      <SystemText
+        className="text-2xs text-foreground-muted"
+        style={{ fontVariant: ["tabular-nums"], minWidth: 34, textAlign: "right" }}
+      >
+        {formatAudioTime(current)}
+      </SystemText>
       <Pressable
         accessible
         accessibilityRole="adjustable"
@@ -92,7 +103,12 @@ function ToolAudioControls(props: { uri: string; label: string; canRetry: boolea
           <View className="h-full rounded-full bg-foreground-muted" style={{ width: `${audioPlayedFraction(current, duration) * 100}%` }} />
         </View>
       </Pressable>
-      <Text className="text-2xs text-foreground-muted">{formatAudioTime(duration)}</Text>
+      <SystemText
+        className="text-2xs text-foreground-muted"
+        style={{ fontVariant: ["tabular-nums"], minWidth: 34 }}
+      >
+        {formatAudioTime(duration)}
+      </SystemText>
     </View>
   );
 }

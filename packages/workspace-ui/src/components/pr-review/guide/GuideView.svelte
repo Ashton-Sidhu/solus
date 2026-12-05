@@ -14,11 +14,6 @@
   import GuideRail from "./GuideRail.svelte";
 
 
-  // The native guided-review surface: a centered walkthrough where each section
-  // pairs a sticky "why" summary on the left with its scrolling diffs on the
-  // right. The guide opens with a title + overview summary, then each section's
-  // diffs scroll past until the next section comes up. Low-signal concerns
-  // collapse into a single group, closed by default.
   let {
     guide,
     patch,
@@ -33,17 +28,11 @@
     guide: Pick<ReviewGuide, "title" | "summary" | "sections" | "generatedAt">;
     patch: string;
     loadDiffFiles?: FileDiffContentsLoader;
-    /** PR identity for the intro header's metadata line (`repo#number · base ←
-     *  branch`). Absent for standalone local-branch reviews. */
     meta?: { repo?: string; number?: number; baseRef: string; branch: string };
-    /** Forwarded to each section so file chips can route to a host Diff tab. */
     onFileJump?: (path: string) => void;
-    /** Review-draft comments + handlers, forwarded to every section's diff cards.
-     *  Absent for the read-only standalone local-branch companion. */
     comments?: DiffComment[];
     onCommentSave?: (comment: GuideDiffCommentSave) => void;
     onCommentDelete?: (id: string) => void;
-    /** Forwarded to every section; absent where the host has no place to ask. */
     onAsk?: (section: GuideSectionData) => void;
   } = $props();
 
@@ -63,7 +52,6 @@
     formatAbsoluteTimestamp(generatedTimestamp),
   );
 
-  // The guide owns its own scroller so the rail can pin to its viewport.
   let scrollEl = $state<HTMLElement | null>(null);
   const railItems = $derived(mainSections.map((s) => ({ id: s.id, label: s.title })));
 </script>
@@ -74,11 +62,7 @@
   <div bind:this={scrollEl} class="h-full overflow-y-auto overscroll-contain">
     {#if guide.sections.length > 0}
       <div class="mx-auto flex w-full max-w-[92rem] flex-col 2xl:max-w-[104rem]">
-        <!-- Guide overview: a large title with PR identity + summary, given room
-             to read before the diffs. -->
-        <!-- The chrome band and the masthead already sit above this title; a
-             deep top pad on top of them read as a hole rather than as air. The
-             weight stays below the header, where the guide starts. -->
+
         <header class="guide-intro border-b border-(--solus-art-border) pt-6 pr-8 pb-10 pl-14">
           <h1 class="text-[1.714em] leading-[1.15] font-medium text-balance text-(--solus-text-primary)">
             {guide.title}
@@ -103,11 +87,6 @@
                 <span class="opacity-50">·</span>
               {/if}
               {#if guide.generatedAt}
-                <!-- When it was written, and nothing else. Whether it still
-                     describes HEAD — and the regenerate that answers it — moved
-                     up to the panel header, where every other piece of state
-                     about this change already lives. A banner inside the
-                     narrative was one more thing to read past. -->
                 <span
                   class="inline-flex items-center gap-1 tabular-nums"
                   title={generatedTitle ? `Generated ${generatedTitle}` : undefined}
@@ -179,8 +158,6 @@
 </div>
 
 <style>
-  /* Stagger the overview title + summary in on load, so the guide resolves
-     instead of appearing all at once after the generation spinner. */
   .guide-intro > :global(*) {
     animation: guide-intro-in 0.4s ease-out backwards;
   }
@@ -188,7 +165,6 @@
     animation-delay: 0.08s;
   }
 
-  /* Fade the low-signal group in when the disclosure opens. */
   details[open] .lowsig-body {
     animation: lowsig-body-in 0.22s ease-out;
   }

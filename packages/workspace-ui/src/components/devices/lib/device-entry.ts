@@ -6,11 +6,6 @@ import { requestInputFocus } from '../../../lib/inputFocus'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
 
-/**
- * How shells reach the Devices pane and Settings → Devices: the command
- * palette and a session's device being opened by an agent or another client. Shared by desktop, web
- * and mobile so every client exposes the same entry points.
- */
 
 export interface DeviceShell {
   openDevices(sessionId?: string, serverId?: string, opts?: { automatic?: boolean }): void
@@ -50,17 +45,11 @@ export function deviceCommands(shell: DeviceShell): Command[] {
   }]
 }
 
-/**
- * A device was opened in a session. Reveal it only beside that same
- * conversation, never by switching to an unrelated one, and give typing focus
- * back to the composer. An agent's open respects the auto-show setting.
- */
 export async function revealDeviceSurface(
   shell: DeviceShell,
   serverId: string,
   payload: { sessionId: string; openedBy: 'user' | 'agent' },
 ): Promise<void> {
-  // The request can be what loaded the store: read the host's settings first.
   if (!devicesStore.state(serverId)) await devicesStore.load(serverId)
   const settings = devicesStore.state(serverId)?.settings
   if (payload.openedBy === 'agent' && settings?.autoShowAgentDevices === false) return

@@ -5,27 +5,15 @@
   import ListProjectRows from "./ListProjectRows.svelte";
   import type { ListProjectOption } from "./list-page";
 
-  /**
-   * The project scope, as one group of a list page's Filters menu. Tasks, Pull
-   * requests, Automations and the Workspace all place it there, so a person
-   * scopes the same way on every page and the page title above states only
-   * which page is on screen.
-   */
   interface Props {
     projects: ListProjectOption[];
-    /** The scoped project's `key` (host-qualified); `""` when there is none. */
     activeKey?: string;
-    /** Stands in when nothing is scoped yet. */
     emptyLabel?: string;
     onSelect?: (option: ListProjectOption) => void;
-    /** Forgets a catalog-only project. Files and sessions are untouched. */
     onRemoveProject?: (option: ListProjectOption) => void;
-    /** When set, an "All projects" row leads the group and clears the scope. */
     onSelectAll?: () => void;
     allLabel?: string;
-    /** The key of the project the input bar is in; its row says so. */
     currentKey?: string | null;
-    /** What the page does to the rest of its controls when the scope changes. */
     footerNote?: string;
   }
   let {

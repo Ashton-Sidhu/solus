@@ -16,7 +16,6 @@ import { serverUpdateFailure, serverUpdateStateAtom, type ServerUpdateStage } fr
 export interface OutdatedServerUpdateTarget {
   readonly environmentId: EnvironmentId;
   readonly input: ServerSelfUpdateInput;
-  /** From the host descriptor when known; an outdated host never delivers a server config. */
   readonly fromVersion?: string;
 }
 

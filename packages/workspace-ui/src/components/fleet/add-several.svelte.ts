@@ -7,17 +7,10 @@ export type AddOutcome = { state: 'waiting' } | { state: 'added' } | { state: 'f
 
 type FoundServer = Extract<FoundMachine, { kind: 'server' }>
 
-/** A found machine that one action adds: it runs Solus. */
 export function canAddTogether(machine: FoundMachine): machine is FoundServer {
   return machine.kind === 'server'
 }
 
-/**
- * Adds several found machines at once, each in the ways that need no code and
- * nobody at the machine (`pairWithoutCode`). A machine that needs SSH or a code
- * stays selected and says so; its Connect opens its stage, which asks. The state
- * of one Add page.
- */
 export class AddSeveral {
   readonly selected = new SvelteSet<string>()
   readonly outcomes = new SvelteMap<string, AddOutcome>()
@@ -28,7 +21,6 @@ export class AddSeveral {
     else this.selected.delete(key)
   }
 
-  /** Selects every machine that is not added yet, or none when all are selected. */
   toggleAll(machines: readonly FoundMachine[]): void {
     const open = machines.filter((machine) => canAddTogether(machine) && this.outcomes.get(machine.key)?.state !== 'added')
     const isAll = open.length > 0 && open.every((machine) => this.selected.has(machine.key))

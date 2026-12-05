@@ -6,24 +6,14 @@
   import { bindPhoneTrackpad } from "./lib/phone-viewer/phone-trackpad";
   import type { ScreenPoint } from "./lib/device-input";
 
-  /**
-   * The device screen on a 3D body that the user can turn (adapted from T3
-   * Code `apps/web/src/components/device/DevicePhoneViewport.tsx`, MIT). The
-   * decoded picture stays on the flat surface's canvas; this view uses it as a
-   * texture and renders only when a frame or a gesture changes the picture.
-   * three.js loads with the first 3D view, not with the app.
-   */
 
   interface Props {
-    /** The flat surface's canvas: the upright device picture. */
     source: HTMLCanvasElement;
     profile: DeviceBodyProfile;
     screen: DeviceScreenConfig | null;
     onTouch: (phase: "down" | "move" | "up", point: ScreenPoint) => void;
     onKey: (event: KeyboardEvent, phase: "down" | "up") => void;
-    /** The device lost focus: keys still held will get no key up. */
     onKeyFocusLost: () => void;
-    /** WebGL is missing or its context was lost. The surface shows the flat view. */
     onUnavailable: () => void;
   }
 
@@ -34,7 +24,6 @@
   let viewer = $state.raw<PhoneViewer | null>(null);
   let interaction: ReturnType<typeof createPhoneInteraction> | null = null;
 
-  // three.js owns the canvas: build the viewer once per canvas, outside Svelte's graph.
   $effect(() => {
     const node = canvas;
     const area = host;
@@ -87,12 +76,10 @@
     viewer?.setScreen(screen, profile);
   });
 
-  /** The flat canvas drew a new frame. */
   export function frameUpdated() {
     viewer?.frameUpdated();
   }
 
-  /** Turn the device back to face the user. */
   export function resetPose() {
     viewer?.resetPose();
   }

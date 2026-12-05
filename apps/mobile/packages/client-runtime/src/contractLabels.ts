@@ -1,7 +1,3 @@
-/**
- * Translatable copies of the English labels in `@t3tools/contracts` helpers. Same ids, same
- * English; apps call these instead of the contracts helpers so the text follows the UI language.
- */
 import {
   type BrowserImportFailureReason,
   isRuntimeModeAbove,
@@ -18,7 +14,6 @@ import type { IdleCompactionMode } from "@t3tools/contracts/settings";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-// Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
   "Fetch base branch": msg("Fetch base branch"),
   "Check out files": msg("Check out files"),
@@ -27,7 +22,6 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
   "Start agent": msg("Start agent"),
 };
 
-/** @public */
 export function worktreeSetupStageLabel(
   id: WorktreeSetupStageId,
   resolve: MFunctionType = mFallback,
@@ -44,7 +38,6 @@ const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string> = {
   checkout: msg("Checking out files"),
 };
 
-/** @public */
 export function projectCloneStageLabel(
   stage: ProjectCloneStage,
   resolve: MFunctionType = mFallback,
@@ -52,20 +45,17 @@ export function projectCloneStageLabel(
   return resolve(PROJECT_CLONE_STAGE_LABELS[stage]);
 }
 
-/** @public */
 export function projectCloneProgressSummary(
   snapshot: Pick<ProjectCloneSnapshot, "stage" | "percent" | "detail" | "stalled">,
   resolve: MFunctionType = mFallback,
 ): string {
   const parts = [projectCloneStageLabel(snapshot.stage, resolve)];
   if (snapshot.percent !== null) parts.push(`${snapshot.percent}%`);
-  // The detail carries git's last transfer speed, which a stall makes a lie.
   if (snapshot.stalled) parts.push(resolve(msg("Stalled", { $context: "git clone progress" })));
   else if (snapshot.detail) parts.push(snapshot.detail);
   return parts.join(" · ");
 }
 
-/** @public */
 export function managedUpdatesMessage(
   organization: string,
   resolve: MFunctionType = mFallback,
@@ -73,7 +63,6 @@ export function managedUpdatesMessage(
   return resolve(msg("{organization} manages T3 Code updates.", { organization }));
 }
 
-/** @public */
 export function managedNightlyDeniedMessage(
   organization: string,
   resolve: MFunctionType = mFallback,
@@ -85,7 +74,6 @@ export function managedNightlyDeniedMessage(
   );
 }
 
-/** @public */
 export function managedUpdatesDenial(
   summary: ManagedPolicySummary | undefined,
   resolve: MFunctionType = mFallback,
@@ -95,7 +83,6 @@ export function managedUpdatesDenial(
     : undefined;
 }
 
-/** @public */
 export function managedRuntimeModeCeilingMessage(
   organization: string,
   ceiling: RuntimeMode,
@@ -113,7 +100,6 @@ export function managedRuntimeModeCeilingMessage(
   }
 }
 
-/** @public */
 export function managedRuntimeModeDenial(
   summary: ManagedPolicySummary | undefined,
   mode: RuntimeMode,
@@ -166,7 +152,6 @@ function managedCapabilityDeniedMessage(
   }
 }
 
-/** @public */
 export function managedCapabilityDenial(
   summary: ManagedPolicySummary | undefined,
   capability: ManagedCapability,
@@ -185,7 +170,6 @@ const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string
   off: msg("Never", { $context: "idle compaction mode" }),
 };
 
-/** @public Labels for `IDLE_COMPACTION_MODES` values, plus the per-instance "default". */
 export function idleCompactionModeLabel(
   mode: IdleCompactionMode | "default",
   resolve: MFunctionType = mFallback,
@@ -219,7 +203,6 @@ const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string
   readFailed: msg("The browser's cookie database could not be read."),
 };
 
-/** @public `BROWSER_IMPORT_FAILURE_COPY[reason]`, translated. */
 export function browserImportFailureMessage(
   reason: BrowserImportFailureReason,
   resolve: MFunctionType = mFallback,
@@ -227,7 +210,6 @@ export function browserImportFailureMessage(
   return resolve(BROWSER_IMPORT_FAILURE_MESSAGES[reason]);
 }
 
-// The server's source-control discovery hints, in the same English; commands and URLs stay as is.
 const INSTALL_HINTS = [
   msg("Install Git from {url} or with your package manager.", {
     url: "https://git-scm.com/downloads",
@@ -293,7 +275,6 @@ const INSTALL_HINTS = [
   ),
 ];
 
-/** @public A source-control `installHint`, translated when it is one of the server's fixed hints. */
 export function sourceControlInstallHintText(
   hint: string,
   resolve: MFunctionType = mFallback,

@@ -26,7 +26,6 @@ export interface RestoreSessionCodeInput {
   headSha: string
   ownsWorktree: boolean
   sessionPaths: string[]
-  /** The tree of a checkpoint newer than the last snapshot: the restore ends there (docs/plans/continue-on-another-host.md decision 10). */
   checkpointTreeSha?: string
   previousWorktree?: { path: string; treeSha: string }
   signal?: AbortSignal
@@ -49,8 +48,7 @@ async function applyTree(worktreePath: string, headSha: string, treeSha: string,
   await runAsync('git', ['apply', patchFile], worktreePath, { signal })
 }
 
-/** Restore code objects and a checked checkout from portable turn facts. */
-// This operation coordinates four independent steps and their cleanup.
+
 // eslint-disable-next-line complexity
 export async function restoreSessionCode(input: RestoreSessionCodeInput): Promise<RestoredSessionCode> {
   const { projectRoot, sessionId, signal } = input

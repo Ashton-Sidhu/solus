@@ -3,7 +3,6 @@ import type { WebhookAdminPort } from '@solus/contracts/webhook-admin'
 import { registerWebhookAdminHandlers } from './transport/handlers/webhook-admin-handlers'
 import { createServer, type RequestListener, type Server as HttpServer } from 'node:http'
 import { workspacePresence } from './transport/solus-api/presence'
-import { onWorkspaceProjectsChanged } from './projects/workspace-projects'
 import { z } from 'zod'
 import { DEFAULT_SERVER_PORT } from '@solus/contracts/types'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
@@ -48,70 +47,31 @@ import { organizationPrSync } from './prs/organization-pr-sync'
 import type { PrSync } from './prs/pr-sync'
 import { useAccountCredentialSource, type AccountCredentialSource } from './vault/vault'
 
-/**
- * The record service without a listener: the request handler, the live transport,
- * and every subscription that feeds it. No SessionRuntime, agent backend, automation
- * scheduler, or browser host is constructed (plans/013-unified-cloud-application.md §4).
- *
- * Ownership: the service owns its subscriptions, the live transport, and the record
- * database, and releases all three in `close`. The caller owns the HTTP server the
- * transport is attached to. Shutdown runs in this order: the caller stops accepting
- * requests, ends live connections (`closeLiveTransport`; an upgraded socket would
- * otherwise hold the server open), waits for requests in flight, then calls `close`.
- */
 export interface SolusApiService {
   readonly server: SolusServer
-  /** Answers every record path (`isRecordServicePath`); the live transport answers `/ws` before it. */
   readonly requestListener: RequestListener
-  /** The routes `requestListener` registers, for the route-ownership guard. */
   readonly routes: readonly { method: string; path: string }[]
-  /** Attaches `/ws` (polling and upgrade) to the server that calls `requestListener`. Once only, before it accepts traffic. */
   attachLiveTransport(http: HttpServer): void
-  /**
-   * Idempotent. Disconnects every live client with the restart close
-   * (`HOST_SOCKET_CLOSE.restarting`): the service stops only to be replaced, so
-   * clients dial again at once and do not show the drop. The record database
-   * stays open for requests in flight.
-   */
   closeLiveTransport(): void
-  /** Idempotent. Ends live connections and subscriptions, then closes the record database. */
   close(): Promise<void>
 }
 
 export interface SolusApiServiceOptions {
-  /** Use the current Postgres schema when another Cloud process owns migrations. */
   existingDatabase?: boolean
-  /** The bind address the connection handlers advertise. */
   host: string
-  /** The listener's port, read when a client asks; the caller knows it only after listening. */
   port: () => number
   staticDir?: string
-  /** The routes the directory knows for one host, for a share link's page to dial (instant-share-open.md); none when the caller keeps no directory. */
   hostRoutes?: (hostId: string) => Promise<HostRoute[]>
-  /**
-   * A person's credential, read from the cloud vault where the account plane runs
-   * in the same process (solus-cloud) by its ref. With it, the service
-   * keeps its organization sessions' pull requests fresh as their owners
-   * (docs/plans/session-archive.md); without it, it reads none.
-   */
   accountCredential?: AccountCredentialSource
-  /**
-   * Solus Cloud's organization admin view of webhooks (docs/plans/webhooks.md §2.7):
-   * the `webhooks` items of a host's delivery queue go to it, and `webhookAdminList`,
-   * `webhookAdminPause`, and `webhookAdminResume` call it. Without it those methods do
-   * not exist and the items keep nothing.
-   */
   webhookAdmin?: WebhookAdminPort
 }
 
-/** The service's own work runs as the host; each request sets its person's scope (plans/019-acting-identity.md). */
 export function createSolusApiService(options: SolusApiServiceOptions): Promise<SolusApiService> {
   return withHostScope(() => createSolusApiServiceAsHost(options))
 }
 
 async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Promise<SolusApiService> {
   applyApiMode()
-  // Requests read account connections as their person; the service starts no member process.
   useActingIdentities(new ActingIdentities({
     memberToken: async () => null,
     fetchLogin: async () => { throw new Error('The Solus API reads no GitHub login.') },
@@ -143,12 +103,10 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
       return !!organization && await shares.roleFor(principal, { kind: 'session', id: event.payload.sessionId }) !== 'none'
     }
     if (await eventVisibleTo(principal, event, shares)) return true
-    // The share rows give no role on a personal session: its owner hears of the rows in their own mirror scope.
     return event.type === 'session.transcriptChanged' && principal.kind === 'org-member'
       && hasTranscript(personMirrorScope(principal.userId), event.payload.sessionId)
   })
   const events = new HostEventPublisher(clients)
-  // Organization works are edited live here, where they are stored (work review plan, phase 3b).
   const workLive = new WorkLiveManager({ publish: (clientIds, type, payload) => { void events.publishToRoom({ kind: 'work', id: payload.workId }, clientIds, type, payload) } })
   let workStorageRuntime: Awaited<ReturnType<typeof startWorkStorage>> | undefined
   let sessionStorage: Awaited<ReturnType<typeof sessionRemoteProvider>>
@@ -160,8 +118,6 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     await closeDatabase(); closeDb(); throw error
   }
   const uninstallWorkLive = installWorkLiveBridge(workLive.bridge())
-  // A personal session has no record and no share row here. Its owner is the person
-  // whose own mirror scope holds its rows; only their personal token writes that scope.
   server.useResourceAccess({ standingFor: async (principal, resource) => {
     if (resource.kind === 'session' && principal.kind === 'org-member' && await hasTranscript(personMirrorScope(principal.userId), resource.id)) return { role: 'owner' }
     return shares.standingFor(principal, resource)
@@ -179,7 +135,6 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     runner: {
       deliver: (runner, request) => applyRunnerDelivery(runner, request, { shares, webhookAdmin: options.webhookAdmin, onTranscriptChanged: (sessionId, mirrorScope) => {
         const accountId = personOfMirrorScope(mirrorScope)
-        // A personal session has no share row here: only its owner's connections hear of it.
         if (accountId) void events.publish(people.of(userKey({ kind: 'account', accountId })), 'session.transcriptChanged', { sessionId })
         else void events.broadcast('session.transcriptChanged', { sessionId })
       } }),
@@ -201,15 +156,10 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
       },
     },
   })
-  // A client's records go over its socket, with the socket's principal as their authority (docs/api/README.md).
   if (solusApiRouter) server.register('solusApiRequest', ([request], ctx) => answerSocketRequest(solusApiRouter, request, ctx.principal))
-  const unsubscribeProjects = onWorkspaceProjectsChanged(() => { void events.broadcast('workspaceProjects.changed', {}) })
-  // An organization session's place in the list lives here, not on the machine
-  // that ran it: machines rotate and go offline (docs/plans/session-archive.md).
   const unsubscribeSessionStates = onSessionStateChanged((sessionId, state) => { void events.broadcast('session.stateChanged', { sessionId, state }) })
   const unsubscribeSessionViews = publishSessionViewChanges(events, people)
   const unsubscribePersonHistory = publishPersonHistoryChanges(events, people)
-  // The home of organization sessions keeps their pull requests fresh: their machines rotate and go offline.
   let prSync: PrSync | null = null
   if (options.accountCredential) {
     useAccountCredentialSource(options.accountCredential)
@@ -217,7 +167,6 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     prSync.start()
   }
   const unsubscribeTasks = onTasksChanged(taskId => {
-    // A task's links reach sessions and works: room members are checked again.
     events.forgetRoomAdmissions()
     void events.broadcast('issues.invalidated', taskId ? { issueId: taskId } : {})
   })
@@ -227,14 +176,10 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   const unsubscribeNotifications = publishNotificationChanges(events, () => clients.routableClientIds(), clientId => socket?.principalOf(clientId))
   const unsubscribeLiveDeletes = onWorkDeleted(async change => async () => { workLive.forget(change.workId); return 0 })
   const unsubscribeShares = shares.onChanged(change => {
-    // Room members are checked again on their next event; live rooms drop or downgrade who lost access.
     events.forgetRoomAdmissions()
     void workLive.revalidate((principal, resource) => shares.roleFor(principal, resource))
-    // Who shared it is the host's to record; the principal behind it never goes on the wire.
     const { organizationSharedBy: _sharedBy, ...payload } = change
     void events.broadcast('share.changed', payload)
-    // Only a removed or regenerated link ends its guests, as on the host: a role change applies to them live,
-    // and the same rows sent again by a runner change nothing (host-sharing.md §4.2 step 6).
     if (!change.guestsRevoked) return
     socket?.disconnectWhere(principal => principal.kind === 'guest' && principal.share.resource.kind === change.resource.kind && principal.share.resource.id === change.resource.id, 'Share access changed')
   })
@@ -262,9 +207,8 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     close() {
       return closing ??= (async () => {
         prSync?.stop(); useAccountCredentialSource(null)
-        unsubscribeProjects(); unsubscribeSessionStates(); unsubscribeSessionViews(); unsubscribePersonHistory(); unsubscribeTasks(); unsubscribeWorks(); unsubscribeWorkDeletes(); unsubscribeWorkReviews(); unsubscribeNotifications(); unsubscribeLiveDeletes(); uninstallWorkLive(); unsubscribeShares()
+        unsubscribeSessionStates(); unsubscribeSessionViews(); unsubscribePersonHistory(); unsubscribeTasks(); unsubscribeWorks(); unsubscribeWorkDeletes(); unsubscribeWorkReviews(); unsubscribeNotifications(); unsubscribeLiveDeletes(); uninstallWorkLive(); unsubscribeShares()
         closeLiveTransport()
-        // Disconnected rooms write their bodies in the background; finish before the database closes.
         await workLive.flushAll()
         await workStorageRuntime?.stop()
         await closeDatabase(); closeDb()
@@ -273,7 +217,6 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   }
 }
 
-/** Storage/API process: the record service on a listener of its own. */
 export async function bootSolusApi(options: { host?: string; port?: number; staticDir?: string } = {}) {
   const host = options.host ?? '127.0.0.1'
   let port = options.port ?? DEFAULT_SERVER_PORT
@@ -300,7 +243,6 @@ export async function bootSolusApi(options: { host?: string; port?: number; stat
   } }
 }
 
-/** Applies the record migrations to the database the environment names, then closes it: the release step before a new service admits traffic. */
 export async function migrateSolusApiDatabase(): Promise<void> {
   try {
     await getDatabase().get(sql`SELECT 1 AS ready`)

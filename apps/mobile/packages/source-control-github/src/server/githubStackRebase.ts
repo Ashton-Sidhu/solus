@@ -40,14 +40,12 @@ export const cascadeRebaseStack = Effect.fn("cascadeRebaseStack")(function* (inp
   readonly repository: string;
   readonly base: string;
   readonly layers: ReadonlyArray<CascadeLayer>;
-  /** Last head of the merged layer directly below the bottom open layer. */
   readonly mergedHeadSha?: string;
   readonly remote?: string;
 }) {
   const appAccess = yield* GitHubAppAccess.GitHubAppAccess;
   const { process } = yield* SourceControlHost.SourceControlHost;
   const fileSystem = yield* FileSystem.FileSystem;
-  // A push takes one credential up front, so it must be one that reaches the repository.
   const { token } = yield* appAccess.credentialFor(input.host, input.repository);
   const first = input.layers[0];
   if (first === undefined) return 0;
@@ -62,7 +60,6 @@ export const cascadeRebaseStack = Effect.fn("cascadeRebaseStack")(function* (inp
         }),
     ),
   );
-  // Keep the token in this process's header, outside URLs, argv and git config.
   const remote = input.remote ?? remoteUrl(input.host, input.repository);
   const authorization = `AUTHORIZATION: basic ${Base64.encode(`x-access-token:${Redacted.value(token)}`)}`;
   const env = {
@@ -105,7 +102,6 @@ export const cascadeRebaseStack = Effect.fn("cascadeRebaseStack")(function* (inp
 
   let parentOld = `origin/${input.base}`;
   let parentNew = `origin/${input.base}`;
-  // A squash or rebase merge leaves the merged layer's commits outside the base's history.
   const mergedParent =
     input.mergedHeadSha !== undefined &&
     (yield* git(["merge-base", "--is-ancestor", input.mergedHeadSha, first.headSha], true).pipe(
@@ -114,7 +110,6 @@ export const cascadeRebaseStack = Effect.fn("cascadeRebaseStack")(function* (inp
       ? input.mergedHeadSha
       : undefined;
   for (const [index, layer] of input.layers.entries()) {
-    // Exclude old parents: the merged layer or fork point for the bottom, the reviewed head above.
     const upstream =
       index === 0
         ? (mergedParent ??

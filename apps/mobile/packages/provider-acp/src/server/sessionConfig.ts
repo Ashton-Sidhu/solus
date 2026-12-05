@@ -5,7 +5,6 @@ import type { AcpSessionModeState } from "./runtimeModel.ts";
 
 export const ACP_SESSION_MODE_OPTION_ID = "_t3/session-mode";
 
-/** Encodes a valid empty ACP choice as a non-empty T3 ID; map back before applying. */
 export const ACP_EMPTY_OPTION_VALUE = "_t3/empty";
 
 const MAX_OPTION_DESCRIPTORS = 16;
@@ -22,7 +21,6 @@ const boundedOpaqueValue = (value: string, maximumLength: number): string | unde
 const choiceId = (value: string): string | undefined =>
   value === "" ? ACP_EMPTY_OPTION_VALUE : boundedOpaqueValue(value, MAX_TEXT_LENGTH);
 
-/** Mistral Vibe 3.1 sends its reasoning level under `thinking`, a category ACP reserves but never defined. */
 export const isAcpThoughtLevelOption = (option: EffectAcpSchema.SessionConfigOption): boolean =>
   option.category === "thought_level" ||
   (option.category === "thinking" && option.type === "select");
@@ -67,7 +65,6 @@ export function acpProviderOptionDescriptors(input: {
   let hasModeCategory = false;
 
   for (const option of input.configOptions ?? []) {
-    // Model and collaboration_mode choices use T3 model and interaction controls.
     if (option.category === "model" || option.category === "collaboration_mode") {
       continue;
     }
@@ -123,7 +120,6 @@ export function acpProviderOptionDescriptors(input: {
       })),
     );
     const currentValue = choiceId(modeState.currentModeId);
-    // Some agents duplicate modes in config options; show each control once.
     const duplicatesKnownModeDescriptor = mirroredModeChoiceSets.some(
       (choiceIds) =>
         choiceIds.size === choices.length && choices.every((choice) => choiceIds.has(choice.id)),

@@ -13,8 +13,7 @@ import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
 
-// Isolate quota changes from the much busier thread/config presentation stream.
-// One atom per UI language, so a language switch republishes the widget's copy.
+
 const snapshotAtoms = new Map<string, ReturnType<typeof makeSnapshotAtom>>();
 
 function makeSnapshotAtom(resolve: MessageResolver) {

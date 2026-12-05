@@ -3,7 +3,6 @@ import type {
   PullRequestReviewerCandidateList,
 } from "@t3tools/contracts";
 
-// Loaded rows retain the request state updated by mutations.
 export function mergeReviewerCandidates(
   loaded: ReadonlyArray<PullRequestReviewerCandidate>,
   searched: ReadonlyArray<PullRequestReviewerCandidate>,
@@ -21,20 +20,17 @@ export function mergeReviewerCandidates(
         candidate.login.toLowerCase().includes(needle) ||
         (candidate.name ?? "").toLowerCase().includes(needle),
     ),
-    // The host matched these on its own terms, an email for one, so they are not narrowed again.
     ...searched.filter((candidate) => !known.has(key(candidate))),
   ];
 }
 
 export interface ReviewerSearchInput {
   readonly loaded: PullRequestReviewerCandidateList | null;
-  /** The host declared `reviewers.searchCandidates`. */
   readonly searchable: boolean;
   readonly query: string;
   readonly debouncedQuery: string;
 }
 
-/** What to ask the host for, or null when the loaded page already answers the query. */
 export function hostReviewerQuery(input: ReviewerSearchInput): string | null {
   const debounced = input.debouncedQuery.trim();
   return input.searchable && input.loaded?.truncated === true && debounced.length > 0
@@ -42,10 +38,6 @@ export function hostReviewerQuery(input: ReviewerSearchInput): string | null {
     : null;
 }
 
-/**
- * Why the list may be missing people: `unsearchable` hosts cannot be asked, `searchable` ones
- * can once something is typed, and a search that ran either `failed` or was `truncated` itself.
- */
 export type ReviewerTruncation =
   | "unsearchable"
   | "searchable"
@@ -62,14 +54,12 @@ export function reviewerCandidateView(
   },
 ): {
   readonly candidates: ReadonlyArray<PullRequestReviewerCandidate>;
-  /** Nothing matches yet and the host has not answered, which is not "nobody matches". */
   readonly searchPending: boolean;
   readonly searchError: string | null;
   readonly truncation: ReviewerTruncation | null;
 } {
   const query = input.query.trim();
   const hostQuery = hostReviewerQuery(input);
-  // Only once the debounce has caught up, or rows matching the previous text would linger.
   const searched = hostQuery !== null && hostQuery === query;
   const candidates = mergeReviewerCandidates(
     input.loaded?.candidates ?? [],

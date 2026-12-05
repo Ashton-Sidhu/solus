@@ -3,18 +3,13 @@
   import { PLAIN_MEMBER_LINKS_NOTE } from "./lib/worktree-repositories";
   import MarkdownAlert from "../ui/MarkdownAlert.svelte";
 
-  /** The base branch of a new worktree for a working folder that is not a
-   *  repository. Such a folder has no branch list, so the person names the
-   *  branch: each repository of the task folder starts from it. */
   interface Props {
-    /** The base branch the run has, or null while the person named none. */
     baseBranch: string | null;
     onChoose: (branch: string) => void;
   }
   let { baseBranch, onChoose }: Props = $props();
 
   let draft = $state("");
-  // The field shows the run's branch until the person types.
   let isEdited = $state(false);
   const value = $derived(isEdited ? draft : (baseBranch ?? ""));
 

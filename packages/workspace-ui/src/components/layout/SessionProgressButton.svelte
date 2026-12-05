@@ -153,10 +153,6 @@
 
   <Popover.Trigger openOnHover openDelay={0} closeDelay={120}>
     {#snippet child({ props })}
-      <!-- The page header's window-control circle, like the review
-           suggestion: the ring is the progress, and hovering opens the steps.
-           The `after:` box bridges the hover to the steps, so it is for a
-           mouse; under touch the circle's `tap-area` owns `::after`. -->
       <button
         {...props}
         class="{PAGE_SOFT_ICON_BTN} progress-toggle relative size-7! p-0 pointer-fine:after:absolute pointer-fine:after:-inset-x-0.5 pointer-fine:after:-inset-y-2 pointer-fine:after:content-['']"
@@ -198,7 +194,6 @@
   .progress-toggle-done:hover {
     opacity: 1;
   }
-  /* Completed → the ring gives way to a success-green disc. */
   .progress-toggle-done .pt-dial {
     background: linear-gradient(
       90deg,
@@ -214,8 +209,6 @@
     inset: 0;
     border-radius: 9999px;
   }
-  /* Short tasks show one arc per step. Longer tasks use the same continuous
-     summary as the session sidebar so the icon stays calm at small sizes. */
   .pt-svg {
     position: absolute;
     inset: 0;

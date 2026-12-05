@@ -1,4 +1,3 @@
-/** The host owns the folder and checks the caller's last view before moving it. */
 export interface SessionWorkspaceRequest {
   sessionId: string
   move?: {

@@ -12,16 +12,9 @@
   import { calendarEdges, sameEdges, shiftAnchor, type CalendarView } from "./lib/schedule-calendar";
   import { scheduleRuns } from "./lib/schedules";
 
-  /**
-   * The Schedules section (docs/plans/apps.md §8.1, §9.2): a calendar of the
-   * schedules the active version declares, a week of days or a day of hours,
-   * in the section's one card. The schedule it selects shows under it, plain:
-   * its trigger, its last outcome, its next runs, and its recent runs.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
   let view = $state<CalendarView>("week");
-  /** A time inside the calendar that shows: now, until the person moves it. */
   let anchor = $state(Date.now());
   const edges = $derived(calendarEdges(view, anchor));
 
@@ -45,13 +38,11 @@
   });
   const schedules = $derived(appsStore.schedules.get(serverId, app.id));
   const calls = $derived(appsStore.scheduleCalls.get(serverId, app.id) ?? []);
-  // The answer for other edges is not this calendar's: the cells wait for the host.
   const calendar = $derived.by(() => {
     const answer = appsStore.scheduleCalendar.get(serverId, app.id);
     return answer && sameEdges(answer.edges, edges) ? answer : undefined;
   });
 
-  // The column now and the next runs move with the clock, once a minute.
   let now = $state(Date.now());
   $effect(() => messageTimestampClock.subscribe((value) => (now = value)));
 

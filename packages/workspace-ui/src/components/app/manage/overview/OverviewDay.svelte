@@ -6,16 +6,9 @@
   import { appTime } from "../../lib/app-view";
   import { failureRateText, hourBarLabel, hourBars, hourSpanStartLabel } from "../lib/overview";
 
-  /**
-   * The last 24 hours, plain on the page: the calls, the failed calls (a press
-   * opens them in Activity), the median and the 95th percentile of the time,
-   * the last call, and a bar for each hour. The failed part of a bar is on its
-   * top in the error colour; the hour in progress is the full accent.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers. */
     metrics: AppMetrics | undefined;
     onShowFailures: () => void;
   }

@@ -12,7 +12,6 @@ export function eligibleHostUpdates() {
   })
 }
 
-/** Refresh the offers before starting the app download and host updates together. */
 export async function installAllUpdates(): Promise<void> {
   const desktop = updatesStore.isAvailable && updatesStore.state.kind !== 'manual'
   await Promise.allSettled([
@@ -21,7 +20,6 @@ export async function installAllUpdates(): Promise<void> {
   ])
 }
 
-/** The palette's "Update all", for desktop and web alike. */
 export function updateAllPaletteCommands(): Command[] {
   const appUpdate = updatesStore.isAvailable && updatesStore.state.kind === 'available'
   const count = eligibleHostUpdates().length + Number(appUpdate)

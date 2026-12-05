@@ -2,14 +2,6 @@ import type { PairApprovalDecision, PairApprovalRequest } from '@solus/contracts
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 
-/**
- * The open approval requests of the hosts this phone is connected to
- * (docs/plans/add-machine-card.md, "The approval request"). Another machine asks
- * a host to pair without a code; the host's owner approves or denies it. Only a
- * principal with `host.local.reach` reads and decides them, so the phone watches
- * only the hosts where it holds that permission. The approval notice and the
- * list on a host's page both read this store.
- */
 
 export interface OpenPairApproval {
   hostId: string
@@ -17,17 +9,13 @@ export interface OpenPairApproval {
 }
 
 export interface PairApprovalsDeps {
-  /** The hosts this phone is connected to now. */
   readyConnections: () => HostConnection[]
-  /** Whether this phone holds `host.local.reach` on a host. */
   mayReach: (hostId: string) => boolean
-  /** Fires when the hosts, their connections, or their permissions change. */
   onChange: (listener: () => void) => () => void
 }
 
 interface Watch {
   connection: HostConnection
-  /** A new session on the same link reads the list again: the topic's recovery is a reload. */
   generation: number
   approvals: readonly PairApprovalRequest[]
   stop: () => void
@@ -47,27 +35,22 @@ export class PairApprovals {
     this.sync()
   }
 
-  /** Every open request, oldest first. The same array until the list changes. */
   get open(): readonly OpenPairApproval[] {
     return this.openList
   }
 
-  /** The requests whose answer is on the way. */
   get deciding(): ReadonlySet<string> {
     return this.decidingIds
   }
 
-  /** One host's open requests. The same array until that host's list changes. */
   approvalsOf(hostId: string): readonly PairApprovalRequest[] {
     return this.watches.get(hostId)?.approvals ?? NONE
   }
 
-  /** Whether this phone watches the host: it is connected there with `host.local.reach`. */
   isWatching(hostId: string): boolean {
     return this.watches.has(hostId)
   }
 
-  /** Approves or denies one request. False: it expired or another client answered it first. */
   async decide(hostId: string, requestId: string, decision: PairApprovalDecision): Promise<boolean> {
     const watch = this.watches.get(hostId)
     if (!watch) throw new Error('This host cannot be reached now.')
@@ -75,7 +58,6 @@ export class PairApprovals {
     this.setDeciding(requestId, true)
     try {
       const done = await watch.connection.api.hostsPairApprovalDecide(requestId, decision)
-      // The request is closed either way: decided now, or no longer open.
       if (this.watches.get(hostId) === watch) this.setApprovals(watch, watch.approvals.filter((request) => request.requestId !== requestId))
       return done
     } finally {
@@ -117,7 +99,6 @@ export class PairApprovals {
     this.watches.set(hostId, watch)
     connection.api.hostsPairApprovals().then(
       (approvals) => { if (this.watches.get(hostId) === watch) this.setApprovals(watch, approvals) },
-      // An older host has no approval requests, and a host that refuses this phone has none for it.
       () => {},
     )
   }

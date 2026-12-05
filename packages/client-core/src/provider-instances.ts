@@ -13,7 +13,6 @@ export interface ProviderInstancesView {
   action: string | null
 }
 
-/** One caller's private settings on one host; late reads cannot replace a completed write. */
 type ProviderInstancesApi = Pick<HostApi, 'providerInstancesGet' | 'providerInstancesWrite' | 'providerInstanceStatus' | 'providerInstanceSignIn' | 'providerInstanceSubmitCode' | 'providerInstanceCancelSignIn' | 'providerInstanceSignOut'>
 
 export class ProviderInstancesClient {
@@ -76,7 +75,6 @@ export class ProviderInstancesClient {
     void result.finally(() => { if (this.pendingInspections.get(instanceId) === result) this.pendingInspections.delete(instanceId) })
     return result
   }
-  /** Check while the detail page is open. A zero interval disables repeated checks. */
   watchStatus(instanceId: string, seconds: number, schedule: (callback: () => void, delay: number) => () => void = scheduleStatus): () => void {
     let stopped = false
     let cancel: (() => void) | undefined

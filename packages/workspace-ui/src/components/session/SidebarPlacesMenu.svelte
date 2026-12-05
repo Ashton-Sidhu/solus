@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Activity as ActivityIcon, LibraryBig as LibraryIcon, Workflow as WorkflowIcon } from "@lucide/svelte";
+  import { Activity as ActivityIcon, FolderGit2 as ProjectsIcon, LibraryBig as LibraryIcon, Workflow as WorkflowIcon } from "@lucide/svelte";
   import { appsStore } from "../../contexts/apps/apps.store.svelte";
   import { getSettingsContext, serversStore } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -19,17 +19,12 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { GitPullRequestIcon, IssueOpenedIcon } from "../ui/octicons";
 
-  /** The choice of what the places column shows (docs/plans/sidebar-places-and-sky.md):
-   *  a right-click in the column and the Settings row open this one. On a
-   *  row, it first moves, hides, or unpins that row. A change applies at once. */
   interface Props {
     open: boolean;
-    /** An element, or a point (a right-click) the menu opens at. */
     anchor: PanelMenuAnchor | null;
     target?: SidebarPlacesMenuTarget | null;
     side?: "right" | "bottom";
     align?: "start" | "end";
-    /** Where focus goes on close: the prompt from the column, the trigger from Settings. */
     focusOnClose?: "input" | "anchor";
   }
   let {
@@ -47,7 +42,6 @@
   const appRows = $derived(appsStore.rows);
   const hasSeveralHosts = $derived(new Set(appRows.map((row) => row.serverId)).size > 1);
 
-  // The Apps submenu lists every app, so the lists are read while the menu is open.
   $effect(() => {
     if (open) return appsStore.watch();
   });
@@ -113,6 +107,8 @@
           <ActivityIcon />
         {:else if place.id === "automations"}
           <WorkflowIcon />
+        {:else if place.id === "projects"}
+          <ProjectsIcon />
         {:else if place.id === "workspace"}
           <LibraryIcon />
         {/if}

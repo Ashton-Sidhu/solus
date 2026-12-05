@@ -25,8 +25,6 @@ export async function readReviewCheckpoint(repoRoot: string, prNumber: number): 
 export async function writeReviewCheckpoint(repoRoot: string, checkpoint: ReviewCheckpoint): Promise<boolean> {
   const path = checkpointsPath(repoRoot)
   const previous = pendingWrites.get(path) ?? Promise.resolve(true)
-  // Serialize the read-modify-write per repo so simultaneous reviews of two PRs
-  // cannot overwrite each other's latest checkpoint.
   const pending = previous.then(async () => {
     const parsed = checkpointFileSchema.safeParse(await readJson<unknown>(path))
     const file = parsed.success ? parsed.data : {}

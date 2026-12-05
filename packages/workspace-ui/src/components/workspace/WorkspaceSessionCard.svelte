@@ -9,21 +9,11 @@
   import { formatGeneratedFull, formatLedgerTime, roleLabel } from "./lib/workspace-items";
   import { highlightRuns } from "../../lib/searchHighlight";
 
-  /**
-   * One session another person shared with the reader, as a card: whether its
-   * agent works now and on which machine, the reader's role, the title, the
-   * project and branch, then who owns it and who is in it.
-   *
-   * The status glyphs are the sidebar's own, so a session reads the same here
-   * as in the list the reader already knows.
-   */
   interface Props {
     item: WorkspaceSessionItem;
     selected: boolean;
     query: string;
-    /** The machine that runs it, as this client names it. */
     hostLabel: string | null;
-    /** The owner, when the organization's directory names them. */
     owner: User | null;
     present?: PresencePerson[];
     onOpen: () => void;
@@ -52,7 +42,6 @@
 >
   <span class="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground">
     {#if item.runnerOffline && attention === "running"}
-      <!-- The runner is away while the card says it runs: the state can be old. -->
       <SessionStatusGlyph {attention} live={{ isHostOffline: true }} />
     {:else if item.runnerOffline}
       <OfflineIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />

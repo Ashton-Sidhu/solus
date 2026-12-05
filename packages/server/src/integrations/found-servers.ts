@@ -45,33 +45,24 @@ import type { HostCredentialReference } from './host-credentials'
 
 const log = createLogger('integrations', 'found-servers.ts')
 
-/** At most this much of one config file is read (docs/plans/mcp-first-class.md §8.1). */
 const MAX_CONFIG_FILE_BYTES = 1024 * 1024
-/** Claude Code also keeps each project's state in `~/.claude.json`, so on a busy machine it grows past 1 MB. It is the person's own file. */
 const MAX_CLAUDE_JSON_BYTES = 8 * 1024 * 1024
-/** A list answer is kept this long; Refresh and an add read the files again (§8.6). */
 const LIST_CACHE_MS = 10_000
 const LIST_CACHE_ENTRIES = 16
 
 export interface FoundServersDeps {
   store: IntegrationStore
-  /** The one writer of integration records: an add here is the same write as one from Settings. */
   writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeCommand' | 'changeServer'>
   connections: Pick<IntegrationConnections, 'submitEnvironment' | 'submitKey' | 'importHeaderValues' | 'environmentFor'>
-  /** The Codex config layers for a folder (`config/read`), from the host's own app-server; absent where the host runs no Codex. */
   codexLayers?: (cwd: string | null) => Promise<unknown[]>
-  /** The MCP servers that run on this host's loopback (§9); absent where the host does not look for them. */
   local?: Pick<LocalMcpServers, 'runningNow'>
-  /** The writer of another tool's config file (§8.8). Tests give their own. */
   configWrites?: ConfigWrites
-  /** The home folder of the Solus server's OS user and its environment. Tests give their own. */
   home?: string
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   now?: () => number
 }
 
-/** One config file Solus may read: where it is, the folder no link may leave, and its size limit. */
 interface ConfigFileSpot {
   file: ConfigFileKind
   path: string
@@ -79,19 +70,16 @@ interface ConfigFileSpot {
   maxBytes: number
 }
 
-/** The entries of the files one caller may see, and the files that are there. */
 interface FileRead {
   entries: ConfigEntry[]
   files: FoundFile[]
 }
 
-/** The names Claude Code does not load in the caller's project, from `~/.claude.json` (§8.8). */
 interface ClaudeProjectLists {
   disabledMcpServers: readonly string[]
   disabledMcpjsonServers: readonly string[]
 }
 
-/** Entries of one address, merged: the same command in two files is one found server. */
 interface MergedEntry {
   key: string
   first: ConfigEntry
@@ -104,24 +92,16 @@ interface MergedEntry {
   oauthClientId?: string
 }
 
-/**
- * One caller of a list or an add: who asks, what they may read (§8.1), and
- * their integrations, read from the store once for the call. `Owner` is a
- * string for an add, which needs a person.
- */
 class FoundServersCaller<Owner extends string | null = string | null> {
-  /** `host.admin`: the caller reads the files of the host's OS user, and may add a command (§8.1, §7.2). */
   readonly isHostAdmin: boolean
   readonly projectRoot: string | null
   private listed: Integration[] | null = null
 
   constructor(private readonly store: IntegrationStore, readonly principal: Principal, readonly ownerKey: Owner, projectPath: string | undefined) {
     this.isHostAdmin = mayRunCommands(principal)
-    // A chat has no project, so no project file (docs/plans/projectless-chat.md); its folder is the host's own.
     this.projectRoot = projectPath && !isChat(projectPath) ? resolveProjectRoot(resolveHomePath(projectPath)) : null
   }
 
-  /** What this caller may read, as the key of the list cache. */
   get cacheKey(): string {
     return `${this.isHostAdmin ? 'user' : 'project'}\u0000${this.projectRoot ?? ''}`
   }
@@ -131,19 +111,6 @@ class FoundServersCaller<Owner extends string | null = string | null> {
   }
 }
 
-/**
- * The MCP servers in the config files of this host (docs/plans/mcp-first-class.md
- * §8): one reader for each file kind under `found/`, the merge by address, the
- * state of each found server for the caller, and the add. It reads on request,
- * keeps an answer for 10 seconds, and has no file watcher. Nothing is added
- * without the person's add: a command in a cloned repository is code that
- * would run on the host.
- *
- * Who sees what (§8.1): a project's files, for a person who may use the
- * project; the files of the host's OS user, for a person with `host.admin`,
- * who may run a command as that user anyway. A member's own seat home is not
- * read.
- */
 export class FoundServers {
   private readonly cache = new Map<string, { at: number; read: FileRead }>()
 
@@ -158,12 +125,6 @@ export class FoundServers {
     return { servers: withRunning(servers, local.servers, caller.integrations), files: read.files, portScan: local.portScan, mayChange }
   }
 
-  /**
-   * Starts a found server once and reads its tools (§8.8). The host reads the
-   * files again: the command that runs is the file's, never the client's copy,
-   * and another fingerprint runs nothing. A server on the loopback is reached
-   * at its address with no credential.
-   */
   async test(principal: Principal, request: IntegrationFoundTestRequest): Promise<IntegrationFoundTestResult> {
     const caller = new FoundServersCaller(this.deps.store, principal, null, request.projectPath)
     const found = await this.freshEntry(caller, request)
@@ -181,12 +142,6 @@ export class FoundServers {
     return { kind: 'tools', tools: await testFoundServer(server.transport, NO_SECRETS, '~') }
   }
 
-  /**
-   * Turns a found server off or on in one of its files, or deletes its entry
-   * there (§8.8). The host reads the files again and finds the entry the
-   * person saw; the client's path only names it. The writer is the tool's own
-   * where it has one (`found/config-writes.ts`).
-   */
   async change(principal: Principal, request: IntegrationFoundChangeRequest): Promise<IntegrationFoundChangeResult> {
     const caller = new FoundServersCaller(this.deps.store, principal, null, request.projectPath)
     const found = await this.freshEntry(caller, request)
@@ -195,13 +150,11 @@ export class FoundServers {
     if (!place) return { kind: 'found-changed' }
     const writes = this.deps.configWrites ?? new ConfigWrites()
     await writes.apply(place, request.change, { projectRoot: caller.projectRoot, claudeJsonPath: this.userFiles()[0]!.path, home: this.home() })
-    // Every caller's answer can hold this entry.
     this.cache.clear()
     log.info('integration_found_changed', { file: place.file, scope: place.scope, change: request.change })
     return { kind: 'saved' }
   }
 
-  /** The found server the person saw, read from the files again; null when it is gone or its entry changed. */
   private async freshEntry(caller: FoundServersCaller, request: { foundId: string; fingerprint: string }): Promise<{ server: FoundServer; merged: MergedEntry } | null> {
     const read = await this.readFiles(caller)
     this.cache.delete(caller.cacheKey)
@@ -209,11 +162,6 @@ export class FoundServers {
     return found && found.server.fingerprint === request.fingerprint ? found : null
   }
 
-  /**
-   * Adds a server that runs on the loopback (§9.2) through the probe and
-   * `addServer`, exactly as a typed loopback URL. Another process on
-   * the port, or another answer, adds nothing: the person approves what they saw.
-   */
   private async addRunning(caller: FoundServersCaller<string>, request: IntegrationFoundAddRequest): Promise<IntegrationFoundAddResult> {
     const running = (await this.deps.local?.runningNow())?.servers ?? []
     const server = running.map((entry) => portServer(entry, caller.integrations)).find((candidate) => candidate.foundId === request.foundId)
@@ -224,11 +172,6 @@ export class FoundServers {
     return { kind: 'saved', integration }
   }
 
-  /**
-   * Reads the files again and adds what the person saw (§8.3), or takes the
-   * change of a `changed` one. Another fingerprint adds nothing. A command
-   * needs `host.admin` and does not start.
-   */
   async add(principal: Principal, ownerKey: string, request: IntegrationFoundAddRequest): Promise<IntegrationFoundAddResult> {
     const caller = new FoundServersCaller(this.deps.store, principal, ownerKey, request.projectPath)
     const read = await this.readFiles(caller)
@@ -247,7 +190,6 @@ export class FoundServers {
       ? this.saveCommand(caller, server.name, server.transport, existing, projectPath, references)
       : await this.saveUrl(caller, server.name, server.transport.kind === 'http' ? server.transport.url : '', existing, projectPath, merged.oauthClientId, references, merged.secrets.authorization !== undefined)
     const copied = request.useFileValues ? await this.copyValues(integration, ownerKey, merged.secrets) : 0
-    // Names and counts only: a command, an argument, or a value can hold a secret.
     log.info('integration_found_added', { integrationId: integration.id, files: server.foundIn.map((place) => place.kind === 'file' ? place.file : 'port'), project: server.projectOnly, changed: existing !== null, copiedValues: copied })
     const needsValues = integration.auth.kind === 'env' && integration.auth.names.length > 0 && this.deps.connections.environmentFor(integration.id, ownerKey) === null
     return needsValues ? { kind: 'saved', integration, needsValues } : { kind: 'saved', integration }
@@ -259,14 +201,12 @@ export class FoundServers {
     if (transport.cwd) launch.cwd = transport.cwd
     const envNames = transport.envNames.filter((name) => !references.some(([referenceName]) => name === referenceName))
     if (!existing) return this.deps.writes.addCommand(caller.principal, caller.ownerKey, { name, launch, envNames, projectPath }, { hostReferences: references })
-    // A project command keeps running in its project when the file names no folder (§8.4).
     launch.cwd ??= existing.launch?.cwd
     const names = existing.auth.kind === 'env' ? existing.auth.names : []
     const sameNames = names.length === envNames.length && names.every((envName) => envNames.includes(envName))
     return this.deps.writes.changeCommand(existing, { launch, envNames: sameNames ? undefined : envNames }, caller.principal, references)
   }
 
-  /** A new server takes the file's static OAuth client, if any; it applies only when the probe finds OAuth. */
   private async saveUrl(caller: FoundServersCaller<string>, name: string, url: string, existing: Integration | null, projectPath: string | undefined, clientId: string | undefined, references: HostCredentialReference[], hasLiteralAuthorization: boolean): Promise<Integration> {
     if (references.length) {
       const names = references.map(([header]) => header)
@@ -280,13 +220,6 @@ export class FoundServers {
     return this.deps.writes.changeServer(existing, { url, auth: (await probeForWrite(url)).auth }, caller.principal)
   }
 
-  /**
-   * The file's plain values become the person's connection, on the host
-   * (§8.3, step 4). A command takes them only when the file gives a value for
-   * each of its names; otherwise the values form asks for all of them. A
-   * server at a URL takes a fixed Authorization header as the person's key
-   * when the probe decided `bearer`. The number copied, never a value.
-   */
   private async copyValues(integration: Integration, ownerKey: string, secrets: EntrySecrets): Promise<number> {
     if (integration.auth.kind === 'env') {
       const names = integration.auth.names
@@ -303,7 +236,6 @@ export class FoundServers {
       await this.deps.connections.submitKey(integration, ownerKey, secrets.authorization.replace(/^(bearer|basic)\s+/i, ''))
       return 1
     } catch (error) {
-      // The server is added; the person enters a key that works when they connect.
       log.warn('integration_found_key_refused', { integrationId: integration.id, error: error instanceof Error ? error.message : String(error) })
       return 0
     }
@@ -314,7 +246,6 @@ export class FoundServers {
     const cached = this.cache.get(caller.cacheKey)
     if (!refresh && cached && now - cached.at < LIST_CACHE_MS) return cached.read
     const read = await this.readFiles(caller)
-    // The cache keeps names only: the values the files hold are read again at an add.
     const kept: FileRead = { files: read.files, entries: read.entries.map((entry) => ({ ...entry, secrets: NO_SECRETS })) }
     this.cache.delete(caller.cacheKey)
     this.cache.set(caller.cacheKey, { at: now, read: kept })
@@ -346,7 +277,6 @@ export class FoundServers {
     read.files.push({ file: spot.file, scope, path: this.displayPath(spot.path), servers: entries.length })
   }
 
-  /** Claude Code's file holds the user's servers, and each project's own under its path (`projects["<path>"]`). */
   private async readClaudeJson(read: FileRead, spot: ConfigFileSpot, projectRoot: string | null): Promise<void> {
     const config = await this.parsedFile(read, spot, 'user')
     if (!config) return
@@ -354,13 +284,11 @@ export class FoundServers {
     const entries = jsonServers(config.mcpServers, { kind: 'file', file: 'claude-json', scope: 'user', path, filePath: spot.path })
     const project = projectRoot ? config.projects?.[projectRoot] : undefined
     if (project) entries.push(...jsonServers(project.mcpServers, { kind: 'file', file: 'claude-json', scope: 'project', path, filePath: spot.path }))
-    // Claude Code turns a server off for one project: its own entries by one list, the project's `.mcp.json` ones by another.
     if (project) markTurnedOff(read.entries.concat(entries), { disabledMcpServers: project.disabledMcpServers ?? [], disabledMcpjsonServers: project.disabledMcpjsonServers ?? [] })
     read.entries.push(...entries)
     read.files.push({ file: 'claude-json', scope: 'user', path, servers: entries.length })
   }
 
-  /** The parsed file, or null when it is not there or could not be read; a file that could not be read is listed with why. */
   private async parsedFile(read: FileRead, spot: ConfigFileSpot, scope: 'user' | 'project'): Promise<JsonConfig | null> {
     const path = this.displayPath(spot.path)
     let file
@@ -382,7 +310,6 @@ export class FoundServers {
     return parsed.config
   }
 
-  /** Codex reads its own files and applies its own rule for a trusted project (§8.1). */
   private async readCodex(read: FileRead, caller: FoundServersCaller): Promise<void> {
     if (!this.deps.codexLayers || (!caller.isHostAdmin && !caller.projectRoot)) return
     let layers: unknown[]
@@ -390,7 +317,6 @@ export class FoundServers {
       layers = await this.deps.codexLayers(caller.projectRoot)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // A host with no Codex has no Codex files to show.
       if (/ENOENT|not found|not installed/i.test(message)) return
       log.warn('integration_found_codex_unread', { error: message })
       read.files.push({ file: 'codex-config', scope: caller.isHostAdmin ? 'user' : 'project', path: '~/.codex/config.toml', servers: 0, problem: 'Codex did not answer, so its config was not read.' })
@@ -403,7 +329,6 @@ export class FoundServers {
     }
   }
 
-  /** The found servers of these entries, for this caller, with the merged entry each came from. */
   private foundServers(entries: ConfigEntry[], caller: FoundServersCaller): Array<{ server: FoundServer; merged: MergedEntry }> {
     const projectKey = caller.projectRoot ? resolveProjectKey(caller.projectRoot) : null
     return mergeByAddress(entries)
@@ -419,7 +344,6 @@ export class FoundServers {
       foundId: hash(JSON.stringify([merged.key, projectOnly ? projectKey : null])),
       fingerprint: hash(JSON.stringify([merged.transport, projectOnly, merged.expands, [...merged.hostReferences]])),
       name: merged.first.place.name,
-      // What the caller may change in each file: a host administrator only, as an add of a command (§8.8).
       foundIn: merged.places.map((place) => caller.isHostAdmin ? { ...place, canTurnOff: canChange(place, 'turn-off', projectRoot), canDelete: canChange(place, 'delete', projectRoot) } : place),
       transport,
       state: 'new',
@@ -430,7 +354,6 @@ export class FoundServers {
     const unsupported = transport.kind === 'sse' ? 'sse' : merged.expands ? 'expansion' : null
     if (unsupported) return { ...server, state: 'unsupported', unsupported }
     if (merged.hostReferences.size && !caller.isHostAdmin) return { ...server, state: 'unsupported', unsupported: 'not-allowed' }
-    // The address rule of the CLI skip (§8.5): a server shown as added is one whose CLI copy a run leaves out.
     const added = integrations.find((integration) => transport.kind === 'stdio'
       ? integration.url === merged.key
       : integration.kind === 'mcp' && sameServerAddress({ kind: 'url', url: integration.url }, { kind: 'url', url: transport.url }))
@@ -440,7 +363,6 @@ export class FoundServers {
       if (!caller.isHostAdmin) return { ...server, state: 'unsupported', unsupported: 'not-allowed' }
       if (!findsProgram(transport.command, transport.cwd ?? (projectOnly && projectRoot ? projectRoot : '~'))) server.commandMissing = true
     }
-    // Added from this entry before, by its name, kind, and scope, with another command or URL now.
     const changed = integrations.find((integration) => integration.name === server.name && integration.kind === (transport.kind === 'stdio' ? 'stdio' : 'mcp') && integration.projectKey === scopeKey)
     return changed ? { ...server, state: 'changed', integrationId: changed.id } : server
   }
@@ -451,7 +373,6 @@ export class FoundServers {
     return JSON.stringify([...merged.hostReferences]) === JSON.stringify(saved) ? 'added' : 'changed'
   }
 
-  /** The files of a project (§8.1). No link may leave the project's root. */
   private projectFiles(root: string): ConfigFileSpot[] {
     return [
       { file: 'mcp-json', path: join(root, '.mcp.json'), folder: root, maxBytes: MAX_CONFIG_FILE_BYTES },
@@ -460,12 +381,6 @@ export class FoundServers {
     ]
   }
 
-  /**
-   * The files of the Solus server's OS user (§8.1). Claude Code keeps
-   * `.claude.json` in `CLAUDE_CONFIG_DIR` when it is set. VS Code keeps the
-   * default profile's `mcp.json` in its user folder; Claude Desktop its config
-   * in its application folder.
-   */
   private userFiles(): ConfigFileSpot[] {
     const home = this.home()
     const env = this.deps.env ?? process.env
@@ -476,7 +391,6 @@ export class FoundServers {
       claudeDir
         ? { file: 'claude-json', path: join(claudeDir, '.claude.json'), folder: claudeDir, maxBytes: MAX_CLAUDE_JSON_BYTES }
         : { file: 'claude-json', path: join(home, '.claude.json'), folder: home, maxBytes: MAX_CLAUDE_JSON_BYTES },
-      // agy's global file, where it reads servers in a terminal (`--gemini-dir` defaults to `~/.gemini`).
       { file: 'antigravity-config', path: join(home, '.gemini', 'config', 'mcp_config.json'), folder: home, maxBytes: MAX_CONFIG_FILE_BYTES },
       { file: 'cursor', path: join(home, '.cursor', 'mcp.json'), folder: home, maxBytes: MAX_CONFIG_FILE_BYTES },
       { file: 'vscode', path: join(appData, 'Code', 'User', 'mcp.json'), folder: appData, maxBytes: MAX_CONFIG_FILE_BYTES },
@@ -484,7 +398,6 @@ export class FoundServers {
     ]
   }
 
-  /** A host path as the person reads it: `~` for the home folder. */
   private displayPath(path: string): string {
     const home = this.home()
     return isInsideRoot(home, path) ? `~${path.slice(resolve(home).length).replaceAll('\\', '/')}` : path
@@ -499,11 +412,6 @@ export class FoundServers {
   }
 }
 
-/**
- * The servers of the files with the ones that run on the loopback (§9.2). A
- * file's entry with the same local address gains the port; any other running
- * server is its own row, in the order of the file rows.
- */
 function withRunning(servers: FoundServer[], running: RunningMcpServer[], integrations: Integration[]): FoundServer[] {
   const rows = [...servers]
   for (const entry of running) {
@@ -519,17 +427,14 @@ function withRunning(servers: FoundServer[], running: RunningMcpServer[], integr
   return rows.sort(listOrder)
 }
 
-/** The order of the list: by name, with the rows that cannot be added last, so the person reads the ones they can act on first. */
 function listOrder(a: FoundServer, b: FoundServer): number {
   return Number(a.state === 'unsupported') - Number(b.state === 'unsupported') || a.name.localeCompare(b.name) || a.foundId.localeCompare(b.foundId)
 }
 
-/** A server that runs on the loopback as a found server of the caller: `added` when they have an integration at the same local address. */
 function portServer(entry: RunningMcpServer, integrations: Integration[]): FoundServer {
   const info = entry.place.serverInfo
   const server: FoundServer = {
     foundId: hash(JSON.stringify(['port', entry.place.runningServerId, entry.place.endpointId])),
-    // Another answer from the same process (another path or name) is another approval.
     fingerprint: hash(JSON.stringify([entry.url, info ?? null])),
     name: (info?.title ?? info?.name ?? entry.place.processName).slice(0, 200) || `Port ${entry.place.port}`,
     foundIn: [entry.place],
@@ -542,7 +447,6 @@ function portServer(entry: RunningMcpServer, integrations: Integration[]): Found
   return added ? { ...server, state: 'added', integrationId: added.id } : server
 }
 
-/** The address that names a found server, as an integration's `url` would. */
 function addressOf(entry: ConfigEntry): string {
   const transport = entry.transport
   if (!transport) return `invalid:${entry.place.path}\u0000${entry.place.scope}\u0000${entry.place.name}`
@@ -554,7 +458,6 @@ function mergeByAddress(entries: ConfigEntry[]): MergedEntry[] {
   const userAddresses = new Set(entries.filter((entry) => entry.place.scope === 'user').map(addressOf))
   for (const entry of entries) {
     const key = addressOf(entry)
-    // A project file cannot put host credential references on a user's global integration.
     const references = entry.place.scope === 'project' && userAddresses.has(key) ? [] : entry.hostReferences ?? []
     const existing = merged.get(key)
     if (!existing) {
@@ -566,18 +469,15 @@ function mergeByAddress(entries: ConfigEntry[]): MergedEntry[] {
   return [...merged.values()]
 }
 
-/** One more file's entry of the same address: its places, names, and values join the first. */
 function mergeInto(existing: MergedEntry, entry: ConfigEntry, references: HostCredentialReference[]): void {
   existing.places.push(entry.place)
   existing.expands ||= entry.expands
   mergeCredentials(existing, entry, references)
   existing.oauthClientId ??= entry.oauthClientId
-  // The same command in two files may name different variables: it needs every one.
   if (existing.transport?.kind === 'stdio' && entry.transport?.kind === 'stdio') addNew(existing.transport.envNames, entry.transport.envNames)
   if (existing.transport?.kind === 'http' && entry.transport?.kind === 'http') addNew(existing.transport.headerNames, entry.transport.headerNames)
 }
 
-/** The first available value or reference for each name wins. */
 function mergeCredentials(existing: MergedEntry, entry: ConfigEntry, references: HostCredentialReference[]): void {
   for (const [name, value] of entry.secrets.env) {
     if (existing.hostReferences.has(name)) continue
@@ -599,7 +499,6 @@ function addNew(names: string[], more: string[]): void {
   for (const name of more) if (!names.includes(name)) names.push(name)
 }
 
-/** Marks the entries Claude Code does not load in the caller's project (§8.8). */
 function markTurnedOff(entries: ConfigEntry[], lists: ClaudeProjectLists): void {
   for (const { place } of entries) {
     const list = place.file === 'claude-json' ? lists.disabledMcpServers : place.file === 'mcp-json' ? lists.disabledMcpjsonServers : null
@@ -611,10 +510,6 @@ function hash(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 32)
 }
 
-/**
- * Whether the host has the program a command names: a path, against its
- * folder, or a name on the login shell's PATH. It only looks; it never runs it.
- */
 function findsProgram(command: string, cwd: string): boolean {
   if (command.includes('/') || command.includes('\\')) return isFile(isAbsolute(command) ? command : resolve(resolveHomePath(cwd), command))
   const suffixes = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']

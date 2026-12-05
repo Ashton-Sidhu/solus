@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** One row of the directory: the app's logo, name, and line, and on the
-   *  right what it stands at (`AppRowState`). The whole row opens and closes
-   *  it in place; open, it shows `OutsideAppPanel`, and its Connect reads
-   *  Cancel. */
   import { Check as CheckIcon, Plus as PlusIcon } from "@lucide/svelte";
   import type { OutsideAppGuide } from "@solus/contracts/outside-apps";
   import type { AppGrant, AppRowState } from "../lib/outside-apps-directory";
@@ -12,12 +8,10 @@
   interface Props {
     serverId: string;
     hostName: string;
-    /** Null for Another MCP app. */
     guide: OutsideAppGuide | null;
     name: string;
     line: string;
     state: AppRowState;
-    /** Why the person's organization does not allow the app; null when it does. */
     denial: string | null;
     grants: readonly AppGrant[];
     onHostComputer: boolean;

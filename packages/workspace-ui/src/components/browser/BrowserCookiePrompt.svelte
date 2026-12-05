@@ -8,20 +8,12 @@
   import BrowserCookieImport from "./BrowserCookieImport.svelte";
   import { offersCookieImport } from "./lib/profiles";
 
-  /**
-   * The offer to import cookies, made when the browser opens with no page. It
-   * asks the host first and appears only when a browser there has cookies to
-   * import, so it never leads to "Nothing to import". The import itself is the
-   * same consented flow the profile chip opens (ADR 0025, 0026).
-   */
 
   interface Props {
     serverId: string;
     projectRoot: string | undefined;
     profileId: string;
     profileName: string;
-    /** `remember` is true when the prompt must not come back on this device:
-     *  the user pressed "Don't show again" or went on to import. */
     onClose: (remember: boolean) => void;
   }
 
@@ -33,8 +25,6 @@
 
   $effect(() => {
     let current = true;
-    // A failed scan is not the user's problem here: the prompt stays away and
-    // the profile chip still offers the import.
     void browserStore
       .cookieSources(serverId)
       .then((scan) => {
@@ -46,13 +36,10 @@
     };
   });
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => isOffered });
 </script>
 
 {#if isOffered}
-  <!-- Escape belongs on the dialog itself, as on the close confirmation: a key
-       spent here must not also close the pane. -->
   <div
     class="absolute inset-0 z-20 flex items-center justify-center modal-backdrop p-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
     role="presentation"
@@ -82,8 +69,6 @@
         />
       {:else}
         <div class="flex flex-col items-center text-center">
-          <!-- Every browser Solus reads, not only the ones found: the row says
-               where cookies can come from. -->
           <div class="flex items-center gap-3">
             {#each BROWSER_COOKIE_BROWSERS as browser (browser)}
               <BrowserBrandMark {browser} class="size-10" />

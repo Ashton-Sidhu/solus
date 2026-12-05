@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * The URL form of Add server (docs/plans/mcp-add-server.md): the address and
-   * the name, then Authentication with the fields of each choice. OAuth shows
-   * the client, the scopes, and the callback URL to register; Automatic keeps
-   * them folded, since they apply only when the server turns out to use OAuth.
-   * Headers takes a name and a value for each header. The caller owns the form
-   * element and its buttons.
-   */
   import { untrack } from "svelte";
   import { Check, ChevronRight, Copy, Plus, X } from "@lucide/svelte";
   import { AUTH_CHOICES, takesOAuthFields } from "@solus/contracts/integrations/auth-choice";
@@ -18,7 +10,6 @@
 
   interface Props {
     form: McpAddressForm;
-    /** The host's OAuth callback URL, for a person who registers their own OAuth app. */
     callbackUrl: string;
     disabled?: boolean;
   }
@@ -26,7 +17,6 @@
   let { form, callbackUrl, disabled = false }: Props = $props();
 
   let isCopied = $state(false);
-  /** The OAuth settings of Automatic: folded until opened, or until one is filled or refused. */
   let isOAuthOpen = $state(untrack(() => !!form.clientId || !!form.scopes));
   const choice = $derived(AUTH_CHOICES.find((each) => each.kind === form.authKind) ?? AUTH_CHOICES[0]);
   const showsOAuth = $derived(form.authKind === "oauth" || (takesOAuthFields(form.authKind) && (isOAuthOpen || !!form.problemOf("clientId") || !!form.problemOf("scopes"))));
@@ -93,7 +83,6 @@
   {/if}
 
   {#if takesOAuthFields(form.authKind)}
-    <!-- Hidden, not unmounted: what was typed stays while the section is closed. -->
     <div id="mcp-address-oauth" class="flex flex-col gap-3.5 {form.authKind === 'automatic' ? 'border-l border-border pl-3.5' : ''} {showsOAuth ? '' : 'hidden'}">
       <div class="flex flex-col gap-1.5">
         {@render label("mcp-address-client-id", "Client ID")}

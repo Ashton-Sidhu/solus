@@ -1,31 +1,20 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { codebaseBadgeSchema, type CodebaseBadge } from '@solus/contracts/codebase-badge'
-import { CODEBASE_ROOTS_MAX, CODEBASE_ROOTS_MIN, codebaseRootSchema, hasEnoughRoots, type Codebase, type CodebaseListOptions, type CodebaseRoot } from '@solus/contracts/codebases'
-import { codebaseRootKey, codebasesHolding } from '@solus/client-core/codebases'
+import { codebaseProjectSchema, type CodebaseProject } from '@solus/contracts/shared-projects'
+import { CODEBASE_ROOTS_MAX, codebaseRootSchema, hasEnoughFolders, type Codebase, type CodebaseListOptions, type CodebaseRoot } from '@solus/contracts/codebases'
+import { codebaseRootKey, codebasesHolding, newRootHeldElsewhere } from '@solus/client-core/codebases'
 import { isAbsoluteHostPath, isInsideHostPath } from '@solus/contracts/host-path'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { organizationForNew, recordScopeOf, type RecordScope } from '../../admission/principal'
 import { hostUserKey } from '../../host/host-user'
 import { getDatabase } from '../../db/database'
+import { runOneAtATime } from '../../lib/concurrency'
+import { createLogger } from '../../logger'
 import { scopeClause } from '../scope'
 import { codebases } from './schema'
 
-/**
- * The codebases this host keeps (docs/plans/codebases.md §5 and decision 6).
- * Each host has the full record of each codebase. A copy moves between hosts
- * as a whole, and the copy with the newest `updatedAt` wins, so a save never
- * changes the copy it stores: two hosts that have the same `updatedAt` have
- * the same record. A delete is a tombstone (`deletedAt`): a client makes it
- * and saves it as each other copy, so it moves as a save does.
- *
- * A codebase that is not deleted has two or more roots, or one container
- * root (decision 14): one project is never a codebase. A stored row that is
- * not deleted and has fewer roots is not a codebase, so no read answers it.
- *
- * A read names its scope. A write names one organization. The id of a
- * codebase names one row, and its organization never changes.
- */
+const log = createLogger('codebases', 'codebases.ts')
 
 const codebaseRowSchema = z.object({
   id: z.string(),
@@ -34,13 +23,13 @@ const codebaseRowSchema = z.object({
   updated_at: z.number(),
   deleted_at: z.number().nullable(),
   badge: z.string().nullable().transform(parseStoredBadge),
+  project: z.string().nullable().transform(parseStoredProject),
 })
 
 type CodebaseRow = z.infer<typeof codebaseRowSchema>
 
-const CODEBASE_COLUMNS = sql`id, name, roots, updated_at, deleted_at, badge`
+const CODEBASE_COLUMNS = sql`id, name, roots, updated_at, deleted_at, badge, project`
 
-/** The stored roots of a row. A value that cannot be read is no roots; the next save replaces it. */
 function parseStoredRoots(stored: string): CodebaseRoot[] {
   try {
     return codebaseRootSchema.array().parse(JSON.parse(stored))
@@ -49,7 +38,6 @@ function parseStoredRoots(stored: string): CodebaseRoot[] {
   }
 }
 
-/** The stored badge of a row. A value that cannot be read is no badge: the codebase takes its colour and icon from its name. */
 function parseStoredBadge(stored: string | null): CodebaseBadge | undefined {
   if (!stored) return undefined
   try {
@@ -59,21 +47,29 @@ function parseStoredBadge(stored: string | null): CodebaseBadge | undefined {
   }
 }
 
+function parseStoredProject(stored: string | null): CodebaseProject | undefined {
+  if (!stored) return undefined
+  try {
+    return codebaseProjectSchema.parse(JSON.parse(stored))
+  } catch {
+    return undefined
+  }
+}
+
 function codebaseFromRow(row: CodebaseRow): Codebase {
   const codebase: Codebase = { id: row.id, name: row.name, roots: row.roots, updatedAt: row.updated_at, deletedAt: row.deleted_at }
   if (row.badge) codebase.badge = row.badge
+  if (row.project) codebase.project = row.project
   return codebase
 }
 
-/** A row that a read answers: a tombstone, or a codebase with the least number of roots, or with a container root. */
 function isCodebase(codebase: Codebase): boolean {
-  return codebase.deletedAt !== null || hasEnoughRoots(codebase.roots)
+  return codebase.deletedAt !== null || hasEnoughFolders(codebase)
 }
 
 type CodebaseListener = () => void
 const changedListeners = new Set<CodebaseListener>()
 
-/** Hear each save that changed a row. A delete is a save of a tombstone. */
 export function onCodebasesChanged(listener: CodebaseListener): () => void {
   changedListeners.add(listener)
   return () => changedListeners.delete(listener)
@@ -83,7 +79,6 @@ function emitChanged(): void {
   for (const listener of changedListeners) listener()
 }
 
-/** The codebases in the scope of the reader, by name. A deleted one is left out unless `includeDeleted` is true. */
 export async function listCodebases(scope: RecordScope, options: CodebaseListOptions = {}): Promise<Codebase[]> {
   const rows = codebaseRowSchema.array().parse(await getDatabase().all(sql`
     SELECT ${CODEBASE_COLUMNS} FROM ${codebases}
@@ -93,7 +88,6 @@ export async function listCodebases(scope: RecordScope, options: CodebaseListOpt
   return rows.map(codebaseFromRow).filter(isCodebase)
 }
 
-/** The stored row of an id in the scope of the reader, whatever it holds. */
 async function storedCodebase(scope: RecordScope, codebaseId: string): Promise<Codebase | null> {
   const row = codebaseRowSchema.nullish().parse(await getDatabase().get(sql`
     SELECT ${CODEBASE_COLUMNS} FROM ${codebases}
@@ -102,13 +96,11 @@ async function storedCodebase(scope: RecordScope, codebaseId: string): Promise<C
   return row ? codebaseFromRow(row) : null
 }
 
-/** One codebase in the scope of the reader, deleted or not. Null when the host has no copy. */
 export async function getCodebase(scope: RecordScope, codebaseId: string): Promise<Codebase | null> {
   const stored = await storedCodebase(scope, codebaseId)
   return stored && isCodebase(stored) ? stored : null
 }
 
-/** The rules of a codebase that the wire schema does not check. Throws a message for the person. */
 function assertValidCodebase(codebase: Codebase): void {
   if (!codebase.name.trim()) throw new Error('A codebase needs a name.')
   if (codebase.roots.length > CODEBASE_ROOTS_MAX) throw new Error(`A codebase has at most ${CODEBASE_ROOTS_MAX} folders.`)
@@ -119,10 +111,9 @@ function assertValidCodebase(codebase: Codebase): void {
     if (seen.has(key)) throw new Error(`"${root.path}" is in the codebase two times.`)
     seen.add(key)
   }
-  // A tombstone keeps the roots that its codebase had: the rules below are for a codebase that is not deleted.
   if (codebase.deletedAt !== null) return
-  if (!hasEnoughRoots(codebase.roots)) {
-    throw new Error(`A codebase has at least ${CODEBASE_ROOTS_MIN} folders, or one folder that holds two or more repositories. One folder is a project.`)
+  if (!hasEnoughFolders(codebase)) {
+    throw new Error('A project has at least one folder.')
   }
   for (const root of codebase.roots) {
     const holder = codebase.roots.find((other) => other !== root && other.installationId === root.installationId && isInsideHostPath(other.path, root.path))
@@ -130,22 +121,30 @@ function assertValidCodebase(codebase: Codebase): void {
   }
 }
 
-/**
- * Save a copy of a codebase in `organizationId`. The incoming copy replaces
- * the stored one only when its `updatedAt` is newer. Answers the copy the host
- * keeps. A copy of a deleted codebase (a tombstone) is saved by the same rule.
- * `createdBy` applies only when this save makes the row.
- */
-export async function saveCodebase(organizationId: string, createdBy: string, codebase: Codebase): Promise<Codebase> {
+async function assertFoldersFree(organizationId: string, codebase: Codebase): Promise<void> {
+  if (codebase.deletedAt !== null) return
+  const stored = await storedCodebase(organizationId, codebase.id)
+  if (stored && codebase.updatedAt <= stored.updatedAt) return
+  const refusal = newRootHeldElsewhere(await listCodebases(organizationId), codebase, stored?.deletedAt === null ? stored : null)
+  if (refusal) throw new Error(refusal)
+}
+
+export function saveCodebase(organizationId: string, createdBy: string, codebase: Codebase): Promise<Codebase> {
   assertValidCodebase(codebase)
+  return runOneAtATime(`codebase-save:${organizationId}`, () => writeCodebase(organizationId, createdBy, codebase))
+}
+
+async function writeCodebase(organizationId: string, createdBy: string, codebase: Codebase): Promise<Codebase> {
+  await assertFoldersFree(organizationId, codebase)
   const db = getDatabase()
   const written = await db.run(sql`
-    INSERT INTO ${codebases} (id, organization_id, created_by, name, roots, updated_at, deleted_at, badge)
-    VALUES (${codebase.id}, ${organizationId}, ${createdBy}, ${codebase.name}, ${JSON.stringify(codebase.roots)}, ${codebase.updatedAt}, ${codebase.deletedAt}, ${codebase.badge ? JSON.stringify(codebase.badge) : null})
+    INSERT INTO ${codebases} (id, organization_id, created_by, name, roots, updated_at, deleted_at, badge, project)
+    VALUES (${codebase.id}, ${organizationId}, ${createdBy}, ${codebase.name}, ${JSON.stringify(codebase.roots)}, ${codebase.updatedAt}, ${codebase.deletedAt}, ${codebase.badge ? JSON.stringify(codebase.badge) : null}, ${codebase.project ? JSON.stringify(codebase.project) : null})
     ON CONFLICT (id) DO UPDATE SET
       name = excluded.name,
       roots = excluded.roots,
       badge = excluded.badge,
+      project = excluded.project,
       updated_at = excluded.updated_at,
       deleted_at = excluded.deleted_at
     WHERE codebases.organization_id = excluded.organization_id AND excluded.updated_at > codebases.updated_at
@@ -156,29 +155,26 @@ export async function saveCodebase(organizationId: string, createdBy: string, co
   return kept
 }
 
-/**
- * The codebases, not deleted, that cover `path` on the host `installationId`:
- * `path` is a root, or it is inside a root. One folder can be in several
- * codebases (decision 5).
- */
+const loggedOverlaps = new Set<string>()
+
 export async function codebasesOfFolder(scope: RecordScope, installationId: string, path: string): Promise<Codebase[]> {
-  return codebasesHolding(await listCodebases(scope), { installationId, path })
+  const holders = codebasesHolding(await listCodebases(scope), { installationId, path })
+  const codebaseIds = holders.map((codebase) => codebase.id).sort()
+  const overlapKey = codebaseIds.join('\n')
+  if (codebaseIds.length > 1 && !loggedOverlaps.has(overlapKey)) {
+    loggedOverlaps.add(overlapKey)
+    log.warn('codebase_overlap', { codebaseIds, path })
+  }
+  return holders
 }
 
-/** The codebases as one person reads and changes them. */
 export interface ActorCodebases {
   list(options?: CodebaseListOptions): Promise<Codebase[]>
   get(codebaseId: string): Promise<Codebase | null>
   ofFolder(installationId: string, path: string): Promise<Codebase[]>
-  /** A save in the organization of a new record of the person. When it makes the row, the person is its creator. */
   save(codebase: Codebase): Promise<Codebase>
 }
 
-/**
- * The codebases in the scope of `actor`. A read names the scope of the
- * person, and a save names the organization and the creator of the person,
- * so each caller does not build them. The scope is read at each call.
- */
 export function codebasesFor(actor: Actor): ActorCodebases {
   return {
     list: (options) => listCodebases(recordScopeOf(actor.principal), options),

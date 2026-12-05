@@ -9,7 +9,6 @@ import {
   type ThreadLink,
 } from "./threadLinks.ts";
 
-/** @public */
 export function unknownThreadLinkLabel(
   link: ThreadLink,
   messageEnvironmentId: EnvironmentId,
@@ -20,11 +19,6 @@ export function unknownThreadLinkLabel(
     : resolve(msg("Thread on another machine"));
 }
 
-/**
- * Writes each link with its thread's current title, a hosted link as a v2 link. A link `title`
- * cannot resolve becomes plain text, its written label or a neutral one, except a labeled v1
- * link, which may open elsewhere.
- */
 export function relabelThreadLinks(
   markdown: string,
   messageEnvironmentId: EnvironmentId,

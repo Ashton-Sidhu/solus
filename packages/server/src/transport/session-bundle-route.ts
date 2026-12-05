@@ -3,7 +3,6 @@ import { Readable } from 'node:stream'
 import { SESSION_BUNDLE_CONTENT_TYPE, SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../sync/sessions/session-bundle-transfers'
 import type { SessionBundleReceipts } from '../sync/sessions/session-bundle-receipts'
 
-/** Only `bytes=<start>-`: a dropped stream continues from its last byte. Null for each other form. */
 function openRangeStart(range: string): number | null {
   const match = /^bytes=(\d+)-$/.exec(range.trim())
   return match ? Number(match[1]) : null
@@ -14,19 +13,11 @@ function bearerOf(header: string | undefined): string {
   return value.toLowerCase().startsWith('bearer ') ? value.slice(7).trim() : ''
 }
 
-/**
- * Another host downloads the file of one session bundle transfer as one stream
- * (docs/plans/session-storage.md §8). The download secret of the transfer is the
- * credential: `sessionRepositoryBundle` gave it only to a caller with prompt
- * standing. It is in the `Authorization` header, never in the URL.
- */
 export function registerSessionBundleRoute<E extends Env>(
   app: Hono<E>,
   transfers: Pick<SessionBundleTransfers, 'download'> | undefined,
   receipts?: Pick<SessionBundleReceipts, 'upload'>,
 ): void {
-  // A source host pushes the file of one session to this host (docs/plans/continue-on-another-host.md
-  // decision 5). The upload secret from `sessionRepositoryReceive` is the credential, as the download secret is.
   if (receipts) {
     app.put(`${SESSION_BUNDLE_ROUTE_PREFIX}:transferId`, async (c) => {
       const secret = bearerOf(c.req.header('authorization'))
@@ -54,7 +45,6 @@ export function registerSessionBundleRoute<E extends Env>(
       'accept-ranges': 'bytes',
       'cache-control': 'no-store',
     }
-    // SAFETY: a file read stream gives only bytes, so its web stream is a stream of Uint8Array.
     const body = Readable.toWeb(download.stream) as ReadableStream<Uint8Array>
     if (range === undefined) return new Response(body, { status: 200, headers })
     return new Response(body, {

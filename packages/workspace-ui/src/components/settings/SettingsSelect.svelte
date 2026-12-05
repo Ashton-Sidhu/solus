@@ -1,10 +1,4 @@
 <script lang="ts" generics="T extends string">
-  /** A settings row's single-choice control: the current value on a quiet
-   *  bordered trigger, the choices in a radio menu beneath it. One shape for
-   *  every pick-one setting, so a row with three options and a row with eight
-   *  read as the same control. The trigger is the same field as a settings
-   *  input — height, border, fill, and radius — so a row with a choice and a
-   *  row with text read as one form. It is as wide as its choice, not wider. */
   import { ChevronDown as CaretDownIcon } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Button } from "../ui/button";
@@ -23,7 +17,6 @@
     onSelect: (value: T) => void;
     ariaLabel: string;
     disabled?: boolean;
-    /** Toolbar size: fits its label instead of the settings column width. */
     compact?: boolean;
   } = $props();
 
@@ -52,7 +45,6 @@
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <!-- At least as wide as the trigger, and wide enough for the longest choice: a choice is never cut. -->
   <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-max min-w-(--bits-dropdown-menu-anchor-width) max-w-80">
     <DropdownMenu.RadioGroup {value}>
       {#each options as option (option.value)}

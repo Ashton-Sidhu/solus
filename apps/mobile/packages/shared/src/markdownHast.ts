@@ -54,11 +54,6 @@ function markStandaloneImages(node: MarkdownImageHastNode) {
 
 const COLOR_SCHEME_MEDIA = /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/i;
 
-/**
- * The renderer resolves an `<img>`'s `src` (workspace files, host media) but never a `<source>`'s
- * `srcset`, which would load unresolved whenever its media matched. A color-scheme source moves
- * onto the `<img>` for the renderer to pick by theme; every source is then dropped.
- */
 function moveColorSchemeSourcesToImage(picture: MarkdownImageHastNode) {
   if (!picture.children) return;
   const image = picture.children.find((child) => child.tagName === "img");
@@ -68,13 +63,10 @@ function moveColorSchemeSourcesToImage(picture: MarkdownImageHastNode) {
     const scheme = typeof media === "string" ? COLOR_SCHEME_MEDIA.exec(media)?.[1] : undefined;
     const srcSet = source.properties?.srcSet;
     const candidate = Array.isArray(srcSet) ? srcSet[0] : srcSet;
-    // A candidate's URL runs to the first space (a descriptor such as `2x` may follow).
     const url =
       typeof candidate === "string" ? candidate.trim().split(/\s/, 1)[0]?.replace(/,+$/, "") : "";
     const key = scheme?.toLowerCase() === "dark" ? "dataDarkSrc" : "dataLightSrc";
-    // As in a browser, the first source that matches a scheme is the one shown.
     if (scheme && url && image.properties?.[key] === undefined) {
-      // The sanitizer reads a drive letter as a protocol; as a file URL it resolves to the same path.
       const value = isWindowsDrivePathHref(url) ? `file:///${url.replaceAll("\\", "/")}` : url;
       image.properties = { ...image.properties, [key]: value };
     }
@@ -107,13 +99,11 @@ export function rehypePreserveImageSourceMeta() {
 
 const IMAGE_SRC_PROTOCOLS = [...(defaultSchema.protocols?.src ?? []), "file", "t3-context"];
 
-// The sanitizer compares schemes case-sensitively, so lowercase accepted editor links first.
 function normalizeLocalEditorHref(href: string): string {
   try {
     const url = new URL(href);
     return isLocalEditorFileUrl(url) ? url.href : href;
   } catch {
-    // Not an absolute URL; the sanitizer decides.
     return href;
   }
 }
@@ -138,14 +128,12 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     "*": (defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
-    // Fence languages plus the two math classes the web chat's math plugin emits.
     code: [
       ["className", /^language-./, "math-inline", "math-display"],
       "dataCodeMeta",
       "dataInlineCode",
     ],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), "dataAlert"],
-    // Spaces typed at the start of a user's line (keepLeadingWhitespace).
     span: [...(defaultSchema.attributes?.span ?? []), "dataLeadingWhitespace"],
     div: [...(defaultSchema.attributes?.div ?? []), ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES],
     a: [...(defaultSchema.attributes?.a ?? []), "dataPullRequestAutolink"],
@@ -166,7 +154,6 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "t3-citation",
       "t3-context",
       THREAD_LINK_PROTOCOL,
-      // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,
     ],
     src: IMAGE_SRC_PROTOCOLS,
@@ -175,7 +162,6 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   },
 } satisfies Schema;
 
-/** Sanitizes one tree with the chat's schema, as the last rehype plugin does. */
 export const sanitizeChatHast = (tree: Root): Root =>
   sanitize(tree, CHAT_MARKDOWN_SANITIZE_SCHEMA) as Root;
 
@@ -186,7 +172,6 @@ export type ChatMarkdownImageProperties = {
   readonly dataLightSrc?: unknown;
 };
 
-/** Keep the authored path for file links and normalize Windows separators for classification. */
 export function chatMarkdownImageSource(
   properties?: ChatMarkdownImageProperties,
   theme?: "dark" | "light",

@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** Who sends the requests (docs/webhooks.md): a known sender fills how Solus
-   *  checks each request, so the person pastes only its secret. Another
-   *  service shows every verification field. The replay key is under
-   *  Advanced, filled from the sender's delivery ID. */
   import Icon from "@iconify/svelte";
   import { ChevronRight as ChevronRightIcon, ShieldAlert as ShieldAlertIcon, ShieldOff as ShieldOffIcon, Webhook as WebhookIcon } from "@lucide/svelte";
   import { ensureIconCollections } from "../../lib/iconify";
@@ -20,9 +16,7 @@
     disabled = false,
   }: {
     draft: WebhookDraft;
-    /** Null until the person chooses one. */
     sender: WebhookSenderId | null;
-    /** A saved webhook with this scheme: an empty secret keeps its secret. */
     hasStoredSecret?: boolean;
     disabled?: boolean;
   } = $props();
@@ -36,7 +30,6 @@
     const next = webhookSender(id);
     sender = id;
     draft.verification = verificationForSender(next, draft.verification);
-    // The replay key follows the sender, unless the person typed their own.
     if (!draft.replayKey || draft.replayKey === previous?.replayKey) draft.replayKey = next.replayKey;
   }
 </script>

@@ -1,6 +1,6 @@
 # Solus multiplayer and cloud: verification map
 
-This directory is the maintained source for verifying every Solus feature that involves more than one person, device, or host, or the cloud. Read this index before driving anything, then use the feature file as the recipe. The account and host design is `docs/adr/0001-standard-authentication.md`; sharing is `docs/plans/host-sharing.md` and `docs/plans/cloud-sharing.md`; organization work is `plans/009-organization-vms.md`; sync is `plans/018` and `plans/020`.
+This directory is the maintained source for verifying every Solus feature that involves more than one person, device, or host, or the cloud. Read this index before driving anything, then use the feature file as the recipe. Sharing is `docs/plans/host-sharing.md` and `docs/plans/cloud-sharing.md`; organization work is `plans/009-organization-vms.md`; sync is `plans/018` and `plans/020`.
 
 ## Baseline preconditions
 
@@ -19,7 +19,7 @@ This directory is the maintained source for verifying every Solus feature that i
 
 - Report the PASS/FAIL table and the evidence location (see `SKILL.md`, Evidence).
 - A failed precondition is a FAIL with its reason, recorded in that feature's `Gotchas`. Never weaken a check.
-- An entry point the Lab cannot reach (a client screen) is reported as "not driven; unit tests: <files>".
+- An entry point the Lab cannot reach (a client screen) is reported as "not driven".
 
 ## Feature entry contract
 

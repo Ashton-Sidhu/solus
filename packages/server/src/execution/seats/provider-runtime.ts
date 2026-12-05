@@ -14,7 +14,6 @@ import { resolveHomePath } from '../../platform/paths'
 import { privateProviderInstances } from './provider-instances'
 
 export interface ProviderRuntime {
-  /** Opaque, private process-pool identity. Never contains credentials or a person key. */
   key: string
   historyReference: string
   binaryPath: string
@@ -23,7 +22,6 @@ export interface ProviderRuntime {
   sharedHomePath?: string
   idleCompaction?: 'onReturn' | 'off'
   autoCompactWindow?: number
-  /** Turn Claude Code auto memory off for this turn. */
   autoMemoryOff?: boolean
   modelProfiles?: Record<string, ModelProfile>
   launch: LaunchOptions
@@ -41,7 +39,6 @@ function privatePath(value: string, home: string, owner: boolean, seatHome?: str
   return expanded
 }
 
-/** Resolve only the caller's launch settings. Running processes keep their captured configuration. */
 export function prepareProviderRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): AgentRunRequest {
   if (!isInstanceProvider(request.provider)) return request
   const scope = captureActingScope()
@@ -50,7 +47,6 @@ export function prepareProviderRun(request: AgentRunRequest, sessionState?: Agen
   const chosen = privateProviderInstances().forRun(scope.personKey, request.provider, sessionState?.sessionId, request.conversation?.kind === 'resume', projectPath ? resolveProjectRoot(resolveHomePath(projectPath)) : undefined)
   const { authEpoch, idleCompaction, autoMemory } = chosen
   const instance = governedInstance(chosen.instance, hostPolicies().forWork(request.organizationId).launch(request.provider))
-  // Google Antigravity's instance has only a binary path and models; its sign-in is its seat's.
   const configured = request.provider === 'antigravity'
     ? hasRuntimeOverrides(instance)
     : request.provider === 'claude-code' || idleCompaction === 'off' || authEpoch > 0 || instance.id !== request.provider || hasRuntimeOverrides(instance)
@@ -84,13 +80,6 @@ export function instanceRuntime(instance: ProviderInstance, seatLaunch?: LaunchO
   return runtime
 }
 
-/**
- * The instance as the policies allow it to launch (plans/030 §6.4). Under a
- * ceiling the policy owns the launch: the person's binary, arguments, environment,
- * and homes are dropped, because a wrapper, a flag, or a variable could turn the
- * provider's approvals off. A launch pin is laid over what remains. The stored
- * instance is not changed.
- */
 export function governedInstance(instance: ProviderInstance, policy: LaunchPolicy): ProviderInstance {
   const { ownsLaunch, pin } = policy
   if (!ownsLaunch && !pin) return instance
@@ -106,7 +95,6 @@ export function governedInstance(instance: ProviderInstance, policy: LaunchPolic
   return governed
 }
 
-/** A persisted history locator contains no paths, credentials, or raw person key. */
 export function providerHistoryReference(personKey: string, instanceId: string): string {
   return `private-instance:${createHash('sha256').update(personKey).digest('hex')}:${instanceId}`
 }
@@ -137,7 +125,6 @@ function instanceEnvironment(instance: ProviderInstance, base: NodeJS.ProcessEnv
   return env
 }
 
-/** Prepare only this instance's home. Authentication files are never shared or copied. */
 export function prepareProviderHome(runtime: ProviderRuntime): void {
   if (!runtime.homePath) return
   const firstCreated = mkdirSync(runtime.homePath, { recursive: true, mode: 0o700 })
@@ -183,7 +170,6 @@ function instancePaths(instance: ProviderInstance, launch: LaunchOptions, owner:
 }
 
 function authenticationStamp(provider: ProviderInstance['provider'], providerHome: string | undefined, env: NodeJS.ProcessEnv): number | null {
-  // agy keeps its sign-in in the keychain; its seat's profile owns it.
   if (provider === 'antigravity') return null
   const home = providerHome ?? join(env.HOME ?? env.USERPROFILE ?? '', provider === 'codex' ? '.codex' : '.claude')
   const authFile = join(home, provider === 'codex' ? 'auth.json' : '.credentials.json')

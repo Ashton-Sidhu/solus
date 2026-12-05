@@ -43,7 +43,6 @@ const RELEASE_ASSETS = {
     sha256: '5286698547f03df745adb2355f04c12dde52ef425491e81f433642d695521886',
     archive: 'binary',
   },
-  // A bare exe, stored as `cloudflared.exe` (`managedCloudflaredPath`).
   'win32-x64': {
     url: `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-windows-amd64.exe`,
     sha256: '20b9638f685333d623798e733effbad2487093f15ba592f6c7752360ff3b7ab7',
@@ -134,7 +133,6 @@ function acquireInstallLock(lockPath: string): void {
         return
       }
     } catch {
-      // The next error names the stable operator action.
     }
     throw new Error('another cloudflared installation is in progress')
   }

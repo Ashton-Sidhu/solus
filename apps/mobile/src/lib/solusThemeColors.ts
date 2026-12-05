@@ -5,8 +5,7 @@ import {
   type ThemeColors,
 } from "@t3tools/shared/themePalettes";
 
-// Match the Solus workspace palette in packages/workspace-ui/src/workspace.css.
-// Use solid surfaces for native controls and darker ink on filled light buttons.
+
 const lightAccent = "#d97757";
 const darkAccent = "#e68e6b";
 const accentInk = "#2c1a12";
@@ -127,16 +126,13 @@ export const SOLUS_THEME_COLORS: Readonly<Record<ThemeAppearance, ThemeColors>> 
 export type CalloutKind = "note" | "tip" | "important" | "warning" | "caution";
 
 export interface CalloutColors {
-  /** The icon and accent. */
   readonly color: string;
-  /** The kind's name; darker than the icon in light mode so it holds contrast. */
   readonly label: string;
   readonly background: string;
   readonly border: string;
 }
 
-// The fill and the border are the kind's colour over the page (6% and 18%),
-// as `.prose-callout` in packages/workspace-ui/src/prose.css draws them.
+
 const callout = (color: string, label = color): CalloutColors => ({
   color,
   label,
@@ -144,7 +140,6 @@ const callout = (color: string, label = color): CalloutColors => ({
   border: `${color}2e`,
 });
 
-// Match the --solus-callout-* tokens in packages/workspace-ui/src/workspace.css.
 export const SOLUS_CALLOUT_COLORS = {
   light: {
     note: callout("#3e63a8"),

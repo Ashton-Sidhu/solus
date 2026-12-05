@@ -7,11 +7,6 @@ import { startSessionPullRequestWatch, type WatchStartOutcome } from '../../../p
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { linkCallerPullRequest, namedPullRequest, type SessionLinkCtx } from './session-link-tools'
 
-/**
- * `watch_pull_request` (docs/plans/pr-watch.md §1): one tool starts and stops
- * a watch. It links the pull request to the calling session first, so the
- * person sees what is watched in the session's Linked card.
- */
 
 const DESCRIPTION =
   "Watch a pull request linked to this session: Solus reads it in the background and wakes you with a message when a check fails, every required check passes (and once more when the other checks still running then pass), no check reports for 15 minutes, someone comments or reviews, the branch starts to conflict, or the pull request merges or closes. After you call it, end your turn; do not poll with gh, sleep, or a watch loop. Pass watching=false to stop, and stop the watch before you hand the work back. A watch ends by itself when the pull request merges or closes, or when the session is stopped or settled."
@@ -26,7 +21,6 @@ async function watchPullRequest(input: z.output<typeof inputSchema>, ctx: Sessio
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'watch_pull_request needs a calling session, and this session has no id yet.' }
   const projectKey = await resolveRepoRoot(ctx.cwd) ?? ctx.cwd
-  // Finding a pull request by number reads GitHub as the caller; when that read fails, its reason is the answer.
   let identity: Awaited<ReturnType<typeof namedPullRequest>>
   try {
     identity = await namedPullRequest(projectKey, input.pull_request)
@@ -42,8 +36,6 @@ async function watchPullRequest(input: z.output<typeof inputSchema>, ctx: Sessio
       : { ok: true, text: `This session was not watching ${label}.` }
   }
 
-  // Settled or already watched: answered before the link, which would
-  // otherwise make a settled session's link for nothing.
   let outcome = await startSessionPullRequestWatch(sessionId, identity.repository, identity.number)
   if (outcome === 'not-linked') {
     const linked = await linkCallerPullRequest(ctx, () => workspaceToolContext(sessionId), projectKey, { target_id: identity.url })

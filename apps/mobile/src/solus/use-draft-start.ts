@@ -9,14 +9,6 @@ import { readFolderCodebases } from "./codebase-folders";
 import { solus } from "./runtime";
 import { draftCodebase, resolveWorktreeRepositories } from "./session-repositories";
 
-/**
- * What a new session of a project starts with (docs/plans/codebases.md §7):
- * its codebase, and the repositories that get a worktree with a new worktree.
- * A draft with no codebase is in one project: one checkout, and no
- * repositories to choose. The codebases model owns each read. This hook
- * applies the rule for the folder of the draft and gives the answer to the
- * draft controls and to the repositories checklist.
- */
 export function useDraftStart(store: ConversationStore) {
   const { controller } = store;
   const messages = useMessages();
@@ -39,7 +31,6 @@ export function useDraftStart(store: ConversationStore) {
     codebaseId: meta.run.codebaseId,
   });
   const { automatic } = codebase;
-  // The folder of the project gives the codebase until the person chooses one: the run must name it before the first prompt.
   useEffect(() => {
     if (canChoose) controller.followFolderCodebase(automatic, isPickRemoved);
   }, [automatic, canChoose, controller, isPickRemoved]);

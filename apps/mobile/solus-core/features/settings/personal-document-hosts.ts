@@ -10,31 +10,17 @@ import type { PersonalSettingsStore } from './personal-settings'
 export interface PersonalDocumentHostsDeps {
   personal: PersonalSettingsStore
   agentProfile: AgentProfileLocalStore
-  /** The hosts this device is connected to now. */
   readyConnections(): HostConnection[]
-  /** Changes when a host connects or leaves. */
   connectionChanges: Listeners
-  /** The phone's default host: its first host. */
   defaultHostId(): string | null
-  /** Fires when the documents on screen move to another source, or the account's settings change. */
   settingsCopyChanges: Listeners
   storage: DocumentSyncStorage
-  /** Signed out, the person's own change on the host on screen; Sync settings spreads it (docs/plans/settings-sync-hosts.md). */
   onPersonalChange?(fromHostId: string | null, change: PersonalSettingsPatch): void
 }
 
-/**
- * The person's settings and agent profile list on their hosts, on the phone
- * (ADR 0007, docs/plans/personal-settings-source.md), as `runtime-boot.ts` does it
- * on desktop and web. Signed out, the home host is the source: the phone has no
- * device host, so it is the phone's first host. Signed in, every connected host
- * takes the account's settings, and the account sync owner asks the hosts to pull
- * the profile. Returns the stop.
- */
 export function followPersonalDocumentHosts(deps: PersonalDocumentHostsDeps): () => void {
   const { personal, agentProfile } = deps
   const homeHostId = () => personalSettingsHomeId({ deviceHostId: null, defaultServerId: deps.defaultHostId() })
-  // While Settings shows one host, the copy on screen is that host's (docs/plans/settings-sync-hosts.md decision 7).
   const shownHostId = () => personal.settingsHostId ?? homeHostId()
   const readyConnection = (hostId: string) => deps.readyConnections().find((connection) => connection.hostId === hostId) ?? null
   const settings = new PersonalSettingsHosts({
@@ -53,11 +39,9 @@ export function followPersonalDocumentHosts(deps: PersonalDocumentHostsDeps): ()
     storage: deps.storage,
   })
   const hostChanged = (hostId: string, kind: PersonalDocumentKind) => {
-    // The Sync settings switch is `SettingsSync`'s.
     if (kind === 'settings') settings.hostChanged(hostId)
     else if (kind === 'agent-profile') profile.hostChanged(hostId)
   }
-  // The home host tells the person's connections when another client changed their copy there.
   let listening: { connection: HostConnection; stop: () => void } | null = null
   const followHomeEvents = () => {
     const homeId = settings.homeHostId
@@ -82,7 +66,6 @@ export function followPersonalDocumentHosts(deps: PersonalDocumentHostsDeps): ()
       profile.forget()
       refresh()
     }),
-    // Signed in, the person's own change goes to the account, and the hosts follow it.
     personal.onLocalChange((change) => {
       if (personal.isSignedIn) return
       settings.recordLocalChange(change)

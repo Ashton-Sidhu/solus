@@ -34,10 +34,8 @@
     x: number;
     y: number;
     automation: Automation;
-    /** The reader's role allows changing it and running it (docs/plans/access-model.md §2.7). */
     canEdit: boolean;
     canRun: boolean;
-    /** The reader may make new automations on this host; cloning needs no role on the source. */
     canClone: boolean;
     onEdit: () => void;
     onRunNow: () => void;

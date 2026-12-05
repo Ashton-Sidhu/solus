@@ -9,44 +9,22 @@ import { dataDir } from '../../platform/paths'
 import { memberUsers } from '../../host/member-users'
 import { heicToJpeg } from '../../platform/heic-to-jpeg'
 
-/**
- * The host's attachment store: files a client or another host uploaded for a
- * conversation, one folder per conversation. A prompt's image refs name files
- * here, and a run reads an image only from here (`resolvePromptImages`).
- */
 
 export function attachmentsRoot(): string {
   return sharedFilesRoot() ?? join(dataDir(), 'attachments')
 }
 
-/**
- * Where each member is their own Linux user, the files the server hands to an
- * agent by path (docs/plans/member-isolation.md §5): `<shared>/files`, which the
- * host object made `solus:solus-proj` 2710. A member opens a path they were given
- * but cannot list the folder. Null on every other host.
- */
 function sharedFilesRoot(): string | null {
   const shared = memberUsers()?.layout()?.shared
   return shared ? join(shared, 'files') : null
 }
 
-/**
- * A folder in it: its name or a path is the member's key, so they may enter, not
- * list. Setgid, so the files in it keep the `solus-proj` group that lets members
- * read them: a mode without it would give them the server's own group.
- */
 const SHARED_FOLDER_MODE = 0o2710
 
-/** An uploaded file: the server's own, or, where it is handed to members, readable by their group. */
 export function attachmentFileMode(): number {
   return sharedFilesRoot() ? 0o640 : 0o600
 }
 
-/**
- * A file the server keeps (a large screenshot), as a path an agent can open:
- * where each member is their own user, a copy in a new random folder of the
- * shared files; elsewhere the file itself.
- */
 export async function agentReadablePath(path: string): Promise<string> {
   const root = sharedFilesRoot()
   if (!root) return path
@@ -59,7 +37,6 @@ export async function agentReadablePath(path: string): Promise<string> {
   return copy
 }
 
-/** An image ref as it crosses a process or a host. */
 export const promptImageRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional() })
 
 export function uploadFolderName(bucketId: string): string {
@@ -68,7 +45,6 @@ export function uploadFolderName(bucketId: string): string {
   return `${label}-${digest}`
 }
 
-/** Remove the folder of one conversation's uploads, when the conversation is gone. */
 export async function removeAttachmentFolder(bucketId: string, attachmentsDir = attachmentsRoot()): Promise<void> {
   await rm(join(attachmentsDir, uploadFolderName(bucketId)), { recursive: true, force: true })
 }
@@ -78,7 +54,6 @@ function safeFileName(name: string): string {
   return leaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'attachment'
 }
 
-/** The first bytes of each image type a guest may upload. */
 const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; matches: (head: Uint8Array) => boolean }> = [
   { mime: 'image/png', matches: (head) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((byte, index) => head[index] === byte) },
   { mime: 'image/jpeg', matches: (head) => head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff },
@@ -86,18 +61,11 @@ const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; matches: (head: Uint8Array
   { mime: 'image/webp', matches: (head) => String.fromCharCode(...head.slice(0, 4)) === 'RIFF' && String.fromCharCode(...head.slice(8, 12)) === 'WEBP' },
 ]
 
-/**
- * What a link guest may upload (docs/plans/custom-roles.md §8): an image only
- * when its first bytes are the type it claims, and never an image type that can
- * carry script, such as SVG. Any other file is stored as bytes; nothing on the
- * host runs it, and assets are served with `nosniff` and a closed CSP.
- */
 export function assertGuestAttachment(mime: string, head: Uint8Array): void {
   const signature = guestImageSignature(mime)
   if (signature && !signature.matches(head)) throw new Error('This file is not the image type it claims to be.')
 }
 
-/** The type check alone, before the bytes arrive: a guest's image must be one of the types it may send. */
 export function guestImageSignature(mime: string): (typeof IMAGE_SIGNATURES)[number] | null {
   const type = mime.toLowerCase()
   if (!type.startsWith('image/')) return null
@@ -134,7 +102,6 @@ export async function attachmentUploadPath(
 ): Promise<string> {
   const bucketDir = join(attachmentsDir, uploadFolderName(bucketId))
   await mkdir(bucketDir, { recursive: true })
-  // Its name follows from the conversation; each file in it has a random prefix that only its path tells.
   if (sharedFilesRoot()) await chmod(bucketDir, SHARED_FOLDER_MODE)
 
   let leaf = safeFileName(name)
@@ -146,21 +113,12 @@ export async function attachmentUploadPath(
   return join(bucketDir, `${randomBytes(12).toString('hex')}-${leaf}`)
 }
 
-/**
- * A path for one upload that keeps the person's file name: a browser page
- * shows the name of the file it was given, so the random part is a folder.
- */
 export async function namedUploadPath(bucketId: string, name: string, attachmentsDir = attachmentsRoot()): Promise<string> {
   const folder = join(attachmentsDir, uploadFolderName(bucketId), randomBytes(12).toString('hex'))
   await mkdir(folder, { recursive: true })
   return join(folder, safeFileName(name))
 }
 
-/**
- * Decode and persist one attachment in a conversation's upload folder. A HEIC
- * photo is stored as a JPEG when this host can convert it, so the path answered
- * names a file every client can show; otherwise the original is kept.
- */
 export async function storeAttachment(
   bucketId: string,
   request: AttachmentUploadRequest,
@@ -183,7 +141,6 @@ async function replaceWithJpeg(heicPath: string, bucketId: string, name: string,
   return jpegPath
 }
 
-/** Persist bytes the host already holds (an MCP resource it read) as one attachment of a conversation. */
 export async function storeAttachmentBytes(
   bucketId: string,
   name: string,

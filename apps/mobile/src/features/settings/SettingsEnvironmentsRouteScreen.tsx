@@ -141,7 +141,7 @@ export function SettingsEnvironmentsRouteScreen() {
           onUpdate={handleUpdateEnvironment}
         />
 
-        {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
+        { }
         <CloudEnvironmentRows
           connectedCloudEnvironments={connectedCloudEnvironments}
           onOpenEnvironment={openEnvironment}

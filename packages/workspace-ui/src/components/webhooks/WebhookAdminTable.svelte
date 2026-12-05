@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The Organization view of Settings → Webhooks (docs/plans/webhooks.md §2.7, §4):
-   *  the organization webhooks of all members, from the organization's Solus API.
-   *  An admin pauses or resumes a webhook; nothing else. */
   import { untrack } from "svelte";
   import { webhookAdminStore as store } from "../../contexts/webhooks/webhook-admin.store.svelte";
   import { Button } from "../ui/button";

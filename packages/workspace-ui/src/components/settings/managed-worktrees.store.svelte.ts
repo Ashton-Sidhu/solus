@@ -8,26 +8,19 @@ export type WorktreeRemovalFailure = Pick<ManagedWorktree, 'path' | 'title'> & {
 
 type WorktreesApi = Pick<HostApi, 'managedWorktreesList' | 'managedWorktreeRemove' | 'managedWorktreeSizes' | 'hostResources'>
 
-/** Size reads at one time. Each one walks a whole checkout on the host. */
 const SIZE_READS = 2
 
-/** The worktrees and task folders that Solus made on one host, for Settings. */
 export class ManagedWorktreesStore {
   worktrees = $state<ManagedWorktree[]>([])
-  /** Bytes on disk by path. Absent while the host measures it; null when it could not. */
   readonly sizes = new SvelteMap<string, number | null>()
   loading = $state(false)
   loaded = $state(false)
   error = $state('')
-  /** A removal that kept the branch: the folder is gone, the branch stays. */
   notice = $state('')
   isRemoving = $state(false)
-  /** The paths of a removal in its order: the first is being deleted, the rest wait. */
   removalQueue = $state<string[]>([])
-  /** The free space on the host's disk. Null until read, or when the host cannot say. */
   disk = $state<HostDiskSpace | null>(null)
   private loadSequence = 0
-  /** Only a new list stops the size reads: a removal does not. */
   private sizeSequence = 0
 
   async load(api: WorktreesApi): Promise<void> {
@@ -49,13 +42,11 @@ export class ManagedWorktreesStore {
     }
   }
 
-  /** Read with the list. A removal answers with a fresh read, so the gain shows at once. */
   private async loadDisk(api: WorktreesApi, sequence: number): Promise<void> {
     const resources = await api.hostResources().catch(() => null)
     if (sequence === this.loadSequence) this.disk = resources?.disk ?? null
   }
 
-  /** The list shows first; each size arrives when the host has measured it. */
   private async loadSizes(api: WorktreesApi, sequence: number): Promise<void> {
     const queue = this.worktrees.map((worktree) => worktree.path).filter((path) => !this.sizes.has(path))
     const read = async () => {
@@ -68,13 +59,11 @@ export class ManagedWorktreesStore {
     await Promise.all(Array.from({ length: SIZE_READS }, read))
   }
 
-  /** Where a worktree is in the running removal, for its row. */
   removalOf(path: string): 'deleting' | 'waiting' | null {
     const at = this.removalQueue.indexOf(path)
     return at === -1 ? null : at === 0 ? 'deleting' : 'waiting'
   }
 
-  /** Null when the worktree is gone, else why it stays. */
   async remove(api: WorktreesApi, worktree: ManagedWorktree): Promise<string | null> {
     const [failure] = await this.removeMany(api, [worktree])
     return failure?.error ?? null
@@ -87,7 +76,6 @@ export class ManagedWorktreesStore {
     this.isRemoving = true
     this.removalQueue = worktrees.map((worktree) => worktree.path)
     this.notice = ''
-    // A load that started before the removal could show a deleted worktree again.
     this.loadSequence++
     this.loading = false
     const failures: WorktreeRemovalFailure[] = []
@@ -121,7 +109,6 @@ export class ManagedWorktreesStore {
   }
 }
 
-// Stable host lookup cache; only the state inside each store is reactive.
 const stores = new Map<string, ManagedWorktreesStore>()
 export function managedWorktreesForHost(serverId: string): ManagedWorktreesStore {
   let store = stores.get(serverId)

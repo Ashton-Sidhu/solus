@@ -1,7 +1,3 @@
-/** Run only in an empty benchmark page, never in a mounted Solus client.
- * Bundle with `bun build tests/benchmarks/voice-preview.ts --target browser`.
- * Invoke runVoiceBenchmark(20), (200), and (2000) serially in the page.
- */
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { voicePreview, showVoicePreview, setVoicePreview } from '@solus/workspace-ui/components/ui/plain-text-editor/lib/voice-preview'
@@ -34,8 +30,6 @@ async function runVoiceBenchmark(wordCount: number): Promise<PreviewResult[]> {
       doc: 'Draft: ', selection: { anchor: 7 }, extensions: [voicePreview, EditorView.lineWrapping],
     }) })
     showVoicePreview(view, { stable: 'seed ', tentative: 'word' })
-    // Experimental policy only. The shipping widget is private; use its
-    // prototype in this isolated page so all other editor code stays identical.
     const decoration = view.state.field(voicePreview).iter().value
     if (!decoration) throw new Error('Expected the seeded voice preview')
     const widget = decoration.spec.widget
@@ -52,7 +46,7 @@ async function runVoiceBenchmark(wordCount: number): Promise<PreviewResult[]> {
       if (this.tentative !== tentative.data) tentative.data = this.tentative
       return true
     }
-    else prototype.updateDOM = () => false // Retain the pre-change replacement control.
+    else prototype.updateDOM = () => false
     let replacements = 0
     let previous: Element | null = null
     const costs: number[] = []
@@ -68,7 +62,7 @@ async function runVoiceBenchmark(wordCount: number): Promise<PreviewResult[]> {
         const partial = { stable: 'spoken '.repeat(wordCount + i), tentative: `tentative ${i}` }
         if (scroll) showVoicePreview(view, partial)
         else view.dispatch({ effects: setVoicePreview.of(partial) })
-        void view.contentDOM.offsetHeight // Include synchronous layout, not just dispatch.
+        void view.contentDOM.offsetHeight
         costs.push(performance.now() - start)
         const next = parent.querySelector('.solus-voice-preview')
         if (previous && next !== previous) replacements++

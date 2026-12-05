@@ -1,25 +1,14 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  // Stands in for DocumentModal from the moment a document work opens until the
-  // modal's own chunk (Tiptap and all) has loaded. Same contract as
-  // PlanModalSkeleton: it mirrors DocumentShell's geometry — the chrome-row header,
-  // the outline rail, the reading measure with the comment margin reserved —
-  // off the same variables the real column uses, so the prose lands in the same
-  // place when the shell swaps in.
 
   interface Props {
-    /** Known before the content is, so it stays real type rather than a ghost. */
     title?: string;
-    /** The comment margin the real page reserves. "0px" where there are no
-     *  comments (an ad-hoc preview), matching DocumentModal's own railWidth. */
     railWidth?: string;
   }
 
   let { title, railWidth = "18.8125rem" }: Props = $props();
 
-  // Fixed widths, not random ones: the placeholder must not reshuffle on a
-  // re-render while the chunk is still in flight.
   const SECTIONS = [
     { heading: 41, lines: [96, 89, 73] },
     { heading: 56, lines: [92, 97, 84, 66] },
@@ -33,9 +22,6 @@
   role="status"
   aria-label="Loading document"
 >
-  <!-- Where you are stays real type; only the verbs on the right are ghosts.
-       Height and lead inset come off the same variables the real header uses,
-       so nothing below it shifts when the shell swaps in. -->
   <header
     class="workspace-titlebar flex shrink-0 items-center gap-2.5 h-(--solus-chrome-row-h,2.5rem) pl-[max(1.375rem,var(--solus-chrome-lead-inset,0px))]"
   >
@@ -49,9 +35,6 @@
       <Skeleton class="h-3 w-40 rounded-sm" />
     {/if}
     <div class="min-w-4 flex-auto"></div>
-    <!-- One ghost per real control, in row order and at its real width and
-         radius: the Markdown verb, the Share glyph, and the ⋯ menu that
-         closes the row. -->
     <div
       class="flex shrink-0 items-center gap-1.5 pr-[max(0.875rem,var(--solus-pane-chrome-inset,3.25rem))]"
       aria-hidden="true"
@@ -63,7 +46,6 @@
   </header>
 
   <div class="flex min-h-0 flex-1">
-    <!-- Ghost outline ticks, folding at the same container width as the real rail. -->
     <div
       class="ml-3 shrink-0 grow-0 basis-22 pt-10 pr-3.5 pb-8 @max-[45rem]:hidden @min-[90rem]:basis-38"
       aria-hidden="true"
@@ -79,14 +61,10 @@
     </div>
 
     <div class="doc-skeleton-column flex min-w-0 flex-1 flex-col" style:--solus-doc-rail-w={railWidth}>
-      <!-- Nothing scrolls yet: a placeholder that can be scrolled away from
-           would leave the real document scrolled somewhere arbitrary. The
-           gutter is still reserved, like the real scroll region's. -->
       <div class="min-h-0 flex-1 overflow-hidden [scrollbar-gutter:stable]">
         <div class="doc-skeleton-page">
           <div class="doc-skeleton-prose min-w-0 flex-1" aria-hidden="true">
             <Skeleton class="rounded-lg" style="height:2.53em;width:58%" />
-            <!-- The byline the real h1 hangs off. -->
             <div class="flex items-center gap-2" style="margin:0.42em 0 1.9em">
               <Skeleton class="rounded-full opacity-55" style="height:0.72em;width:5.5em" />
               <Skeleton class="rounded-full opacity-55" style="height:0.72em;width:4em" />
@@ -106,8 +84,6 @@
               </div>
             {/each}
           </div>
-          <!-- The comment margin, held open but left empty: the threads are
-               the reader's, not ours to invent while the chunk loads. -->
           <div class="doc-skeleton-rail" aria-hidden="true"></div>
         </div>
       </div>
@@ -116,10 +92,6 @@
 </div>
 
 <style>
-  /* The measure ladder and the comment margin, copied off the real doc column
-     (index.css) rather than approximated — both are `cqi` on the shell
-     container, which is what makes a split pane narrow the column instead of
-     the window doing it. */
   .doc-skeleton-column {
     --solus-doc-size: var(--text-body);
     --solus-doc-measure: clamp(66ch, 68cqi, 112ch);
@@ -133,9 +105,6 @@
   .doc-skeleton-rail {
     flex: 0 0 var(--solus-doc-rail-w, 0px);
   }
-  /* Type-relative, like the document it stands in for: every bar in the markup
-     is sized in `em` off the body size, so the placeholder rescales with the
-     column instead of drifting out of step with it. */
   .doc-skeleton-prose {
     --doc-pad-x: 3.5rem;
     max-width: calc(var(--solus-doc-measure) + 2 * var(--doc-pad-x));
@@ -143,8 +112,6 @@
     font-size: var(--solus-doc-size);
   }
 
-  /* The same pane-width ladder the real column steps down, so the swap is a
-     fade rather than a reflow at every width. */
   @container (max-width: 73.75rem) {
     .doc-skeleton-prose {
       --doc-pad-x: 2.5rem;

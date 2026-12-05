@@ -22,7 +22,6 @@ import { z } from 'zod'
 import type { AcpToolCall } from './acp-protocol'
 import type { AcpToolPresentation } from './acp-turn-normalizer'
 
-/** The subagent type a card of an Antigravity subagent names (`subagentType`). */
 export const ANTIGRAVITY_SUBAGENT_TYPE = 'antigravity'
 
 const SUBAGENT_TITLES = new Set([
@@ -30,7 +29,6 @@ const SUBAGENT_TITLES = new Set([
   'Run start_subagent?',
   'Running invoke_subagent',
   'Run invoke_subagent?',
-  // agy 1.5 runs an approved call with this title.
   'Run invoke_subagent',
 ])
 
@@ -45,7 +43,6 @@ const metaSchema = z.looseObject({
   antigravity: z.looseObject({ swarm: z.looseObject({ tool: z.string().optional(), action: z.string().optional() }).optional() }).optional(),
 })
 const launchSchema = z.looseObject({ TypeName: z.string().optional(), Role: z.string().optional(), Prompt: z.string().optional() })
-// agy 1.4 asks for several subagents in one call; agy 1.5 runs one per call with a flat input.
 const launchesSchema = z.looseObject({ Subagents: z.array(launchSchema) })
 const swarmInputSchema = z.looseObject({
   action: z.string().optional(),
@@ -62,7 +59,6 @@ const swarmInputSchema = z.looseObject({
 })
 type SwarmInput = z.infer<typeof swarmInputSchema>
 
-/** A subagent card's input, in the shape the client reads for Claude's Agent tool. */
 interface SubagentInput {
   description: string
   prompt: string
@@ -75,7 +71,6 @@ function subagentCard(input: SubagentInput | null): AcpToolPresentation {
   return presentation
 }
 
-/** The launch's roles and prompts; null when this update does not carry them (only the permission request does). */
 function launchInput(rawInput: AcpToolCall['rawInput']): SubagentInput | null {
   const several = launchesSchema.safeParse(rawInput)
   const one = launchSchema.safeParse(rawInput)
@@ -147,23 +142,13 @@ function swarmPresentation(tool: SwarmTool, action: string, rawInput: AcpToolCal
   return subagentCard({ description: name ? `@${name}` : swarmAddTitle(input), prompt: input.brief ?? swarmAddTitle(input) })
 }
 
-/**
- * The card of an agy subagent or swarm call; null for any other call. A call
- * of an MCP server with the same name is that server's own tool.
- */
 type ToolMeta = z.infer<typeof metaSchema>
 
-/** The swarm tool a call is: by its title, or by the tool agy names in `_meta`. */
 function swarmToolOf(title: string, meta: ToolMeta | undefined): SwarmTool | undefined {
   const metaTool = meta?.antigravity?.swarm?.tool
   return SWARM_TITLES.get(title) ?? [...SWARM_TITLES.values()].find((tool) => tool === metaTool)
 }
 
-/**
- * The subagents a call launches, with the role and prompt each was given: a
- * subagent launch or a swarm worker. Empty for any other call, and for an update
- * that does not carry the launch's input.
- */
 export function antigravityLaunches(toolCall: AcpToolCall): Array<{ role: string; prompt: string }> {
   const card = presentAntigravitySubagentTool(toolCall)
   if (!card?.isSubagent) return []

@@ -8,27 +8,18 @@ import { getDb } from '.'
 import { sessionIdOfThread } from '../data/sessions/session-lineage'
 import { ftsExactPhrase } from './fts'
 
-/** How a session search is narrowed and paged. */
 export interface SessionSearchOptions extends SessionSearchPageOptions {
   providers?: string[]
-  /** Only messages by one side of the conversation (the agent tool's filter). */
   role?: 'user' | 'assistant'
-  /** Inclusive bounds on a message's timestamp (ms), for the agent tool. */
   sinceTs?: number
   untilTs?: number
-  /** Omit to search every project; set to scope to one git-root and all its worktrees. */
   projectRoot?: string
-  /** Only chats, the sessions with no project. */
   chats?: boolean
-  /** Only sessions last active at or after this instant (ms). */
   activeSince?: number
-  /** Match names and metadata only; read no message. */
   namesOnly?: boolean
-  /** More words a session is known by, keyed by its session id: its pull requests. */
   metadata?: ReadonlyMap<string, string>
 }
 
-/** One page of the sessions that match, best first, and how many match in all. */
 export interface SessionSearchPage {
   results: SessionSearchResult[]
   total: number
@@ -44,31 +35,25 @@ const nameRowSchema = z.object({
 const passageRowSchema = z.object({ id: z.number(), session_id: z.string(), uuid: z.string().nullable(), role: z.string(), ts: z.number().nullable(), text: z.string() })
 const candidateTextSchema = passageRowSchema.pick({ text: true })
 
-/** A session's hits for one query word: how many of its messages hold it,
- *  and the ids of the newest few, newest first. */
 interface WordHits {
   count: number
   newest: number[]
 }
 const PASSAGES_PER_SESSION = 3
 
-/** Bound the passage work and response size of one page. */
 const MAX_PAGE = 50
 
-/** Words as one FTS5 phrase of their tokens, the last a prefix. */
 function phraseTerm(words: readonly string[]): string {
   const phrase = ftsExactPhrase(words)
   return /^\d+$/.test(words.at(-1) ?? '') ? phrase : `${phrase}*`
 }
 
-/** Per session number, the hits of one FTS5 query over the messages in scope. */
 function messageHits(db: ReturnType<typeof getDb>, term: string, options: SessionSearchOptions, exactQuery?: SearchQuery): Map<number, WordHits> {
   const filters: string[] = []
   const params: Array<string | number> = [term]
   if (options.role) { filters.push('m.role = ?'); params.push(options.role) }
   if (options.sinceTs !== undefined) { filters.push('m.ts >= ?'); params.push(options.sinceTs) }
   if (options.untilTs !== undefined) { filters.push('m.ts <= ?'); params.push(options.untilTs) }
-  // The session is read from the row id. Only a message filter joins the row.
   const rows = filters.length || exactQuery
     ? db.prepare(`
         SELECT session_fts.rowid AS id${exactQuery ? ', m.text' : ''} FROM session_fts
@@ -78,12 +63,7 @@ function messageHits(db: ReturnType<typeof getDb>, term: string, options: Sessio
     : db.prepare('SELECT rowid AS id FROM session_fts WHERE session_fts MATCH ?').all(term)
   const hits = new Map<number, WordHits>()
   for (const row of rows) {
-    // The index folds punctuation and appends joined identifiers. Only a
-    // phrase in the original text counts or takes up a passage slot.
     if (exactQuery && !exactQuery.holdsEveryWord(candidateTextSchema.parse(row).text)) continue
-    // A common word answers with most of the index, so its rows are read
-    // without a schema: a parse of every row was a third of the search. An
-    // FTS5 row id is an integer by construction.
     const id = Number(row.id)
     const number = Math.floor(id / SESSION_ROW_SPAN)
     const held = hits.get(number)
@@ -102,46 +82,24 @@ function messageHits(db: ReturnType<typeof getDb>, term: string, options: Sessio
   return hits
 }
 
-/**
- * The sessions that match a query, one page at a time
- * (docs/plans/unified-search.md): `matchSessionIndex` then `pageSessionMatches`
- * in one call, for a caller that knows what the reader may see before it asks.
- */
 export function searchSessionIndex(text: string, options: SessionSearchOptions = {}): SessionSearchPage {
   return pageSessionMatches(matchSessionIndex(text, options), options)
 }
 
-/** The sessions a query matched, before the caller checks which it may read: what one page is cut from. */
 export interface SessionSearchMatch {
   query: SearchQuery
-  /** Every matching session, one entry each, its best thread's; scored without the reader's use. */
   matched: RankedSession<IndexedCandidate>[]
   evidence: SessionMessageEvidence | null
 }
 
-/** What cuts a page from a match: which of the matched sessions the reader may read, and their use. */
 export interface SessionSearchPageOptions {
-  /** The matched sessions the reader may read; every one when absent. */
   sessionIds?: ReadonlySet<string>
-  /** Session id → when it was last read on any client, a sign of use. */
   viewedAt?: ReadonlyMap<string, number>
-  /** The clock use is scored against. Now by default. */
   now?: number
-  /** One page of the answer: at most `limit` sessions after `offset`. */
   limit?: number
   offset?: number
 }
 
-/**
- * Which sessions match a query (docs/plans/unified-search.md).
- *
- * A session matches when every word of the query starts a word of its name,
- * its metadata or any of its messages — not necessarily one message. The
- * session a message belongs to is read from its row id, so a common word costs
- * one pass over its postings and no join. The reader is not known yet: which
- * sessions they may read, and when they read each, is asked for the matched
- * sessions alone, by the page.
- */
 export function matchSessionIndex(text: string, options: SessionSearchOptions = {}): SessionSearchMatch {
   const query = new SearchQuery(text)
   if (query.isEmpty) return { query, matched: [], evidence: null }
@@ -158,17 +116,9 @@ export function matchSessionIndex(text: string, options: SessionSearchOptions = 
     phrase: ({ row }) => has(hits.phrase, row.number),
     passageIds: ({ row }) => passageIdsOf(row.number, hits),
   }
-  // A session that changed provider has a row per thread; it is one hit, its best thread's.
   return { query, matched: rankSessions(query, candidates, evidence, options.now ?? Date.now()), evidence }
 }
 
-/**
- * One page of a match, best first, and how many match in all. Names rank
- * before messages. Phrase evidence ranks before words in one message, then
- * words spread across messages. Counts saturate within each tier. The reader's
- * recent use reorders message matches; recency breaks ties. Read visibility is
- * applied here, before paging and totals.
- */
 export function pageSessionMatches(match: SessionSearchMatch, options: SessionSearchPageOptions = {}): SessionSearchPage {
   const limit = Math.min(MAX_PAGE, Math.max(1, Math.trunc(options.limit ?? MAX_PAGE)))
   const offset = Math.max(0, Math.trunc(options.offset ?? 0))
@@ -176,21 +126,17 @@ export function pageSessionMatches(match: SessionSearchMatch, options: SessionSe
     if (options.sessionIds && !options.sessionIds.has(candidate.sessionId)) return []
     return [{ ...candidate, viewedAt: options.viewedAt?.get(candidate.sessionId) }]
   })
-  // Ranked again with the reader's use, over the matched sessions alone: no message is read.
   const ranked = rankSessions(match.query, readable, match.evidence, options.now ?? Date.now())
   const page = ranked.slice(offset, offset + limit).map((session) => ({ ...session, passageIds: match.evidence?.passageIds(session.candidate) ?? [] }))
   return { results: pageResults(getDb(), page, match.query), total: ranked.length }
 }
 
-/** One indexed thread of a session, as the shared ranking reads it. */
 interface IndexedCandidate extends SessionCandidate { row: z.infer<typeof nameRowSchema> }
 
-/** What the messages say about each candidate, and the passages its row shows. */
 interface SessionMessageEvidence extends RankingEvidence<IndexedCandidate> {
   passageIds: (candidate: IndexedCandidate) => number[]
 }
 
-/** The sessions the scope and filters keep, with what they are called. */
 function sessionsInScope(db: ReturnType<typeof getDb>, options: SessionSearchOptions): z.infer<typeof nameRowSchema>[] {
   const scope: string[] = []
   const params: Array<string | number> = []
@@ -206,7 +152,6 @@ function sessionsInScope(db: ReturnType<typeof getDb>, options: SessionSearchOpt
   `).all(...params))
 }
 
-/** Each required word's message hits, and messages that hold every required word or the phrase. */
 interface QueryHits {
   perWord: Map<number, WordHits>[]
   together: Map<number, WordHits> | null
@@ -215,8 +160,6 @@ interface QueryHits {
 
 function queryHits(db: ReturnType<typeof getDb>, query: SearchQuery, options: SessionSearchOptions): QueryHits {
   if (options.namesOnly) return { perWord: [], together: null, phrase: null }
-  // An optional filler word is in nearly every message: reading its postings
-  // costs the most and decides nothing. The phrase still holds it.
   const { required, words } = query
   if (query.exactPhrase) {
     const phrase = messageHits(db, ftsExactPhrase(words), options, query)
@@ -229,8 +172,6 @@ function queryHits(db: ReturnType<typeof getDb>, query: SearchQuery, options: Se
   }
 }
 
-/** The messages a session's row shows, best first: the newest with the phrase,
- *  then with every word, then each word's newest, rarest word first. */
 function passageIdsOf(number: number | null, hits: QueryHits): number[] {
   if (number === null) return []
   const byRarity = hits.perWord
@@ -243,7 +184,6 @@ function passageIdsOf(number: number | null, hits: QueryHits): number[] {
   ])].slice(0, PASSAGES_PER_SESSION)
 }
 
-/** The page as results: each session's row, and its passages cut and marked. */
 function pageResults(
   db: ReturnType<typeof getDb>,
   page: ReadonlyArray<RankedSession<IndexedCandidate> & { passageIds: number[] }>,
@@ -279,7 +219,6 @@ function pageResults(
         target: { sourceSessionId: passage.session_id, messageId: passage.uuid, role: passage.role, timestamp: passage.ts ?? 0, text: passage.text.slice(0, 256) },
       }] : []
     })
-    // A session found by its name alone has no passage: the row shows its name.
     const [best = { snippet: '', ts: row.last_timestamp ?? 0, messageId: -1, rank: -score }, ...others] = hits
     results.push({ session: rowToSession(session), ...best, reason: name?.reason ?? { field: 'messages', text: '' }, additionalMatches: others })
   }

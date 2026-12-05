@@ -181,8 +181,7 @@ function defaultViewMode(path: string | null): FileViewMode {
     : "source";
 }
 
-// Android numbered rows are separate text views, so a long-press opens the whole file as one
-// selectable text at that line. Back returns to the numbered rows at the same line.
+
 function FileSourceSurface(props: ComponentProps<typeof SourceFileSurface>) {
   const navigation = useNavigation();
   const [selection, setSelection] = useState<{
@@ -191,7 +190,6 @@ function FileSourceSurface(props: ComponentProps<typeof SourceFileSurface>) {
   } | null>(null);
   usePreventRemove(selection?.active === true, ({ data }) => {
     setSelection((value) => value && { ...value, active: false });
-    // The re-dispatched action skips this guard, so "Return to chat" still leaves in one tap.
     if (data.action.type !== "GO_BACK" && data.action.type !== "POP") {
       navigation.dispatch(data.action);
     }
@@ -228,7 +226,6 @@ function FileContent(props: {
   readonly onRefresh?: () => Promise<void> | void;
 }) {
   const gt = useGT();
-  // Reopening a mutable host file must not reuse a poster from an earlier visit.
   const thumbnailInstanceId = useId();
   const barOverlap = useContentTopInset();
   const reservedHeaderInset = props.truncated ? barOverlap : 0;
@@ -450,7 +447,6 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
       cwd,
       projectName,
       ...(threadId === null ? {} : { threadId: String(threadId) }),
-      // A match in another folder has an absolute path; the host reads it as the `@` menu's does.
       path: fileRoutePathSegments(path),
     };
     if (threadId === null) {
@@ -618,7 +614,6 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     fileQuery.refresh();
   };
   const [searchQuery, setSearchQuery] = useState("");
-  // A folder opened from the tree searches only that folder, as before.
   const entriesQuery = useFileTreeEntries({
     environmentId,
     cwd: canReadFiles ? directoryPath : null,
@@ -706,7 +701,6 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     assetPreview.refresh();
     setPreviewRevision((current) => current + 1);
   };
-  // iOS only: Android lays out a whole-file selectable TextView on the UI thread, which stalls.
   const canSelectText =
     Platform.OS === "ios" && resolvedActiveMode === "source" && fileContents !== null;
   const selectingText = canSelectText && textSelectionPath === relativePath;
@@ -717,8 +711,6 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     const segments = fileRoutePathSegments(
       resolveWorkspaceRelativeFilePath(cwd, targetPath) ?? targetPath,
     );
-    // A draft has no thread. `ThreadFile` would stringify null and then wait forever for a
-    // thread to resolve, so a draft stays on its own route and carries its workspace along.
     if (threadId === null) {
       navigation.dispatch(
         StackActions.push("NewTaskFile", {

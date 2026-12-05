@@ -7,11 +7,6 @@ import { issueSourceAccess, issueSourceItems, issueSources } from './schema'
 import { database, jsonValue, taskColumnsSchema } from './task-store'
 import type { SourceWriteState } from './providers/types'
 
-/**
- * The rows of the task sources: what a provider last answered for a source
- * (`issue_sources`), where the source puts each task (`issue_source_items`), and
- * which person's own connection read it (`issue_source_access`).
- */
 
 const writeStateSchema: z.ZodType<SourceWriteState> = z.union([
   z.object({ kind: z.literal('github-project'), projectId: z.string(), statusFieldId: z.string().nullable() }),
@@ -33,14 +28,12 @@ const sourceRowSchema = z.object({
   next_cursor: z.string().nullable(),
 })
 
-/** One source as the host holds it. */
 export interface StoredTaskSource {
   sourceKey: string
   source: IssueSource
   label: string
   columns: IssueColumn[]
   writeState: SourceWriteState | null
-  /** Null = no provider answered a read yet. */
   fetchedAt: number | null
   truncated: boolean
   nextCursor: string | null
@@ -79,7 +72,6 @@ export async function loadTaskSources(sourceKeys: readonly string[], db: Db = da
   return sources
 }
 
-/** The source as a person reads it before a provider gave its own name. */
 export function taskSourceLabel(source: IssueSource): string {
   switch (source.kind) {
     case 'github-repo': return `${source.owner}/${source.repo}`
@@ -90,7 +82,6 @@ export function taskSourceLabel(source: IssueSource): string {
   }
 }
 
-/** Make the row of a source that a person wants. A row that exists stays as it is. */
 export async function ensureTaskSource(sourceKey: string, source: IssueSource, db: Db = database()): Promise<void> {
   await db.run(sql`
     INSERT INTO ${issueSources}(source_key, source, label) VALUES (${sourceKey}, ${JSON.stringify(source)}, ${taskSourceLabel(source)})
@@ -116,7 +107,6 @@ function itemFromRow(row: z.infer<typeof itemRowSchema>): StoredSourceItem {
   return { sourceKey: row.source_key, taskId: row.issue_id, columnId: row.column_id, itemId: row.item_id }
 }
 
-/** Where each source that lists a task puts it. */
 export async function sourceItemsOfTask(taskId: string, db: Db = database()): Promise<StoredSourceItem[]> {
   const rows = itemRowSchema.array().parse(await db.all(sql`
     SELECT source_key, issue_id, column_id, item_id FROM ${issueSourceItems} WHERE issue_id = ${taskId} ORDER BY source_key
@@ -138,9 +128,7 @@ const accessRowSchema = z.object({
   message: z.string().nullable(),
 })
 
-/** What one person's own connection last got from a source. */
 export interface TaskSourceAccess {
-  /** Null = this person's connection never read the source. */
   checkedAt: number | null
   health: IssueSourceHealth
   message: string | null
@@ -157,11 +145,6 @@ export async function loadTaskSourceAccess(personKey: string, sourceKeys: readon
   return access
 }
 
-/**
- * Record the result of one person's read of a source. A read that the
- * provider answered sets `checkedAt`: the person now sees the tasks of the
- * source. A failed read keeps the `checked_at` the person had.
- */
 export async function recordTaskSourceAccess(
   personKey: string,
   sourceKey: string,

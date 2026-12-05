@@ -20,8 +20,7 @@ import * as GitHubHttpClient from "./GitHubHttpClient.ts";
 import * as GitHubIssueTracker from "./GitHubIssueTracker.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 
-// `GitHubRest.layerWithDependencies` carries the quota reserve every GitHub reader shares, so it
-// must be built once; the driver is.
+
 const services = GitHubPullRequestApi.layer.pipe(
   Layer.provideMerge(GitHubAppAccess.layer),
   Layer.provideMerge(GitHubRest.layerWithDependencies),
@@ -59,13 +58,11 @@ const makeSignIn = Effect.gen(function* () {
 
 const starredPath = (repository: string) => {
   const segments = repository.split("/");
-  // "." and ".." survive encoding and would normalize the URL out of user/starred.
   return segments.length === 2 && segments.every((segment) => !["", ".", ".."].includes(segment))
     ? `user/starred/${segments.map(encodeURIComponent).join("/")}`
     : undefined;
 };
 
-// Only 204 means starred. Tokens without star access, a missing login, and 404 all read as false.
 export const makeIsRepositoryStarred = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   return Effect.fn("GitHubDriver.isRepositoryStarred")(
@@ -84,7 +81,6 @@ export const makeIsRepositoryStarred = Effect.gen(function* () {
   );
 });
 
-// False on any failure, such as a token or app sign-in without permission to star.
 export const makeStarRepository = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   return Effect.fn("GitHubDriver.starRepository")(

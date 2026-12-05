@@ -4,20 +4,6 @@
   import type { LensTabState } from "./lib/lens-surface";
   import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
 
-  /**
-   * Which face of the change you are reading: Map · Guide · Lens · Diff.
-   *
-   * Deliberately the same row, in the same order, as the pull-request review
-   * pane's — reading a local branch and reading a PR are the same job, and the
-   * control that switches between views should not be a different shape
-   * depending on where the change came from.
-   *
-   * The Guide tab carries its own state, because generating a guide has no
-   * other home now that the guide is a view rather than a destination: a
-   * spinner while one is being produced, and a green label when one became
-   * ready while you were elsewhere. Read and absent guides stay quiet; the
-   * guide content itself makes the state clear when opened.
-   */
   let {
     view,
     guideState,
@@ -28,13 +14,8 @@
   }: {
     view: ReviewView;
     showGuide?: boolean;
-    /** False while the review reads a session folder: the lens reads the
-     *  checkout of the working directory. */
     showLens?: boolean;
-    /** `absent` offers generation, `generating` reports it, `unread` marks a
-     *  guide that became ready on another tab, `ready` is the quiet state. */
     guideState: "absent" | "generating" | "unread" | "ready";
-    /** The same states for the lens, plus `attention` for a failed run. */
     lensState?: LensTabState;
     onSelect: (view: ReviewView) => void;
   } = $props();
@@ -71,9 +52,6 @@
   );
 </script>
 
-<!-- The tabs share one pill, and the active tab's wash is the cue: the same
-     shape as the pull request's view tabs. `self-center` keeps the pill its own
-     height on the narrow rung, whose row stretches its children. -->
 <div
   class="{PAGE_PILL_GROUP} self-center"
   role="tablist"

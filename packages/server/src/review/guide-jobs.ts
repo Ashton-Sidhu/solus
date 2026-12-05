@@ -7,13 +7,10 @@ import { requireActingScope, withActingScope } from '../vault/acting-scope'
 import type { GeneratedGuide } from './guide-producer'
 
 
-/** The facts that name one revision of a change: the exact patch, or the head and base. */
 export type GuideRevision = Pick<ReviewGuideStatusEvent, 'headSha' | 'baseSha' | 'changeFingerprint'>
 
-/** The fields of a status event that name a guide and the revision it reads. */
 export type GuideIdentity = Pick<ReviewGuideStatusEvent, 'repoRoot' | 'key' | 'scope' | 'target'> & GuideRevision
 
-/** A guide a request names. `jobKey` is one per guide, across checkouts. */
 export interface GuideSubject {
   jobKey: string
   identity: GuideIdentity
@@ -27,33 +24,22 @@ export interface GuideAuthoring {
   identity: GuideIdentity
   signal: AbortSignal
   progress: (step: ReviewProgressStep) => void
-  /** Fixes the revision the run reads, before the model starts. */
   reading: (revision: Partial<GuideIdentity>) => void
 }
 
-/**
- * One kind of review target: how to name its guide, where the guide is saved,
- * which revision is live, and how to author one. The job owner does the rest.
- */
 export interface GuideSource {
-  /** Runs one guide at a time on the host; otherwise runs in parallel. */
   serial: boolean
-  /** Names the guide a request is about; null when there is nothing to review.
-   * `withRevision` also reads the revision a run would read now. A status probe
-   * skips that cost. */
   identify(
     ctx: Pick<IpcContext, 'session'>,
     opts: ReviewGuideRequestOptions,
     options: { withRevision: boolean },
   ): Promise<GuideSubject | null>
   read(identity: GuideIdentity): Promise<ReviewGuide | null>
-  /** The live revision. A pull request asks its code host. */
   live(ctx: Pick<IpcContext, 'session'>, identity: GuideIdentity): Promise<Partial<GuideIdentity> & GuideRevision>
   author(run: GuideAuthoring): Promise<GeneratedGuide | null>
   write(identity: GuideIdentity, guide: ReviewGuide, canCommit: () => boolean): Promise<boolean>
 }
 
-/** A request's run: new or joined, and whether its own instructions were left out because it joined a run with other ones. */
 export interface GuideJobStart {
   status: ReviewGuideStatusEvent
   joined: boolean
@@ -69,9 +55,7 @@ export interface GuideJobRequest {
   ctx: IpcContext
   opts: ReviewGuideRequestOptions
   dispatcher: AgentDispatcher
-  /** The requester's own provider login for each backend. */
   seatFor?: SeatResolver
-  /** Hears this request's job only, joined or new. Every status is published either way. */
   onStatus?: (event: ReviewGuideStatusEvent) => void
 }
 
@@ -91,17 +75,12 @@ function isActive(job: GuideJob): boolean {
   return ACTIVE.includes(job.event.status)
 }
 
-/** Two revisions differ when a fact both of them name differs: the patch
- * fingerprint when both have one, or else the head or the base. A fact one
- * side does not know yet does not make them differ. */
 export function revisionsDiffer(a: GuideRevision, b: GuideRevision): boolean {
   if (a.changeFingerprint && b.changeFingerprint) return a.changeFingerprint !== b.changeFingerprint
   return !!(a.headSha && b.headSha && a.headSha !== b.headSha)
     || !!(a.baseSha && b.baseSha && a.baseSha !== b.baseSha)
 }
 
-/** Against the live revision: why the last job for it ended, or whether the
- * saved guide still describes the change. */
 function settledStatus(
   identity: GuideIdentity,
   live: Partial<GuideIdentity> & GuideRevision,
@@ -123,20 +102,8 @@ function errorMessage(error: Parameters<typeof String>[0]): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/**
- * The one owner of running review guides (docs/review-guides.md).
- *
- * One job per guide: the guide is the key, and the revision it reads lives in
- * the job. A request for the revision a job reads joins it; a request for
- * another revision replaces it. Only the current job may write, so a slow run
- * never overwrites a newer one. A run whose change moved while it was written
- * still saves its guide, which then reads as outdated. Every status goes out
- * through `publish`. The last job per guide stays after it ends, so a client
- * that reconnects sees why it ended. A host restart drops a running job.
- */
 export class ReviewGuideJobs {
   private readonly jobs = new Map<string, GuideJob>()
-  /** Serial sources share one model queue. It starts only after the queued state is readable. */
   private tail: Promise<unknown> = Promise.resolve()
 
   constructor(
@@ -148,9 +115,6 @@ export class ReviewGuideJobs {
     return opts.target?.kind === 'pr' ? this.sources.pr : this.sources.local
   }
 
-  /** Start, join, or replace the job for the guide a request names. Null when
-   * there is nothing to review. `joined` is true when the request joined a job
-   * that was already running. */
   async request(request: GuideJobRequest): Promise<GuideJobStart | null> {
     const source = this.sourceFor(request.opts)
     const subject = await source.identify(request.ctx, request.opts, { withRevision: true })
@@ -162,7 +126,6 @@ export class ReviewGuideJobs {
         request.onStatus(running.event)
       }
       const start: GuideJobStart = { status: running.event, joined: true, completion: running.completion }
-      // A joined run keeps the instructions it started with: the request's own are not applied.
       if (instructionsOf(request.opts) && instructionsOf(request.opts) !== instructionsOf(running.request.opts)) start.instructionsDropped = true
       return start
     }
@@ -173,7 +136,6 @@ export class ReviewGuideJobs {
       event: { ...subject.identity, status: 'queued', generationId: randomUUID(), updatedAt: Date.now() },
       completion: Promise.resolve(null),
     }
-    // Each run acts for whoever asked for it (plans/019).
     const scope = requireActingScope('a review guide')
     const start = () => withActingScope(scope, () => this.run(job))
     this.jobs.set(subject.jobKey, job)
@@ -187,7 +149,6 @@ export class ReviewGuideJobs {
     return { status: job.event, joined: false, completion: job.completion }
   }
 
-  /** Stop the running job for the guide a request names, whatever revision it reads. */
   async cancel(ctx: Pick<IpcContext, 'session'>, opts: ReviewGuideRequestOptions): Promise<boolean> {
     const subject = await this.sourceFor(opts).identify(ctx, opts, { withRevision: false })
     const job = subject ? this.jobs.get(subject.jobKey) : undefined
@@ -196,11 +157,6 @@ export class ReviewGuideJobs {
     return true
   }
 
-  /**
-   * The guide's state against the live revision: the running job, why the
-   * last one ended, or whether the saved guide still describes the change.
-   * Null when there is no guide and no job. Never runs a model.
-   */
   async status(
     ctx: Pick<IpcContext, 'session'>,
     opts: ReviewGuideRequestOptions,
@@ -210,13 +166,10 @@ export class ReviewGuideJobs {
     if (!subject) return null
     const job = this.jobs.get(subject.jobKey)
     if (job && isActive(job)) return job.event
-    // A job can start while the guide or the live revision is read.
     const started = () => {
       const latest = this.jobs.get(subject.jobKey)
       return latest && (latest !== job || isActive(latest)) ? latest.event : null
     }
-    // With no guide and no job the answer is null, and the live revision is
-    // not needed to say so.
     const guide = await source.read(subject.identity)
     if (started()) return started()
     if (!guide && !job) return null
@@ -231,12 +184,6 @@ export class ReviewGuideJobs {
     }
   }
 
-  /**
-   * What a list needs to mark a row: the running job, or the saved guide at the
-   * revision it was written for. Reads host storage only, so a page of rows is
-   * never a page of code-host requests. The list compares the saved head with
-   * the head it holds; `status` does the full check.
-   */
   async savedStatus(ctx: Pick<IpcContext, 'session'>, opts: ReviewGuideRequestOptions): Promise<ReviewGuideStatusEvent | null> {
     const source = this.sourceFor(opts)
     const subject = await source.identify(ctx, opts, { withRevision: false })
@@ -291,7 +238,6 @@ export class ReviewGuideJobs {
       })
       if (!this.isCurrent(job)) return null
       if (!generated) throw new Error('There is no change to review here.')
-      // A fallback (nothing to review, agent failure) is shown but never saved.
       if (!generated.authored) {
         this.update(job, { status: 'failed', step: undefined, error: generated.guide.summary })
         return generated
@@ -303,9 +249,6 @@ export class ReviewGuideJobs {
     }
   }
 
-  /** Save the authored guide for the revision the run read. A change that
-   * moved meanwhile still gets it, marked outdated, unless a guide for the live
-   * revision is already saved. */
   private async commit(job: GuideJob, generated: GeneratedGuide): Promise<GeneratedGuide | null> {
     const { source } = job
     const read: GuideIdentity = job.event

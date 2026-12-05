@@ -16,9 +16,6 @@
   import PrStackChip from "./PrStackChip.svelte";
   import PrPagination from "./PrPagination.svelte";
 
-  /** The rows themselves: section headers and pull requests in one virtual
-   *  list. Beside an open detail the list is narrower, not different: the row
-   *  sheds its secondary facts by its own width (see `PrListRow`). */
   interface Props {
     items: VirtualGroupItem<ListGroupSpec<PrRowSpec>, PrRowSpec>[];
     height: number;
@@ -27,14 +24,10 @@
     scrollTop: number;
     selectedKey: string | null;
     reviewSelection: SvelteSet<string>;
-    /** Review checkboxes need a workspace to review in. */
     canReview: boolean;
-    /** The host has more pages than the list holds. */
     hasMore: boolean;
     loadingMore: boolean;
-    /** The list is at its row cap; more needs a narrower search. */
     loadCapped: boolean;
-    /** Shift is held: every row shows its quick actions. */
     showRowActions: boolean;
     prByKey: (key: string) => PullRequest | undefined;
     isSectionOpen: (key: string) => boolean;
@@ -43,13 +36,9 @@
     onContextMenu: (event: MouseEvent, pr: PullRequest) => void;
     onToggleReview: (pr: PullRequest) => void;
     onRowAction: (pr: PullRequest, kind: PrRowActionKind) => void;
-    /** The row's pull request in the store, for its stack menu and its churn by kind. */
     storedPullRequest: (pr: PullRequest) => StoredPullRequest | null;
-    /** Open another layer of the row's stack. */
     onOpenStackLayer: (pr: PullRequest, number: number) => void;
     onLoadMore: () => void;
-    /** The pointer or the focus came to a row, or left it: a rest reads the
-     *  pull request before it is opened (`lib/pr-rest-prefetch.ts`). */
     onRest: (pr: PullRequest) => void;
     onLeave: (pr: PullRequest) => void;
   }
@@ -124,9 +113,6 @@
             ✓
           </button>
         {/snippet}
-        <!-- Out of the tab order on purpose: they exist only while Shift is
-             held, so focus would vanish with them. The keyboard runs the same
-             actions as Shift+letter on the highlighted row. -->
         {#snippet quickActions()}
           {#if pr}
             <span class="ml-2 flex shrink-0 items-center gap-1">

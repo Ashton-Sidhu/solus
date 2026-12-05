@@ -5,11 +5,6 @@ import { CONTINUE_ON_HOST_LABEL } from './continue-on-host'
 
 type CommandWorkspace = Pick<WorkspaceContext, 'focusedSourceId' | 'activeTabId' | 'continuations'>
 
-/**
- * The palette entry of "Continue on another host" for the session in focus
- * (docs/plans/continue-on-another-host.md decision 1), shared by desktop and
- * web. An entry that cannot run now names why under its label.
- */
 export function continueOnHostCommands(workspace: CommandWorkspace): Command[] {
   const tabId = workspace.focusedSourceId ?? workspace.activeTabId
   if (!tabId || !workspace.continuations.offers(tabId)) return []

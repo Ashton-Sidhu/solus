@@ -7,7 +7,6 @@ export interface AddressFormProblem {
   reason: string
 }
 
-/** The form as the host takes it: the server, its authentication, and the header values to give once it exists. */
 export interface AddressFormCheck {
   url: string
   name: string
@@ -15,12 +14,6 @@ export interface AddressFormCheck {
   values: IntegrationEnvValue[]
 }
 
-/**
- * The URL form of Add server (docs/plans/mcp-add-server.md): the address, the
- * name, and the Authentication with the fields of each choice. Ephemeral: it
- * lives as long as its dialog. The client secret and the header values are
- * secrets; `takeSecrets` clears them once they go to the host.
- */
 export class McpAddressForm {
   address = $state('')
   name = $state('')
@@ -31,7 +24,6 @@ export class McpAddressForm {
   headers = $state<HeaderDraft[]>([{ name: '', value: '' }])
   problem = $state<AddressFormProblem | null>(null)
 
-  /** The name the server gets when the person gives none. */
   get suggestedName(): string {
     const url = this.address.trim()
     return url ? urlHost(url) : 'Linear'
@@ -50,7 +42,6 @@ export class McpAddressForm {
     if (this.headers.length === 0) this.addHeader()
   }
 
-  /** The form as the host takes it, or null with `problem` set. */
   check(): AddressFormCheck | null {
     const url = this.address.trim()
     const urlProblem = customUrlProblem(url)
@@ -67,7 +58,6 @@ export class McpAddressForm {
     return { url, name: this.name.trim() || urlHost(url), auth: choice.auth, values: choice.values }
   }
 
-  /** The secrets went to the host: the form keeps none. */
   takeSecrets(): void {
     this.clientSecret = ''
     for (const header of this.headers) header.value = ''

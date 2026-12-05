@@ -5,7 +5,6 @@ import { Listeners } from '../../lib/listeners'
 import type { HostConnection, HostConnections } from '../hosts/host-connections'
 import type { HostRegistry } from '../hosts/host-registry'
 
-/** A map that tells its listeners about each change, so the native screen re-renders. */
 class ObservedMap<K, V> extends Map<K, V> {
   constructor(private readonly onChange: () => void) {
     super()
@@ -63,17 +62,10 @@ export interface NotificationHubSnapshot {
 export interface NativeNotificationHubDeps {
   registry: HostRegistry
   connections: HostConnections
-  /** The signed-in account, or this device alone: a new identity reads a new feed. */
   identity(): string
-  /** A host's unread count went up: something new is addressed to the reader there. */
   onUnreadRose?(hostId: string): void
 }
 
-/**
- * The native client's notifications hub (plans/015-notifications-hub.md §6): the
- * shared engine over every host this device knows, read through the host
- * connections the app already holds. It opens no socket and stores nothing.
- */
 export class NativeNotificationHub {
   readonly changes = new Listeners()
   private readonly rows = new ObservedMap<string, HubRow>(() => this.changed())
@@ -86,11 +78,9 @@ export class NativeNotificationHub {
 
   constructor(private readonly deps: NativeNotificationHubDeps) {}
 
-  /** Begin reading; answers the stop. Follows the hosts and the identity as they change. */
   start(identityChanges: Listeners): () => void {
     this.open()
     const stopHosts = this.deps.registry.changes.subscribe(() => this.client?.setSources(this.hostSources()))
-    // A source that could not be read is read again once its host is connected.
     const stopConnections = this.deps.connections.changes.subscribe(() => {
       for (const state of this.sources.values()) {
         if (state.status === 'offline' && this.deps.connections.state(state.source.serverId)?.readiness === 'ready') void this.client?.refresh(state.source.sourceId)
@@ -108,7 +98,6 @@ export class NativeNotificationHub {
     }
   }
 
-  /** The app came back to the foreground: every source is read again. */
   refresh(): Promise<void> {
     return this.client?.refresh() ?? Promise.resolve()
   }
@@ -117,7 +106,6 @@ export class NativeNotificationHub {
     return this.client?.loadMore() ?? Promise.resolve()
   }
 
-  /** Native navigation focus owns history; badges keep only the count live. */
   showHistory(): () => void {
     this.historyReaders++
     this.client?.setHistoryVisible(true)
@@ -147,17 +135,14 @@ export class NativeNotificationHub {
     return this.client?.setArchived(rowKey, archived) ?? Promise.resolve(false)
   }
 
-  /** Answers how many rows no source confirmed. */
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
     return this.client?.setReadMany(rowKeys, read) ?? Promise.resolve(rowKeys.length)
   }
 
-  /** Answers how many rows no source confirmed. */
   setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
     return this.client?.setArchivedMany(rowKeys, archived) ?? Promise.resolve(rowKeys.length)
   }
 
-  /** One stable object per change, as `useSyncExternalStore` needs. */
   snapshot = (): NotificationHubSnapshot => {
     this.cached ??= {
       view: this.view,
@@ -193,11 +178,6 @@ export class NativeNotificationHub {
     return this.deps.registry.hosts().map((host) => ({ sourceId: `host:${host.id}`, serverId: host.id, kind: 'host', label: host.label }))
   }
 
-  /**
-   * A source read through the app's own connection to the host. A host with no
-   * connection answers as unreachable; its listeners attach to the connection
-   * once there is one.
-   */
   private link(hostId: string): NotificationSourceLink {
     const changed: (() => void)[] = []
     const reconnected: ((initialConnection?: boolean) => void)[] = []
@@ -246,7 +226,6 @@ export class NativeNotificationHub {
         attach()
         return () => { reconnected.splice(reconnected.indexOf(listener), 1) }
       },
-      // The app owns the connection; the hub only stops listening.
       release: () => { for (const stop of detach) stop() },
     }
   }

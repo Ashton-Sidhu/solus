@@ -13,22 +13,13 @@
   import { configCodeMarks, configEditSummary, configEntryAtLine, configRangeText, configTypeText, replaceConfigValue } from "./lib/config-document";
   import { ConfigEditor } from "./lib/config-editor.svelte";
 
-  /**
-   * The config the active version declares (docs/plans/apps.md §4.4), as one
-   * JSON document in a code editor. A changed line says what it was, a line at
-   * its default says so, and a value the field does not take is a problem
-   * under its line with its quick fix. Save sends each changed field once, and
-   * waits while there is a problem. Beside the editor, the field at the cursor.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     config: AppConfigState[] | undefined;
   }
   let { serverId, app, config }: Props = $props();
 
-  // A model setting offers the models this host can run (docs/plans/app-models.md §4).
   const textGenerationSettings = getTextGenerationSettingsStore();
   const declaresModel = $derived(config?.some((field) => field.type === "model") ?? false);
   $effect(() => {
@@ -44,7 +35,6 @@
   const marks = $derived(configCodeMarks(analysis));
 
   let cursor = $state({ line: 2, column: 1 });
-  /** The field of the last line the cursor was on that holds one: the inspector keeps it while the cursor is on a brace. */
   let inspectedName = $state<string | null>(null);
   const inspected = $derived.by(() => {
     const atCursor = configEntryAtLine(analysis, cursor.line)?.field;
@@ -62,7 +52,6 @@
     if (field) inspectedName = field.name;
   }
 
-  /** Writes `valueText` as the field's value in the document, as an edit Save sends. */
   function setValue(field: AppConfigState, valueText: string) {
     const change = replaceConfigValue(editor.text, analysis, field.name, valueText);
     if (change) codeEditor?.replace(change);
@@ -82,7 +71,6 @@
   onRetry={() => void appsStore.loadState(serverId, app.id)}
 >
   <div class="flex min-w-0 items-start gap-9 pt-1.5 @max-[56rem]/pane:flex-col" data-testid="app-config">
-    <!-- The editor: the one floating surface of the section. Space, not rules, sets its bar and its footer apart from the text. -->
     <section
       class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-[shadow:var(--elev-lift)] @max-[56rem]/pane:w-full dark:bg-card"
       aria-label="Config editor"
@@ -135,7 +123,6 @@
       </div>
     </section>
 
-    <!-- The field at the cursor: plain on the page. -->
     {#if inspected}
       <aside class="flex w-65 shrink-0 flex-col gap-5.5 pt-3 @max-[56rem]/pane:w-full" aria-label="The setting at the cursor" data-testid="app-config-inspector">
         <div class="flex flex-col gap-1.5">

@@ -6,12 +6,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import type { DiffRepository } from "./lib/diff-repositories";
 
-  /**
-   * Which repository of the session the review reads: the repository of the
-   * working directory, or one of the session's `git` folders. The host owns
-   * the choice, so a selection goes back to it and the scope, the turns and
-   * the diff all read the new repository.
-   */
   let {
     repositories,
     repository,

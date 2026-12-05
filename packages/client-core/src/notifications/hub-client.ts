@@ -13,37 +13,15 @@ import {
 import { rpcErrorCode } from '../rpc-error'
 import { compareHubRows, hubRowKey, matchesHubFilter, mergedHorizon, type HubRow } from './merge'
 
-/**
- * The client side of the notifications hub (plans/015-notifications-hub.md §6).
- *
- * One engine per signed-in identity. Each source is read on its own: its count,
- * plus history only while a page shows it. Reads follow changes, reconnects,
- * the app returns to the foreground, or a person asks. A burst of signals while a
- * read runs costs one more read. Every source is read at once and its rows
- * show when it answers: one source failing or being slow never holds the others. A read or archive choice goes to the row's own source while that
- * source is connected, is awaited, and is followed by a fresh read; nothing is
- * queued, saved, or sent again on its own.
- *
- * The engine writes the maps it is given entry by entry, so a reactive map
- * (`SvelteMap`) invalidates only what changed.
- */
 
-/**
- * One place the hub reads from. A source is named by its verified identity,
- * never by a route: two routes to one host are one source.
- */
 export interface NotificationSource {
-  /** Stable across routes and reloads: the host's id, or the organization service's id. */
   sourceId: string
-  /** The connection the source is read through. */
   serverId: string
   kind: 'host' | 'organization'
   label: string
-  /** The organization of an organization home. */
   organizationId?: string
 }
 
-/** The hub calls of one source, as a host or an organization service answers them. */
 export interface NotificationSourceApi {
   notificationsCapability(): Promise<NotificationHubCapability>
   notificationsList(request: NotificationListRequest): Promise<NotificationPage>
@@ -52,18 +30,13 @@ export interface NotificationSourceApi {
   notificationsSetArchived(request: NotificationSetArchived): Promise<NotificationStateResult>
 }
 
-/** How the engine holds one source: its calls, its change signal, and the connection it borrowed. */
 export interface NotificationSourceLink {
   api: NotificationSourceApi
-  /** `notifications.changed` from this source. */
   onChanged(listener: () => void): () => void
-  /** The source connected. Its first acceptance can share the queued initial read. */
   onReconnected(listener: (initialConnection?: boolean) => void): () => void
-  /** Give back the connection the link holds. */
   release(): void
 }
 
-/** `offline`: the last read failed; rows already loaded stay, marked stale, and choices are disabled. */
 export type HubSourceStatus = 'loading' | 'ready' | 'offline' | 'unsupported'
 
 export interface HubSourceState {
@@ -71,12 +44,10 @@ export interface HubSourceState {
   status: HubSourceStatus
   error?: string
   count: NotificationCount | null
-  /** The source has rows older than the ones loaded. */
   hasMore: boolean
   oldestLoadedAt: number | null
 }
 
-/** The unread count across sources, and whether every source answered it. */
 export interface HubUnreadCount {
   unread: number
   isCapped: boolean
@@ -88,13 +59,9 @@ export interface NotificationHubClientOptions {
   connect(source: NotificationSource): NotificationSourceLink
   rows?: Map<string, HubRow>
   sources?: Map<string, HubSourceState>
-  /** Row keys whose choice is waiting for its source's answer. */
   pending?: Set<string>
   pageSize?: number
-  /** How long one source's read may hold its slot before the source is offline. */
   readTimeoutMs?: number
-  /** A source's unread count went up since its last read: something new is
-   *  addressed to the reader there. Not called on a source's first read. */
   onUnreadRose?(source: NotificationSource): void
 }
 
@@ -103,7 +70,6 @@ const READ_TIMEOUT_MS = 15_000
 interface SourceRuntime {
   source: NotificationSource
   link: NotificationSourceLink
-  /** Bumped by every new read and by removal: an answer of an older one is dropped. */
   generation: number
   cursor: string | null
   reading: Promise<void> | null
@@ -132,7 +98,6 @@ export class NotificationHubClient {
     return this.options.identity
   }
 
-  /** Read these sources. A source no longer listed is forgotten, rows and all; a source still listed takes its new label. */
   setSources(next: readonly NotificationSource[]): void {
     if (this.isStopped) return
     const nextIds = new Set(next.map((source) => source.sourceId))
@@ -146,8 +111,6 @@ export class NotificationHubClient {
     }
   }
 
-  /** Page lifetime, independent of badges: opening reads history; closing stops
-   * history reads while count subscriptions continue. */
   setHistoryVisible(visible: boolean): void {
     if (this.historyVisible === visible) return
     this.historyVisible = visible
@@ -165,7 +128,6 @@ export class NotificationHubClient {
     }
   }
 
-  /** A filter change reads history only while a page shows it. */
   setFilter(filter: NotificationFilter): void {
     if (this.filter.view === filter.view
       && JSON.stringify([...(this.filter.kinds ?? [])].sort()) === JSON.stringify([...(filter.kinds ?? [])].sort())) return
@@ -178,7 +140,6 @@ export class NotificationHubClient {
     }
   }
 
-  /** Read one source's first page again; with no id, every source's. */
   refresh(sourceId?: string): Promise<void> {
     if (sourceId === undefined) return Promise.all([...this.runtimes.keys()].map((id) => this.refresh(id))).then(() => {})
     const runtime = this.runtimes.get(sourceId)
@@ -197,7 +158,6 @@ export class NotificationHubClient {
     return runtime.reading
   }
 
-  /** The next page of every source that still has older rows. */
   async loadMore(): Promise<void> {
     if (!this.historyVisible) return
     await this.track(Promise.all([...this.runtimes.values()].map(async (runtime) => {
@@ -214,7 +174,6 @@ export class NotificationHubClient {
     })))
   }
 
-  /** Whether a choice about this row can be sent now: its source answered its last read. */
   canChange(rowKey: string): boolean {
     const row = this.rows.get(rowKey)
     return !!row && this.sources.get(row.sourceId)?.status === 'ready' && !this.pending.has(rowKey)
@@ -228,22 +187,16 @@ export class NotificationHubClient {
     return this.change(rowKey, (api, id) => api.notificationsSetArchived({ id, archived }))
   }
 
-  /** One read choice over many rows. Answers how many no source confirmed. */
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
     const undecided = rowKeys.filter((key) => (this.rows.get(key)?.notification.readAt === null) === read)
     return this.countRefused(undecided.map((key) => this.setRead(key, read)))
   }
 
-  /** One archive choice over many rows. Answers how many no source confirmed. */
   setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
     const undecided = rowKeys.filter((key) => (this.rows.get(key)?.notification.archivedAt !== null) !== archived)
     return this.countRefused(undecided.map((key) => this.setArchived(key, archived)))
   }
 
-  /**
-   * The loaded rows, newest first, cut at the horizon below which a source with
-   * more pages has not reported yet, so no row is skipped between sources.
-   */
   entries(sourceIds?: ReadonlySet<string>): HubRow[] {
     const horizon = mergedHorizon(this.sources.values())
     const visible: HubRow[] = []
@@ -269,18 +222,15 @@ export class NotificationHubClient {
     return { unread, isCapped, isComplete }
   }
 
-  /** Resolves once no read or write this engine started is still running. */
   async idle(): Promise<void> {
     while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight])
   }
 
-  /** Stop reading and give back every connection. */
   stop(): void {
     this.isStopped = true
     for (const sourceId of [...this.runtimes.keys()]) this.detach(sourceId)
   }
 
-  /** The person signed out, or another signed in: nothing of theirs stays. */
   signOut(): void {
     this.stop()
     this.rows.clear()
@@ -288,7 +238,6 @@ export class NotificationHubClient {
     this.pending.clear()
   }
 
-  // ─── Sources ───
 
   private addSource(source: NotificationSource): void {
     this.sources.set(source.sourceId, { source, status: 'loading', count: null, hasMore: false, oldestLoadedAt: null })
@@ -296,7 +245,6 @@ export class NotificationHubClient {
       source, link: this.options.connect(source), generation: 0, cursor: null, reading: null, readAgain: false, capability: null, unsubscribes: [],
     }
     this.runtimes.set(source.sourceId, runtime)
-    // Subscribed before the first read: a change during it asks for one more.
     runtime.unsubscribes.push(runtime.link.onChanged(() => { void this.refresh(source.sourceId) }))
     runtime.unsubscribes.push(runtime.link.onReconnected((initialConnection) => {
       if (initialConnection && (runtime.reading || runtime.capability)) return
@@ -335,8 +283,6 @@ export class NotificationHubClient {
     }
   }
 
-  // Each choice is its own write to its row's own source: a source that fails
-  // refuses its rows alone, and the others still apply theirs.
   private async countRefused(choices: readonly Promise<boolean>[]): Promise<number> {
     return (await Promise.all(choices)).filter((confirmed) => !confirmed).length
   }
@@ -351,7 +297,6 @@ export class NotificationHubClient {
     return !this.isStopped && this.runtimes.get(runtime.source.sourceId) === runtime && runtime.generation === generation
   }
 
-  /** Replace a source's state with a patched copy, so a reactive map sees the change. */
   private patchSource(sourceId: string, patch: Partial<HubSourceState>): void {
     const state = this.sources.get(sourceId)
     if (state) this.sources.set(sourceId, { ...state, ...patch })
@@ -368,29 +313,19 @@ export class NotificationHubClient {
     return this.options.pageSize ?? NOTIFICATION_PAGE_DEFAULT
   }
 
-  // ─── Reads ───
 
-  /**
-   * A fresh first page replaces what this client held of the source; its older
-   * pages are read again through `loadMore`, so a row archived or revoked since
-   * never lingers in an old page.
-   */
   private async readFirstPage(runtime: SourceRuntime): Promise<void> {
     const generation = ++runtime.generation
     const { sourceId } = runtime.source
     try {
-      // A call to a host that never connects waits in its transport. The time
-      // limit marks a silent source offline instead of loading forever.
       await this.withinReadTimeout(this.readSource(runtime, generation))
     } catch (error) {
       if (!this.isCurrent(runtime, generation)) return
       if (error instanceof Error && isUnsupported(error)) return this.unsupported(sourceId)
-      // A plain failure is stale state, not a revocation: the loaded rows stay.
       this.setStatus(sourceId, 'offline', error instanceof Error ? error.message : String(error))
     }
   }
 
-  /** The capability, first page, and count of one source. An answer that comes after the time limit still applies while it is current. */
   private async readSource(runtime: SourceRuntime, generation: number): Promise<void> {
     const { sourceId } = runtime.source
     const capability = runtime.capability ?? await runtime.link.api.notificationsCapability()
@@ -436,13 +371,7 @@ export class NotificationHubClient {
     this.setStatus(sourceId, 'unsupported')
   }
 
-  // ─── Choices ───
 
-  /**
-   * One read or archive choice, sent once to the row's own source. The answer
-   * replaces the row; a failure is shown and the source is read again. Answers
-   * whether the source applied it.
-   */
   private async change(rowKey: string, send: (api: NotificationSourceApi, id: string) => Promise<NotificationStateResult>): Promise<boolean> {
     const row = this.rows.get(rowKey)
     const runtime = row ? this.runtimes.get(row.sourceId) : undefined
@@ -460,7 +389,6 @@ export class NotificationHubClient {
       else this.rows.delete(rowKey)
       return true
     } catch (error) {
-      // Not sent again: an unanswered choice may or may not have applied. The read below shows which.
       this.setStatus(sourceId, 'offline', error instanceof Error ? error.message : String(error))
       return false
     } finally {
@@ -470,7 +398,6 @@ export class NotificationHubClient {
   }
 }
 
-/** A source that does not offer the hub: an older host, or one that serves no collaboration plane. */
 function isUnsupported(error: Error): boolean {
   return error.message.startsWith('Unknown method') || rpcErrorCode(error) === 'PLANE_DISABLED'
 }

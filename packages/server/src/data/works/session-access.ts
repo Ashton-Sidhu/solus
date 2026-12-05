@@ -7,30 +7,19 @@ import { resourceLinks } from '../links/schema'
 import { session } from '../sessions/schema'
 import { works } from './schema'
 
-/**
- * A work takes access from the sessions it belongs to (decision 2026-10-30): the
- * session it was made in (`session_id`, which needs no edge) and every session
- * that is a `member` of it in `resource_links`. Who may open one of those
- * sessions may open the work, at the same role; `roleThroughSession`
- * (admission/access.ts) decides that role.
- */
 
-/** A work with one of its members, or with none (`member_session_id` null). */
 const workMemberRowSchema = z.object({ id: z.string(), organization_id: z.string(), session_id: z.string().nullable(), member_session_id: z.string().nullable() })
 const sessionRowSchema = z.object({ session_id: z.string(), organization_id: z.string() })
 
-/** A session's membership of a work, as a predicate on the work's id and the session's id. */
 export function workMembership(workId: SQL, sessionId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM ${resourceLinks} AS member
     WHERE member.source_kind = 'session' AND member.source_id = ${sessionId} AND member.target_kind = 'work'
       AND member.target_key = ${workId} AND member.relation = 'member' AND member.status = 'active')`
 }
 
-/** The sessions each work belongs to, in the work's own organization. A work with none is absent. */
 export async function sessionIdsOfWorks(db: Db, workIds: readonly string[]): Promise<Map<string, string[]>> {
   const unique = [...new Set(workIds)]
   if (!unique.length) return new Map()
-  // One read of the works with their members: the origin on the row, each member an edge.
   const rows = workMemberRowSchema.array().parse(await db.all(sql`
     SELECT works.id, works.organization_id, works.session_id, member.source_id AS member_session_id
     FROM ${works}
@@ -58,10 +47,6 @@ export async function sessionIdsOfWorks(db: Db, workIds: readonly string[]): Pro
   return sessions
 }
 
-/**
- * `visibleTo` a session the work belongs to, as a predicate on the work's id
- * column, for list queries beside the work's own `visibleTo`.
- */
 export function visibleThroughSession(actor: Actor, workId: SQL): SQL {
   const linked = sql`(owner_session.session_id = linked_work.session_id OR ${workMembership(sql`linked_work.id`, sql`owner_session.session_id`)})`
   const sessionVisible = visibleTo(actor, 'session', {

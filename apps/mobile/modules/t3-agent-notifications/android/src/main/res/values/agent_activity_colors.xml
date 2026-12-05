@@ -1,4 +1,3 @@
-<!-- Phase tints shared with the web sidebar pills and the iOS Live Activity (600 stops). -->
 <resources>
     <color name="agent_activity_working">#0284C7</color>
     <color name="agent_activity_attention">#D97706</color>

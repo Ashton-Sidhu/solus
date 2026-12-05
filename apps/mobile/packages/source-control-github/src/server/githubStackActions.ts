@@ -194,7 +194,6 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
         (cause) => new GitHubStackResponseInvalidError({ ...identity, cause }),
       ),
     );
-    // Current layers report viewerCanUpdateBranch=false even if restacking could make them stale.
     if (
       access.some(({ repository }) => {
         const pr = repository?.pullRequest;
@@ -206,7 +205,6 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
     )
       return yield* new GitHubStackPermissionError({ ...identity });
     const mergedHeadSha = stack.layers[stack.layers.indexOf(open[0]!) - 1]?.headSha;
-    // GitHub has no stack-rebase API; per-PR updates replay lower layers' old commits.
     yield* cascadeRebaseStack({
       host: input.host,
       repository: input.repository,
@@ -234,7 +232,6 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
   }
   if (open.some((layer) => layer.isDraft))
     return yield* new GitHubStackUnsupportedError({ ...identity });
-  // Auto-merge is armed by the caller's GraphQL mutation once the layers are pinned here.
   if (input.action === "enable-auto-merge") return;
   const decode = (raw: string) =>
     decodeMergeResponse(raw).pipe(

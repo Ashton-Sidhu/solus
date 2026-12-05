@@ -1,17 +1,10 @@
 import type { ThemeMode } from '@solus/contracts/settings'
 
-/**
- * The colours a theme tile paints its miniature of the app with. Fixed
- * values, not tokens: the Light tile has to look light while the app is dark,
- * and the other way round, so it cannot read the live theme. Sourced from the
- * light and `.dark` blocks in `index.css`; keep them in step when those move.
- */
 export interface ThemePreviewColors {
   canvas: string
   sidebar: string
   surface: string
   accent: string
-  /** The one ink that draws every text line, hairline, and placeholder. */
   line: string
 }
 

@@ -1,7 +1,6 @@
 import type { Message } from '@solus/contracts/types'
 import type { ToolHistoryStore } from '../../../contexts/workspace/tool-history.store'
 
-/** Called only by a copy action: no formatting or history reads during render. */
 export async function toolRowsCopyText(messages: Message[], history?: ToolHistoryStore): Promise<string> {
   await history?.load(messages)
   return messages.map((message) => {

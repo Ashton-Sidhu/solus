@@ -84,7 +84,6 @@ function findBoundaryMatchIndex(
   return bestIndex;
 }
 
-/** value and query must already be trimmed and lowercased. */
 export function scoreQueryMatch(input: {
   value: string;
   query: string;

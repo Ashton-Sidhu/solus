@@ -107,8 +107,6 @@
   .slash-block-menu__item[data-selected] .slash-block-menu__label {
     color: var(--solus-text-primary);
   }
-  /* The one entry that reaches the agent rather than inserting a block reads
-     accent even when it isn't the selected row. */
   .slash-block-menu__item--accent .slash-block-menu__label,
   .slash-block-menu__item--accent .slash-block-menu__icon {
     color: var(--solus-accent);

@@ -17,11 +17,6 @@ export interface GitCredentialAction<T> {
 
 const GIT_CREDENTIAL_VALUE_FLAGS = new Set(['--data-dir', '--delegation'])
 
-/**
- * Git appends the operation to whatever it finds in `credential.*.helper`, so a
- * helper configured with flags is invoked as `… --delegation <id> get`. The
- * action can therefore sit anywhere that is not already a flag's value.
- */
 export function extractGitCredentialAction<T>(
   args: string[],
   coerceAction: (value: string | undefined) => T,

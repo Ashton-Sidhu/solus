@@ -2,7 +2,6 @@ import { existsSync, readdirSync } from 'fs'
 import { win32 } from 'path'
 import type { EditorApp } from '@solus/desktop-main/editor-apps'
 
-/** The folders Windows editors install under: per user first, then per machine. */
 export function windowsInstallRoots(env: NodeJS.ProcessEnv): string[] {
   return [
     env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, 'Programs'),
@@ -11,10 +10,8 @@ export function windowsInstallRoots(env: NodeJS.ProcessEnv): string[] {
   ].filter((root): root is string => !!root)
 }
 
-/** The folder reads the Windows lookup needs. Tests pass their own. */
 export interface InstallFiles {
   exists(file: string): boolean
-  /** The names in a folder, or an empty list when it cannot be read. */
   list(dir: string): string[]
 }
 
@@ -29,12 +26,6 @@ const diskInstallFiles: InstallFiles = {
   },
 }
 
-/**
- * A GUI editor's program in the Windows install folders, or null. The PATH
- * command of a Windows editor is a `.cmd` that Node cannot start, so the
- * program is the one to run. JetBrains IDEs live in a folder per version under
- * `JetBrains` (or `Programs` for the Toolbox); the newest one wins.
- */
 export function windowsEditorProgram(app: EditorApp, roots: readonly string[], files: InstallFiles = diskInstallFiles): string | null {
   if (app.isTerminal) return null
   if (app.windowsProgram) {

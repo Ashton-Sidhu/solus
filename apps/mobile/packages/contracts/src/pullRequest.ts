@@ -42,7 +42,6 @@ export const PullRequestListFilters = Schema.Struct({
     Schema.Literals(["approved", "changes-requested", "review-required", "none"]),
   ),
   checks: Schema.optional(Schema.Literals(["passing", "failing"])),
-  /** GitHub label qualifiers: every group must match; any name within a group suffices. */
   labels: Schema.optional(Schema.Array(PullRequestQualifierValues).check(Schema.isMaxLength(10))),
   excludedLabels: Schema.optional(PullRequestQualifierValues),
   author: Schema.optional(PullRequestQualifierValue),
@@ -55,7 +54,6 @@ export type PullRequestChecksState = typeof PullRequestChecksState.Type;
 export const PullRequestMergeability = Schema.Literals(["mergeable", "conflicting", "unknown"]);
 export type PullRequestMergeability = typeof PullRequestMergeability.Type;
 
-/** `fast-forward` refuses unless the head contains the base, where `rebase` rewrites the branch onto it. */
 export const PullRequestMergeMethod = Schema.Literals([
   "merge",
   "squash",
@@ -117,10 +115,6 @@ export const PullRequestCheck = Schema.Struct({
   description: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
   required: Schema.optional(Schema.Boolean),
-  /**
-   * Not a check: it stands for ones the host could not list, such as workflow runs awaiting
-   * approval when that read fails, so nothing waits on it or counts it as passing.
-   */
   placeholder: Schema.optional(Schema.Boolean),
 });
 export type PullRequestCheck = typeof PullRequestCheck.Type;
@@ -140,7 +134,6 @@ export type PullRequestReactionContent = typeof PullRequestReactionContent.Type;
 export const PullRequestReaction = Schema.Struct({
   content: PullRequestReactionContent,
   count: PositiveInt,
-  /** Excludes the viewer's login when viewerHasReacted; count still includes them. */
   actors: Schema.Array(TrimmedNonEmptyString),
   viewerHasReacted: Schema.Boolean,
 });
@@ -181,7 +174,6 @@ export const PullRequestThreadComment = Schema.Struct({
   createdAt: IsoDateTime,
   editedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   url: Schema.NullOr(Schema.String),
-  /** The review that posted the comment, so a link to a review with no text finds its comments. */
   reviewUrl: Schema.optional(Schema.NullOr(Schema.String)),
   reactions: Schema.optional(Schema.Array(PullRequestReaction)),
   canEdit: Schema.optional(Schema.Boolean),
@@ -198,12 +190,10 @@ export const PullRequestReviewThread = Schema.Struct({
   comments: Schema.Array(PullRequestThreadComment),
   commentCount: Schema.optional(NonNegativeInt),
   nextCommentsCursor: Schema.optional(TrimmedNonEmptyString),
-  /** Can only narrow repository-wide resolve permission. Absent when unreported. */
   canResolve: Schema.optional(Schema.Boolean),
 });
 export type PullRequestReviewThread = typeof PullRequestReviewThread.Type;
 
-/** A thread on the change request as a whole, such as a GitLab overview thread. */
 export const PullRequestOverviewThread = Schema.Struct({
   ...PullRequestReviewThread.fields,
   path: Schema.Null,
@@ -256,10 +246,6 @@ export type PullRequestCommit = typeof PullRequestCommit.Type;
 
 export const PullRequestReviewCapabilities = Schema.Struct({
   inlineComment: Schema.Boolean,
-  /**
-   * An inline comment can cover a range of lines rather than its last one. Absent, as from a
-   * server that predates it, means one line.
-   */
   rangeComment: Schema.optional(Schema.Boolean),
   reply: Schema.Boolean,
   resolve: Schema.Boolean,
@@ -277,10 +263,6 @@ export type PullRequestEditCapabilities = typeof PullRequestEditCapabilities.Typ
 export const PullRequestReviewerCapabilities = Schema.Struct({
   request: Schema.Boolean,
   listCandidates: Schema.Boolean,
-  /**
-   * Reviewer candidates take a `query` the host matches past the first page. Absent, as from a
-   * server that predates it, means the client narrows the loaded page itself.
-   */
   searchCandidates: Schema.optional(Schema.Boolean),
 });
 export type PullRequestReviewerCapabilities = typeof PullRequestReviewerCapabilities.Type;
@@ -288,7 +270,6 @@ export type PullRequestReviewerCapabilities = typeof PullRequestReviewerCapabili
 export const PullRequestViewedFilesStore = Schema.Literals(["host", "environment"]);
 export type PullRequestViewedFilesStore = typeof PullRequestViewedFilesStore.Type;
 
-/** `#` references issues (and GitHub pull requests); `!` references GitLab merge requests. */
 export const PullRequestReferenceSigil = Schema.Literals(["#", "!"]);
 export type PullRequestReferenceSigil = typeof PullRequestReferenceSigil.Type;
 
@@ -298,10 +279,6 @@ export const PullRequestCapabilities = Schema.Struct({
   actions: ForwardCompatibleArray(PullRequestAction),
   mergeMethods: ForwardCompatibleArray(PullRequestMergeMethod),
   deleteBranch: Schema.optional(Schema.Boolean),
-  /**
-   * Absent where it cannot at all, which is every host that has not said otherwise — so a
-   * provider that says nothing offers nothing.
-   */
   updateMethods: Schema.optional(ForwardCompatibleArray(PullRequestUpdateMethod)),
   search: Schema.Boolean,
   reactions: Schema.optional(Schema.Boolean),
@@ -311,24 +288,15 @@ export const PullRequestCapabilities = Schema.Struct({
   edit: Schema.optional(PullRequestEditCapabilities),
   stacks: Schema.optional(Schema.Boolean),
   stackActions: Schema.optional(Schema.Boolean),
-  /** Stack actions also arm and cancel auto-merge for a layer and the open layers below it. */
   stackAutoMerge: Schema.optional(Schema.Boolean),
   labels: Schema.optional(Schema.Boolean),
-  /** The host searches the repository's users, so composers can complete `@login`. */
   mentions: Schema.optional(Schema.Boolean),
-  /** The sigils whose issue and change request references composers can complete. */
   referenceSigils: Schema.optional(ForwardCompatibleArray(PullRequestReferenceSigil)),
-  /**
-   * Every head gets at least one check, so a head that has gone a while without any means none
-   * reported rather than that the repository runs none. Absent means an empty list says nothing.
-   */
   checksAlwaysReport: Schema.optional(Schema.Boolean),
-  /** The diff can read one file the paged diff withheld as too large (`PullRequestDiffInput.path`). */
   withheldFileDiff: Schema.optional(Schema.Boolean),
 });
 export type PullRequestCapabilities = typeof PullRequestCapabilities.Type;
 
-/** Unreported host permissions are granted. */
 export const PullRequestViewerPermissions = Schema.Struct({
   stackRebase: Schema.optional(Schema.Boolean),
   actions: ForwardCompatibleArray(PullRequestAction),
@@ -347,7 +315,6 @@ export const PullRequestMergeCapabilities = Schema.Struct({
   merge: Schema.Boolean,
   squash: Schema.Boolean,
   rebase: Schema.Boolean,
-  /** Optional so servers that predate it still decode; absent means not allowed. */
   "fast-forward": Schema.optional(Schema.Boolean),
 });
 export type PullRequestMergeCapabilities = typeof PullRequestMergeCapabilities.Type;
@@ -360,7 +327,6 @@ export const PullRequestStackMembership = Schema.Struct({
 });
 export type PullRequestStackMembership = typeof PullRequestStackMembership.Type;
 
-/** Who can read a pull request on a host that can hide one in a public repository. */
 export const PullRequestVisibility = Schema.Literals(["public", "private"]);
 export type PullRequestVisibility = typeof PullRequestVisibility.Type;
 
@@ -381,7 +347,6 @@ export const PullRequestListEntry = Schema.Struct({
   isDraft: Schema.Boolean,
   mergeability: PullRequestMergeability,
   rebaseRequired: Schema.optional(Schema.Boolean),
-  /** Zero until fetched through `PullRequestListStatsInput`; GitHub listings omit counts. */
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
   createdAt: IsoDateTime,
@@ -391,7 +356,6 @@ export const PullRequestListEntry = Schema.Struct({
   labels: Schema.Array(PullRequestLabel),
   reviewDecision: Schema.optional(PullRequestReviewDecision),
   checksState: Schema.optional(PullRequestChecksState),
-  /** Absent where the host has no private pull requests or names no visibility. */
   visibility: Schema.optional(PullRequestVisibility),
 });
 export type PullRequestListEntry = typeof PullRequestListEntry.Type;
@@ -425,7 +389,6 @@ export const PullRequestProviderSummary = Schema.Struct({
   searchesOnHost: Schema.Boolean,
   actions: Schema.optional(ForwardCompatibleArray(PullRequestAction)),
   projectCount: PositiveInt,
-  /** SSH checkouts can resolve to an HTTP authority different from their stored identity. */
   projectIds: Schema.optional(Schema.Array(ProjectId)),
   configured: Schema.Boolean,
   detail: Schema.NullOr(TrimmedNonEmptyString),
@@ -440,10 +403,8 @@ export const PullRequestListProjectError = Schema.Struct({
 export type PullRequestListProjectError = typeof PullRequestListProjectError.Type;
 
 export const PullRequestListResult = Schema.Struct({
-  /** Unreadable hosts are absent; JSON codecs reject optional record values. */
   viewers: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString),
   providers: Schema.Array(PullRequestProviderSummary),
-  /** Re-sort after appending: one repository's older slice may outrank another's existing rows. */
   entries: Schema.Array(PullRequestListEntry),
   errors: Schema.Array(PullRequestListProjectError),
   truncated: Schema.Boolean,
@@ -461,7 +422,6 @@ export const PullRequestRef = Schema.Struct({
 });
 export type PullRequestRef = typeof PullRequestRef.Type;
 
-/** `query` asks the host for matches past the first page of candidates. */
 export const PullRequestReviewerCandidatesInput = Schema.Struct({
   ...PullRequestRef.fields,
   query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
@@ -542,10 +502,8 @@ export const PullRequestSummary = Schema.Struct({
   checksState: Schema.optional(Schema.NullOr(PullRequestChecksState)),
   mergeability: Schema.optional(PullRequestMergeability),
   rebaseRequired: Schema.optional(Schema.Boolean),
-  /** Null when the host says the pull request is in no stack; absent when the read did not ask. */
   stack: Schema.optional(Schema.NullOr(PullRequestStackMembership)),
   headSha: Schema.optional(TrimmedNonEmptyString),
-  /** Absent means the read did not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
 });
@@ -591,19 +549,16 @@ export type PullRequestListStatsResult = typeof PullRequestListStatsResult.Type;
 export const PullRequestFilterOptionKind = Schema.Literals(["labels", "authors", "references"]);
 export type PullRequestFilterOptionKind = typeof PullRequestFilterOptionKind.Type;
 
-/** Scoped like `PullRequestListInput`, so the options come from the repositories it lists. */
 export const PullRequestFilterOptionsInput = Schema.Struct({
   kind: PullRequestFilterOptionKind,
   projectId: Schema.optional(ProjectId),
   projectIds: Schema.optional(Schema.Array(ProjectId).check(Schema.isMaxLength(100))),
   host: Schema.optional(TrimmedNonEmptyString),
   query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
-  /** For `references`, the sigil typed, so a host can search only what it links. */
   sigil: Schema.optional(PullRequestReferenceSigil),
 });
 export type PullRequestFilterOptionsInput = typeof PullRequestFilterOptionsInput.Type;
 
-/** An issue or change request a composer can reference, with the text the host links. */
 export const PullRequestReferenceCandidate = Schema.Struct({
   reference: TrimmedNonEmptyString,
   kind: Schema.Literals(["issue", "change-request"]),
@@ -616,7 +571,6 @@ export type PullRequestReferenceCandidate = typeof PullRequestReferenceCandidate
 export const PullRequestFilterOptions = Schema.Struct({
   labels: Schema.Array(PullRequestLabel),
   authors: Schema.Array(PullRequestActor),
-  // Servers from before reference completion send no key.
   references: Schema.Array(PullRequestReferenceCandidate).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -624,10 +578,6 @@ export const PullRequestFilterOptions = Schema.Struct({
 });
 export type PullRequestFilterOptions = typeof PullRequestFilterOptions.Type;
 
-/**
- * A separate request rather than a flag on the reads, so an explicit "refresh" one person
- * presses is the only thing that spends host requests — every ordinary read shares.
- */
 export const PullRequestInvalidateInput = Schema.Struct({
   reference: Schema.optional(PullRequestRef),
   filesViewedOnly: Schema.optional(Schema.Boolean),
@@ -641,7 +591,6 @@ export const PullRequestReportStateInput = Schema.Struct({
 });
 export type PullRequestReportStateInput = typeof PullRequestReportStateInput.Type;
 
-/** The host's merge queue letting go of a pull request without merging it, newest first. */
 export const PullRequestMergeQueueRemoval = Schema.Struct({
   id: TrimmedNonEmptyString,
   removedAt: IsoDateTime,
@@ -687,14 +636,11 @@ export const PullRequestDetail = Schema.Struct({
   viewer: Schema.optional(TrimmedNonEmptyString),
   baseComparison: Schema.optional(PullRequestBaseComparison),
   behindBy: Schema.optional(NonNegativeInt),
-  /** Absent means the host does not report auto-merge state, not that it is off. */
   autoMergeEnabled: Schema.optional(Schema.Boolean),
   autoMergeMethod: Schema.optional(PullRequestMergeMethod),
   workflowApprovalsRequired: Schema.optional(NonNegativeInt),
-  /** Absent where the host has no merge queue or does not report one. */
   mergeQueueRemoval: Schema.optional(PullRequestMergeQueueRemoval),
   maintainerCanModify: Schema.optional(Schema.Boolean),
-  /** Absent where the host has no private pull requests or names no visibility. */
   visibility: Schema.optional(PullRequestVisibility),
 });
 export type PullRequestDetail = typeof PullRequestDetail.Type;
@@ -714,7 +660,6 @@ export const PullRequestActivity = Schema.Struct({
   commentsTruncated: Schema.Boolean,
   reviewThreadsTruncated: Schema.optional(Schema.Boolean),
   reviewThreads: Schema.Array(PullRequestReviewThread),
-  // Apart from reviewThreads so clients that require a thread path still decode the activity.
   overviewThreads: Schema.optional(Schema.Array(PullRequestOverviewThread)),
   commits: Schema.Array(PullRequestCommit),
   reactions: Schema.optional(Schema.Array(PullRequestReaction)),
@@ -736,12 +681,10 @@ export const PullRequestDetailView = Schema.Struct({
 });
 export type PullRequestDetailView = typeof PullRequestDetailView.Type;
 
-/** GitHub refuses diffs past 300 files, so callers must page large changes. */
 export const PullRequestDiffInput = Schema.Struct({
   ...PullRequestRef.fields,
   cursor: Schema.optional(TrimmedNonEmptyString),
   commit: Schema.optional(TrimmedNonEmptyString),
-  /** Reads one file the paged diff withheld as too large; ignores `cursor`. */
   path: Schema.optional(TrimmedNonEmptyString),
 });
 export type PullRequestDiffInput = typeof PullRequestDiffInput.Type;
@@ -755,11 +698,9 @@ export type PullRequestOmittedFileStat = typeof PullRequestOmittedFileStat.Type;
 
 export const PullRequestDiffResult = Schema.Struct({
   patch: Schema.String,
-  /** Content omitted within this slice; nextCursor separately indicates more slices. */
   truncated: Schema.Boolean,
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
   omittedFileStats: Schema.optional(Schema.Array(PullRequestOmittedFileStat)),
-  /** On the first page: files this diff withholds can be read one at a time with `path`. */
   withheldFilesReadable: Schema.optional(Schema.Boolean),
 });
 export type PullRequestDiffResult = typeof PullRequestDiffResult.Type;
@@ -780,7 +721,6 @@ export const PullRequestDiffFileContentsResult = Schema.Struct({
 export type PullRequestDiffFileContentsResult = typeof PullRequestDiffFileContentsResult.Type;
 
 const MAX_FILE_PATH_LENGTH = 4096;
-// Preserve filename whitespace so viewed marks match host paths.
 const FilePath = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(MAX_FILE_PATH_LENGTH));
 
 export const PullRequestFileViewedState = Schema.Literals(["unviewed", "viewed", "dismissed"]);
@@ -793,7 +733,6 @@ export const PullRequestFileViewed = Schema.Struct({
 export type PullRequestFileViewed = typeof PullRequestFileViewed.Type;
 
 export const PullRequestFilesViewedResult = Schema.Struct({
-  /** Only the files the host reported a state for. A file missing from this list is unviewed. */
   files: Schema.Array(PullRequestFileViewed),
   truncated: Schema.Boolean,
 });
@@ -804,18 +743,12 @@ const PullRequestLineCount = Schema.Struct({
   deletions: NonNegativeInt,
 });
 
-/**
- * A change's line counts split by what the changed files are, judged from their paths. Null when
- * the host gives no per-file counts, or has more files than one read covers: a split of part of
- * the change would not add up to the totals shown beside it.
- */
 export const PullRequestChangeBreakdown = Schema.NullOr(
   Schema.Struct({
     code: PullRequestLineCount,
     tests: PullRequestLineCount,
     mocks: PullRequestLineCount,
     generated: PullRequestLineCount,
-    // Servers from before the docs split send no key; their docs lines sit in `code`.
     docs: PullRequestLineCount.pipe(
       Schema.withDecodingDefault(Effect.succeed({ additions: 0, deletions: 0 })),
     ),
@@ -831,7 +764,6 @@ export const PullRequestSetFilesViewedInput = Schema.Struct({
     Schema.Struct({
       path: FilePath,
       viewed: Schema.Boolean,
-      /** The file's version in the diff the reader was shown; without it the head's is recorded. */
       revision: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
     }),
   ).check(Schema.isMaxLength(MAX_FILES_VIEWED_PRESSES)),
@@ -845,21 +777,17 @@ export const PullRequestStackHead = Schema.Struct({
 export type PullRequestStackHead = typeof PullRequestStackHead.Type;
 
 export const PullRequestActionInput = Schema.Struct({
-  /** Native stack scope; only send to environments advertising pullRequestStackActions. */
   stackNumber: Schema.optional(PositiveInt),
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),
-  /** Merges refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
   ...PullRequestRef.fields,
   action: PullRequestAction,
   mergeMethod: Schema.optional(PullRequestMergeMethod),
   updateMethod: Schema.optional(PullRequestUpdateMethod),
-  /** Opt-in, because older clients decode the action's success as void and reject a summary. */
   replyWithSummary: Schema.optional(Schema.Literal(true)),
 });
 export type PullRequestActionInput = typeof PullRequestActionInput.Type;
 
-// Preserve whitespace because it affects Markdown formatting.
 const CommentBody = Schema.String.check(Schema.isNonEmpty()).check(Schema.isMaxLength(65_536));
 
 export const PullRequestCommentInput = Schema.Struct({
@@ -876,7 +804,6 @@ export const PullRequestUpdateInput = Schema.Struct({
 });
 export type PullRequestUpdateInput = typeof PullRequestUpdateInput.Type;
 
-/** Comment kind selects the endpoint; GitHub uses separate mutations for conversation and line comments. */
 export const PullRequestCommentUpdateInput = Schema.Struct({
   ...PullRequestRef.fields,
   commentId: TrimmedNonEmptyString,
@@ -905,13 +832,8 @@ export type PullRequestReviewPosition = typeof PullRequestReviewPosition.Type;
 
 export const PullRequestReviewCommentDraft = Schema.Struct({
   path: TrimmedNonEmptyString,
-  /** GitLab needs both names for renamed-file comments; hosts using one path ignore this. */
   oldPath: Schema.optional(TrimmedNonEmptyString),
   position: PullRequestReviewPosition,
-  /**
-   * The first line of a comment on a range, which ends at `position`. Sent only to a host whose
-   * capabilities include `review.rangeComment`.
-   */
   startPosition: Schema.optional(PullRequestReviewPosition),
   body: CommentBody,
 });
@@ -919,7 +841,6 @@ export type PullRequestReviewCommentDraft = typeof PullRequestReviewCommentDraft
 
 export const PullRequestSubmitReviewInput = Schema.Struct({
   ...PullRequestRef.fields,
-  /** Reviews refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
   verdict: PullRequestReviewVerdict,
   body: Schema.String.check(Schema.isMaxLength(65_536)),
@@ -937,7 +858,6 @@ export type PullRequestThreadCommentsInput = typeof PullRequestThreadCommentsInp
 export const PullRequestThreadCommentsResult = Schema.Struct({
   comments: Schema.Array(PullRequestThreadComment),
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
-  // Comments the host hid that this page left out; the thread's `commentCount` still counts them.
   hiddenCount: Schema.optional(NonNegativeInt),
 });
 export type PullRequestThreadCommentsResult = typeof PullRequestThreadCommentsResult.Type;
@@ -964,7 +884,6 @@ export const PullRequestReactionInput = Schema.Struct({
 });
 export type PullRequestReactionInput = typeof PullRequestReactionInput.Type;
 
-/** The most labels or reviewers one write may change. */
 export const PULL_REQUEST_CHANGE_BATCH_LIMIT = 25;
 
 export const PullRequestReviewerRequestInput = Schema.Struct({
@@ -986,10 +905,6 @@ export const PullRequestLabelChangeInput = Schema.Struct({
 });
 export type PullRequestLabelChangeInput = typeof PullRequestLabelChangeInput.Type;
 
-/**
- * The names keep their `cli-` prefix for wire compatibility; for a host read with a credential
- * rather than a tool they mean "no credential" and "a refused credential".
- */
 export const PullRequestUnavailableReason = Schema.Literals([
   "cli-missing",
   "cli-unauthenticated",
@@ -998,12 +913,6 @@ export const PullRequestUnavailableReason = Schema.Literals([
 ]);
 export type PullRequestUnavailableReason = typeof PullRequestUnavailableReason.Type;
 
-/**
- * `author:me` names whoever is signed in to the host being read, GitHub's `@me` spelled either
- * way. A host's own search would answer it, but the page and the server both re-check an author
- * against the row's login, so the name is resolved before either comparison rather than being
- * matched as the literal login "me".
- */
 export function resolvePullRequestAuthorFilter(
   author: string,
   viewer: string | null | undefined,
@@ -1019,17 +928,8 @@ export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestU
     reason: PullRequestUnavailableReason,
     provider: Schema.optional(SourceControlProviderKind),
     listResult: Schema.optional(PullRequestListResult),
-    /**
-     * What the host needs on the server, in its own words. Absent from older servers, which
-     * shipped no such field, and for a host that names nothing.
-     */
     requirement: Schema.optional(TrimmedNonEmptyString),
-    /** The repository no project has, for `repository-without-project`. */
     repository: Schema.optional(TrimmedNonEmptyString),
-    /**
-     * For `repository-without-project` on a host read through any checkout on it: the host no
-     * project is on.
-     */
     host: Schema.optional(TrimmedNonEmptyString),
     cause: Schema.optional(Schema.Defect()),
   },

@@ -10,10 +10,6 @@ export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
   return SHARED_SLOT_TABS.some((tab) => tab === value);
 }
 
-/**
- * Pull requests and issues share one slot in the tab bar. The open one holds it, or else the one
- * opened last; this returns the other, which the bar leaves out.
- */
 export function sharedSlotAbsentee(selected: NavigationTab, last: unknown): SharedSlotTab {
   const holder = isSharedSlotTab(selected) ? selected : last === "issues" ? last : "pullRequests";
   return holder === "issues" ? "pullRequests" : "issues";
@@ -36,7 +32,6 @@ function isNavigationTab(value: unknown): value is NavigationTab {
   return NAVIGATION_TAB_ORDER.some((tab) => tab === value);
 }
 
-/** Complete older preferences without losing their order or retaining removed sections. */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
   return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];

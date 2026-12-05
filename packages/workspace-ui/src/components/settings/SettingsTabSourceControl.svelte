@@ -60,8 +60,6 @@
   let customInstructionsDraft = $state("");
   let customInstructionsSource = $state<string | null>(null);
 
-  // A signed-in person keeps their GitHub connection in their Solus account,
-  // not on the host; the row shows the account's status and points there.
   $effect(() => {
     void accountStore.state;
     const targetServerId = serverId;
@@ -78,7 +76,6 @@
     }),
   );
 
-  // The writing choices are the person's; the host only says which models it offers.
   const settings = getSettingsContext();
   const settingsStore = getTextGenerationSettingsStore();
   const snapshot = $derived(settingsStore.snapshotFor(serverId));
@@ -105,7 +102,6 @@
     });
   });
 
-  // The choice is the person's; the host snapshot only says which models it offers.
   let writerPickerSelection = $state<PickerSelection>();
   $effect(() => {
     if (!writerModel) return;
@@ -163,7 +159,6 @@
   }
 
   function selectWriterModel(selection: PickerSelection): void {
-    // The picker offers only the agents that can run Solus tools.
     const provider = SOLUS_TOOL_AGENT_IDS.find((id) => id === selection.provider);
     if (!selection.modelId || !provider) return;
     settings.setPersonal("sourceControlWriterModel", { provider, model: selection.modelId });

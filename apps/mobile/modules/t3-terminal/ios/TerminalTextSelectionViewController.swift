@@ -31,7 +31,6 @@ final class TerminalTextSelectionViewController: UIViewController {
     textView.backgroundColor = .systemBackground
     textView.isEditable = false
     textView.isSelectable = true
-    // Login flows print auth URLs; tapping one opens it.
     textView.dataDetectorTypes = .link
     textView.accessibilityLabel = "Terminal output"
     textView.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)

@@ -1,8 +1,6 @@
 import { comboFromEvent, formatCombo, isMac } from './match'
 import type { KeyCombo } from './types'
 
-/** Modifiers currently held, in `formatCombo`'s order and labels, so a capture
- *  chip can echo them while the user is still reaching for the key. */
 function heldModifiers(e: KeyboardEvent): string[] {
   const combo: KeyCombo = {
     mod: isMac ? e.metaKey : e.ctrlKey,
@@ -12,18 +10,10 @@ function heldModifiers(e: KeyboardEvent): string[] {
     shift: e.shiftKey,
     code: '',
   }
-  // Drop the trailing key label: no key is pressed yet.
   return formatCombo(combo).slice(0, -1)
 }
 
-/**
- * The one row in the app that is listening for a key press. Module-level so the
- * ⌘/ overlay and the settings editor share it: opening a capture in one closes
- * the capture in the other without committing, which is the "one at a time"
- * rule, and there is never more than one window listener consuming the press.
- */
 class BindingCapture {
-  /** A `BindingId`, or `app:toggle` for the OS summon row. */
   id = $state<string | null>(null)
   private held = $state<string[]>([])
   private commit: ((combo: KeyCombo) => void) | null = null
@@ -34,8 +24,6 @@ class BindingCapture {
     this.id = id
     this.held = []
     this.commit = commit
-    // Capture phase, so the press is consumed before the global dispatcher, the
-    // settings page, or the overlay's own Escape binding can read it.
     this.listener = (e) => this.handle(e)
     window.addEventListener('keydown', this.listener, { capture: true })
   }
@@ -46,7 +34,6 @@ class BindingCapture {
     this.held = []
   }
 
-  /** Modifiers held so far, or the invitation while nothing is pressed. */
   get pendingText(): string {
     return this.held.length > 0 ? this.held.join(' ') : 'Press keys'
   }
@@ -65,7 +52,6 @@ class BindingCapture {
       return
     }
     const combo = comboFromEvent(e)
-    // Modifier-only: echo it and keep waiting for the key that commits.
     if (!combo) {
       this.held = heldModifiers(e)
       return

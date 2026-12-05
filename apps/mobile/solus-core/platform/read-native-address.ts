@@ -9,7 +9,6 @@ interface AddressRequest {
   addEventListener(type: 'load' | 'error' | 'timeout', listener: () => void): void
 }
 
-/** React Native puts the native error in responseText; fetch replaces it with a generic TypeError. */
 export function readNativeAddress(
   url: string,
   signal: AbortSignal,

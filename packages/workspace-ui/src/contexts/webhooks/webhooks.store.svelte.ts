@@ -23,33 +23,22 @@ import { copyText } from '../../lib/toasts'
 import { organizationsStore } from '../../components/connections/organizations.store.svelte'
 import type { WebhookRow } from '../../components/webhooks/lib/webhooks-view'
 
-/**
- * Every webhook this client can see, read from each connected host and joined
- * into one list (docs/plans/webhooks.md §4). Each row names its host. A host
- * that is not ready has no rows here: the list never shows old rows as current.
- * `webhook.changed` and `webhook.delivery` keep the rows fresh, and a reconnect
- * reads the host again.
- */
 
-/** `unavailable`: the host answered with an error, for example an older host without webhooks. */
 export type WebhookHostStatus = 'loading' | 'ready' | 'unavailable'
 
 export interface WebhookHost {
   serverId: string
   label: string
-  /** The host is ready, so its rows are current. */
   connected: boolean
   status: WebhookHostStatus | null
 }
 
-/** The newest deliveries of one webhook that the detail view reads. */
 const DELIVERY_PAGE = 200
 
 function webhookKey(serverId: string, webhookId: string): string {
   return `${serverId}\n${webhookId}`
 }
 
-/** A read, split: the URLs hold the token, so they are kept apart from the row. */
 interface WebhookRead {
   webhook: Webhook
   urls: WebhookUrl[] | null
@@ -62,25 +51,19 @@ function withoutUrls(webhook: Webhook | WebhookWithUrl): WebhookRead {
 }
 
 class WebhooksStore {
-  /** Keyed by host and webhook id: two hosts can hold the same id. */
   readonly entries = new SvelteMap<string, WebhookRow>()
   readonly hostStatus = new SvelteMap<string, WebhookHostStatus>()
   readonly hostSettings = new SvelteMap<string, HostWebhookSettings>()
-  /** The URLs of each webhook this person owns, one for each host address, from a read; never from the list. */
   readonly urls = new SvelteMap<string, WebhookUrl[]>()
-  /** Whether this person owns the webhook, from the last read. */
   readonly owned = new SvelteMap<string, boolean>()
-  /** Newest first, for each webhook whose deliveries a view loaded. */
   readonly deliveries = new SvelteMap<string, WebhookDeliverySummary[]>()
   private revision = 0
   private readonly revisions = new Map<string, number>()
   private readonly rowReads = new Map<string, Promise<void>>()
   private watchCount = 0
   private stopWatching: (() => void) | null = null
-  /** Hosts whose webhook settings a view shows (`showSettings`). */
   private readonly settingsShown = new Set<string>()
 
-  /** Surfaces that show webhooks hold one shared watch over every host. */
   watch(): () => void {
     if (this.watchCount++ === 0) {
       const stopChanged = subscribeAllHosts('webhook.changed', (serverId, event) => this.applyChange(serverId, event))
@@ -106,7 +89,6 @@ class WebhooksStore {
     return serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId))
   }
 
-  /** The machines this client holds, with whether their rows are current. */
   get hosts(): WebhookHost[] {
     void serversStore.servers
     return this.machineIds().map((serverId) => ({
@@ -117,7 +99,6 @@ class WebhooksStore {
     }))
   }
 
-  /** Every row, sorted by name, then by host. */
   get rows(): WebhookRow[] {
     return [...this.entries.values()].sort((a, b) => a.webhook.name.localeCompare(b.webhook.name) || a.serverId.localeCompare(b.serverId))
   }
@@ -142,19 +123,12 @@ class WebhooksStore {
     return this.deliveries.get(webhookKey(serverId, webhookId))
   }
 
-  /** A view shows the host's webhook settings: read them now, and with every load. */
   showSettings(serverId: string): void {
     if (this.settingsShown.has(serverId)) return
     this.settingsShown.add(serverId)
     if (!this.hostSettings.has(serverId) && serverConnections.readinessFor(serverId).readiness === 'ready') void this.load(serverId)
   }
 
-  /**
-   * Read one host's list, and replace its rows. Its settings are read too
-   * when something shows them: a settings view, or a row's reachability text.
-   * A host with no webhooks and no settings view, the usual one at startup,
-   * costs one read.
-   */
   async load(serverId: string): Promise<void> {
     const startedRevision = this.revision
     if (!this.hostStatus.has(serverId)) this.hostStatus.set(serverId, 'loading')
@@ -166,7 +140,6 @@ class WebhooksStore {
       if (serverConnections.readinessFor(serverId).readiness !== 'ready') return
       if (settings) {
         this.hostSettings.set(serverId, settings)
-        // The reachability text names a personal computer: its kind is in the host's standing.
         if (settings.linked && !organizationsStore.statusFor(serverId)) void organizationsStore.refresh(serverId)
       }
       const liveKeys = new Set<string>()
@@ -188,7 +161,6 @@ class WebhooksStore {
     }
   }
 
-  /** A host that went away: its rows are no longer current, so they go. */
   private forgetHost(serverId: string): void {
     this.hostStatus.delete(serverId)
     for (const [key, row] of this.entries) if (row.serverId === serverId) this.dropRow(key)
@@ -220,18 +192,15 @@ class WebhooksStore {
       this.dropRow(key)
       return
     }
-    // A host change (a link, an address) changes the URLs: read them again for their owner.
     const key = webhookKey(serverId, event.webhook.id)
     const reachBefore = this.entries.get(key)?.webhook.reach
     this.put(serverId, event.webhook)
     if (this.urls.has(key) && reachBefore !== event.webhook.reach) void this.read(serverId, event.webhook.id)
   }
 
-  /** A delivery changes the row's last delivery and count: read the row again, once at a time. */
   applyDelivery(serverId: string, delivery: WebhookDeliverySummary): void {
     const key = webhookKey(serverId, delivery.webhookId)
     const list = this.deliveries.get(key)
-    // A SvelteMap value is not deeply reactive, so the list is set again. It holds at most one page.
     if (list) this.deliveries.set(key, upsertById(list, delivery, 'start'))
     if (!this.entries.has(key) || this.rowReads.has(key)) return
     const read = this.read(serverId, delivery.webhookId).finally(() => this.rowReads.delete(key))
@@ -260,7 +229,6 @@ class WebhooksStore {
     if (updated) this.put(serverId, updated)
   }
 
-  /** Copy one of the webhook's URLs, then tell the host, so the editor stops marking it as changed. */
   async copyUrl(serverId: string, webhookId: string, url: string): Promise<void> {
     await copyText(url)
     await this.update(serverId, webhookId, { copiedUrl: url })
@@ -283,7 +251,6 @@ class WebhooksStore {
     this.deliveries.set(webhookKey(serverId, webhookId), list)
   }
 
-  /** One delivery with its request and action results. Read when the detail opens; not kept. */
   readDelivery(serverId: string, webhookId: string, deliveryId: string): Promise<WebhookDelivery | null> {
     return serverConnections.apiFor(serverId).webhookReadDelivery(webhookId, deliveryId)
   }
@@ -293,19 +260,16 @@ class WebhooksStore {
     this.applyDelivery(serverId, summary)
   }
 
-  /** Sends a signed test request through the receiver. Answers the delivery, so a view can open it. */
   async sendTest(serverId: string, webhookId: string): Promise<WebhookDeliverySummary> {
     const summary = await serverConnections.apiFor(serverId).webhookSendTest(webhookId)
     this.applyDelivery(serverId, summary)
     return summary
   }
 
-  /** Starts nothing and stores nothing (plan §3.3). */
   dryRun(serverId: string, request: WebhookDryRunRequest): Promise<WebhookDryRunResult> {
     return serverConnections.apiFor(serverId).webhookDryRun(request)
   }
 
-  /** A new public URL or hold setting can change every URL of the host: read its list again. */
   async saveHostSettings(serverId: string, patch: HostWebhookSettingsPatch): Promise<void> {
     this.hostSettings.set(serverId, await serverConnections.apiFor(serverId).hostWebhookSettingsUpdate(patch))
     await this.load(serverId)

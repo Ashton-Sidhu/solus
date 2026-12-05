@@ -26,9 +26,7 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
 export type HostBooleanCapability = (typeof HOST_BOOLEAN_CAPABILITY_KEYS)[number]
 export type HostSettingsSurface = 'skills' | 'tools' | 'voice'
 
-// Every field degrades alone: an advertisement from a newer host (a reshaped value)
-// must never blank the entire capability record — that reads as "everything
-// unsupported" across the whole app.
+
 const tolerantBoolean = z.boolean().optional().catch(undefined)
 const hostCapabilitiesSchema = z.object({
   version: z.string().optional().catch(undefined),
@@ -71,9 +69,6 @@ const hostCapabilitiesSchema = z.object({
   fileManager: z.enum(['finder', 'file-explorer', 'files']).optional().catch(undefined),
 })
 
-/** Keep only protocol fields this client understands. This function is the
- *  I/O boundary: the advertisement may come from a newer host, so no shape
- *  can be assumed before the schema runs. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters
 export function normalizeHostCapabilities(value: unknown): HostCapabilities {
   const parsed = hostCapabilitiesSchema.safeParse(value)

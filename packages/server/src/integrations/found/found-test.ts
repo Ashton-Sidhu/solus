@@ -6,7 +6,6 @@ import { stdioTransport } from '../stdio-process'
 import type { EntrySecrets } from './config-entry'
 import { protectHostCredentials, resolveHostCredentials, type HostCredentialReference } from '../host-credentials'
 
-/** A test that has no answer in this time has failed; the process is stopped. */
 const TEST_TIMEOUT_MS = 30_000
 
 function httpTransport(url: string, authorization: string | undefined, values: readonly { name: string; value: string }[]) {
@@ -22,12 +21,6 @@ function httpTransport(url: string, authorization: string | undefined, values: r
   return new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers, redirect: 'error' }, fetch: cancellableFetch() })
 }
 
-/**
- * A test of a found server (docs/plans/mcp-first-class.md §8.8): start it as
- * its file says, with the values the file gives, read `tools/list`, and stop
- * it. Nothing is saved. A command runs with no shell, as the gateway runs one
- * (§7.3); a URL gets the file's Authorization header and any referenced headers.
- */
 export async function testFoundServer(transport: FoundTransport, secrets: EntrySecrets, cwd: string, references: HostCredentialReference[] = [], env?: NodeJS.ProcessEnv): Promise<IntegrationToolSummary[]> {
   if (transport.kind === 'sse') throw new Error('It uses the HTTP+SSE transport, which MCP deprecated.')
   const resolved = references.length ? await resolveHostCredentials(references, env) : null

@@ -18,9 +18,7 @@ export const ThreadOpeningViewport = createContext<{
   composerKeyboardTranslation: SharedValue<number>;
 } | null>(null);
 
-// During opening, UIKit or Android can apply a new scroll offset before Fabric
-// commits its screen coordinates. Read the layer's offset in scroll *content*
-// coordinates. The native scroll value below follows the scroll view in the same frame.
+
 function MeasureOpeningColumn(props: {
   viewport: AnimatedRef<View>;
   layer: AnimatedRef<View>;
@@ -36,11 +34,10 @@ function MeasureOpeningColumn(props: {
     if (screen && content && screen.height > 0 && content.height > 0) {
       const relativeEnd = screen.height - content.y;
       const anchor = relativeEnd + scrollOffset.value - composerInset.value;
-      // The scroll view can deliver its opening offset one frame after its size.
       if (end.value !== null || (previousAnchor.value !== null && Math.abs(anchor - previousAnchor.value) < 1)) {
-        end.value = relativeEnd;
+        end.set(relativeEnd);
       }
-      previousAnchor.value = anchor;
+      previousAnchor.set(anchor);
     }
   });
   return null;

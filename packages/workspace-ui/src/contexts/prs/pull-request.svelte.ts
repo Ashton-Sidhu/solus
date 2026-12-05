@@ -1,20 +1,11 @@
-// One pull request, as this client can read and act on it.
-//
-// One of these per pull request per project, held in that project's `ProjectPrs`,
-// so what one surface writes is what every other surface reads.
-//
-// **This is the pull request.** Its title, state, branches and revisions are its
-// own fields, not a record held inside it: a pull request and the facts about a
-// pull request are the same thing, and holding them apart is what let one
-// surface draw a pull request open while another drew it merged.
-// `Contracts.PullRequest` below is the same pull request as it crosses the
-// transport — the payload the host sends, which `apply` becomes.
-//
-// It carries no host handle of its own: the store it belongs to *is* the
-// project, so `api` and `ctx` are read from there.
-//
-// Responses to individual requests still live in `PrMirrors`, keyed and shared,
-// because those are answers with a lifetime rather than the pull request itself.
+
+
+
+
+
+
+
+
 
 import { changeBreakdown, type ChangeBreakdownPart } from '@solus/client-core/change-breakdown'
 import type { HostApi } from '@solus/client-core/host-api'
@@ -49,7 +40,6 @@ import { detached, type ProjectPrs } from './project-prs.svelte'
 import { PrViewedFiles } from './pr-viewed-files.svelte'
 import { prDeviceCache } from './pr-device-cache'
 
-/** What the Activity tab can paint immediately, without awaiting anything. */
 export interface CachedPrActivity {
   detail?: Contracts.PullRequest
   commits?: PrCommit[]
@@ -59,22 +49,12 @@ export interface CachedPrActivity {
   changedFiles?: ChangedFileStat[]
 }
 
-/** What this device keeps of an opened pull request, so that the next load of
- *  the app paints its Activity tab at once. Candidates are not kept: they are
- *  read only when the picker opens. */
 type KeptPrActivity = Omit<CachedPrActivity, 'reviewerCandidates'>
 
-/** Reads that land together (an open reads the overview, the comments and the
- *  files at once) are kept in one write. */
 const KEEP_DELAY_MS = 1_000
 
 type ReadOptions = { force?: boolean }
 
-/**
- * What the fields below hold before any response has described the pull
- * request. Nothing renders them: `ProjectPrs.prFor` answers null until
- * `isDescribed`, so a surface sees absence rather than an empty pull request.
- */
 const UNDESCRIBED_REPO = { host: '', owner: '', repo: '' }
 const UNDESCRIBED_HEAD_REPO = { owner: '', repo: '', isFork: false }
 const UNDESCRIBED_CAPABILITIES: Contracts.PullRequest['capabilities'] = {
@@ -102,10 +82,6 @@ const UNDESCRIBED_PERMISSIONS: Contracts.PullRequest['viewerPermissions'] = {
 }
 
 export class PullRequest implements Contracts.PullRequest {
-  // What the host has said about this pull request, field by field, because
-  // every one of them can change on its own and a surface reads them one at a
-  // time. Declared rather than spread so each is its own reactive signal: a
-  // merge landing invalidates the state chip, not the whole row.
   url = $state('')
   title = $state('')
   body = $state('')
@@ -137,54 +113,24 @@ export class PullRequest implements Contracts.PullRequest {
   needsMyReview = $state<boolean>()
   autoMergeEnabled = $state<boolean>()
   autoMergeMethod = $state<Contracts.PrMergeMethod>()
-  /** The pull request's own reactions. Only a detail read carries them, so a
-   *  list row keeps the last detail's. */
   reactions = $state<Contracts.PullRequest['reactions']>()
-  /** Where this sits in its GitHub stack; null when in none, undefined until
-   *  a read that asks has answered. */
   stack = $state<Contracts.PrStackMembership | null>()
-  /** Every check on the head, combined, as the list row shows it. Undefined
-   *  until a read that asks has answered for this head. */
   checksState = $state<PrChecksState>()
-  /** Every check on the head, one by one, for a row's checks popover. Held
-   *  once a push or `loadChecks` answers for this head; a new head drops it. */
   checks = $state<PrChecksSummary>()
-  /** The last `loadChecks` could not read the host. */
   checksLoadFailed = $state(false)
-  /** The whole stack, as `loadStack` last read it. */
   fullStack = $state<PrStack | null>()
-  /** The reviewers and the accounts that can be asked, as last read. Undefined
-   *  until the first read. Every read and write below keeps them current, so
-   *  another surface (the `@` picker) reads them here and does not ask again. */
   reviewers = $state<PrReviewer[]>()
   reviewerCandidates = $state<PrReviewerCandidate[]>()
-  /** The activity as last read, held the same way. The mirrors only pace the
-   *  round trips and forget an answer after thirty seconds; these keep it, so
-   *  a surface that mounts again paints the last answer at once and replaces
-   *  it when the re-read lands. Undefined until the first read. */
   commits = $state<PrCommit[]>()
   comments = $state<PrConversationItem[]>()
   threads = $state<ReviewThread[]>()
   changedFileStats = $state<ChangedFileStat[]>()
-  /** The workflow runs that wait for a maintainer, as last read. */
   pendingWorkflowRuns = $state<PrPendingWorkflowRuns>()
 
-  /**
-   * False between a number entering the index and the first response about it.
-   *
-   * A number is not a pull request. Something naming one — a task link, a
-   * branch probe, a deep link — creates this so the reads have somewhere to
-   * land, and until a response arrives the fields above are defaults rather
-   * than anything the host said.
-   */
   #described = $state(false)
 
-  /** Each write in flight re-shows its outcome over whatever a read says in
-   *  the meantime: until the host answers the write, the write is newer. */
   readonly #shownWhileWriting = new Set<() => void>()
 
-  /** The detail the host last answered in this load of the app. Kept on the
-   *  device with the activity, and the mark that a kept copy is older. */
   #liveDetail: Contracts.PullRequest | undefined
   #restored: Promise<KeptPrActivity> | null = null
   #keepTimer: ReturnType<typeof setTimeout> | null = null
@@ -196,9 +142,6 @@ export class PullRequest implements Contracts.PullRequest {
 
   #viewedFiles: PrViewedFiles | null = null
 
-  /** The files the viewer marked viewed, as the code host keeps them. Read
-   *  only when `capabilities.viewedFiles`. Made on first use: a list row
-   *  never needs one. */
   get viewedFiles(): PrViewedFiles {
     this.#viewedFiles ??= new PrViewedFiles({
       read: async () => this.api.prViewedFiles(await this.ref()),
@@ -207,24 +150,11 @@ export class PullRequest implements Contracts.PullRequest {
     return this.#viewedFiles
   }
 
-  /** True once a host response has described this pull request. */
   get isDescribed(): boolean {
     return this.#described
   }
 
-  /**
-   * Take what a response says about this pull request.
-   *
-   * Field by field rather than by replacing an object, so a surface reading one
-   * field is not invalidated by a response that changed another.
-   */
   apply(source: Contracts.PullRequest): void {
-    // A response that has not computed mergeability is not a change of state.
-    // List rows never carry it, and a detail read comes back `unknown` while
-    // GitHub recomputes after a push to either branch — so a refresh used to
-    // knock the merge row to "Merge status pending" and back again a moment
-    // later. The last verdict for the same head stands until a computed one
-    // replaces it; a new head has no verdict yet and starts over.
     const sameHead = this.headSha === source.headSha
     const mergeable = source.mergeable ?? (sameHead ? this.mergeable : null)
     const mergeStateStatus =
@@ -267,31 +197,20 @@ export class PullRequest implements Contracts.PullRequest {
     this.autoMergeEnabled = source.autoMergeEnabled
     this.autoMergeMethod = source.autoMergeMethod
     if (source.reactions !== undefined) this.reactions = source.reactions
-    // A direct read does not ask about stacks; only an answer replaces one.
     if (source.stack !== undefined) this.stack = source.stack
-    // Likewise checks; a new head makes the last answer someone else's.
     if (source.checksState !== undefined) this.checksState = source.checksState
     else if (!sameHead) this.checksState = undefined
     if (!sameHead) this.checks = undefined
     this.#described = true
-    // A read that left the host before a write it has not yet answered would
-    // otherwise put the write's outcome back the way it was.
     for (const show of this.#shownWhileWriting) show()
   }
 
-  /** Take checks PR sync reports. Checks of another head say nothing about this one. */
   absorbChecks(summary: PrChecksSummary): void {
     if (summary.headSha !== this.headSha) return
     this.checksState = combinedChecksState(summary)
     this.checks = summary
   }
 
-  /**
-   * Read this pull request's checks, one by one, for a surface that shows
-   * them on demand — a list row's checks popover. Asked when the popover
-   * opens, not once per row, so a page of rows at rest costs the host
-   * nothing. A summary already held for this head is the answer.
-   */
   async loadChecks(): Promise<PrChecksSummary | undefined> {
     if (this.checks?.headSha === this.headSha) return this.checks
     const snapshot = await this.api.prChecks(await this.store.repository(), [this.number])
@@ -301,7 +220,6 @@ export class PullRequest implements Contracts.PullRequest {
     return this.checks
   }
 
-  /** The host and context this project reads through. */
   private get api(): HostApi {
     return this.store.hostApi
   }
@@ -310,30 +228,18 @@ export class PullRequest implements Contracts.PullRequest {
     return this.store.hostContext
   }
 
-  /** The exact revision to review, from what the host remembers. Reading it
-   *  changes no local Git state. */
   async openReview(): Promise<Contracts.PrReviewTarget> {
     return this.api.prOpenReview(await this.ref())
   }
 
-  /** This pull request as a per-PR call names it. */
   private ref(): Promise<Contracts.PrRef> {
     return this.store.ref(this.number)
   }
 
-  /** Keyed by number alone: the store this belongs to is the project. */
   private get key(): string {
     return String(this.number)
   }
 
-  /**
-   * The parts of the Activity tab already held.
-   *
-   * Awaiting the loaders would flash every section's skeleton for a microtask
-   * even when nothing needs fetching, so the view seeds from this and marks
-   * only the misses as loading. A held answer may be older than the mirror's
-   * window; the view re-reads anyway and replaces it when the answer lands.
-   */
   cachedActivity(): CachedPrActivity {
     return {
       detail: this.store.mirrors.detail.fresh(this.key),
@@ -345,18 +251,10 @@ export class PullRequest implements Contracts.PullRequest {
     }
   }
 
-  /** Where this device keeps the pull request: per host, project and number. */
   private get deviceKey(): string {
     return `pr-activity:${this.store.projectScope}:${this.number}`
   }
 
-  /**
-   * The parts of the Activity tab this device kept from an earlier load of the
-   * app, put in the fields no read has filled yet. Answers only the parts it
-   * put; a part a read already filled stays the read's. The kept detail is
-   * taken only when no read of this load answered one and it is not older
-   * than what is held. Read from the device once per load of the app.
-   */
   restoreActivity(): Promise<KeptPrActivity> {
     this.#restored ??= prDeviceCache.read<KeptPrActivity>(this.store.serverId, this.deviceKey).then((kept) => {
       const restored: KeptPrActivity = {}
@@ -374,9 +272,6 @@ export class PullRequest implements Contracts.PullRequest {
     return this.#restored
   }
 
-  /** Keep what the reads of this load answered, once they settle. Only a pull
-   *  request whose detail was read is kept: that is one somebody opened or
-   *  rested on, not every row a list drew. */
   private keep(): void {
     if (this.#keepTimer) return
     this.#keepTimer = setTimeout(() => {
@@ -392,15 +287,7 @@ export class PullRequest implements Contracts.PullRequest {
     }, KEEP_DELAY_MS)
   }
 
-  // --- Reads ---------------------------------------------------------------
 
-  /**
-   * Detail, commits and reviewers in one request.
-   *
-   * The response is spread across those three mirrors on arrival, so asking for
-   * any of them afterwards costs nothing — and nothing has to consult the
-   * overview to find out.
-   */
   async loadOverview(opts: ReadOptions = {}): Promise<PullRequestOverview> {
     const overview = await this.store.mirrors.overview.read(
       this.key,
@@ -420,8 +307,6 @@ export class PullRequest implements Contracts.PullRequest {
   }
 
   async loadDetail(opts: ReadOptions = {}): Promise<PullRequest> {
-    // Every detail response feeds the lookups, the same rule list responses
-    // follow — no caller has to remember to index what it read.
     const detail = await this.store.mirrors.detail.read(
       this.key,
       !!opts.force,
@@ -433,13 +318,6 @@ export class PullRequest implements Contracts.PullRequest {
     return this.store.absorb(detail)
   }
 
-  /**
-   * Ask the code host for the current detail rather than trusting either cache.
-   *
-   * A merge uses the detail's head SHA as its concurrency token. Clearing only
-   * this client's mirror can still reach the server's remembered answer, so a
-   * pre-merge refresh must invalidate both layers before it reads again.
-   */
   async refreshDetail(): Promise<PullRequest> {
     await this.store.refreshHost()
     return this.loadDetail({ force: true })
@@ -494,8 +372,6 @@ export class PullRequest implements Contracts.PullRequest {
     return comments
   }
 
-  /** The change's lines by kind, once the changed files are read. Empty
-   *  before then, and when the files do not add up to the listed totals. */
   get changeBreakdown(): ChangeBreakdownPart[] {
     return this.changedFileStats ? changeBreakdown(this.changedFileStats, this) : []
   }
@@ -510,7 +386,6 @@ export class PullRequest implements Contracts.PullRequest {
   }
 
   async loadInterdiff(pr: PrReviewContext, opts: ReadOptions = {}): Promise<PrInterdiffResult> {
-    // A project call: the interdiff is read from the review's checkout.
     const ctx = detached(this.ctx)
     const target = detached(pr)
     return this.store.mirrors.interdiff.read(
@@ -520,10 +395,6 @@ export class PullRequest implements Contracts.PullRequest {
     )
   }
 
-  /**
-   * Start the Activity reads as soon as the user opens that tab. The surface
-   * joins these reads through the same mirrors and owns errors.
-   */
   prefetchActivity(): void {
     void this.loadOverview().catch(() => {})
     void this.loadComments().catch(() => {})
@@ -538,11 +409,8 @@ export class PullRequest implements Contracts.PullRequest {
     return runs
   }
 
-  // --- Writes --------------------------------------------------------------
 
-  /** Rewrite the title or body. */
   async update(patch: PullRequestUpdate): Promise<PullRequest> {
-    // The session this project is read for, if any, is the one that edits it.
     const updated = await this.api.prUpdate(await this.ref(), patch, this.ctx.session.agentSessionId ?? undefined)
     return this.store.applyPullRequest(updated)
   }
@@ -562,9 +430,6 @@ export class PullRequest implements Contracts.PullRequest {
     return reviewers
   }
 
-  /** The repository's labels. One answer per project, like the viewer: the
-   *  host reads the same list whichever pull request asks, and only needs the
-   *  number to check that this viewer may manage labels. */
   async loadLabelCandidates(): Promise<PrLabel[]> {
     return this.store.mirrors.labelCandidates.read(
       'labels',
@@ -575,23 +440,10 @@ export class PullRequest implements Contracts.PullRequest {
 
   async setLabels(names: string[]): Promise<PullRequest> {
     const detail = await this.api.prSetLabels(await this.ref(), [...names])
-    // The host wrote a labeled/unlabeled row into the conversation; the next
-    // read of it must go and look rather than answer from before the write.
     this.store.mirrors.comments.delete(this.key)
     return this.store.applyPullRequest(detail)
   }
 
-  /**
-   * Show a write's outcome at once, on this pull request's own fields, and take
-   * it back if the host refuses — unless something else has written those
-   * fields since, in which case the newer value wins.
-   *
-   * Field by field, not a copied object: the fields are `$state` accessors, so
-   * a spread of this instance holds none of them.
-   *
-   * A write the host accepts without describing the result keeps what it
-   * showed; the next read replaces it.
-   */
   async #writeOptimistically(
     show: () => void,
     stillShown: () => boolean,
@@ -612,7 +464,6 @@ export class PullRequest implements Contracts.PullRequest {
     return source ? this.store.applyPullRequest(source) : this
   }
 
-  /** Close, reopen, mark ready, or return to draft. */
   async updateLifecycle(
     action: PrStateAction,
     expectedHeadSha: string,
@@ -634,15 +485,6 @@ export class PullRequest implements Contracts.PullRequest {
     )
   }
 
-  /**
-   * Merge: show the pull request merged at once, and index whatever the host
-   * says it became. A refusal — thrown, or answered with `merged: false` —
-   * takes the merged state back and rejects with the host's reason.
-   *
-   * The head this client last saw is the concurrency token, so it is read here
-   * rather than passed in: a caller holding an older copy than the index would
-   * otherwise send a head the user never actually looked at.
-   */
   async merge(method: MergeMethod): Promise<PullRequest> {
     const expectedHeadSha = this.headSha
     if (!expectedHeadSha) throw new Error('The pull request is not loaded.')
@@ -663,8 +505,6 @@ export class PullRequest implements Contracts.PullRequest {
     )
   }
 
-  /** Ask the host to merge with `method` once its requirements pass. The head
-   *  this client last saw is the concurrency token, as for `merge`. */
   async enableAutoMerge(method: MergeMethod): Promise<PullRequest> {
     const expectedHeadSha = this.headSha
     if (!expectedHeadSha) throw new Error('The pull request is not loaded.')
@@ -699,8 +539,6 @@ export class PullRequest implements Contracts.PullRequest {
     )
   }
 
-  /** Bring the base into the head on the host. Nothing is shown before the
-   *  host answers: the new head and its merge state are the host's to say. */
   async updateBranch(): Promise<PullRequest> {
     const expectedHeadSha = this.headSha
     if (!expectedHeadSha) throw new Error('The pull request is not loaded.')
@@ -708,17 +546,10 @@ export class PullRequest implements Contracts.PullRequest {
     return this.store.applyPullRequest(updated)
   }
 
-  /** Open a pull request that reverses this merged one. */
   async revert(): Promise<PrRevertResult> {
     return this.api.prRevert(await this.ref())
   }
 
-  /**
-   * Merge this pull request and every open layer below it in its stack. The
-   * host answers with each layer it touched; the stack and this detail are
-   * read again whatever the answer, so a refusal because the stack moved
-   * shows the stack as it is now.
-   */
   async mergeStack(request: Omit<PrStackMergeRequest, 'number' | 'repo'>, auto = false): Promise<PrStackMergeResult> {
     try {
       const input = { ...request, ...(await this.ref()) }
@@ -731,7 +562,6 @@ export class PullRequest implements Contracts.PullRequest {
     }
   }
 
-  /** Let the waiting workflow runs start, for the head the viewer saw them on. */
   async approveWorkflowRuns(expectedHeadSha: string): Promise<number> {
     try {
       const result = await this.api.prApproveWorkflowRuns(await this.ref(), expectedHeadSha)
@@ -741,13 +571,6 @@ export class PullRequest implements Contracts.PullRequest {
     }
   }
 
-  /**
-   * Reply to a review thread.
-   *
-   * The threads mirror is dropped rather than patched: the reply's position in
-   * its thread, and whether posting it resolved the thread, are the host's to
-   * say. Callers re-read through `loadThreads`.
-   */
   async replyToThread(threadId: string, body: string): Promise<ReviewComment> {
     const comment = await this.api.prReplyThread(await this.ref(), threadId, body)
     this.store.mirrors.threads.delete(this.key)
@@ -761,8 +584,6 @@ export class PullRequest implements Contracts.PullRequest {
     this.store.mirrors.threads.delete(this.key)
   }
 
-  /** Post a conversation comment. The comment list is dropped rather than
-   *  extended: the host copy is the one that survives a reload. */
   async addComment(body: string): Promise<void> {
     await this.api.prAddIssueComment(await this.ref(), body)
     this.store.mirrors.comments.delete(this.key)
@@ -773,10 +594,7 @@ export class PullRequest implements Contracts.PullRequest {
     this.store.mirrors.comments.delete(this.key)
   }
 
-  /** Submit a draft review. Its body joins the conversation and its comments
-   *  become threads, so both mirrors are dropped. */
   async submitReview(review: DraftReview): Promise<void> {
-    // The project's checkout keeps the review checkpoint the next interdiff starts from.
     await this.api.prSubmitReview(await this.ref(), review, detached(this.ctx))
     this.store.mirrors.threads.delete(this.key)
     this.store.mirrors.comments.delete(this.key)

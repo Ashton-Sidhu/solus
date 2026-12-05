@@ -41,7 +41,6 @@ final class T3NativeVideoPresentation: NSObject, AVPlayerViewControllerDelegate,
     item.externalMetadata = [metadata]
     controller.player = AVPlayer(playerItem: item)
     playbackObservation = controller.player?.observe(\.timeControlStatus, options: [.new]) { player, _ in
-      // Waiting keeps the playback request alive through buffering and seeks.
       if player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
         onPlaybackChange(player.timeControlStatus == .playing)
       }
@@ -75,13 +74,9 @@ final class T3NativeVideoPresentation: NSObject, AVPlayerViewControllerDelegate,
     } catch {
       NSLog("T3 video audio session: %@", error.localizedDescription)
     }
-    // AVKit exposes programmatic inline-to-full-screen entry through this selector.
-    // This is the same guarded entry point used by expo-video's enterFullscreen().
     let enterFullScreen = NSSelectorFromString("enterFullScreenAnimated:completionHandler:")
     if let source = sources.view(for: sourceIdentifier), source.window != nil,
       controller.responds(to: enterFullScreen) {
-      // AVKit owns the transition from its inline view to full screen. Using a
-      // separate UIKit zoom transition prevents its native Close action from exiting.
       var responder: UIResponder? = source
       while let current = responder, !(current is UIViewController) { responder = current.next }
       let parent = responder as? UIViewController ?? presenter
@@ -161,9 +156,6 @@ final class T3NativeVideoPresentation: NSObject, AVPlayerViewControllerDelegate,
     if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
     backgroundObserver = nil
     let audioSession = AVAudioSession.sharedInstance()
-    // Still what present() set, allowing the .mixWithOthers flip expo-video
-    // makes when the inline players pause under this preview. A recorder that
-    // claimed the session since owns it.
     if let previousAudioSession, audioSession.category == .playback,
       audioSession.mode == .moviePlayback,
       audioSession.categoryOptions.isSubset(of: [.mixWithOthers]) {
@@ -172,7 +164,6 @@ final class T3NativeVideoPresentation: NSObject, AVPlayerViewControllerDelegate,
         mode: previousAudioSession.mode,
         options: previousAudioSession.options
       )
-      // Deactivating with notification lets interrupted apps resume.
       try? audioSession.setActive(false, options: [.notifyOthersOnDeactivation])
     }
     completion(playbackError)

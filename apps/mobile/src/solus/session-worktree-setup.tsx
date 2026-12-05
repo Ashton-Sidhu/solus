@@ -50,7 +50,6 @@ export function sessionWorktreeSetup(
 function HostSetupDetails({ card, canRetry, canRetrySync, store, rowId }: {
   card: StatusCardState;
   canRetry: boolean;
-  /** A turn whose `sync` step failed runs again, sync first. */
   canRetrySync: boolean;
   store: ConversationStore;
   rowId: string;

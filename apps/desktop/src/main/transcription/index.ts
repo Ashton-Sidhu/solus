@@ -86,8 +86,6 @@ function touchCapture(current: Capture): void {
   clearTimeout(current.timer)
   current.timer = setTimeout(() => {
     if (capture !== current) return
-    // A disconnected or discarded renderer must not hold the model or the
-    // power assertion. Only stop the child that belongs to this capture.
     current.worker.stop('Voice stream disconnected')
     if (worker === current.worker) worker = null
     endCapture(current)
@@ -140,7 +138,6 @@ export async function warmTranscription(owner: string, request?: VoiceWarmReques
   if (capture && capture.owner === owner) touchCapture(capture)
   if (batchBusy || capture) return
   await requireModel()
-  // A stream or batch may have started while model readiness was checked.
   if (batchBusy || capture) return
   const current = ensureWorker()
   if (warming?.worker === current) return warming.promise
@@ -213,7 +210,6 @@ export async function finishVoiceStream(owner: string, streamId: string): Promis
 
 export function cancelVoiceStream(owner: string, streamId: string): void {
   const active = ownedCapture(owner, streamId, true)
-  // Stop immediately, including a native feed currently in progress.
   active.worker.stop()
   if (worker === active.worker) worker = null
   endCapture(active)

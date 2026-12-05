@@ -2,13 +2,6 @@ import type { CheckItem, PrChecksSummary } from '@solus/contracts/checks-types'
 import { isFailing, type ChecksPresentation } from '../../prs/lib/checks'
 import type { MergeAction } from '../../pr-review/lib/merge-readiness'
 
-/**
- * What stands beside the checks glyph on the pull request row: the failures
- * if any, else the count of checks still running, else nothing — the glyph
- * says "running" and "all passed" by itself. A result read against an older
- * head is not asserted. The word is the part a narrow rail drops; the glyph
- * and the count stay.
- */
 export interface ChecksButtonLabel {
   count: number | null
   word: string | null
@@ -30,17 +23,13 @@ export function checksButtonLabel(
 
 export interface ChecksPopoverModel {
   heading: string
-  /** "3 of 7 failing", "2 of 7 running", "All checks passed". */
   summary: string
-  /** Failed checks, cancelled ones included: what a reader acts on. */
   attention: CheckItem[]
   running: CheckItem[]
   completed: CheckItem[]
-  /** The completed checks fold behind "Show all" while anything else needs a look. */
   foldsCompleted: boolean
 }
 
-/** What the checks popover says: the problem first, the rest folded. */
 export function checksPopover(summary: PrChecksSummary | undefined): ChecksPopoverModel {
   const items = summary ? [...summary.required, ...summary.optional] : []
   const attention = items.filter(isFailing)
@@ -73,8 +62,6 @@ export function checksPopover(summary: PrChecksSummary | undefined): ChecksPopov
   }
 }
 
-/** The one short verb for the pull request's next move, at the end of the
- *  row's second line. The full label of the move is its tooltip. */
 export function nextMoveLabel(kind: MergeAction['kind']): string {
   switch (kind) {
     case 'merge': return 'Merge'
@@ -87,7 +74,6 @@ export function nextMoveLabel(kind: MergeAction['kind']): string {
   }
 }
 
-/** The moves that hand the pull request to an agent in a new session draft. */
 export function nextMoveOpensDraft(kind: MergeAction['kind']): boolean {
   return kind === 'fix-checks' || kind === 'resolve-conflicts'
 }

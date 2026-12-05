@@ -25,33 +25,24 @@ export interface ActiveTurn {
 export interface LiveSession {
   key: string
   workspaceKey?: string
-  /** The Solus thread: the id of the agent session that started it. */
   threadId: string | null
-  /** The agent session in this connection's place, which every ACP message names. */
   agentSessionId: string | null
   child: ChildProcess
   connection: AcpConnection
-  /** Waits for the profile tools of this process before it receives its first prompt. */
   waitForMcp?: (signal: AbortSignal) => Promise<void>
   configOptions: AcpConfigOption[]
   steersWithPrompt: boolean
   turn: ActiveTurn | null
   idleTimer: ReturnType<typeof setTimeout> | null
-  /** Enabled tool names published in `tools/list` when this connection opened. */
   toolsKey: string
   acceptsTools: boolean
-  /** MCP server slugs whose instructions this connection has already received. */
   announcedIntegrations: Set<string>
-  /** Set once the session is open: an update before that is a replay of its history. */
   isOpen: boolean
-  /** What the agent did with no turn, until the turn that wakes the session takes it. */
   agentWork: AcpAgentWork
-  /** The agent left work running that replies later (a daemon schedule): the connection does not close when idle. */
   keepsWorking: boolean
   commands: AcpBackgroundCommands
 }
 
-/** A request waiting on a person: a choice among the agent's options, or a form's answers by field. Null finishes it as cancelled. */
 export type PendingAnswer =
   | { kind: 'permission' | 'question'; threadId: string; toolName: string; options: AcpPermissionRequest['options']; finish(optionId: string | null): void }
   | { kind: 'form'; threadId: string; toolName: string; finish(answers: Record<string, string> | null): void }

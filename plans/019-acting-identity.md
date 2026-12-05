@@ -361,7 +361,7 @@ This plan adds no daemon, no timer and no long-running process.
    builds `ActingIdentities` and installs it with `useActingIdentities`, as
    `useMemberFolders` is installed. Passing it to every edge would touch ten
    constructors for no gain. Tests install their own
-   (`tests/unit/helpers/acting-identities.ts`). The host's identity needs no
+  . The host's identity needs no
    installation.
 2. **The scope carries two things.** A guest runs on the sharer's seat but
    reads their own connections, and a managed host's remote owner runs on the
@@ -396,18 +396,6 @@ This plan adds no daemon, no timer and no long-running process.
 
 ### Verification
 
-- `tests/unit/acting-identity.test.ts` (10 tests): with real git and the real
-  Solus git helper process, two members commit and authenticate as
-  themselves; a checkout's own helper and the host's are never asked; a
-  member's environment has no `SSH_AUTH_SOCK`, token variable, or host `HOME`,
-  and a caller cannot change it; a member without GitHub cannot commit or
-  authenticate, and a Solus commit is refused before git runs; one account
-  read is shared and asked again after its lifetime or a failure; a renewed
-  token reaches a running process; revoke deletes the files; review
-  checkouts are per member.
-- `tests/unit/acting-scope.test.ts`: reading with no scope throws; a dispatch
-  runs as the caller; concurrent dispatches stay apart.
-- `tools/oxlint/solus/rules/acting-identity.test.ts`.
 - Full unit suite: the same 76 files fail on this branch as on `HEAD` before
   the change; none is new. Server typecheck: no new error (147 before and
   after). Oxlint: no new finding.

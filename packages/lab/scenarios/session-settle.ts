@@ -7,14 +7,6 @@ import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
 import { expectOk, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi } from '../src/solus-api'
 
-/**
- * Settle works wherever a person keeps sessions (docs/plans/session-archive.md).
- * Signed out: on the local machine (the loopback owner) and on a linked VM (a
- * paired device's session token). Signed in: on a connected VM (an account
- * grant through its tunnel) and on a cloud machine (nobody's machine: members
- * reach it with grants), whose organization sessions also settle at the
- * organization's Solus API. Each settle is read back by a second client.
- */
 
 async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, timeoutMs: number): Promise<T> {
   const deadline = Date.now() + timeoutMs
@@ -30,7 +22,6 @@ function promptContext(ctx: ScenarioContext, sessionId: string, organizationId: 
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: organizationId ?? undefined }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as the seats scenario relies on too.
   return { session, settings, statusBar } as IpcContext
 }
 
@@ -39,7 +30,6 @@ async function recordOn(client: LabClient, sessionId: string): Promise<SessionRe
   return records.find((record) => record.sessionId === sessionId)
 }
 
-/** The actor starts a session and waits for its record on `home`. */
 async function startSession(ctx: ScenarioContext, tag: string, actor: LabClient, home: LabClient, organizationId: string | null): Promise<string> {
   const sessionId = randomUUID()
   await actor.rpc('watchSession', { sessionId })
@@ -49,9 +39,6 @@ async function startSession(ctx: ScenarioContext, tag: string, actor: LabClient,
   return sessionId
 }
 
-/** The actor settles and unsettles. A second client of the same person hears
- *  each change and reads it back; another person's client reads the session
- *  active throughout, because a settle is one person's. */
 async function proveSettle(ctx: ScenarioContext, tag: string, actor: LabClient, reader: LabClient, sessionId: string, reads: 'same person' | 'other person'): Promise<void> {
   const settled = await expectOk(ctx, `${tag} settle`, actor.records.sessionUpdate(sessionId, { settled: true }))
   ctx.check(`${tag} the answer is the actor's own settle`, settled?.view?.settledAt != null && settled.state === undefined, JSON.stringify(settled))
@@ -72,7 +59,6 @@ async function proveSettle(ctx: ScenarioContext, tag: string, actor: LabClient, 
   ctx.check(`${tag} no settle by a person reached the shared state`, reader.received('session.stateChanged').every((event) => event.payload.sessionId !== sessionId || event.payload.state.settledAt == null), JSON.stringify(reader.received('session.stateChanged')))
 }
 
-/** Signed out, on this machine: a loopback caller is the owner, with no credential at all. */
 async function localMachine(ctx: ScenarioContext, clients: LabClient[]): Promise<LabHost> {
   const tag = '[signed out · local machine]'
   ctx.step(`${tag} the owner settles a session on a machine registered to no account`)
@@ -91,13 +77,11 @@ async function localMachine(ctx: ScenarioContext, clients: LabClient[]): Promise
   return machine
 }
 
-/** Signed out, a VM linked by pairing: each device holds its own paired session token. */
 async function linkedVm(ctx: ScenarioContext, clients: LabClient[]): Promise<LabHost> {
   const tag = '[signed out · linked VM]'
   ctx.step(`${tag} a paired device settles a session; another paired device sees it`)
   const vm = await bootLabHost({ flavor: 'personal', unregistered: true })
   const paired = async () => {
-    // The token `/pair` answers a device that brings the VM's code: the VM's own `auth session create`.
     const token = await vm.localOwnerToken()
     const client = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: vm.localUrl, hostId: vm.hostId, hostKind: 'personal', sessionToken: async () => token })
     clients.push(client)
@@ -112,7 +96,6 @@ async function linkedVm(ctx: ScenarioContext, clients: LabClient[]): Promise<Lab
   return vm
 }
 
-/** Signed in, a VM connected to the account: its owner comes through the tunnel with an account grant. */
 async function connectedVm(ctx: ScenarioContext, clients: LabClient[]): Promise<LabHost> {
   const tag = '[signed in · connected VM]'
   ctx.step(`${tag} the owner settles a session from one device; her other device sees it`)
@@ -132,11 +115,6 @@ async function connectedVm(ctx: ScenarioContext, clients: LabClient[]): Promise<
   return vm
 }
 
-/**
- * Signed in, a cloud machine of the organization: a member's session is
- * organization work. Settled on the machine, another member sees it there;
- * settled at the organization's Solus API, its home, they see it there too.
- */
 async function cloudMachine(ctx: ScenarioContext, clients: LabClient[], stops: Array<() => Promise<void>>): Promise<void> {
   const tag = '[signed in · cloud machine]'
   ctx.step(`${tag} a member settles an organization session on a cloud machine; another member's list does not change`)
@@ -155,7 +133,6 @@ async function cloudMachine(ctx: ScenarioContext, clients: LabClient[], stops: A
   const bob = member('bob', machine.tunnelUrl, machine.hostId, 'cloud')
   ctx.check(`${tag} alice dials the cloud machine with a member grant`, (await alice.connect()).ok)
   ctx.check(`${tag} bob dials it too`, (await bob.connect()).ok)
-  // A cloud machine has no owner login: a member runs turns on their own seat (docs/plans/provider-seats.md).
   await expectOk(ctx, `${tag} alice connects her Claude seat`, alice.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-alice' }))
   const sessionId = await startSession(ctx, tag, alice, bob, ORGANIZATION_ID)
   await proveSettle(ctx, `${tag} on the machine:`, alice, bob, sessionId, 'other person')

@@ -48,7 +48,7 @@ beforeAll(async () => {
       await reviews.decideWorkReview('local', work.id, { decision: 'approved', target: { kind: 'current', contentVersion: 3 } }, REVIEWER)
     }
     await annotations.applyWorkComment('local', work.id, { kind: 'add', comment: { id: 'proof-comment', selectedText: '', comment: 'Keep this comment through publication.' } }, { by: PERSON, canModerate: true, now: Date.now() })
-    // A final human edit has no history row: current content must travel separately.
+
     await work.updateContent({ content: body.after, author: PERSON, expectedContentVersion: 3, reason: 'edit' })
     snapshots.push(await works.exportWorkForCloud('local', work.id))
   }
@@ -109,7 +109,7 @@ test('the Git snapshot can be imported by the existing Solus cloud importer with
     await new WorkGitStore(remote).publish(snapshot, journal)
     const recovered = await new WorkGitStore(remote).read()
     expect(works.workTransferFingerprint(recovered)).toBe(snapshot.fingerprint)
-    // Separate databases are needed because work ids are global primary keys.
+
     const database = await import('@solus/server/db/database')
     const rawDb = await import('@solus/server/db')
     const reviews = await import('@solus/server/data/works/work-reviews')
@@ -124,7 +124,7 @@ test('the Git snapshot can be imported by the existing Solus cloud importer with
     expect(await works.loadWork('another-organization', snapshot.work.id)).toBeNull()
     const importedReview = await reviews.loadWorkReview('proof-organization', snapshot.work.id)
     publicationReviewGap = { sourceReviewers: sourceReview.reviewers.length, importedReviewers: importedReview.reviewers.length }
-    // This is a measured migration gap, not an Artifacts feature claim.
+
     expect(publicationReviewGap).toEqual({ sourceReviewers: 1, importedReviewers: 0 })
     const importedWork = await workModule.Work.byId('proof-organization', snapshot.work.id)
     const historyBefore = await importedWork.revisions()
@@ -161,7 +161,7 @@ test('a push whose answer is lost recovers once after the journal reopens', asyn
     journal = new WorkJournal(journalPath)
     const pending = journal.read(snapshot.fingerprint)
     expect(pending?.payload).toBeTruthy()
-    // SAFETY: pending is this test's verified transfer, serialized by WorkJournal; publish rechecks the fingerprint and every body hash.
+
     const receipt = await new WorkGitStore(remote).publish(JSON.parse(pending!.payload!) as WorkTransfer, journal)
     const reader = join(root, 'lost-answer-reader')
     await git(root, ['clone', '--bare', remote.url, reader], { remote })

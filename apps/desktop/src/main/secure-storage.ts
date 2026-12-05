@@ -4,7 +4,6 @@ interface DesktopCipher extends PlatformSafeStorage {
   getSelectedStorageBackend(): string
 }
 
-/** Linux basic_text uses a fixed password and must not hold account secrets. */
 export function secureStorage(cipher: DesktopCipher, platform = process.platform): PlatformSafeStorage {
   const isEncryptionAvailable = () => cipher.isEncryptionAvailable()
     && (platform !== 'linux' || cipher.getSelectedStorageBackend() !== 'basic_text')

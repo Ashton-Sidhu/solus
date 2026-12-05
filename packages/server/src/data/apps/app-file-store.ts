@@ -4,10 +4,6 @@ import { APP_CALLER_KINDS, type AppCallerKind } from '@solus/contracts/apps'
 import { getDatabase, type Db } from '../../db/database'
 import { appFiles } from './schema'
 
-/**
- * The records of app files (docs/plans/apps.md §4.3). A record names a file;
- * its bytes are in the app's `blobs/` folder, by the record's id.
- */
 
 export interface AppFileRecord {
   id: string
@@ -40,7 +36,6 @@ export async function insertFile(record: AppFileRecord, db: Db = getDatabase()):
   `)
 }
 
-/** The files of an app, the newest first. */
 export async function listFiles(appId: string, db: Db = getDatabase()): Promise<AppFileRecord[]> {
   const rows = await db.all(sql`SELECT * FROM ${appFiles} WHERE app_id = ${appId} ORDER BY created_at DESC, id DESC`)
   return z.array(fileRowSchema).parse(rows).map(fileFromRow)

@@ -1,57 +1,32 @@
-// What an MCP App is told about the client that shows it (MCP Apps 2026-01-26, "Host Context" and "Theming").
 
 export const MCP_APP_MAX_HEIGHT = 2000
 
 export const MCP_APP_DISPLAY_MODES = ['inline', 'fullscreen', 'pip'] as const
 export type McpAppDisplayMode = (typeof MCP_APP_DISPLAY_MODES)[number]
 
-/**
- * The app area of a frame in picture-in-picture on desktop and web, in CSS
- * pixels (docs/plans/mcp-first-class.md §14.2). Mobile docks it at the full
- * width instead (`MCP_APP_DOCKED_HEIGHT`).
- */
 export const MCP_APP_PIP_SIZE = { width: 384, height: 256 }
-/** A conversation narrower than this gets no picture-in-picture: the frame and its margins would not fit. */
 export const MCP_APP_PIP_MIN_CONVERSATION_WIDTH = 480
-/** The height of the app area docked above the mobile composer, in points. */
 export const MCP_APP_DOCKED_HEIGHT = 200
 
-/** An inline frame follows the height the app reports, up to `maxHeight`. A full-screen or picture-in-picture frame is a fixed box the app must fit. */
 export type McpAppContainerDimensions = { width: number; maxHeight: number } | { width: number; height: number }
 
 export function mcpAppContainerDimensions(size: { width: number; height: number }, displayMode: McpAppDisplayMode): McpAppContainerDimensions {
   return displayMode === 'inline' ? { width: size.width, maxHeight: MCP_APP_MAX_HEIGHT } : size
 }
 
-/**
- * The modes a client can give a frame now. Desktop and web float the frame
- * over its conversation, so they offer `pip` only while the conversation is
- * wide enough (`conversationWidth`). Mobile docks a new frame from the saved
- * app, so it offers `pip` only once the app is saved (`isSaved`).
- */
 export function mcpAppAvailableDisplayModes(place: { conversationWidth: number } | { isSaved: boolean }): McpAppDisplayMode[] {
   const canPip = 'conversationWidth' in place ? place.conversationWidth >= MCP_APP_PIP_MIN_CONVERSATION_WIDTH : place.isSaved
   return canPip ? ['inline', 'fullscreen', 'pip'] : ['inline', 'fullscreen']
 }
 
-/**
- * The Solus colors and fonts that every style variable comes from. Each client
- * reads them from its own theme, for the current light or dark mode; the
- * variables themselves are made here, so the clients cannot give an app
- * different names or scales.
- */
 export interface McpAppPalette {
-  /** The surface the app sits on. */
   background: string
-  /** A raised surface on it, such as a card. */
   raised: string
-  /** A stronger surface, such as a selected row. */
   strong: string
   text: string
   textSecondary: string
   textTertiary: string
   border: string
-  /** The focus ring. */
   accent: string
   info: string
   danger: string
@@ -63,7 +38,6 @@ export interface McpAppPalette {
 
 const mix = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`
 
-/** Every standardized variable of the specification, from one palette. */
 export function mcpAppStyleVariables(palette: McpAppPalette) {
   const { background, raised, strong, text, textSecondary, textTertiary, border, accent, info, danger, success, warning } = palette
   return {
@@ -167,23 +141,19 @@ export interface McpAppHostContext {
   styles: { variables: McpAppStyleVariables }
 }
 
-/** What a client knows about the frame it shows an app in. */
 export interface McpAppView {
   theme: 'light' | 'dark'
   displayMode: McpAppDisplayMode
-  /** What the client can give this frame now (`mcpAppAvailableDisplayModes`). */
   availableDisplayModes: McpAppDisplayMode[]
   size: { width: number; height: number }
   platform: McpAppHostContext['platform']
   touch: boolean
   hover: boolean
-  /** The part of a full-screen frame that the device covers, on a client that has one. */
   safeAreaInsets?: McpAppSafeAreaInsets
   palette: McpAppPalette
 }
 
 export function mcpAppHostContext(view: McpAppView): McpAppHostContext {
-  // The runtime's own locale and zone are the person's: the browser, Electron, and Hermes take them from the device.
   const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions()
   const context: McpAppHostContext = {
     theme: view.theme,

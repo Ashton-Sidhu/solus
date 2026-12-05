@@ -50,8 +50,6 @@ function acquireSupervisorLock(path: string): void {
   catch { throw new Error('Another server owns this installation. Stop duplicate servers before starting it again.') }
 }
 
-/** Swaps `current` back to the previous version if the interrupted operation
- *  had already activated its candidate, then discards the candidate's bits. */
 function recoverInterruptedUpdate(runtimeDir: string, operation: ServerUpdateOperation, previousVersion: string | undefined): void {
   const activeVersion = currentVersionName(runtimeDir)
   if (activeVersion === operation.version) {
@@ -63,7 +61,6 @@ function recoverInterruptedUpdate(runtimeDir: string, operation: ServerUpdateOpe
   readReleaseManifest(currentVersionDir(runtimeDir)!)
 }
 
-/** Take an exclusive install lease and recover an interrupted version swap. */
 export function prepareSupervisorState(runtimeDir: string, dataDir?: string) {
   let operation: ServerUpdateOperation | null = null
   let previousVersion: string | undefined

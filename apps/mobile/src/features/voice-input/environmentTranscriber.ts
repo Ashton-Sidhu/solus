@@ -59,7 +59,6 @@ export function createEnvironmentTranscriber(input: {
               message: m(msg("This recording couldn’t be read. Try recording again.")),
             });
           }
-          // A timed native stop can include a final encoder packet beyond the recording limit.
           const bytes = decoded.subarray(0, maxPcmBytes);
           const samples =
             bytes.byteOffset % 2 === 0

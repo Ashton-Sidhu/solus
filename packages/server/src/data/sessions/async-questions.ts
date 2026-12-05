@@ -5,7 +5,6 @@ import { invalidateCachedRowsDigest } from './history-blocks'
 import type { NormalizedEvent, QuestionAnswer } from '@solus/contracts/types'
 import { getDb } from '../../db'
 
-/** How long an answered or dismissed question is kept, so a reload can still rebuild its receipt (plan 029 §7). */
 const SETTLED_QUESTION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 type AsyncQuestionEvent = Extract<NormalizedEvent, { type: 'question_request' }>
@@ -24,7 +23,6 @@ const questionsSchema = z.array(z.object({
   multiSelect: z.boolean(),
 }))
 
-/** Manages persisted async questions and keeps an in-memory set of sessions with answered questions so history reads skip SQLite when none exist. */
 export class AsyncQuestionStore {
   private recoveredAfterStart = false
   private answeredSessionsDb: ReturnType<typeof getDb> | null = null
@@ -39,7 +37,6 @@ export class AsyncQuestionStore {
       this.answeredAgentSessions = null
     }
     if (!this.recoveredAfterStart) {
-      // A host can stop after claiming a reply but before dispatching it.
       db.prepare("UPDATE async_questions SET state = 'pending' WHERE state = 'delivering'").run()
       this.recoveredAfterStart = true
     }
@@ -56,7 +53,6 @@ export class AsyncQuestionStore {
     return this.answeredAgentSessions
   }
 
-  /** Remove settled questions past their retention. Run beside the `run_exchanges` prune. */
   pruneSettled(now = Date.now()): void {
     const result = this.questionDb().prepare('DELETE FROM async_questions WHERE retained_until IS NOT NULL AND retained_until <= ?').run(now)
     if (result.changes > 0) this.answeredAgentSessions = null
@@ -82,12 +78,10 @@ export class AsyncQuestionStore {
     }))
   }
 
-  /** Whether the session has a message-mode question the person has not answered. */
   hasPending(sessionId: string): boolean {
     return this.questionDb().prepare("SELECT 1 FROM async_questions WHERE session_id = ? AND state = 'pending' LIMIT 1").get(sessionId) != null
   }
 
-  /** The sessions, of those named, that have a message-mode question the person has not answered. */
   sessionsWithPending(sessionIds: readonly string[]): Set<string> {
     if (sessionIds.length === 0) return new Set()
     const rows = z.array(z.object({ session_id: z.string() })).parse(this.questionDb().prepare(`
@@ -111,7 +105,6 @@ export class AsyncQuestionStore {
     return { agentSessionId: row.agent_session_id, questions: questionsSchema.parse(JSON.parse(row.questions_json)) }
   }
 
-  /** `answered` and `dismissed` are final and start the retention clock; `pending` reopens the question. */
   settle(questionId: string, state: 'pending' | 'answered' | 'dismissed'): void {
     const retainedUntil = state === 'pending' ? null : Date.now() + SETTLED_QUESTION_RETENTION_MS
     this.questionDb().prepare("UPDATE async_questions SET state = ?, retained_until = ? WHERE question_id = ? AND state = 'delivering'")
@@ -119,13 +112,11 @@ export class AsyncQuestionStore {
     if (state === 'answered') this.answeredAgentSessions = null
   }
 
-  /** Save the answer before delivery so a reload can reconstruct the receipt. */
   saveAnswer(questionId: string, answers: QuestionAnswer['answers']): void {
     this.questionDb().prepare("UPDATE async_questions SET answers_json = ? WHERE question_id = ? AND state = 'delivering'")
       .run(JSON.stringify(answers), questionId)
   }
 
-  /** Replace only confirmed async replies; ordinary user prompts stay intact. */
   restoreAnswers(agentSessionId: string, messages: SessionLoadMessage[]): void {
     if (!this.knownAnsweredAgentSessions().has(agentSessionId)) return
     const rows = z.array(asyncQuestionRowSchema.extend({ answers_json: z.string().nullable() })).parse(

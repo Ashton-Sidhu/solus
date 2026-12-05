@@ -4,13 +4,6 @@ import type { IntroducedHostsSummary } from '@solus/contracts/host-api'
 import type { HostPairingsSnapshot } from '@solus/contracts/host-pairing'
 import { Listeners } from '../../lib/listeners'
 
-/**
- * The machines each host reaches as the owner (docs/plans/host-reach.md), as the
- * desktop and web "Machines it reaches" section reads them: the pairings the host
- * holds, from its connection's pairing follower, and the hosts it was introduced
- * to, read again on each `host.listChanged` and each accepted connection.
- * Read-only: a person's machines reach each other with no step.
- */
 
 export interface HostReachConnection {
   readonly api: Pick<HostApi, 'hostIntroductionsList'>
@@ -22,15 +15,12 @@ export interface HostReachConnection {
 
 export interface HostReachDeps {
   connectionFor(hostId: string): HostReachConnection | null
-  /** This phone is connected to the host now and is its local owner (`canReadPairings`). */
   isOwner(hostId: string): boolean
-  /** Fires when a host's readiness, server info, or pairings change. */
   changes: { subscribe(listener: () => void): () => void }
   now(): number
 }
 
 export type HostReachView =
-  /** This phone is not the host's local owner, or is not connected to it. */
   | { kind: 'hidden' }
   | { kind: 'reading' }
   | { kind: 'error'; message: string }
@@ -38,7 +28,6 @@ export type HostReachView =
 
 const HIDDEN: HostReachView = { kind: 'hidden' }
 
-/** The introductions of one server session; a read from an earlier one does not show. */
 interface IntroductionsRead {
   sessionGeneration: number
   introductions: IntroducedHostsSummary | null
@@ -55,10 +44,8 @@ export class HostReach {
   readonly changes = new Listeners()
   private readonly reads = new Map<string, IntroductionsRead>()
   private readonly watchers = new Map<string, Watcher>()
-  /** Bumped by each read, so an older answer never overwrites a newer one. */
   private readonly generations = new Map<string, number>()
   private readonly loading = new Set<string>()
-  /** One view per host until something changes, so `useSyncExternalStore` sees a stable value. */
   private readonly views = new Map<string, HostReachView>()
 
   constructor(private readonly deps: HostReachDeps) {
@@ -77,7 +64,6 @@ export class HostReach {
     return view
   }
 
-  /** Reads the host now and on each change. The returned function stops it. */
   watch(hostId: string): () => void {
     const existing = this.watchers.get(hostId)
     if (existing) existing.count++
@@ -100,7 +86,6 @@ export class HostReach {
     this.invalidate()
   }
 
-  /** Follows the host's current connection, and reads it once this phone may and has no read of this server session. */
   private follow(hostId: string): void {
     const watcher = this.watchers.get(hostId)
     if (!watcher) return
@@ -121,7 +106,6 @@ export class HostReach {
 
   private async load(hostId: string): Promise<void> {
     const connection = this.deps.connectionFor(hostId)
-    // Only the host's local owner may read what it reaches.
     if (!connection || !this.deps.isOwner(hostId)) return
     const generation = (this.generations.get(hostId) ?? 0) + 1
     this.generations.set(hostId, generation)

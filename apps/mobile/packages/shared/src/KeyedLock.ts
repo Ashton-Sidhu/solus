@@ -14,9 +14,6 @@ interface LockEntry {
   readonly users: number;
 }
 
-/**
- * Not reentrant: taking a key while already holding it deadlocks.
- */
 export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Return<
   KeyedLock<Key>
 > {
@@ -58,18 +55,12 @@ export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Ret
 });
 
 export interface KeyedRunner<Key> {
-  /** Forks `effect` to run once every effect passed earlier for `key` has finished. */
   readonly run: <R>(
     key: Key,
     effect: Effect.Effect<void, never, R>,
   ) => Effect.Effect<void, never, R>;
 }
 
-/**
- * For a stream consumer whose handler waits on a per-key lock: a busy key delays only its own
- * later effects. The forked fiber starts immediately, so it queues on the key's FIFO semaphore
- * before `run` returns; that keeps each key's effects in `run` order.
- */
 export const makeRunner = Effect.fn("KeyedLock.makeRunner")(function* <Key>(): Effect.fn.Return<
   KeyedRunner<Key>,
   never,

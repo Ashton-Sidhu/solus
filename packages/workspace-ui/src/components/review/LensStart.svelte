@@ -9,14 +9,6 @@
   import SessionChip from "../pickers/SessionChip.svelte";
   import { combinedLensSource, lensPickerSelection, MAX_COMBINED_LENSES } from "./lib/lens-surface";
 
-  /**
-   * How a lens starts: pick a saved lens, tick several to combine them into one
-   * lens with a tab each, or type a one-time prompt. The same
-   * panel is the empty state and the "New lens" step, which replaces the lens
-   * that is there — so that case asks first (docs/plans/review-lenses.md).
-   * The model starts at the review companion in Settings; a change here is for
-   * this lens only.
-   */
   let {
     savedLenses,
     replacesTitle = null,
@@ -26,12 +18,10 @@
     onSavePrompt,
   }: {
     savedLenses: SavedLens[];
-    /** The title of the lens a new one would replace, or null for none. */
     replacesTitle?: string | null;
     disabled?: boolean;
     disabledReason?: string;
     onGenerate: (source: ReviewLensSource, agent: ResolvedReviewAgent) => void;
-    /** Keep a one-time prompt in Settings as a saved lens. */
     onSavePrompt: (prompt: string) => void;
   } = $props();
 
@@ -42,7 +32,6 @@
   let pending = $state<ReviewLensSource | null>(null);
   let draft = $state("");
   let composerKey = $state(0);
-  /** Saved lenses ticked to combine, in the order they were ticked. */
   let combineIds = $state<string[]>([]);
   const combined = $derived(
     combineIds.flatMap((id) => savedLenses.filter((lens) => lens.id === id)),
@@ -67,15 +56,11 @@
   }
 </script>
 
-<!-- Centred in the Lens canvas, the same way the guide's empty offer is, so
-     the two tabs of one review read as one surface. -->
 <div
   class="flex min-h-full items-center justify-center px-[clamp(20px,2.6cqi,56px)] py-10 text-workspace-chrome"
   data-testid="lens-start"
 >
   <div class="lens-start flex w-full max-w-[34rem] flex-col items-center">
-    <!-- A neutral medallion, not an accent one: the accent belongs to the
-         Generate button, which is the actual offer. -->
     <span
       class="flex size-[44px] shrink-0 items-center justify-center rounded-2xl bg-[color:color-mix(in_oklab,var(--muted)_70%,transparent)] text-muted-foreground"
       aria-hidden="true"
@@ -164,8 +149,6 @@
           {#each savedLenses as lens (lens.id)}
             {@const isCombined = combineIds.includes(lens.id)}
             <li class="relative flex">
-              <!-- A sibling of the card, not inside it: the card is a button
-                   that generates this lens alone. -->
               <input
                 type="checkbox"
                 class="absolute top-3 right-3 z-[1] size-3.5 cursor-pointer accent-(--solus-accent) disabled:cursor-not-allowed pointer-coarse:size-5"

@@ -21,14 +21,6 @@ function isTopLevel(node: FunctionNode): boolean {
   return true
 }
 
-/**
- * A method on a class that answers to nobody but itself.
- *
- * A class with an `implements` or `extends` clause is excluded, because a method
- * that looks empty there may be the whole point: an adapter satisfying a
- * provider interface has to declare the member even when its body forwards, and
- * deleting it breaks the contract rather than tidying it.
- */
 function isFreeClassMethod(node: FunctionNode): boolean {
   const parent = node.parent
   if (parent.type !== 'MethodDefinition' && parent.type !== 'PropertyDefinition') return false
@@ -65,13 +57,10 @@ function forwardedParameterName(parameter: ESTree.ParamPattern): string | null {
 }
 
 function forwardsParametersUnchanged(node: FunctionNode, call: ESTree.CallExpression): boolean {
-  // A member call preserves receiver binding and can therefore justify a
-  // wrapper. This rule targets aliases around plain functions only.
   if (call.callee.type !== 'Identifier') return false
   return forwardsParameters(node, call)
 }
 
-/** Every parameter reaches the call in order, unchanged and complete. */
 function forwardsParameters(node: FunctionNode, call: ESTree.CallExpression): boolean {
   if (node.params.length !== call.arguments.length) return false
 
@@ -89,21 +78,6 @@ function forwardsParameters(node: FunctionNode, call: ESTree.CallExpression): bo
   })
 }
 
-/**
- * `outer(this.inner(a, b))` — a method that hands its own object's answer to a
- * function imported from elsewhere, and returns the result.
- *
- * Neither half is hidden by this: the caller holds the object, so it can call
- * `inner` itself, and `outer` is imported from a module it can import too. The
- * method adds a second name for `outer(inner(x))` and nothing else, which is
- * how one call site ends up using the wrapper and the next one the two calls.
- *
- * Two shapes are deliberately not this one. A member callee on the *outside*
- * binds a receiver, so the wrapper does something the caller would have to
- * repeat. And a callee declared in this file may well be private to it, which
- * makes the method the only way to reach it — a narrower interface, which is
- * exactly what earns a wrapper its place.
- */
 function forwardsThroughOwnMethod(
   node: FunctionNode,
   call: ESTree.CallExpression,
@@ -120,7 +94,6 @@ function forwardsThroughOwnMethod(
   return forwardsParameters(node, argument)
 }
 
-/** Disallow named functions and methods that only forward their parameters to another call. */
 export const noPassThroughWrappersRule = defineRule({
   meta: {
     type: 'suggestion',
@@ -144,16 +117,12 @@ export const noPassThroughWrappersRule = defineRule({
         context.report({ node, messageId: 'passThroughWrapper' })
         return
       }
-      // Only a method can compose with its own object, so this shape is only
-      // looked for there.
       if (isFreeClassMethod(node) && forwardsThroughOwnMethod(node, call, imported)) {
         context.report({ node, messageId: 'composedWrapper' })
       }
     }
 
     return {
-      // Collected as the file is walked. Imports are hoisted to the top of a
-      // module, so every one of them is seen before any method body below it.
       ImportDeclaration(node) {
         for (const specifier of node.specifiers) imported.add(specifier.local.name)
       },

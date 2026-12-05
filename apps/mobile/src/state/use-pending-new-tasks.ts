@@ -54,7 +54,6 @@ export function usePendingNewTasks(): ReadonlyArray<PendingNewTask> {
   const drafts = useAtomValue(newTaskComposerDraftsAtom);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const sendGate = useAtomValue(threadOutboxSendGateAtom);
-  // A delivered creation can stay queued after its thread is live and hidden.
   const queuedMessages = flattenQueuedThreadMessages(queuedMessagesByThreadKey).filter(
     (message) => !hiddenKeys.has(threadKey(message)),
   );
@@ -68,7 +67,6 @@ export function usePendingNewTasks(): ReadonlyArray<PendingNewTask> {
   );
 }
 
-/** The list's threads, with creations the outbox is sending placed as working. */
 export function useLaunchingThreads(
   threads: ReadonlyArray<EnvironmentThreadShell>,
 ): ReadonlyArray<EnvironmentThreadShell> {

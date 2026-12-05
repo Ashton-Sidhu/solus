@@ -62,7 +62,6 @@
 
   function handleTreeLayout(layout: number[]) {
     if (layout.length !== 2 || panelWidth <= 0) return;
-    // The tree is the trailing pane.
     treeWidth = clampTreeWidth(percentToPixels(layout[1], panelWidth));
     if (!isTreeResizing) persistTreeWidth();
   }

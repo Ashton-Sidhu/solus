@@ -1,9 +1,6 @@
 #!/bin/sh
-# Read-only health check of the Lab: is it worth driving?
-# Usage (from the solus checkout):
-#   .claude/skills/verify-multiplayer/scripts/doctor.sh          # Lab-issuer mode: the build only
-#   .claude/skills/verify-multiplayer/scripts/doctor.sh --cloud  # cloud mode: the build and the running stack
-# Exit 0 when every check passes; non-zero with the first failure otherwise.
+
+
 set -u
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || exit 2
 STACK=.solus-local/lab-cloud/stack.json
@@ -17,7 +14,6 @@ ok "solus-cloud checkout: ${SOLUS_CLOUD_DIR:-../solus-cloud}"
 
 BUILD=.solus-local/lab-build/standalone.js
 [ -f "$BUILD" ] || fail "no Lab build at $BUILD: run 'bun lab build'"
-# A Lab build older than the newest server or contract source tests old code.
 NEWER=$(find packages/server/src packages/contracts/src packages/client-core/src -name '*.ts' -newer "$BUILD" 2>/dev/null | head -1)
 [ -z "$NEWER" ] || fail "Lab build is older than $NEWER: run 'bun lab build'"
 ok "Lab build is current: $BUILD"

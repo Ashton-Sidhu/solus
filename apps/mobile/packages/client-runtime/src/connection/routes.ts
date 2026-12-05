@@ -109,18 +109,11 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
   }
 }
 
-/**
- * Whether the route's address reaches the same machine on every network: TLS
- * proves who answers, and loopback cannot move. Any other plain http address,
- * a tailnet one too once Tailscale is down, can belong to another machine after
- * a network change, so an answer from it is not kept.
- */
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
   if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
   return connectionRouteKind(route) === "loopback";
 }
 
-/** A loopback or LAN host answers within a few seconds or is not there. */
 export function isNearbyAddress(httpBaseUrl: string): boolean {
   try {
     const kind = directAddressKind(new URL(httpBaseUrl).hostname);
@@ -163,8 +156,7 @@ export function upsertRoute(
   const id = connectionRouteId(route.target);
   return routes.some((existing) => connectionRouteId(existing.target) === id)
     ? routes.map((existing) => (connectionRouteId(existing.target) === id ? route : existing))
-    : // A route paired at a new address, such as localhost beside a saved
-      // 127.0.0.1, goes first among its kind so its fresh credential connects.
+    :
       insertRoute(routes, route, { aheadOfSameKind: true });
 }
 
@@ -190,7 +182,6 @@ function routeAddressKey(route: ConnectionRoute): string | null {
 
 const T3_CONNECT_NAME = "T3 Connect";
 
-/** The route's label in English. Display sites use `connectionRouteLabelText`. */
 export function connectionRouteLabel(route: ConnectionRoute): string {
   switch (connectionRouteKind(route)) {
     case "relay":
@@ -200,8 +191,6 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
     case "lan":
       return "LAN";
     case "tailnet":
-      // Tailscale Serve answers over HTTPS on the machine's name; the same machine's
-      // plain address is another route, so the two are told apart.
       return routeHttpBaseUrl(route)?.startsWith("https:") === true
         ? msg("Tailscale HTTPS")
         : "Tailscale";
@@ -218,7 +207,6 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
   }
 }
 
-/** @public */
 export function connectionRouteLabelText(
   route: ConnectionRoute,
   resolve: MFunctionType = mFallback,
@@ -241,7 +229,6 @@ export function connectionRouteAddress(route: ConnectionRoute): string | null {
   return routeHttpBaseUrl(route);
 }
 
-/** Learned routes alone must not make relay environments manually retryable. */
 export const hasSavedBearerRoute = (entry: ConnectionCatalogEntry) =>
   connectionRoutes(entry).some((r) => !isLearned(r) && r.target._tag === "BearerConnectionTarget");
 
@@ -257,7 +244,6 @@ export function mergeLearnedRoutes(input: {
   readonly entry: ConnectionCatalogEntry;
   readonly activeRoute: ConnectionRoute;
   readonly reported: ReadonlyArray<ReportedEndpoint>;
-  /** Plain HTTP routes are unusable from an HTTPS page (mixed content). */
   readonly allowInsecure: boolean;
 }): ReadonlyArray<ConnectionRoute> | null {
   const { entry } = input;
@@ -288,7 +274,6 @@ export function mergeLearnedRoutes(input: {
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") continue;
     if (url.protocol === "http:" && !input.allowInsecure) continue;
-    // A loopback address names whichever device opens it, never the server.
     if (isLocalLoopbackHost(url.hostname)) continue;
     reported.set(url.origin, url);
     if (endpoint.kind === "tailnet") tailscaleOrigins.add(url.origin);
@@ -361,9 +346,7 @@ export function mergeLearnedRoutes(input: {
   return signature(saved) === signature(next) ? null : next;
 }
 
-// A paired token goes to a plain HTTP address outside the tailnet only when
-// it was paired that way, so a token paired over HTTPS, loopback, or the
-// tailnet keeps to the transports it was issued for.
+
 function tokenAllowsPlainHttp(
   routes: ReadonlyArray<ConnectionRoute>,
   credentialId: string,
@@ -377,11 +360,6 @@ function tokenAllowsPlainHttp(
   );
 }
 
-/**
- * Whether connecting over `route` would send a paired token over plain HTTP
- * that it wasn't paired over. Checked against the token the route borrows,
- * so a route learned before this rule existed is refused too.
- */
 export function sendsTokenInClear(
   routes: ReadonlyArray<ConnectionRoute>,
   route: ConnectionRoute,
@@ -400,7 +378,6 @@ export function sendsTokenInClear(
   );
 }
 
-/** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
   const routes = connectionRoutes(entry);
   return routes.filter((route) => !sendsTokenInClear(routes, route));
@@ -454,12 +431,6 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
-/**
- * A learned route borrows the credential of the route it was learned over, so
- * it cannot outlive that route: removing T3 Connect also removes routes learned
- * through it, and removing a paired address removes routes that borrow its
- * token.
- */
 export function routesAfterRemoving(
   routes: ReadonlyArray<ConnectionRoute>,
   removedId: string,
@@ -477,11 +448,6 @@ export function routesAfterRemoving(
   });
 }
 
-/**
- * A route is offered for removal only when removing it leaves a route behind.
- * A learned route would be learned again, and the last route a learned route
- * borrows from would take the whole environment with it.
- */
 export function canRemoveRoute(
   routes: ReadonlyArray<ConnectionRoute>,
   route: ConnectionRoute,
@@ -491,12 +457,6 @@ export function canRemoveRoute(
   );
 }
 
-/**
- * A dragged route order shows until the saved routes catch up with it. It is
- * stale, and returns null, once the saved order matches it or the saved routes
- * are no longer the same set: kept any longer, it would hide a route added
- * later whenever the count happened to match again.
- */
 export function pendingRouteOrder(
   pending: ReadonlyArray<string> | null,
   savedIds: ReadonlyArray<string>,

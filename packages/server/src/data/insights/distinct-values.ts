@@ -1,10 +1,5 @@
 import type { InsightFilter } from './visibility'
 
-/** Registered low-cardinality columns `metricsDistinctValues` may enumerate,
- *  with the condition each reads under. `tool` scopes to tool_call spans so
- *  unrelated span names never pollute it. A turn's dimensions are read from
- *  turn roots only: every child repeats its root's values, so the root rows
- *  give the same set from a fraction of the rows (plans/028 A4). */
 const DISTINCT_COLUMNS = {
   tool: { expression: 'name', where: "kind = 'tool_call'" },
   model: { expression: 'model', where: "kind = 'turn' AND model IS NOT NULL" },
@@ -17,11 +12,8 @@ const DISTINCT_COLUMNS = {
   organization_id: { expression: 'organization_id', where: "kind = 'turn' AND organization_id IS NOT NULL" },
 } as const
 
-/** The distinct values of a registered column among the spans the reader may
- *  see, or undefined for a column the registry does not serve. */
 export function distinctValuesSql(column: string, visible: InsightFilter): InsightFilter | undefined {
   if (!Object.hasOwn(DISTINCT_COLUMNS, column)) return undefined
-  // SAFETY: the guard above accepted only keys `DISTINCT_COLUMNS` declares.
   const { expression, where } = DISTINCT_COLUMNS[column as keyof typeof DISTINCT_COLUMNS]
   return {
     sql: `SELECT DISTINCT ${expression} AS value FROM spans WHERE ${where} AND (${visible.sql}) ORDER BY ${expression} LIMIT 200`,

@@ -29,11 +29,6 @@ function buildFolder(checkoutRoot: string, profile: DeviceRunProfile): string {
   return cwd
 }
 
-/**
- * The package that owns the build folder: the nearest folder at or above it,
- * inside the checkout, with a `package.json`. A monorepo root can list Expo
- * too, so the scan's first manifest can name the root instead of the app.
- */
 async function packageFolderOf(checkoutRoot: string, buildFolder: string): Promise<string | null> {
   for (let folder = buildFolder; folder !== checkoutRoot && !relative(checkoutRoot, folder).startsWith('..'); folder = dirname(folder)) {
     if ((await stat(join(folder, 'package.json')).catch(() => null))?.isFile()) return folder
@@ -41,7 +36,6 @@ async function packageFolderOf(checkoutRoot: string, buildFolder: string): Promi
   return null
 }
 
-/** Select the device target first, then configure Debug or standalone Release. */
 export async function planDeviceRun(projectRoot: string, checkoutRoot: string, request: DeviceRunStartRequest, device: DeviceSummary): Promise<DeviceRunPlan> {
   const config = await loadProjectConfig(projectRoot)
   const matching = profilesForDevice(config?.deviceRuns, device)

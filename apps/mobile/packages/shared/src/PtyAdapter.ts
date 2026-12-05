@@ -23,7 +23,6 @@ export interface PtyExitEvent {
   signal: number | null;
 }
 
-/** What a PTY receives for client terminal input, whose `binary` data is one byte per code unit. */
 export function ptyInput(data: string, binary: boolean | undefined): string | Buffer {
   return binary ? Buffer.from(data, "latin1") : data;
 }

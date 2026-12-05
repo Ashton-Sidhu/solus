@@ -44,7 +44,6 @@
 
   interface Props {
     comments: IssueComment[];
-    /** The task's `task_changed` activity. */
     activity: Activity[];
     providerEvents?: TaskProviderEvent[];
     providerPending?: boolean;
@@ -53,28 +52,15 @@
     onRetryProvider?: () => void;
     onLoadOlderProvider?: () => void;
     onOpenExternal?: (url: string) => void;
-    /** The task's current links, so a `linked` change can show the artifact
-     *  it brought, collapsed, at the point in the story where it arrived. */
     links?: IssueLink[];
-    /** False while the feed is mounted but hidden, so an opened render holds
-     *  no live frame nobody can see. */
     enabled?: boolean;
     sessions: IssueSessionLink[];
     onOpenSession?: (sessionId: string) => void;
-    /** The reader on the task's host: their own comments and changes read "You". */
     currentUserId: UserId | null;
-    /** The provider that owns the task, as a person reads it. */
     providerName: string;
-    /** Send a comment that the provider did not take again. */
     onRetry?: (commentId: string) => Promise<void>;
-    /** Discard a comment that the provider did not take. */
     onDiscard?: (commentId: string) => Promise<void>;
-    /** True where the section is a tab of its own. The strip above already says
-     *  "Activity", so the band states the one thing it does not — which end of
-     *  the feed is the newest. */
     stacked?: boolean;
-    /** The provider's reactions on a comment, absent for a comment the
-     *  provider has not taken. */
     commentReactions?: (comment: IssueComment) => PrReactions | undefined;
   }
 
@@ -100,8 +86,6 @@
     commentReactions,
   }: Props = $props();
 
-  /** The unsent comments with a Retry or a Discard on its way, so that the
-   *  row cannot send the same comment two times. */
   let busyCommentIds = $state(new SvelteSet<string>());
 
   async function settle(commentId: string, command?: (commentId: string) => Promise<void>) {
@@ -134,7 +118,6 @@
     requestInputFocus();
   }
 
-  /** One live frame at a time: the artifact card the reader has open. */
   let openArtifactWorkId = $state<string | null>(null);
 
   function toggleArtifact(workId: string) {
@@ -157,32 +140,21 @@
   }));
   const visibleEntries = $derived([...timelineWindow.before, ...timelineWindow.after]);
 
-  /** An agent's comment is authored by a session, not a person, so it takes the
-   *  accent wash and the Solus mark instead of a face. */
   function isAgent(comment: IssueComment): boolean {
     return !!comment.author && comment.author.kind !== "user";
   }
 
-  /** The person who wrote a comment in Solus, drawn with their face. */
   function commentUser(comment: IssueComment): User | null {
     return comment.author?.kind === "user" ? comment.author.user : null;
   }
 </script>
 
-<!-- The pull request timeline's grammar (pr-review/ActivityTimeline.svelte):
-     the same dense type, 22px nodes on one hairline spine, events as one
-     muted line, and each comment a full-width bordered card whose author row
-     is its header, breaking the spine. A task and a pull request are read side by side, so their
-     histories read the same way. -->
 <div class="text-chrome-dense {stacked ? 'pt-2' : 'pt-10'}">
   <div class="mb-4 flex items-center gap-2">
     <h2 class="text-xs font-medium text-muted-foreground uppercase">
       {stacked ? "Newest last" : "Activity"}
     </h2>
     <span class="flex-1"></span>
-    <!-- The pull request feed's focus control (pr-review/ActivityFeed.svelte):
-         the list pages' filter chip and radio menu, tinted while it narrows
-         the feed. -->
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -264,7 +236,6 @@
               <span>· {relativeTime(entry.at)}</span>
             </p>
             {#if artifact}
-              <!-- The render the link brought, collapsed where it arrived. -->
               <div class="mt-2">
                 <ArtifactActivityCard
                   workId={artifact.targetKey}
@@ -307,9 +278,6 @@
         {@const originSessionName = commentSessionName(comment, sessions)}
         {@const delivery = commentDelivery(comment)}
         {@const reactions = commentReactions?.(comment)}
-        <!-- A comment leaves the spine, as on the pull request timeline: a
-             full-width card with the author's mark in its tinted header, and
-             the rail broken half a gap above and below it. -->
         <li class="relative -my-2.5 bg-background py-2.5">
           <article
             class="group/comment overflow-hidden rounded-lg border bg-background {delivery.state === 'unsent'
@@ -392,8 +360,6 @@
             </div>
             {#if delivery.state === "unsent"}
               {@const busy = busyCommentIds.has(comment.id)}
-              <!-- The comment is on this host only. The row says why the
-                   provider did not take it, and gives the two ways out. -->
               <div
                 class="flex flex-wrap items-center gap-2 border-t border-border/60 bg-[color-mix(in_oklch,var(--failure)_7%,var(--background))] py-1.5 pr-2 pl-3 text-xs"
                 role="alert"

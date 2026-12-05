@@ -221,7 +221,6 @@ export class AzureDevOpsCli extends Context.Service<
       readonly args: ReadonlyArray<string>;
       readonly timeoutMs?: number;
       readonly maxOutputBytes?: number;
-      /** The remote T3 selected; without one, the checkout's primary remote scopes the command. */
       readonly remoteUrl?: string;
       readonly stdin?: string;
     }) => Effect.Effect<SourceControlHost.SourceControlProcessOutput, AzureDevOpsCliError>;
@@ -358,7 +357,6 @@ function decodeAzureDevOpsJson<S extends Schema.Top>(
   );
 }
 
-/** The remote that scopes `az` when T3 selected none, from `git remote -v` output. */
 export function primaryRemoteUrl(output: string) {
   if (!output.endsWith("\n")) return null;
   const remotes = new Map<string, string>();
@@ -369,7 +367,6 @@ export function primaryRemoteUrl(output: string) {
     if (!match?.[1] || !match[2]) return null;
     if (match[3] === "fetch" && !remotes.has(match[1])) remotes.set(match[1], match[2]);
   }
-  // Match the provider context SourceControlProviderRegistry binds, and `az`'s own detection.
   return (
     remotes.get("origin") ??
     [...remotes.values()].find((url) => scopeFromRemoteUrl(url) !== null) ??
@@ -405,14 +402,12 @@ function scopeFromRemoteUrl(remote: string) {
     } else return null;
     const [project, repository] = parts;
     if (!organization || !project || !repository) return null;
-    // `az` replaces a value starting with `@` by the contents of that local file.
     if ([organization, project, repository].some((part) => /^@|[\p{Cc}/\\]/u.test(part))) {
       return null;
     }
     if (legacy && !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/u.test(organization))
       return null;
     return {
-      // az keys organization-scoped credentials by the original host family.
       organization: legacy
         ? `https://${organization}.visualstudio.com`
         : `https://dev.azure.com/${encodeURIComponent(organization)}`,
@@ -430,7 +425,6 @@ const remoteOf = (input: { readonly remoteUrl?: string }) =>
 const hasOption = (args: ReadonlyArray<string>, pattern: RegExp) =>
   args.some((arg) => pattern.test(arg));
 
-/** Whether `az` would run `--detect true`, which inspects the checkout from wherever `az` runs. */
 const detectsScope = (args: ReadonlyArray<string>) => {
   const detect = args.indexOf("--detect");
   return (
@@ -441,7 +435,6 @@ const detectsScope = (args: ReadonlyArray<string>) => {
   );
 };
 
-/** Replaces `--detect true` with the scope of an Azure remote. */
 export function scopeAzureCliArgs(
   args: ReadonlyArray<string>,
   remoteUrl: string,
@@ -450,14 +443,12 @@ export function scopeAzureCliArgs(
   if (!scope) return args;
   const scoped = [...args, "--organization", scope.organization];
   scoped[args.indexOf("--detect") + 1] = "false";
-  // PR-ID commands and devops invoke accept only organization scope.
   const acceptsProject =
     args[0] === "repos" &&
     (args[1] === "show" ||
       args[1] === "create" ||
       (args[1] === "pr" && (args[2] === "list" || args[2] === "create")));
   if (!acceptsProject) return scoped;
-  // Joined so a name starting with `-` stays the option's value.
   if (!hasOption(args, /^(?:--project|-p)(?:=|$)/u)) scoped.push(`--project=${scope.project}`);
   if (args[1] !== "create" && !hasOption(args, /^(?:--repository|-r)(?:=|$)/u)) {
     scoped.push(`--repository=${scope.repository}`);
@@ -470,7 +461,6 @@ const classifyAzFailure = (stderr: string): VcsProcessExitFailureKind | null => 
   if (normalized.includes("az devops login") || /please run '?az login'?/.test(normalized)) {
     return "authentication";
   }
-  // Azure DevOps reports usage-limit throttling as TF400733, often without an HTTP status.
   if (normalized.includes("tf400733")) return "rate-limited";
   return normalized.includes("pull request") &&
     (normalized.includes("not found") || normalized.includes("does not exist"))
@@ -480,16 +470,10 @@ const classifyAzFailure = (stderr: string): VcsProcessExitFailureKind | null => 
 
 export interface AzureCliInvocation {
   readonly command: string;
-  /** Arguments `az` needs before the caller's, to run the CLI in UTF-8 mode. */
   readonly args: ReadonlyArray<string>;
   readonly env?: NodeJS.ProcessEnv;
 }
 
-/**
- * `-X utf8` is the only way in: the launcher's `-I` implies `-E`, so `PYTHONUTF8` and
- * `PYTHONIOENCODING` are ignored, and the ANSI code page loses text `az` cannot encode.
- * Resolved once when the service is built: installing `az` later needs a restart.
- */
 export const azureCliInvocation = Effect.fn("AzureDevOpsCli.invocation")(function* () {
   if ((yield* HostProcess.Platform) !== "win32") {
     return { command: "az", args: [] } satisfies AzureCliInvocation;
@@ -499,27 +483,20 @@ export const azureCliInvocation = Effect.fn("AzureDevOpsCli.invocation")(functio
   const launcher = yield* Effect.promise(async () => resolveExecutable("az", "win32", env));
   const installFor = yield* AzureCliInstallLocation;
   const install = launcher === undefined ? undefined : installFor(launcher);
-  // Unrecognized installs (pipx's Scripts\az.exe) keep the launcher and today's decode.
   return install === undefined
     ? ({ command: "az", args: [] } satisfies AzureCliInvocation)
     : ({
         command: install.interpreter,
         args: ["-X", "utf8", "-IBm", "azure.cli"],
-        // What the launcher sets before running this same interpreter.
         env: { AZ_INSTALLER: install.installer },
       } satisfies AzureCliInvocation);
 });
 
-/**
- * `--option=value` for free text. az replaces a value starting with `@` by that file's
- * contents; `@-` reads it from stdin instead, which reaches az wherever it runs (WSL included).
- */
 export const textOption = (option: string, value: string) =>
   value.startsWith("@")
     ? { arg: `${option}=@-`, stdin: value }
     : { arg: `${option}=${value}`, stdin: undefined };
 
-/** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const invocation = yield* azureCliInvocation();
@@ -528,7 +505,6 @@ export const make = Effect.gen(function* () {
     function* (input) {
       let args = input.args;
       if (detectsScope(args)) {
-        // Windows az running in WSL cannot inspect the server's Linux checkout.
         const remoteUrl =
           input.remoteUrl ??
           (yield* process
@@ -598,7 +574,6 @@ export const make = Effect.gen(function* () {
     execute,
     listPullRequests: Effect.fn("AzureDevOpsCli.listPullRequests")(function (input) {
       const branch = SourceControlProvider.sourceBranch(input);
-      // az checks literal ref prefixes before constructing the request URL.
       const refPrefix =
         ["refs/heads/", "refs/pull/", "refs/tags/"].find((prefix) => branch.startsWith(prefix)) ??
         "";
@@ -612,7 +587,6 @@ export const make = Effect.gen(function* () {
           "--detect",
           "true",
           "--source-branch",
-          // az puts this in the query string unescaped; a `#` would cut the request.
           refPrefix + encodeURIComponent(branch.slice(refPrefix.length)),
           "--status",
           toAzureStatus(input.state),
@@ -709,7 +683,6 @@ export const make = Effect.gen(function* () {
     }),
     createRepository: Effect.fn("AzureDevOpsCli.createRepository")(function (input) {
       const repository = parseRepositorySpecifier(input.repository);
-      // Project/organization permissions control visibility; `az repos create` has no flag.
       return executeJson({
         cwd: input.cwd,
         args: [
@@ -730,7 +703,6 @@ export const make = Effect.gen(function* () {
       );
     }),
     createPullRequest: Effect.fn("AzureDevOpsCli.createPullRequest")(function (input) {
-      // A full ref keeps a branch named `@...` from reading as a file; az accepts either form.
       const branch = (name: string) => (name.startsWith("@") ? `refs/heads/${name}` : name);
       const title = textOption("--title", input.title);
       return execute({
@@ -746,7 +718,6 @@ export const make = Effect.gen(function* () {
           `--target-branch=${branch(input.target?.refName ?? input.baseBranch)}`,
           `--source-branch=${branch(SourceControlProvider.sourceBranch(input))}`,
           title.arg,
-          // Joined: az expands a separate `@file` value again, so a body of `@path` read that file.
           `--description=@${input.bodyFile}`,
           ...(input.draft === true ? ["--draft", "true"] : []),
         ],
@@ -763,7 +734,6 @@ export const make = Effect.gen(function* () {
           "show",
           "--detect",
           "true",
-          // Joined so a name starting with `-` stays the option's value.
           `--repository=${repository.name}`,
           ...(repository.project ? ["--project", repository.project] : []),
         ],

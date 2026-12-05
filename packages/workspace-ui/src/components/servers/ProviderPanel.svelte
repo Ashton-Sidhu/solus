@@ -14,7 +14,6 @@
 
   interface Props {
     setup: HostSetupSession;
-    /** Draw the rows flush on the surface, as host onboarding does. */
     flush?: boolean;
   }
 

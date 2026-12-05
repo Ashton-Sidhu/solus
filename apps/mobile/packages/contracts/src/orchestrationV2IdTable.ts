@@ -1,11 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
-/**
- * Opt-in wire form: on each record (top-level array element, top-level object, or `item`), values
- * under `id`, `*Id`, and `*Ids` index the response's `ids` table. Both peers must apply this exact
- * rule; changing it needs a new opt-in (`compactIds=2`, or a new `accept*` key over WS).
- */
 type JsonObject = { [key: string]: unknown };
 
 const isObject = (value: unknown): value is JsonObject =>
@@ -25,7 +20,6 @@ function internRecordIds(container: JsonObject, ids: Array<string | number>): Js
     }
     return position;
   };
-  // Copies each record: unknown members can pass through encoding by reference.
   const internRecord = (record: JsonObject): JsonObject => {
     const out: JsonObject = {};
     for (const key in record) {
@@ -52,7 +46,6 @@ function internRecordIds(container: JsonObject, ids: Array<string | number>): Js
   return out;
 }
 
-// Mutates freshly parsed JSON in place; the client owns it and this avoids a copy.
 function expandRecordIds(container: JsonObject, ids: ReadonlyArray<unknown>): void {
   const expandRecord = (record: JsonObject) => {
     for (const key in record) {
@@ -81,17 +74,11 @@ function expandRecordIds(container: JsonObject, ids: ReadonlyArray<unknown>): vo
   }
 }
 
-// `toCodecJson` turns `Schema.Unknown` into a recursive JSON check of the whole
-// tree. The input is parsed JSON and the inner codec validates it anyway.
+
 const ParsedJson = Schema.declare((_: unknown): _ is unknown => true, {
   toCodecJson: () => undefined,
 });
 
-/**
- * Adds the optional ID table to a snapshot-shaped schema. `container` returns the
- * key whose value holds the records, `null` when records sit at the top level, or
- * `undefined` when the value has no records (other stream item kinds).
- */
 export const withRecordIdTable = <S extends Schema.Top>(
   schema: S,
   container: (value: JsonObject) => string | null | undefined,
@@ -102,7 +89,6 @@ export const withRecordIdTable = <S extends Schema.Top>(
     Schema.decodeTo(codec, {
       decode: SchemaGetter.transform((raw: unknown): Encoded => {
         if (!isObject(raw) || !Array.isArray(raw.ids)) return raw as Encoded;
-        // Consumed on the parsed object itself, so decoding it again is a no-op.
         const ids: ReadonlyArray<unknown> = raw.ids;
         delete raw.ids;
         const key = container(raw);

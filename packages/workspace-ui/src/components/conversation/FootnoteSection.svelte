@@ -6,7 +6,6 @@
   import MarkdownLink from "./MarkdownLink.svelte";
   import { jumpWithinReply, type Footnote } from "./lib/markdown-extensions";
 
-  /** The notes of a reply, set small and muted under a rule. */
   let { footnotes }: { footnotes: Footnote[] } = $props();
 
   const markdownRenderers = { codespan: CodeSpan, link: MarkdownLink };

@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * A Claude or Codex sign-in as two plain steps on a rail: open the provider's
-   * page and sign in, then bring the code across. The current step has a ring,
-   * so a person who is not a developer always sees where they are.
-   * The conversation card, Settings, host setup, and onboarding all mount it,
-   * so the sign-in reads the same everywhere.
-   */
   import { localApi } from "@solus/client-core/local-api";
   import type { SeatConnectStartResult } from "@solus/contracts/seats";
   import { ExternalLink as ExternalLinkIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
@@ -17,28 +10,16 @@
   import StepRail from "../steps/StepRail.svelte";
 
   interface Props {
-    /** The provider's name: `Claude` or `Codex`. */
     label: string;
-    /** Which way the code goes before the host has answered; only the first step reads it. */
     codeFlow?: SignInCodeFlow;
-    /** Where to sign in, once the host started the login. Absent before the first step. */
     verification?: SeatConnectStartResult;
-    /**
-     * The host's start already opened the page in this device's browser. On
-     * touch it never does, so the first step waits for the person's own tap
-     * rather than telling them to look for a window that never appeared.
-     */
     browserOpened?: boolean;
-    /** The host is starting the login. */
     starting?: boolean;
-    /** Why the last attempt ended without a sign-in. */
     error?: string;
-    /** The first step's action. Without it, the steps show only once a login is waiting. */
     onstart?: () => void;
     startLabel?: string;
     onsubmit: (code: string) => Promise<void>;
     oncancel: () => void;
-    /** Closes the prompt without starting, beside the first step's action. */
     ondismiss?: () => void;
     autofocus?: boolean;
   }
@@ -61,10 +42,8 @@
   const flow = $derived<SignInCodeFlow>(verification ? signInCodeFlowOf(verification) : codeFlow);
   let code = $state("");
   let submitting = $state(false);
-  /** The login a code went to. A new login starts with the field open again. */
   let sentTo = $state<SeatConnectStartResult | null>(null);
   const sent = $derived(!!verification && sentTo === verification);
-  /** The login whose page the person opened from here. */
   let openedFor = $state<SeatConnectStartResult | null>(null);
   const pageOpen = $derived(!!verification && (browserOpened || openedFor === verification));
   const steps = $derived(signInSteps(label, flow, !pageOpen ? "start" : submitting || sent ? "checking" : "code"));
@@ -84,7 +63,6 @@
       sentTo = verification;
       code = "";
     } catch {
-      // Reported where the login's other failures are; the field stays to try again.
     } finally {
       submitting = false;
     }
@@ -108,8 +86,6 @@
             disabled={submitting}
             {autofocus}
           />
-          <!-- Neutral until there is a code: a disabled accent button reads
-               as a washed-out block, not as the next step. -->
           <Button
             type="submit"
             class="pointer-coarse:min-h-11"

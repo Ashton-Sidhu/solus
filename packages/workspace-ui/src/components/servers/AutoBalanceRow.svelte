@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The Run on list's Auto balance row. It is its own chunk, with the balance
-   *  code it reads: only a person with Auto balance on loads it. */
   import { Check as CheckIcon, Scale as AutoBalanceIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from "../../contexts";
   import { draftBalanceCandidates } from "../../contexts/workspace/draft-balancer";

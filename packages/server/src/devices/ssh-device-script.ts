@@ -1,22 +1,8 @@
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from '@solus/contracts/device-types'
 
-/**
- * The Node program Solus runs on an SSH device host. It is sent as data on
- * the SSH session's stdin, so nothing in it is shell text, and it answers
- * with one JSON line. Adapted from T3 Code (MIT, pingdotgg/t3code@43bd667,
- * apps/server/src/device/sshDeviceScript.ts).
- *
- * Modes:
- * - `probe`: read-only. Node, npm and platform checks plus installed tool versions.
- * - `start`: install the pinned hub if missing, start it on loopback, report its port.
- * - `agent-start`: `start`, plus the pinned agent-device daemon.
- * - `stop-agent` / `stop`: stop only helpers this owner started (recorded PID and
- *   entry path on its command line). Simulators keep running.
- */
 
 export type SshScriptMode = 'probe' | 'start' | 'agent-start' | 'stop-agent' | 'stop'
 
-/** Resolve common non-interactive Node and SDK locations without sourcing shell profiles. */
 export const REMOTE_ENVIRONMENT = `export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 if [ -z "$ANDROID_HOME" ]; then
   if [ -n "$ANDROID_SDK_ROOT" ]; then export ANDROID_HOME="$ANDROID_SDK_ROOT";
@@ -26,7 +12,6 @@ fi
 if [ -n "$ANDROID_HOME" ]; then export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"; fi
 `
 
-/** The remote command: set PATH, then read the program from stdin. */
 export const REMOTE_COMMAND = `sh -c '${REMOTE_ENVIRONMENT.replaceAll("'", "'\"'\"'")}exec node -'`
 
 export function sshDeviceScript(owner: string, mode: SshScriptMode): string {
@@ -163,7 +148,6 @@ async function install(name, version, entry) {
     const agentEntry = await install('agent-device', agentVersion, 'bin/agent-device.mjs');
     let daemon = read(daemonFile);
     if (daemon?.version !== agentVersion || !await healthy(daemon.httpPort, '/health')) {
-      // Leave the daemon record for the CLI to verify and retire.
       const env = { ...process.env, AGENT_DEVICE_STATE_DIR: state, AGENT_DEVICE_DAEMON_SERVER_MODE: 'http', AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: '0', AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' };
       delete env.AGENT_DEVICE_DAEMON_BASE_URL; delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN; delete env.AGENT_DEVICE_CONFIG;
       const result = run(process.execPath, [agentEntry, 'devices', '--json'], { env });

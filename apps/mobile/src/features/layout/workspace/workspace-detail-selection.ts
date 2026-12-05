@@ -10,13 +10,11 @@ import { workspaceRoutesOf } from "../workspace-overlay-routes";
 
 type RootParams = ReactNavigation.RootParamList;
 
-/** A page the workspace's detail column shows on its own: what a list row selects. */
 export type WorkspaceDetail =
   | { readonly name: "Thread"; readonly params: RootParams["Thread"] }
   | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
   | { readonly name: "Issue"; readonly params: RootParams["Issue"] };
 
-/** Android opens the reviewers sheet over the pull request in the same step. */
 export type WorkspaceDetailSheet = {
   readonly name: "PullRequestReviewers";
   readonly params: RootParams["PullRequestReviewers"];
@@ -29,10 +27,6 @@ export interface SelectWorkspaceDetailAction {
   readonly payload: { readonly detail: WorkspaceDetail; readonly sheet?: WorkspaceDetailSheet };
 }
 
-/**
- * Shows `detail` as the workspace's only page, the way selecting a list row does. Drilling in
- * from a page pushes instead.
- */
 export function selectWorkspaceDetail(
   detail: WorkspaceDetail,
   sheet?: WorkspaceDetailSheet,
@@ -55,19 +49,13 @@ function showsDetail(route: RouteLike, detail: WorkspaceDetail) {
   return IDENTITY[detail.name].every((key) => current?.[key] === target?.[key]);
 }
 
-// UIKit pops a card by native Back before the router hears of it, so a row tapped meanwhile
-// must not reuse the card on its way out.
+
 let nativelyPoppingRoute: string | null = null;
 
 export function setNativelyPoppingWorkspaceRoute(key: string | null) {
   nativelyPoppingRoute = key;
 }
 
-/**
- * The root stack after selecting `detail`: Home, then the detail alone. The route already showing
- * it, or else the detail column's current page of the same kind, keeps its key, so the column
- * updates in place instead of pushing.
- */
 function workspaceDetailState<
   State extends { readonly index: number; readonly routes: readonly RouteLike[] },
 >(state: State, detail: WorkspaceDetail, sheet?: WorkspaceDetailSheet, popping?: string | null) {
@@ -87,7 +75,6 @@ function workspaceDetailState<
   return { ...state, index: routes.length - 1, routes };
 }
 
-/** Root stack router overrides that handle `selectWorkspaceDetail`. */
 export function workspaceDetailRouter<Action extends NavigationAction>(
   original: Router<StackNavigationState<ParamListBase>, Action>,
 ): Partial<Router<StackNavigationState<ParamListBase>, Action>> {
@@ -104,7 +91,6 @@ export function workspaceDetailRouter<Action extends NavigationAction>(
   };
 }
 
-/** A link to a single thread, pull request or issue selects it, like its list row would. */
 export function workspaceDetailLinkAction(
   state: PartialState<NavigationState> | NavigationState,
 ): SelectWorkspaceDetailAction | undefined {

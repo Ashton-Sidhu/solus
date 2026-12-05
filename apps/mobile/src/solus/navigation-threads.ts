@@ -12,7 +12,6 @@ import type { SessionListThread } from "./session-list";
 type Rows = readonly SessionListThread[];
 const empty: Rows = [];
 
-/** T3's input for a host that follows its session shell: the shell's own status, sequence, and generation. */
 function shellInput(
   id: EnvironmentId,
   progress: SessionShellProgress,
@@ -35,12 +34,6 @@ function shellInput(
   };
 }
 
-/**
- * Adapt Solus hosts to T3's reconnect and release rules. A host that follows
- * its session shell gives the shell's own status, sequence, and generation, as
- * T3's shell state does (docs/plans/mobile-session-shell.md §6); another host's
- * directory reads are adapted to them.
- */
 export function createNavigationThreads() {
   let state: SteadyShellsState<Rows> = EMPTY_STEADY_SHELLS_STATE;
   let previous = new Map<EnvironmentId, SteadyShellInput<Rows>>();
@@ -116,7 +109,6 @@ export function createNavigationThreads() {
         shown.set(id, new Map(shell.shown?.map((row) => [row.id, row])));
       }
     }
-    // A removed row can be a revoked share. Only show rows the current scope can still read.
     const threads = holding
       ? rows.flatMap((row) => {
           const held = shown.get(row.environmentId);

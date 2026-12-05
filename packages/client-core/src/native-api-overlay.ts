@@ -26,6 +26,8 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'onQuoteSelection',
   'onAskSelectionInNewSession',
   'onOpenSelectedLink',
+  'setContextMenuItems',
+  'onContextMenuItem',
   'onThemeChange',
   'onWindowShown',
   'onWindowHidden',
@@ -91,9 +93,7 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'onAppPermissionsChanged',
 ] as const
 
-// Most RPC methods belong to the selected host. These describe or act on the
-// client device instead: use its native shell when one exists instead of asking
-// a remote host about its window or to open a link there.
+
 const CLIENT_LOCAL_RPC_METHODS = new Set<string>(['isVisible', 'openExternal'])
 
 export type NativeOnlySolusMethod = (typeof NATIVE_ONLY_SOLUS_METHODS)[number]
@@ -107,13 +107,11 @@ export function mergeNativeOnlySolusApi<TransportApi extends object, NativeApi e
     nativeMethods.includes(method)
     && (!RPC_METHODS.has(method) || CLIENT_LOCAL_RPC_METHODS.has(method)))
 
-  // SAFETY: Every selected entry comes directly from `nativeApi`; the filter only narrows its keys.
   const nativeMethodsApi = Object.fromEntries(nativeEntries) as Partial<NativeApi>
   return { ...transportApi, ...nativeMethodsApi }
 }
 
 export function installWindowSolusApi<Api extends object>(api: Api): void {
-  // SAFETY: This function owns installation of the `solus` global and checks each write below.
   const target = window as Window & { solus?: Api }
   try {
     target.solus = api

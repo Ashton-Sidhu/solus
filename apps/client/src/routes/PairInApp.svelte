@@ -1,13 +1,9 @@
 <script lang="ts">
   import { Globe as BrowserIcon, Smartphone as AppIcon } from "@lucide/svelte";
 
-  /** `appLink` opens the Solus app, which pairs itself; `onContinue` pairs this browser instead. */
   let { appLink, onContinue }: { appLink: string; onContinue: () => void } = $props();
 </script>
 
-<!-- A phone that scanned a host's pairing code with its camera lands here.
-     The code is used once, so the person chooses which one pairs: the app
-     or this browser. -->
 <div
   class="@container flex min-h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-(--solus-bg) px-5 py-10"
   data-solus-ui

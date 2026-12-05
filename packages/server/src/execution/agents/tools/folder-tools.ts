@@ -6,9 +6,7 @@ import { startsAtHome } from '../../../files/host-path'
 import type { AttachOutcome, SessionFolders } from '../../sessions/session-folders'
 import type { AgentTool } from './agent-tool'
 
-/** Wired once the host boots (`boot-server.ts`). */
 let sessionFolders: Pick<SessionFolders, 'requestAttach'> | null = null
-/** Whom a session's turn acts for: the folder must be one that person may use. */
 let actorOfSession: ((sessionId: string) => Actor) | null = null
 export function setFolderToolHost(folders: Pick<SessionFolders, 'requestAttach'> | null, sessionActor: ((sessionId: string) => Actor) | null): void {
   sessionFolders = folders
@@ -21,12 +19,10 @@ const attachFolderFields = {
     .describe('A folder on this host, or a file in it: absolute, or under ~.'),
 }
 
-/** What an attach did, in words for the agent. */
 export function attachOutcomeText(outcome: AttachOutcome, path: string, provider: AgentId): string {
   switch (outcome.kind) {
     case 'attached': {
       const codebase = outcome.addedToCodebase ? ' The folder is now in the codebase of this session.' : ''
-      // Codex gets its writable folders at a turn start (docs/plans/codebases.md §6).
       const codex = provider === 'codex' ? ' You can read there now. A write there needs an approval in this turn, and none from the next turn.' : ''
       const antigravity = provider === 'antigravity' ? ' You can read files there now through Solus. Antigravity adds the folder to its workspace when a new prompt starts a turn.' : ''
       return `Attached "${outcome.folder}". This session can now work in that folder.${codebase}${codex}${antigravity}`
@@ -49,7 +45,6 @@ export const attachFolderAgentTool: AgentTool = {
   description: 'Add a folder on this host to the folders THIS session works in. Call it before you read or change files outside the working directory and the folders of the session. A path in a Git repository attaches the root of that repository. Solus asks the person when the permission mode needs it.',
   inputFields: attachFolderFields,
   strictInput: true,
-  // The attach rule decides if a person is asked (docs/plans/codebases.md decision 8), not the approval gate of the provider.
   requiresApproval: false,
   execute: async (rawInput, context) => {
     const parsed = z.object(attachFolderFields).strict().safeParse(rawInput)

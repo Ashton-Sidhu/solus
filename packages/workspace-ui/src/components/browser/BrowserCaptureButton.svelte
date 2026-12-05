@@ -9,19 +9,6 @@
   import * as TooltipUI from "../ui/tooltip";
   import { evidenceChoices } from "./lib/evidence-menu";
 
-  /**
-   * Take the page's picture, and say where it goes.
-   *
-   * The capture itself is never the point — a screenshot nobody can find again
-   * is the state this replaces. So the action is "attach to…", and the
-   * destinations are resolved by the host: the pull request open on this page's
-   * branch, or a task in the project it is serving. "Capture only" is the way
-   * out for a picture that has no home yet.
-   *
-   * The sheet is the same one the size and profile chips open beside it: one
-   * heading, one row per choice, the distinguishing fact trailing in the quiet
-   * tone. Three pickers in one toolbar have to read as one instrument.
-   */
 
   interface Props {
     options: BrowserEvidenceOptions | null;
@@ -125,8 +112,6 @@
           </button>
         {/each}
       {:else}
-        <!-- An empty destination list is a fact about this page, and saying so
-             beats a menu with one row and no explanation. -->
         <p class="px-2 pt-1.5 pb-1 text-(--solus-text-tertiary)">
           No open task or pull request for this page.
         </p>

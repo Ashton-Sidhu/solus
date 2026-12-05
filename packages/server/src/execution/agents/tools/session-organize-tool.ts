@@ -10,12 +10,6 @@ import type { WorkspaceRequestContext } from '../../../admission/workspace-crede
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { findSession, getSessionController, refusalOf } from './session-tools'
 
-/**
- * `organize_session`: an agent moves a session in the person's list, as the
- * person does from the sidebar (docs/plans/session-pull-requests.md,
- * docs/plans/session-archive.md). It settles, snoozes, archives, or marks a
- * session unread; each action has its reverse.
- */
 
 const ACTIONS = ['settle', 'unsettle', 'snooze', 'unsnooze', 'archive', 'unarchive', 'mark_unread', 'rename'] as const
 
@@ -41,8 +35,6 @@ export async function organizeSession(input: OrganizeInput, callerSessionId: str
   const label = sessionId === callerSessionId ? 'This session' : `Session ${sessionId}`
   if (input.action === 'rename') return renameSession(input.title, callerSessionId, sessionId, label)
   if (input.action === 'mark_unread') return markUnread(sessionId, label)
-  // The session's home keeps where it is in the list: its organization's Solus
-  // API, or this machine (docs/plans/session-archive.md).
   const { operations, context } = await workspaceToolContext(sessionId)
   const home = new SessionHome(operations, context, sessionId, label)
   switch (input.action) {
@@ -56,7 +48,6 @@ export async function organizeSession(input: OrganizeInput, callerSessionId: str
 }
 
 async function markUnread(sessionId: string, label: string): Promise<AgentToolResult> {
-  // Read state is a person's own: the run's person, else the session's owner.
   const authority = workspaceToolAuthority()
   const personKey = (authority ? ownerKeyOf(actorFor(authority)) : null) ?? (await sessionIdentityOf(sessionId))?.ownerKey
   if (!personKey) return { ok: false, text: `${label} has no person to mark it unread for.` }
@@ -64,7 +55,6 @@ async function markUnread(sessionId: string, label: string): Promise<AgentToolRe
   return { ok: true, text: `${label} is marked unread.` }
 }
 
-/** Names the session through the host's one rename path, for the person the caller works for. */
 async function renameSession(title: string | undefined, callerSessionId: string | undefined, sessionId: string, label: string): Promise<AgentToolResult> {
   const rename = getSessionController()?.renameSession
   if (!rename || !callerSessionId) return { ok: false, text: 'rename is unavailable on this host.' }
@@ -75,7 +65,6 @@ async function renameSession(title: string | undefined, callerSessionId: string 
   return { ok: true, text: title.trim() ? `${label} is named "${title.trim()}".` : `${label} has no custom name now.` }
 }
 
-/** One session, organized at its home as the person the run is for. */
 class SessionHome {
   constructor(
     private readonly operations: WorkspaceOperations,
@@ -91,8 +80,6 @@ class SessionHome {
     return { ok: true, text: isSettled ? `${this.label} is settled.` : `${this.label} is active again.` }
   }
 
-  /** A wake time in the past is a snooze that already ended, and a settled
-   *  session is not snoozed, so both are refused. */
   async snooze(input: OrganizeInput, now: number): Promise<AgentToolResult> {
     if (!input.snoozed_until) return { ok: false, text: 'snooze needs snoozed_until.' }
     const until = Date.parse(input.snoozed_until)
@@ -110,13 +97,11 @@ class SessionHome {
     return { ok: true, text: `${this.label} is awake.` }
   }
 
-  /** Whether the session is settled for the person: their own settle, or the shared one. */
   private async isSettled(): Promise<boolean> {
     const session = await this.operations.getSession(this.context, this.sessionId)
     return settleFor(session.state, session.view).settledAt != null
   }
 
-  /** Archive the session for the person, or return it to their list. */
   async setArchived(isArchived: boolean): Promise<AgentToolResult> {
     const before = (await this.operations.getSession(this.context, this.sessionId)).view?.archivedAt != null
     if (before === isArchived) return { ok: true, text: isArchived ? `${this.label} was archived already.` : `${this.label} was not archived.` }
@@ -130,8 +115,6 @@ export const organizeSessionAgentTool: AgentTool<typeof fields> = {
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,
-  // An unknown field such as `session_ids` must fail: dropped, it leaves no
-  // session_id, and the tool would organize the caller's own session.
   strictInput: true,
   execute: async (args, context) => organizeSession(inputSchema.parse(args), context.sessionId()),
 }

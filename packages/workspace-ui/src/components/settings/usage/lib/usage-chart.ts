@@ -26,7 +26,6 @@ export function usagePaceTextClass(pace: UsagePace | null, suppressed: boolean):
 export function usageWindowSubtitle(window: UsagePoolWindow, isPooled: boolean): string {
   if (isPooled) return `${window.label} · pooled`;
   if (window.kind === "session") return "Session · 5h";
-  // The label, not a fixed word: Claude's Fable week is a second weekly window.
   if (window.kind === "weekly") return `${window.label} · 7d`;
   if (window.kind === "monthly") return "Monthly · 30d";
   return window.label;

@@ -9,9 +9,6 @@
   import SettingsSelect from "./SettingsSelect.svelte";
   import { APP_PERMISSION_CHOICES, appPermissionRows, appPermissionsSummary, desktopOsOf, type AppPermissionChoice } from "./lib/app-permissions";
 
-  /** The desktop capabilities that each app may use in its own window on this
-   *  computer (docs/plans/app-desktop-capabilities.md §2). Desktop only: on web
-   *  and mobile an app has no window of its own. */
   let { visible }: { visible: boolean } = $props();
 
   appPermissionsStore.start();

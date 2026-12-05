@@ -52,27 +52,13 @@
   };
 
   interface Props {
-    /** The person's task sources. The task is created on the provider, in
-     *  one of them. */
     sources: IssueSourceState[];
-    /** The source to preselect: the person's default source, or the source
-     *  whose board the composer was opened from. */
     initialSourceKey?: string;
-    /** A column of the preselected source to start in (when adding into a
-     *  board column). Absent = where the provider starts a task. */
     initialColumnId?: string;
-    /** Labels in use on the tasks, offered as suggestions in the labels picker. */
     knownLabels?: string[];
-    /** The input bar's project folder, for @-file / #-plan / %-work / !-PR autocomplete. */
     workingDirectory?: string;
-    /** Agent provider whose built-in slash commands populate the body's / menu. */
     provider: AgentId;
-    /** Performs the write. Throws on failure (the caller surfaces a toast); on
-     *  success the composer owns dismissal (so "Create more" can stay open). */
     onCreate: (input: IssueCreateInput) => Promise<void> | void;
-    /** Fires after a successful create, once the composer has dismissed — so a
-     *  caller can hand off to another surface. Not called while "Create more"
-     *  keeps the composer open. */
     onCreated?: () => void;
     onCancel: () => void;
   }
@@ -127,13 +113,11 @@
   }
   let title = $state("");
   let body = $state("");
-  // ISO calendar day (YYYY-MM-DD), empty when unset.
   let dueDate = $state("");
   let priority = $state<IssuePriority | "">("");
   let sourceKey = $state(
     untrack(() => initialSourceKey ?? sources[0]?.sourceKey ?? ""),
   );
-  // Empty = where the provider starts a task.
   let columnId = $state(untrack(() => initialColumnId ?? ""));
   const source = $derived(
     sources.find((candidate) => candidate.sourceKey === sourceKey) ?? sources[0] ?? null,
@@ -141,7 +125,6 @@
   const column = $derived(
     source?.columns.find((candidate) => candidate.id === columnId) ?? null,
   );
-  // The fields follow what the chosen source can take on create.
   const fields = $derived(composerFieldsFor(source?.source.kind));
   let labels = $state<string[]>([]);
   let createAnother = $state(loadCreateAnother());
@@ -153,17 +136,9 @@
   let descriptionEditor = $state<DocumentPromptEditor | null>(null);
   let labelInputEl = $state<HTMLInputElement | null>(null);
   let labelDraft = $state("");
-  // In-flight write — drives the button spinner and blocks double-submits.
   let saving = $state(false);
-  // Expanded layout: a wider modal with a taller description editor for writing
-  // longer task bodies. Toggled from the header or with ⌥F.
   let expanded = $state(false);
 
-  // Focus the title on the next frame, not just the next microtask. When the
-  // composer is opened from the command palette it mounts in the same tick the
-  // palette tears down, and a microtask-timed focus loses to the browser moving
-  // focus to <body> as the palette's search input is removed. rAF lands the
-  // focus after that teardown settles.
   $effect(() => {
     const raf = requestAnimationFrame(() =>
       titleEl?.focus({ preventScroll: true }),
@@ -174,16 +149,11 @@
   const dueLabel = $derived(
     dueDate ? (dueDateMeta(dueDate)?.label ?? dueDate) : null,
   );
-  // Suggestions only while the user is typing a label: with an empty draft the
-  // rail would sprout a list of every known label under the input.
   const suggestions = $derived(
     labelSuggestions(knownLabels, labels, labelDraft),
   );
   const canSubmit = $derived(title.trim().length > 0 && !saving && !!source);
 
-  // ── Property pickers (Linear-style popovers) ──────────────────────────────
-  // Source, column and priority are menus; due date and labels hold an input,
-  // so they are popovers — a menu's typeahead would eat the typing.
   type PickerName = "source" | "column" | "priority" | "due" | "labels";
   let sourceOpen = $state(false);
   let columnOpen = $state(false);
@@ -196,7 +166,6 @@
     sourceOpen = columnOpen = priorityOpen = dueOpen = labelsOpen = false;
   }
 
-  /** ⌥-letter accelerators open one picker and close the rest. */
   function openPicker(name: PickerName) {
     sourceOpen = name === "source";
     columnOpen = name === "column";
@@ -205,15 +174,11 @@
     labelsOpen = name === "labels";
   }
 
-  /** Apply a property choice and close the picker. Closing lands focus on the
-   *  title (see `focusTitle`) so the user can keep typing. */
   function commit(apply: () => void) {
     apply();
     closePickers();
   }
 
-  /** A closing picker returns focus to the title rather than its trigger, per
-   *  the keyboard-first flow: the next step is typing, not reopening. */
   function focusTitle(e: Event) {
     e.preventDefault();
     titleEl?.focus();
@@ -239,15 +204,12 @@
         columnId: column?.id,
         title: title.trim(),
         body: description.trim(),
-        // A field the source does not take on create is not sent: the provider
-        // would drop it, and the person would not know.
         dueDate: fields.planning ? dueDate || undefined : undefined,
         priority: fields.planning ? priority || undefined : undefined,
         labels: fields.labels && labels.length ? [...labels] : undefined,
         assignees: templateAssignees.length ? [...templateAssignees] : undefined,
       });
     } catch {
-      // The caller showed a toast; keep the modal open so the user can retry.
       saving = false;
       return;
     }
@@ -256,14 +218,10 @@
       resetForAnother();
       return;
     }
-    // Dismiss before the hand-off so the modal is gone by the time the caller
-    // navigates away.
     onCancel();
     onCreated?.();
   }
 
-  /** Rapid-entry reset: clear the content fields but keep the chosen properties
-   *  (source/column/priority/due) so a run of similar tasks is fast. */
   function resetForAnother() {
     title = "";
     body = "";
@@ -278,13 +236,7 @@
     saveCreateAnother(createAnother);
   }
 
-  // Handle keys at the panel level and stop propagation so Escape doesn't bubble
-  // to the Tasks page's `tasks.close` binding and tear down the whole view. An
-  // open picker is portalled out of the panel, so its Escape closes only it.
   function onPanelKeydown(e: KeyboardEvent) {
-    // An open autocomplete menu in the body consumes its keys (e.g. Escape to
-    // close the menu) via preventDefault but the event still bubbles here —
-    // don't let that Escape tear down the whole modal.
     if (e.defaultPrevented) return;
     if (e.key === "Escape") {
       e.preventDefault();
@@ -298,8 +250,6 @@
       void submit();
       return;
     }
-    // ⌥-letter accelerators open the matching picker (e.code is keyboard-layout
-    // independent, so opt-S resolves even though macOS maps opt-S to "ß").
     if (e.altKey && !e.metaKey && !e.ctrlKey && !saving) {
       const map = {
         KeyS: "source",
@@ -326,18 +276,14 @@
     }
   }
 
-  // Layout-only wrapper. The shared rich editor owns block formatting and slash
-  // commands; this surface only decides how much room the description receives.
   const DESCRIPTION_FIELD = $derived(
     "flex min-h-0 w-full flex-col bg-transparent " +
       (expanded ? "flex-1 overflow-y-auto" : "min-h-[5.5rem]"),
   );
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 
-<!-- The task page's priority mark: four bars, filled to the level. -->
 {#snippet priorityGlyph(level: IssuePriority | undefined)}
   <span class="flex h-[9px] shrink-0 items-end gap-[1.5px]" aria-hidden="true">
     {#each priorityBars(level) as bar (bar.height)}
@@ -383,15 +329,6 @@
     {/if}
     {#if templateAssignees.length}<p class="px-5 pt-2 text-sm text-muted-foreground">Template assignees: {templateAssignees.join(', ')}</p>{/if}
     {#if templatesError}<p class="px-5 pt-3 text-sm text-destructive">Could not load templates: {templatesError}</p>{/if}
-    <!-- Header: the title IS the header. The panel's own name was noise, so the
-         field the user types into takes that line, with the window controls on
-         its right. The placeholder stays visibly softer than entered text so
-         it reads as a prompt rather than a pre-filled title.
-
-         The `!` on the placeholder colour is load-bearing: index.css sets
-         `input::placeholder` unlayered, and an unlayered declaration outranks
-         every layered utility, so the plain class was silently dead and the
-         title's prompt rendered in the same grey as the description's. -->
     <div class="flex items-center gap-1 px-5 pt-4 flex-shrink-0">
       <Input
         bind:ref={titleEl}
@@ -417,8 +354,6 @@
         title={`${expanded ? "Collapse" : "Expand"} (${keys.expand})`}
         aria-label={expanded ? "Collapse" : "Expand"}
       >
-        <!-- Both icons stay mounted and cross-fade (opacity/scale/blur) instead
-             of swapping via an {#if} — the toggle animates in both directions. -->
         <span class="grid place-items-center">
           <ArrowsInSimpleIcon
             size={15}
@@ -445,8 +380,6 @@
       </button>
     </div>
 
-    <!-- Body: the description, then the properties — what the task says, then
-         what it is. -->
     <div
       class="flex min-w-0 flex-col px-5 pt-1 pb-3 {expanded
  ? 'flex-1 min-h-0'
@@ -478,12 +411,9 @@
       </div>
     </div>
 
-      <!-- Properties: one row of outlined chips under the description. -->
       <div
         class="flex flex-wrap items-center gap-1.5 px-5 pb-4 shrink-0"
       >
-      <!-- Where the task is created. The provider owns the task, so this is
-           the first property: it decides which other fields exist. -->
       {#if source}
         <DropdownMenu.Root bind:open={sourceOpen}>
           <DropdownMenu.Trigger disabled={saving || sources.length < 2}>
@@ -527,7 +457,6 @@
           </DropdownMenu.Content>
         </DropdownMenu.Root>
 
-        <!-- An optional column of the chosen source. -->
         {#if source.columns.length > 0}
           <DropdownMenu.Root bind:open={columnOpen}>
             <DropdownMenu.Trigger disabled={saving}>
@@ -572,7 +501,6 @@
         {/if}
       {/if}
 
-      <!-- Priority + target date — only when the source takes them on create -->
       {#if fields.planning}
         <DropdownMenu.Root bind:open={priorityOpen}>
           <DropdownMenu.Trigger disabled={saving}>
@@ -694,8 +622,6 @@
         </Popover.Root>
       {/if}
 
-      <!-- Labels: the chosen ones ARE the label of the control, so a filled row
-           reads without opening anything. -->
       {#if fields.labels}
       <Popover.Root bind:open={labelsOpen}>
         <Popover.Trigger disabled={saving}>
@@ -790,9 +716,6 @@
     <div
       class="flex items-center justify-between gap-3 px-5 py-3 flex-shrink-0 border-t border-(--solus-popover-border) bg-(--solus-surface-hover)/40"
     >
-      <!-- Ticked is neutral-strong rather than accent: the accent belongs to
-           Create, and a terracotta box here outweighed the button it sits
-           beside. -->
       <button
         type="button"
         class="-ml-1 inline-flex h-8 items-center gap-2 cursor-pointer rounded-md border-0 bg-transparent px-1 text-(--solus-text-secondary) outline-none transition-colors duration-150 hover:text-(--solus-text-secondary) focus-visible:text-(--solus-text-secondary) disabled:opacity-50"
@@ -826,11 +749,6 @@
         >
           Cancel
         </button>
-        <!-- The shortcut is set inside the button as plain dimmed text: two
-             loose keycaps at the panel's edge read as leftovers, and a chip
-             inside a filled button is one surface too many. Disabled keeps the
-             accent at reduced strength, so the primary action stays
-             identifiable before the title is typed. -->
         <button
           type="button"
           class="inline-flex items-center gap-2 cursor-pointer h-8 rounded-md border-0 bg-(--solus-accent) px-3 font-semibold text-white shadow-[0_1px_2px_rgb(0_0_0/0.12)] transition-[filter,opacity,scale] duration-150 hover:brightness-[1.06] active:scale-[0.97] disabled:cursor-default disabled:opacity-70 disabled:shadow-none disabled:hover:brightness-100 disabled:active:scale-100"
@@ -860,17 +778,12 @@
     font-weight: 400;
   }
 
-  /* Scoped, unlayered, and therefore ahead of the utility classes that carry
-     these animations: a reduced-motion reader gets the finished dialog. */
   @media (prefers-reduced-motion: reduce) {
     div {
       animation: none !important;
     }
   }
 
-  /* The backdrop uses the app-wide `backdrop-fade`; only the panel's own entry
-     is local. Keyframes can't be expressed as Tailwind utilities, so it is
-     referenced via [animation:…] on the panel above. */
   @keyframes task-modal-enter {
     from {
       opacity: 0;

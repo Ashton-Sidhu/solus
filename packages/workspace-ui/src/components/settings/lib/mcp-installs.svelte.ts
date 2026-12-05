@@ -6,26 +6,16 @@ import { SvelteMap } from 'svelte/reactivity'
 import { mcpStore } from '../../../contexts/mcp'
 import { probeRefusal, urlHost } from './integration-labels'
 
-/** An Add that runs, or the reason the last one stopped, for one server address. */
 export type InstallState =
   | { kind: 'checking' }
   | { kind: 'adding' }
-  /** `setupNeed`: the probe refused for a cause an agent can look up (§13.4). */
   | { kind: 'failed'; message: string; setupNeed?: IntegrationSetupNeed }
 
-/** Add on one host: probe, then create. The MCP page and the connect card share it. */
 export class McpInstalls {
-  /** By server address: an Add that runs or failed. A successful Add leaves no entry. */
   installs = new SvelteMap<string, InstallState>()
 
   constructor(protected readonly serverId: string) {}
 
-  /**
-   * Checks the server from the host and adds it. Null when it stopped; the
-   * reason is in `installs`. An Authentication the person chose
-   * (docs/plans/mcp-add-server.md) skips the check here: the host decides.
-   * With `place`, the server is available in that project or codebase only.
-   */
   async install(name: string, url: string, auth?: IntegrationAuthChoice, place?: IntegrationPlace, slug?: string): Promise<Integration | null> {
     const running = this.installs.get(url)
     if (running && running.kind !== 'failed') return null

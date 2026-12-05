@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** Solus tools for agents, one row per tool group. A group's row carries the
-   *  switch for the whole group; the per-tool switches sit behind a disclosure
-   *  so the sixty-odd tools do not push the rest of the Tools page off screen. */
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { isSolusToolEnabled } from "@solus/contracts/agent-tools";
@@ -18,12 +15,10 @@
   const state = $derived(store.states.get(serverId));
   const groups = $derived(matchingToolGroups(searchQuery));
   const locked = $derived(!state?.preferences || state.saving || !!state.error);
-  // A host policy that names a tool sets it for everyone (plans/030 §4.4).
   const policyLock = $derived(solusToolsPolicyLock(serverId));
   const isToolLocked = (name: string) => policyLock?.lockedTools.has(name) === true;
   const expanded = new SvelteSet<string>();
 
-  /** A search that names some tools of a group opens that group so the match is visible. */
   function isExpanded(group: (typeof groups)[number]): boolean {
     return expanded.has(group.id) || group.visibleTools.length < group.tools.length;
   }

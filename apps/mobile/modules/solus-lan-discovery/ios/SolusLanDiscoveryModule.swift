@@ -1,10 +1,8 @@
 import Darwin
 import ExpoModulesCore
 
-/// The datagram half of LAN discovery (`@solus/contracts/lan-discovery`).
-/// The protocol lives in TypeScript; this module only lists the local network
-/// interfaces and sends one packet to many addresses, then collects the
-/// answers for a fixed window.
+
+
 public class SolusLanDiscoveryModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SolusLanDiscovery")
@@ -19,8 +17,7 @@ public class SolusLanDiscoveryModule: Module {
   }
 }
 
-/// Wi-Fi and wired interfaces only: cellular, VPN tunnels, and Apple's
-/// peer-to-peer links never reach a host on the local network.
+
 private func localInterfaces() -> [[String: String]] {
   var head: UnsafeMutablePointer<ifaddrs>?
   guard getifaddrs(&head) == 0, let first = head else { return [] }
@@ -68,8 +65,6 @@ private func exchange(text: String, addresses: [String], port: UInt16, windowMs:
   }
   guard bound == 0 else { throw SocketError(description: "Could not bind a UDP socket (\(errno)).") }
 
-  // A broadcast without the multicast entitlement fails with EHOSTUNREACH;
-  // the unicast sweep beside it still reaches the hosts.
   let payload = Array(text.utf8)
   for address in addresses {
     var target = sockaddr_in()

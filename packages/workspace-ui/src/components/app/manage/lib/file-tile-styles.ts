@@ -1,6 +1,5 @@
 import type { FileTileTone } from './app-file-list'
 
-/** The colors of a file's type tile, from the art palette, so both themes read them. */
 export const FILE_TILE_TONES = {
   document: 'bg-[color-mix(in_oklch,var(--solus-art-1)_12%,transparent)] text-[color-mix(in_oklch,var(--solus-art-1)_78%,var(--foreground))]',
   data: 'bg-[color-mix(in_oklch,var(--solus-art-3)_14%,transparent)] text-[color-mix(in_oklch,var(--solus-art-3)_65%,var(--foreground))]',

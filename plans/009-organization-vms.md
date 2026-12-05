@@ -241,7 +241,7 @@ These answers from the maintainer replace the conflicting parts of §5:
 - Solus focused suites (SQLite): 21 files including the new `organization-vm-records`, `host-authentication`, `organization-vm-flow` (the real Solus API over HTTP with a fake account plane that signs real ES256 grants), `cli-org-connect`, and a run-authority case in `host-grants`.
 - The same persistence, intake, and flow suites on a disposable Postgres 17 container: 12 files pass. `runner-delivery` fails one existing SQLite-specific assertion on Postgres (it counts SQLite statement preparations); the test was not changed.
 - Full Solus unit suite: every failing file fails for a reason outside this change (`runed` missing, runes outside the compiler, `node:sqlite` loaded by modules not changed here, and other existing assertions); none names a changed module.
-- solus-cloud: 221 tests (212 before, 9 new in `organization-vms.test.ts`), `svelte-check` 0 errors, contract copy identical.
+
 - `api:generate`/`api:check`, contracts typecheck, CLI typecheck, server typecheck (the 151 existing errors, no new ones), targeted oxlint on changed files (remaining findings predate this change), `git diff --check`.
 
 ### Not done, or limited

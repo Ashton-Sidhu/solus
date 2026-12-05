@@ -13,17 +13,11 @@ import type { SessionRuntime, SessionRunRequest } from '../session-runtime'
 
 const log = createLogger('SessionRuntime', 'restart-recovery.ts')
 
-/** A sender hears that its exchange was interrupted at restart (`recoverExchanges`),
- *  so a prompt another session waits on is never sent again behind it. */
 function optionsToResend(request: SessionRunRequest): PromptOptions | undefined {
   if (request.exchangeIds?.length || request.reportExchangeIds?.length) return undefined
   return { ...request.options }
 }
 
-/**
- * Restart receipts: what an active run needs to continue after a host
- * restart, and the continuation queued for it when the host starts again.
- */
 export class RestartRecovery {
   readonly restartRuns: ActiveRuns | undefined
 
@@ -31,8 +25,6 @@ export class RestartRecovery {
     this.restartRuns = runLedger?.activeRuns
   }
 
-  /** `isOrganizationWork`: the organization's work continues only from its Solus API.
-   *  `state`: 'running' when the provider already holds the prompt, as a steer does. */
   saveRestartRun(request: SessionRunRequest, isOrganizationWork: boolean, state: 'starting' | 'running' = 'starting'): void {
     if (!this.restartRuns || this.rt.isShuttingDown || !restartRecoveryEnabled() || isOrganizationWork
       || request.delegation || request.options.sender?.kind === 'automation') return
@@ -51,8 +43,6 @@ export class RestartRecovery {
     })
   }
 
-  /** Called once after host admission, seats and tools are wired. Client
-   * reconnects never call this. Restored user queues stay held. */
   async recoverSessionsAfterRestart(): Promise<void> {
     if (!this.restartRuns || this.rt.isShuttingDown) return
     for (const saved of this.restartRuns.list()) {
@@ -65,8 +55,6 @@ export class RestartRecovery {
         if (saved.queueId) this.rt.scheduler.requestQueue.remove(saved.sessionId, saved.queueId)
         continue
       }
-      // A run that waited for a person's answer is not interrupted work. The
-      // restart ended the wait; the person answers with a new prompt.
       if (saved.state === 'awaiting_input') {
         this.restartRuns.remove(saved.sessionId, saved.runId)
         log.info('restart_continuation_skipped_awaiting_input', { sessionId: saved.sessionId, sourceRunId: saved.runId })
@@ -77,8 +65,6 @@ export class RestartRecovery {
         this.restartRuns.remove(saved.sessionId, saved.runId)
         continue
       }
-      // The organization's work continues only from its Solus API. A session
-      // that only names its person's organization is this machine's own.
       if (await sessionIsOrganizationWork(saved.sessionId)) {
         this.restartRuns.remove(saved.sessionId, saved.runId)
         continue
@@ -92,10 +78,6 @@ export class RestartRecovery {
   }
 
   private queueRestartContinuation(saved: RestartRun, error?: string): void {
-    // A delivering receipt without a queue entry is uncertain, never resent
-    // automatically. The queue itself has its own durable start receipt. Saved
-    // options mean the run never reached its launch, so the provider did not get
-    // the prompt and the prompt itself goes, not a continuation of it.
     const prompt = saved.options ? saved.prompt : restartContinuationPrompt(saved)
     const clientPromptId = `restart:${saved.runId}`
     const actor: Actor = saved.author === null ? HOST_ACTOR : {
@@ -141,7 +123,6 @@ export class RestartRecovery {
     const toolId = 'toolUseId' in event ? event.toolUseId : event.toolId
     if (event.type === 'tool_call') {
       if (restartRun.backgroundTools.some((tool) => tool.toolId === toolId)) return
-      // The list is capped; past it, the prompt still says it is incomplete.
       if (restartRun.backgroundTools.length >= 32) restartRun.moreToolsRunning = true
       else restartRun.backgroundTools.push({ toolId: event.toolId, name: event.isSubagent ? `Child agent (${event.subagentType ?? event.toolName})` : event.toolName })
     } else {

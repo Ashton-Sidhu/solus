@@ -1,6 +1,5 @@
 export type DiffFoldOverride = "expanded" | "folded" | null;
 
-/** The reader's own fold choice per file. It is absolute, so a Viewed mark loading later keeps it. */
 export type FileDiffFoldChoices = ReadonlyMap<string, boolean>;
 
 export function isFileDiffCollapsed(
@@ -29,7 +28,6 @@ export interface DiffFoldGroup {
   readonly choices: FileDiffFoldChoices;
 }
 
-/** Test files keep their own group, so a bulk fold while they are hidden leaves them as they were. */
 export interface PullRequestDiffFolds {
   readonly source: DiffFoldGroup;
   readonly test: DiffFoldGroup;
@@ -53,10 +51,6 @@ export function withPullRequestDiffFold(
   return { ...folds, [test ? "test" : "source"]: { ...group, choices } };
 }
 
-/**
- * Expand or fold every file, on later pages too. While test files are hidden, only the tests
- * still shown (a revealed one) follow; the rest keep their choices and fallback.
- */
 export function foldAllPullRequestDiffs(
   folds: PullRequestDiffFolds,
   override: NonNullable<DiffFoldOverride>,

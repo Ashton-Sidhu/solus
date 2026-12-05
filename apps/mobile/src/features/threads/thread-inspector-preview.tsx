@@ -18,7 +18,6 @@ import { LinkedThreadView } from "./LinkedThreadSheet";
 import type { ThreadInspectorPresentation } from "./thread-inspector-header";
 import { ThreadPreviewRoute } from "./thread-preview-route";
 
-/** A thread shown beside or over the workspace does not take the workspace's content width. */
 export function InspectorContentScope({ children }: { readonly children: ReactNode }) {
   return (
     <WorkspaceContentWidthContext value={null}>
@@ -106,7 +105,6 @@ export function ThreadInspectorPreview(props: {
   );
 }
 
-/** A linked environment's read-only thread in the inspector; Maximize gives it the whole screen. */
 function LinkedThread(props: {
   readonly thread: Pick<ThreadInspectorTarget, "environmentId" | "threadId">;
   readonly linked: NonNullable<ThreadInspectorTarget["linked"]>;

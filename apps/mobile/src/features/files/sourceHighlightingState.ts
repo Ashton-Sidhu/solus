@@ -21,8 +21,7 @@ class SourceHighlightError extends Schema.TaggedError<SourceHighlightError>()(
   { cause: Schema.Defect() },
 ) {}
 
-// Highlighting is synchronous, so a cold atom resolves on its first read. The
-// family keeps results for files the user moves between.
+
 const sourceHighlightFamily = Atom.family((request: SourceHighlightCacheKey) =>
   Atom.make(
     Effect.try({

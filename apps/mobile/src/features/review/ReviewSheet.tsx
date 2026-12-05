@@ -385,7 +385,6 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
         <LegendList
           renderScrollComponent={NativeScrollView}
           data={files}
-          // Rows keep their callback until extraData changes; it reads collapsed files.
           extraData={[selectedFileId, handleSelectFile]}
           keyExtractor={(file) => file.id}
           estimatedItemSize={64}
@@ -486,7 +485,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
             folders: repositoryGroups.map((group) => group.relativePath).join("\0"),
           },
   });
-  // Expo may return null before registration or in older binaries; use the fallback.
   const NativeReviewDiffView = resolveNativeReviewDiffView();
   const nativeReviewDiffViewRef = useRef<NativeReviewDiffViewHandle>(null);
   const showcasedReviewDrawRef = useRef<string | null>(null);
@@ -499,9 +497,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const isRefreshing = isPullRefreshing || isSelectedSectionPending || areFilePatchesPending;
   const isFallbackLoadingStatus =
     selectedSection?.isLoading === true && selectedSection.diff === null && !error;
-  // A refresh that starts programmatically adds its height to the native top inset and
-  // subtracts it when it ends. If topContentInset changes in between, the inset ends up
-  // short and the content sits under the header, so the fallback ScrollView starts over.
   const [fallbackInset, setFallbackInset] = useState(topContentInset);
   const [fallbackScrollViewKey, setFallbackScrollViewKey] = useState(0);
   if (fallbackInset !== topContentInset) {
@@ -510,7 +505,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   }
   const reviewFileNavigatorRef = useRef<ReviewFileNavigatorHandle>(null);
   const reviewFiles = parsedDiff.kind === "files" ? parsedDiff.files : [];
-  // Hidden files keep their viewed and expanded state for when they are shown again.
   const fileVisibility = useReviewFileVisibility({
     threadKey: reviewCache.threadKey,
     sectionId: selectedSection?.id ?? null,
@@ -841,8 +835,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
               showsVerticalScrollIndicator={false}
               className="flex-1"
               refreshControl={
-                // Fallback and empty states need refresh controls; only Android has an explicit refresh menu.
-                // While "Loading diff…" shows, a second spinner above it would push it down.
                 <RefreshControl
                   refreshing={isPullRefreshing || (isRefreshing && !isFallbackLoadingStatus)}
                   onRefresh={() => void handlePullToRefresh()}

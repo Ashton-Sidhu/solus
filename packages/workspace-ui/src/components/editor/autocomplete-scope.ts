@@ -11,8 +11,6 @@ interface AutocompleteWorkspace {
 
 export interface AutocompleteScope {
   tabId: string
-  /** Explicit host for tab-less drafts. A started session can also supply it so
-   *  file search does not depend on whichever tab is active. */
   serverId: string | undefined
   workingDirectory: string | undefined
 }
@@ -26,11 +24,6 @@ export function autocompleteSessionChangedFiles(
     : []
 }
 
-/**
- * A tab-bound composer follows the checkout where its agent actually runs.
- * Detached editors keep their explicit project directory but still route
- * through the active tab's host.
- */
 export function resolveAutocompleteScope(
   workspace: AutocompleteWorkspace,
   workingDirectory: string | undefined,
@@ -49,7 +42,6 @@ export function resolveAutocompleteScope(
   }
 }
 
-/** Project references come from the run host, even when a draft will copy a checkout from another host. */
 export function projectReferenceScope(run: Pick<RunConfig, 'location'>) {
   const serverId = serverConnections.resolveId(runHost(run))
   const home = projectHome(run)
@@ -61,7 +53,6 @@ export function projectReferenceScope(run: Pick<RunConfig, 'location'>) {
   return { serverId, excludedPaths: [...excludedPaths] }
 }
 
-/** Projects are reference choices only. They do not become file search roots. */
 export function otherProjects(projects: readonly ProjectEntry[], excludedPaths: readonly string[]): ProjectEntry[] {
   return projects.filter(({ path }) =>
     isAbsoluteHostPath(path) && !isChat(path) &&

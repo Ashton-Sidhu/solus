@@ -14,11 +14,9 @@ import Icon from "@iconify/svelte";
 
   interface Props {
     store: OpenProjectStore;
-    /** Index into the store's own visible list — the parent owns ↑↓ for every step. */
     highlightedIndex: number;
     onHighlight: (index: number) => void;
     onActivate: (index: number) => void;
-    /** Opens the host-scoped folder browser for the destination field. */
     onBrowse: () => void;
     inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
     localIdentity?: { name: string; email: string } | null;
@@ -54,8 +52,6 @@ import Icon from "@iconify/svelte";
     const boundSetup = store.setup;
     if (!boundSetup) return;
     await boundSetup.runStep("github");
-    // A connection started on one host must not reload repositories for a host
-    // selected while its browser flow was still open.
     if (store.setup === boundSetup) await store.loadRepos();
   }
 </script>
@@ -81,8 +77,6 @@ import Icon from "@iconify/svelte";
     <div class="flex flex-col gap-1.5">
       <span class="text-muted-foreground">Destination</span>
       <div class="flex items-center gap-2">
-        <!-- Read-only: the host resolves the final path itself, and picking one
-             here is what "Choose…" does — it clones straight into that folder. -->
         <span
           class="flex h-[2.125rem] min-w-0 flex-1 items-center truncate rounded-lg bg-muted px-2.5 font-mono 
             {destination ? 'text-foreground' : 'text-muted-foreground'}"
@@ -188,8 +182,6 @@ import Icon from "@iconify/svelte";
             <div class="text-muted-foreground">Try a different search, or clone from a URL.</div>
           </div>
         {:else}
-          <!-- One line per repo: the owner is context for the name, not a second
-               row of its own, so a long list stays scannable. -->
           {#each store.filteredRepos as repo, index (repo.fullName)}
             {@const selected = index === highlightedIndex}
             <button
@@ -217,8 +209,6 @@ import Icon from "@iconify/svelte";
   </div>
 {/if}
 
-<!-- How the clone signs in, in one quiet line. The URL decides it (`git@…` is
-     SSH); the switch is only for the person who knows they need the other. -->
 {#if store.cloneUrl}
   <p class="text-xs px-5 pb-1 text-pretty leading-relaxed text-muted-foreground" transition:slide={{ duration: 160 }}>
     {#if protocolWarning}

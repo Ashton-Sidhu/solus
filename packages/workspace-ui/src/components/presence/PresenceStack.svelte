@@ -4,32 +4,19 @@
   import UserAvatar from "../users/UserAvatar.svelte";
   import { stackPeople, type PresencePerson } from "./lib/presence-people";
 
-  /**
-   * A row of overlapping faces, oldest arrival first, with a count once it
-   * would run long. Nothing in it is for the reader themselves: the store has
-   * already left them out. Hovering names everyone, including the ones the
-   * count stands for; the optional trigger snippet lets a caller wrap the row
-   * in a control of its own (the host stack's menu).
-   */
   interface Props {
     people: PresencePerson[];
     size?: 14 | 16 | 18 | 20 | 24;
-    /** Faces shown before the count takes over. */
     max?: number;
-    /** The user whose turn is running here, ringed in the row. */
     activeUserId?: string | null;
-    /** One line per person under the names, e.g. "typing…" or where they are. */
     detail?: (person: PresencePerson) => string | null;
     class?: string;
-    /** Rendered in place of the plain row when the stack is a control. */
     trigger?: Snippet<[{ shown: PresencePerson[]; overflow: number }]>;
-    /** Off when a caller opens its own roster on click: a tooltip and a menu on one element fight. */
     tooltip?: boolean;
   }
   let { people, size = 18, max = 3, activeUserId = null, detail, class: className = "", trigger, tooltip = true }: Props = $props();
 
   const stacked = $derived(stackPeople(people, max));
-  // The overlap is a fixed share of the diameter so the row reads the same at every size.
   const overlap = $derived(Math.round(size * 0.3));
 </script>
 
@@ -94,7 +81,6 @@
 {/if}
 
 <style>
-  /* Each face after the first tucks under its neighbour by the row's overlap. */
   [data-testid="presence-stack"] :global([data-user-avatar]) {
     margin-left: calc(-1 * var(--overlap, 0px));
   }

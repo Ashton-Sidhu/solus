@@ -2,8 +2,6 @@ import type { Attachment } from '@solus/contracts/types'
 import { readFileDataUrl } from './attachment-upload'
 import { attachmentUploads } from './attachment-uploads.svelte'
 
-/** Keep the original attachment until both rendering and upload succeed. The
- * upload registry makes a send that already took the draft wait for the edit. */
 export async function saveDraftImageEdit(options: {
   attachment: Attachment
   attachments: Attachment[]

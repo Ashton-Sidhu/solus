@@ -153,7 +153,6 @@ export function ProviderIcon(props: ProviderIconProps) {
   );
 }
 
-/** Local ACP agents share one fallback glyph, so a badge alone cannot tell instances apart. */
 export function providerInstanceNameLabel(props: {
   readonly provider: string | null | undefined;
   readonly iconUrl?: string | null | undefined;
@@ -183,7 +182,6 @@ export function ProviderInstanceIcon(props: {
         <ProviderIcon iconUrl={props.iconUrl} provider={props.provider} size={props.size} />
       </View>
       {props.showBadge ? (
-        // An absolute badge alone is capped at icon width and clips initials.
         <View
           pointerEvents="none"
           style={{ position: "absolute", right: -3, bottom: -3, width: 32, alignItems: "flex-end" }}
@@ -197,7 +195,6 @@ export function ProviderInstanceIcon(props: {
               borderRadius: 999,
               borderWidth: 1,
               ...(props.surfaceColor ? { borderColor: props.surfaceColor } : {}),
-              // An undefined inline key still overrides the className color when styles merge.
               ...(accentColor ? { backgroundColor: accentColor } : {}),
               alignItems: "center",
               justifyContent: "center",

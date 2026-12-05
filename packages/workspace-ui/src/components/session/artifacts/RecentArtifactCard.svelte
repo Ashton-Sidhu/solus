@@ -19,21 +19,9 @@
   import { appMonogram, appTileHue } from "@solus/client-core/app-tile";
   import { artifactTitle, artifactTooltip, workPagePreview } from "./lib/artifact-list";
 
-  /**
-   * One item of a "Recently viewed" row (the Threads surface's, the Workspace
-   * page's): a small picture of it, its name,
-   * and how long ago it was last opened, or else added. A written work
-   * shows the start of its text; an artifact shows the host's still of its
-   * render, in the current appearance; an image shows itself; an app shows
-   * its tile (its own icon, else its letter) while the app is in the apps
-   * store; anything else, and an artifact before its still is taken, shows its
-   * icon. A pin marks a pinned work.
-   */
   interface Props {
     item: RecentItem;
-    /** The host that holds the item's files and pictures. */
     serverId: string;
-    /** Which still of an artifact to show. */
     isDark: boolean;
     now: number;
     onOpen: () => void;
@@ -48,7 +36,6 @@
     if (artifact.kind === "work" && artifact.stills) return { serverId, assetId: isDark ? artifact.stills.dark : artifact.stills.light };
     return null;
   });
-  /** The app's row, for its tile; absent while the apps store has not read its host. */
   const appRow = $derived(artifact.kind === "app" ? appsStore.get(serverId, artifact.appId) : undefined);
 </script>
 
@@ -66,7 +53,6 @@
   >
     {#if artifact.kind === "work" && artifact.workType !== "artifact"}
       {@const page = workPagePreview(title, artifact.preview)}
-      <!-- The page itself, at a size that reads as a page: its heading, then its paragraphs. Its foot fades where the card cuts it. -->
       <span class="flex h-full flex-col gap-1 overflow-hidden px-2.5 pt-2 [mask-image:linear-gradient(to_bottom,black_75%,transparent)]">
         <span class="line-clamp-1 shrink-0 text-[8px] leading-[1.3] font-semibold text-foreground">{page.heading}</span>
         {#each page.paragraphs as paragraph, i (i)}
@@ -74,7 +60,6 @@
         {/each}
       </span>
     {:else if artifact.kind === "work" && image.url}
-      <!-- The top of the artifact, as it renders in the conversation. -->
       <img src={image.url} alt="" class="h-full w-full object-cover object-top" loading="lazy" decoding="async" />
     {:else if artifact.kind === "work"}
       <span class="flex h-full items-center justify-center bg-[color-mix(in_oklab,var(--solus-art-6)_12%,transparent)] text-[color-mix(in_oklab,var(--solus-art-6)_72%,var(--foreground))]">

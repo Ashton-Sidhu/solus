@@ -9,7 +9,6 @@
   import { Button } from '../ui/button';
   import { Input } from '../ui/input';
 
-  /** Saved views, as a submenu of the Filters menu. */
   let {
     filters,
     onApply,
@@ -87,8 +86,6 @@
         save();
       }}
     >
-      <!-- The menu reads letters as typeahead and arrows as navigation;
-           in the name field they belong to the text. Escape still closes. -->
       <Input
         bind:ref={nameEl}
         name="task-view-name"

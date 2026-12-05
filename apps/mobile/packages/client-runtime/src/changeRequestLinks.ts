@@ -14,7 +14,6 @@ interface ChangeRequestProject {
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
 }
 
-/** The project whose own repository holds the change request, not just one on its host. */
 export function findProjectForChangeRequest<Project extends ChangeRequestProject>(
   projects: ReadonlyArray<Project>,
   link: ChangeRequestLink,
@@ -28,7 +27,6 @@ export function findProjectForChangeRequest<Project extends ChangeRequestProject
   });
 }
 
-/** Prefers the project checked out from the link's repository, else lends any project on its host. */
 export function findProjectOnChangeRequestHost<Project extends ChangeRequestProject>(
   projects: ReadonlyArray<Project>,
   link: ChangeRequestLink,
@@ -45,11 +43,6 @@ export function findProjectOnChangeRequestHost<Project extends ChangeRequestProj
   );
 }
 
-/**
- * Where every client opens a change request link in the app, or null for the browser. A link
- * opened into a pull request view may borrow any project on its host, so a mirror's or a
- * sibling repository's link still opens in the app.
- */
 export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProject>({
   url,
   projects,
@@ -62,9 +55,7 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   url: string;
   projects: ReadonlyArray<Project>;
   configLoaded: (environmentId: EnvironmentId) => boolean;
-  /** The link's own environment; without one, any environment that reads change requests. */
   environmentId?: EnvironmentId | undefined;
-  /** The project the link came from, tried first. */
   projectId?: ProjectId | undefined;
   primaryEnvironmentId?: EnvironmentId | null | undefined;
   lendHostProject: boolean;
@@ -76,7 +67,6 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
 } | null {
   const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
   if (link === undefined) return null;
-  // Matching remotes do not make project ids usable outside the link's environment.
   const candidates = (
     environmentId === undefined
       ? projects.filter((project) => configLoaded(project.environmentId))
@@ -130,7 +120,6 @@ export function resolvePullRequestPreviewTarget({
   };
 }
 
-/** The project host's browser URL for one of its change requests, before its detail loads. */
 export function projectChangeRequestUrl(
   identity: RepositoryIdentity | null | undefined,
   repository: string,
@@ -139,8 +128,6 @@ export function projectChangeRequestUrl(
   if (identity?.provider === undefined) return null;
   const [host, ...path] = identity.canonicalKey.split("/");
   if (!host) return null;
-  // The RPC selector can be shorter than the browser path (Azure's `web` for
-  // `org/project/_git/web`), so the project's own repository uses its full key.
   const ownRepository = sourceControlClients.repositorySelector(identity) === repository;
   return sourceControlClients.get(identity.provider).changeRequestUrl({
     host,

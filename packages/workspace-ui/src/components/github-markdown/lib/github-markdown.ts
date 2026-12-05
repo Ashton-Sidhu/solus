@@ -32,8 +32,6 @@ function githubAlerts() {
   }
 }
 
-/** A single newline as a line break, the way GitHub renders a pull request
- *  body or comment. CommonMark joins the lines into one. */
 function hardLineBreaks() {
   return (tree: MarkdownRoot) => {
     visit(tree, 'text', (node, index, parent) => {
@@ -43,7 +41,6 @@ function hardLineBreaks() {
         if (line > 0) replacement.push({ type: 'break' })
         if (value) replacement.push({ type: 'text', value })
       })
-      // SAFETY: a text node only sits among phrasing content, and a break and text are phrasing content.
       const siblings = parent.children as PhrasingContent[]
       siblings.splice(index, 1, ...replacement)
       return index + replacement.length
@@ -81,9 +78,6 @@ const processors = {
   local: { joined: processor('local', false), broken: processor('local', true) },
 }
 
-/** Parse complete documents once. Never use this full-document path for streaming turns.
- *  `lineBreaks` renders a single newline as a line break: set it for text
- *  written on GitHub, such as a pull request body or comment. */
 export function parseGithubMarkdown(source: string, policy: MarkdownPolicy = 'remote', lineBreaks = false): Root {
   const parser = processors[policy][lineBreaks ? 'broken' : 'joined']
   const tree = parser.runSync(parser.parse(source))
@@ -97,20 +91,10 @@ export function parseGithubMarkdown(source: string, policy: MarkdownPolicy = 're
   return tree
 }
 
-/** A code-host login after `@`, as GitHub reads one: not inside a word (so an
- *  email address stays text), up to 39 letters, digits and inner hyphens, and
- *  an optional `/team` for an organisation team mention. */
 const MENTION = /(^|[^\w@/`])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[\w.-]+)?)(?![\w@])/g
 
-/** Places where `@name` is literal text, not a mention. */
 const MENTION_OPAQUE = new Set(['a', 'code', 'pre', 'kbd', 'script', 'style'])
 
-/**
- * Wraps each `@login` in code-host text in a `.markdown-mention` span, the way
- * GitHub sets a mention apart from the sentence around it. A span, not a link:
- * the host may be GitHub or GitLab, and the renderer does not know which
- * profile URL is right. Runs after sanitizing, so the class is ours.
- */
 function markMentions(parent: Root | Element): void {
   for (let index = 0; index < parent.children.length; index++) {
     const child = parent.children[index]
@@ -139,7 +123,6 @@ function markMentions(parent: Root | Element): void {
   }
 }
 
-/** HAST uses DOM property names; Svelte dynamic elements need HTML attribute names. */
 export function elementAttributes(node: Element): Record<string, string | number | boolean> {
   const attributes: Record<string, string | number | boolean> = {}
   for (const [name, value] of Object.entries(node.properties)) {
@@ -160,7 +143,6 @@ export function nodeText(node: RootContent): string {
   return node.type === 'element' ? node.children.map(nodeText).join('') : ''
 }
 
-/** A local comment's `[@Name](person://…)` link, read as the mention it is. */
 export function personMentionOf(node: Element): PersonMention | null {
   const href = String(node.properties.href ?? '')
   return node.tagName === 'a' && href.startsWith('person:')
@@ -178,16 +160,12 @@ export function paragraphMediaSource(node: Element): string {
   return typeof href === 'string' && standaloneMarkdownMediaLink(href) ? href : ''
 }
 
-/** A paragraph that is only a host video written as text, for a local
- *  document. An image-syntax video already reaches the image renderer. */
 export function paragraphLocalVideoSource(node: Element): string {
   if (node.tagName !== 'p' || node.children.length !== 1) return ''
   const child = node.children[0]
   return child.type === 'text' ? standaloneLocalVideoHref(child.value) ?? '' : ''
 }
 
-/** A fence: a `pre` with one `code` child. The sanitizer keeps the
- *  `language-*` class, so the fence still names its language. */
 export function fencedCode(node: Element): { text: string; lang: string } | null {
   if (node.tagName !== 'pre' || node.children.length !== 1) return null
   const code = node.children[0]
@@ -197,7 +175,6 @@ export function fencedCode(node: Element): { text: string; lang: string } | null
   return { text: nodeText(code), lang: language ? String(language).slice('language-'.length) : '' }
 }
 
-/** The text of a ```mermaid fence, which GitHub draws as a diagram. */
 export function mermaidFenceSource(node: Element): string | null {
   const fence = fencedCode(node)
   return fence?.lang === 'mermaid' ? fence.text : null

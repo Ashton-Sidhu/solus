@@ -16,10 +16,6 @@ export async function runBounded<T>(tasks: (() => Promise<T>)[], concurrency: nu
 
 const pendingByKey = new Map<string, Promise<void>>()
 
-/**
- * Run the commands of one key one at a time, in the order of the calls. A
- * command that fails does not stop the next one.
- */
 export async function runOneAtATime<T>(key: string, command: () => Promise<T>): Promise<T> {
   const before = pendingByKey.get(key) ?? Promise.resolve()
   const result = before.then(command)

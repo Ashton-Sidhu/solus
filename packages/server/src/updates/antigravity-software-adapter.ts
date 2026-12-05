@@ -26,7 +26,6 @@ import { assertNativePlatform, softwareVersionSchema, type AgentSoftwareAdapter,
 
 export const ANTIGRAVITY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'
 const PACKAGE_PREFIX = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/'
-/** `agy` unpacks about 1 GB before it answers `--version`. */
 const EXTERNAL_VERSION_TIMEOUT_MS = 60_000
 
 const manifestSchema = z.object({
@@ -36,17 +35,14 @@ const manifestSchema = z.object({
 })
 
 export interface AntigravitySourceOptions extends SoftwareSourceOptions {
-  /** Linux with musl instead of glibc. */
   musl?: boolean
 }
 
-/** The manifest name of a platform: `darwin_arm64`, `linux_amd64_musl`, `windows_amd64`. */
 export function antigravityTarget(platform: NodeJS.Platform, arch: string, musl: boolean): string {
   const os = platform === 'win32' ? 'windows' : platform
   return `${os}_${arch === 'x64' ? 'amd64' : arch}${platform === 'linux' && musl ? '_musl' : ''}`
 }
 
-/** The package must be Google's own file for exactly this platform. */
 function packageMatches(url: string, version: string, platform: NodeJS.Platform, arch: string, musl: boolean): boolean {
   const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'windows' : 'linux'
   const cpu = arch === 'x64' ? 'x64' : 'arm64'
@@ -59,7 +55,6 @@ function packageMatches(url: string, version: string, platform: NodeJS.Platform,
   return /^\d+\//.test(rest) && rest.replace(/^\d+\//, '') === `${folder}/cli_${os}_${cpu}${suffix}.${extension}`
 }
 
-/** Whether this Linux runs on musl: Node reports no glibc version there. */
 const processReportSchema = z.looseObject({ header: z.looseObject({ glibcVersionRuntime: z.string().optional() }).optional() })
 function hostUsesMusl(): boolean {
   if (process.platform !== 'linux') return false
@@ -70,7 +65,6 @@ function hostUsesMusl(): boolean {
 export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
   readonly agent = 'agy'
   readonly label = 'Google Antigravity'
-  /** agy is not published to npm. */
   readonly npmPackage = null
 
   constructor(private readonly options: AntigravitySourceOptions = {}) {}
@@ -80,7 +74,6 @@ export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
   private get arch(): string { return this.options.arch ?? process.arch }
   private get musl(): boolean { return this.options.musl ?? hostUsesMusl() }
 
-  /** Google names no package manager for agy, so any copy Solus did not install is updated where it came from. */
   detectInstallation(path: string): ExternalInstallation {
     return { method: 'external', remediation: `Update agy at ${path} with the installer you used, or install the Solus copy.` }
   }
@@ -104,10 +97,6 @@ export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
   }
 }
 
-/**
- * The installed version without starting agy: the Solus copy's version is the
- * one Solus selected. Another copy is asked, with time to unpack.
- */
 export async function antigravityVersion(binary: string): Promise<string | null> {
   const executable = agentExecutables.agy
   const selection = executable.selection
@@ -115,7 +104,6 @@ export async function antigravityVersion(binary: string): Promise<string | null>
   return readExecutableVersion(binary, undefined, EXTERNAL_VERSION_TIMEOUT_MS)
 }
 
-/** The download already matched Google's SHA-512; starting it would only unpack it. */
 export async function verifyAntigravityPackage(binary: string): Promise<void> {
   try {
     await access(binary, constants.X_OK)

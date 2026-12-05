@@ -32,7 +32,6 @@ import { makeChildStdio, makeTerminationError } from "./_internal/stdio.ts";
 const decodeElicitationRequest = Schema.decodeUnknownEffect(
   Schema.Union([AcpSchemaV2.CreateElicitationRequest, AcpSchemaV1.CreateElicitationRequest]),
 );
-// ACP session notices postdate the pinned v1.21 and v2 alpha.3 schemas, so they arrive as unknown updates.
 const decodeNoticeUpdate = Schema.decodeUnknownOption(
   Schema.Struct({
     sessionUpdate: Schema.Literal("notice"),
@@ -60,11 +59,6 @@ export interface AcpClientOptions {
 }
 
 type AcpClientRaw = {
-  /**
-   * Inbound notifications. Unread ones are kept best-effort: the newest 32 whose
-   * JSON lines fit in 16Mi characters, always including the latest. Ends with the
-   * connection.
-   */
   readonly notifications: Stream.Stream<AcpProtocol.AcpIncomingNotification>;
   readonly request: (method: string, payload: unknown) => Effect.Effect<unknown, AcpError.AcpError>;
   readonly notify: (method: string, payload: unknown) => Effect.Effect<void, AcpError.AcpError>;
@@ -89,10 +83,6 @@ export class AcpClient extends Context.Service<
       readonly createSession: (
         payload: AcpSchema.NewSessionRequest,
       ) => Effect.Effect<AcpSchema.NewSessionResponse, AcpError.AcpError>;
-      /**
-       * This compatibility name maps to ACP v2's `session/resume`; v2 removed
-       * `session/load` and expresses replay with `replayFrom`.
-       */
       readonly loadSession: (
         payload: AcpSchema.LoadSessionRequest,
       ) => Effect.Effect<AcpSchema.LoadSessionResponse, AcpError.AcpError>;
@@ -123,10 +113,6 @@ export class AcpClient extends Context.Service<
       readonly setSessionModel: (
         payload: AcpSchema.SetSessionModelRequest,
       ) => Effect.Effect<AcpSchema.SetSessionModelResponse, AcpError.AcpError>;
-      /**
-       * Selects a session mode on ACP v1 agents, which predate mode config
-       * options. ACP v2 fails with method-not-found; use `setSessionConfigOption`.
-       */
       readonly setSessionMode: (
         payload: AcpSchemaV1.SetSessionModeRequest,
       ) => Effect.Effect<AcpSchemaV1.SetSessionModeResponse, AcpError.AcpError>;
@@ -514,7 +500,6 @@ function normalizeSessionUpdate(
 function normalizeV1SessionUpdate(
   notification: AcpSchemaV1.SessionNotification,
 ): AcpSchema.SessionNotification {
-  // v1 passes unknown updates through raw, so a malformed notice must not reach consumers as one.
   if ((notification.update.sessionUpdate as string) === "notice") {
     const notice = decodeNoticeUpdate(notification.update);
     return {
@@ -529,7 +514,6 @@ function normalizeV1SessionUpdate(
     };
   }
   const update = notification.update;
-  // v1 defines a null tool name as unchanged; v2 consumers read null as a clear.
   if (
     (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
     update.name === null
@@ -1078,8 +1062,6 @@ export const make = Effect.fn("effect-acp/AcpClient.make")(function* (
   );
 
   yield* RpcServer.make(AcpRpcs.CompatClientRpcs, { disableFatalDefects: true }).pipe(
-    // runHandler logs handler defects with their method. A reporter inherited
-    // from the caller (a WebSocket request, say) would log them again.
     Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set()),
     Effect.provideService(RpcServer.Protocol, transport.serverProtocol),
     Effect.provide(layerClientHandler),
@@ -1106,9 +1088,6 @@ export const make = Effect.fn("effect-acp/AcpClient.make")(function* (
             rpc[AGENT_METHODS.initialize](toNegotiatingInitializeRequest(payload)),
           ).pipe(
             Effect.map((response) => {
-              // ACP v1 protocolVersion values were not generation identifiers in
-              // every shipped agent. Antigravity, for example, reports version 2
-              // with the v1 agentInfo/agentCapabilities response shape.
               const isV2 = isV2InitializeResponse(response);
               negotiatedProtocolGeneration = isV2 ? 2 : 1;
               const normalized = isV2

@@ -49,7 +49,7 @@ One pull request per numbered change. None depends on the new table.
 
 Add a focused test that counts database calls for one typed turn and one
 delegation round trip. Use a fake backend with the existing control-plane test
-setup (`tests/unit/control-plane-seats.test.ts`) and a temporary
+setup and a temporary
 `SOLUS_DATA_DIR`. Wrap the injected connection so every `prepare().run/get/all`
 and `exec` is counted. Record the measured numbers here. Every later change
 updates the expected counts in this one test, so a regression fails it.
@@ -60,11 +60,9 @@ child exits. If a provider survives, stop and revisit the design.
 
 ### 1.2 Result (done, uncommitted)
 
-Measured by `tests/unit/session-turn-db-calls.test.ts` on an unlinked host.
 Cuts made: status written only when the mapped record status changes; the
 runner-delivery listener attached only while linked; lineage registered once per
-thread and its reads cached; a start indexed once; seat and goal lookups cached.
-The kill test passed for both provider CLIs (idle, with no turn running).
+thread and its reads cached; a start indexed once; seat and goal lookups cached. The kill test passed for both provider CLIs (idle, with no turn running).
 
 On 2026-09-23 the turn ledger was deleted as well. It wrote `session_turn` twice
 per turn, and no production code read it: `TurnLedger.forSession` had test

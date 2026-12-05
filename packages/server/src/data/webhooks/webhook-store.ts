@@ -24,17 +24,10 @@ import { attributionJson, parseStoredAttribution, hostAttribution } from '../sto
 import { deleteWebhookReceipts } from '../receipts/operation-receipts'
 import { webhookDeliveries, webhooks } from './schema'
 
-/**
- * The webhook records and their deliveries log (docs/plans/webhooks.md §3.3, §5).
- * Plain functions over the ported tables, so the same code runs on SQLite and
- * Postgres. The token and the verification secret are in `webhook-secrets.ts`.
- */
 
-/** Retention (plan §3.3): the last 200 deliveries or 14 days for each webhook, whichever is smaller. */
 export const MAX_DELIVERIES_PER_WEBHOOK = 200
 export const DELIVERY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 
-/** A webhook as its row stores it. The views a client reads add the URL mode, the pause by an admin, and the delivery counts. */
 export interface WebhookRecord {
   id: string
   organizationId: string
@@ -45,7 +38,6 @@ export interface WebhookRecord {
   verification: WebhookVerification
   replayKey: string | null
   actions: WebhookAction[]
-  /** The host addresses where it takes requests, the widest first. */
   addresses: HostAddressSource[]
   createdBy: Attribution
   copiedUrlHash: string | null
@@ -99,11 +91,6 @@ function recordFromRow(row: z.infer<typeof webhookRowSchema>): WebhookRecord {
   }
 }
 
-/**
- * The `addresses` column: null when the webhook takes requests at every host
- * address, so an address source a later version adds reaches it too; else the
- * chosen list.
- */
 function addressesJson(addresses: readonly HostAddressSource[]): string | null {
   return HOST_ADDRESS_SOURCES.every((source) => addresses.includes(source)) ? null : JSON.stringify(addresses)
 }
@@ -119,7 +106,6 @@ export async function insertWebhook(record: WebhookRecord, db: Db = getDatabase(
   `)
 }
 
-/** Writes the fields a person may change. The owner, the organization, and the creation time never change. */
 export async function saveWebhook(record: WebhookRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     UPDATE ${webhooks} SET
@@ -145,7 +131,6 @@ export async function loadWebhook(id: string, db: Db = getDatabase()): Promise<W
   return row ? recordFromRow(webhookRowSchema.parse(row)) : null
 }
 
-/** The webhooks that match `where` (every one without it), newest first. */
 export async function listWebhooks(where: SQL = sql`1 = 1`, db: Db = getDatabase()): Promise<WebhookRecord[]> {
   const rows = await db.all(sql`SELECT * FROM ${webhooks} WHERE ${where} ORDER BY created_at DESC, id`)
   return z.array(webhookRowSchema).parse(rows).map(recordFromRow)
@@ -160,13 +145,11 @@ export async function deleteWebhook(id: string, db: Db = getDatabase()): Promise
   })
 }
 
-/** Adds the forwarder's lost count from one drain (plan §2.3). */
 export async function addLostRequests(id: string, count: number, at: number, db: Db = getDatabase()): Promise<boolean> {
   const result = await db.run(sql`UPDATE ${webhooks} SET lost_count = lost_count + ${count}, lost_at = ${at} WHERE id = ${id}`)
   return result.changes > 0
 }
 
-// ─── Deliveries ───
 
 const deliverySummaryColumns = sql`id, webhook_id, received_at, arrived_at, source, outcome, reason, replay_of`
 const deliveryOutcomeSchema = z.enum(['pending', 'ran', 'partial', 'failed', 'filtered', 'duplicate', 'unverified', 'not_allowed', 'paused'])
@@ -232,7 +215,6 @@ export interface NewDelivery {
   actions: WebhookActionResult[]
 }
 
-/** Logs one delivery and applies retention to its webhook. */
 export async function insertDelivery(delivery: NewDelivery, db: Db = getDatabase()): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.run(sql`
@@ -259,7 +241,6 @@ async function pruneDeliveries(webhookId: string, now: number, db: Db): Promise<
   `)
 }
 
-/** Records the actions' results and the delivery's outcome once they are known. */
 export async function finishDelivery(id: string, outcome: WebhookDeliveryOutcome, reason: string | null, actions: WebhookActionResult[], db: Db = getDatabase()): Promise<void> {
   await db.run(sql`UPDATE ${webhookDeliveries} SET outcome = ${outcome}, reason = ${reason}, actions = ${JSON.stringify(actions)} WHERE id = ${id}`)
 }
@@ -278,14 +259,11 @@ export async function readDelivery(id: string, db: Db = getDatabase()): Promise<
 
 export interface DeliveryQuery {
   outcomes?: WebhookDeliveryOutcome[]
-  /** Deliveries that arrived before this time: the next page. */
   before?: number
-  /** With `before`, the id of the last delivery shown: the page goes on after it in `(arrived_at, id)` order. */
   beforeId?: string
   limit?: number
 }
 
-/** A webhook's deliveries, newest first. The cursor is the list's own order, `(arrived_at, id)`, so a page never skips a delivery that arrived in the same millisecond as the last one shown. */
 export async function listDeliveries(webhookId: string, query: DeliveryQuery = {}, db: Db = getDatabase()): Promise<WebhookDeliverySummary[]> {
   const outcomes = query.outcomes?.length ? sql`AND outcome IN (${sql.join(query.outcomes.map((outcome) => sql`${outcome}`), sql`, `)})` : sql``
   const before = query.before === undefined
@@ -306,7 +284,6 @@ export interface DeliveryStats {
   deliveries24h: number
 }
 
-/** The newest delivery and the count of the last 24 hours, for each webhook in `ids`. */
 export async function deliveryStats(ids: string[], now: number, db: Db = getDatabase()): Promise<Map<string, DeliveryStats>> {
   const stats = new Map<string, DeliveryStats>()
   for (const id of ids) stats.set(id, { lastDelivery: null, deliveries24h: 0 })

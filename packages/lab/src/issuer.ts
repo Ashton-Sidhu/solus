@@ -31,41 +31,10 @@ import {
 import { organizationPolicyTemplate, type PolicyDocument } from '@solus/contracts/policy'
 import { PERSONAS, type Persona } from './personas'
 
-/** A persona that signs in: a guest holds no token, only a share link's secret. */
 export type SignedInPersona = Exclude<Persona, { kind: 'guest' }>
 
 const addressSchema = z.object({ port: z.number().int().positive() })
 
-/**
- * The Lab's control plane in miniature (plan §8.1): one ES256 key, a JWKS endpoint on
- * loopback, and a mint that turns a persona into the grant the real cloud would sign.
- * The host trusts it because its link record names this issuer; nothing on the host
- * changes for the Lab.
- *
- * Every machine joins in one way (plans/034-one-cloud-machine-kind.md §3), and the
- * issuer serves it as the real cloud does. `issueBootLinkCode` is what the real cloud
- * gives a machine that enrolls at boot: the link code for its environment
- * (`SOLUS_LINK_CODE`). The host makes its key and enrolls with the ticket (`POST
- * /v1/hosts/enroll`), then turns its link on (`POST /v1/hosts/:id/link`): the issuer
- * answers the machine's own address when it has one, and else a tunnel with a connector
- * token. The link is then served back at `GET /v1/hosts/:id/link` under the host's
- * control token, so a rebooted host passes its generation check exactly as it would
- * against the real directory.
- *
- * A registration that names an organization is a cloud machine's
- * (plans/034-one-cloud-machine-kind.md §2): the standing the issuer answers for it says
- * `kind: 'cloud'` and no owner. Every other host is alice's personal host, which she may
- * share with the organization (`shareHostWithOrganization`).
- *
- * For the cloud workspace (plans/010-standard-oauth.md) it mints access tokens for
- * members, gives each linked host an OAuth client with its key (`private_key_jwt`,
- * docs/adr/0001-standard-authentication.md §3.4), and answers the token endpoint as
- * the real provider does: a host gets its own control token (client credentials), and
- * trades a person's access token for a delegation for the organization its link names
- * (token exchange, RFC 8693). The issuer keeps the delegation; the host asks it for a
- * token with its control token (`POST /v1/hosts/:id/delegation-token`). Every ask is
- * the live check: a host that does not work for the organization is refused.
- */
 
 function base64Url(value: string | Buffer): string {
   return Buffer.from(value).toString('base64url')
@@ -73,34 +42,24 @@ function base64Url(value: string | Buffer): string {
 
 interface IssuedLink {
   link: HostLinkResponse
-  /** The public half of the host's key. */
   publicJwk: HostPublicJwk
-  /** A cloud machine's: the one organization its registration names. */
   organizationId?: string
-  /** The machine's own HTTPS address: its link is that address, with no tunnel. Absent, the host gets a tunnel. */
   address?: string
 }
 
-/** What `issueBootLinkCode` takes: the host the ticket registers, and what the control plane knows of it. */
 export interface BootLinkCodeInput {
   hostId: string
-  /** The organization this cloud machine works for. */
   organizationId: string
-  /** The address the control plane has for the machine, as from its compute provider. */
   address?: string
-  /** The control plane operates the machine's compute. Cloud machines only. */
   hasManagedCompute?: boolean
 }
 
-/** A ticket of a link code. It works once; `enrolled` is the answer it gave, which the same key gets again. */
 interface BootTicket extends BootLinkCodeInput {
   enrolled: { publicJwk: HostPublicJwk; answer: EnrollHostResponse } | null
 }
 
-/** The connector token of a Lab tunnel. The Lab runs no tunnel: the host's connector is a shim that only waits. */
 const LAB_CONNECTOR_TOKEN = 'lab-connector-token'
 
-/** An `https:` origin with no path, query, or credentials: what a machine address must be. */
 function isMachineAddress(address: string): boolean {
   try {
     const url = new URL(address)
@@ -116,7 +75,6 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return body
 }
 
-/** A host's own control token: client credentials for `CONTROL_AUDIENCE`. */
 interface HostControlClaims {
   iss: string
   aud: string
@@ -131,11 +89,6 @@ interface HostControlClaims {
 
 type OrganizationMember = Extract<Persona, { kind: 'org-member' }>
 
-/**
- * A delegation the issuer keeps: whom it acts for, through which host, in which scope, and from which
- * client grant (ADR 0001 §2.2 rule 6): `personal` for the host's owner, else one
- * organization.
- */
 interface Delegation {
   hostId: string
   userId: string
@@ -150,7 +103,6 @@ interface TokenAnswer {
   issued_token_type?: string
 }
 
-/** Everything the issuer answers with. */
 type IssuerReply =
   | { keys: Array<JsonWebKey & { kid: string }> }
   | HostLinkResponse
@@ -166,7 +118,6 @@ const tokenRequestSchema = z.discriminatedUnion('grant_type', [
     grant_type: z.literal(TOKEN_EXCHANGE_GRANT_TYPE),
     subject_token: z.string().min(1),
     subject_token_type: z.literal(ACCESS_TOKEN_TYPE),
-    // One scope: an organization, or the owner's own host (`delegation_scope=personal`).
     organization_id: z.string().min(1).optional(),
     delegation_scope: z.literal('personal').optional(),
   }),
@@ -192,9 +143,7 @@ function sendJson(response: ServerResponse, status: number, body: IssuerReply): 
 export interface MintOptions {
   hostId: string
   hostKind: HostKind
-  /** Personal hosts only: the account that owns the host a member reaches. */
   hostOwnerUserId?: string
-  /** Seconds; defaults to an access token's five minutes. */
   ttlSeconds?: number
 }
 
@@ -206,23 +155,13 @@ export class LabIssuer {
   private port = 0
   private minted = 0
   private readonly links = new Map<string, IssuedLink>()
-  /** The tickets of the link codes the issuer gave, by ticket. */
   private readonly bootTickets = new Map<string, BootTicket>()
-  /** A personal host's id → the organization its owner shared it with. */
   private readonly sharedOrganizations = new Map<string, string>()
-  /** The delegations the issuer keeps, by host, person, and scope. */
   private readonly delegations = new Map<string, Delegation>()
   private organizationPolicy: PolicyDocument = organizationPolicyTemplate('Lab')
   private workspaceUrl: string | null = null
   private readonly origin: string | null
 
-  /**
-   * A fresh key and a free port by default. A proof that reboots a host against the
-   * same persisted link record passes the key and port back in, because the real
-   * control plane's key and origin do not change between a host's boots. A host on
-   * another machine reaches the issuer through a public `origin` that forwards to
-   * this port.
-   */
   constructor(options: { privateKeyJwk?: JsonWebKey; port?: number; origin?: string } = {}) {
     this.origin = options.origin ?? null
     if (options.privateKeyJwk) {
@@ -237,7 +176,6 @@ export class LabIssuer {
     this.port = options.port ?? 0
   }
 
-  /** The signing key as a JWK, for a proof that must present the same issuer after a reboot. */
   exportPrivateKeyJwk(): JsonWebKey {
     return this.privateKey.export({ format: 'jwk' })
   }
@@ -268,29 +206,12 @@ export class LabIssuer {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 
-  /**
-   * The link code the control plane gives a machine that enrolls at boot
-   * (`SOLUS_LINK_CODE`, plans/034-one-cloud-machine-kind.md §3): `<ticket>@<issuer host>`.
-   * The ticket enrolls an organization machine. Its address may come
-   * from its compute provider: the machine's link is then that address, with no tunnel.
-   * `hasManagedCompute` makes the registration say that the control plane operates the
-   * compute.
-   */
   issueBootLinkCode(input: BootLinkCodeInput): string {
     const ticket = `${ORGANIZATION_TICKET_PREFIX}lab_${randomBytes(18).toString('base64url')}`
     this.bootTickets.set(ticket, { ...input, enrolled: null })
     return formatLinkCode(ticket, this.issuer)
   }
 
-  /**
-   * What registration answers a host that sent the public half of its key: the
-   * registration, and its OAuth client registered with that key. The Lab writes such a
-   * host as if it had registered and linked, so the key is the one the Lab put in its
-   * secret store. With an organization, the ticket was an organization's: the
-   * registration names it, so the host is a cloud machine that its operator runs (no
-   * `hasManagedCompute`), reached at its own address. With none, it is alice's personal
-   * host, with no public route.
-   */
   issueEnrolledLink(hostId: string, proxiedPort: number, publicJwk: HostPublicJwk, organizationId?: string): EnrollHostResponse {
     const tunnel = { hostname: `h-${hostId}.lab.invalid`, proxiedPort }
     const address = organizationId ? `https://${tunnel.hostname}` : undefined
@@ -311,57 +232,40 @@ export class LabIssuer {
       if (hasManagedCompute) issued.hasManagedCompute = true
     }
     if (this.workspaceUrl) issued.apiUrl = this.workspaceUrl
-    // A new registration is a new client: whatever the old one held is gone, as on the real account plane.
     for (const [key, delegation] of this.delegations) if (delegation.hostId === hostId) this.delegations.delete(key)
     this.links.set(hostId, { ...host, link: { hostId, generation, ...host.link } })
     return issued
   }
 
-  /** The link record the issuer handed a host, or null before one was issued. */
   issuedLink(hostId: string): HostLinkResponse | null {
     return this.links.get(hostId)?.link ?? null
   }
 
-  /**
-   * alice shared her personal host with an organization (`POST /v1/hosts/:id/organizations`
-   * on the real cloud), or took it back (null). The host stays personal: its members
-   * reach it with member grants, and her own work stays Local unless she assigns it.
-   */
   shareHostWithOrganization(hostId: string, organizationId: string | null): void {
     if (organizationId === null) this.sharedOrganizations.delete(hostId)
     else this.sharedOrganizations.set(hostId, organizationId)
   }
 
-  /** The policy of the organization as each host reads it from now; null puts the first policy back. */
   setOrganizationPolicy(document: PolicyDocument | null): void {
     this.organizationPolicy = document ?? organizationPolicyTemplate('Lab')
   }
 
-  /** Where the workspace service is; a link issued after this names it as the host's Solus API. */
   setWorkspaceRoute(url: string | null): void {
     this.workspaceUrl = url
   }
 
-  /** The Solus API the links issued now name; a scenario that replaces it puts it back. */
   get workspaceRoute(): string | null {
     return this.workspaceUrl
   }
 
-  /** A Solus API access token for a member: `aud: urn:solus:api`, `hostKind: api`. */
   issueWorkspaceGrant(persona: SignedInPersona, ttlSeconds?: number): string {
     return this.mint(persona, { hostId: SOLUS_API_AUDIENCE, hostKind: 'api', ttlSeconds })
   }
 
-  /**
-   * What a token exchange answers: a token the host `hostId` holds to act for the
-   * member in the organization. A scenario that seeds the Solus API as a host would
-   * uses it directly.
-   */
   issueDelegatedToken(hostId: string, persona: OrganizationMember, grantId = `${persona.id}-grant`): string {
     return this.signDelegated(hostId, persona, { organizationId: persona.organizationId }, grantId)
   }
 
-  /** A delegated token: the acting host in `act`, the client grant it was made from, and its scope's standing. */
   private signDelegated(hostId: string, persona: SignedInPersona, scope: Delegation['scope'], grantId: string): string {
     const nowSeconds = Math.floor(Date.now() / 1000)
     this.minted += 1
@@ -431,9 +335,6 @@ export class LabIssuer {
         sendJson(response, 200, issued.link)
         return
       }
-      // A host the Lab never issued a link to (the hand-written record) gets 404:
-      // "unknown", which keeps its link. A wrong token on a bootstrapped host is 401:
-      // superseded, exactly what the real directory answers.
       sendJson(response, issued ? 401 : 404, { error: issued ? 'invalid_host_credential' : 'host_not_found' })
       return
     }
@@ -441,12 +342,6 @@ export class LabIssuer {
     response.end()
   }
 
-  /**
-   * A host's standing (`GET /v1/hosts/:id/organizations`). A registration that names an
-   * organization is a cloud machine's: nobody owns it, and it works for that one
-   * organization. Every other host is alice's personal host, with the organization she
-   * shared it with, if any.
-   */
   private standingOf(hostId: string): HostOrganizationsResponse {
     const cloudOrganizationId = this.links.get(hostId)?.organizationId
     const organizationId = cloudOrganizationId ?? this.sharedOrganizations.get(hostId)
@@ -461,12 +356,6 @@ export class LabIssuer {
     }
   }
 
-  /**
-   * `POST /v1/hosts/enroll`: a host registers the key it made with the ticket of its
-   * link code. The ticket works once. The key that used it gets the same answer again,
-   * so a host whose answer was lost can ask again. The registration says what the
-   * ticket was issued for; the host is not linked yet.
-   */
   private async handleEnroll(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = enrollHostRequestSchema.safeParse(JSON.parse((await readBody(request)) || 'null'))
     if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
@@ -477,10 +366,8 @@ export class LabIssuer {
       const isSameKey = ticket.enrolled.publicJwk.x === publicJwk.x && ticket.enrolled.publicJwk.y === publicJwk.y
       return isSameKey ? sendJson(response, 200, ticket.enrolled.answer) : sendJson(response, 401, { error: 'invalid_ticket' })
     }
-    // The address the machine's operator gave, else the one the control plane has.
     const address = parsed.data.address ?? ticket.address
     if (address !== undefined && !isMachineAddress(address)) return sendJson(response, 400, { error: 'machine_address_invalid' })
-    // Registering a host id again advances its generation: the earlier registration is superseded.
     const generation = (this.links.get(ticket.hostId)?.link.generation ?? 0) + 1
     const registration = this.issueRegistration(ticket.hostId, generation, { publicJwk, organizationId: ticket.organizationId, address, link: { desired: 'unlinked', tunnel: null } }, ticket.hasManagedCompute === true)
     const answer: EnrollHostResponse = { registration, oauthClient: { clientId: hostClientId(ticket.hostId) } }
@@ -488,11 +375,6 @@ export class LabIssuer {
     sendJson(response, 200, answer)
   }
 
-  /**
-   * `POST /v1/hosts/:id/link` with the host's control token: turn the link on. A host
-   * with an address is reached there, so the answer has no connector token. Any other
-   * cloud machine gets a tunnel and its connector token.
-   */
   private async handleLink(issued: IssuedLink, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = linkHostRequestSchema.safeParse(JSON.parse((await readBody(request)) || 'null'))
     if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
@@ -502,7 +384,6 @@ export class LabIssuer {
     sendJson(response, 200, issued.address ? { tunnel } : { tunnel, connectorToken: LAB_CONNECTOR_TOKEN })
   }
 
-  /** The OAuth token endpoint, for host clients only: client credentials and token exchange. */
   private async handleToken(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const refuse = (status: number, error: string, description: string) => sendJson(response, status, { error, error_description: description })
     let body = ''
@@ -525,12 +406,10 @@ export class LabIssuer {
     }
     const subject = this.verified(form.subject_token)
     if (!subject || !tokenAudiences(subject).includes(hostAudience(client.hostId))) return refuse(400, 'invalid_grant', 'The subject token is not for this host.')
-    // A person's own token only, never a delegated one; the delegation keeps its grant.
     if (subject.act || !subject.grant_id) return refuse(400, 'invalid_grant', 'The subject is not a person\'s token.')
     const scope = form.delegation_scope === 'personal' && !form.organization_id ? 'personal' as const
       : form.organization_id && !form.delegation_scope ? { organizationId: form.organization_id } : null
     if (!scope) return refuse(400, 'invalid_request', 'Name one scope: an organization or personal.')
-    // `personal` is the owner's alone (hostReach on the real account plane); a cloud machine has no owner.
     if (scope === 'personal' && subject.access !== 'owner') return refuse(400, 'invalid_grant', 'not_the_owner')
     const delegation: Delegation = { hostId: client.hostId, userId: subject.sub, scope, grantId: subject.grant_id }
     const checked = this.liveCheck(delegation)
@@ -539,7 +418,6 @@ export class LabIssuer {
     sendJson(response, 200, { access_token: this.signDelegated(client.hostId, checked.persona, scope, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS, issued_token_type: ACCESS_TOKEN_TYPE })
   }
 
-  /** A token for a delegation the issuer keeps, asked with the host's control token; the live check runs on every ask. */
   private async handleDelegationToken(hostId: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (!this.controlCaller(hostId, request.headers.authorization)) return sendJson(response, 401, { error: 'invalid_host_credential' })
     let body = ''
@@ -549,7 +427,6 @@ export class LabIssuer {
     const { userId, scope, resource } = parsed.data
     const delegation = this.delegations.get(delegationKey(hostId, userId, scope))
     if (!delegation) return sendJson(response, 403, { error: 'no_delegation', solus_refusal: 'no_delegation' })
-    // The Lab mints no token for another host.
     if (resource !== SOLUS_API_AUDIENCE && resource !== ACCOUNT_AUDIENCE) return sendJson(response, 403, { error: 'host_not_reachable', solus_refusal: 'host_not_reachable' })
     const checked = this.liveCheck(delegation)
     if ('error' in checked) {
@@ -559,7 +436,6 @@ export class LabIssuer {
     sendJson(response, 200, { access_token: this.signDelegated(hostId, checked.persona, scope, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS })
   }
 
-  /** The live check, at the exchange and at every token: the person, and in an organization their membership and the host's. */
   private liveCheck(delegation: Delegation): { persona: SignedInPersona } | { error: string; error_description: string; solus_refusal: string } {
     const personas: readonly Persona[] = Object.values(PERSONAS)
     const persona = personas.find((candidate): candidate is SignedInPersona => candidate.kind !== 'guest' && candidate.userId === delegation.userId)
@@ -573,7 +449,6 @@ export class LabIssuer {
     return { persona }
   }
 
-  /** The host whose key signed this client assertion (`private_key_jwt`), or null. */
   private clientOf(fields: Record<string, string>): { hostId: string; generation: number } | null {
     const parsed = clientAssertionSchema.safeParse(fields)
     if (!parsed.success) return null
@@ -590,7 +465,6 @@ export class LabIssuer {
     return null
   }
 
-  /** Whether a bearer is this host's control token for its current link. */
   private controlCaller(hostId: string, authorization: string | undefined): boolean {
     const token = authorization?.replace(/^Bearer\s+/i, '') ?? ''
     const [header, body, signature] = token.split('.')
@@ -601,7 +475,6 @@ export class LabIssuer {
     return claims.success && claims.data.host_id === hostId && claims.data.host_generation === issued.link.generation && claims.data.exp > Date.now() / 1000
   }
 
-  /** The claims of a token this issuer signed and that has not run out, or null. */
   private verified(token: string): AccessTokenClaims | null {
     const [header, body, signature] = token.split('.')
     if (!header || !body || !signature) return null
@@ -611,11 +484,6 @@ export class LabIssuer {
     return claims.success && claims.data.exp > Date.now() / 1000 ? claims.data : null
   }
 
-  /**
-   * One access token per dial, exactly as the account plane would issue it for this
-   * persona's client grant: for one host (`hostAudience`), or for the Solus API when
-   * `hostId` is `SOLUS_API_AUDIENCE`. A member's lists the organization it reaches.
-   */
   mint(persona: SignedInPersona, options: MintOptions): string {
     const nowSeconds = Math.floor(Date.now() / 1000)
     this.minted += 1

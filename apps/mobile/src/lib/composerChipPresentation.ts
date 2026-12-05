@@ -20,10 +20,6 @@ interface ContextChipPresentation {
   readonly icon: ContextChipIcon | null;
 }
 
-/**
- * These are the sRGB form of the same OKLCH set web uses, so a chip looks the same on every
- * surface. See `ContextChip.tsx`.
- */
 const CONTEXT_CHIP_PRESENTATIONS = {
   image: { accent: "#0090cd", icon: "image" },
   video: { accent: "#d06217", icon: "film" },
@@ -46,9 +42,7 @@ const CONTEXT_CHIP_PRESENTATIONS = {
     accent: "#009c96",
     icon: "messages-square",
   },
-  // A machine: the record carries only its identity, so every machine wears one glyph.
   environment: { accent: "#3f9a4f", icon: "server" },
-  // An earlier response the message replies to. Mobile shows it as a plain labelled chip.
   response: { accent: "#7f8793", icon: null },
 } as const satisfies Record<string, ContextChipPresentation>;
 
@@ -56,12 +50,6 @@ const CHIP_CONTRAST = 5;
 
 const readableChipAccents = new Map<string, string>();
 
-/**
- * A chip keeps one color per theme so it looks the same in a message, a reply and the composer,
- * which means it must read on all of them; the user bubble is usually the hardest. A surface
- * whose text is the opposite shade, like Material You's primary-colored light bubble, can't share
- * a color with the canvas, so chips are matched only against surfaces like the one they sit on.
- */
 export function contextChipAccent(
   accent: string | undefined,
   theme: MobileThemeVariables,

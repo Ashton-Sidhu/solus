@@ -5,45 +5,27 @@ import type { UplinkStatus } from '@solus/contracts/uplink'
 import type { FetchLike } from '../../admission/access-tokens'
 import type { ConnectorFacts } from './connector'
 
-/**
- * The host tests its own connection (docs/plans/host-readiness.md). It sees what no
- * client can see: the connector, the proxied listener, port 7844, and how its public
- * address answers from here. It cannot test another device's network, so `device` is
- * always `unknown`. Nothing here runs unless a caller requests the test
- * or the Access tab.
- */
 
-/**
- * `cloudflared` finds the edge through the SRV record
- * `_v2-origintunneld._tcp.argotunnel.com`, which names these two hosts. QUIC and
- * HTTP/2 both use the port.
- */
 const TUNNEL_EDGE_HOSTS = ['region1.v2.argotunnel.com', 'region2.v2.argotunnel.com']
 const TUNNEL_EDGE_PORT = 7844
 const EDGE_CONNECT_TIMEOUT_MS = 5_000
 const ADDRESS_TIMEOUT_MS = 8_000
 const LISTENER_TIMEOUT_MS = 3_000
 const dnsErrorSchema = z.object({ code: z.enum(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME']) })
-/** `fetch` wraps the resolver's error, on Node as its cause. */
 const dnsFailureSchema = z.union([dnsErrorSchema, z.object({ cause: dnsErrorSchema })])
 
 const healthSchema = z.object({ installationId: z.string() })
 
-/** What one read of an address gave. `installationId` is set when it answered as a Solus host. */
 export type AddressProbe =
   | { kind: 'status'; status: number; installationId: string | null }
   | { kind: 'dns-failed' | 'timeout' | 'network-error' }
 
-/** Everything one test learned. Null means that the step did not run. */
 export interface SelfTestFacts {
   installationId: string
   registered: boolean
-  /** The public address; null while the host is not linked. */
   hostname: string | null
-  /** Why the link or its connector failed, as the host last recorded it. */
   linkError: string | null
   isTunnelTurnedOffByPolicy: boolean
-  /** Null on a link with no connector: the host is reached at its own address. */
   connector: ConnectorFacts | null
   listener: { expectedPort: number; boundPort: number; isAnswering: boolean | null } | null
   cloud: AddressProbe | null
@@ -76,7 +58,6 @@ function problem(stage: HostSelfTestProblem['stage'], cause: HostSelfTestCause, 
 
 const RESTART_FIX = 'Restart the host, then check its status.'
 
-/** What this machine alone can say is wrong, before any answer from outside. */
 function localProblem({ connector, listener, linkError }: SelfTestFacts): HostSelfTestProblem | null {
   if (listener && listener.boundPort !== listener.expectedPort) {
     return problem('host', 'port-conflict', `Port ${listener.expectedPort} is in use on this machine, so the tunnel cannot reach Solus.`, 'Free the port and restart Solus, or turn the link off and on again.')
@@ -90,10 +71,6 @@ function localProblem({ connector, listener, linkError }: SelfTestFacts): HostSe
   return null
 }
 
-/**
- * The edge test is TCP only. With connections up, a 502 from a working tunnel, or DNS
- * that already fails, a failed TCP test would hide the real cause.
- */
 function edgeProblem({ connector, endpoint, isEdgeReachable, exitNode }: SelfTestFacts): HostSelfTestProblem | null {
   if (isEdgeReachable !== false || statusOf(endpoint) === 502 || connector?.readyConnections || endpoint?.kind === 'dns-failed') return null
   return problem(
@@ -107,7 +84,6 @@ function edgeProblem({ connector, endpoint, isEdgeReachable, exitNode }: SelfTes
   )
 }
 
-/** What the public address answered, read as a cause. Null when it answered as this host. */
 function addressProblem(facts: SelfTestFacts): HostSelfTestProblem | null {
   const { connector, endpoint, hostname, listener, exitNode } = facts
   const status = statusOf(endpoint)
@@ -127,7 +103,6 @@ function addressProblem(facts: SelfTestFacts): HostSelfTestProblem | null {
   if (connector?.readyConnections === 0) {
     return problem('tunnel', 'connector-connecting', 'cloudflared has not connected to Cloudflare yet.', 'Wait a minute. If it stays, check the network and read the server log with `solus logs`.')
   }
-  // Cloudflare answers 530 (error 1033) when the tunnel has no live connector.
   if (status === 530) return problem('tunnel', 'no-connector', 'Cloudflare has no live connection from this machine for the tunnel.', RESTART_FIX)
   if (status !== null) return problem('tunnel', 'unexpected-answer', `The address answered with HTTP ${status}.`, RESTART_FIX)
   return problem(
@@ -139,7 +114,6 @@ function addressProblem(facts: SelfTestFacts): HostSelfTestProblem | null {
   )
 }
 
-/** Why the tunnel path fails, in the order that names the real cause. Null when the address answered as this host. */
 function tunnelProblem(facts: SelfTestFacts): HostSelfTestProblem | null {
   return localProblem(facts) ?? edgeProblem(facts) ?? addressProblem(facts)
 }
@@ -163,7 +137,6 @@ function tunnelDetail(facts: SelfTestFacts, found: HostSelfTestProblem | null): 
   return `${connector.readyConnections} connection${connector.readyConnections === 1 ? '' : 's'}, ${connector.protocol === 'http2' ? 'HTTP/2' : 'protocol chosen by cloudflared'}`
 }
 
-/** A problem past the tunnel can still prove it: an answer through it shows that it works. */
 function tunnelResult(facts: SelfTestFacts, found: HostSelfTestProblem | null): ConnectionStageResult {
   if (found?.stage === 'tunnel') return 'failed'
   if (facts.hostname === null) return 'unknown'
@@ -173,11 +146,9 @@ function tunnelResult(facts: SelfTestFacts, found: HostSelfTestProblem | null): 
 }
 
 function hostResult(facts: SelfTestFacts, found: HostSelfTestProblem | null): ConnectionStageResult {
-  // The server that runs this test answers. Linked, the tunnel also needs its proxied listener.
   return found?.stage === 'host' || facts.listener?.isAnswering === false ? 'failed' : 'ok'
 }
 
-/** What the rows under the stages show. */
 function shownFacts(facts: SelfTestFacts): HostSelfTest['facts'] {
   const shown: HostSelfTest['facts'] = []
   if (facts.hostname) shown.push({ label: 'Address', value: facts.hostname })
@@ -190,7 +161,6 @@ function shownFacts(facts: SelfTestFacts): HostSelfTest['facts'] {
   return shown
 }
 
-/** Turns what one test learned into the answer that every surface shows. */
 export function classifySelfTest(facts: SelfTestFacts, checkedAt: number): HostSelfTest {
   const cloud = cloudProblem(facts)
   const isLinked = facts.hostname !== null
@@ -220,8 +190,6 @@ export function classifySelfTest(facts: SelfTestFacts, checkedAt: number): HostS
     },
   ]
   const reachable = isLinked ? pathProblem === null : null
-  // A failed cloud with a failed tunnel is usually one cause: this machine's network.
-  // The first failed stage is the problem, and the tunnel's reason stays beside it.
   const first = cloud ? { ...cloud, hint: pathProblem?.reason ?? null } : pathProblem
   return { checkedAt, reachable, summary: summaryOf(facts, reachable, first), stages, problem: first, facts: shownFacts(facts) }
 }
@@ -235,7 +203,6 @@ function summaryOf(facts: SelfTestFacts, reachable: boolean | null, first: HostS
   return 'This machine is not linked. Clients connect to it directly.'
 }
 
-/** One read of an address. Never rejects. */
 export async function probeAddress(fetchImpl: FetchLike, url: string, timeoutMs: number): Promise<AddressProbe> {
   try {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' })
@@ -263,10 +230,8 @@ function canOpenTcp(host: string, port: number): Promise<boolean> {
 export interface HostSelfTestDeps {
   installationId: () => string
   status: () => UplinkStatus
-  /** The link has no connector: the host is reached at its own address. */
   isReachedDirectly: () => boolean
   isTunnelTurnedOffByPolicy: () => boolean
-  /** The port the proxied listener is bound to; 0 when the bind failed. */
   boundPort: () => number
   connector: () => ConnectorFacts
   exitNode: () => Promise<{ name: string | null } | null>
@@ -275,7 +240,6 @@ export interface HostSelfTestDeps {
   now?: () => number
 }
 
-/** The proxied listener answers as this host, the way `cloudflared` reaches it. Null when the port is not bound here. */
 async function readListener(deps: HostSelfTestDeps, fetchImpl: FetchLike, port: number): Promise<boolean | null> {
   if (deps.boundPort() !== port) return null
   const probe = await probeAddress(fetchImpl, `http://127.0.0.1:${port}/health`, LISTENER_TIMEOUT_MS)
@@ -313,7 +277,6 @@ async function gatherFacts(deps: HostSelfTestDeps): Promise<SelfTestFacts> {
   }
 }
 
-/** One test at a time: a second request gets the answer of the test that is running. */
 export function createHostSelfTest(deps: HostSelfTestDeps): () => Promise<HostSelfTest> {
   let running: Promise<HostSelfTest> | null = null
   return () => {

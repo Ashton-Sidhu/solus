@@ -7,41 +7,16 @@ import { atlassianApiTokenAuthorization, atlassianApiTokenBaseUrl } from '@solus
 
 const log = createLogger('main', 'atlassian-api')
 
-/**
- * The one way anything in Solus reaches Atlassian's Jira issues.
- *
- * An OAuth grant is spent against `api.atlassian.com/ex/<product>/<cloudId>`
- * rather than the site hostname, which is why `cloudId` is the persisted site
- * identity. Callers never think about the base URL, the header, or expiry:
- * `currentCredential()` refreshes first, and this function builds the rest.
- *
- * What a failure *means* is the caller's, though: the task engine needs an auth
- * marker to freeze a link, the doc layer needs its own unavailable/conflict
- * types. So this door stays provider-neutral and hands each caller the status
- * and the reason through `failure`.
- */
 export interface AtlassianRequest {
   product: AtlassianProduct
-  /** The site the call is for. A call whose `cloudId` is not the connected
-   *  site's is refused rather than silently sent somewhere else — page and
-   *  issue ids are per-site, so the wrong site is the wrong document. */
   cloudId: string
-  /** Product-relative, e.g. `/rest/api/3/issue/ACME-1`. */
   path: string
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   query?: Record<string, string>
-  /** JSON, or a `FormData` for the attachment endpoints — sent as multipart
-   *  with the boundary `fetch` derives, plus the XSRF header Atlassian
-   *  requires on every multipart write. */
   body?: unknown
-  /** Turn a refusal into this caller's own domain error. Defaults to a plain
-   *  `AtlassianApiError`, which is right for a caller with nothing to add. */
   failure?: (failure: AtlassianFailure) => Error
 }
 
-/** A refused call, as the caller's error mapper sees it. `401` also covers the
- *  connection preconditions — no grant, wrong site, wrong product — because the
- *  fix for all of them is the same one the caller offers for a rejected token. */
 export interface AtlassianFailure {
   status: number
   detail: string
@@ -59,44 +34,25 @@ interface AtlassianConnectedSite {
   siteUrl: string
 }
 
-/** The connected site for a product, or null when the grant does not reach it.
- *  Used to bind a project before any ticket exists, and to address the site by
- *  hostname for links people click. */
 export async function connectedSite(product: AtlassianProduct): Promise<AtlassianConnectedSite | null> {
   const credential = await currentCredential()
   if (!credential || !credential.products.includes(product)) return null
   return { cloudId: credential.cloudId, siteUrl: credential.siteUrl }
 }
 
-/** The hostname for one specific site, or null when that is not the connected
- *  one — a link to somewhere the user is not signed in would only mislead. */
 export async function connectedSiteUrl(cloudId: string): Promise<string | null> {
   const credential = await currentCredential()
   return credential && credential.cloudId === cloudId ? credential.siteUrl : null
 }
 
-/** A response body nothing reads — a 204 from an issue update or a transition.
- *  Named so a call that ignores its answer says so. */
 export const IGNORED_RESPONSE = z.unknown()
 
-/**
- * How many calls this process has open to Atlassian at once.
- *
- * Atlassian rate-limits per user, so parallelism past a handful buys nothing and
- * costs the whole connection a cool-down. Every fan-out in Solus — importing a
- * list of issues, polling several bound scopes — funnels through here, so the
- * limit is set once rather than argued about at each call site.
- */
 const MAX_CONCURRENT_REQUESTS = 5
-/** The cool-down after a 429 is capped: a server asking for ten minutes should
- *  not silently freeze the task engine for ten minutes. */
 const MAX_COOLDOWN_MS = 60_000
 const DEFAULT_COOLDOWN_MS = 5_000
 
 let activeRequests = 0
 const waiting: (() => void)[] = []
-/** When the next call may be sent. Set by a 429 and shared by every caller, so
- *  one refusal pauses the connection instead of each call discovering it. */
 let cooldownUntil = 0
 
 function sleep(ms: number): Promise<void> {
@@ -118,12 +74,6 @@ function releaseSlot(): void {
   waiting.shift()?.()
 }
 
-/**
- * Seconds Atlassian asks us to wait. `Retry-After` is the documented header;
- * `X-RateLimit-Reset` is an absolute time some endpoints send instead. Neither
- * is guaranteed, hence a default — waiting a fixed few seconds is always better
- * than retrying into the same wall.
- */
 function cooldownFor(response: Response): number {
   const retryAfter = Number(response.headers.get('retry-after'))
   if (Number.isFinite(retryAfter) && retryAfter > 0) {
@@ -204,9 +154,6 @@ export async function atlassianRequest<Schema extends z.ZodType>(
 
   let response = await send()
   if (response.status === 429) {
-    // One retry, after the wait Atlassian asked for. Every other caller waits
-    // with us, so the retry meets a budget that has actually recovered. A second
-    // 429 is a real refusal and is reported as one rather than retried into.
     const wait = cooldownFor(response)
     cooldownUntil = Math.max(cooldownUntil, Date.now() + wait)
     log.warn('atlassian_rate_limited', {
@@ -219,9 +166,6 @@ export async function atlassianRequest<Schema extends z.ZodType>(
   if (!response.ok) {
     const detail = await describeFailure(response, request)
     if (response.status === 401 || response.status === 403) {
-      // A refused write is almost always a scope the grant does not carry, and
-      // the token names which ones it does. Logged rather than shown: the user
-      // can only act on "sign in again", but this says whether that will help.
       log.warn('atlassian_request_refused', {
         product: request.product,
         method: request.method ?? 'GET',
@@ -234,29 +178,16 @@ export async function atlassianRequest<Schema extends z.ZodType>(
     }
     throw fail(response.status, detail)
   }
-  // 204 on a transition or a field write: nothing to parse, and the caller
-  // re-reads rather than trusting an empty body.
   if (response.status === 204) return schema.parse(undefined)
   return schema.parse(await response.json())
 }
 
-/**
- * Jira answers a rejected write with the field-level reason, which is the only
- * useful thing to show a user whose sync just failed. Anything else falls back
- * to the status code.
- */
 const jiraErrorPayloadSchema = z.object({
   errorMessages: z.array(z.string()).optional(),
   errorMessage: z.string().optional(),
-  /** Jira's per-field rejections, e.g. `{ priority: "Field 'priority' cannot be set" }`. */
   errors: z.record(z.string(), z.string()).optional(),
 })
 
-/**
- * Some endpoints answer in another dialect — a flat `statusCode`/`message`
- * pair. Reading only Jira's dialect turned its refusals into a bare status
- * code with the reason discarded.
- */
 const classicErrorPayloadSchema = z.object({
   statusCode: z.number().optional(),
   message: z.string(),
@@ -264,8 +195,6 @@ const classicErrorPayloadSchema = z.object({
 
 async function describeFailure(response: Response, request: AtlassianRequest): Promise<string> {
   if (response.status === 429) {
-    // Named, because "HTTP 429" on a task card tells the user nothing they can
-    // act on, and the honest advice is simply to wait.
     return 'Atlassian is rate limiting this connection. Solus will retry shortly.'
   }
   const fallback = `Atlassian refused ${request.method ?? 'GET'} ${request.path} (HTTP ${response.status}).`

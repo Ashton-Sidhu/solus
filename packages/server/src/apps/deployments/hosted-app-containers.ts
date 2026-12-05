@@ -14,23 +14,12 @@ import type { AppPlatform, ManagementFetch } from './app-platform'
 
 const log = createLogger('apps', 'hosted-app-containers.ts')
 
-/** A version that starts applies its migrations. */
 const MANAGE_TIMEOUT_MS = 3 * 60_000
 
-/** The platform of this host, with the way to a container that runs. */
 export type HostedContainerPlatform = Pick<AppPlatform, 'readiness' | 'run' | 'status' | 'logs' | 'remove'> & {
-  /** Where this host reaches the runtime of a container; null when no container of the app runs. */
   origin(appId: string): Promise<string | null>
 }
 
-/**
- * The containers this host runs for the apps of another Solus
- * (docs/plans/app-deploy.md §8.5). The owner publishes an app of one host to
- * another host of theirs: that Solus asks this one to run the container, and
- * sends each request of the management API through it. This host knows
- * nothing of the app: it holds no record, no key, and no version. Only the
- * owner of this host asks, because a container is code that runs here.
- */
 export class HostedAppContainers {
   constructor(private readonly platform: HostedContainerPlatform, private readonly fetchImpl: ManagementFetch = fetch) {}
 
@@ -63,14 +52,12 @@ export class HostedAppContainers {
     log.info('hosted_app_container_removed', { appId: request.appId })
   }
 
-  /** Carries one request of the management API to the runtime. The runtime checks the signature; this host adds nothing and reads nothing. */
   async manage(principal: Principal, request: AppContainerManageRequest): Promise<AppContainerManageAnswer> {
     this.assertOwner(principal)
     const origin = await this.platform.origin(request.appId)
     if (!origin) throw new Error('No container of this app runs on this host.')
     const response = await this.fetchImpl(`${origin}${request.path}`, {
       method: request.method,
-      // A request with no signature is the runtime's to refuse.
       headers: { 'content-type': 'application/json', [APP_MANAGEMENT_SIGNATURE_HEADER]: request.signature ?? '' },
       body: request.body ?? undefined,
       signal: AbortSignal.timeout(MANAGE_TIMEOUT_MS),

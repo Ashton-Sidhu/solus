@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import type { Issue } from "@solus/contracts/task-types";
   import { getWorkspaceContext } from "../../contexts";
-  import { linkTabToTask } from "../../contexts/workspace/session-task-link";
+  import { issuesOfTab, linkTabToTask } from "../../contexts/workspace/session-task-link";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
   import * as Command from "../ui/command";
@@ -18,16 +18,9 @@
     tasksOnlyFound,
   } from "../../lib/provider-task-search.svelte";
 
-  /**
-   * Pick the task a session belongs to. The link is made at once, so the
-   * session's pull requests show on the task from then on
-   * (docs/plans/session-pull-requests.md).
-   */
   interface Props {
-    /** Tab whose session is linked. */
     tabId: string;
     onClose: () => void;
-    /** The header icon that anchors the picker, when opened from a conversation. */
     anchor?: HTMLElement | null;
   }
 
@@ -35,18 +28,16 @@
 
   const session = getWorkspaceContext();
   let query = $state("");
+  const linkedIds = $derived(new Set(issuesOfTab(session, tabId).map((task) => task.id)));
   const matchingTasks = $derived(
     session.issuesStore.tasks.filter(
-      (task) => task.category !== "done" && matchesSearch(`${task.title} ${task.reference ?? ""} ${task.id}`, query),
+      (task) => task.category !== "done" && !linkedIds.has(task.id) && matchesSearch(`${task.title} ${task.reference ?? ""} ${task.id}`, query),
     ),
   );
   const sections = $derived(taskPickerSections(matchingTasks));
-  // The host lists at most a part of a large task source. A query also asks
-  // the provider, and the tasks only it found show below the listed ones.
   const providerSearch = new ProviderTaskSearch((text) => session.issuesStore.search(text));
-  const foundTasks = $derived(tasksOnlyFound(providerSearch.results, matchingTasks));
+  const foundTasks = $derived(tasksOnlyFound(providerSearch.results, matchingTasks).filter((task) => !linkedIds.has(task.id)));
 
-  /** The task whose link is in flight. */
   let linkingTaskId = $state<string | null>(null);
 
   let dialogEl = $state<HTMLDivElement | null>(null);
@@ -57,7 +48,6 @@
   });
 
   function close(): void {
-    // Closing clears the prompt that supplies this prop.
     const targetTabId = tabId;
     onClose();
     requestInputFocus({ tabId: targetTabId });
@@ -83,16 +73,13 @@
     return () => providerSearch.cancel();
   });
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => !anchor });
 </script>
 
 {#snippet taskList()}
     <div class="px-3.5 pt-3 pb-1">
-      <span class="font-medium">Link to issue</span>
+      <span class="font-medium">Link an issue</span>
     </div>
-    <!-- The rows filter themselves (`matchesSearch`): the command's own filter
-         moves row DOM nodes behind the keyed lists. -->
     <Command.Root shouldFilter={false}>
       <MenuSearch bind:value={query} placeholder="Search issues" />
       <Command.List class="max-h-[18rem] overflow-y-auto p-1.5">
@@ -118,7 +105,6 @@
             {/each}
           </Command.Group>
         {/each}
-        <!-- The provider matched these itself. -->
         {#if foundTasks.length}
           <Command.Group heading="More results">
             {#each foundTasks as task (task.id)}

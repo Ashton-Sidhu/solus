@@ -7,8 +7,6 @@ import type { PersistedTab } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { homeHost, runHost } from './run-location'
 
-/** One tab snapshot builder for desktop and web. Reload state must not diverge
- * because two client entry points copied this mapping independently. */
 export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[] {
   const knownHosts = hostCatalog.hosts()
   return session.tabOrder
@@ -16,7 +14,6 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
     .map((tabId) => {
       const tab = session.tabs[tabId]
       const restoredSession = session.sessionFor(tabId)
-      // A run host that is not current yet has no copy of the conversation.
       const persistedLocation = restoredSession
         ? session.runHosts.persistedLocation(restoredSession)
         : session.defaultRunConfig.location
@@ -49,8 +46,6 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
           : null,
         contextUsage: restoredSession?.contextUsage ? { ...restoredSession.contextUsage } : null,
         organizationId: restoredSession?.organizationId ?? null,
-        // A rate limit belongs to the live server's RateLimitState. Do not
-        // restore it after that server has restarted and lost the state.
         status: restoredSession?.status === 'rate_limited'
           ? 'idle'
           : restoredSession?.status ?? 'idle',
@@ -63,7 +58,6 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
     })
 }
 
-/** What a fork that has no provider thread yet keeps across a reload. */
 function pendingForkOf(session: Session): NonNullable<PersistedTab['pendingFork']> {
   const pendingFork: NonNullable<PersistedTab['pendingFork']> = {
     messages: session.messages,
@@ -73,7 +67,6 @@ function pendingForkOf(session: Session): NonNullable<PersistedTab['pendingFork'
   return pendingFork
 }
 
-/** A session with no dated message yet has no start to keep. */
 function knownStartedAt(session: Session): number | null {
   const startedAt = firstActivityAt(session)
   return startedAt === Number.MAX_SAFE_INTEGER ? null : startedAt

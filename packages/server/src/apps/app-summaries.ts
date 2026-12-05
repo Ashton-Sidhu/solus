@@ -3,21 +3,15 @@ import { callCountsSince, lastCallTimes, listSchedules, listVersions, type AppRe
 import { lastFinishedRuns } from '../data/apps/app-workflow-store'
 import { readAppSecrets } from './app-secrets'
 
-/**
- * One app as a list shows it (docs/plans/apps.md §9.3): what runs, what waits
- * for a deploy, the calls of the last 24 hours, and what needs the owner.
- */
 
 const DAY_MS = 24 * 60 * 60_000
 
-/** What the batch reads of a list give each app's summary. */
 export interface AppSummaryFacts {
   lastCallAt: number | null
   calls24h: number
   failed24h: number
 }
 
-/** One app's summary, with its own reads of the call log. */
 export async function appSummaryOf(app: AppRecord): Promise<AppSummary> {
   const lastCalls = await lastCallTimes([app.id])
   const counts = await callCountsSince([app.id], Date.now() - DAY_MS)
@@ -56,13 +50,6 @@ export async function appSummary(app: AppRecord, facts: AppSummaryFacts): Promis
   }
 }
 
-/**
- * What needs the owner (§9): the app is stopped, its newest version failed, a
- * secret is not set, or the last run of a schedule or a workflow failed on the
- * active version. A workflow run that failed on an older version waits for a
- * retry on the active version, so it is `workflow-stale`. A schedule that failed
- * on an older version runs again by itself, so it needs no one.
- */
 async function attentionOf(app: AppRecord, active: AppVersionRecord | null, latest: AppVersionRecord | null): Promise<AppAttention[]> {
   const attention: AppAttention[] = []
   if (app.stopped) attention.push({ kind: 'stopped', detail: 'This app is stopped.' })
@@ -83,12 +70,10 @@ async function attentionOf(app: AppRecord, active: AppVersionRecord | null, late
   return attention
 }
 
-/** The last run of each workflow that failed and is not dismissed: on the active version, or on an older one. */
 async function workflowAttention(appId: string, active: AppVersionRecord, activeSince: number): Promise<AppAttention[]> {
   const attention: AppAttention[] = []
   for (const run of await lastFinishedRuns(appId)) {
     if (run.state !== 'failed' || run.dismissedAt !== null) continue
-    // A run from before the host kept its version ran on the active one when it finished after the activation.
     const ranOnActive = run.version === null ? (run.finishedAt ?? 0) >= activeSince : run.version === active.number
     if (ranOnActive) {
       attention.push({ kind: 'workflow-failed', detail: `The workflow ${run.workflow} failed: ${run.error ?? 'no reason was recorded'}`, runId: run.id })

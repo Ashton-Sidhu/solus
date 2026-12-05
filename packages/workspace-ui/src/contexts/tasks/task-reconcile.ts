@@ -1,13 +1,9 @@
 import type { IssueEpic, IssuePlacement, IssuePr, IssueSidebarPrLink } from '@solus/contracts/task-types'
 
-// Whether a re-read carries the same value a task already holds.
-//
-// Every snapshot and detail read answers with a whole task, and most of those
-// reads change nothing. A `$state` write of an equal primitive notifies nobody,
-// so only a task's composite fields need comparing: those arrive with a fresh
-// identity each time, and writing one back would invalidate every derived that
-// reads it — including the sidebar's pull request discovery inputs, whose effect
-// issued the read in the first place.
+
+
+
+
 
 export function sameStrings(
   current: readonly string[] | undefined,

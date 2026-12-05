@@ -14,7 +14,6 @@
   import type { CodeIntelLanguage } from "@solus/contracts/code-intel";
   import { Button } from "../ui/button";
   import SolusToolSettings from "./SolusToolSettings.svelte";
-  import TypeSafeKeySetting from "./TypeSafeKeySetting.svelte";
   import { solusToolsStore } from "./solus-tools.store.svelte";
   import { matchingToolGroups } from "./lib/solus-tool-groups";
   import SettingsSection from "./SettingsSection.svelte";
@@ -40,14 +39,11 @@
   const capabilities = $derived(host.capabilityRecord);
   const isSupported = $derived(supportsSettingsSurface(capabilities, "tools"));
 
-  // One watch feeds both the TypeSafe key group and the Solus tools group.
   $effect(() => {
     const hostId = serverId;
     return untrack(() => solusToolsStore.watch(hostId));
   });
 
-  // Indexers live on the host, not the client: the row answers "can this
-  // host navigate Go" for the machine the settings page is looking at.
   const codeIntelLanguages = $derived(codeIntelStore.hostStatusFor(serverId)?.languages ?? []);
   $effect(() => {
     void codeIntelStore.loadStatus(serverId, api, null, undefined).catch(() => {});
@@ -80,7 +76,6 @@
   const isVisible = (id: string) => settingVisible(searchQuery, settingItems, id);
 
   const codeIntelVisible = $derived(isVisible("code-intel") && codeIntelLanguages.length > 0);
-  const typeSafeVisible = $derived(isVisible("typesafe"));
   const anyVisible = $derived(settingItems.some((s) => isVisible(s.id)) || matchingToolGroups(searchQuery).length > 0);
 </script>
 
@@ -91,8 +86,6 @@
 {:else if !isSupported}
   <SettingsHostUnsupported feature="Code intelligence tools" {hostLabel} />
 {:else}
-<!-- Cmd-click an identifier in a diff or file to see its definition and
-     references. Each language needs its SCIP indexer on this host's PATH. -->
 <SettingsSection {...settingsDefinitions["tools.section-code-intelligence"]} visible={codeIntelVisible}>
   {#each codeIntelLanguages as language (language.language)}
     <SettingsRow
@@ -102,8 +95,6 @@
         : `Install ${language.toolName} to navigate ${language.label} symbols.`}
     >
       {#snippet labelExtra()}
-        <!-- Installed reads as the same check every other live row in Settings
-             uses, not a bespoke pill: a shape, so it survives both themes. -->
         {#if language.toolInstalled}
           <CircleCheckIcon
             size={13}
@@ -150,9 +141,7 @@
 </SettingsSection>
 {/if}
 
-<TypeSafeKeySetting {serverId} visible={typeSafeVisible} />
 
-<!-- Last on purpose: the tool catalog is the longest group on the page. -->
 <SolusToolSettings {serverId} {searchQuery} />
 
 {#if !anyVisible}

@@ -10,7 +10,6 @@ export function makePrompt(overrides?: Partial<Prompt>): Prompt {
 
 export function makeRunConfig(overrides?: Partial<RunConfig>): RunConfig {
   return {
-    // No folder named: a new chat, never the home folder by accident.
     location: newChatLocation(LOCAL_SERVER_ID),
     modelConfig: { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false },
     permissionMode: 'full-access',

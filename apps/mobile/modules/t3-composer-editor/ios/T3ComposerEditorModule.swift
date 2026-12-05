@@ -4,7 +4,6 @@ import UIKit
 enum T3ComposerClipboard {
   static let fragmentType = "app.t3.context-fragment"
 
-  // Pasted thread links become chips in JS; packages/shared/src/threadLinks.ts parses them.
   static func hasThreadLink(_ text: String) -> Bool {
     text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
   }
@@ -94,7 +93,6 @@ enum T3ComposerClipboard {
 
 @ExpoModule("T3ComposerEditor")
 public class T3ComposerEditorModule: Module {
-  // UIPasteboard is main-thread only, so the member is main-actor isolated.
   @JS
   @MainActor
   func writeContextClipboard(text: String, fragment: String) async {

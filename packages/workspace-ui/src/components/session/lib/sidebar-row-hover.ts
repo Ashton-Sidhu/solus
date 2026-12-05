@@ -1,17 +1,8 @@
 import type { PersonalSettings } from '@solus/contracts/settings'
 
-/**
- * What a session row in the sidebar shows when the pointer is on it
- * (docs/plans/sidebar-row-layout.md): its hover actions and the lines of its
- * tooltip. Each is a synced personal setting, `{ shown, hidden }`: the items
- * that show in their order, and the items that do not. An item a stored value
- * does not name takes its default, so an item added later reaches a person
- * who has already made a choice. `{}` is the default.
- */
 
 export type StoredSidebarRowChoices = PersonalSettings['sidebarRowActions']
 
-/** A lane of the editor: the items that show, or the hidden ones. */
 export type SidebarRowChoiceLane = 'shown' | 'hidden'
 
 interface SidebarRowChoiceItem {
@@ -20,7 +11,6 @@ interface SidebarRowChoiceItem {
   readonly isShownByDefault: boolean
 }
 
-// Ids are stored in personal settings: never rename one. The default order.
 export const SIDEBAR_ROW_ACTIONS = [
   { id: 'pin', label: 'Pin', isShownByDefault: true },
   { id: 'snooze', label: 'Snooze', isShownByDefault: true },
@@ -38,8 +28,7 @@ export const SIDEBAR_ROW_ACTIONS = [
 
 export type SidebarRowActionId = (typeof SIDEBAR_ROW_ACTIONS)[number]['id']
 
-// Ids are stored in personal settings: never rename one. The default order.
-// The title always shows: it names the session.
+
 export const SIDEBAR_TOOLTIP_ITEMS = [
   { id: 'project', label: 'Project', isShownByDefault: true },
   { id: 'task', label: 'Task', isShownByDefault: true },
@@ -59,8 +48,6 @@ export type SidebarTooltipItemId = (typeof SIDEBAR_TOOLTIP_ITEMS)[number]['id']
 export interface SidebarRowChoices<Id extends string> {
   readonly shown: readonly Id[]
   readonly hidden: readonly Id[]
-  /** Stored ids this client does not know, kept in their list so a save here
-   *  never erases a newer client's choice. */
   readonly foreign: { readonly shown: readonly string[]; readonly hidden: readonly string[] }
 }
 
@@ -91,7 +78,6 @@ export function resolveSidebarRowChoices<Id extends string>(catalog: Catalog<Id>
   return { shown, hidden, foreign: { shown: foreignShown, hidden: foreignHidden } }
 }
 
-/** What to save. The default saves as `{}`. */
 export function storedSidebarRowChoices<Id extends string>(catalog: Catalog<Id>, choices: SidebarRowChoices<Id>): StoredSidebarRowChoices {
   const defaults = resolveSidebarRowChoices(catalog, {})
   const isDefault =
@@ -112,7 +98,6 @@ export function laneOfSidebarRowChoice<Id extends string>(choices: SidebarRowCho
   return choices.hidden.includes(id) ? 'hidden' : null
 }
 
-/** The choices after `id` moves to `index` of `lane`. An index past the end appends. */
 export function moveSidebarRowChoice<Id extends string>(choices: SidebarRowChoices<Id>, id: Id, lane: SidebarRowChoiceLane, index: number): SidebarRowChoices<Id> {
   if (laneOfSidebarRowChoice(choices, id) === null) return choices
   const shown = choices.shown.filter((candidate) => candidate !== id)
@@ -122,11 +107,6 @@ export function moveSidebarRowChoice<Id extends string>(choices: SidebarRowChoic
   return { shown, hidden, foreign: choices.foreign }
 }
 
-/**
- * The choices after a drop of `id` into gap `insertion` of `lane`, where the
- * gaps count the lane's items with the dragged one still in it. The same
- * object when the drop leaves the item where it is.
- */
 export function dropSidebarRowChoice<Id extends string>(choices: SidebarRowChoices<Id>, id: Id, lane: SidebarRowChoiceLane, insertion: number): SidebarRowChoices<Id> {
   const from = laneOfSidebarRowChoice(choices, id)
   if (from === null) return choices
@@ -136,10 +116,6 @@ export function dropSidebarRowChoice<Id extends string>(choices: SidebarRowChoic
   return moveSidebarRowChoice(choices, id, lane, index)
 }
 
-/**
- * A keyboard move: left and right go one place along the lane; up goes to
- * Shown and down to Hidden, at the same place. Null when it cannot move that way.
- */
 export function stepSidebarRowChoice<Id extends string>(
   choices: SidebarRowChoices<Id>,
   id: Id,
@@ -157,11 +133,6 @@ export function stepSidebarRowChoice<Id extends string>(
   return target === lane ? null : moveSidebarRowChoice(choices, id, target, at)
 }
 
-/**
- * The choices of a stored value, the same object while the value is the same.
- * Every row and tooltip reads it, so a settings refresh that rewrites an equal
- * value must not hand each one a new object.
- */
 function choicesReader<Id extends string>(catalog: Catalog<Id>): (stored: StoredSidebarRowChoices) => SidebarRowChoices<Id> {
   let cachedKey: string | null = null
   let cached = resolveSidebarRowChoices(catalog, {})
@@ -179,9 +150,7 @@ export const sidebarRowActionsOf = choicesReader(SIDEBAR_ROW_ACTIONS)
 export const DEFAULT_SIDEBAR_ROW_ACTIONS = resolveSidebarRowChoices(SIDEBAR_ROW_ACTIONS, {})
 export const sidebarTooltipItemsOf = choicesReader(SIDEBAR_TOOLTIP_ITEMS)
 
-/** The facts of one row that decide which of its shown actions it can offer. */
 export interface SidebarRowActionFacts {
-  /** A conversation of the row's session is open here. */
   readonly hasTab: boolean
   readonly canPin: boolean
   readonly isPinned: boolean
@@ -190,7 +159,6 @@ export interface SidebarRowActionFacts {
   readonly isDone: boolean
   readonly isRunning: boolean
   readonly isUnread: boolean
-  /** The reader may prompt, stop, and rename the session (not a read-only share). */
   readonly canDrive: boolean
 }
 
@@ -209,13 +177,10 @@ const ACTION_AVAILABILITY = {
   more: () => true,
 } satisfies Record<SidebarRowActionId, (facts: SidebarRowActionFacts) => boolean>
 
-/** Whether the row can offer action `id` now. A row offers only one of
- *  Snooze and Wake, and one of Mark done and Reopen. */
 export function isSidebarRowActionAvailable(id: SidebarRowActionId, facts: SidebarRowActionFacts): boolean {
   return ACTION_AVAILABILITY[id](facts)
 }
 
-/** The person changed the session row from its default: its layout, its hover actions, or its tooltip. */
 export function isSidebarRowCustomized(
   settings: Pick<PersonalSettings, 'sidebarRowLayout' | 'sidebarRowActions' | 'sidebarTooltipItems'>,
 ): boolean {

@@ -5,12 +5,6 @@
   import { PAGE_SOFT_ICON_BTN } from "../../lib/page-chrome";
   import { manageToggleHint, problemsLabel, type AppProblem, type AppSurfaceView } from "./lib/app-view";
 
-  /**
-   * The Manage button of the app header (docs/plans/apps.md §9.1): a pill like
-   * the other panes' header controls, pressed while the Manage page shows.
-   * While the app has a problem, its icon is an alert: red for an error, amber
-   * when the only problems are secrets that are not set.
-   */
   interface Props {
     view: AppSurfaceView;
     problemCount: number;

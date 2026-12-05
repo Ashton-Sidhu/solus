@@ -18,14 +18,12 @@ export function setHostPairingTools(next: HostPairings | null): void { pairings 
 
 function forOwner(): HostPairings {
   const principal = workspaceToolAuthority()
-  // No ambient/system fallback: a background agent cannot create owner access.
   if (!principal || !isHostOwner(principal) || principal.via !== 'local') throw new Error('Only a locally authorized owner session can manage host pairings.')
   if (!permissionsAllow(permissionsFor(principal), 'host.local.reach')) throw new Error('This host does not allow local host reach.')
   if (!pairings) throw new Error('Host pairing is not available on this server.')
   return pairings
 }
 
-/** Whether the caller may add a paired host here (`add_host` without an organization). */
 export function mayPairHosts(): boolean {
   try {
     forOwner()
@@ -35,7 +33,6 @@ export function mayPairHosts(): boolean {
   }
 }
 
-/** The origin of an address the agent was given; a pair link's token or a path is dropped. */
 function askedOrigin(url: string): string {
   const parsed = new URL(normalizeServerUrl(url))
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('url must be an http or https address, for example http://10.10.1.10:3000.')
@@ -46,7 +43,6 @@ function originOf(url: string): string | null {
   try { return new URL(normalizeServerUrl(url)).origin } catch { return null }
 }
 
-/** An online host that the ask names: by its address, or by its exact name or id. */
 function reachedMatch(hosts: ListedRemoteHost[], ask: AddMachineAsk): ListedRemoteHost | undefined {
   const hint = ask.hint?.trim().toLowerCase()
   return hosts.find((host) => host.status === 'online' && (
@@ -57,7 +53,6 @@ function reachedMatch(hosts: ListedRemoteHost[], ask: AddMachineAsk): ListedRemo
 
 const hostFacts = ({ id, installationId, name, status, source }: ListedRemoteHost) => ({ id, installationId, name, status, source })
 
-/** Shows the Add machine card and waits for its answer; null when the run stops first. */
 async function askOnCard(context: AgentToolContext, ask: AddMachineAsk): Promise<Record<string, string> | null> {
   const questionId = `host-link-${crypto.randomUUID()}`
   const answers = await new Promise<Record<string, string> | null>((answer) => {
@@ -73,11 +68,9 @@ async function askOnCard(context: AgentToolContext, ask: AddMachineAsk): Promise
       questionId,
       kind: 'host-link',
       hostLink: ask,
-      // A client that does not know the kind still shows what the agent asks.
       questions: [{ header: 'Add a machine', question: ask.reason, options: [], multiSelect: false }],
     })
   })
-  // A `host-link` answer is not a `question_answered`; this closes the card on every client.
   context.emit({ type: 'permission_resolved', questionId })
   return answers
 }
@@ -92,38 +85,27 @@ const addHostFields = {
   provider: z.enum(['claude', 'codex', 'agy']).optional().describe('Waits for its sign-in there.'),
 }
 
-/** How long the Sign in card waits between two reads of the new host. A seat change there reads at once. */
 export const SIGN_IN_POLL_MS = 4_000
 
 type ProviderState = 'ready' | 'needs-sign-in' | 'not-installed'
 
-/** What the agent learns about each provider on the new host. No account or credential is in it. */
 function providerStates(agents: HostReadiness['agents']) {
   const stateOf = ({ installed, signedIn }: HostReadiness['agents'][SetupAgent]): ProviderState =>
     signedIn ? 'ready' : installed ? 'needs-sign-in' : 'not-installed'
   return { claude: stateOf(agents.claude), codex: stateOf(agents.codex), agy: stateOf(agents.agy) }
 }
 
-/** The part of `add_host`'s answer about the new host's providers. */
 interface AddedHostProviders {
-  /** Null when the new host did not say. */
   providers: ReturnType<typeof providerStates> | null
-  /** The provider the person chose not to sign in now. */
   skippedSignIn?: SetupAgent
   note: string
 }
 
-/** The providers of the new host, or null when it does not answer. */
 async function readAgents(remote: RemoteHost): Promise<HostReadiness['agents'] | null> {
   try { return (await remote.call('its providers', () => remote.api.setupHostReadiness())).agents }
   catch { return null }
 }
 
-/**
- * Shows the Sign in card and waits for one of three things: the new host
- * reports the provider signed in (the card closes itself), the person skips,
- * or the run stops. The host is the proof: a client never answers "ready".
- */
 async function waitForSignIn(context: AgentToolContext, remote: RemoteHost, ask: HostProvidersAsk): Promise<'ready' | 'skipped' | 'stopped'> {
   const questionId = `host-providers-${crypto.randomUUID()}`
   const outcome = await new Promise<'ready' | 'skipped' | 'stopped'>((settle) => {
@@ -153,19 +135,13 @@ async function waitForSignIn(context: AgentToolContext, remote: RemoteHost, ask:
       questionId,
       kind: 'host-providers',
       hostProviders: ask,
-      // A client that does not know the kind still shows what the agent waits for.
       questions: [{ header: 'Sign in', question: `Sign in to ${SETUP_AGENT_LABELS[ask.provider]} on ${ask.hostName}. ${ask.reason}`, options: [], multiSelect: false }],
     })
   })
-  // Every client closes the card, also the ones where the person did nothing.
   context.emit({ type: 'permission_resolved', questionId })
   return outcome
 }
 
-/**
- * The providers of a host the card just added, for the agent. With `provider`,
- * a provider that is not signed in there gets the Sign in card first.
- */
 async function providersAfterAdd(context: AgentToolContext, sessionId: string, host: ListedRemoteHost, provider: SetupAgent | undefined, reason: string): Promise<AddedHostProviders> {
   const remote = await connectRemoteHost(host.installationId, { sessionId })
   if ('error' in remote) return { providers: null, note: `Agents here can use this host with start_sessions. Its providers could not be read: ${remote.error}` }
@@ -180,7 +156,6 @@ async function providersAfterAdd(context: AgentToolContext, sessionId: string, h
   return { providers: providerStates(now), note: `${label} is signed in on ${host.name}. Continue the work there with start_sessions.` }
 }
 
-/** `add_host` with an organization: the join of a machine that the organization runs (`joinMachine`). */
 function joinAsCloudMachine(input: z.output<z.ZodObject<typeof addHostFields>>, context: AgentToolContext): Promise<AgentToolResult> {
   if (!input.url?.trim() || !input.ssh_target?.trim()) return Promise.resolve({ ok: false, text: 'To join a machine to an organization, give url (its https:// address) and ssh_target.' })
   const organization = input.organization?.trim() ?? ''
@@ -193,7 +168,6 @@ function joinAsCloudMachine(input: z.output<z.ZodObject<typeof addHostFields>>, 
   }, context)
 }
 
-/** `add_host` without an organization: pair a machine through the Add machine card. */
 async function addPairedHost(input: z.output<z.ZodObject<typeof addHostFields>>, context: AgentToolContext): Promise<AgentToolResult> {
   try {
     forOwner()
@@ -211,7 +185,6 @@ async function addPairedHost(input: z.output<z.ZodObject<typeof addHostFields>>,
     const outcome = readAddMachineOutcome(answers)
     if (!outcome) return { ok: false, text: 'The card gave an answer that names no machine. Nothing was added; call add_host again if the person still wants it.' }
     if (outcome.status === 'declined') return { ok: true, text: JSON.stringify({ added: false, declined: true, note: 'The person declined. Do not ask again unless they ask you to.' }) }
-    // The answer comes from a client: return only a host that this host now holds a credential for.
     const host = (await listedRemoteHosts({ sessionId }) ?? []).find((listed) => listed.installationId === outcome.installationId && listed.source !== 'listed')
     if (!host) return { ok: false, text: 'The card said a machine was added, but this host holds no record for it. Nothing was added; call add_host again.' }
     const providers = await providersAfterAdd(context, sessionId, host, input.provider, input.reason.trim())
@@ -223,9 +196,7 @@ export const addHostAgentTool: AgentTool<typeof addHostFields> = {
   name: 'add_host',
   description: 'Add another Solus host (a machine) for agent work. Shows the person an Add machine card: SSH from this host, an approval request, or a pairing code. Never ask for a code, password, or link in chat or with request_secret. No label: the host\'s own name is used. With organization, joins it as a cloud machine of that organization instead. Returns the added host, or one already reached. Local owner only. remove_host forgets.',
   inputFields: addHostFields,
-  // The card is the person's consent: nothing is added until they choose a machine on it, and Decline closes it.
   requiresApproval: false,
-  // With an organization, the machine joins as its cloud machine (plans/036 §3).
   execute: (input, context) => input.organization?.trim() ? joinAsCloudMachine(input, context) : addPairedHost(input, context),
 }
 

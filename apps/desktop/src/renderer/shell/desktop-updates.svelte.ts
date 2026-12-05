@@ -12,12 +12,6 @@ type DesktopAppCore = ReturnType<typeof createAppCore>;
 
 const UPDATE_TOAST_ID = "desktop-update";
 
-/**
- * The shell's side of desktop updates: the toasts. The store says which prompt
- * is owed; this decides when it is safe to show and shows it. A restart prompt
- * waits until no session on the local host is busy, so an update never
- * interrupts a turn. `docs/plans/desktop-updates.md`.
- */
 export function installDesktopUpdates(core: DesktopAppCore): void {
   const { session } = core;
   if (!updatesStore.isAvailable) return;
@@ -61,8 +55,6 @@ export function installDesktopUpdates(core: DesktopAppCore): void {
     const prompt = updatesStore.pendingPrompt;
     if (!prompt) return;
     if (prompt === "restart" && isLocalHostBusy) return;
-    // The prompt stays owed while the switch is off, so it shows if the user
-    // turns update notices back on. The Connections page lists it either way.
     if (!notificationsStore.wants("update_available")) return;
     const release = updatesStore.release;
     if (!release) return;

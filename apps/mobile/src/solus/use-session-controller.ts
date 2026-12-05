@@ -20,7 +20,6 @@ const NO_FOLDERS: readonly SessionFolder[] = Object.freeze([]);
 const noStore = () => () => {};
 const noSessionDetail = Atom.make(null);
 
-/** The folders that the session works in besides its working directory, as its host last gave them. */
 export function useSessionFolders(params: {
   environmentId: string | null;
   threadId: string | null;
@@ -36,11 +35,6 @@ export function useSessionFolders(params: {
   );
 }
 
-/**
- * The folders that the composer's `@` search and the Files search read besides
- * the working directory (`composerOtherFolders`), joined by `\0`: the answer stays equal
- * until a folder changes, so a new array does not restart the debounce.
- */
 export function useSearchFolders(params: {
   environmentId: string | null;
   threadId: string | null;

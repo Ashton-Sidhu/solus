@@ -9,6 +9,7 @@ import {
   formatUsagePercent,
   groupUsageWindowsByModelGroup,
   paceLabel,
+  unreachableHostsMessage,
   unsupportedAccountOf,
   usageUnsupportedMessage,
   type UsageAccountEntry,
@@ -94,11 +95,9 @@ export function MobileCallout({
   readonly actionLabel?: string;
   readonly onAction?: () => void;
   readonly actionDisabled?: boolean;
-  /** Buttons after the text. With them, each control is its own accessibility element. */
   readonly actions?: React.ReactNode;
   readonly children: React.ReactNode;
 }) {
-  // The prose callout card of desktop and web: `info` takes the note's colour and icon.
   const { themeAppearance } = useAppearancePreferences();
   const tone = kind === "warning" || kind === "caution" ? kind : "note";
   const colors = SOLUS_CALLOUT_COLORS[themeAppearance][tone];
@@ -139,7 +138,6 @@ export function MobileCallout({
   );
 }
 
-/** The 16px line icons of the prose callout (packages/workspace-ui/src/prose.css). */
 function CalloutIcon({ kind, color }: { readonly kind: "note" | "warning" | "caution"; readonly color: string }) {
   return (
     <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
@@ -799,6 +797,7 @@ export function UsageNotices({
 }) {
   if (
     rawOverview.failedHosts.length === 0 &&
+    rawOverview.unreachableHosts.length === 0 &&
     rawOverview.staleHosts.length === 0 &&
     nonMeteredAccounts.length === 0
   ) {
@@ -807,6 +806,19 @@ export function UsageNotices({
 
   return (
     <View className="gap-2 pt-4">
+      {rawOverview.unreachableHosts.length > 0 ? (
+        <MobileCallout
+          kind="warning"
+          actionLabel="Retry"
+          actionDisabled={refreshing}
+          onAction={onRefresh}
+        >
+          <Text className="text-xs text-foreground-muted">
+            {unreachableHostsMessage(rawOverview.unreachableHosts)}
+          </Text>
+        </MobileCallout>
+      ) : null}
+
       {rawOverview.failedHosts.map((failure) => (
         <MobileCallout
           key={failure.serverId}

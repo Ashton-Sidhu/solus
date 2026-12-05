@@ -9,28 +9,20 @@ import { hosts } from '../contexts/hosts/hosts.svelte'
 import type { HostApi } from '@solus/client-core/host-api'
 import { z } from 'zod'
 
-// The mic is the client's. The recorder is an app-global singleton with no run
-// context, so the transcription host is chosen here, per call.
+
 function transcriptionHostApi(): HostApi | null {
   const host = hosts.transcription
   return host ? serverConnections.apiFor(host.id) : null
 }
 
-// Audio is held back from the buffer until a chunk crosses this rms — leading
-// mic-onset noise/breath decodes as garbage punctuation (a stray "?"). Same
-// threshold the worker uses for its speech gate.
+
 const SPEECH_RMS_THRESHOLD = 0.003
-// Onset detection scans each capture chunk in short frames instead of trusting
-// its whole-chunk average: the first chunk of an utterance is mostly leading
-// silence, which dilutes a soft first word below the gate. Averaging would
-// discard that chunk and clip the start of the sentence, so instead a single
-// speech-level frame keeps the whole chunk. 20ms @ 16kHz.
+
+
 const ONSET_FRAME_SAMPLES = 320
-// Tail of pre-speech audio buffered once speech starts, so a word onset that
-// straddles the chunk boundary isn't clipped. 0.25s @ 16kHz.
+
 const PRE_ROLL_SAMPLES = 4_000
-// Refresh the host's stream idle timer while waiting in silence for speech,
-// since pre-speech silence is no longer streamed through the encoder.
+
 const STREAM_KEEPALIVE_MS = 15_000
 const devVoiceSessionLogging = Boolean(import.meta.env.DEV)
 
@@ -91,17 +83,11 @@ export class VoiceRecorder {
   #recordingStartedAtIso: string | null = null
   #startGeneration = 0
   #disposed = false
-  // True during the async getUserMedia gap: `state` stays 'idle' until the
-  // stream resolves.  Public + reactive so the UI can bridge the visual gap
-  // when auto-voice re-arms (waveform stays visible while the mic opens).
   starting = $state(false)
   #getVadSilenceMs: () => number
   #getVadMinSpeechMs: () => number
 
   onTranscript: ((transcript: string) => void) | null = null
-  // Fired whenever the recorder settles back to 'idle' (after a stop, cancel,
-  // empty capture, or error). Lets an owner serialize a queued next recording —
-  // e.g. cancel the current one, then start the next once this fires.
   onIdle: ((allowAutoRearm: boolean) => void) | null = null
 
   constructor(getVadSilenceMs: () => number, getVadMinSpeechMs: () => number = () => 0, private getDictionary: () => VoiceDictionary = () => []) {
@@ -126,13 +112,9 @@ export class VoiceRecorder {
 
     track('voice_recording_started', {})
 
-    // Pin the transcription device for this capture, independently of where
-    // its agent runs or a later change to Run on.
     this.#recordingHost = transcriptionHostApi()
     this.#dictionary = this.getDictionary().map(entry => ({ term: entry.term, aliases: [...entry.aliases] }))
 
-    // Overlap stream startup and AudioWorklet preparation with getUserMedia so
-    // the first speech packet reaches an already-open stream.
     const earlyStream = this.#prepareStream(generation)
 
     let stream: MediaStream
@@ -222,7 +204,6 @@ export class VoiceRecorder {
     this.#setError(null, null)
   }
 
-  /** Release renderer-lifetime microphone resources before reload/window close. */
   dispose(): void {
     if (this.#disposed) return
     this.#disposed = true
@@ -257,8 +238,6 @@ export class VoiceRecorder {
         return
       }
       if (!wasSpeechDetected) {
-        // Feed pre-roll and the onset chunk once speech begins so leading silence
-        // never burns encoder passes or stalls the first speech packet.
         for (const part of this.#buffer) this.#stream?.feed(part)
       } else {
         this.#stream?.feed(chunk.samples)
@@ -311,8 +290,6 @@ export class VoiceRecorder {
     }
   }
 
-  // Buffer a capture chunk, gating leading silence so a stray onset mark never
-  // opens the transcript. Returns whether the chunk carried speech (drives VAD).
   #handleChunk(chunk: PcmChunk): boolean {
     const hasSpeech = containsSpeech(chunk.samples)
     if (!this.#speechDetected) {
@@ -340,8 +317,6 @@ export class VoiceRecorder {
       : Math.round(performance.now() - recordingStartedAtMs)
     this.#recordingStartedAtMs = null
     this.#recordingStartedAtIso = null
-    // stop() flushes the trailing partial chunk through onChunk (buffering it)
-    // and stops the mic tracks before we read the buffer.
     this.#capture.stop()
     const hadSpeech = this.#speechDetected
     const samples = concatSamples(this.#buffer)
@@ -376,7 +351,6 @@ export class VoiceRecorder {
       try {
         result = liveStream ? await liveStream.finish() : null
       } catch {
-        // The complete clip remains authoritative if a stream failed or lagged.
         result = null
       }
       if (this.#cancelled) return
@@ -392,8 +366,6 @@ export class VoiceRecorder {
       })
       if (result.error) {
         this.#pendingTranscription = pending
-        // Backend errors are already written for the user ("Voice model is still
-        // downloading (42%)"), so prefixing them just stutters in the toast.
         this.#setError(result.error, 'transient')
       } else {
         this.#pendingTranscription = null
@@ -476,9 +448,7 @@ export class VoiceRecorder {
   }
 }
 
-// True if any short frame within the chunk reaches speech level. Frame-level
-// detection catches a word onset that the chunk-wide average would miss when
-// most of the chunk is the silence that preceded the first word.
+
 function containsSpeech(samples: Float32Array): boolean {
   for (let start = 0; start < samples.length; start += ONSET_FRAME_SAMPLES) {
     const end = Math.min(start + ONSET_FRAME_SAMPLES, samples.length)
@@ -570,7 +540,6 @@ function supportsBatchTranscription(): boolean {
 }
 
 function navigatorWithLegacyMedia(): LegacyNavigator {
-  // SAFETY: Legacy browser media methods extend Navigator without changing its existing fields.
   return navigator as LegacyNavigator
 }
 

@@ -20,13 +20,10 @@ type OpenFold = { start: number; openTagEnd: number; open: boolean };
 
 const parser = unified().use(remarkParse);
 const DETAILS_TAG = /^<(\/?)details\b/i;
+const ATTRIBUTE =
+  /([^\t\n\f\r <>/][^\t\n\f\r <>/=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r >]+))?/g;
 const SUMMARY = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i;
 
-/**
- * Splits top-level `<details>` blocks out of chat Markdown so they can render as folds.
- * Tags inside code, or a fold opened inline in a paragraph, stay Markdown. A fold whose
- * closing tag has not streamed yet runs to the end.
- */
 export function splitMarkdownDetails(
   markdown: string,
   resolve: MessageResolver = m,
@@ -36,9 +33,7 @@ export function splitMarkdownDetails(
   const [bom] = splitLeadingBom(markdown);
   const folds: Array<OpenFold & { end: number; closeTagLength: number }> = [];
   let depth = 0;
-  // Asserted so the scan closure's writes are not narrowed away after the loop.
   let current = null as OpenFold | null;
-  // A fold opens only at block level; once open, a tag inside a paragraph can close it.
   const scan = (node: RootContent, inline: boolean) => {
     if (node.type !== "html") {
       if (depth > 0 && "children" in node) {
@@ -54,12 +49,13 @@ export function splitMarkdownDetails(
       const start = nodeStart + tag.index;
       if (details[1] !== "/") {
         if (depth === 0) {
-          // Quoted values are blanked so `title="is open"` does not count as the attribute.
-          const attributes = tag[0].replace(/"[^"]*"|'[^']*'/g, '""');
+          const attributes = tag[0].slice(details[0].length).matchAll(ATTRIBUTE);
           current = {
             start,
             openTagEnd: start + tag[0].length,
-            open: /\sopen\b/i.test(attributes),
+            open: Array.from(attributes).some(
+              (attribute) => attribute[1]!.toLowerCase() === "open",
+            ),
           };
         }
         depth += 1;

@@ -10,8 +10,6 @@
   import MarkdownBlockquote from "./MarkdownBlockquote.svelte";
   import type { AlertType } from "./lib/markdown-extensions";
 
-  /** A GitHub alert (`> [!NOTE]`) in a reply. The body is ordinary reply
-   *  markdown, so it renders with the reply's own renderers. */
   let { alertType, text }: { alertType: AlertType; text: string } = $props();
 
   const markdownRenderers = { table: TranscriptTable, code: FencedBlock, codespan: CodeSpan, link: MarkdownLink, list: MarkdownList, blockquote: MarkdownBlockquote };

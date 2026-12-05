@@ -35,7 +35,6 @@ export type PullRequestParams = {
 
 export type PullRequestDiffParams = PullRequestParams & { readonly commit?: string };
 
-/** The pull request a route names, without whatever else arrived on that route. */
 export function pullRequestParams(params: PullRequestParams): PullRequestParams {
   return {
     environmentId: params.environmentId,
@@ -66,13 +65,11 @@ const NO_PATHS: readonly string[] = [];
 
 type PullRequestDiffTarget = Parameters<typeof composerPullRequests.diff>[0];
 
-// Keyed by the diff's serialized target, which the hook already holds as its scope.
 const withheldFileDiff = (targetKey: string, path: string) => {
   const target = JSON.parse(targetKey) as PullRequestDiffTarget;
   return composerPullRequests.diff({ ...target, input: { ...target.input, path } });
 };
 
-// One read per withheld file the reader asked for, so only that file's diff crosses the wire.
 const withheldFileDiffsAtom = Atom.family((key: string) => {
   const { targetKey, paths } = JSON.parse(key) as {
     readonly targetKey: string;
@@ -106,13 +103,11 @@ export function usePullRequestDiffEntry(navigation: {
       closing = data.closing;
       if (!closing) finish();
     });
-    // Initial and unanimated presentations may have no transition events; let the shell paint first.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         if (!opening) finish();
       });
     });
-    // A missing native completion must not strand the route on its loading state.
     const fallback = setTimeout(finish, 1_000);
     return () => {
       removeStart();
@@ -152,7 +147,6 @@ export function usePullRequestDiff(
     key: string;
     cursor: string | null;
     pages: readonly PullRequestDiffPage[];
-    /** The first page as it stood when a reload was asked for; unset until one is. */
     reloadedFrom?: AsyncResult.AsyncResult<unknown, unknown>;
   }>({ key, cursor: null, pages: NO_PAGES });
   const cursor = state.key === key ? state.cursor : null;
@@ -181,17 +175,14 @@ export function usePullRequestDiff(
     for (const path of withheldPaths) registry.refresh(withheldFileDiff(key, path));
   };
   const loadWithheldFile = (path: string) => {
-    // The read is keyed without the head, so even a first load must not reuse an older one.
     registry.refresh(withheldFileDiff(key, path));
     if (!withheldPaths.includes(path)) setWithheldLoads({ key, paths: [...withheldPaths, path] });
   };
-  // A refetch keeps showing the last patch, whose lines may not exist at the new head.
   const withheldRefetching = withheldResults.some((result) => result.waiting);
   const loads = new Map<string, WithheldFileLoad>();
   withheldPaths.forEach((path, index) => {
     const result = withheldResults[index];
     if (result === undefined) return;
-    // A failed refetch still carries the last patch; show the failure instead.
     loads.set(
       path,
       result._tag === "Failure"
@@ -205,7 +196,6 @@ export function usePullRequestDiff(
     () => getCachedPullRequestDiffPages(pages, key, terminology, messages, locale),
     [key, pages, terminology, messages, locale],
   );
-  // The server says whether a withheld file can be read alone; GitHub may refuse the whole diff.
   const withheldFilesReadable = pages[0]?.result.withheldFilesReadable === true;
   const parsed = withWithheldFiles(
     pagesParsed,
@@ -217,7 +207,6 @@ export function usePullRequestDiff(
   );
   const patch = useMemo(() => pages.map((page) => page.result.patch).join("\n"), [pages]);
   const nextCursor = pages.at(-1)?.result.nextCursor ?? null;
-  // Pull to refresh starts its refetch a tick later; until then the first page's cursor is the old one.
   const reloadStarting = reloadedFrom !== undefined && firstPage === reloadedFrom;
   const canLoadMore =
     nextCursor !== null &&
@@ -227,7 +216,6 @@ export function usePullRequestDiff(
     !reloadStarting;
   const loadMore = () => {
     if (!canLoadMore) return;
-    // Cursors are page numbers, so a page cached before the reload may hold an older head's lines.
     if (reloadedFrom !== undefined) registry.refresh(pageAtom(nextCursor));
     setState({ key, cursor: nextCursor, pages, reloadedFrom });
   };
@@ -238,9 +226,7 @@ export function usePullRequestDiff(
   };
   return {
     ...query,
-    /** Reads the whole diff again from page one, whichever page was showing or had failed. */
     refresh: () => reload(refreshFirstPage),
-    /** Reads only the page that failed again, keeping the files already loaded. */
     retry: query.refresh,
     parsed,
     loadWithheldFile,

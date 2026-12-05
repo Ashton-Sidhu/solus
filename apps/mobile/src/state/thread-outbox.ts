@@ -10,7 +10,6 @@ export const threadOutboxManager = createThreadOutboxManager({
   storage: expoThreadOutboxStorage,
 });
 
-/** Drain queued mutations too; optimistic publication precedes the durable file write. */
 export async function flushThreadOutbox(): Promise<void> {
   await threadOutboxManager.serialize(async () => {});
   await flushThreadOutboxWrites();
@@ -24,7 +23,6 @@ export function confirmThreadOutboxMessageQueued(message: QueuedThreadMessage): 
   return threadOutboxManager.confirmQueued(message);
 }
 
-/** Returns false if removed or if expectedRevision differs from threadOutboxRevision; otherwise rewrites the message. */
 export function updateThreadOutboxMessage(
   message: QueuedThreadMessage,
   expectedRevision?: number,
@@ -32,7 +30,6 @@ export function updateThreadOutboxMessage(
   return threadOutboxManager.update(message, expectedRevision);
 }
 
-/** Changes the message as it is when its turn comes; false when it is gone or `change` returns null. */
 export function modifyThreadOutboxMessage(
   messageId: QueuedThreadMessage["messageId"],
   change: (message: QueuedThreadMessage) => QueuedThreadMessage | null,
@@ -43,5 +40,3 @@ export function modifyThreadOutboxMessage(
 export function threadOutboxRevision(messageId: QueuedThreadMessage["messageId"]): number {
   return threadOutboxManager.revisionOf(messageId);
 }
-
-// Removal needs draft-state ownership to release files; keep that dependency outside this module.

@@ -135,7 +135,6 @@ internal class LivePcmCapture(
           }
         }
         stream.write(buffer, 0, count)
-        // Keep draining the microphone while inference starts or applies backpressure.
         if (!chunks.trySend(buffer.copyOf(count)).isSuccess) {
           throw VoiceTranscriptionException(
             "audio-overflow",

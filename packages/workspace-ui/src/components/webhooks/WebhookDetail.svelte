@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** One webhook (docs/plans/webhooks.md §3.3, §4): its addresses with their URLs, Rotate,
-   *  Pause and Resume, Delete, the editor, the deliveries, and the dry run. With
-   *  a `new` target it is the editor for a new webhook. */
   import { untrack } from "svelte";
   import {
     ArrowLeft as ArrowLeftIcon,
@@ -36,7 +33,6 @@
     onOpen,
   }: {
     target: WebhookOpenTarget;
-    /** The host filter of the page: a new webhook goes there unless the user picks another. */
     defaultServerId: string | null;
     onClose: () => void;
     onOpen: (target: WebhookOpenTarget) => void;

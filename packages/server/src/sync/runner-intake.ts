@@ -29,30 +29,13 @@ import {
 
 const log = createLogger('main', 'runner-intake')
 
-/**
- * The Solus API's side of host delivery (docs/plans/simplify-auth-and-sync.md §4.5).
- * A host's items land in the host's organization through the same sinks
- * and record store a host uses for its own. A personal delivery (the runner's
- * scope is its person's, `data/sessions/mirror-scope.ts`) lands only what a reader of a
- * personal session reads: the Solus API keeps no record and no share row of such
- * a session. A batch is applied in one transaction
- * with one cursor write for the (host, person), which is what makes a redelivery
- * harmless: a crash cannot apply an item and leave the cursor before it.
- *
- * Each item applies under a savepoint. One that can never apply
- * (`PermanentApplyError`) is rolled back alone, skipped, and named; one that may
- * apply later (any other error) is rolled back and stops the batch there, and the
- * host sends it and the rest again.
- */
 
 export type RunnerPrincipal = Extract<Principal, { kind: 'runner' }>
 
 export interface RunnerIntakeDeps {
   shares?: ShareManager
-  /** A mirrored session's transcript or activity changed, in the mirror scope the runner delivered to: its readers hear it once per batch. */
   onTranscriptChanged?: (sessionId: string, mirrorScope: string) => void
   onExecutionChanged?: (sessionId: string, runnerHostId: string, execution: SessionExecution) => void
-  /** Solus Cloud's admin view of webhooks; without it a `webhooks` item applies as nothing. */
   webhookAdmin?: WebhookAdminPort
 }
 
@@ -74,25 +57,14 @@ async function writeCursor(db: Db, runner: RunnerPrincipal, seq: number): Promis
   `)
 }
 
-/**
- * A session's facts as the host holds them. The owner is established once, from
- * verified authority (organization-vms §4): the person whose admission made the
- * session's row at the API, or, for a session no admission made, the person
- * delivering. Facts never name or change the owner, and a replay restores nothing.
- */
 async function applySessionFacts(runner: RunnerPrincipal, upsert: SessionRecordUpsert, shares: ShareManager | undefined): Promise<void> {
   const { admissionId: _admissionId, privateToOwner, ...facts } = upsert
   const existing = await getSessionRecord(runner.organizationId, facts.sessionId)
   const record: SessionRecordUpsert = { ...facts, runnerHostId: runner.hostId }
-  // A host sends only published sessions, so a row the report makes is published, owned by the
-  // person delivering; a row the admission made keeps the person it named.
   const stored = await upsertSessionRecord(runner.organizationId, record, { organizationId: runner.organizationId, published: true, ownerKey: runner.ownerUserId })
-  // A new session is the organization's to open, like anything else the host writes here;
-  // a chat is its owner's alone until they share it (plan 004 D14).
   if (shares && !existing && !privateToOwner) await shares.shareRunnerWrite({ kind: 'session', id: facts.sessionId }, runner, stored.ownerKey)
 }
 
-/** What a personal session sends: the items its owner reads. */
 const PERSONAL_KINDS: ReadonlySet<DeliveryKind> = new Set(['transcript', 'turn-diff', 'activity'])
 
 async function applyItem(runner: RunnerPrincipal, item: RunnerDeliverItem & { kind: DeliveryKind }, deps: RunnerIntakeDeps): Promise<void> {
@@ -113,11 +85,6 @@ function isKnownKind(item: RunnerDeliverItem): item is RunnerDeliverItem & { kin
   return deliveryKindSchema.safeParse(item.kind).success
 }
 
-/**
- * Organization webhook metadata and delivery summaries (docs/plans/webhooks.md §2.7)
- * go to Solus Cloud through its port, for the host and organization the runner proved.
- * A service without the port keeps none. A refusal never applies later.
- */
 async function applyWebhookAdminItem(runner: RunnerPrincipal, item: RunnerDeliverItem, port: WebhookAdminPort | undefined): Promise<void> {
   const payload = webhookAdminMirrorPayloadSchema.safeParse(item.payload)
   if (!payload.success) throw new PermanentApplyError(`Malformed webhook records: ${payload.error.message}`)
@@ -126,7 +93,6 @@ async function applyWebhookAdminItem(runner: RunnerPrincipal, item: RunnerDelive
   if (!outcome.ok) throw new PermanentApplyError(`Solus Cloud refused the webhook records: ${outcome.error}`)
 }
 
-/** The session an applied item changed the history or a turn diff of, for the readers who watch it. */
 function changedSessionOf(item: RunnerDeliverItem): string | null {
   if (item.kind === 'transcript') {
     const transcript = transcriptMirrorPayloadSchema.safeParse(item.payload)
@@ -147,9 +113,7 @@ export async function applyRunnerDelivery(runner: RunnerPrincipal, request: Runn
   const changedSessions = new Set<string>()
   const executions = new Set<string>()
   const failed: RunnerDeliverResponse['failed'] = []
-  // A runner that sends items out of order gets them applied in order anyway.
   const items = [...request.items].sort((a, b) => a.seq - b.seq)
-  // A newer host may send a kind this service does not know: skip it, and still apply the rest.
   const unknownKinds = [...new Set(items.filter((item) => !isKnownKind(item)).map((item) => item.kind))]
   if (unknownKinds.length) log.warn('runner_unknown_kinds', { hostId: runner.hostId, organizationId: runner.organizationId, kinds: unknownKinds, batchSize: items.length })
   const lastSeq = await getDatabase().transaction(async (db) => {

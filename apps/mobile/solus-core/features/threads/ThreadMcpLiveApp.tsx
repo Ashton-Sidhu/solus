@@ -10,18 +10,10 @@ import type { TranscriptItem } from "../conversation/lib/transcript-model";
 import { McpAppCard } from "./ThreadMcpApp";
 import { useSavedMcpApp } from "./use-saved-mcp-app";
 
-/**
- * The app of a tool call that has not ended (docs/plans/mcp-first-class.md
- * §14.1). It mounts only for a call that runs when the row mounts, and only
- * when the host says the tool has an app for this person. It follows the
- * call, then takes the call's saved app in the same frame. A call that gives
- * no result removes the card, and the plain tool row stays.
- */
 export function ThreadMcpLiveApp(props: { readonly store: ConversationStore; readonly api: HostApi; readonly tool: Extract<TranscriptItem, { kind: "tool" }> }) {
   const { store, api, tool } = props;
   const sessionId = conversationIdOf(store);
   const live = useMemo(() => mcpAppLiveFor(api), [api]);
-  // Decided once: a row that mounts after its call ended leaves the app to the saved card.
   const [toolUseId] = useState(() => (tool.status === "running" ? tool.toolId : undefined));
   const toolName = mcpAppLiveToolName(tool.toolName);
   const [liveDocument, setLiveDocument] = useState<McpAppLiveDocument | null>(null);
@@ -29,7 +21,6 @@ export function ThreadMcpLiveApp(props: { readonly store: ConversationStore; rea
   const [activityId, setActivityId] = useState<string | null>(null);
   const [isClosed, setIsClosed] = useState(() => !!toolUseId && store.closedMcpApps.has(toolUseId));
   const status = useListened(store.meta, store.metaSnapshotOf).status;
-  // A hidden screen gives the app no partial input; the newest arrives when it shows again.
   const isFocused = useIsFocused();
 
   useEffect(() => {
@@ -43,7 +34,6 @@ export function ThreadMcpLiveApp(props: { readonly store: ConversationStore; rea
     };
   }, [live, sessionId, toolName, toolUseId]);
 
-  // A card that shows an app holds its call, so the saved card of the call hands it its activity.
   useEffect(() => {
     if (!toolUseId || !liveDocument || cancelled) return;
     return live.hold(sessionId, toolUseId, (id) => {

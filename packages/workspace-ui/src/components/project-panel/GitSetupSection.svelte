@@ -10,10 +10,8 @@
   import { Button } from "../ui/button";
 
   interface Props {
-    /** The tab or draft whose project this section describes. */
     sourceId: string;
     active: boolean;
-    /** A session folder that this section describes, in place of the working directory of the run. */
     folder?: SessionFolderPlace | null;
   }
   let { sourceId, active, folder = null }: Props = $props();
@@ -30,8 +28,6 @@
   const canWriteGit = $derived(hosts.get(serverId)?.me.may("host.git.write") ?? true);
   const showInit = $derived(!!status && !status.isRepository);
 
-  // One repository-status read per checkout, kept by the store across tab
-  // switches; the manual Git refresh (ProjectPanel's header button) reads it again.
   $effect(() => {
     if (!active || !cwd || cwd === "~" || !api) return;
     const hostId = serverId;

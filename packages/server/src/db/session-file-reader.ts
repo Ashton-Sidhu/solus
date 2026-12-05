@@ -54,15 +54,6 @@ function extractMessage(line: string, endOffset: number): IndexedMessage | null 
   }
 }
 
-/**
- * Stream complete JSONL records from the unread portion of a transcript.
- *
- * A session can grow to hundreds of megabytes. Reading its entire unread tail
- * used to retain both that Buffer and a second array containing every parsed
- * line until indexing began. Chunking here bounds the reader's working set to
- * one 256 KiB block plus the current line; callers separately bound parsed
- * records to one database transaction.
- */
 export async function* readTailRecordBatches(
   filePath: string,
   offset: number,
@@ -159,8 +150,6 @@ export async function* readTailRecordBatches(
           JSON.parse(withoutCarriageReturn.toString('utf8'))
           records.push({ endOffset, message: null })
         } catch {
-          // The agent may still be writing the final line. Leave the offset at
-          // the preceding newline so the completed record is read next sweep.
         }
       }
     }

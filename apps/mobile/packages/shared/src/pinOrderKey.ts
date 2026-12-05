@@ -1,10 +1,4 @@
-/**
- * Fractional order keys for the sidebar's Pinned section. Keys are lowercase
- * digit strings compared as plain strings; a smaller key sorts higher. Shared
- * so the server places an agent-issued pin the same way a client pin is placed.
- */
 const PIN_ORDER_DIGITS = "abcdefghijklmnopqrstuvwxyz";
-/** Prefix of a tier that sorts before every plain key (see `activeThreadSortKey`). */
 export const LEADING_ORDER_TIER = "0";
 
 function isValidPinOrderKey(key: string): boolean {
@@ -13,13 +7,9 @@ function isValidPinOrderKey(key: string): boolean {
   for (const char of key) {
     if (!PIN_ORDER_DIGITS.includes(char)) return false;
   }
-  // A trailing minimum digit would leave no room to sort a key immediately
-  // before this one; generators never produce it, so treat it as corrupt.
   return key.at(-1) !== PIN_ORDER_DIGITS[0];
 }
 
-/** Midpoint of two digit strings interpreted as fractions in (0, 1).
-    "" stands for the open bound on either side. Requires a < b. */
 function pinOrderMidpoint(a: string, b: string): string {
   if (b !== "" && a >= b) throw new Error("pinOrderMidpoint: bounds out of order");
   if (b !== "") {
@@ -36,10 +26,6 @@ function pinOrderMidpoint(a: string, b: string): string {
   return PIN_ORDER_DIGITS.charAt(digitA) + pinOrderMidpoint(a.slice(1), "");
 }
 
-/** Key that sorts strictly between two neighbors; null bounds mean "top of
-    the pinned block" / "bottom of the keyed run". Returns null instead of
-    throwing when existing keys are corrupt or out of order — callers fall
-    back to rewriting the section. */
 export function pinOrderKeyBetween(before: string | null, after: string | null): string | null {
   const a = before ?? "";
   const b = after ?? "";
@@ -53,9 +39,6 @@ export function pinOrderKeyBetween(before: string | null, after: string | null):
   return pinOrderMidpoint(a, b);
 }
 
-/** Key for a newly pinned thread at the top of the pinned run: before the
-    smallest existing key, or a fresh key when there is none. Null when the
-    smallest key is corrupt; callers then send no key. */
 export function topOfPinnedRunOrderKey(
   existingKeys: Iterable<string | null | undefined>,
 ): string | null {

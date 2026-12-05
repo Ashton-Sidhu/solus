@@ -38,7 +38,6 @@ const scopes = Atom.family((idsKey: string) =>
   }),
 );
 
-/** Retained pages and in-flight operations belong to the account and connection that requested them. */
 export function useHostQueryTargets<T extends { readonly environmentId: string }>(
   targets: readonly T[],
 ) {

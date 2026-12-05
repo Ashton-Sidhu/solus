@@ -118,10 +118,6 @@ const linkEnvironmentWithPreference = Effect.fn("linkEnvironmentWithPreference")
   );
 });
 
-/**
- * A policy that turns Connect off refuses relay links and preferences, which would fail the
- * whole batch, so those environments are skipped like ones this session cannot configure.
- */
 function canManageConnect(
   environmentId: EnvironmentId,
   scope: typeof AuthRelayConfigureScope | typeof AuthRelayWriteScope,
@@ -223,8 +219,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   const notificationStatus = useAtomValue(notificationStatusAtom);
   const setNotificationStatus = useAtomSet(notificationStatusAtom);
-  // A write in progress or a failed one shows its own status until the auth or
-  // preference state it was based on changes.
   const [liveActivityOverride, setLiveActivityOverride] = useState<{
     readonly status: LiveActivityStatus;
     readonly basis: LiveActivityBasis;
@@ -418,7 +412,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
 
     refreshManagedRelayEnvironments();
     setLiveActivityStatus("enabled");
-    // Environment linking can precede device registration; only registered devices can receive Live Activities.
     if (updateResult.value) {
       Dialog.alert(
         gt("Some environments need an update"),
@@ -530,7 +523,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     return true;
   }
 
-  // Both writers settle their own failures, so awaiting them never throws.
   const handleLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
     if (!enabled) {

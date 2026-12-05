@@ -8,15 +8,11 @@
   import AutomationRailSelect from "./AutomationRailSelect.svelte";
   import { ROW, LABEL, RAIL_FIELD } from "./lib/rail-styles";
 
-  // The rail's Schedule block: whether the automation is live, how often it
-  // repeats, and the one or two fields that preset needs. Every change commits
-  // immediately — there is no Save.
   interface Props {
     schedule: ScheduleDraft;
     enabled: boolean;
     onEnabledChange: (next: boolean) => void;
     onCommit: () => void;
-    /** The reader's role does not allow a change (docs/plans/access-model.md §2.7). */
     disabled?: boolean;
   }
   let { schedule, enabled, onEnabledChange, onCommit, disabled = false }: Props = $props();
@@ -39,15 +35,11 @@
     { value: "hours" as const, label: "hours" },
     { value: "days" as const, label: "days" },
   ];
-  // Weekday values are numbers on the trigger but strings in the menu, which
-  // keys and compares its options as strings.
   const weekdayOptions = WEEKDAYS.map((d) => ({
     value: String(d.value),
     label: d.label,
   }));
 
-  // Daily, weekly and monthly all land on a clock time; only their extra field
-  // differs, so the "At" row is rendered once below them.
   const hasTimeOfDay = $derived(
     schedule.kind === "daily" ||
       schedule.kind === "weekly" ||
@@ -59,8 +51,6 @@
 <div class="flex flex-col">
   <div class={ROW}>
     <span class={LABEL}>Enabled</span>
-    <!-- Sage owns status: this switch says "running on schedule". The Worktree
-         switch in Setup is a plain setting and keeps the brand terracotta. -->
     <Switch
       checked={enabled}
       onCheckedChange={onEnabledChange}

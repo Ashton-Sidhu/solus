@@ -2,28 +2,19 @@ import { z } from 'zod'
 import type { Client, ReadResourceResult } from '@modelcontextprotocol/client'
 import type { IntegrationResource, IntegrationResourceLists, IntegrationResourceTemplate } from '@solus/contracts/integration-types'
 
-/**
- * The MCP resources of one server (docs/plans/mcp-first-class.md §11.1): its
- * lists, a template's expansion, and a read as MCP content. The gateway owns
- * the sessions and the cache; this module owns what one list or read is.
- */
 
-/** Entries of one list kept for one server. A server can list millions; a person picks from a few. */
 export const MAX_LISTED_RESOURCES = 200
 
-/** The two lists of one server for one person, and when they expire (`ttlMs`), or null for "until a notification". */
 export interface UpstreamResourceLists {
   resources: Array<Omit<IntegrationResource, 'integrationId'>>
   templates: Array<Omit<IntegrationResourceTemplate, 'integrationId'>>
   expiresAt: number | null
 }
 
-/** A page's `ttlMs`, which a legacy server leaves out. */
 const TTL = z.number().optional().catch(undefined)
 
 export const NO_RESOURCES: UpstreamResourceLists = { resources: [], templates: [], expiresAt: null }
 
-/** Lists `resources/list` and `resources/templates/list` page by page, at most 200 entries each. */
 export async function listUpstreamResources(client: Client, now: number): Promise<UpstreamResourceLists> {
   if (!client.getServerCapabilities()?.resources) return NO_RESOURCES
   const lists: UpstreamResourceLists = { resources: [], templates: [], expiresAt: null }
@@ -54,13 +45,10 @@ export async function listUpstreamResources(client: Client, now: number): Promis
   return lists
 }
 
-/** The fields a server sent, without the ones it left out, so the reply has no `undefined`. */
 function withoutEmpty<T extends object>(entry: T): T {
-  // SAFETY: the entries are the same object less the keys whose value is undefined.
   return Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined)) as T
 }
 
-/** One server's lists as the client contract names them. */
 export function resourceListsOf(integrationId: string, lists: UpstreamResourceLists): IntegrationResourceLists {
   return {
     resources: lists.resources.map((resource) => ({ integrationId, ...resource })),
@@ -68,12 +56,6 @@ export function resourceListsOf(integrationId: string, lists: UpstreamResourceLi
   }
 }
 
-/**
- * Expands a URI template with the values a person gave (§11.3). Only the two
- * simple operators of RFC 6570 level 2: `{name}` (each reserved character is
- * escaped) and `{+name}` (reserved characters stay). Any other operator, or a
- * missing value, is refused with the reason.
- */
 export function expandUriTemplate(template: string, values: ReadonlyMap<string, string>): string {
   return template.replace(/\{([^}]*)\}/g, (_expression, body: string) => {
     const reserved = body.startsWith('+')
@@ -87,7 +69,6 @@ export function expandUriTemplate(template: string, values: ReadonlyMap<string, 
   })
 }
 
-/** A `resources/read` answer as MCP content, so the one mapper (`agentResultOf`, §6) reads it as it reads a tool result. */
 export function readAsContent(result: ReadResourceResult) {
   return { content: result.contents.map((resource) => ({ type: 'resource' as const, resource })) }
 }

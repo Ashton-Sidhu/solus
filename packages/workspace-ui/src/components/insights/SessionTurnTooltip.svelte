@@ -10,15 +10,6 @@
   import { modelName } from "./lib/provider";
   import type { SessionTurnRow } from "./lib/session-summary";
 
-  /**
-   * What a turn row does not print, on hover — the same move the session
-   * sidebar makes, so a session row and a turn row answer a second question the
-   * same way.
-   *
-   * The row prints the three things that identify a turn. Everything else the
-   * rollup recorded is here, asked one row at a time, rather than crowded onto
-   * every row at once.
-   */
   interface Props {
     row: SessionTurnRow;
   }
@@ -72,8 +63,6 @@
           >
         </div>
       {/if}
-      <!-- Named, not coloured: the status is the one fact here a reader may be
-           hunting for, and an unfinished turn is not the same as a failed one. -->
       <div style={row.failed ? "color:var(--failure)" : ""}>
         {row.failed ? `Ended ${row.status}` : row.status}
       </div>

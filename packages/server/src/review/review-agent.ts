@@ -14,52 +14,28 @@ const log = createLogger('review', 'review-agent.ts')
 const REVIEW_AGENT_TIMEOUT_MS = 10 * 60_000
 
 export interface ReviewAgentInput {
-  /** The organization the review is for; its policies govern the run (plans/030). */
   organizationId: string
-  /** Directory the agent runs git in — the worktree holding the live edits. */
   workTree: string
-  /** Resolved diff base (the episode base SHA, or 'HEAD' when unresolved). */
   base: string
-  /** Exact head for pull request reviews. Null means compare with the live tree. */
   head?: string | null
   context: ReviewContext
   agent: AgentId
   model?: string | null
-  /** The member's own provider login; absent for the host's login. */
   seat?: TurnSeat
-  /** Reasoning effort for the review run; falls back to 'high' when unset.
-   *  Callers resolve this from settings (default medium, see resolveReviewAgent). */
   reasoningEffort?: ReasoningEffort | null
-  /** Persistent review-only instructions from Settings. */
   reviewGuideInstructions?: string
-  /** The requester's preferences, whose instructions the run adds; absent adds none. */
   executionPreferences?: ExecutionPreferences
-  /** Instructions supplied with this review request, including skill input. */
   requestInstructions?: string
-  /** Pre-computed diff to inline into the prompt so the agent skips gathering it
-   *  with git. Null/undefined ⇒ the agent gathers the diff itself (large-diff path). */
   inlineDiff?: string | null
-  /** Phase callback so the producer can stream progress to the UI. */
   onProgress?: (step: ReviewProgressStep) => void
   abortSignal?: AbortSignal
 }
 
-/**
- * Run the review agent and return the structured guide it authored. A small
- * diff is inlined into the prompt; a large one the agent gathers itself with git
- * (the prompt tells it how), so the change never bloats the prompt.
- *
- * The guide arrives as the arguments of a `submit_review_guide` tool call, so
- * there is no text-scrape. Returns null when the agent never produced a usable
- * guide, so the producer can fall back.
- */
 export async function runReviewAgent(
   dispatcher: AgentDispatcher,
   input: ReviewAgentInput,
 ): Promise<SubmittedGuide | null> {
   const prompt = buildPrompt(input)
-  // Effort is settings-driven (resolveReviewAgent defaults it to medium); 'high'
-  // is only a safety fallback for callers that don't resolve one.
   const reasoningEffort = input.reasoningEffort ?? 'high'
 
   let captured: SubmittedGuide | null = null
@@ -93,8 +69,6 @@ export async function runReviewAgent(
       input.abortSignal?.removeEventListener('abort', cancel)
     }
   } catch (err) {
-    // Don't return here: a late stream error (budget cut, transport hiccup)
-    // must not discard a guide the agent already submitted.
     log.error('review_agent_run_failed', { agent: input.agent, error: String(err) })
   }
 
@@ -105,7 +79,6 @@ export async function runReviewAgent(
   return captured
 }
 
-// ─── prompt ───
 
 function buildPrompt(input: ReviewAgentInput): string {
   const parts: string[] = []

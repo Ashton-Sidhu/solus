@@ -23,8 +23,6 @@ export const ConnectionCatalogDocument = Schema.Struct({
   profiles: Schema.Array(ConnectionProfile),
   credentials: Schema.Array(StoredConnectionCredential),
   remoteDpopTokens: Schema.Array(TokenStore.RemoteDpopAccessToken),
-  // Pull request routing grants. The field name predates the rename and stays, so older and
-  // newer clients sharing this document keep reading and revoking the same grants.
   githubRoutingPermissions: Schema.optionalKey(Schema.Array(StoredPullRequestRoutingPermission)),
   disabledEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
@@ -97,11 +95,6 @@ export function catalogRoutes(
   return document.targets.filter((target) => target.environmentId === environmentId);
 }
 
-/**
- * Records owned by a dropped route go with it; the environment keeps its
- * position in the catalog. An empty list leaves the environment's other records
- * in place; use `removeConnectionFromCatalog` to forget the environment.
- */
 export function setRoutesInCatalog(
   document: ConnectionCatalogDocument,
   environmentId: EnvironmentId,

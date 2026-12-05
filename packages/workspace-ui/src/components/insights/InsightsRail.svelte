@@ -6,29 +6,14 @@
   import { flagChoice, flagColor, flagTitle } from "./lib/turn-flags";
   import { turnStatusBadge } from "./lib/turn-status";
 
-  /**
-   * The compressed listing beside an open turn: the same rows the full-width
-   * list answers with, at rail width. Clicking a row moves the detail panel.
-   *
-   * A row is built the way a pull request's row is beside its review: the
-   * backend's logo leads where the PR's state glyph does, then a two-by-two
-   * grid — the prompt and the outcome (a failure, the cost) on line one, the
-   * model and the duration on line two with the clock at its end. The open
-   * row takes the same rounded wash as the open pull request.
-   */
   interface Props {
     items: RailItem[];
-    /** "Turns", or the event kind when the listing is span-grained. */
     heading: string;
-    /** Index of the open item, -1 when the panel shows a turn not in the list. */
     selectedIndex: number;
     onOpenItem: (item: RailItem) => void;
     onOpenSession: (sessionId: string) => void;
-    /** A person's marks on turns, by trace, for the chip beside the title. */
     flags?: ReadonlyMap<string, TurnFlag>;
     emptyHint: string;
-    /** How far the rail has scrolled — the page folds its narrowing row
-     *  into the crumb line past the top, as the pull request list does. */
     scrollTop?: number;
   }
 
@@ -46,8 +31,6 @@
 
   let listElement = $state<HTMLElement | null>(null);
 
-  /** Up and Down move the open row, as they move the highlight in the pull
-   *  request list; focus follows, so the next press carries on from there. */
   function onListKeydown(event: KeyboardEvent): void {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     if (items.length === 0) return;
@@ -62,8 +45,6 @@
     listElement?.querySelectorAll<HTMLElement>("[data-rail-row]")[next]?.focus();
   }
 
-  // A row opened from anywhere but its own click — the arrow keys, the panel's stepper,
-  // a deep link — is brought into view.
   $effect(() => {
     const index = selectedIndex;
     if (!listElement || index < 0) return;
@@ -158,8 +139,6 @@
               {/if}
             </span>
 
-            <!-- The outcome, right-aligned so it reads as a column down the
-                 rail: a failure first, then what the turn cost. -->
             <span class="flex shrink-0 items-center justify-end gap-2 text-xs tabular-nums">
               {#if badge}
                 <span

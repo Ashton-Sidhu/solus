@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * Pick your projects (docs/plans/one-page-onboarding.md decision 6): the
-   * folders the person used with Claude Code and Codex on this host, newest
-   * first, with the recent ones checked. "Open another folder" stays.
-   */
   import { onMount } from "svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { Button } from "../ui/button";
@@ -39,7 +34,6 @@
   onMount(() => void store.loadProjects());
 </script>
 
-<!-- `added`: already a project, so not one the button counts; a quiet tick, not a filled box. -->
 {#snippet checkbox(isChecked: boolean, isAdded: boolean)}
   {#if isAdded}
     <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">

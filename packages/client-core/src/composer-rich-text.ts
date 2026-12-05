@@ -28,13 +28,11 @@ function textIsVisible(style: string, inherited: boolean): boolean {
 
 function linkDestination(element: HtmlElement): string | undefined {
   const href = attribute(element, "href")?.trim();
-  // Embedded controls can change how a destination is parsed.
   // oxlint-disable-next-line eslint/no-control-regex
   if (!href || !/^(?:https?:\/\/|mailto:)/i.test(href) || /[\u0000-\u001f\u007f]/.test(href)) {
     return undefined;
   }
   try {
-    // Keep the supplied spelling, including query parameters and percent escapes.
     new URL(href);
     return href;
   } catch {
@@ -47,14 +45,12 @@ function markdownLink(label: string, destination: string): string {
     .replaceAll("&", "&amp;")
     .replaceAll(" ", "%20")
     .replace(/[\\()<>]/g, "\\$&");
-  // A link can span line wraps, but cannot span a Markdown paragraph break.
   return label.replace(/\S(?:[^\r\n]*\S)?/g, (line) => {
     const escaped = line.replace(/[&<>\\[\]`*_~]/g, "\\$&");
     return `[${escaped}](${href})`;
   });
 }
 
-/** Restore anchors only when HTML and plain text agree. Keep the plain text's spacing. */
 export function restoreComposerLinks(
   plain: string,
   html: string,
@@ -113,14 +109,12 @@ export function restoreComposerLinks(
   let end = 0;
   for (const { from, to, text, isLink } of replacements) {
     const prefix = plain.slice(end, from);
-    // Prevent a preceding backslash or exclamation mark from changing the link syntax.
     result += (isLink ? prefix.replace(/(?<!\\)((?:\\\\)*)([!\\])$/, "$1\\$2") : prefix) + text;
     end = to;
   }
   return result + plain.slice(end);
 }
 
-/** Check the selection where a rich paste or drop would insert text. */
 export function isComposerCode(markdown: string, from: number, to = from): boolean {
   if (!/[`~\t]| {4}/.test(markdown)) return false;
   let isCode = false;

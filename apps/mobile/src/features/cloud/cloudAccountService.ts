@@ -83,13 +83,10 @@ const cleanUpCloudAccount = async (
 
 export const cloudAccountService = createCloudAccountService<ClerkInstance>({
   deactivate: deactivateCloudRelayAccount,
-  // Detaching is not a sign-out: the user is usually still signed in, so keep
-  // lock-screen activities and the persisted registration for the next attach.
   detach: () => {
     releaseAgentAwarenessRelayTokenProvider();
     setManagedRelaySession(appAtomRegistry, null);
   },
-  // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
   cleanUp: ({ source, accountId, wasActive }) => cleanUpCloudAccount(source, accountId, wasActive),
   prepare: async ({ source, accountId, isCurrent }) => {
@@ -102,7 +99,6 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
   },
   activate: ({ source, accountId, isAccountTransition }) => {
     activateCloudRelayAccount(accountId, clerkTokenReader(source));
-    // Issued after cleanup so the sheet never lists the previous account's environments.
     if (isAccountTransition) requestConnectOnboarding(accountId);
   },
 });

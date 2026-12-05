@@ -1,107 +1,78 @@
 <script lang="ts">
-  /** The badge rows of a codebase's page (docs/plans/codebases.md §9,
-   *  "Badge"): the icon (one or two letters, or one emoji) and the colour.
-   *  The badge marks each session of the codebase in the sidebar and the
-   *  breadcrumb. Each choice moves to every host with the record. */
   import { Check as CheckIcon } from "@lucide/svelte";
-  import type { Codebase } from "@solus/contracts/codebases";
   import {
     CODEBASE_COLORS,
     codebaseIconText,
-    codebaseMark,
     codebaseNameColor,
     parseCodebaseIcon,
-    type CodebaseColor,
-    type CodebaseIcon,
+    withCodebaseBadge,
+    type CodebaseBadge,
   } from "@solus/contracts/codebase-badge";
   import { projectInitials } from "@solus/contracts/project-badge";
-  import { codebasesStore } from "../../contexts";
   import { CODEBASE_BADGE_STYLES } from "../../lib/codebase-badge-styles";
-  import { toasts } from "../../lib/toasts";
   import { Input } from "../ui/input";
-  import SettingsRow from "../settings/SettingsRow.svelte";
-  import CodebaseBadge from "./CodebaseBadge.svelte";
 
-  let { codebase }: { codebase: Codebase } = $props();
+  interface Props {
+    name: string;
+    badge: CodebaseBadge | undefined;
+    onChange: (badge: CodebaseBadge | undefined) => void;
+    disabled?: boolean;
+  }
+  let { name, badge, onChange, disabled = false }: Props = $props();
 
-  /** The icon field while the person edits it. Null: the field shows the saved icon. */
+  const fieldId = $props.id();
   let iconDraft = $state<string | null>(null);
-  const iconText = $derived(iconDraft ?? codebaseIconText(codebase.badge?.icon));
+  const iconText = $derived(iconDraft ?? codebaseIconText(badge?.icon));
   const typedIcon = $derived(parseCodebaseIcon(iconText));
   const isIconInvalid = $derived(typedIcon === "invalid");
-  // The preview follows the field as the person types.
-  const previewMark = $derived(
-    codebaseMark({ name: codebase.name, badge: { ...codebase.badge, icon: typedIcon === "invalid" || typedIcon === null ? undefined : typedIcon } }),
-  );
-  const chosenColor = $derived(codebase.badge?.color ?? null);
-  const nameColor = $derived(codebaseNameColor(codebase.name));
+  const chosenColor = $derived(badge?.color ?? null);
+  const nameColor = $derived(codebaseNameColor(name));
 
-  async function save(change: { color?: CodebaseColor | null; icon?: CodebaseIcon | null }, failure: string): Promise<boolean> {
-    try {
-      await codebasesStore.setBadge(codebase.id, change);
-      return true;
-    } catch (error) {
-      toasts.error(error instanceof Error ? error.message : failure);
-      return false;
-    }
+  function typeIcon(next: string) {
+    iconDraft = next;
+    const icon = parseCodebaseIcon(next);
+    if (icon !== "invalid") onChange(withCodebaseBadge(badge, { icon }));
   }
 
-  /** Saves the field. Text that is no icon stays in the field with its error. */
-  async function saveIcon() {
-    if (iconDraft === null || typedIcon === "invalid") return;
-    if (await save({ icon: typedIcon }, "Could not change the icon.")) iconDraft = null;
-  }
-
-  function revertIconOnEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || iconDraft === null) return;
-    // Escape undoes the edit first; a second Escape closes Settings.
-    event.preventDefault();
-    event.stopPropagation();
-    iconDraft = null;
+  function settleIcon() {
+    if (!isIconInvalid) iconDraft = null;
   }
 </script>
 
-<SettingsRow
-  label="Icon"
-  description="One or two letters, or one emoji. Leave it empty to use the initials of the name. Its sessions show this badge in the sidebar."
->
-  {#snippet control()}
-    <div class="flex flex-col items-end gap-1">
-      <div class="flex items-center gap-2">
-        <span class="inline-flex size-7 shrink-0"><CodebaseBadge mark={previewMark} /></span>
-        <Input
-          bind:value={() => iconText, (next) => (iconDraft = next)}
-          class="h-8 w-24"
-          aria-label="Codebase icon"
-          aria-invalid={isIconInvalid}
-          aria-describedby={isIconInvalid ? "codebase-icon-error" : undefined}
-          placeholder={projectInitials(codebase.name)}
-          maxlength={32}
-          submitOn="enter"
-          onSubmit={() => void saveIcon()}
-          onblur={() => void saveIcon()}
-          onkeydown={revertIconOnEscape}
-        />
-      </div>
-      {#if isIconInvalid}
-        <p id="codebase-icon-error" class="text-xs text-destructive" role="alert">Type one or two letters, or one emoji.</p>
-      {/if}
+<div class="flex flex-col gap-3 text-workspace-chrome">
+  <div class="flex items-center gap-3">
+    <label for="{fieldId}-icon" class="w-16 shrink-0 text-muted-foreground">Icon</label>
+    <div class="flex min-w-0 flex-1 flex-col gap-1">
+      <Input
+        id="{fieldId}-icon"
+        bind:value={() => iconText, typeIcon}
+        class="h-8 w-28"
+        aria-invalid={isIconInvalid}
+        aria-describedby="{fieldId}-icon-note"
+        placeholder={projectInitials(name) || "AB"}
+        maxlength={32}
+        {disabled}
+        onblur={settleIcon}
+      />
+      <p id="{fieldId}-icon-note" class="m-0 text-xs {isIconInvalid ? 'text-destructive' : 'text-muted-foreground'}" role={isIconInvalid ? "alert" : undefined}>
+        {isIconInvalid ? "Type one or two letters, or one emoji." : "One or two letters, or one emoji. Empty uses the initials of the name."}
+      </p>
     </div>
-  {/snippet}
-</SettingsRow>
-
-<SettingsRow label="Colour" description="Automatic takes a colour from the name.">
-  {#snippet body()}
-    <div class="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Codebase colour">
+  </div>
+  <div class="flex items-start gap-3">
+    <span id="{fieldId}-colour" class="w-16 shrink-0 pt-1.5 text-muted-foreground">Colour</span>
+    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-labelledby="{fieldId}-colour">
       <button
         type="button"
         role="radio"
         aria-checked={chosenColor === null}
-        class="flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-border px-2.5 text-xs text-foreground transition-colors hover:bg-[color-mix(in_oklch,var(--foreground)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring aria-checked:border-ring aria-checked:font-medium"
-        onclick={() => void save({ color: null }, "Could not change the colour.")}
+        {disabled}
+        class="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-foreground transition-colors hover:bg-[var(--wash-2)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring aria-checked:font-medium"
+        onclick={() => onChange(withCodebaseBadge(badge, { color: null }))}
       >
-        <span class="size-3 rounded-full {CODEBASE_BADGE_STYLES[nameColor].swatch}" aria-hidden="true"></span>
+        <span class="size-3.5 rounded-full {CODEBASE_BADGE_STYLES[nameColor].swatch}" aria-hidden="true"></span>
         Automatic
+        {#if chosenColor === null}<CheckIcon size={14} class="text-muted-foreground" aria-hidden="true" />{/if}
       </button>
       {#each CODEBASE_COLORS as color (color)}
         <button
@@ -110,12 +81,13 @@
           aria-checked={chosenColor === color}
           aria-label={color}
           title={color}
-          class="flex size-7 cursor-pointer items-center justify-center rounded-full text-white transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:transition-none {CODEBASE_BADGE_STYLES[color].swatch}"
-          onclick={() => void save({ color }, "Could not change the colour.")}
+          {disabled}
+          class="flex size-6 cursor-pointer items-center justify-center rounded-full border-0 text-white transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:transition-none {CODEBASE_BADGE_STYLES[color].swatch}"
+          onclick={() => onChange(withCodebaseBadge(badge, { color }))}
         >
-          {#if chosenColor === color}<CheckIcon size={14} strokeWidth={3} />{/if}
+          {#if chosenColor === color}<CheckIcon size={13} strokeWidth={3} aria-hidden="true" />{/if}
         </button>
       {/each}
     </div>
-  {/snippet}
-</SettingsRow>
+  </div>
+</div>

@@ -24,7 +24,6 @@ const solusProviderNames = new Map<string, string>([
   ["replay", "Replay"],
 ]);
 
-/** Scope by environment; default instance ids name different accounts on different servers. */
 export function resolveThreadProviderInstance(
   providers: ReadonlyArray<ThreadListProvider> | undefined,
   thread: EnvironmentThreadShell,
@@ -32,7 +31,6 @@ export function resolveThreadProviderInstance(
   const instanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
   const snapshot = providers?.find((provider) => provider.instanceId === instanceId);
   if (!snapshot || !providers) {
-    // A Solus session names its driver even when there is no T3 instance catalog.
     const displayName = solusProviderNames.get(instanceId);
     return displayName
       ? { driverKind: ProviderDriverKind.make(instanceId), displayName, showBadge: false }
@@ -52,7 +50,6 @@ export function resolveThreadProviderInstance(
   };
 }
 
-/** Cache per provider-list generation so fresh resolver objects cannot invalidate every memoized row. */
 export function createThreadRowProviderInstanceResolver(
   providersByEnvironmentId: ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadListProvider>>,
 ): (thread: EnvironmentThreadShell) => ThreadRowProviderInstance | null {

@@ -19,11 +19,6 @@
   import { MERGE_METHOD_OPTIONS } from "./lib/merge-method";
   import { stackMergeOutcome, stackMergePlan, stackPosition, type StackMergePlan } from "./lib/pr-stack";
 
-  /**
-   * The GitHub stack this pull request is in: its place as `2/3`, and a menu of
-   * every layer, top first as GitHub draws it, to step to another one.
-   * Absent while the pull request is in no stack.
-   */
   let {
     pullRequest,
     serverId,
@@ -32,9 +27,7 @@
   }: {
     pullRequest: PullRequest | null;
     serverId: string;
-    /** The project the review was opened from; the other layers live there. */
     projectCtx: () => IpcContext;
-    /** Show another layer in place of this one. Defaults to its review route. */
     onOpen?: (number: number) => void;
   } = $props();
 
@@ -47,19 +40,15 @@
     void session.prReview.openPullRequest(project?.prFor(number) ?? { number }, { ctx: projectCtx(), serverId });
   }
 
-  // A row the list already placed in no stack costs no request. A pull request
-  // opened some other way has not been asked, so it is read once.
   $effect(() => {
     const target = pullRequest;
     if (!target || target.stack === null) return;
     untrack(() => void target.loadStack().catch(() => {}));
   });
 
-  // A newer read that says it left its stack wins over the stack read before it.
   const stack = $derived(pullRequest?.stack === null ? null : (pullRequest?.fullStack ?? null));
   const position = $derived(stack && pullRequest ? stackPosition(stack, pullRequest.number) : 0);
 
-  // "Merge stack" lands every open layer from the bottom up to this one.
   const mergePlan = $derived(pullRequest ? stackMergePlan(pullRequest, stack) : null);
   let mergeConfirmOpen = $state(false);
   let mergingStack = $state(false);
@@ -109,8 +98,6 @@
         description: result.pullRequests.map((merged) => `#${merged.number}`).join(", "),
       });
     } catch (error) {
-      // The host words each refusal for the reader: the stack moved, a layer
-      // is a draft, checks still run. Show it as the host sent it.
       progress.error("Couldn't merge the stack", {
         description: error instanceof Error ? error.message : String(error),
       });

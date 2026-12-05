@@ -8,27 +8,10 @@
   import type { BrowserMarkChip } from "../../lib/browser-annotation";
   import type { Component } from "svelte";
 
-  /**
-   * One mark from the browser pane, once it enters the conversation.
-   *
-   * The pin is the identity: the same number the overlay drew on the page, the
-   * prompt lists, and the agent names back. A chip is how that pin travels, so
-   * it is carried from the annotation store and never derived from where the
-   * chip sits in the row.
-   *
-   * One shell in two forms. Composing, it is a control — removable, its ring
-   * warming on hover. Sent, it is a record — no remove, a real border, and a
-   * click that reopens the pane at the page the mark was made on. The glyphs are
-   * the pane's own tool icons rather than a second set, so a chip and the pill
-   * that made it cannot disagree about which tool was used.
-   */
   interface Props {
     chip: BrowserMarkChip;
-    /** The sent form: the message chip family, alongside file and PR refs. */
     sent?: boolean;
-    /** Composer only. Removing a chip also clears its mark from the pane. */
     onRemove?: () => void;
-    /** Sent only, and absent once the page it points at is gone. */
     onOpen?: () => void;
   }
 
@@ -43,8 +26,6 @@
 </script>
 
 {#snippet shell()}
-  <!-- The glyph is never dropped, however tight the row: a note on an element
-       and a box drawn around a region are different instructions. -->
   <span class="flex shrink-0 items-center text-(--solus-text-tertiary) opacity-55" aria-hidden="true">
     <ToolIcon size={11} strokeWidth={1.5} />
   </span>
@@ -63,10 +44,6 @@
     {chip.label}
   </span>
   {#if chip.host}
-    <!-- Where the mark came from, on every chip. The host never gives: two
-         worktrees serving one app differ only in it. The path is what shortens.
-         The theme appears only when the page was not on the app's own — the one
-         fact about the capture a reader cannot infer. -->
     <span class="flex min-w-0 items-center text-(--solus-text-tertiary) opacity-60">
       <span class="shrink-0">{chip.host}</span>
       {#if chip.path}

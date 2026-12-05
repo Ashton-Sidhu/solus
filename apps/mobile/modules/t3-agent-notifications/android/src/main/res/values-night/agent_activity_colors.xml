@@ -1,4 +1,3 @@
-<!-- Dark shade uses the 300 stops, matching the iOS banner on its dark material. -->
 <resources>
     <color name="agent_activity_working">#7DD3FC</color>
     <color name="agent_activity_attention">#FCD34D</color>

@@ -1,15 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /**
-   * The pull request review's silhouette: the chrome band, the view toolbar,
-   * and the activity column beneath it.
-   *
-   * The review is the heaviest lazy module in the workspace and it opens onto a
-   * worktree it may still be fetching, so this stands in for a real wait rather
-   * than a microtask. It mirrors the leading-pane layout — the page form — since
-   * that is the shape the outlet mounts.
-   */
   let { embedded = false, showChrome = true }: {
     embedded?: boolean;
     showChrome?: boolean;

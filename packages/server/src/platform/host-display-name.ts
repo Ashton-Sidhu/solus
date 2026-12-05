@@ -47,7 +47,6 @@ export function resolveHostDisplayName(probe: HostDisplayNameProbe): string {
 
 let cachedHostDisplayName: string | null = null
 
-/** The operating system's friendly machine name, resolved once per server boot. */
 export function hostDisplayName(): string {
   if (cachedHostDisplayName) return cachedHostDisplayName
   cachedHostDisplayName = resolveHostDisplayName({

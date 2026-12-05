@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The machines this host reaches as the owner (docs/plans/host-reach.md):
-   *  each pairing with its health, and each introduction. Read-only: a person's
-   *  machines reach each other with no step, and Forget on a machine's page is
-   *  the way out. Shown to the host's local owner. */
   import { Monitor as MonitorIcon } from "@lucide/svelte";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import ShowMoreRow from "../settings/ShowMoreRow.svelte";

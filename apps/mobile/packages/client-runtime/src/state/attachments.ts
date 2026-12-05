@@ -36,11 +36,6 @@ export function createAttachmentEnvironmentAtoms<R, E>(
   };
 }
 
-/**
- * Pending uploads expire, so this is the signal to upload the bytes again rather than retry the
- * lookup. A structural `_tag` check rather than a schema check: the squashed cause of a failed
- * RPC is not guaranteed to be a decoded error class instance, only a tagged value.
- */
 export function isAssetAttachmentNotFoundFailure(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -72,9 +67,6 @@ export function verifyPersistedAttachmentUpload<A, E>(input: {
       environmentId: input.environmentId,
       input: { resource: { _tag: "attachment", attachmentId: input.attachmentId } },
     }),
-    // `refresh` forces a server round trip: the asset URL query atom caches
-    // results (SWR), so a retry right after a transient failure would
-    // otherwise re-observe the cached failure and never ask the server.
     { refresh: true },
   ).pipe(
     Effect.matchCause({
@@ -125,11 +117,6 @@ export type AttachmentUploadCycleResult =
       readonly error: unknown;
     };
 
-/**
- * Mints an upload slot and sends the bytes. A failure keeps the minted id in the result so the
- * caller decides between retry and release. Interrupting the cycle aborts the transfer and
- * deletes the fresh mint, including when the interruption arrives while minting.
- */
 export function runAttachmentUploadCycle<E, RE, TE>(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly createUploadUrl: AttachmentCreateUploadUrlCommand<E>;
@@ -137,7 +124,6 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
   readonly environmentId: EnvironmentId;
   readonly upload: AttachmentCreateUploadUrlInput;
   readonly resolveUploadUrl: (relativeUrl: string) => string | null;
-  /** Sends the bytes; interrupting it aborts the transfer. */
   readonly transport: (url: string) => Effect.Effect<void, TE>;
 }): Effect.Effect<AttachmentUploadCycleResult> {
   return Effect.uninterruptibleMask((restore) =>
@@ -196,10 +182,6 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
   ).pipe(Effect.withSpan("Attachments.runUploadCycle"));
 }
 
-/**
- * The contract caps what a turn may reference, so a larger advertised value must not admit
- * files the send would then refuse.
- */
 export function clampFileAttachmentUploadBytes(advertisedMaxUploadBytes: number): number {
   return Math.min(advertisedMaxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES);
 }
@@ -209,7 +191,6 @@ export function formatAttachmentSize(
   resolve: MFunctionType = mFallback,
 ): string {
   const kilobytes = Math.max(1, Math.ceil(sizeBytes / 1024));
-  // Pick the unit after rounding, so 1023.5 KB reads "1.0 MB", not "1024 KB".
   return kilobytes >= 1024
     ? resolve(msg("{size} MB", { size: (sizeBytes / (1024 * 1024)).toFixed(1) }))
     : resolve(msg("{size} KB", { size: kilobytes }));

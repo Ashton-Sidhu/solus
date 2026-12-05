@@ -1,7 +1,6 @@
 import type { KeybindingShortcut } from "@t3tools/contracts";
 
-// Matching only: the desktop preview guest bundles this file without the rest of the
-// keybindings module, so it stays free of parsing, defaults, and contracts runtime code.
+
 
 export interface ShortcutEventLike {
   getModifierState?: (key: "AltGraph") => boolean;
@@ -46,7 +45,6 @@ export const EVENT_CODE_SHORTCUT_KEYS: Readonly<Record<string, string>> = {
   Slash: "/",
 };
 
-// macOS US layout Option+letter glyphs (Option+P types "π"). Dead keys (E, I, N, U) are absent.
 const US_MAC_OPTION_GLYPH_LETTERS: ReadonlyMap<string, string> = new Map([
   ["å", "a"],
   ["∫", "b"],
@@ -92,10 +90,8 @@ export function shortcutKeyFromEvent(
   if (/^[a-z]$/.test(layoutKey)) return layoutKey;
   const mappedKey = event.code ? keyboardLayoutMap?.get(event.code)?.toLowerCase() : undefined;
   if (mappedKey && /^[a-z]$/.test(mappedKey)) return mappedKey;
-  // Only the US layout's glyph at its own key: other layouts and AltGr keep their character.
   const usOptionLetter = event.altKey ? US_MAC_OPTION_GLYPH_LETTERS.get(event.key) : undefined;
   if (usOptionLetter && event.code === `Key${usOptionLetter.toUpperCase()}`) return usOptionLetter;
-  // An unshifted "+" is a dedicated zoom key (German, Spanish, Nordic); Czech types it on Digit1.
   const isZoomPlus = layoutKey === "+" && !event.shiftKey && !event.altKey;
   if (isZoomPlus && !event.code?.startsWith("Digit")) return layoutKey;
   const physicalKey = event.code ? EVENT_CODE_SHORTCUT_KEYS[event.code] : undefined;
@@ -114,7 +110,6 @@ export function resolveEventKeys(
     keys.add(letterCode.toLowerCase());
   }
   keys.add(shortcutKey);
-  // Layout letters supplement, rather than replace, physical punctuation shortcuts.
   keys.add(shortcutKeyFromEvent(event));
   return keys;
 }

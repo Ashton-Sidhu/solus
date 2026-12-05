@@ -1,25 +1,7 @@
-/**
- * The input overlay a recording shows, injected into the browser guest.
- *
- * A video of a UI shows what changed but not why: without it, a click or a key
- * press is invisible. The overlay draws a ripple at each pointer press and a
- * chip for each key press. It is in the guest, like the annotation overlay, so
- * input from the user, a phone, and an agent all reach it as ordinary events,
- * and the frames the recorder encodes contain it.
- *
- * Each mark animates once and removes itself; nothing repaints while the page
- * is idle. Keys typed into a password field show as dots.
- *
- * A modal dialog, a popover, or a fullscreen element paints in the top layer,
- * above any z-index. So the root is a manual popover in the top layer too, and
- * it moves back to the front each time the page adds to that layer.
- */
 
 const GLOBAL = '__solusRecordingOverlay'
 const HIGHLIGHT = 'rgb(217, 119, 87)'
 
-/** Install the overlay (idempotent), or remove it. Returns a JSON string, as
- *  every guest expression does. */
 export function recordingOverlayExpression(enabled: boolean): string {
   return `(() => {
   const existing = window[${JSON.stringify(GLOBAL)}];

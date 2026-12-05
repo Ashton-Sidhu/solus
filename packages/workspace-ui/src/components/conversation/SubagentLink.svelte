@@ -5,7 +5,6 @@
   import type { SubagentRow } from "./lib/subagent-group";
   import AgentLinkRow from "./AgentLinkRow.svelte";
 
-  /** One sub-agent as a flat row. A click opens its transcript in the pane. */
   interface Props {
     row: SubagentRow;
     tabId: string;

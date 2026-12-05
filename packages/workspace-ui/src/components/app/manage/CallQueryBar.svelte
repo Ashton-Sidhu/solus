@@ -5,25 +5,12 @@
   import { CALL_RANGE_CHOICES, QUICK_QUERIES, type CallKind, type CallRange, type QuickQuery } from "./lib/activity";
   import { callTermLabel, parseCallQuery } from "./lib/call-query";
 
-  /**
-   * The query bar of the Activity section (docs/plans/apps.md §9.2), drawn as
-   * the Insights query console (insights/QueryConsole.svelte): one card with
-   * the query, the range, and Run; under them one quiet band with the saved
-   * views, the filter chips, and the count. One log holds the calls and the
-   * model calls; the Model calls view narrows it to the second. The console's
-   * SQL editor, saved queries, and history are Insights' own, so the bar takes
-   * its look, not the component. Enter runs the query. Field names take a
-   * colour as the person types.
-   */
   interface Props {
-    /** The kind of call the view narrows to; '' for every call. The Model calls view shows as on while it is 'model'. */
     kind: CallKind;
-    /** The text in the field; `applied` is the text the log shows. */
     text: string;
     applied: string;
     range: CallRange;
     chips: AppCallTerm[];
-    /** "137 calls"; empty while the host has not answered. */
     count: string;
     onText: (text: string) => void;
     onRun: () => void;
@@ -61,7 +48,6 @@
   <div class="flex min-h-12 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-2 pr-2 pl-2.5" role="search">
     <div class="flex h-8 min-w-48 flex-1 items-center gap-2.5">
       <SearchIcon size={12} class="shrink-0 text-muted-foreground opacity-70" aria-hidden="true" />
-      <!-- The coloured pieces sit under the typed text, which is clear; they scroll with it. -->
       <div class="relative h-full min-w-0 flex-1 overflow-hidden font-mono text-insights-table">
         <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center whitespace-pre" style="transform: translateX({-scrollLeft}px)" aria-hidden="true">
           {#each parsed.tokens as token, index (index)}<span
@@ -131,7 +117,6 @@
     </div>
   </div>
 
-  <!-- One quiet band under the field: what can be asked on the left, the filters and the count on the right. -->
   <div class="flex min-h-7.5 min-w-0 flex-wrap items-center gap-x-1 gap-y-1 px-2 py-0.5 shadow-[inset_0_0.5px_0_var(--hairline)]">
     <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-sb>
       {#each QUICK_QUERIES as quick, index (quick.label)}

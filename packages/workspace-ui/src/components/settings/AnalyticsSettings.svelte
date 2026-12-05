@@ -1,10 +1,6 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { analyticsSearchWords as searchWords } from "./lib/settings-search-data";
-  /** Anonymous usage analytics, on the Telemetry page with the rest of the data
-   *  Solus sends out. Two emitters, two choices: this app's own (a device
-   *  setting that never syncs) and the selected host's server (a host setting).
-   *  Neither changes the other. */
   import { getSettingsContext } from "../../contexts";
   import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { Switch } from "../ui/switch";
@@ -15,14 +11,12 @@
   import { firstLock, scopedValue } from "./lib/settings-scope";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
 
-  /** The servers in the Settings host scope, the primary first (docs/plans/settings-scope.md). */
   let { scopedHosts, searchQuery = "" }: { scopedHosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
   const settings = getSettingsContext();
   const hostStates = $derived(scopedHosts.map((host) => hostSettingsStore.states.get(host.serverId)));
   const hostAnalytics = $derived(scopedValue(hostStates.map((state) => state?.analyticsEnabled)));
   const hostError = $derived(hostStates.find((state) => state?.error)?.error ?? "");
   const hostName = $derived(scopedHosts.length === 1 ? scopedHosts[0].label : "all servers");
-  // `analyticsEnabled` covers the host and the desktop app on that machine (plans/030 §4.4).
   const deviceLock = $derived(hosts.device ? hostLock(hosts.device.id, "analyticsEnabled") : undefined);
   const hostAnalyticsLock = $derived(firstLock(scopedHosts.map((host) => hostLock(host.serverId, "analyticsEnabled"))));
   const matches = (words: string[]) => !searchQuery || words.some((word) => word.includes(searchQuery.toLowerCase()));

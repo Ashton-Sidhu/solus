@@ -43,9 +43,6 @@
 
   const session = getWorkspaceContext();
   const planStore = getPlanStore();
-  // Keyboard hints, not layout: only name ⌥ chords where there is an ⌥ to
-  // press. A tablet with a keyboard should read them; a phone in a wide
-  // landscape window should not.
   const hasKeyboard = $derived(runtime.hasKeyboardPointer);
   const comments = $derived(plan.comments);
   const isBookmarked = $derived(plan.bookmarked);
@@ -55,9 +52,6 @@
   );
   const planServerId = $derived(planStore.hostFor(plan.id));
   const planProjectRoot = $derived(plan.cwd || plan.projectPath);
-  // A plan belongs to its session: a member who may only read that session
-  // reads the plan, and its comments, but does not edit, bookmark,
-  // comment on, or decide it. The host requires an editor for each.
   const canDrive = $derived(canDriveSession(planServerId, plan.sessionId));
   setCommentViewer(() => ({ ...SINGLE_READER, canModerate: canDrive, canReply: canDrive }));
 
@@ -68,25 +62,19 @@
   );
   let revisionDropdownOpen = $state(false);
 
-  // Overflow (⋯) menu holding the secondary header actions (Copy, Bookmark).
   let overflowOpen = $state(false);
   let savedCopyContent = $state<string | null>(null);
 
-  // Editor handles owned by the shell, surfaced here to drive comment features.
   let shell: DocumentShell | null = $state(null);
   let tiptapEditor: Editor | null = $state(null);
   let scrollContainer: HTMLDivElement | null = $state(null);
 
-  // Comments. The layer itself is shared with the document editor — this
-  // surface only says where the threads are persisted and what the margin's
-  // footer holds.
   let commentLayer: CommentLayer | null = $state(null);
   let canComment = $state(false);
   let commentsRailOpen = $state(false);
   let composerCollapsed = $state(false);
   let commentsRailPlanId = $state<string | null>(null);
 
-  // Document position of each thread's mark, for the outline's section counts.
   let threadAnchors = $state<{ id: string; pos: number }[]>([]);
 
   $effect(() => {
@@ -103,15 +91,11 @@
   }
 
   function closeModal() {
-    // When a pane hosts this shell it owns the close policy (including the
-    // preview cases); an inline mobile view has no pane, so resolve dismissal here.
     if (onClose) onClose();
     else if (isPreview) session.closePlanPreview();
     else session.closePlanModal();
   }
 
-  // A plan is a row on the Workspace page, so the crumb goes back there: the
-  // same dismissal as Esc, then the page.
   function openWorkspacePage() {
     closeModal();
     session.openFolio();
@@ -144,8 +128,6 @@
     savedCopyContent = shell?.getCurrentMarkdown() ?? plan.content;
   }
 
-  // Comment persistence. Everything else about the margin — the selection
-  // rules, the form, the marks, the thread cards — is CommentLayer's.
   function addComment(comment: PlanComment) {
     planStore.addComment(plan.id, comment);
   }
@@ -239,8 +221,6 @@
   {/snippet}
 
   {#snippet documentActions({ copied, copy })}
-    <!-- Comments, Bookmark and ⋯ share one pill, like the pull request
-         header's link group. -->
     <div class={PAGE_PILL_GROUP} role="group" aria-label="Plan comments and more actions">
     <button
       type="button"
@@ -265,7 +245,6 @@
       <BookmarkSimpleIcon size={14} weight={isBookmarked ? "fill" : "regular"} class={isBookmarked ? "text-(--solus-accent)" : ""} />
     </button>
     {/if}
-    <!-- Secondary actions (open session, copy) collapse into one overflow menu. -->
     <DropdownMenu.Root bind:open={overflowOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}

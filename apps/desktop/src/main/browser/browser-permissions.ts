@@ -1,33 +1,6 @@
 import type { Session, WebContents } from 'electron'
 import { BROWSER_PARTITION_PREFIX, BROWSER_UNSAVED_PARTITION_PREFIX } from '@solus/contracts/browser-types'
 
-/**
- * What a page in the browser pane may use.
- *
- * Electron grants every permission when a session has no handler, so without
- * this any site the user opens could read the clipboard, the camera, the
- * microphone, or the location, with no prompt. Every browser partition gets
- * the handlers below; the app's own renderer (the default session) does not
- * (mac-permissions.ts owns it).
- *
- * | Permission                                   | Decision                           |
- * | -------------------------------------------- | ---------------------------------- |
- * | `clipboard-sanitized-write`                  | allow: a page's own "Copy" button  |
- * | `fullscreen`                                 | allow: confined to the guest, see  |
- * |                                              | `disableHtmlFullscreenWindowResize`|
- * | `pointerLock`                                | allow: canvas and game pages; Esc  |
- * |                                              | gives the pointer back             |
- * | `storage-access`, `top-level-storage-access` | allow: an embedded login reads its |
- * |                                              | own cookies in the same jar        |
- * | `clipboard-read`                             | ask once per origin, remembered    |
- * |                                              | for this app run                   |
- * | `media`                                      | ask per origin and capture device  |
- * |                                              | in a native browser pane          |
- * | `openExternal`                               | ask every time: it opens another   |
- * |                                              | application                        |
- * | everything else (geolocation,                | deny                               |
- * | notifications, midi, display-capture, ...)   |                                    |
- */
 const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
   'clipboard-sanitized-write',
   'fullscreen',
@@ -41,16 +14,9 @@ const MAX_PROMPT_TEXT_LENGTH = 300
 export interface BrowserPermissionPrompt {
   message: string
   detail?: string
-  /** Allow, then deny. Deny is the default, so an Enter typed into the page
-   *  cannot accept a prompt the page raised. */
   buttons: readonly [allow: string, deny: string]
 }
 
-/**
- * Shows one prompt over the window that shows `requester`. Resolves `true` for
- * allow, `false` for deny, and `undefined` when nobody answered: no visible
- * window, or the dialog failed.
- */
 export type AskBrowserPermission = (requester: WebContents, prompt: BrowserPermissionPrompt, signal?: AbortSignal) => Promise<boolean | undefined>
 
 export type BrowserMediaDevice = 'camera' | 'microphone'
@@ -74,12 +40,10 @@ export function isBrowserPartition(partition: string | undefined): partition is 
     && (partition.startsWith(BROWSER_PARTITION_PREFIX) || partition.startsWith(BROWSER_UNSAVED_PARTITION_PREFIX))
 }
 
-/** One partition's consent for this app run. */
 export function browserPermissionHandlers(ask: AskBrowserPermission, systemMedia?: BrowserSystemMediaAccess): BrowserPermissionHandlers {
   const clipboardReadAnswers = new Map<string, boolean>()
   const mediaAnswers = { camera: new Map<string, boolean>(), microphone: new Map<string, boolean>() }
   let pendingMedia: AbortController | undefined
-  // One prompt at a time, so a page cannot stack dialogs by asking in a loop.
   let isPromptOpen = false
 
   const prompt = async (requester: WebContents, content: BrowserPermissionPrompt, signal?: AbortSignal): Promise<boolean | undefined> => {
@@ -97,7 +61,6 @@ export function browserPermissionHandlers(ask: AskBrowserPermission, systemMedia
   const requestMedia = async (requester: WebContents, details: Parameters<RequestHandler>[3]): Promise<boolean> => {
     if (!isNativeBrowserGuest(requester) || pendingMedia) return false
     const origin = mediaOrigin(('securityOrigin' in details ? details.securityOrigin : undefined) ?? details.requestingUrl)
-    // Electron 44 reports screen and tab capture here with an empty list.
     const devices = new Set(('mediaTypes' in details ? details.mediaTypes : [])?.map(mediaDevice))
     if (!origin || !devices.size || devices.has(null)) return false
     const requested = [...devices].filter((device) => device !== null)
@@ -199,8 +162,6 @@ export function browserPermissionHandlers(ask: AskBrowserPermission, systemMedia
 
 const guardedSessions = new WeakMap<PermissionSession, BrowserPermissionHandlers>()
 
-/** Installs the handlers once per session; a partition's session is shared by
- *  every page mounted in it. */
 export function guardBrowserSession(session: PermissionSession, ask: AskBrowserPermission, systemMedia?: BrowserSystemMediaAccess): void {
   if (guardedSessions.has(session)) return
   const handlers = browserPermissionHandlers(ask, systemMedia)

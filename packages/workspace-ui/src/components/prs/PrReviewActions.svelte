@@ -7,8 +7,6 @@
   } from "@lucide/svelte";
   import { Button } from "../ui/button";
 
-  /** What the checked rows can be sent to: a count, a way to clear the
-   *  checks, background review guides, and Review Mode over just those rows. */
   interface Props {
     selectedCount: number;
     guideEligibleCount: number;

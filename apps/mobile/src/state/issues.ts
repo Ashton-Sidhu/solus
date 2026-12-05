@@ -37,7 +37,6 @@ const mergedIssueLists = createMergedIssueListAtoms(
   formatEnvironmentQueryError,
 );
 
-/** One listing read across every environment asked. */
 export function useIssueList(targets: ReadonlyArray<IssueListTarget>) {
   const scoped = useHostQueryTargets(targets);
   const hostsKey = JSON.stringify(scoped.map((target) => [target.environmentId, target.scope]));
@@ -68,7 +67,6 @@ export function useIssueList(targets: ReadonlyArray<IssueListTarget>) {
   };
 }
 
-/** After a write the list cannot see, such as a new issue filed from a sheet. */
 export function refreshIssueLists(environmentId: EnvironmentId) {
   mergedIssueLists.refreshEnvironment(appAtomRegistry, environmentId);
 }
@@ -78,12 +76,10 @@ const mergedIssueCandidates = createMergedIssueCandidatesAtoms(
   formatEnvironmentQueryError,
 );
 
-/** The labels and people of every scope a list filter covers; no targets reads nothing. */
 export function useIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
   return useAtomValue(mergedIssueCandidates.atom(useHostQueryTargets(targets)));
 }
 
-/** Asks again only the scopes that failed; the ones that answered keep their answer. */
 export function refreshIssueFilterCandidates(targets: ReadonlyArray<IssueCandidatesTarget>) {
   mergedIssueCandidates.retry(
     appAtomRegistry,

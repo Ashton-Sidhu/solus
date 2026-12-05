@@ -4,15 +4,8 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { assetUrlCache } from '../../artifact/lib/asset-url'
 import { markdownAssetId, type MarkdownImageContext } from '../../conversation/lib/markdown-image'
 
-/** The URL an image shows for the `src` it stores: the same string for an
- *  ordinary URL, a signed URL from the image's host for `asset://…`. */
 export type ImageSourceResolver = (src: string) => string | Promise<string>
 
-/**
- * A resolver that signs `asset://` references through the host the document
- * belongs to. Without a host (an ad-hoc preview), the reference is shown as
- * written.
- */
 export function assetImageResolver(context: MarkdownImageContext | undefined): ImageSourceResolver {
   return (src) => {
     const assetId = markdownAssetId(src)
@@ -29,13 +22,6 @@ export function assetImageResolver(context: MarkdownImageContext | undefined): I
   }
 }
 
-/**
- * Keeps one image element's shown URL on its node's current `src`.
- *
- * Signing a URL is a round trip to the host. By the time it answers, the view
- * may show another image, or ProseMirror may have destroyed it; the answer is
- * then dropped rather than painted over the newer image.
- */
 export class ImageSourceBinding {
   private requestedSrc: string | null = null
   private isDestroyed = false
@@ -56,7 +42,6 @@ export class ImageSourceBinding {
     const showIfCurrent = (url: string) => {
       if (!this.isDestroyed && this.requestedSrc === src) this.show(url)
     }
-    // A reference the host cannot sign is shown as written, as before.
     resolved.then(showIfCurrent, () => showIfCurrent(src))
   }
 
@@ -75,11 +60,6 @@ function applyAttributes(img: HTMLImageElement, node: ProseMirrorNode): void {
   }
 }
 
-/**
- * The document image with a view that resolves its display URL. The node's
- * `src` — and so the saved markdown, a copy, and an export — keeps the stable
- * reference; only the element's `src` holds the signed URL.
- */
 export function createDocumentImageView(resolve: ImageSourceResolver) {
   return DocumentImage.extend({
     addNodeView() {

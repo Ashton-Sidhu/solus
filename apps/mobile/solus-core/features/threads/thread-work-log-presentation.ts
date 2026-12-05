@@ -1,5 +1,4 @@
-// Adapted from T3 Code packages/client-runtime/src/work-log/presentation.ts and
-// apps/mobile/src/lib/threadActivity.ts (MIT, see UPSTREAM.md).
+
 import { z } from 'zod'
 import { commandText, isCommandTool } from '@solus/contracts/session-feed-item'
 import { hostPathBaseName } from '@solus/contracts/host-path'
@@ -10,12 +9,6 @@ import { integrationAgentToolLabel, mcpToolLabel } from '@solus/client-core/mcp-
 import type { ToolCallOutputs } from '@solus/client-core/tool-outputs'
 import type { TranscriptItem } from '../conversation/lib/transcript-model'
 
-/**
- * T3's work-log wording for Solus tool calls: what a group of calls did
- * ("Read 3 files and ran 2 commands"), what one call is doing now ("Running
- * bun"), and each call's one-line label. Solus tool names are the provider's
- * own (Claude's `Read`, Codex's `exec_command`), classified here by action.
- */
 
 export type ToolTranscriptItem = Extract<TranscriptItem, { kind: 'tool' }>
 
@@ -59,7 +52,6 @@ const toolPathSchema = z.object({
 })
 
 const toolInputSchema = toolPathSchema.extend({
-  // A Codex patch lists its files here. Another tool's `changes` is not a file list.
   changes: z.array(toolPathSchema).optional().catch(undefined),
   command: z.union([z.string(), z.array(z.string())]).optional(),
   cmd: z.union([z.string(), z.array(z.string())]).optional(),
@@ -75,7 +67,6 @@ export type ParsedToolInput = z.infer<typeof toolInputSchema>
 const parseCache = new Map<string, ParsedToolInput | null>()
 const PARSE_CACHE_MAX_ENTRIES = 500
 
-/** A tool call's input as the fields the labels read; null for free text. */
 export function parseToolInput(input: string | null): ParsedToolInput | null {
   if (!input) return null
   const cached = parseCache.get(input)
@@ -99,7 +90,6 @@ function filePath(parsed: z.infer<typeof toolPathSchema> | null): string | null 
   return parsed?.file_path ?? parsed?.notebook_path ?? parsed?.path ?? null
 }
 
-/** Every distinct file a call names, as the desktop row counts them. */
 function toolFilePaths(parsed: ParsedToolInput | null): string[] {
   const paths = [parsed, ...(parsed?.changes ?? [])].map((target) => filePath(target)?.trim())
   return [...new Set(paths.filter((path): path is string => !!path && path !== '/dev/null'))]
@@ -109,7 +99,6 @@ function basename(path: string): string {
   return hostPathBaseName(path) || path
 }
 
-/** The first word of a command, without a leading env assignment or path. */
 export function commandProgramName(command: string): string {
   const words = command.trim().split(/\s+/)
   const program = words.find((word) => !/^[A-Z_][A-Z0-9_]*=/.test(word)) ?? words[0] ?? command
@@ -122,13 +111,11 @@ function filesLabel(paths: readonly string[]): string {
   return `${first} and ${paths.length - 1} more ${paths.length === 2 ? 'file' : 'files'}`
 }
 
-/** One line, as a row shows it. */
 function compact(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-/** A call's own label: its command, its file, or its search. */
-/** What stays of a `request_secret` card once it closes (docs/plans/webhooks.md §3.6). */
+
 function secretReceipt(tool: Pick<ToolTranscriptItem, 'toolName' | 'input' | 'secretOutcomes'>): string | null {
   if (!isSecretTool(tool.toolName) || !tool.secretOutcomes) return null
   return secretReceiptText(secretReceiptRows(tool.secretOutcomes, tool.input ?? undefined))
@@ -155,7 +142,6 @@ export function toolRowLabel(tool: Pick<ToolTranscriptItem, 'toolName' | 'input'
   return detail ? `${name} ${compact(detail)}` : name
 }
 
-/** What one call is doing, in the present while it runs and the past after. */
 export function toolActivitySummary(tool: Pick<ToolTranscriptItem, 'toolName' | 'input' | 'status' | 'secretOutcomes'>): string {
   const receipt = secretReceipt(tool)
   if (receipt) return receipt
@@ -187,7 +173,6 @@ export function toolActivitySummary(tool: Pick<ToolTranscriptItem, 'toolName' | 
   }
 }
 
-/** A batch link or unlink reads as its count, not as its tool name. */
 function pullRequestBatchSummary(tool: Pick<ToolTranscriptItem, 'toolName' | 'input'>, running: boolean): string | null {
   const batch = pullRequestBatchOf(tool.toolName, tool.input)
   if (batch?.action === 'link') return `${running ? 'Linking' : 'Linked'} ${batch.count} pull ${batch.count === 1 ? 'request' : 'requests'}`
@@ -224,7 +209,6 @@ function actionPriority(action: ToolGroupAction): number {
   return 1
 }
 
-/** The distinct files a group's edits change. An edit that names no file yet counts as one. */
 function changedFileCount(tools: ReadonlyArray<Pick<ToolTranscriptItem, 'toolName' | 'input'>>): number {
   const paths = new Set<string>()
   let unnamed = 0
@@ -237,10 +221,6 @@ function changedFileCount(tools: ReadonlyArray<Pick<ToolTranscriptItem, 'toolNam
   return paths.size + unnamed
 }
 
-/**
- * A finished group's sentence: its two weightiest actions, then a count of
- * the rest. One call reads as itself.
- */
 export function summarizeToolGroup(tools: ReadonlyArray<Pick<ToolTranscriptItem, 'toolName' | 'input' | 'status' | 'secretOutcomes'>>): string {
   const only = tools.length === 1 ? tools[0] : undefined
   if (only) return toolGroupAction(only.toolName) === 'edit' ? actionLabel('edit', changedFileCount(tools)) : toolActivitySummary(only)
@@ -261,23 +241,19 @@ export function summarizeToolGroup(tools: ReadonlyArray<Pick<ToolTranscriptItem,
   return sentence.length < 3 ? sentence.join(' and ') : `${sentence.slice(0, -1).join(', ')}, and ${sentence.at(-1)}`
 }
 
-/** The icon a group shows: its one action, or a hammer for a mix. */
 export function toolGroupSummaryKind(tools: ReadonlyArray<Pick<ToolTranscriptItem, 'toolName'>>): ToolGroupAction | 'mixed' {
   const actions = new Set(tools.map((tool) => toolGroupAction(tool.toolName)))
   return actions.size === 1 ? actions.values().next().value! : 'mixed'
 }
 
-/** A call in the wire's field names, for the rule of where its outputs show (`@solus/client-core/tool-outputs`). */
 export function toolCallOutputs(tool: ToolTranscriptItem): ToolCallOutputs {
   return { id: tool.id, toolName: tool.toolName, toolInput: tool.input, toolStatus: tool.status, toolImages: tool.images, toolAudio: tool.audio, toolLeftOut: tool.leftOut }
 }
 
-/** The images an open call shows. A call still running has none to decode. */
 export function toolDetailImages(tool: Pick<ToolTranscriptItem, 'status' | 'images'>): NonNullable<ToolTranscriptItem['images']> {
   return tool.status === 'running' ? [] : tool.images ?? []
 }
 
-/** An expanded call's full detail: the command or input, then the error head. */
 export function toolFullDetail(tool: Pick<ToolTranscriptItem, 'input' | 'errorHead'>): string | null {
   const parsed = parseToolInput(tool.input)
   const command = commandText(parsed)
@@ -292,8 +268,6 @@ export function toolFullDetail(tool: Pick<ToolTranscriptItem, 'input' | 'errorHe
   return [body, tool.errorHead].filter((part): part is string => !!part && part.trim().length > 0).join('\n\n') || null
 }
 
-/** What an open call shows: its input as code when it reads as code, and the
- *  text the code does not hold. A running call has no full input yet. */
 export interface ToolExpandedBody {
   readonly code: ToolCallCode | null
   readonly text: string | null
@@ -304,8 +278,6 @@ export function toolExpandedBody(tool: Pick<ToolTranscriptItem, 'toolName' | 'in
   return { code, text: code ? tool.errorHead?.trim() || null : toolFullDetail(tool) }
 }
 
-/** A row's label and, while it is open, its body. An open row with code keeps
- *  its label to one line: the code holds the whole command. */
 export interface ToolRowView {
   readonly label: string
   readonly body: ToolExpandedBody | null

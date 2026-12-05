@@ -39,7 +39,6 @@ import type { ComposerPaste } from "./composer-clipboard";
 
 interface ComposerCommandOptions {
   isReadOnly: boolean;
-  /** The session's link lets this client suggest, not prompt: Send makes a suggestion (docs/plans/custom-roles.md §7). */
   suggestsOnly?: boolean;
   isConnecting: boolean;
   isTouch: boolean;
@@ -55,22 +54,17 @@ interface ComposerCommandOptions {
   onSent?: () => void;
   editor: ReturnType<typeof PromptEditor> | null;
   refocusComposer: () => void;
-  /** The composer's agent is not connected for this person on its host: a
-   *  prompt opens the picker's connect panel instead of going, and stays. */
   connectsFirst?: boolean;
 }
 
-/** Owns send, slash commands, history recall, and paste for one prompt target. */
 export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   const session = getWorkspaceContext();
   const theme = getSettingsContext();
   const clientShell = getClientShellContext();
-  // ─── Prompt history ───
 
   let promptHistory = $state<string[]>(loadPromptHistory(localStorage));
   let historyIndex = $state(-1);
   let savedInput = "";
-  // Permission requests whose feedback answer has not come back yet.
   const feedbackInFlight = new Set<string>();
 
   function resetHistoryNavigation() {
@@ -85,7 +79,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     for (const cmd of [...SLASH_COMMANDS, ...CODEX_SLASH_COMMANDS]) {
       if (!slashCommandAppliesTo(cmd, provider)) continue;
       if (!value.startsWith(cmd.command)) continue;
-      // A sign-in command takes the shared parser's word, so every client agrees on what reaches the agent.
       if (SLASH_COMMANDS.includes(cmd) && cmd.providers && !parseAgentAuthCommand(value, provider)) continue;
       const rest = value.slice(cmd.command.length);
       if (rest && !/^[ \t\n]/.test(rest)) continue;
@@ -104,8 +97,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       sessionId,
       draftId,
       provider: run?.provider ?? null,
-      // A command run from a draft's composer has no conversation to clear or
-      // to speak into; it still runs, against the project the draft points at.
       ipcContext: targetTabId
         ? session.ctxFor(targetTabId)
         : session.ctxForDirectory(composerCwd),
@@ -137,8 +128,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     composerEl?.clearEditor();
   }
 
-  // MCP prompts (mcp-first-class.md §10): the expanded text is sent as this composer's own message.
-  // The module loads after the first screen; until it lands no prompt list exists, so no line can name one.
   let mcpPrompts = $state<McpPromptComposer | null>(null);
   void import('./mcp-prompt-composer.svelte').then(({ useMcpPromptComposer }) => mcpPrompts = useMcpPromptComposer({
     serverId: () => runHost(getOptions().run),
@@ -183,9 +172,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     refocusComposer: () => getOptions().refocusComposer(),
   });
 
-  // A Solus built-in command was picked from the menu. The composer has already
-  // cleared its completion state; here we either insert its template text or run
-  // it outright.
   function handleSolusCommand(cmd: SlashCommand) {
     const { isReadOnly, prompt, refocusComposer, editor: composerEl } = getOptions();
     if (isReadOnly) return;
@@ -201,7 +187,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     executeCommand(cmd);
   }
 
-  // ─── Core input handlers ───
 
   function sendPrompt(
     text: string,
@@ -234,25 +219,15 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     });
     let accepted = true;
     if (path === "background" && onDispatchInBackground) {
-      // A draft only, so none of the session-shaped branches below can apply:
-      // there is no held plan or question behind a composer with no session.
       accepted = onDispatchInBackground(text || fallbackText);
     } else if (path === "plan-feedback" && pendingPlan) {
-      // Match the plan surface's Revise action: answer the held ExitPlanMode
-      // request, keep the provider in plan mode, and send this text as feedback
-      // instead of letting it become an ordinary queued prompt.
       void session.rejectPlan(pendingPlan.id, text || fallbackText);
     } else if (path === "question-answer" && pendingQuestion && targetTabId) {
-      // Match the question card's free-text answer. Responding releases the held
-      // provider turn; queuing this as a normal prompt would leave it blocked.
-      // A draft with only files answers with the same words a prompt would use.
       const answered = session.controls.respondQuestion(
         targetTabId,
         pendingQuestion.questionId,
         answersForQuestionNote(pendingQuestion, text || fallbackText),
       );
-      // The files cannot go in the answer. They steer the turn the answer
-      // resumes; sent before the answer lands, they would queue behind it.
       if (promptHasMoreThanText(prompt)) {
         void answered.then((ok) => {
           if (!ok) return;
@@ -261,9 +236,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         });
       }
     } else if (path === "permission-feedback" && feedbackTarget && targetTabId) {
-      // The card's request waits on the agent that asked, a subagent's
-      // included. The text goes with its denial to that agent; sent as a
-      // prompt it would reach the parent while the request stayed open.
       return sendPermissionFeedback(targetTabId, feedbackTarget, text, options.refocus !== false);
     } else if (onDispatch) {
       accepted = onDispatch(
@@ -291,20 +263,12 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     onSent?.();
 
     if (options.refocus !== false) {
-      // A session keeps its composer after Send. Focus it in this gesture so
-      // touch keyboards stay open and another pane cannot receive the focus.
-      // Drafts can navigate to a new composer and still need workspace routing.
       if (sessionId) composerEl?.focus();
       else refocusComposer();
     }
     return true;
   }
 
-  /**
-   * Send the composer's text and uploaded files as a suggestion. The composer
-   * clears at once, as a sent prompt's does; a refusal from the host says why in
-   * a toast, and the text is put back so nothing is lost.
-   */
   function sendSuggestion(text: string): boolean {
     const { prompt, sessionId, targetTabId, editor: composerEl, refocusComposer } = getOptions();
     const serverId = sessionId ? runHost(session.sessions.byId[sessionId]?.run) : null;
@@ -331,7 +295,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     return true;
   }
 
-  /** Feedback is text only: a draft with attachments or references stays. */
   function sendPermissionFeedback(
     targetTabId: string,
     target: PermissionFeedbackTarget,
@@ -339,7 +302,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     refocus: boolean,
   ): boolean {
     const { prompt, refocusComposer } = getOptions();
-    // A second Send while the first is on its way would answer a closed request.
     if (feedbackInFlight.has(target.questionId)) return false;
     if (!text || !isTextOnly(prompt)) {
       toasts.info("Feedback on a permission request is text only");
@@ -350,8 +312,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     return true;
   }
 
-  /** The draft clears only once the host took the denial, and only if it is
-   *  still the text that was sent: a refused answer or an edit keeps it. */
   async function denyWithFeedback(
     targetTabId: string,
     target: PermissionFeedbackTarget,
@@ -373,8 +333,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (refocus) refocusComposer();
   }
 
-  /** The same two calls `conversation.interrupt` makes: the tab lets go of the
-   *  turn locally, and the host is told to stop the provider. */
   function stopRun() {
     const { sessionId, targetTabId } = getOptions();
     if (!targetTabId) return;
@@ -397,8 +355,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     let text = inputText.trim();
     if (!text && !promptHasMoreThanText(prompt)) return false;
     if (isConnecting) return false;
-    // A prompt may go while its files upload: its turn waits for them
-    // (`PromptDispatch`). A failed upload must be retried or removed first.
     const uploadBlocker = attachmentUploads.sendBlocker(attachments);
     if (uploadBlocker) {
       toasts.info(uploadBlocker);
@@ -406,8 +362,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       return false;
     }
 
-    // A suggestion is only text and files for someone else to send: no command runs from it.
-    // It carries only files already on the host, so it waits for its uploads here.
     if (getOptions().suggestsOnly) {
       if (attachmentUploads.isUploading(attachments)) {
         toasts.info("Wait for the upload to finish.");
@@ -422,8 +376,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       return false;
     }
 
-    // Mobile keyboards sometimes autocorrect the skill name and insert it as
-    // plain text before the slash command (e.g. "ui /ui rest"). Strip it.
     for (const skill of providerSkills) {
       const prefix = skill.name + " /" + skill.name;
       if (text.startsWith(prefix)) {
@@ -450,7 +402,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     });
   }
 
-  /** The host would refuse the turn: the picker's connect panel opens, and what was written stays. */
   function opensConnectInstead(): boolean {
     const { connectsFirst, targetTabId, draftId } = getOptions();
     const sourceId = targetTabId ?? draftId;
@@ -462,9 +413,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   function navigateHistory(delta: -1 | 1) {
     const { prompt, editor: composerEl } = getOptions();
     const inputText = prompt.text;
-    // The workspace, action surfaces, and split panes keep separate composers mounted.
-    // Ctrl+C can refocus a composer other than the one that sent the prompt, so
-    // refresh from the shared durable history before recall.
     if (historyIndex === -1) {
       promptHistory = loadPromptHistory(localStorage);
     }
@@ -487,7 +435,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     composerEl?.setValueAndCursor(next);
   }
 
-  // Fired by the composer only when no autocomplete menu consumed the event.
   function handleKeyDown(e: KeyboardEvent) {
     const { isTouch, run, onDispatchInBackground, editor: composerEl } = getOptions();
     if (
@@ -513,21 +460,11 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      // ⌘Enter (Ctrl+Enter off macOS) starts the session in the background and
-      // leaves this composer where it is, so a run of prompts can be fired off
-      // one after another. Same `mod` key every other Solus binding uses.
       const modifier = isMac ? e.metaKey : e.ctrlKey;
       const otherModifier = isMac ? e.ctrlKey : e.metaKey;
       const background =
         modifier && !e.altKey && !otherModifier && !!onDispatchInBackground;
       const delivery: PromptDelivery = e.altKey ? "queue" : "steer";
-      // On iOS the soft keyboard holds the word under the caret in flight, and
-      // clearing the composer inside this synchronous keydown is undone by it:
-      // iOS defers the settle blur `clearEditor` issues while it is still
-      // processing the key, so the word is put straight back and the bar never
-      // clears. The send button clears cleanly because a click runs in a fresh
-      // task where that blur takes effect. Hand the send to a fresh task on
-      // touch so Enter behaves the same; leave the synchronous path on desktop.
       if (isTouch) {
         setTimeout(() => handleSend(delivery, { background }), 0);
       } else {
@@ -543,15 +480,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (historyIndex !== -1) resetHistoryNavigation();
   }
 
-  /**
-   * File a large paste instead of typing it. Reuses the ordinary upload path,
-   * so the text lands beside any other attachment and the agent opens it on
-   * demand rather than reading all of it into the window up front.
-   *
-   * A host that cannot mint an attachment path has no fallback for a file — an
-   * image can ride along as prompt content, a `.txt` cannot — so there the
-   * paste stays inline and behaves exactly as it did before.
-   */
   async function foldPasteIntoAttachment(text: string): Promise<void> {
     const { run, prompt, targetTabId, draftId, editor: composerEl } = getOptions();
     const serverId = runHost(run) ?? LOCAL_SERVER_ID;
@@ -574,20 +502,13 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       if (attachment) prompt.attachments.push(attachment);
       else composerEl?.insertTranscript(text);
     } catch (error) {
-      // Never lose the paste: if filing it failed, it still belongs in the
-      // composer where the user put it.
       composerEl?.insertTranscript(text);
       toasts.error(error instanceof Error ? error.message : "Couldn't attach pasted text");
     }
   }
 
-  /**
-   * An MCP resource picked under `@` (mcp-first-class.md §11.3): its chip reads
-   * it on the run's host. A template opens the argument form first.
-   */
   async function attachResource(resource: IntegrationResource | IntegrationResourceTemplate) {
     if ("uriTemplate" in resource) {
-      // The form's rules load with it, not with the first screen.
       const { templateArgumentFields } = await import('@solus/client-core/integration-prompts');
       const fields = templateArgumentFields(resource.uriTemplate);
       if (fields) resourceTemplateForm = { template: resource, fields };
@@ -605,7 +526,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     resourceAttachments.attach({ api: session.apiForRun(run), ctx, serverId: runHost(run) ?? LOCAL_SERVER_ID, resource, attachments: prompt.attachments });
   }
 
-  // The argument form of a resource template: the values name one resource, and its chip reads it (§11.3).
   let resourceTemplateForm = $state<{ template: IntegrationResourceTemplate; fields: ArgumentField[] } | null>(null);
 
   function submitResourceTemplate(values: ArgumentValue[]) {
@@ -627,8 +547,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const clipboard = e.clipboardData;
     if (!clipboard) return;
     const blobs = clipboardMedia(clipboard);
-    // Media copied from a Solus message: the run host already holds those
-    // files, so they attach again by reference and nothing uploads.
     const refs = parseAttachmentClipboardHtml(clipboard.getData("text/html"));
     if (refs) {
       const runServerId = runHost(run) ?? LOCAL_SERVER_ID;
@@ -638,15 +556,12 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         prompt.attachments.push(...refs.map((ref) => reattachedAttachment(ref, uuid())));
         return;
       }
-      // Another host's paths name nothing here. A lone picture's bytes still
-      // travel below as an ordinary image paste; files cannot.
       if (blobs.length === 0) {
         e.preventDefault();
         toasts.info("Those files are on another host. Attach them from a conversation on this one.");
         return;
       }
     }
-    // A clipboard with media already has an attachment. Do not file its text fallback too.
     if (blobs.length === 0 && !paste.literal && isLargePaste(paste.text)) {
       e.preventDefault();
       await foldPasteIntoAttachment(paste.text);
@@ -656,22 +571,14 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     e.preventDefault();
 
     const api = session.apiForRun(run);
-    // Addressed by this composer's own source. `ctxForDirectory` falls back to
-    // the active tab, which for a draft names an unrelated session — the upload
-    // would be filed under that conversation, or refused outright when no tab
-    // is mounted at all, which is the ordinary state of a phone.
     const composerSourceId = targetTabId ?? draftId;
     const ctx = composerSourceId
       ? session.ctxFor(composerSourceId)
       : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
     const serverId = runHost(run) ?? LOCAL_SERVER_ID;
-    // One image failing — too large, say — must not drop the rest of the paste,
-    // so each is attached on its own and reports its own error.
     const imageUploads: Promise<void>[] = [];
     for (const blob of blobs) {
       try {
-        // A video or a DNG is a file, never pasted image content: it goes to
-        // the host as it is and its chip shows the upload.
         const kind = attachmentKind({ name: blob.name, mimeType: blob.type });
         if (kind.type === "file") {
           if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
@@ -681,8 +588,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
           continue;
         }
         const dataUrl = await readFileDataUrl(blob);
-        // The chip shows at once with its thumbnail; on a remote host the
-        // upload can take seconds. A turn sent meanwhile waits for it.
         const placeholder = pastedImageAttachment(dataUrl, serverId);
         prompt.attachments.push(placeholder);
         imageUploads.push(finishPastedImage(placeholder, async () => {
@@ -704,8 +609,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       const indexOfPlaceholder = () => prompt.attachments.findIndex((a) => a.id === placeholder.id);
       try {
         const result = await attachmentUploads.hold(placeholder.id, placeholder.size ?? 0, upload);
-        // The user removed the chip while it uploaded. A prompt sent meanwhile
-        // took the chip with it and got the upload from `landed`.
         if (result.status === 'cancelled') return;
         const index = indexOfPlaceholder();
         if (index < 0) return;

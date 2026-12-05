@@ -29,7 +29,6 @@ export function parseQuestionInput(input: string | undefined): {
   }
 }
 
-/** Text sent to providers for a non-blocking question response. */
 export function questionReply(answer: QuestionAnswer): string {
   return answer.questions.map((question) => {
     const value = answer.answers[question.id ?? question.question]?.trim()

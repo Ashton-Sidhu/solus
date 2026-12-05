@@ -3,12 +3,6 @@ import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
 import type { ForwardedHost } from '@solus/contracts/remote-machines'
 import { Listeners } from '../../lib/listeners'
 
-/**
- * The forwards each connected host holds to machines added over SSH without an
- * account (docs/plans/host-routes.md D7, D9). Only that host dials them; this
- * phone shows them, removes them, and links them to the account, which makes
- * them reachable from the phone through the tunnel.
- */
 
 export interface ForwardedHostsConnection {
   readonly api: Pick<HostApi, 'hostsListForwarded' | 'hostsRemoveForwarded' | 'hostsUnlockForwarded'>
@@ -18,7 +12,6 @@ export interface ForwardedHostsConnection {
 export type ForwardedHostsState =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  /** `busyIds` names the forwarded hosts a remove or a link is running for. */
   | { kind: 'loaded'; hosts: readonly ForwardedHost[]; busyIds: readonly string[] }
   | { kind: 'error'; message: string }
 
@@ -27,12 +20,10 @@ const IDLE = { kind: 'idle' } as const
 export class ForwardedHosts {
   readonly changes = new Listeners()
   private readonly states = new Map<string, ForwardedHostsState>()
-  /** One `host.forwardedHostsChanged` subscription per host connection. */
   private readonly watches = new Map<string, { connection: ForwardedHostsConnection; stop: () => void }>()
 
   constructor(
     private readonly connectionFor: (hostId: string) => ForwardedHostsConnection | null,
-    /** A link put the machine in the account's directory: the phone reads it again. */
   ) {}
 
   stateOf = (hostId: string): ForwardedHostsState => this.states.get(hostId) ?? IDLE
@@ -57,7 +48,6 @@ export class ForwardedHosts {
     }
   }
 
-  /** Closes the forward. `stopRemote` also stops the Solus that Solus started there. */
   async remove(hostId: string, installationId: string, stopRemote: boolean): Promise<void> {
     await this.change(hostId, installationId, async (connection) => {
       await connection.api.hostsRemoveForwarded({ installationId, stopRemote })
@@ -66,7 +56,6 @@ export class ForwardedHosts {
     })
   }
 
-  /** Gives a forward in `needs-auth` its password. A refusal comes back on the forward's own `error`. */
   async unlock(hostId: string, installationId: string, authSecret: string): Promise<void> {
     await this.change(hostId, installationId, async (connection) => {
       const unlocked = await connection.api.hostsUnlockForwarded({ installationId, authSecret })
@@ -115,15 +104,10 @@ export class ForwardedHosts {
   }
 }
 
-/** How one forwarded host reads in its holder's details. */
 export interface ForwardedHostRow {
-  /** The state in a word or two. */
   readonly status: string
-  /** Why, or how the phone reaches it. */
   readonly note: string
-  /** `muted`: a linked host's failed forward is not an error while the tunnel works (D9). */
   readonly tone: 'default' | 'muted' | 'danger'
-  /** The forward waits for its password. A link runs over SSH too, so it waits as well. */
   readonly needsPassword: boolean
 }
 
@@ -142,12 +126,7 @@ export function forwardedHostRow(host: ForwardedHost, holderLabel: string): Forw
   }
 }
 
-/**
- * The ways to remove a forward. Stopping Solus there is offered only for a server
- * that Solus started; for a linked host, removing closes only the SSH route (D9),
- * because stopping the server would also take it off the account's tunnel.
- */
-/** The question a removal asks, and whether it offers to stop Solus there. */
+
 export interface ForwardedRemoveChoice {
   title: string
   message: string

@@ -48,17 +48,6 @@ import { loadTaskSource, loadTaskSources, sourceItemsOfTask, type StoredTaskSour
 import { readTaskSource } from './task-sources'
 import { database, emitChanged, loadTask, loadTaskSummaries, taskHomeOf } from './task-store'
 
-/**
- * The task itself, as GitHub or Jira owns it
- * (docs/plans/provider-owned-tasks.md §5). A read asks the provider and writes
- * the answer over the host's copy. A write goes to the provider first: on
- * success the copy takes the provider's answer and clients are told; on
- * failure the caller gets the error and the copy does not change. There is no
- * local write that waits for the provider, except a comment that was not sent.
- *
- * What Solus owns about a task (session links, links, snoozes) is in
- * `task-attachments.ts` and needs no copy of the task.
- */
 
 const log = createLogger('main', 'task')
 
@@ -68,7 +57,6 @@ function refOf(taskId: string): IssueRef {
   return ref
 }
 
-/** Read one task from its provider with its comments, and write it over the host's copy. */
 async function fetchTask(taskId: string): Promise<Issue> {
   const ref = refOf(taskId)
   return storeTaskDetails(await taskAdapters().provider(ref.provider).fetch(ref))
@@ -80,12 +68,10 @@ async function storeTaskDetails(answer: ProviderTaskDetails): Promise<Issue> {
   return task
 }
 
-/** The host's copy of a task; a task the host never read is read from its provider first. */
 export async function cachedTask(taskId: string): Promise<Issue> {
   return await loadTask(taskId) ?? await fetchTask(taskId)
 }
 
-/** The copy and what the adapter needs to write to it. */
 async function writableTask(taskId: string): Promise<{ task: Issue; home: TaskHome }> {
   const task = await cachedTask(taskId)
   const home = await taskHomeOf(taskId)
@@ -93,7 +79,6 @@ async function writableTask(taskId: string): Promise<{ task: Issue; home: TaskHo
   return { task, home }
 }
 
-/** The host's copy of a task with its comments and its attachments in `scope`, with the read time of `personKey`. */
 export async function taskDetails(scope: RecordScope, taskId: string, personKey: string | null = null): Promise<IssueDetails> {
   const task = await loadTask(taskId, database(), personKey)
   if (!task) throw new Error(`Task ${taskId} not found.`)
@@ -106,12 +91,6 @@ export async function taskDetails(scope: RecordScope, taskId: string, personKey:
   }
 }
 
-/**
- * Read one task from its provider, with its comments and its attachments on
- * this host. When the provider does not answer and the host has a copy, the
- * answer is that copy with `fromCache`. `personKey` is the person who reads:
- * they are told when the read shows that the task became theirs.
- */
 export async function getTask(
   scope: RecordScope, taskId: string, personKey?: string,
   options?: { resolved?: ProviderTaskDetails; providerMetadata?: boolean }
@@ -141,9 +120,6 @@ export async function getTask(
   }
 }
 
-/** What a dispatched prompt carries: the task as the host holds it, read on the
- * task's own host (docs/plans/dispatch-parity.md). The RPC layer attaches the
- * content of linked items (`attachLinkedContent`) before it ships. */
 export async function taskSnapshot(scope: RecordScope, taskId: string): Promise<IssueSnapshot> {
   await cachedTask(taskId)
   return { details: await taskDetails(scope, taskId), sessions: (await taskSessions(scope, taskId))[taskId] ?? [] }
@@ -159,7 +135,6 @@ const FIELD_NAMES = {
   dueDate: 'the due date',
 } satisfies Record<IssueField, string>
 
-/** Refuse a body with a local asset that the provider cannot hold for this task: it could never be sent. */
 function assertPublishable(home: TaskHome, body: string): void {
   const blocked = taskAdapters().provider(home.provider).unpublishableAssets(home, body)
   if (!blocked.length) return
@@ -167,7 +142,6 @@ function assertPublishable(home: TaskHome, body: string): void {
   throw new Error(`${where} cannot hold .${blocked[0].extension} attachments. Remove the file, or add it on the provider.`)
 }
 
-/** The body to send: its local assets are uploaded to the provider first. */
 async function publishedBody(home: TaskHome, body: string): Promise<string> {
   if (!assetReferencesIn(body).length) return body
   assertPublishable(home, body)
@@ -175,7 +149,6 @@ async function publishedBody(home: TaskHome, body: string): Promise<string> {
   return provider.publishAssets(home, body)
 }
 
-/** Change a task's fields on the provider. A field the provider does not take for this task is refused. */
 export function updateTask(taskId: string, patch: IssueUpdatePatch): Promise<Issue> {
   return serializeTaskWrite(taskId, () => updateTaskNow(taskId, patch))
 }
@@ -201,7 +174,6 @@ async function updateTaskNow(taskId: string, patch: IssueUpdatePatch): Promise<I
   return stored
 }
 
-/** The host's copy as an adapter takes it, so a write answers it with the written fields. */
 function providerTaskOf(task: Issue, home: TaskHome): ProviderTask {
   return {
     ref: refOf(task.id),
@@ -215,6 +187,8 @@ function providerTaskOf(task: Issue, home: TaskHome): ProviderTask {
     assignees: task.assignees ? [...task.assignees] : undefined,
     assignee: task.assignee,
     assigneeAvatarUrl: task.assigneeAvatarUrl,
+    author: task.author,
+    commentCount: task.commentCount,
     labels: [...task.labels],
     priority: task.priority,
     dueDate: task.dueDate,
@@ -226,18 +200,10 @@ function providerTaskOf(task: Issue, home: TaskHome): ProviderTask {
   }
 }
 
-/** The first column of a source that has the category: where a move to a category puts a board item. */
 function firstColumnOf(source: StoredTaskSource, category: IssueStatusCategory): string | null {
   return source.columns.find((column) => column.category === category)?.id ?? null
 }
 
-/**
- * Move a task to one column of one source that lists it, or to a status
- * category. For a category the host chooses: a GitHub issue is closed or
- * reopened, and each GitHub Project that lists the task gets its first column
- * of that category; a Jira issue makes a legal transition to a status of that
- * category, and fails loudly when there is none.
- */
 export function moveTask(taskId: string, target: IssueMoveTarget): Promise<Issue> {
   return serializeTaskWrite(taskId, () => moveTaskNow(taskId, target))
 }
@@ -280,7 +246,6 @@ async function moveTaskNow(taskId: string, target: IssueMoveTarget): Promise<Iss
   } catch (error) {
     throw taskWriteError(error)
   } finally {
-    // A move of several boards can stop part way: clients read what the copy holds now.
     emitChanged(taskId)
   }
   const moved = await loadTask(taskId)
@@ -297,19 +262,11 @@ async function moveToRepositoryStatus(home: TaskHome, statusId: string, current:
 
 const STATUS_CATEGORIES: readonly IssueStatusCategory[] = ['open', 'active', 'done']
 
-/** A status that a caller named in words, as the move it means. */
 export interface NamedTaskStatus {
   target: IssueMoveTarget
-  /** The status category the move gives the task. */
   category: IssueStatusCategory
 }
 
-/**
- * Read a status that a caller names in words: a status category (`open`,
- * `active`, `done`) or the name of a column of a source that lists the task.
- * This is what an agent and a dispatched session send. A name that is neither
- * is refused with the columns the task can take.
- */
 export async function namedTaskStatus(taskId: string, status: string): Promise<NamedTaskStatus> {
   const wanted = status.trim().toLowerCase()
   const category = STATUS_CATEGORIES.find((candidate) => candidate === wanted)
@@ -325,22 +282,15 @@ export async function namedTaskStatus(taskId: string, status: string): Promise<N
   throw new Error(`"${status}" is not a status of this task. Use open, active or done${names.length ? `, or a column: ${names.join(', ')}` : ''}.`)
 }
 
-/** Move a task to a status that a caller names in words (`namedTaskStatus`). */
 export async function moveTaskToStatus(taskId: string, status: string): Promise<Issue> {
   return moveTask(taskId, (await namedTaskStatus(taskId, status)).target)
 }
 
-/**
- * Create a task on the provider, in one of the person's task sources. The
- * caller names the source; no project is needed. `personKey` is whose
- * connection reads the source when the host has not read it yet.
- */
 export async function createTask(input: IssueCreateInput, personKey: string): Promise<Issue> {
   const title = input.title.trim()
   if (!title) throw new Error('Task title cannot be empty.')
   const { source } = input
   const sourceKey = issueSourceKey(source)
-  // A board write needs what a read of the board gives (the Project's id, the board's project).
   let stored = await loadTaskSource(sourceKey)
   if (stored?.fetchedAt == null) {
     await readTaskSource(source, personKey)
@@ -367,11 +317,6 @@ export async function createTask(input: IssueCreateInput, personKey: string): Pr
   return task
 }
 
-/**
- * Delete a draft item from its GitHub Project. An issue is closed or moved,
- * never deleted. The attachments of the draft go with it: nothing can name it
- * again.
- */
 export async function deleteTask(taskId: string): Promise<boolean> {
   const { task, home } = await writableTask(taskId)
   if (task.kind !== 'draft') throw new Error(`${task.reference ?? 'This task'} is an issue. Close it or move it; Solus deletes only a draft item.`)
@@ -383,11 +328,9 @@ export async function deleteTask(taskId: string): Promise<boolean> {
   await database().transaction(async (db) => {
     await db.run(sql`DELETE FROM ${issues} WHERE id = ${taskId}`)
     await db.run(sql`DELETE FROM ${issueSourceItems} WHERE issue_id = ${taskId}`)
-    // None of these has a foreign key to the row: the task key is polymorphic.
     await deleteEdgesOf(db, 'issue', taskId)
     await deleteThreadsOf(db, taskThreads(taskId))
     await deleteActivityFor({ kind: 'issue', id: taskId }, db)
-    // A notification about a task is the reader's own, in Local (`notifyTaskAssignments`).
     await removeNotificationsFor(db, LOCAL_ORGANIZATION_ID, { kind: 'issue', issueId: taskId })
     await db.run(sql`DELETE FROM ${personalResourceState} WHERE resource_kind = 'issue' AND resource_id = ${taskId}`)
   })
@@ -395,7 +338,6 @@ export async function deleteTask(taskId: string): Promise<boolean> {
   return true
 }
 
-/** Mark a task read or not read for one person: their own row, so nobody else's read state changes. */
 export async function markTaskRead(taskId: string, personKey: string, read: boolean): Promise<Issue> {
   await database().run(sql`
     INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at)
@@ -408,20 +350,13 @@ export async function markTaskRead(taskId: string, personKey: string, read: bool
   return task
 }
 
-/** Send one comment to the provider. Throws when the provider does not take it. */
 async function sendComment(home: TaskHome, body: string, audience?: IssueCommentAudience) {
   const provider = taskAdapters().provider(home.provider)
-  // Jira checks the audience before any attachment can be published to the issue.
   if (home.provider === 'jira') return provider.comment(home, body, audience)
   if (audience !== undefined) throw new Error('This issue does not support comment audiences.')
   return provider.comment(home, await publishedBody(home, body))
 }
 
-/**
- * Post a comment to the provider. By default a rejected comment stays on this
- * host as `unsent` with the reason. A composer can keep the draft itself and
- * receive the error directly. Unsupported assets always return an error.
- */
 export function commentOnTask(
   scope: RecordScope,
   taskId: string,
@@ -451,7 +386,6 @@ async function commentOnTaskNow(
   return taskDetails(scope, taskId)
 }
 
-/** Send an unsent comment again. It stays unsent, with the new reason, when the provider refuses it again. */
 export function retryTaskComment(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
   return serializeTaskWrite(taskId, () => retryTaskCommentNow(scope, taskId, commentId))
 }
@@ -470,7 +404,6 @@ async function retryTaskCommentNow(scope: RecordScope, taskId: string, commentId
   return taskDetails(scope, taskId)
 }
 
-/** Discard an unsent comment. A sent comment is deleted on the provider, not here. */
 export function deleteTaskComment(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
   return serializeTaskWrite(taskId, () => deleteTaskCommentNow(scope, taskId, commentId))
 }
@@ -481,7 +414,6 @@ async function deleteTaskCommentNow(scope: RecordScope, taskId: string, commentI
   return taskDetails(scope, taskId)
 }
 
-/** The people the provider permits to be assigned: for one task, or for a new task in one source. */
 export async function listTaskAssignees(target: { issueId: string } | { source: IssueSource }): Promise<IssueAssigneeCandidate[]> {
   try {
     if ('issueId' in target) {
@@ -494,13 +426,6 @@ export async function listTaskAssignees(target: { issueId: string } | { source: 
   }
 }
 
-/**
- * Ask the provider for the tasks of these sources that match `query`:
- * the only way to reach a task that a truncated source did not list. Each
- * found task gets a copy on this host, so a link or a session can name it. A
- * source that fails is left out; when each source fails the first error is
- * thrown.
- */
 export async function searchTasks(sources: readonly IssueSource[], query: string, involvement: TaskInvolvement = 'all'): Promise<IssueSummary[]> {
   const text = query.trim()
   if (!text && involvement === 'all') return []
@@ -524,7 +449,6 @@ export async function searchTasks(sources: readonly IssueSource[], query: string
     }
   }
   if (!answered && firstError) throw firstError
-  // A task past the cap of a source has no placement on this host: it is named in the source that found it.
   return (await loadTaskSummaries([...found.keys()])).map((task) => {
     const place = found.get(task.id)
     return task.placements.length || !place ? task : { ...task, placements: [place] }

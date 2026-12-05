@@ -110,7 +110,6 @@ export function buildTemporaryWorktreeBranchName(
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
 
-/** Flatten temporary t3/<hex> refs because an existing t3 branch blocks nested refs. */
 export function flattenTemporaryWorktreeBranchName(refName: string): string {
   const normalized = refName.trim().toLowerCase();
   const tokenStart = normalized.search(/[-/]/) + 1;
@@ -133,10 +132,6 @@ function canonicalPathSegment(segment: string): string {
   }
 }
 
-/**
- * A repository path in one lower-case spelling. Remotes, browsers and agents escape a name
- * differently (`a%20(b)`, `a%20%28b%29`, `a (b)`), and keys built from them are compared as text.
- */
 export function canonicalRepositoryPath(path: string): string {
   return path.split("/").map(canonicalPathSegment).join("/");
 }
@@ -145,11 +140,6 @@ function lowerCaseRemote(value: string, dropSuffix = stripGitSuffix): string {
   return dropSuffix(value.trim().replace(/\/+$/g, "")).toLowerCase();
 }
 
-/**
- * The host and repository path a remote names, lower case and without a port, or null for a
- * remote that names no host, such as a local path. Most hosts serve `name.git` as `name`, so the
- * path drops that suffix unless `keepGitSuffix` asks for the name as written.
- */
 export function parseGitRemoteRepository(
   value: string,
   options?: { readonly keepGitSuffix?: boolean },
@@ -159,7 +149,6 @@ export function parseGitRemoteRepository(
 
   if (/^(?:ssh|https?|git):\/\//i.test(normalized)) {
     try {
-      // Apply suffix policy to the path: `.git` may sit before a query or fragment.
       const url = new URL(value.trim().toLowerCase());
       const repositorySegments = dropSuffix(url.pathname.replace(/\/+$/, ""))
         .split("/")
@@ -172,7 +161,6 @@ export function parseGitRemoteRepository(
     }
   }
 
-  // A userless one-letter prefix is a Windows drive, not an SCP host.
   const scpStyleHostAndPath = /^[a-z]:/i.test(normalized)
     ? null
     : /^(?:[a-zA-Z0-9._-]+@)?(\[[0-9a-f:.]+\]|[^@:/\\\s[\]]+):\/?([^/\s]+(?:\/[^/\s]+)+)$/i.exec(
@@ -184,23 +172,15 @@ export function parseGitRemoteRepository(
   const path = canonicalRepositoryPath(scpPath);
   if (!scpHost.startsWith("[")) return { host: scpHost, path };
   try {
-    // Spell an IPv6 host as the URL branch does, so `[::1]:a/b` and `ssh://[::1]/a/b` share a key.
     return { host: new URL(`ssh://${scpHost}`).hostname, path };
   } catch {
     return null;
   }
 }
 
-/**
- * `host/path` for a remote that names a host, otherwise the remote itself, lower case. A host that
- * spells repositories differently over SSH or treats `.git` literally has its source control registry's
- * `repositoryKeyFromRemote` rewrite this, so persisted keys come from that, not from here.
- */
 export function normalizeGitRemoteUrl(value: string): string {
   const repository = parseGitRemoteRepository(value);
   if (repository !== null) return `${repository.host}/${repository.path}`;
-  // The key is shown to clients and persisted, so a URL it cannot parse keeps only what names the
-  // repository: no password, query or fragment, and a user only over SSH, where it is a login name.
   const remote = lowerCaseRemote(value);
   const url = /^([a-z][a-z0-9+.-]*):\/\/(?:([^/?#:@]*)(?::[^/?#]*)?@)?([^?#]*)/.exec(remote);
   if (url === null) return remote;
@@ -262,7 +242,6 @@ function isTrueGitConfigValue(value: string): boolean {
   const scale =
     numeric[3] === "k" ? 1024 : numeric[3] === "m" ? 1024 ** 2 : numeric[3] === "g" ? 1024 ** 3 : 1;
   const number = magnitude * scale * (numeric[1] === "-" ? -1 : 1);
-  // Git's boolean parser accepts integers only within its signed 32-bit range.
   return number !== 0 && number >= -2147483648 && number <= 2147483647;
 }
 
@@ -271,7 +250,6 @@ export function isBareGitConfig(configText: string): boolean {
   let bare = false;
   for (const rawLine of gitConfigLines(configText)) {
     let line = rawLine.trim();
-    // Git accepts the first setting on the section header's own line.
     const header = /^\[\s*([^\]]*?)\s*\](.*)$/.exec(line);
     if (header !== null) {
       inCore = header[1]!.toLowerCase() === "core";
@@ -293,8 +271,6 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
   for (const rawLine of gitConfigLines(configText)) {
     let line = rawLine.trim();
     if (line.length === 0 || line.startsWith("#") || line.startsWith(";")) continue;
-    // Git preserves case in quoted remote subsections but lowercases legacy dotted ones,
-    // and accepts the first setting on the section header's own line.
     const header = /^\[\s*remote(?:\s+"([^"]+)"|\.([^\]\s]+))\s*\](.*)$/i.exec(line);
     if (header) {
       section = header[1] ?? header[2]?.toLowerCase() ?? null;
@@ -317,7 +293,6 @@ export function parseOriginUrlFromGitConfig(configText: string): string | null {
   return originUrl ?? firstRemoteUrl;
 }
 
-// Replace only Git-rejected whitespace; nonbreaking spaces are valid ref characters.
 export function sanitizeNewRefName(rawName: string): string {
   return rawName.trim().replace(/[ \t\n\r\f\v]+/g, "-");
 }

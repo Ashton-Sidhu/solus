@@ -22,11 +22,8 @@ import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 
 import { dedupeChecks } from "@t3tools/source-control-core/server/pullRequestChecks";
 
-/** Unknown enum values must not fail the whole payload. */
 const RawUserSchema = Schema.Struct({
-  /** Reviewer writes require UUIDs, not displayed handles. */
   uuid: Schema.optional(Schema.NullOr(Schema.String)),
-  /** App accounts omit this; use `display_name`. */
   nickname: Schema.optional(Schema.NullOr(Schema.String)),
   display_name: Schema.optional(Schema.NullOr(Schema.String)),
   links: Schema.optional(
@@ -61,7 +58,6 @@ const RawPullRequestSchema = Schema.Struct({
   destination: RawBranchSchema,
   created_on: Schema.String,
   updated_on: Schema.String,
-  /** Only sent when asked for with `fields=+closed_on`; null while the request is open. */
   closed_on: Schema.optional(Schema.NullOr(Schema.String)),
   reviewers: Schema.optional(Schema.NullOr(Schema.Array(RawUserSchema))),
   participants: Schema.optional(
@@ -165,11 +161,9 @@ export interface BitbucketPullRequest {
   readonly baseBranch: string;
   readonly state: PullRequestState;
   readonly isDraft: boolean;
-  /** Listings omit conflict state; detail reads use the conflicts endpoint. */
   readonly mergeability: PullRequestMergeability;
   readonly createdAt: string;
   readonly updatedAt: string;
-  /** Merge/decline time; later comments move `updatedAt`. */
   readonly closedAt: string | null;
   readonly body: string;
   readonly reviewRequestLogins: ReadonlyArray<string>;
@@ -329,7 +323,6 @@ export function decodeRepositoryPermissionJson(raw: string): Result.Result<boole
   return Result.succeed(permission === null || permission === "admin" || permission === "write");
 }
 
-/** Repository membership requires admin access; reviews can target any workspace member. */
 export function decodeWorkspaceMembersJson(
   raw: string,
 ): Result.Result<BitbucketPage<PullRequestReviewerCandidate>, DecodeFailure> {
@@ -353,7 +346,6 @@ export type BitbucketRawComment = Schema.Schema.Type<typeof RawCommentSchema>;
 
 export interface BitbucketComments {
   readonly comments: ReadonlyArray<PullRequestComment>;
-  /** Raw entries for thread assembly across page boundaries. */
   readonly entries: ReadonlyArray<BitbucketRawComment>;
   readonly next: string | null;
 }
@@ -469,7 +461,6 @@ export function decodeCommitsJson(
             : [{ login: rawAuthor, name: rawAuthor, avatarUrl: null }],
     });
   }
-  // Bitbucket lists a pull request's commits newest first; the timeline reads oldest first.
   return Result.succeed({ items: commits.toReversed(), next: trimmed(decoded.success.next) });
 }
 
@@ -491,7 +482,6 @@ export function decodeStatusesJson(
     const status = decodedStatus.value;
     const name = trimmed(status.name) ?? trimmed(status.key);
     if (name === null) continue;
-    // Reruns reuse keys; later entries win. Keys distinguish same-named pipelines.
     checks.push({
       check: {
         name,

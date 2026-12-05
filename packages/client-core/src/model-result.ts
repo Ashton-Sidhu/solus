@@ -1,26 +1,15 @@
 import { z } from 'zod'
 import type { AppModelCallView } from '@solus/contracts/app-models'
 
-/**
- * A model call's result as a person reads it (docs/plans/app-models.md §7):
- * the app's typed output laid out as labelled fields instead of raw JSON.
- * Desktop, web, and mobile draw the same tree.
- */
 
 type ResultValue = AppModelCallView['result']
 
 export type ResultNode =
-  /** Prose: a long or multi-line string. */
   | { kind: 'text'; text: string }
-  /** A value short enough to sit beside its label: a number, a flag, a word or two. */
   | { kind: 'short'; text: string }
-  /** A list of short values. */
   | { kind: 'tags'; items: string[] }
-  /** A list of anything else. */
   | { kind: 'items'; items: ResultNode[] }
-  /** An object: its title, its short fields in one line, then its other fields. */
   | { kind: 'record'; title: string | null; facts: ResultFact[]; fields: ResultField[] }
-  /** Data nested too deep to lay out. */
   | { kind: 'json'; text: string }
 
 export interface ResultField {
@@ -60,7 +49,6 @@ export function modelResultTree(value: ResultValue, depth = 0): ResultNode {
   return recordTree(record.data ?? {}, depth)
 }
 
-/** An object: a short title field heads it, short values sit in one line, the rest stack below. */
 function recordTree(record: z.infer<typeof recordSchema>, depth: number): ResultNode {
   const entries = Object.entries(record)
   if (entries.length === 0) return { kind: 'short', text: 'None' }
@@ -77,7 +65,6 @@ function recordTree(record: z.infer<typeof recordSchema>, depth: number): Result
   return { kind: 'record', title: titleKey ? String(record[titleKey]) : null, facts, fields }
 }
 
-/** `expectedImpact`, `expected_impact` → `Expected impact`; an acronym such as `ID` stays. */
 export function fieldLabel(key: string): string {
   const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s_-]+/).filter(Boolean)
   const text = words.map((word) => (word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase())).join(' ')

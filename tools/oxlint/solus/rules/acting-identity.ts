@@ -3,15 +3,11 @@ import { relative, sep } from 'node:path'
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// Every process the server starts acts as someone (plans/019-acting-identity.md):
-// the host, or one member in a clean environment of their own. A child
-// environment built from `process.env` hands a member the host's keys, tokens,
-// and helpers without anyone deciding it; a host-only name used for a person's
-// work does the same on purpose. Both are allowed only where the work is the
-// host's by nature, and each such file is named here with its reason.
+
+
+
 const guardedRoot = 'packages/server/src/'
 
-/** Files whose processes are the host's own: they may build from `process.env`. */
 const ambientEnvFiles = new Map([
   ['packages/server/src/cli-env.ts', 'defines the host environment'],
   ['packages/server/src/platform/ssh.ts', 'reaches another machine with the host’s own SSH'],
@@ -24,7 +20,6 @@ const ambientEnvFiles = new Map([
   ['packages/server/src/devices/simlock-device-host.ts', 'leases devices with the host-owned pool credential and CLI, shared across its sessions'],
 ])
 
-/** Names that mean "the host itself", and the files that may use them. */
 const hostNames = new Set(['HOST_ACTOR', 'HOST_IDENTITY', 'HOST_SCOPE', 'withHostScope', 'hostCliEnv'])
 const hostNameFiles = new Map([
   ['packages/server/src/sync/git-storage/git-repository.ts', 'runs Git for the private storage repositories of works, sessions, and apps as the host, never in a person’s code checkout'],
@@ -62,10 +57,8 @@ const hostNameFiles = new Map([
   ['packages/server/src/updates/provider-download.ts', 'downloads shared host agent software with the host’s network settings'],
 ])
 
-/** The file that defines the launch point builds launch options from an identity's environment. */
 const launchPointFile = 'packages/server/src/execution/seats/acting-identity.ts'
 
-/** `currentIdentity(…)`, `identityFor(…)`, or a variable named for an identity. */
 function isIdentity(node: ESTree.Node): boolean {
   if (node.type === 'Identifier') return /identity$/i.test(node.name)
   return node.type === 'CallExpression'
@@ -73,7 +66,6 @@ function isIdentity(node: ESTree.Node): boolean {
     && (node.callee.name === 'currentIdentity' || node.callee.name === 'identityFor')
 }
 
-/** `launchOptions(…)`, `identity.launchOptions(…)`, or `identity.launchOptionsSync(…)`, awaited or not. */
 function isLaunchOptionsCall(node: ESTree.Node): boolean {
   const call = node.type === 'AwaitExpression' ? node.argument : node
   if (call.type !== 'CallExpression') return false
@@ -84,7 +76,6 @@ function isLaunchOptionsCall(node: ESTree.Node): boolean {
     && (callee.property.name === 'launchOptions' || callee.property.name === 'launchOptionsSync')
 }
 
-/** `identity.env(…)`, `await identity.env(…)`, or `identity.envSync(…)`: an identity's environment without its user. */
 function isIdentityEnvCall(node: ESTree.Node): boolean {
   const call = node.type === 'AwaitExpression' ? node.argument : node
   return call.type === 'CallExpression'
@@ -104,7 +95,6 @@ function isProcessEnv(node: ESTree.Node): boolean {
     && node.property.type === 'Identifier' && node.property.name === 'env'
 }
 
-/** Keep processes acting as an identity, and the host's exceptions named. */
 export const actingIdentityRule = defineRule({
   meta: {
     type: 'problem',

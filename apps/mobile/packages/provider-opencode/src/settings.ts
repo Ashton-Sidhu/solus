@@ -1,4 +1,3 @@
-// Shared with the client settings form; keep schema code browser-safe.
 import {
   CustomModelSetting,
   makeBinaryPathSetting,

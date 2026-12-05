@@ -51,8 +51,6 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>
 }
 
-/** Owns exactly one child. A timeout retires that generation before a later
- * request can use it. Audio never passes through a shell or a temporary file. */
 export class NativeVoiceWorker {
   readonly child: ChildProcessWithoutNullStreams
   #pending = new Map<number, Pending>()
@@ -61,7 +59,6 @@ export class NativeVoiceWorker {
 
   constructor(binaryPath: string, modelPath: string, onExit: () => void) {
     this.child = spawn(binaryPath, [modelPath], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    // Drain native diagnostics. Speech and audio are never logged here.
     this.child.stderr.resume()
     const lines = createInterface({ input: this.child.stdout })
     lines.on('line', line => {

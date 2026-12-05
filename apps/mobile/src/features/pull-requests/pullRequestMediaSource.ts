@@ -8,7 +8,6 @@ export interface PullRequestMediaLocation {
   readonly repository?: string;
 }
 
-/** Keep the original resource identity so previewers can resolve and renew its capability. */
 export function pullRequestMediaSource(url: string, location: PullRequestMediaLocation | null) {
   const fetchUrl = sourceControlClients.mediaUrl(url)?.fetchUrl;
   return location && fetchUrl

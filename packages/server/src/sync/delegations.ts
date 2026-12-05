@@ -23,35 +23,11 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'delegations')
 
-/**
- * How this host acts for people (docs/adr/0001-standard-authentication.md §2.2 rule 6,
- * §3.4). A delegation is a row on the account plane: this host may act for one person
- * in one scope — their own host (`personal`) or one organization — bound to the client
- * grant it was made from. The host keeps no secret for it. It asks the account plane
- * for a token when it needs one (`POST /v1/hosts/{hostId}/delegation-token`, with its
- * own control token), for the Solus API, the account plane, or another host the person
- * reaches; each ask is the account plane's live check. Tokens are kept in memory per
- * person, scope, and resource until a minute before they end.
- *
- * A delegation is made only from an access token a person's client presented here
- * (`establish` through `delegateFromPresentedToken`: at the ticket door, with
- * `authRenew` or `accountPresent` on an open socket, or by the desktop's own client in
- * this process, `transport/local-client.ts`): the token exchange (RFC 8693), with the
- * host's key (`private_key_jwt`, `HostCredential`). The host remembers whom it acts for
- * (`delegations.json`: person, scope, and grant, no token), so a restart resumes work
- * (an automation included) without anyone reconnecting. A refusal means the client
- * grant ended (`GRANT_REVOKED`: a sign-out), the person left the organization, or the
- * host was detached, and `onRevoked` ends their work here in that scope. When the
- * account plane holds no row (`no_delegation`), the person's signed-in client in this
- * process presents again (`renew`), and the delegation is made again from it.
- */
 
 export type { DelegationScope }
 
-/** A delegated token is for the Solus API, the account plane, or another host the person reaches (host-reach.md §3). */
 export type DelegatedResource = TokenResource
 
-/** The account plane's refusals of a token for another host. They refuse one host, not the delegation (host-reach.md §3.1). */
 const HOST_REACH_REFUSALS: ReadonlySet<string> = new Set(['host_not_reachable', 'host_not_ready', 'host_outside_organization'])
 
 export type DelegationRefusal = 'GRANT_REVOKED' | 'ORGANIZATION_ACCESS_REFUSED' | 'ORGANIZATION_API_UNAVAILABLE' | 'ORGANIZATION_AUTHORITY_MISSING' | 'HOST_NOT_REACHABLE'
@@ -64,59 +40,40 @@ export class DelegationError extends Error {
 }
 
 export interface DelegationsDeps {
-  /** The registration: the account plane and host id the token route names, and the Solus API (`apiClient`); null when unregistered, and always in API mode. */
   registration: () => HostRegistration | null
-  /** This host's credential, with which it makes a delegation at the token endpoint; null when the host is not registered. */
   credential: () => Pick<HostCredential, 'clientId' | 'tokenEndpoint' | 'assertion'> | null
-  /** This host's own control token, with which it asks for a person's tokens. */
   controlToken: () => Promise<string>
-  /** The account plane refused a token: the person may no longer work here in that scope. */
   onRevoked: (userId: string, scope: DelegationScope, refusal: DelegationRefusal) => void
-  /** A delegation was made: what waited on the person's account (their cloud credentials) can be read now. */
   onEstablished?: (userId: string, scope: DelegationScope) => void
-  /**
-   * The host holds no delegation for the person, or the account plane has none
-   * (`no_delegation`): the person's signed-in client in this process presents its
-   * token again, and resolves once it tried. Absent where no client lives in the
-   * process; there a connected client presents again before its token ends.
-   */
   renew?: (userId: string, scope: DelegationScope) => Promise<void>
   fetchImpl?: FetchLike
   now?: () => number
 }
 
 const REQUEST_TIMEOUT_MS = 15_000
-/** An access token this close to its end is replaced before it is used. */
 const RENEWAL_MARGIN_MS = 60_000
 const RECORD_FILE = 'delegations.json'
 
-/** Whom this host acts for: no token. A file of another version is discarded: its people connect again. */
 const recordSchema = z.object({
   version: z.literal(4),
   delegations: z.array(z.object({ userId: z.string().min(1), scope: delegationScopeSchema, grantId: z.string().min(1) })),
 })
 const tokenAnswerSchema = hostDelegationTokenResponseSchema.pick({ access_token: true, expires_in: true })
-/** The delegation-token route's refusal (`delegationRefusalBodySchema`), read leniently: the exchange's refusals carry other codes. */
 const refusalSchema = delegationRefusalBodySchema.extend({ solus_refusal: z.string().optional() })
 type Refusal = z.infer<typeof refusalSchema>
-/** The parts of a presented token the exchange is keyed by. The ticket door verified it already. */
 const subjectClaimsSchema = z.object({ sub: z.string().min(1), grant_id: z.string().min(1) })
 
 interface Held {
   userId: string
   scope: DelegationScope
-  /** The client grant the delegation was made from. */
   grantId: string
-  /** The current access token for each resource. */
   tokens: Map<string, { token: string; expiresAt: number }>
-  /** Concurrent asks for one resource share one request. */
   asking: Map<string, Promise<string>>
 }
 
 const scopeKey = (scope: DelegationScope): string => scope === 'personal' ? 'personal' : `organization:${scope.organizationId}`
 const keyOf = (userId: string, scope: DelegationScope): string => `${scopeKey(scope)}\u0000${userId}`
 
-/** The person and client grant a presented access token names, or null for a token that names neither. */
 function subjectOf(token: string): z.infer<typeof subjectClaimsSchema> | null {
   try {
     const payload = token.split('.')[1]
@@ -130,23 +87,15 @@ function subjectOf(token: string): z.infer<typeof subjectClaimsSchema> | null {
 
 export class Delegations {
   private held: Map<string, Held> | null = null
-  /** Concurrent callers share the first exchange for each person and scope. */
   private readonly establishing = new Map<string, Promise<void>>()
-  /** The person and organization each Solus session's agent acts for, by session id and record id. */
   private readonly actors = new Map<string, { userId: string; organizationId: string }>()
 
   constructor(private readonly deps: DelegationsDeps) {}
 
-  /** Whether this host can act for the person in the scope without them. */
   has(userId: string, scope: DelegationScope): boolean {
     return this.load().has(keyOf(userId, scope))
   }
 
-  /**
-   * Holds a delegation for the person in the scope: the token exchange, with an access
-   * token their client presented for this host. A delegation already held stays bound
-   * to the grant that made it: nothing is exchanged again.
-   */
   async establish(subjectToken: string, scope: DelegationScope): Promise<void> {
     const subject = subjectOf(subjectToken)
     if (!subject) throw new DelegationError('ORGANIZATION_AUTHORITY_MISSING', 'This sign-in cannot let this machine act for you. Sign in to Solus again.')
@@ -159,7 +108,6 @@ export class Delegations {
     const pending: Promise<void> = (async () => {
       const answer = await this.exchange(userId, scope, subjectToken)
       if (!isCurrent()) throw new DelegationError('ORGANIZATION_AUTHORITY_MISSING', 'This machine’s authorization changed. Reconnect and send again.')
-      // The exchanged token is for both our servers: no request for either while it is good.
       const first = { token: answer.access_token, expiresAt: this.now() + answer.expires_in * 1000 }
       const tokens = new Map([[tokenResourceUri({ kind: 'api' }), first], [tokenResourceUri({ kind: 'account' }), first]])
       this.load().set(key, { userId, scope, grantId: subject.grant_id, tokens, asking: new Map() })
@@ -173,12 +121,6 @@ export class Delegations {
     return pending
   }
 
-  /**
-   * A current access token for the person in the scope, for one resource. A delegation
-   * that is not held, here or on the account plane, is made again from the person's
-   * sign-in (`renew`) before the call fails: while they are signed in, the host acts
-   * for them. An outage keeps the delegation and fails the call.
-   */
   async accessToken(userId: string, scope: DelegationScope, resource: DelegatedResource): Promise<string> {
     try {
       return await this.heldToken(userId, scope, resource)
@@ -192,7 +134,6 @@ export class Delegations {
 
   private async heldToken(userId: string, scope: DelegationScope, resource: DelegatedResource): Promise<string> {
     const key = keyOf(userId, scope)
-    // A connection that just arrived may still be making the delegation: its turn waits for it.
     const establishing = this.load().has(key) ? null : this.establishing.get(key)
     if (establishing) await establishing.catch(() => undefined)
     const held = this.load().get(key)
@@ -209,12 +150,6 @@ export class Delegations {
     return pending
   }
 
-  /**
-   * A person's turn in an organization session on this host: check their delegation is
-   * still good, and for a new root, the Solus API's admission before the provider
-   * starts. A continuation whose account plane cannot be reached goes on with the
-   * delegation held; a refusal never does.
-   */
   async actFor(input: { sessionId: string; userId: string; organizationId: string; admit: boolean; record?: WorkspaceSessionAdmissionRequest['record'] }): Promise<void> {
     const scope = { organizationId: input.organizationId }
     try {
@@ -239,7 +174,6 @@ export class Delegations {
     }
   }
 
-  /** The Solus API as the person, through this host's delegation; the API is the one the registration named. */
   apiClient(userId: string, scope: DelegationScope): SolusApiClient {
     const apiUrl = this.deps.registration()?.apiUrl
     const options: SolusApiHttpOptions = {
@@ -254,7 +188,6 @@ export class Delegations {
     return new SolusApiClient(new SolusApiHttp(options))
   }
 
-  /** Who a session's agent acts for: set when a person's turn is admitted. */
   bindSession(sessionId: string, actor: { userId: string; organizationId: string }): void {
     this.actors.set(sessionId, actor)
   }
@@ -263,18 +196,15 @@ export class Delegations {
     return this.actors.get(sessionId) ?? null
   }
 
-  /** The sessions whose agent acts for the person in the scope. A personal delegation carries no session: its owner's own work runs on no delegation. */
   sessionsActingFor(userId: string, scope: DelegationScope): string[] {
     if (scope === 'personal') return []
     return [...this.actors].filter(([, actor]) => actor.userId === userId && actor.organizationId === scope.organizationId).map(([id]) => id)
   }
 
-  /** Every person and scope this host acts for. */
   holders(): Array<{ userId: string; scope: DelegationScope }> {
     return [...this.load().values()].map((held) => ({ userId: held.userId, scope: held.scope }))
   }
 
-  /** The person no longer works here in that scope. */
   forget(userId: string, scope: DelegationScope): void {
     this.establishing.delete(keyOf(userId, scope))
     const held = this.load()
@@ -283,11 +213,6 @@ export class Delegations {
     this.save()
   }
 
-  /**
-   * A client grant ended in this process (a sign-out of the desktop that hosts it):
-   * every delegation made from it ends now, as the account plane's refusal would end
-   * it at its next token (ADR 0001 §2.2 rule 5). Delegations from other grants stay.
-   */
   forgetGrant(grantId: string): void {
     for (const held of [...this.load().values()].filter((entry) => entry.grantId === grantId)) {
       this.deps.onRevoked(held.userId, held.scope, 'GRANT_REVOKED')
@@ -295,7 +220,6 @@ export class Delegations {
     }
   }
 
-  /** The registration went or changed: every delegation was the old client's. */
   clear(): void {
     this.establishing.clear()
     this.held = new Map()
@@ -303,7 +227,6 @@ export class Delegations {
     rmSync(recordPath(), { force: true })
   }
 
-  /** The token exchange that makes a delegation, as this host's client; the account plane keeps the delegation. */
   private async exchange(userId: string, scope: DelegationScope, subjectToken: string): Promise<z.infer<typeof tokenAnswerSchema>> {
     const credential = this.deps.credential()
     if (!credential) throw notRegistered()
@@ -329,7 +252,6 @@ export class Delegations {
     return response.answer
   }
 
-  /** One token for a held delegation and one resource, from the account plane's delegation-token route. */
   private async delegationToken(held: Held, audience: string): Promise<string> {
     const registration = this.deps.registration()
     if (!registration) throw notRegistered()
@@ -350,18 +272,12 @@ export class Delegations {
       })
     })
     if ('answer' in response) {
-      // A delegation forgotten or made again while this ran keeps no token of this one.
       if (this.load().get(keyOf(held.userId, held.scope)) === held) held.tokens.set(audience, { token: response.answer.access_token, expiresAt: this.now() + response.answer.expires_in * 1000 })
       return response.answer.access_token
     }
     throw this.refused(held, audience, response.refusal, response.status)
   }
 
-  /**
-   * Sends one request to the account plane and reads its answer: a token, or a refusal.
-   * Only no answer, a 5xx, a 408, or a 429 is the account plane being unreachable, and
-   * what is held is kept for the next try. A 401 refuses this host, not the person.
-   */
   private async send(userId: string, scope: DelegationScope, request: () => Promise<Response>): Promise<{ answer: z.infer<typeof tokenAnswerSchema> } | { refusal: Refusal; status: number }> {
     let response: Response
     try {
@@ -389,12 +305,6 @@ export class Delegations {
     return { refusal, status: response.status }
   }
 
-  /**
-   * The account plane answered no to a token. A refusal of another host names that
-   * host, and the delegation stays (host-reach.md §3.1). `no_delegation` means it holds
-   * no row: the record goes, and the person's sign-in makes it again (`renew`). Any
-   * other refusal ends the delegation and the person's work in that scope.
-   */
   private refused(held: Held, audience: string, refusal: Refusal, status: number): DelegationError {
     const { userId, scope } = held
     const reason = refusal.solus_refusal ?? null
@@ -402,7 +312,6 @@ export class Delegations {
       log.info('host_reach_refused', { userId, scope: scopeKey(scope), audience, refusal: reason })
       return new DelegationError('HOST_NOT_REACHABLE', refusal.error_description ?? 'You cannot reach that host from here.')
     }
-    // A delegation made again while this ran is not this one.
     const isCurrent = this.load().get(keyOf(userId, scope)) === held
     if (reason === 'no_delegation') {
       log.info('delegation_missing', { userId, scope: scopeKey(scope) })
@@ -411,7 +320,6 @@ export class Delegations {
     }
     const code = refusalCode(refusal, status)
     log.info('delegation_refused', { userId, scope: scopeKey(scope), status, error: refusal.error, refusal: reason, code })
-    // The work ends first, while the sessions acting for the person are still known, then the delegation goes.
     if (isCurrent) {
       this.deps.onRevoked(userId, scope, code)
       this.forget(userId, scope)
@@ -437,7 +345,6 @@ export class Delegations {
     return this.held
   }
 
-  /** Whom this host acts for, and nothing secret. */
   private save(): void {
     const delegations = [...this.load().values()].map(({ userId, scope, grantId }) => ({ userId, scope, grantId }))
     const path = recordPath()
@@ -459,37 +366,17 @@ function notRegistered(): DelegationError {
   return new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'This machine is not registered to a Solus account. Sign in to Solus on this machine to run organization work.')
 }
 
-/**
- * What a refusal means: the client grant ended, or the person may not work here in
- * that scope. A 403 that names no reason is an answer, not an outage: trying again
- * changes nothing until the person connects again.
- */
 function refusalCode(refusal: Refusal, status: number): DelegationRefusal {
   if (refusal.solus_refusal === 'grant_revoked') return 'GRANT_REVOKED'
   return status === 403 && !refusal.solus_refusal ? 'ORGANIZATION_AUTHORITY_MISSING' : 'ORGANIZATION_ACCESS_REFUSED'
 }
 
-/**
- * The delegations a person's admitted connection makes (ADR 0001 §2.2 rule 6, §3.4):
- * the owner's is `personal`; a connection that works in an organization makes that
- * organization's too. The ticket door admitted a member only in an organization their
- * token lists, and the account plane checks the owner's membership at the exchange.
- */
 export function delegationScopesFor(claims: PersonAccessTokenClaims, organizationId: string | undefined): DelegationScope[] {
   const scopes: DelegationScope[] = claims.access === 'owner' ? ['personal'] : []
   if (organizationId && (claims.access === 'owner' || claims.organizations?.some((entry) => entry.id === organizationId))) scopes.push({ organizationId })
   return scopes
 }
 
-/**
- * A person's client presented an access token here (ADR 0001 §2.2 rule 6, §6 item 5):
- * at the ticket door, with `authRenew`, with `accountPresent` on any admitted socket, or
- * from the desktop's own client in this process. This makes each delegation the token
- * names that this host does not hold yet. A held one stays as it is (`establish`).
- * Only a person's own token for this host makes one: the verifier checked the audience,
- * and a delegated token (`act`) never makes one. The answer is true when the token was
- * accepted and every delegation it names is held now. The token is never logged.
- */
 export async function delegateFromPresentedToken(
   verdict: TokenVerdict,
   token: string,

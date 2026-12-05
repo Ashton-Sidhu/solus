@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** One bare origin and an independent code checkout for each Lab host. */
 export interface ProjectFixture { origin: string; clone(name: string): string; stop(): void }
 export function projectFixture(): ProjectFixture {
   const root = mkdtempSync(join(tmpdir(), 'solus-lab-project-'))

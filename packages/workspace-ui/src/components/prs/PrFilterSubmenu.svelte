@@ -17,17 +17,11 @@
   let listEl = $state<HTMLDivElement | null>(null);
   const hasMarks = $derived(prFilterHasMarks(group));
 
-  // The host is asked for choices beyond the loaded rows: once when the
-  // submenu opens, then as the search changes. The store debounces.
   $effect(() => {
     const typed = query;
     untrack(() => group.search?.(typed));
   });
 
-  // bits-ui moves DOM focus to a row on every mouse move and back to the menu
-  // when the pointer leaves a row. With a search field, that pulls focus out of
-  // the field while the reader types, so the rows only take a hover wash and
-  // the field keeps focus. The keyboard still reaches the rows with ↓.
   function keepSearchFocus(event: PointerEvent): void {
     if (group.searchable) event.preventDefault();
   }
@@ -42,7 +36,6 @@
       event.preventDefault();
       group.select(visibleOptions[0].value);
     }
-    // The menu's typeahead would otherwise move focus to a matching row.
     event.stopPropagation();
   }
 </script>
@@ -55,16 +48,12 @@
       : 'w-72'}"
 >
   {#if group.searchable}
-    <!-- A search row, not a boxed field: the hairline under it separates it
-         from the results, as a command list does. -->
     <div
       class="-mx-2 -mt-2 mb-1.5 flex h-10 shrink-0 items-center gap-2 border-b border-[var(--hairline)] px-[1.125rem]"
     >
       <span class="grid size-5 shrink-0 place-items-center text-muted-foreground">
         <SearchIcon size={15} />
       </span>
-      <!-- The author and label submenus open for this search task, so focus
-           belongs in the field instead of on the first result. -->
       <!-- svelte-ignore a11y_autofocus -->
       <input
         bind:value={query}
@@ -87,7 +76,6 @@
             {#if !option.value}
               <ClearIcon size={14} />
             {:else if option.color}
-              <!-- The host's colour, softened a little into the surface. -->
               <span
                 class="size-2.5 rounded-full bg-[color-mix(in_oklch,var(--label-color)_85%,var(--background))] shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent)]"
                 style="--label-color: {option.color}"
@@ -109,16 +97,11 @@
           onpointermove={keepSearchFocus}
           onpointerleave={keepSearchFocus}
         >
-          <!-- One 20px leading slot for every mark, so each label starts on
-               the same line whether it follows an avatar, a dot or a glyph.
-               A menu with no marks has no slot. -->
           {#if hasMarks}
           <span class="grid size-5 shrink-0 place-items-center {option.toneClass ?? 'text-muted-foreground'}">
             {#if group.key === "author" && option.value}
               <PrAvatar name={option.label} url={option.avatarUrl} size="size-5 text-[9px]" />
             {:else if option.color}
-              <!-- The host's colour, softened a little into the surface, so
-                   each label reads as its own colour in both themes. -->
               <span
                 class="size-2.5 rounded-full bg-[color-mix(in_oklch,var(--label-color)_85%,var(--background))] shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent)]"
                 style="--label-color: {option.color}"

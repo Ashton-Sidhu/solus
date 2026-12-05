@@ -10,12 +10,10 @@ export const HOLD_MS = 5_000
 export type PostableReviewOutcome = Exclude<ReviewOutcome, 'skipped'>
 
 export interface DispositionPoster {
-  /** The poster owns host-specific effects for the settled disposition. */
   post(disposition: PendingDisposition): Promise<void>
 }
 
 export interface ReviewSessionCoreEntry extends ReviewSessionEntry {
-  /** A failed post remains pending so the session cannot silently claim success. */
   flushError: string | null
 }
 
@@ -155,7 +153,6 @@ export class ReviewSessionCore {
     for (const disposition of expired) await this.flushOne(disposition)
   }
 
-  /** Post one disposition immediately while preserving the hold for the rest. */
   async flush(prNumber: number): Promise<void> {
     const disposition = this.pendingFor(prNumber)
     if (disposition) await this.flushOne(disposition)
@@ -164,8 +161,6 @@ export class ReviewSessionCore {
   async flushAll(at = this.now()): Promise<void> {
     const state = this.requireState()
     this.markHidden(at)
-    // Exit may accelerate dispositions that are still in their undo hold, but
-    // it must not retry a provider rejection behind the user's back.
     const pending = state.pending.filter((disposition) => (
       this.entryFor(disposition.prNumber).flushError === null
     ))
@@ -173,7 +168,6 @@ export class ReviewSessionCore {
     state.endedAt = at
   }
 
-  /** Delay until the next automatic flush. Failed posts require a new user action. */
   nextExpiry(at = this.now()): number | null {
     const state = this.requireState()
     let next: number | null = null

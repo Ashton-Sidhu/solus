@@ -9,15 +9,12 @@ import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionTurnDiff' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
 type SessionSearchHitPart = Pick<WorkspaceSessionSearchResult['items'][number], 'snippet' | 'timestamp' | 'messageId' | 'rank' | 'reason' | 'target'>
 
-/** A record this host does not have. `MOVED` is not absence: the record is on
- *  another host, and the caller asks that one (cloud-sharing.md §3a). */
 async function notFoundAsNull<T>(read: Promise<T>): Promise<T | null> {
   try { return await read }
   catch (error) { if (error instanceof WorkspaceRequestError && error.status === 404 && error.code !== 'MOVED') return null; throw error }
 }
 
 
-/** A session list filter as the Solus API's query strings. */
 function sessionListFilters(filter: SessionRecordListFilter | undefined) {
   const flag = (value: boolean | undefined) => value === undefined ? undefined : value ? 'true' as const : 'false' as const
   return {
@@ -26,11 +23,7 @@ function sessionListFilters(filter: SessionRecordListFilter | undefined) {
   }
 }
 
-/** Adapts the established UI records while their storage requests use the versioned HTTP contract. */
 export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
-  // The last version each record was seen at, so a write can name it in If-Match.
-  // The newest list and archive pages can be revalidated independently. The host
-  // hashes the complete authorized answer, including its next cursor and indexing flag.
   const pages = new Map<string, { revision: string; records: SessionRecord[]; nextCursor: string | null; indexing: boolean }>()
   const workVersions = new Map<string, string>()
   const rememberWork = (work: WorkspaceWork): Work => { workVersions.set(work.id, work.version); return workRecord(work) }
@@ -39,7 +32,6 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
     async createWork(title, type, content, _preview, sessionId, agentProvider, cwd, id) {
       return rememberWork(await client.request('createWork', { body: { title, type, content: content ?? '', originSessionId: sessionId, agentProvider, projectKey: cwd, id }, key: randomId() }))
     },
-    // The caller names the record it read; a version read here at write time would make a blind save.
     async saveWork(id, updates, base) {
       const expectedContentVersion = updates.content === undefined ? undefined : base.contentVersion
       return rememberWork(await client.request('updateWork', { id, body: { title: updates.title, content: updates.content, expectedContentVersion }, version: base.updatedAt }))
@@ -60,8 +52,6 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       workVersions.delete(id)
     },
     async sessionRecordList(filter, onFirstPage) {
-      // Paged by last activity, so the newest `limit` sessions are the first pages. A record
-      // whose activity changes during the read can move between pages; the map keeps it once.
       const records = new Map<string, SessionRecord>()
       let cursor = filter?.cursor
       let indexing = false
@@ -100,14 +90,12 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
         return sessionRecord(await client.request('getSession', { id: sessionId, query: { includeProviderHistory: 'true', includePullRequestDismissals: 'true' } }))
       }
       catch (error) {
-        // A session the caller may not read, or no longer may: refused or not found.
         if (error instanceof WorkspaceRequestError && (error.status === 403 || (error.status === 404 && error.code !== 'MOVED'))) return null
         throw error
       }
     },
     sessionCloudList: async () => (await client.request('listMySessions')).items,
     sessionTurnDiff: (sessionId, turnIndex) => client.request('sessionTurnDiff', { id: sessionId, params: { turnIndex: String(turnIndex) } }),
-    // A session's home keeps its list state and its pull requests (docs/plans/session-archive.md).
     sessionUpdate: (sessionId, change) => client.request('updateSession', { id: sessionId, body: change }),
     async sessionPullRequests(sessionId) {
       return client.request('listSessionPullRequests', { id: sessionId, query: { includePullRequestDismissals: 'true' } })
@@ -117,7 +105,6 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       await client.request('putLink', { body: { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url } } })
     },
     async sessionPullRequestDelete(sessionId, pullRequest) {
-      // The link is keyed by repository and number; this URL names them.
       const url = `https://${pullRequest.repository}/pull/${pullRequest.number}`
       await client.request('deleteLink', { body: { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url } } })
     },
@@ -129,7 +116,6 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
         chats: query.chats ? 'true' : undefined,
         activeSince: query.activeSince,
       } })
-      // A session found by its name alone has no passage: an empty snippet and no message.
       const hit = ({ snippet = '', timestamp, messageId = -1, rank, reason, target }: SessionSearchHitPart) => ({ snippet, ts: timestamp, messageId, rank, reason, target })
       return {
         results: result.items.map(item => ({ ...hit(item), record: sessionRecord(item.session), additionalMatches: item.additionalMatches.map(hit) })),

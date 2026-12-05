@@ -4,10 +4,6 @@
   import type { Message } from "@solus/contracts/types";
   import HostNoticeRow from "./HostNoticeRow.svelte";
 
-  /** The end of an MCP task as a host notice (docs/plans/mcp-first-class.md
-   *  §12.1): "Reports · create_report · completed", and the result opens from
-   *  the row. The result is the server's data, so it shows as plain text,
-   *  never as markdown (§3, rule 3). */
   let { message, skipMotion = false }: { message: Message; skipMotion?: boolean } = $props();
 
   const wake = $derived(mcpTaskWake(message.content));

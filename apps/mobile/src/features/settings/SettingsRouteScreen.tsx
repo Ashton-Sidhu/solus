@@ -38,7 +38,6 @@ export function SettingsRouteScreen() {
   return <SettingsListScreen sidebar={list.sidebar} selected={list.selected} />;
 }
 
-/** The Settings list inside a workspace shell that draws its bar, title and search itself. */
 export function WorkspaceSettingsList() {
   const list = useSettingsListPlacement();
   return (
@@ -52,9 +51,6 @@ export function WorkspaceSettingsList() {
 
 function useSettingsListPlacement() {
   const sidebar = usePaneRole() === "sidebar";
-  // The page open beside the list: the route right above the Settings tab's route. While
-  // another tab is open this list stays mounted, hidden, and must keep showing the page Settings
-  // reopens on; otherwise returning shows it unselected for a frame before the page arrives.
   const selected = useNavigationState((state) => {
     const list = state.routes.findIndex((route) => route.name === "Settings");
     return list < 0
@@ -151,12 +147,8 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
   const gt = useGT();
   const m = useMessages();
-  // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
-  // the sidebar's surface so the bar doesn't darken over content at rest.
-  // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
   const listSurface = use(SettingsSidebarContext) ? "bg-drawer" : "bg-screen";
   const insets = useSafeAreaInsets();
-  // UIKit insets the scroll view by its column's safe area, which this context can report as 0.
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
   const workspace = useWorkspaceTabs();
   const query = workspace?.state.tabs.settings.query ?? "";
@@ -181,7 +173,6 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         className={`flex-1 ${listSurface}`}
         contentContainerClassName="gap-4 px-5 pt-4"
         contentContainerStyle={{
-          // The workspace's clearance keeps the last row above its search field and keyboard.
           paddingBottom:
             Platform.OS === "ios"
               ? Math.max(Math.max(bottomSafeArea, 18) + 18, workspace?.bottomClearance ?? 0) -
@@ -236,7 +227,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
-  // The same pages and groups as Settings on web, minus what mobile has no setting for.
   return [
     {
       rows: [

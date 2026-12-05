@@ -9,7 +9,6 @@ const candidateSchema = z.object({ session_id: z.string(), custom_title: z.strin
 const countSchema = z.object({ session_id: z.string(), count: z.coerce.number() })
 const passageSchema = z.object({ session_id: z.string(), source_session_id: z.string(), position: z.coerce.number(), timestamp: z.coerce.number().nullable(), content: z.string(), message_id: z.string().nullable(), role: z.string() })
 
-/** Both database engines retrieve normalized words. The shared scorer owns order. */
 export async function searchMirroredSessions(db: Db, request: SessionMatchQuery): Promise<SessionMatchPage> {
   const { query } = request
   if (query.isEmpty) return { sessions: [], total: 0 }
@@ -23,8 +22,6 @@ export async function searchMirroredSessions(db: Db, request: SessionMatchQuery)
     ? sql`t.search @@ to_tsquery('simple', ${word + (/^\d+$/.test(word) ? '' : ':*')})`
     : sql`t.rowid IN (SELECT rowid FROM session_transcripts_fts WHERE session_transcripts_fts MATCH ${`"${word}"${/^\d+$/.test(word) ? '' : '*'}`})`
   const visible = sql`t.session_id = session_records.session_id AND t.organization_id = session_records.organization_id`
-  // An optional filler word is in nearly every message and decides nothing;
-  // only the phrase still holds it.
   const { required, words } = query
   const all = sql.join(required.map(inWord), sql` AND `)
   const phrase = sql`(' ' || t.search_text || ' ') LIKE ${`% ${words.join(' ')}${/^\d+$/.test(words.at(-1)!) ? ' ' : ''}%`}`
@@ -35,13 +32,9 @@ export async function searchMirroredSessions(db: Db, request: SessionMatchQuery)
   if (!request.namesOnly && query.exactPhrase) {
     const normalized = words.join(' ')
     const match = db.engine === 'postgres'
-      // Use the GIN index for whole words and search_text for adjacency.
-      // Postgres truncates positions in a tsvector for long messages.
       ? sql`t.search @@ plainto_tsquery('simple', ${normalized})
           AND (' ' || t.search_text || ' ') LIKE ${`% ${normalized.replace(/[!%_]/g, '!$&')} %`} ESCAPE '!'`
       : sql`t.rowid IN (SELECT rowid FROM session_transcripts_fts WHERE session_transcripts_fts MATCH ${ftsExactPhrase(words)})`
-    // Verify candidates against the original text in batches. A common
-    // quoted word can match most of a person's history.
     const batchSize = 250
     let after = sql``
     for (;;) {

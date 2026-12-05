@@ -11,10 +11,6 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 
-/**
- * After a clone, suggests installing the forge app on the repository's owner when the server is
- * signed in with it but the app does not reach the repository.
- */
 export async function suggestAppAccessForRemote(
   check: (value: {
     readonly environmentId: EnvironmentId;

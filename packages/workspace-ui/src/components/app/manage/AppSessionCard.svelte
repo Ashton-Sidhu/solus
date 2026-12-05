@@ -13,22 +13,14 @@
   import { Textarea } from "../../ui/textarea";
   import { appSessionByline, appSessionTitle, lastTurnMessages } from "./lib/app-sessions";
 
-  /**
-   * One linked session as a conversation (docs/plans/apps.md §9.2): its head,
-   * its last turn, and a reply that goes into the session. With no `link`, the
-   * card starts a new session for the app: its first prompt is the reply.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Null: the card is a new session that has no prompt yet. */
     link: AppSessionLink | null;
     now: number;
-    /** Sends what the person wrote. Rejects with why the send failed. */
     onSend: (prompt: string) => Promise<void>;
     onOpen: () => void;
     onUnlink: () => void;
-    /** Leaves a new session without starting it. */
     onCancelNew: () => void;
   }
   let { serverId, app, link, now, onSend, onOpen, onUnlink, onCancelNew }: Props = $props();
@@ -37,9 +29,7 @@
   const planFor = (planId: string) => surface.planStore.get(planId);
   const workFor = (workId: string) => surface.worksStore.get(workId);
 
-  // The transcript of the selected session, watched on its host so each turn lands as it happens.
   let record = $state<SessionRecordStore | null>(null);
-  // The id alone: a status update gives a new link object, and must not read the transcript again.
   const sessionId = $derived(link?.sessionId ?? null);
   $effect(() => {
     if (!sessionId) {
@@ -58,7 +48,6 @@
   let composer = $state<HTMLTextAreaElement | null>(null);
   const isNew = $derived(link === null);
 
-  // A new session takes the keyboard: typing its prompt is the next step.
   $effect(() => {
     if (isNew) void tick().then(() => composer?.focus());
   });
@@ -76,7 +65,6 @@
       });
     } finally {
       isSending = false;
-      // Typing again is the next step, in this card.
       await tick();
       composer?.focus();
     }
@@ -95,7 +83,6 @@
   }
 </script>
 
-<!-- The one card of the section: the conversation the person works inside. -->
 <section
   class="flex min-h-[30rem] min-w-0 flex-1 flex-col rounded-2xl bg-background shadow-[shadow:var(--elev-lift)] dark:bg-card"
   aria-label={link ? appSessionTitle(link) : "New session"}

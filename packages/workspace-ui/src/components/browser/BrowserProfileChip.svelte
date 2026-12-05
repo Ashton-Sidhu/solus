@@ -20,24 +20,12 @@
   import BrowserCookieImport from "./BrowserCookieImport.svelte";
   import { profileRowTitle, type ProfileSelection } from "./lib/profiles";
 
-  /**
-   * Which signed-in identity a browser page uses, and the way to manage the set.
-   *
-   * A page's identity is fixed for its life (ADR 0023), so on a page the chip
-   * states which identity this page is, and the way to another one is to open
-   * the same address again as that profile. In the picker, before a page
-   * exists, it states which identity the next page takes.
-   */
 
   interface Props {
     set: BrowserProfileSet | null;
-    /** The page's profile, or the one the next page will open as. */
     selectedId: string;
-    /** What choosing a row does — see `ProfileSelection`. */
     selection: ProfileSelection;
     onSelect: (profileId: string) => void;
-    /** The host whose profiles these are. Every mutation answers with the whole
-     *  set and the host broadcasts the same set, so every client lands on one list. */
     serverId: string;
     projectRoot: string | undefined;
   }
@@ -46,13 +34,9 @@
     $props();
 
   let open = $state(false);
-  /** The popover's second view: importing is a consented, one-time act with its
-   *  own explanation. */
   let importingInto = $state<string | null>(null);
-  /** Which row is being renamed, or `""` while a new profile is being named. */
   let naming = $state<string | null>(null);
   let draftName = $state("");
-  /** Arms the destructive row: the second press is the confirmation. */
   let deleteArmedFor = $state<string | null>(null);
 
   const profiles = $derived(set?.profiles ?? []);
@@ -141,9 +125,6 @@
       class="size-3 shrink-0 text-(--solus-text-tertiary)"
       aria-hidden="true"
     />
-    <!-- The name gives way before the chip does: a phone pane is narrower than
-         every rung the toolbar's other controls disappear at, and this is the
-         only way to the profile list. -->
     <span
       class="max-w-24 truncate text-(--solus-text-primary) @max-[30rem]/toolbar:max-w-12"
       >{label}</span
@@ -211,10 +192,6 @@
                 {/if}
               </button>
 
-              <!-- The row's own actions. They hold their slots at zero opacity so
-                   hovering a profile never shifts the name under the pointer;
-                   focus reveals them for the keyboard, and a touch screen, which
-                   cannot hover, sees them always. -->
               {#if !isDefault}
                 <button
                   type="button"

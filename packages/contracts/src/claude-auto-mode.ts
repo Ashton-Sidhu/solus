@@ -4,7 +4,6 @@ export const claudeAutoRestrictionSchema = z.enum(['managed-settings', 'user-set
 export type ClaudeAutoRestriction = z.infer<typeof claudeAutoRestrictionSchema>
 
 export interface ClaudeAutoModeTarget {
-  /** The checkout on the run host, when it already exists. */
   cwd?: string
   sessionId?: string
 }

@@ -16,7 +16,6 @@ interface MicrophoneInput {
   readonly type: string;
 }
 
-// A car without CarPlay, and Android Auto, routes its microphone over Bluetooth, so it is a Bluetooth device.
 const KIND_BY_PORT_TYPE: Readonly<Record<string, MicrophoneKind>> = {
   MicrophoneWired: "wired",
   USBAudio: "wired",
@@ -97,7 +96,6 @@ export function rememberMicrophones(
   return next ?? order;
 }
 
-/** The connected input of the first entry that has one, or null for the system default. */
 export function preferredMicrophoneInput<Input extends MicrophoneInput>(
   inputs: ReadonlyArray<Input>,
   order: ReadonlyArray<MicrophoneEntry>,

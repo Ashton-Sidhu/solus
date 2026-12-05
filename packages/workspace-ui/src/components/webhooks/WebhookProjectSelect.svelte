@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A project of the webhook's host, from the host's own project list
-   *  (`projectsStore`), so a path is never typed by hand. A saved folder the
-   *  host no longer lists stays a choice. */
   import { untrack } from "svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { projectsStore } from "../../contexts";
@@ -16,9 +13,7 @@
     disabled = false,
   }: {
     serverId: string;
-    /** A project path on the host; empty for the empty choice. */
     value: string;
-    /** The empty choice: "No project" where a project is optional, "Choose a project" where one is needed. */
     emptyLabel: string;
     ariaLabel: string;
     disabled?: boolean;

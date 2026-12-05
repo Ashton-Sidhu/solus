@@ -15,22 +15,13 @@ import { dotInterpolation, dotMarkPhase, msUntilDotMarkCycleEnd } from "./dotMat
 
 const BOX_PX = DOT_GRID_SIZE * DOT_SIZE_PX + (DOT_GRID_SIZE - 1) * DOT_GAP_PX;
 
-/**
- * A dot mark: a letter or a pattern on the 3×3 dot grid
- * (docs/plans/session-state-marks.md). Only the scale of each dot moves.
- * It uses a native Animated loop instead of Reanimated, whose per-frame
- * commits starve React's while commit pausing is disabled (package.json).
- */
 export function DotMatrix(props: {
   readonly mark: DotMarkName;
-  /** A background class for the dots, such as `bg-adaptive-sky-600-400`. */
   readonly dotClassName: string;
 }) {
   const reducedMotion = useReduceMotionEnabled();
   const appIsActive = useAppActive();
   const screenIsFocused = useIsFocused();
-  // A new mark waits for the shown one to end its cycle; a mark that is
-  // shorter than the rest of the cycle does not show.
   const [shown, setShown] = useState(props.mark);
   const definition = DOT_MARKS[shown];
   const animating = !reducedMotion && appIsActive && screenIsFocused;

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Where your agents run, step 1 of the cloud flow (one-page-onboarding
-   * decision 5). With hosts the account can use now: a list by group, with a
-   * search and "Show n more". With none: the organization's cloud host, sized.
-   * Under either, "Install Solus on it" opens Add a computer (decision 11).
-   */
   import { Search as SearchIcon } from "@lucide/svelte";
   import { MANAGED_HOST_IDLE_TIMEOUT_OPTIONS, formatManagedHostIdleTimeout } from "@solus/contracts/uplink";
   import { onMount } from "svelte";
@@ -50,8 +44,6 @@
     });
   });
 
-  // WHY $effect: machines dialed on mount connect after `refreshDirectory()` resolves;
-  // keep the default selection synced as online hosts appear until the person chooses one.
   $effect(() => {
     if (allGroups.length > 0 && !cloud.chosenServerId) cloud.chooseDefaultHost();
   });
@@ -113,7 +105,6 @@
           {#if sizes.length > 1 && size}
             <Select.Root type="single" value={size.id} onValueChange={(value) => (store.sizeId = value)}>
               <Select.Trigger aria-label="Cloud host size" class="h-7.5 rounded-md px-3 text-[13px]">{sizeSummary(size)}</Select.Trigger>
-              <!-- The onboarding page is a z-[10005] layer; the menu opens above it. -->
               <Select.Content class="z-[10010]">
                 {#each sizes as entry (entry.id)}
                   <Select.Item value={entry.id} label={sizeSummary(entry)} />

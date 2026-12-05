@@ -54,34 +54,19 @@ function saveSettings(settings: UpdateSettings): void {
 type AutoUpdater = typeof import('electron-updater').autoUpdater
 
 export interface UpdateIpc {
-  /** Quit and install a ready update; a no-op in any other state. */
   restartToUpdate(): void
 }
 
 interface UpdateIpcDeps {
   broadcast(channel: string, status: DesktopUpdateStatus): void
-  /** Runs before quit-and-install so window close handlers let the app quit. */
   onBeforeQuitAndInstall(): void
-  /** Every status change, for main-process surfaces such as the tray. */
   onStatusChange?(status: DesktopUpdateStatus): void
-  /** The embedded host's policies, with the update feed (plans/030 §6.8). */
   policy: {
     current(): HostPolicies
     onChanged(listener: () => void): () => void
   }
 }
 
-/**
- * Owns the desktop update status: runs the checks, drives `electron-updater`,
- * holds the auto-download setting, and answers the renderer over IPC. The
- * renderer never talks to the feed. `docs/plans/desktop-updates.md`.
- *
- * `electron-updater` is loaded lazily and with `require`, not `import()`. It was
- * the single most expensive eager require in the main process, so it stays off
- * the path to the first window. And the package is CommonJS with an
- * arrow-function getter for `autoUpdater`, which Node's CJS export detection
- * cannot see: an ESM `import()` yields no `autoUpdater` binding at all.
- */
 export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
   const mode = desktopUpdateMode(process.platform, app.isPackaged, process.env.APPIMAGE)
   const openDownloads = () => shell.openExternal('https://github.com/Ashton-Sidhu/solus/releases/latest')
@@ -112,8 +97,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (updater) return updater
     if (mode !== 'automatic') return null
     try {
-      // SAFETY: `require` returns the package's real CommonJS exports object,
-      // whose shape is the one its own type declarations describe.
       const { autoUpdater } = requireCjs('electron-updater') as typeof import('electron-updater')
       autoUpdater.logger = {
         info: (msg: string) => log.info('electron_updater_log', { message: msg }),
@@ -121,7 +104,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
         error: (msg: string) => log.error('electron_updater_log', { message: msg }),
         debug: (msg: string) => log.debug('electron_updater_log', { message: msg }),
       }
-      // Run the download ourselves so check and download failures stay distinct.
       autoUpdater.autoDownload = false
       autoUpdater.autoInstallOnAppQuit = !policy.managedMessage
       if (policy.feedUrl) autoUpdater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
@@ -141,7 +123,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     }
   }
 
-  /** A policy with updates off: the status says who manages them, and nothing is checked, fetched, or installed. */
   const managed = (): boolean => {
     if (!policy.managedMessage) return false
     if (status.state.kind !== 'managed' || status.state.message !== policy.managedMessage) {
@@ -156,7 +137,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     log.info('update_policy_changed', { managed: !!policy.managedMessage, customFeed: !!policy.feedUrl })
     if (updater) {
       updater.autoInstallOnAppQuit = !policy.managedMessage
-      // The package.json feed comes back only at the next start: electron-updater cannot unset a feed.
       if (policy.feedUrl && policy.feedUrl !== previousFeedUrl) updater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
     }
     if (managed()) return
@@ -203,7 +183,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
   const download = async (): Promise<void> => {
     if (managed()) return
     if (mode === 'manual') { await openDownloads(); return }
-    // Use the latest feed result, with the existing offer available if the feed fails.
     await check()
     const instance = loadUpdater()
     if (instance) await downloadRelease(instance)
@@ -213,9 +192,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (managed()) return
     if (!updater || status.state.kind !== 'ready') return
     log.info('update_restart_requested', { version: status.state.release.version })
-    // Set forceQuit before quitAndInstall so the window close handler doesn't
-    // call e.preventDefault() + hide() — on macOS the close event can fire
-    // before before-quit, which hides the UI and blocks the actual quit.
     deps.onBeforeQuitAndInstall()
     updater.quitAndInstall(true, true)
     setTimeout(() => app.exit(0), 3000)
@@ -230,7 +206,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     const enabled = z.boolean().parse(raw)
     saveSettings({ autoDownload: enabled })
     publish({ ...status, autoDownload: enabled })
-    // Turning the setting on while an update is waiting is a request to fetch it.
     if (enabled && status.state.kind === 'available') void download()
   })
 

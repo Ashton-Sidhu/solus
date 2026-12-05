@@ -63,7 +63,6 @@ function issueReference(home: IssueNumber): string {
   return `${home.owner}/${home.repo}#${home.number}`
 }
 
-/** Read one issue by its number. GitHub reads follow a repository rename. */
 export async function readIssueNode(graphql: Graphql, home: IssueNumber, includeComments = false): Promise<IssueNode> {
   const res = await readGithubIssues(graphql, (queries) => graphql<IssueByNumberResponse>(includeComments ? queries.issueDetailsByNumber : queries.issueByNumber, {
     owner: home.owner,
@@ -83,7 +82,6 @@ export async function readIssueNode(graphql: Graphql, home: IssueNumber, include
 export async function githubIssueDetails(node: IssueNode, graphql: Graphql): Promise<ProviderTaskDetails> {
   const comments = node.comments ?? { totalCount: 0, nodes: [] }
   const task = issueToTask(node)
-  // A failing closing-PR page must not hide the issue. Activity retries the metadata read.
   const providerMetadata = await githubIssueMetadata(issueKey(task.ref), node, graphql).catch(() => undefined)
   const statuses = planningStatusesOf(node.repository)
   if (node.repository.planningStatuses) {
@@ -99,7 +97,6 @@ export async function githubIssueDetails(node: IssueNode, graphql: Graphql): Pro
   }
 }
 
-/** The draft of one board item, with the Status option the board gives it. */
 export async function readDraftItem(graphql: Graphql, itemId: string): Promise<ProviderTask> {
   const res = await graphql<DraftItemResponse>(DRAFT_ITEM_QUERY, { itemId })
   const item = res.node
@@ -123,14 +120,12 @@ export async function readDraftItem(graphql: Graphql, itemId: string): Promise<P
   )
 }
 
-/** The node id of a person, which a draft takes as its assignee. */
 export async function githubUserId(graphql: Graphql, login: string): Promise<string> {
   const res = await graphql<UserIdResponse>(USER_ID_QUERY, { login })
   if (!res.user) throw new Error(`GitHub has no user ${login}.`)
   return res.user.id
 }
 
-/** The people GitHub permits an issue of the repository to be assigned to. */
 export function listRepoAssignees(
   run: GithubRun,
   repository: { owner: string; repo: string },
@@ -141,13 +136,11 @@ export function listRepoAssignees(
   })
 }
 
-/** Put the fields of a write that succeeded on the task that a read gave. */
 function withWrittenFields(task: ProviderTask, patch: IssueUpdatePatch, onBoard: boolean): ProviderTask {
   if (patch.title !== undefined) task.title = patch.title
   if (patch.body !== undefined) task.body = patch.body
   if (patch.labels !== undefined) {
     task.labels = patch.labels
-    // On a board the priority is a board field, so a label edit must not change it.
     if (!onBoard) task.priority = priorityFromLabels(patch.labels)
   }
   if (patch.assignee !== undefined && task.assignee !== (patch.assignee ?? undefined)) {
@@ -165,11 +158,6 @@ function withWrittenFields(task: ProviderTask, patch: IssueUpdatePatch, onBoard:
   return task
 }
 
-/**
- * Create an issue and answer it as a task. The answer of the write is the
- * task: a GraphQL read immediately after a REST write can miss the new issue.
- * A new issue is open, so only `closed` needs a second write.
- */
 export function createRepoIssue(
   run: GithubRun,
   repository: { owner: string; repo: string },
@@ -209,13 +197,6 @@ export function createRepoIssue(
   })
 }
 
-/**
- * How GitHub renders one published asset.
- *
- * A video has no Markdown syntax for a player: GitHub promotes a bare URL that
- * is the whole content of a paragraph. An SVG stays a link rather than an inline
- * image, which is the stance ADR-0015 already takes locally.
- */
 function githubAssetMarkdown(reference: AssetReference, url: string): string {
   if (GITHUB_UPLOADABLE_ASSETS.get(reference.extension)?.kind === 'video') return `\n\n${url}\n\n`
   const label = reference.label || reference.assetId
@@ -223,17 +204,11 @@ function githubAssetMarkdown(reference: AssetReference, url: string): string {
   return `![${label}](${url})`
 }
 
-/** One GraphQL document and its variables. */
 interface BoardFieldWrite {
   query: string
   variables: GraphQLParameters
 }
 
-/**
- * The priority and due date of an issue as one aliased mutation. Each goes to
- * the first board item whose Project has its field. A field that no board item
- * has, or an option that the Priority field lacks, fails before any write.
- */
 function boardFieldWrite(
   home: IssueHome,
   items: GitHubBoardItem[],
@@ -269,11 +244,6 @@ function boardFieldWrite(
   return { query: `mutation(${params.join(', ')}) { ${fields.join(' ')} }`, variables }
 }
 
-/**
- * GitHub issues and the draft items of GitHub Projects, read and written by
- * the task's `home`. GitHub stays the owner of the content: an issue cannot be
- * deleted from Solus.
- */
 export class GitHubTaskProvider implements TaskProviderAdapter {
   readonly id = 'github' as const
 
@@ -306,11 +276,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
     })
   }
 
-  /**
-   * An issue takes its title, body, labels and assignee as issue fields. Its
-   * priority and due date are fields of a Project it is on. A draft item takes
-   * a title, a body and an assignee.
-   */
   async update(home: TaskHome, patch: IssueUpdatePatch, current: ProviderTask): Promise<ProviderTask> {
     const target = githubHome(home)
     return target.kind === 'issue' ? this.updateIssue(target, patch, current) : this.updateDraft(target, patch, current)
@@ -318,15 +283,12 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
 
   private updateIssue(home: IssueHome, patch: IssueUpdatePatch, current: ProviderTask): Promise<ProviderTask> {
     return this.run('update_github_task', async ({ rest, graphql }) => {
-      // The host's copy holds the board items. A copy stored before it had them
-      // reads them once.
       if (patch.dueDate !== undefined || patch.priority !== undefined) {
         const items = home.boardItems ?? boardItemsOf(projectItemsOf(await readIssueNode(graphql, home)))
         const { query, variables } = boardFieldWrite(home, items, patch)
         await graphql(query, variables)
       }
 
-      // `labels` replaces the whole set, and one assignee replaces all assignees.
       const assignees = patch.assignees ?? (patch.assignee === undefined ? undefined : patch.assignee ? [patch.assignee] : [])
       let updatedAt = Date.now()
       if (
@@ -345,10 +307,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
         updatedAt = Date.parse(data.updated_at) || updatedAt
       }
 
-      // The writes succeeded, so the host's copy with the written fields is the
-      // issue now. A read here would cost a call, and GitHub's GraphQL reads lag
-      // its REST writes, so it could give the issue as it was. Only an issue on
-      // a board takes a priority or a due date.
       const onBoard = current.writableFields.includes('priority') || current.writableFields.includes('dueDate')
       return { ...withWrittenFields(structuredClone(current), patch, onBoard), updatedAt }
     })
@@ -359,7 +317,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
       throw new Error('A draft item of a GitHub Project takes a title, a body and an assignee only.')
     }
     return this.run('update_github_draft', async ({ graphql }) => {
-      // The mutation takes the draft's id, which is the id of the host's copy.
       const logins = patch.assignees ?? (patch.assignee === undefined ? undefined : patch.assignee ? [patch.assignee] : [])
       const assigneeIds = logins === undefined ? undefined : await Promise.all(logins.map((login) => githubUserId(graphql, login)))
       const res = await graphql<UpdateDraftResponse>(UPDATE_DRAFT_MUTATION, {
@@ -381,11 +338,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
     return this.moveIssue(home, { statusId }, current)
   }
 
-  /**
-   * One write, answered from the host's copy: the node id, the status and the
-   * permission come from the last read, and the repository's statuses from a
-   * recent read (`readRepositoryPlanningStatuses`).
-   */
   private async moveIssue(
     home: TaskHome,
     target: { category: IssueStatusCategory } | { statusId: string },
@@ -437,9 +389,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
         issue_number: target.number,
         body,
       })
-      // The node id, not the REST database id: comments are read through
-      // GraphQL, whose `id` is the node id. With the REST id, the next read
-      // would give this comment a second time.
       if (!res.data.node_id) throw new Error('GitHub created a comment without a node ID.')
       return {
         id: res.data.node_id,
@@ -452,23 +401,16 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
 
   async assignees(home: TaskHome): Promise<IssueAssigneeCandidate[]> {
     const target = githubHome(home)
-    // GitHub cannot list the people a draft can be assigned to.
     if (target.kind === 'draft') return []
     return listRepoAssignees(this.run, target)
   }
 
   unpublishableAssets(home: TaskHome, body: string): AssetReference[] {
     const references = assetReferencesIn(body)
-    // An upload is attached to a repository, and a draft item has none.
     if (githubHome(home).kind === 'draft') return references
     return references.filter((reference) => !GITHUB_UPLOADABLE_ASSETS.has(reference.extension))
   }
 
-  /**
-   * The assets are attached to the repository of the issue, and a publication
-   * is recorded for that repository: one screenshot on one repository uploads
-   * once, for each comment that references it.
-   */
   async publishAssets(home: TaskHome, body: string): Promise<string> {
     const target = githubHome(home)
     const references = assetReferencesIn(body)
@@ -487,8 +429,6 @@ export class GitHubTaskProvider implements TaskProviderAdapter {
           continue
         }
         const url = await uploadGithubAsset(client, uploadTarget, assetId)
-        // Record before the body is sent. An upload cannot be undone, so a failure
-        // after this point must not cost a second one when the caller retries.
         await recordAssetPublication(assetId, this.id, targetKey, url)
         urlByAssetId.set(assetId, url)
       }

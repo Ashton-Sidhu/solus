@@ -1,25 +1,8 @@
 import type { RpcMethod } from './rpc'
 
-/**
- * Which plane each RPC method belongs to (docs/plans/cloud-service-model.md).
- *
- * - `collaboration`  the records people share and read together: tasks, works,
- *                    comments, shares, presence, session records and history,
- *                    pull-request records, automation definitions, notifications,
- *                    seat status, and the host's identity and settings a client
- *                    asks for first.
- * - `execution`      what needs a checkout and an agent process: prompting,
- *                    permissions, git, files, diffs, worktrees, project config,
- *                    checkout-bound review, setup, seat connection, and the
- *                    machine's own window, updates, and browser.
- *
- * Every method has exactly one plane; a host serves the planes its roles name
- * and refuses the rest with `PLANE_DISABLED`.
- */
 export type RpcPlane = 'collaboration' | 'execution'
 
 export const RPC_PLANES = {
-  // Lifecycle / window
   start: 'execution',
   isVisible: 'execution',
   getAppGlobalShortcuts: 'execution',
@@ -27,7 +10,6 @@ export const RPC_PLANES = {
   restartApp: 'execution',
   serverGetCapabilities: 'collaboration',
 
-  // Sessions / agent
   watchSession: 'execution',
   unwatchSession: 'execution',
   prompt: 'execution',
@@ -57,7 +39,6 @@ export const RPC_PLANES = {
   releaseSessionRateLimit: 'execution',
   sessionRequestRemind: 'execution',
 
-  // Permission / interaction
   respondPermission: 'execution',
   respondQuestion: 'execution',
   rateLimitDecision: 'execution',
@@ -71,7 +52,6 @@ export const RPC_PLANES = {
   sessionSuggestionDecide: 'execution',
   writePlanFile: 'execution',
 
-  // Files / media
   saveFileDialog: 'execution',
   openExternal: 'execution',
   openInFileManager: 'execution',
@@ -112,7 +92,6 @@ export const RPC_PLANES = {
   writeFile: 'execution',
   updateAgentFiles: 'execution',
 
-  // Code intelligence
   codeIntelSymbolAt: 'execution',
   codeIntelReferences: 'execution',
   codeIntelDocs: 'execution',
@@ -120,25 +99,22 @@ export const RPC_PLANES = {
   codeIntelInstall: 'execution',
   codeIntelReindex: 'execution',
 
-  // Sessions / plans / projects
   bindRuntimeSession: 'execution',
   sessionRecordUpsert: 'collaboration',
-  workspaceProjectList: 'collaboration',
-  workspaceProjectAdd: 'collaboration',
-  workspaceProjectRemove: 'collaboration',
-  workspaceProjectUpdate: 'collaboration',
-  // The record of a codebase is collaboration. Its members are read from a disk: execution.
   sessionDirectoryOpen: 'collaboration',
   sessionShellOpen: 'collaboration',
   codebaseList: 'collaboration',
   codebaseSave: 'collaboration',
   codebaseMembers: 'execution',
   codebaseScanFolder: 'execution',
-  // The folders of a session are on the disk of its run host.
+  sharedProjectDirectory: 'collaboration',
+  sharedProjectCreate: 'collaboration',
+  sharedProjectUpdate: 'collaboration',
+  sharedProjectDelete: 'collaboration',
+  projectSetUp: 'execution',
   sessionWorkspace: 'execution',
   sessionAttachFolder: 'execution',
   sessionDetachFolder: 'execution',
-  // A task folder and its worktrees are on the disk of the run host.
   taskFolderOf: 'execution',
   sessionAddRepositoryWorktree: 'execution',
   sessionWorktreeCandidates: 'execution',
@@ -162,11 +138,8 @@ export const RPC_PLANES = {
   ensureBackgroundSessionTitle: 'execution',
   setSessionTitle: 'collaboration',
   setSessionBranch: 'collaboration',
-  // A watch wakes the agent, so the host that runs the session holds it.
   sessionPullRequestWatch: 'execution',
-  // The links join the host's own session, work, and pull request tables.
   sessionArtifactsList: 'execution',
-  // A digest is projected from the transcript and checkout of the host that runs the session.
   sessionTree: 'execution',
   sessionLineageHistory: 'execution',
   sessionMergeBackPrompt: 'execution',
@@ -182,13 +155,10 @@ export const RPC_PLANES = {
   savePlanAnnotations: 'collaboration',
   toggleBookmarkPlan: 'collaboration',
 
-  // Editor integration
   detectEditors: 'execution',
 
-  // Plugins
   getPluginCommands: 'execution',
 
-  // Worktree / diff / git
   worktreeListProject: 'execution',
   managedWorktreesList: 'execution',
   managedWorktreeRemove: 'execution',
@@ -223,14 +193,12 @@ export const RPC_PLANES = {
   deleteProject: 'execution',
   untrackProject: 'execution',
 
-  // Skills
   skillsSearch: 'execution',
   skillsFromSource: 'execution',
   skillsInstall: 'execution',
   skillsList: 'execution',
   skillsRemove: 'execution',
 
-  // Pinned sessions, read state, activity
   pinnedSessionsList: 'collaboration',
   togglePinnedSession: 'collaboration',
   setSessionReadState: 'collaboration',
@@ -240,7 +208,6 @@ export const RPC_PLANES = {
   liveActivityRegister: 'collaboration',
   liveActivityUnregister: 'collaboration',
 
-  // Connections
   connectionsListEndpoints: 'collaboration',
   connectionsGeneratePairToken: 'collaboration',
   connectionsListSessions: 'collaboration',
@@ -279,35 +246,28 @@ export const RPC_PLANES = {
   accountPresent: 'collaboration',
   solusApiRequest: 'collaboration',
 
-  // Paired hosts
   hostIntroductionsList: 'execution',
   hostIntroductionIssue: 'execution',
   hostIntroductionAccept: 'execution',
   hostIntroductionForget: 'execution',
   hostIntroductionAllow: 'execution',
 
-  // Host enrollment and status
   uplinkRegister: 'collaboration',
   uplinkStatus: 'collaboration',
   hostSelfTest: 'collaboration',
 
-  // Organization scope: a machine's standing is an execution-host fact;
-  // an organization's Insights are read where they are stored, on the Solus API.
   hostOrganizations: 'execution',
   hostPolicy: 'execution',
   hostSetInsightsOptIn: 'execution',
-  // Cloud sharing: the host gives and removes the Local work; the Solus API stores the upload.
   workExportForCloud: 'execution',
   workMarkMoved: 'execution',
   workUpload: 'collaboration',
 
-  // Sharing
   shareGet: 'collaboration',
   shareSet: 'collaboration',
   shareSetLink: 'collaboration',
   shareLinkOrigin: 'collaboration',
 
-  // Provider seats belong only to the execution host
   claudeAutoModeRestriction: 'execution',
   providerInstanceStatus: 'execution',
   providerInstanceSignIn: 'execution',
@@ -327,7 +287,6 @@ export const RPC_PLANES = {
   agentAuthSubmit: 'execution',
   agentAuthCancel: 'execution',
   agentAuthSignOut: 'execution',
-  // Integrations: the gateway runs on the execution host
   integrationCatalogList: 'execution',
   integrationProbe: 'execution',
   integrationList: 'execution',
@@ -338,28 +297,22 @@ export const RPC_PLANES = {
   integrationPlace: 'execution',
   integrationTools: 'execution',
   integrationFacts: 'execution',
-  // The host starts and stops a stdio integration's process (mcp-first-class.md §7.3)
   integrationProcessStart: 'execution',
   integrationProcessStop: 'execution',
-  // The host reads its own config files (mcp-first-class.md §8)
   integrationFoundList: 'execution',
   integrationDiscover: 'execution',
   integrationFoundAdd: 'execution',
   integrationFoundTest: 'execution',
   integrationFoundChange: 'execution',
-  // The host lists and expands MCP prompts with the caller's connection (mcp-first-class.md §10)
   integrationPromptList: 'execution',
   integrationPromptGet: 'execution',
-  // The host reads an MCP resource as the person and keeps it in its attachment store (mcp-first-class.md §11)
   integrationResourceList: 'execution',
   integrationResourceAttach: 'execution',
   integrationResourceWatchList: 'execution',
   integrationResourceWatchStop: 'execution',
-  // The host polls a session's MCP tasks and answers for them (mcp-first-class.md §12)
   mcpTaskList: 'execution',
   mcpTaskCancel: 'execution',
   mcpTaskAnswer: 'execution',
-  // The host runs the sign-in and keeps the token (mcp-integrations.md §4.2)
   integrationConnectionList: 'execution',
   integrationConnectStart: 'execution',
   integrationConnectSubmit: 'execution',
@@ -377,15 +330,11 @@ export const RPC_PLANES = {
   agentProfileDocumentGet: 'execution',
   agentProfileDocumentPatch: 'execution',
 
-  // Presence
   presenceSnapshot: 'collaboration',
   presenceSetFocus: 'collaboration',
   presenceSetComposing: 'collaboration',
   presenceSetEditing: 'collaboration',
 
-  // Host config
-  typeSafeKeyStatus: 'collaboration',
-  typeSafeKeySet: 'collaboration',
   vaultKeyStatus: 'collaboration',
   vaultKeySave: 'collaboration',
   vaultKeyDisconnect: 'collaboration',
@@ -410,18 +359,15 @@ export const RPC_PLANES = {
   setupAuthorizeGhCli: 'execution',
   setupInstallGitCredentialHelper: 'execution',
 
-  // Host and provider updates
   hostUpdateStatus: 'execution',
   hostCheckForUpdates: 'execution',
   hostInstallUpdate: 'execution',
   hostCancelUpdate: 'execution',
 
-  // Model list: every host that renders a model picker needs it
   modelProfilesStatus: 'collaboration',
   modelProfilesRefresh: 'collaboration',
   modelProfilesCheck: 'collaboration',
 
-  // Attention and notifications
   listAttention: 'collaboration',
   notificationsCapability: 'collaboration',
   notificationsList: 'collaboration',
@@ -429,10 +375,8 @@ export const RPC_PLANES = {
   notificationsSetRead: 'collaboration',
   notificationsSetArchived: 'collaboration',
 
-  // Folio / works
   duplicateWork: 'collaboration',
   linkWorkSession: 'collaboration',
-  // Writes a file on the machine that runs the call.
   worksExport: 'execution',
   loadWorkAnnotations: 'collaboration',
   applyWorkComment: 'collaboration',
@@ -453,7 +397,6 @@ export const RPC_PLANES = {
   workLiveClose: 'collaboration',
   setWorkPinned: 'collaboration',
 
-  // Atlassian
   atlassianStatus: 'collaboration',
   atlassianStartOAuth: 'collaboration',
   atlassianCancelOAuth: 'collaboration',
@@ -461,8 +404,6 @@ export const RPC_PLANES = {
   atlassianDisconnect: 'collaboration',
   atlassianJiraProjects: 'collaboration',
 
-  // Git provider auth: a connection needs no checkout, so a person makes theirs on
-  // the workspace service too. Exporting the host's token is the host's alone.
   providerStatus: 'collaboration',
   providerConnect: 'collaboration',
   providerCancelConnect: 'collaboration',
@@ -471,15 +412,12 @@ export const RPC_PLANES = {
   providerViewer: 'collaboration',
   providerRepositories: 'collaboration',
 
-  // PR records
   prList: 'collaboration',
   prListProjects: 'collaboration',
   prFilterOptions: 'collaboration',
   prSetInterest: 'collaboration',
   prRepository: 'collaboration',
   prGuideMetadata: 'collaboration',
-  // Reading a pull request asks its code host alone, so the workspace service
-  // serves it with no checkout behind it (docs/plans/project-model.md §5).
   prOpenReview: 'collaboration',
   prGetDiff: 'collaboration',
   prGetDiffFileContents: 'collaboration',
@@ -524,7 +462,6 @@ export const RPC_PLANES = {
   prPrepareConflictResolution: 'execution',
   prRefresh: 'collaboration',
 
-  // Review guide (checkout-bound)
   getReviewContext: 'execution',
   generateGuide: 'execution',
   requestReviewGuide: 'execution',
@@ -535,7 +472,6 @@ export const RPC_PLANES = {
   readReviewState: 'execution',
   writeReviewState: 'execution',
 
-  // Review lens (checkout-bound, like the guide; posting reaches the code host)
   readReviewLens: 'execution',
   prLensRevisions: 'execution',
   requestReviewLens: 'execution',
@@ -546,9 +482,6 @@ export const RPC_PLANES = {
   postReviewLensComment: 'collaboration',
   retractReviewLensComment: 'collaboration',
 
-  // Tasks
-  // Reading and writing a task needs this machine's provider connection and
-  // project config; a task's attachments are records.
   issuesSourceOptions: 'execution',
   issuesSearch: 'execution',
   issuesList: 'collaboration',
@@ -567,7 +500,7 @@ export const RPC_PLANES = {
   issuesListAssigneeCandidates: 'execution',
   issuesLinkSession: 'collaboration',
   issuesUnlinkSession: 'collaboration',
-  issuesForSession: 'collaboration',
+  issuesOfSession: 'collaboration',
   issuesPrepareForSession: 'collaboration',
   issuesSnapshot: 'collaboration',
   issuesLink: 'collaboration',
@@ -576,12 +509,10 @@ export const RPC_PLANES = {
   linkedSessions: 'collaboration',
   issuesAttachArtifact: 'execution',
 
-  // Host outbox
   outboxList: 'collaboration',
   outboxAck: 'collaboration',
   outboxApply: 'collaboration',
 
-  // Automations: definitions and history are records, a run needs a machine
   automationCreate: 'collaboration',
   automationList: 'collaboration',
   automationRead: 'collaboration',
@@ -671,15 +602,12 @@ export const RPC_PLANES = {
   webhookAdminPause: 'collaboration',
   webhookAdminResume: 'collaboration',
 
-  // PR checks
   prChecks: 'collaboration',
 
-  // Subscription quota per agent provider
   usageLimits: 'execution',
   usageWatch: 'execution',
   usageUnwatch: 'execution',
 
-  // Machine load and process telemetry
   hostResources: 'execution',
   hostLoadWatch: 'execution',
   hostLoadUnwatch: 'execution',
@@ -693,7 +621,6 @@ export const RPC_PLANES = {
   hostTelemetrySubscribe: 'execution',
   hostTelemetryUnsubscribe: 'execution',
 
-  // Browser
   browserListTargets: 'execution',
   browserRuntimeStatus: 'execution',
   browserRuntimeInstall: 'execution',
@@ -735,7 +662,6 @@ export const RPC_PLANES = {
   browserRequestCookieAccess: 'execution',
   browserImportCookies: 'execution',
 
-  // Native devices run where the simulators are: this host's execution plane
   deviceState: 'execution',
   deviceList: 'execution',
   deviceToolInspect: 'execution',
@@ -764,7 +690,6 @@ export const RPC_PLANES = {
   deviceRunCancel: 'execution',
   deviceRunLog: 'execution',
 
-  // Observability / Insights over the host's own metrics database
   metricsQuery: 'execution',
   metricsRunSql: 'execution',
   metricsTurnPage: 'execution',

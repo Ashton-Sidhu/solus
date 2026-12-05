@@ -29,23 +29,13 @@ async function readRef(ref: PromptImageRef, root: string): Promise<{ mimeType: s
   return { mimeType: ref.mimeType, dataUrl: `data:${ref.mimeType};base64,${bytes.toString('base64')}` }
 }
 
-/**
- * The provider-facing image blocks for one turn. Refs are read from disk here,
- * at the dispatch boundary, so `PromptOptions.imageAttachments` keeps carrying
- * only what an older client actually sent inline — the transcript event and the
- * queue preview stay free of base64.
- */
 export async function resolvePromptImages(
   options: Pick<PromptOptions, 'imageAttachments' | 'imageAttachmentRefs'>,
   attachmentsDir?: string,
 ): Promise<PromptOptions['imageAttachments']> {
   const refs = options.imageAttachmentRefs
   if (!refs?.length) return options.imageAttachments
-  // Only files in this host's attachment store are readable as refs — a ref
-  // names a path, and a path from a client is untrusted input.
   const root = attachmentsDir ?? attachmentsRoot()
   const resolved = await Promise.all(refs.map((ref) => readRef(ref, root)))
-  // An older client can send both: inline images it could not upload, plus refs
-  // for the ones it could. Composer order puts the uploads last.
   return [...(options.imageAttachments ?? []), ...resolved]
 }

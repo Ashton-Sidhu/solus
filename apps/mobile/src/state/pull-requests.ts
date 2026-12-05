@@ -43,14 +43,12 @@ import {
 
 export { pullRequestListPagesKey, pullRequestListPagesFamily } from "../solus/pr-list-cache";
 
-/** Diff stats each environment has answered so far, so rows keep them when they scroll away. */
 export const pullRequestListStatsFamily = Atom.family((_environmentId: string) =>
   Atom.make<PullRequestStatsCache>(EMPTY_PULL_REQUEST_STATS_CACHE).pipe(
     Atom.setIdleTTL(5 * 60_000),
   ),
 );
 
-/** Completed server reads of each viewed-files query; unchanged answers are structurally shared. */
 export const filesViewedReadsFamily = Atom.family((source: ReturnType<typeof prFilesViewed>) =>
   Atom.map(
     Atom.make((get) => {
@@ -68,7 +66,6 @@ export const filesViewedReadsFamily = Atom.family((source: ReturnType<typeof prF
 );
 
 const upstreamPullRequests = createPullRequestEnvironmentAtoms(connectionAtomRuntime, {
-  // Rows on pages past each listing's head; the head itself is patched where it is cached.
   actionReply: (target, reply, registry) =>
     Effect.sync(() => applyPrListReply(registry, target.environmentId, target.input, reply)),
   acceptedEdit: (target, edit, registry) =>

@@ -23,7 +23,6 @@ export function filterPullRequestTestFiles(
   return keepFiles(parsed, (path) => path === includePath || !isTestChangedFile(path));
 }
 
-/** Viewed files among `parsed`, and those the filter hides: every one not kept on screen. */
 export function viewedFilePaths(
   parsed: ReviewParsedDiff,
   isViewed: (path: string) => boolean,
@@ -41,7 +40,6 @@ export function filterPullRequestViewedFiles(
   return keepFiles(parsed, (path) => !hiddenPaths.has(path));
 }
 
-/** Patches to load around `index` (or from the top): the next three files the review will show. */
 export function shownPatchIndices(
   files: ReadonlyArray<{ readonly path: string }>,
   hideTestFiles: boolean,

@@ -8,14 +8,6 @@ import { withTx } from '../db'
 import { firstRow, rows, runSql } from '../db/sql'
 import { isHostCredentialTemplate, type HostCredentialReference } from './host-credentials'
 
-/**
- * The integrations this host knows (docs/plans/mcp-integrations.md §3.3). A host
- * table, read synchronously, whose reads name their scope through `scopeClause`
- * like every root record. Every record is one person's
- * (docs/plans/access-model.md §2.3, D3): nobody else reads or changes it, so a
- * read names its owner. The slug is unique among one person's records in an
- * organization; a second add of one name gets a numeric suffix.
- */
 
 const SLUG_MAX_LENGTH = 40
 
@@ -43,13 +35,13 @@ const integrationRowSchema = z.object({
 
 type IntegrationRow = z.infer<typeof integrationRowSchema>
 
+const PROJECT_SERVER_KEY = 'project-mcp-server:'
+const COMMAND_APPROVAL_KEY = 'project-mcp-approval:'
+
+const kvValueSchema = z.object({ value: z.string().nullable() })
+
 const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, idle_stop, project_key, project_name, off_in_projects, codebase_id, codebase_name, off_in_codebases, created_at, updated_at')
 
-/**
- * `slug` is the wanted slug; the store adds a suffix when the owner already has
- * it. `launch` goes with a `stdio:` address (docs/plans/mcp-first-class.md §7.1),
- * `projectKey` and `projectName` with an integration that joins one project's runs (§8.4).
- */
 export interface IntegrationCreateInput {
   name: string
   url: string
@@ -58,18 +50,15 @@ export interface IntegrationCreateInput {
   launch?: IntegrationLaunch
   projectKey?: string
   projectName?: string
-  /** With an integration that joins the runs of one codebase's sessions (docs/plans/project-mcp-servers.md, "Codebases"). */
   codebaseId?: string
   codebaseName?: string
   hostReferences?: HostCredentialReference[]
 }
 
-/** Where a record is available: one project, one codebase, or all projects with null. */
 export type IntegrationPlaceColumns =
   | { projectKey: string; projectName: string }
   | { codebaseId: string; codebaseName: string }
 
-/** A `stdio` integration's new `launch` comes with its new address. */
 export interface IntegrationPatch {
   name?: string
   url?: string
@@ -80,13 +69,11 @@ export interface IntegrationPatch {
   hostReferences?: HostCredentialReference[] | null
 }
 
-/** What an address names: a Solus MCP server, a command, or a server at a URL. */
 function kindOf(url: string): IntegrationKind {
   if (solusServerIdOf(url)) return 'solus'
   return stdioServerAddressSchema.safeParse(url).success ? 'stdio' : 'mcp'
 }
 
-/** A command goes with a `stdio:` address and with no other. */
 function launchColumn(url: string, launch: IntegrationLaunch | undefined): string | null {
   if ((kindOf(url) === 'stdio') !== (launch !== undefined)) throw new Error('A command goes with a stdio address, and a stdio address with a command.')
   return launch ? JSON.stringify(integrationLaunchSchema.parse(launch)) : null
@@ -135,12 +122,10 @@ function integrationFromRow(row: IntegrationRow): Integration {
   return integration
 }
 
-/** One person's records. The host's own work and a runner (null) own none. */
 function ownerClause(ownerKey: string | null): SQL {
   return ownerKey === null ? sql`1 = 0` : sql`created_by = ${ownerKey}`
 }
 
-/** `base`, else `base-2`, `base-3`, … within the slug length. */
 function slugCandidate(base: string, attempt: number): string {
   if (attempt === 1) return base
   const suffix = `-${attempt}`
@@ -148,29 +133,24 @@ function slugCandidate(base: string, attempt: number): string {
 }
 
 export class IntegrationStore {
-  /** One person's records in `scope`. */
   list(scope: RecordScope, ownerKey: string | null): Integration[] {
     return rows(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} AND ${ownerClause(ownerKey)} ORDER BY name, id`, integrationRowSchema).map(integrationFromRow)
   }
 
-  /** Every record in `scope`, whoever owns it: for host work that follows a fact of the host, such as a loopback port (mcp-first-class.md §9.3). */
   listAnyOwner(scope: RecordScope): Integration[] {
     return rows(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} ORDER BY name, id`, integrationRowSchema).map(integrationFromRow)
   }
 
-  /** Any record by id in `scope`, whoever owns it: for the gateway and the flows, which act on a record a person already reached. */
   get(id: string, scope: RecordScope): Integration | null {
     const row = firstRow(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} AND id = ${id}`, integrationRowSchema)
     return row ? integrationFromRow(row) : null
   }
 
-  /** Host-only credential templates. The client record contains only its public authentication fields. */
   hostCredentialReferences(id: string, scope: RecordScope): HostCredentialReference[] {
     const row = firstRow(sql`SELECT auth FROM integration WHERE ${scopeClause(scope)} AND id = ${id}`, integrationRowSchema.pick({ auth: true }))
     return row ? readAuth(row.auth).hostReferences ?? [] : []
   }
 
-  /** A record by id, when it is this person's. */
   getOwned(id: string, scope: RecordScope, ownerKey: string | null): Integration | null {
     const row = firstRow(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} AND ${ownerClause(ownerKey)} AND id = ${id}`, integrationRowSchema)
     return row ? integrationFromRow(row) : null
@@ -181,12 +161,10 @@ export class IntegrationStore {
     return row ? integrationFromRow(row) : null
   }
 
-  /** A new record of `ownerKey`, who made it: `created_by`. */
   create(input: IntegrationCreateInput, organizationId: string, ownerKey: string): Integration {
     const now = new Date().toISOString()
     const id = ulid()
     const auth = writeAuth(input.auth, input.hostReferences)
-    // A `solus:` address names a Solus MCP server the host runs itself (§13.6); a `stdio:` address, a command.
     const kind = kindOf(input.url)
     const launch = launchColumn(input.url, input.launch)
     withTx(() => {
@@ -206,19 +184,16 @@ export class IntegrationStore {
     return created
   }
 
-  /** The record after the patch, or null when it is not in `scope`. The slug never changes: it names the tools. */
   update(id: string, patch: IntegrationPatch, scope: RecordScope): Integration | null {
     const existing = this.get(id, scope)
     if (!existing) return null
     const name = patch.name ?? existing.name
     const url = patch.url ?? existing.url
-    // Changing the destination or credential fields requires new approval of any host references.
     const references = patch.hostReferences === undefined && patch.url === undefined && patch.auth === undefined && patch.launch === undefined
       ? this.hostCredentialReferences(id, scope)
       : patch.hostReferences
     const auth = writeAuth(patch.auth ?? existing.auth, references)
     const disabledTools = JSON.stringify([...new Set(patch.disabledTools ?? existing.disabledTools)].sort())
-    // The kind never changes: a URL cannot become a command, nor a command a URL.
     if (kindOf(url) !== existing.kind) throw new Error('An integration keeps its kind: add a new one for another kind of server.')
     const launch = launchColumn(url, patch.launch ?? existing.launch)
     const idleStop = patch.idleStop ?? existing.idleStop
@@ -231,11 +206,6 @@ export class IntegrationStore {
     return this.get(id, scope)
   }
 
-  /**
-   * The record turned off or on again in one place, or null when it is not in
-   * `scope`: a project key in `offInProjects`, or a codebase id in
-   * `offInCodebases`. Its other fields and the other places keep their state.
-   */
   setOffIn(id: string, place: { projectKey: string } | { codebaseId: string }, off: boolean, scope: RecordScope): Integration | null {
     const existing = this.get(id, scope)
     if (!existing) return null
@@ -251,12 +221,6 @@ export class IntegrationStore {
     return this.get(id, scope)
   }
 
-  /**
-   * The record available in one project or codebase, or in all projects with
-   * null (docs/plans/project-mcp-servers.md, decisions 7 and 13), or null when
-   * it is not in `scope`. A record of one place is on there, so its switches
-   * go; a record for all projects keeps them.
-   */
   setPlace(id: string, place: IntegrationPlaceColumns | null, scope: RecordScope): Integration | null {
     const now = new Date().toISOString()
     if (place && 'projectKey' in place) {
@@ -270,6 +234,29 @@ export class IntegrationStore {
   }
 
   remove(id: string, scope: RecordScope): boolean {
-    return runSql(sql`DELETE FROM integration WHERE ${scopeClause(scope)} AND id = ${id}`) > 0
+    const removed = runSql(sql`DELETE FROM integration WHERE ${scopeClause(scope)} AND id = ${id}`) > 0
+    if (removed) runSql(sql`DELETE FROM kv WHERE key = ${PROJECT_SERVER_KEY + id}`)
+    return removed
   }
+
+  projectServerName(id: string): string | null {
+    return firstRow(sql`SELECT value FROM kv WHERE key = ${PROJECT_SERVER_KEY + id}`, kvValueSchema)?.value ?? null
+  }
+
+  linkProjectServer(id: string, serverName: string): void {
+    runSql(sql`INSERT INTO kv (key, value) VALUES (${PROJECT_SERVER_KEY + id}, ${serverName}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+  }
+
+  needsCommandApproval(integration: Pick<Integration, 'id' | 'kind' | 'ownerKey' | 'url'>): boolean {
+    if (integration.kind !== 'stdio' || this.projectServerName(integration.id) === null) return false
+    return !firstRow(sql`SELECT value FROM kv WHERE key = ${commandApprovalKey(integration.ownerKey, integration.url)}`, kvValueSchema)
+  }
+
+  approveCommand(ownerKey: string, address: string): void {
+    runSql(sql`INSERT INTO kv (key, value) VALUES (${commandApprovalKey(ownerKey, address)}, ${new Date().toISOString()}) ON CONFLICT(key) DO NOTHING`)
+  }
+}
+
+function commandApprovalKey(ownerKey: string, address: string): string {
+  return `${COMMAND_APPROVAL_KEY}${ownerKey}:${address}`
 }

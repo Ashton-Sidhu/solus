@@ -1,9 +1,6 @@
-// Runs the mobile module's C build of @pierre/highlights on the cases in a
-// file and writes the records it returns, for
-// tests/unit/native-mobile-highlights-native.test.ts.
-//
-// Input: repeated [u8 language][u32 byte length][UTF-8 bytes].
-// Output: per case [i64 count][count x u32 records]. Little-endian.
+
+
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

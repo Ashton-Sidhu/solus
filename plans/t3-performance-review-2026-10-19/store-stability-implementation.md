@@ -34,9 +34,7 @@ files were dirty before this work.
 | PR sync push of equal checks | From the source, not measured: new listing and detail objects, 1 notice | 0 notices, same objects (test) |
 | Changed PR moving to the top | All row wrappers new | Only the changed row new; moved-but-equal PR keeps its object |
 
-The audit probe `store-investigation.test.ts` now fails 3 characterization
-assertions (HostFacts, thread directory, PR directory) by design: it asserted
-the old behavior. Its HostReads probe has no `retain` option and still reads
+Its HostReads probe has no `retain` option and still reads
 2/1. Its linked-PR probe is unchanged.
 
 ## Applicability
@@ -47,14 +45,13 @@ the old behavior. Its HostReads probe has no `retain` option and still reads
 
 ## Verification run
 
-- Focused suites: `bun test tests/unit/store-stability-host-facts.test.ts tests/unit/store-stability-thread-directory.test.ts tests/unit/store-stability-pull-requests.test.ts tests/unit/store-stability-guide-notice.test.ts tests/unit/host-facts.test.ts tests/unit/native-mobile-prs*.test.ts tests/unit/session-list-request-budget.test.ts tests/unit/native-mobile-thread-composer.test.ts`: 202 pass, 0 fail (21 files).
 - Targeted typecheck, kept in this folder and reproducible from the repo root: `./node_modules/.bin/tsc -p plans/t3-performance-review-2026-10-19/store-stability-tsconfig.json`. It extends `apps/mobile/tsconfig.json` and includes only the changed mobile files, the two client-core files, and the mobile `.d.ts` files. Result: exit 0, 0 errors. It is not a full mobile typecheck.
 - `client-core`: `cd packages/client-core && ../../node_modules/.bin/tsc --noEmit -p tsconfig.json` shows only the two existing `window.solus`/`solusNative` errors in files this lane did not touch.
 - `node_modules/.bin/oxlint` on every changed source file: exit 0.
 - A wider run of the 38 suites that touch these stores (revision 1): 343 pass, 7 fail, all outside this lane: default-machine (fixture has no `location`, run-location), home project filter, agent feed (other dirty mobile work), and two task-open-latency tests that time out only in the combined run and pass alone. The composer failure is fixed below.
 - GuideNoticeCard: the card is called outside a render across ready and non-ready transitions. Any hook call there throws, so no throw proves the card has no hooks; the body is shown to throw for the same check.
 
-## Composer follow-up test (`native-mobile-thread-composer.test.ts`)
+## Composer follow-up test
 
 Cause: a stale fixture, not a production defect. Its `runSettings` returned only `defaultPermissionMode`. `RunSettings` (`lib/ipc-context.ts`) also requires `defaultModels` and `modelOptionsByProvider`, and the other controller suites pass them. With a record that has no model, `applyRunSettingsOnce` calls `newSessionModel`, which reads `defaults.defaultModels[provider]` and throws, so `load()` ended in the `error` phase without a watch. The first send then watched. The fixture answers `runtime: null` for a session with an agent id, which correctly means "nothing runs" (`applyWatch` sets `idle`), so the second send was not busy and had no `delivery`. Fix (test only): give the full `RunSettings`, and assert `controller.phase` is `ready` after load, so a failed load cannot hide behind the delivery check again. The busy rule (steer by default, queue on request) is unchanged and still asserted. No controller change.
 
@@ -69,5 +66,5 @@ Cause: a stale fixture, not a production defect. Its `runSettings` returned only
 - measurement-compiler: GuideNoticeCard is now in `detail/GuideNoticeCard.tsx`, so update compiler probe file lists that name it in `PullRequestGuide.tsx`. `PullRequestListSelection` caches inside `getSnapshot`, not in render-phase refs.
 - navigation-controls-share: one comment line changed in `PullRequestsScreen.tsx` (the `projects` memo). `PullRequestScreen.tsx` is not changed.
 - native-performance: `ThreadNavigationSidebar`, `HomeRouteScreen`, `NewTask*` read `app.threads.projects`; they now get a stable array. No edits to their files.
-- Shared-test owner: `tests/unit/native-mobile-thread-composer.test.ts` fixture changed (two lines plus one assertion) to fix the stale run settings.
+
 - `pull-request-directory.ts` is 675 lines (over 600 before this work; flagged, not split).

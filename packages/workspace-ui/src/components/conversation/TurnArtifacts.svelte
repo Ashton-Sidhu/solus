@@ -9,14 +9,10 @@
   import type { Turn } from "./lib/turns";
   import { galleryHrefs } from "./lib/turn-images";
 
-  /** What the session linked during a finished turn, under its reply and
-   *  gallery. A pull request the reply mentions has its card in the reply, so
-   *  it takes no chip here. */
   let { turn, nextStartedAt, tabId, placedPullRequests }: {
     turn: Turn;
     nextStartedAt: number | null;
     tabId: string;
-    /** `pullRequestKey`s of the pull requests the final reply shows as cards. */
     placedPullRequests: ReadonlySet<string>;
   } = $props();
 

@@ -2,15 +2,10 @@ import type { BindingDef } from './types'
 import { defaultCombo, formatComboText } from './match'
 
 export const KEYBINDINGS = {
-  // ── Global ─────────────────────────────────────────────────────────────────
   'global.open-host-project': { combo: { mod: true, code: 'KeyO' }, web: { alt: true, code: 'KeyO' }, scope: 'global', label: 'Open project on current host', group: 'General' },
   'global.select-project':    { combo: { mod: true, shift: true, code: 'KeyO' }, web: { alt: true, shift: true, code: 'KeyO' }, scope: 'global', label: 'Open project',             group: 'General' },
-  // A session has no task unless it joins one. `global.new-session` starts a
-  // session on its own; `global.new-task` opens the composer of the Tasks page.
-  // It has no default key.
   'global.new-session':       { combo: { mod: true, code: 'KeyN' }, web: { alt: true, shift: true, code: 'KeyN' }, scope: 'global', label: 'New session',              group: 'Sessions' },
   'global.new-session-without-task': { combo: { mod: true, alt: true, code: 'KeyN' }, web: { alt: true, shift: true, code: 'KeyU' }, scope: 'global', label: 'New session without issue', group: 'Sessions' },
-  // Browsers reserve the desktop combo for a private window.
   'global.new-chat':          { combo: { mod: true, shift: true, code: 'KeyN' }, web: { mod: true, alt: true, code: 'KeyN' }, scope: 'global', label: 'New chat', group: 'Sessions' },
   'global.new-session-in-task': { combo: null,                                             scope: 'global',             label: 'New session in current issue', group: 'Sessions' },
   'global.new-task':          { combo: null,                                             scope: 'global',             label: 'New issue',                group: 'Issues' },
@@ -23,35 +18,22 @@ export const KEYBINDINGS = {
   'global.close-tab':         { combo: { mod: true, shift: true, code: 'KeyW' }, web: { alt: true, shift: true, code: 'KeyW' }, scope: 'global', label: 'Close tab',          group: 'Tabs' },
   'global.group-tabs':         { combo: { alt: true, shift: true, code: 'KeyU' },          scope: 'global',             label: 'Group tabs by status',     group: 'Tabs' },
   'global.screenshot':        { combo: { alt: true, shift: true, code: 'KeyS' },          scope: 'global',             label: 'Take screenshot',          group: 'Compose' },
-  // The letter layer is taken; period is the one punctuation key still free on both desktop and web.
   'global.share':             { combo: { alt: true, shift: true, code: 'Period' },        scope: 'global',             label: 'Share session',            group: 'General' },
-  // The window's organization (organization-scope §2). On web ⌥⇧O already opens
-  // a project, so the web default takes the one free letter beside it.
   'global.switch-organization': { combo: { alt: true, shift: true, code: 'KeyO' }, web: { alt: true, shift: true, code: 'KeyE' }, scope: 'global', label: 'Switch organization…', group: 'General' },
   'global.attach-file':       { combo: { alt: true, shift: true, code: 'KeyA' },          scope: 'global',             label: 'Attach file',              group: 'Compose' },
   'global.prompt-stash':      { combo: { mod: true, code: 'KeyS' },                       scope: 'global',             label: 'Stash or restore prompt',  group: 'Compose' },
   'global.toggle-diff-panel':    { combo: { alt: true, shift: true, code: 'KeyD' },        scope: 'global',             label: 'Toggle diff panel',        group: 'View' },
-  // The letter layer is already occupied by other global actions. Semicolon
-  // gives Files one collision-free default on desktop and web without making
-  // the shortcut depend on a numbered key.
   'global.toggle-files':         { combo: { alt: true, shift: true, code: 'Semicolon' },   scope: 'global',             label: 'Open files',               group: 'View' },
   'global.open-in-split': { combo: { alt: true, shift: true, code: 'Backslash' }, scope: 'global',             label: 'Open in split or show side pane', group: 'View' },
-  // ⌥M is the pane's key wherever a pane is: `reserved` carries it through an
-  // exclusive scope (for example, a standalone document modal), and no other
-  // scope may bind it. It is declared before the project panel so it takes the
-  // key first in this scope, and its handler is enabled only while a companion
-  // pane is open — with no companion the same press falls through to the rail
-  // below, which a companion minimizes anyway.
   'pane.maximize':            { combo: { alt: true, code: 'KeyM' }, reserved: true,      scope: 'global',             label: 'Maximize / restore pane',  group: 'View' },
   'global.toggle-project-panel': { combo: { alt: true, code: 'KeyM' },                   scope: 'global',             label: 'Toggle project panel',     group: 'View' },
   'global.toggle-workspace':     { combo: { alt: true, shift: true, code: 'KeyL' },       scope: 'global',             label: 'Open workspace',           group: 'View' },
+  'global.toggle-projects':    { combo: { alt: true, shift: true, code: 'Equal' },         scope: 'global',             label: 'Open projects',            group: 'View' },
   'global.toggle-automations': { combo: { alt: true, shift: true, code: 'KeyV' },          scope: 'global',             label: 'Open automations',         group: 'View' },
   'global.toggle-tasks':       { combo: { alt: true, shift: true, code: 'KeyT' },          scope: 'global',             label: 'Open issues',               group: 'View' },
   'global.toggle-notifications': { combo: { alt: true, shift: true, code: 'KeyK' },        scope: 'global',             label: 'Open notifications',       group: 'View' },
   'global.toggle-insights':    { combo: { alt: true, shift: true, code: 'KeyI' },          scope: 'global',             label: 'Open insights',            group: 'View' },
   'global.toggle-sidebar':     { combo: { mod: true, code: 'KeyB' }, web: { alt: true, shift: true, code: 'BracketLeft' }, scope: 'global', label: 'Toggle sidebar',           group: 'View' },
-  // Desktop-only: on web these combos stay with the browser's own zoom (the
-  // handlers register disabled there, so the dispatcher lets them fall through).
   'global.zoom-in':           { combo: { mod: true, code: 'Equal' },                      scope: 'global',             label: 'Zoom in',                  group: 'View' },
   'global.zoom-out':          { combo: { mod: true, code: 'Minus' },                      scope: 'global',             label: 'Zoom out',                 group: 'View' },
   'global.zoom-reset':        { combo: { mod: true, code: 'Digit0' },                     scope: 'global',             label: 'Reset zoom',               group: 'View' },
@@ -76,33 +58,24 @@ export const KEYBINDINGS = {
   'global.project-search':    { combo: { mod: true, shift: true, code: 'KeyF' },           scope: 'global',             label: 'Search in project',        group: 'Navigation' },
   'global.go-to-file':        { combo: { mod: true, code: 'KeyE' },                        scope: 'global',             label: 'Go to file',               group: 'Navigation' },
 
-  // ── Voice (global, gated by viewMode + not read-only) ──────────────────────
   'voice.toggle-mode':        { combo: { alt: true, shift: true, code: 'KeyV' },          scope: 'global',             label: 'Toggle voice mode',        group: 'Voice' },
   'voice.toggle-recorder':    { combo: { alt: true, shift: true, code: 'Space' },         scope: 'global',             label: 'Start / finish voice recording', group: 'Voice' },
 
-  // ── Session actions (global, gated by active tab) ──────────────────────────
   'orb.toggle':               { combo: { alt: true, shift: true, code: 'KeyQ' },          scope: 'global',             label: 'Open session actions',     group: 'General' },
   'orb.open-terminal':        { combo: { alt: true, shift: true, code: 'Backquote' },     scope: 'global',             label: 'Open terminal',            group: 'General' },
   'orb.commit-push':          { combo: { alt: true, shift: true, code: 'KeyC' },          scope: 'global',             label: 'Commit and push',          group: 'General' },
   'orb.sync':                 { combo: { alt: true, shift: true, code: 'Period' },        scope: 'global',             label: 'Sync (pull)',              group: 'General' },
   'orb.pin':                  { combo: { alt: true, shift: true, code: 'KeyX' },          scope: 'global',             label: 'Pin / unpin session',      group: 'General' },
 
-  // ── Conversation (global, gated by active tab) ─────────────────────────────
   'conversation.scroll-top':      { combo: { alt: true, code: 'KeyH' },                   scope: 'global',             label: 'Scroll to first message',  group: 'Conversation' },
   'conversation.scroll-bottom':   { combo: { alt: true, code: 'KeyE' },                   scope: 'global',             label: 'Scroll to bottom',         group: 'Conversation' },
   'conversation.find':            { combo: { mod: true, code: 'KeyF' }, web: { alt: true, shift: true, code: 'KeyF' }, scope: 'global', label: 'Find in conversation',     group: 'Conversation' },
   'conversation.close-find':      { combo: { code: 'Escape' },                            scope: 'global',             label: 'Close conversation find',  group: 'Conversation' },
-  // Escape closes the companion pane it is pressed in. Declared after the find
-  // bar so what is on top goes first; a pane scope that spends Escape itself
-  // (the diff panel's ladder, a document) sits above this scope and still wins.
-  // Not reserved: an exclusive overlay owns Escape outright.
   'pane.close':                   { combo: { code: 'Escape' },                            scope: 'global',             label: 'Close pane',               group: 'View' },
   'conversation.open-files':      { combo: { alt: true, shift: true, code: 'KeyF' }, web: { alt: true, shift: true, code: 'KeyY' }, scope: 'global', label: 'Open changed files',       group: 'Conversation' },
-  // On web ⌥⇧E switches the organization, so web takes ⌥⇧', which no scope uses.
   'conversation.open-artifacts':  { combo: { alt: true, shift: true, code: 'KeyE' }, web: { alt: true, shift: true, code: 'Quote' }, scope: 'global', label: 'Open threads',             group: 'Conversation' },
   'conversation.interrupt':       { combo: { ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyC' }, scope: 'global',             label: 'Stop agent',               group: 'Conversation' },
 
-  // ── Diff panel ─────────────────────────────────────────────────────────────
   'review-pane.next-view':        { combo: { alt: true, code: 'BracketRight', shift: true }, scope: 'diff-panel', label: 'Next review view',      group: 'Panel' },
   'review-pane.prev-view':        { combo: { alt: true, code: 'BracketLeft', shift: true },  scope: 'diff-panel', label: 'Previous review view',  group: 'Panel' },
   'diff-panel.close':             { combo: { code: 'Escape' },                             scope: 'diff-panel',         label: 'Close panel',              group: 'Panel' },
@@ -120,13 +93,8 @@ export const KEYBINDINGS = {
   'diff-panel.start-comment':     { combo: { alt: true, code: 'KeyC' },                    scope: 'diff-panel',         label: 'Start comment',            group: 'Comment & send' },
   'diff-panel.submit':            { combo: { alt: true, code: 'Enter' },                   scope: 'diff-panel',         label: 'Send to session',          group: 'Comment & send' },
 
-  // ── File editor ────────────────────────────────────────────────────────────
   'file-editor.save':             { combo: { alt: true, code: 'KeyS' },                    scope: 'file-editor',        label: 'Save file',                group: 'Editor' },
-  // ⌥R for "rendered". This used to be ⌥M, which a pane scope sits above — so
-  // the one key that maximizes every other pane silently did something else in
-  // the two that host a file. Toggling rendered/source keeps its own letter.
 
-  // ── Files pane ─────────────────────────────────────────────────────────────
   'files-pane.close':             { combo: { code: 'Escape' },                             scope: 'files-pane',         label: 'Close files',              group: 'Panel' },
   'files-pane.toggle-tree':       { combo: { alt: true, code: 'KeyT' },                    scope: 'files-pane',         label: 'Toggle file tree',         group: 'Navigate' },
   'files-pane.focus-search':      { combo: { code: 'Slash' },                              scope: 'files-pane',         label: 'Focus search',             group: 'Navigate' },
@@ -135,7 +103,6 @@ export const KEYBINDINGS = {
   'files-pane.toggle-markdown':   { combo: { alt: true, code: 'KeyR' },                    scope: 'files-pane',         label: 'Toggle Markdown view',     group: 'Editor' },
   'files-pane.find-in-pdf':       { combo: { mod: true, code: 'KeyF' }, aliases: [{ alt: true, code: 'KeyF' }], scope: 'files-pane', label: 'Find in PDF', group: 'Navigate' },
 
-  // ── Workspace (plans + docs ledger) ─────────────────────────────
   'workspace.close':              { combo: { code: 'Escape' },                             scope: 'workspace',          label: 'Close',                    group: 'Workspace' },
   'workspace.focus-search':       { combo: { code: 'Slash' },                              scope: 'workspace',          label: 'Focus search',             group: 'Workspace' },
   'workspace.open':               { combo: { code: 'Enter' },                              scope: 'workspace',          label: 'Open item',                group: 'Workspace' },
@@ -143,18 +110,12 @@ export const KEYBINDINGS = {
   'workspace.next':               { combo: { code: 'ArrowDown' }, repeatable: true,        scope: 'workspace',          label: 'Next',                     group: 'Navigate' },
   'workspace.prev':               { combo: { code: 'ArrowUp' }, repeatable: true,          scope: 'workspace',          label: 'Previous',                 group: 'Navigate' },
   'workspace.toggle-pin':         { combo: { alt: true, code: 'KeyP' },                    scope: 'workspace',          label: 'Pin / unpin',              group: 'Workspace' },
-  // The peek is a pointer affordance, so the keyboard gets its own: the same
-  // card, pinned, on the focused row. No hover state is ever required to reach
-  // information.
   'workspace.peek':               { combo: { code: 'Space' },                              scope: 'workspace',          label: 'Peek',                     group: 'Workspace' },
-  // The four groups of the page, one key each: the reader's own works, the
-  // works shared with them, the sessions shared with them, the apps.
   'workspace.tab-yours':          { combo: { alt: true, code: 'Digit1' },                  scope: 'workspace',          label: 'Your works',               group: 'Workspace' },
   'workspace.tab-shared-works':   { combo: { alt: true, code: 'Digit2' },                  scope: 'workspace',          label: 'Shared works',             group: 'Workspace' },
   'workspace.tab-shared-sessions':{ combo: { alt: true, code: 'Digit3' },                  scope: 'workspace',          label: 'Shared sessions',          group: 'Workspace' },
   'workspace.tab-apps':           { combo: { alt: true, code: 'Digit4' },                  scope: 'workspace',          label: 'Apps',                     group: 'Workspace' },
 
-  // ── Plan review ────────────────────────────────────────────────────────────
   'plan-review.approve-ask':      { combo: { alt: true, code: 'KeyY' },                    scope: 'plan-action-bar',    label: 'Approve (ask mode)',       group: 'Review' },
   'plan-review.approve-auto':     { combo: { alt: true, code: 'KeyA' },                    scope: 'plan-action-bar',    label: 'Approve (auto mode)',      group: 'Review' },
   'plan-review.reject':           { combo: { alt: true, code: 'KeyR' },                    scope: 'plan-action-bar',    label: 'Reject',                   group: 'Review' },
@@ -163,21 +124,17 @@ export const KEYBINDINGS = {
   'plan-review.toggle-worktree':  { combo: { alt: true, code: 'KeyW' },                    scope: 'plan-action-bar',    label: 'Toggle worktree',          group: 'Review' },
   'plan-review.toggle-collapsed': { combo: { alt: true, code: 'KeyD' },                    scope: 'plan-action-bar',    label: 'Collapse / expand bar',    group: 'Review' },
 
-  // ── Plan modal ─────────────────────────────────────────────────────────────
   'plan-modal.close':             { combo: { code: 'Escape' },                             scope: 'plan-modal',         label: 'Close',                    group: 'Modal' },
   'plan-modal.start-comment':     { combo: { mod: true, code: 'KeyM' },                    scope: 'plan-modal',         label: 'Comment on selection',     group: 'Modal' },
   'plan-modal.save':              { combo: { alt: true, code: 'KeyS' },                    scope: 'plan-modal',         label: 'Save',                     group: 'Modal' },
   'plan-modal.copy':              { combo: { alt: true, code: 'KeyC' },                    scope: 'plan-modal',         label: 'Copy to clipboard',        group: 'Modal' },
   'plan-modal.toggle-bookmark':   { combo: { alt: true, code: 'KeyB' },                    scope: 'plan-modal',         label: 'Toggle bookmark',          group: 'Modal' },
-  // ⌥T for the comment threads. This was ⌥M until that key was reserved for the
-  // pane — a plan opens inline in a companion pane, so the two met there.
   'plan-modal.toggle-comments':   { combo: { alt: true, code: 'KeyT' },                    scope: 'plan-modal',         label: 'Toggle comments',          group: 'Modal' },
   'plan-modal.resume':            { combo: { alt: true, code: 'KeyO' },                    scope: 'plan-modal',         label: 'Resume session',           group: 'Modal' },
   'plan-modal.find':              { combo: { mod: true, code: 'KeyF' },                    scope: 'plan-modal',         label: 'Find & replace',           group: 'Modal' },
   'plan-modal.pin-outline':       { combo: { mod: true, alt: true, code: 'Backslash' },    scope: 'plan-modal',         label: 'Pin table of contents',    group: 'Modal' },
   'plan-modal.new-tab':           { combo: { mod: true, code: 'KeyT' }, web: { alt: true, shift: true, code: 'KeyT' }, scope: 'plan-modal', label: 'New tab',         group: 'Modal' },
 
-  // ── Document modal ─────────────────────────────────────────────────────────
   'document-modal.close':         { combo: { code: 'Escape' },                             scope: 'document-modal',     label: 'Close',                    group: 'Modal' },
   'document-modal.start-comment': { combo: { mod: true, code: 'KeyM' },                    scope: 'document-modal',     label: 'Comment on selection',     group: 'Modal' },
   'document-modal.save':          { combo: { alt: true, code: 'KeyS' },                    scope: 'document-modal',     label: 'Save',                     group: 'Modal' },
@@ -185,79 +142,53 @@ export const KEYBINDINGS = {
   'document-modal.find':          { combo: { mod: true, code: 'KeyF' },                    scope: 'document-modal',     label: 'Find & replace',           group: 'Modal' },
   'document-modal.pin-outline':   { combo: { mod: true, alt: true, code: 'Backslash' },    scope: 'document-modal',     label: 'Pin table of contents',    group: 'Modal' },
 
-  // ── Automations ────────────────────────────────────────────────────────────
   'automations.close':            { combo: { code: 'Escape' },                             scope: 'automations',        label: 'Close',                    group: 'Automations' },
   'automations.new':              { combo: { alt: true, code: 'KeyN' },                    scope: 'automations',        label: 'New automation',           group: 'Automations' },
   'automations.current-project':  { combo: { alt: true, code: 'KeyC' },                    scope: 'automations',        label: 'Current project',          group: 'Automations' },
   'automations.clone':            { combo: { alt: true, code: 'KeyD' },                    scope: 'automations',        label: 'Clone automation',         group: 'Automations' },
 
-  // ── Insights ───────────────────────────────────────────────────────────────
   'insights.close':               { combo: { code: 'Escape' },                             scope: 'insights',           label: 'Close',                    group: 'Insights' },
   'insights.natural-language':    { combo: { alt: true, code: 'Digit1' },                  scope: 'insights',           label: 'Ask in natural language',  group: 'Insights' },
   'insights.sql':                 { combo: { alt: true, code: 'Digit2' },                  scope: 'insights',           label: 'Write SQL',                group: 'Insights' },
   'insights.refresh':             { combo: { alt: true, code: 'KeyR' },                    scope: 'insights',           label: 'Refresh the window',       group: 'Insights' },
   'insights.schema':              { combo: { alt: true, code: 'KeyS' },                    scope: 'insights',           label: 'What you can query',       group: 'Insights' },
 
-  // ── Tasks ───────────────────────────────────────────────────────────────────
   'tasks.close':                  { combo: { code: 'Escape' },                             scope: 'tasks',              label: 'Close',                    group: 'Issues' },
 
-  // ── Pull Requests ──────────────────────────────────────────────────────────
   'prs.close':                    { combo: { code: 'Escape' },                             scope: 'prs',                label: 'Close',                    group: 'Pull Requests' },
   'prs.current-project':          { combo: { alt: true, code: 'KeyC' },                    scope: 'prs',                label: 'Current project',          group: 'Pull Requests' },
 
-  // ── Notifications ──────────────────────────────────────────────────────────
   'notifications.clear-selection': { combo: { code: 'Escape' },                            scope: 'notifications',      label: 'Clear selection',          group: 'Notifications' },
 
-  // ── PR review ──────────────────────────────────────────────────────────────
   'pr-review.approve':            { combo: { alt: true, code: 'KeyA' },                    scope: 'pr-review',          label: 'Approve pull request',     group: 'Pull Requests' },
   'pr-review.copy-link':          { combo: { mod: true, ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyC' }, scope: 'pr-review',          label: 'Copy GitHub link',         group: 'Pull Requests' },
 
-  // ── Artifact pane (docs/plans/multiplayer-comments.md §4) ──────────────────
-  // ⌥C arms the pin tool, Esc disarms.
   'artifact.comment':             { combo: { alt: true, code: 'KeyC' },                     scope: 'artifact',           label: 'Comment on the render',    group: 'Artifact' },
   'artifact.dismiss':             { combo: { code: 'Escape' },                              scope: 'artifact',           label: 'Close thread / disarm',    group: 'Artifact' },
-  // The same ⌥↵ the diff panel sends its comments with.
   'artifact.send-comments':       { combo: { alt: true, code: 'Enter' },                    scope: 'artifact',           label: 'Send comments to agent',   group: 'Artifact' },
 
-  // ── Attachment preview ─────────────────────────────────────────────────────
   'attachment.close-preview':     { combo: { code: 'Escape' },                             scope: 'attachment-preview', label: 'Close preview',            group: 'General' },
 
-  // ── Command palette ────────────────────────────────────────────────────────
   'command-palette.close':        { combo: { code: 'Escape' },                             scope: 'command-palette',    label: 'Close',                    group: 'Palette' },
 
-  // ── Search (the unified picker) ────────────────────────────────────────────
   'task-picker.choose-project':   { combo: { alt: true, code: 'KeyA' },                    scope: 'task-picker',        label: 'Choose project scope',     group: 'Palette' },
   'task-picker.open-in-browser':  { combo: { mod: true, code: 'Enter' },                   scope: 'task-picker',        label: 'Open pull request in browser', group: 'Palette' },
   'task-picker.row-actions':      { combo: { alt: true, code: 'Enter' },                   scope: 'task-picker',        label: 'Row actions',              group: 'Palette' },
   'task-picker.search-options':   { combo: { alt: true, code: 'KeyS' },                    scope: 'task-picker',        label: 'Sort and search options',  group: 'Palette' },
 
-  // ── Project search ─────────────────────────────────────────────────────────
   'go-to-file.close':             { combo: { code: 'Escape' },                             scope: 'go-to-file',         label: 'Close',                    group: 'Search' },
   'project-search.close':         { combo: { code: 'Escape' },                             scope: 'project-search',     label: 'Close',                    group: 'Search' },
   'project-search.match-case':    { combo: { alt: true, code: 'KeyC' },                    scope: 'project-search',     label: 'Match case',               group: 'Search' },
   'project-search.whole-word':    { combo: { alt: true, code: 'KeyW' },                    scope: 'project-search',     label: 'Match whole word',         group: 'Search' },
   'project-search.regex':         { combo: { alt: true, code: 'KeyR' },                    scope: 'project-search',     label: 'Use regular expression',   group: 'Search' },
 
-  // ── Snapshot lightbox (a frame from a capture plate, open at full size) ────
 
-  // ── Browser pane (while it has focus) ─────────────────────────────────────
   'browser-pane.toggle-recording': { combo: { alt: true, code: 'KeyR' },                   scope: 'browser-pane',       label: 'Start or stop recording',  group: 'Browser' },
 
-  // ── App surface (while it has focus) ──────────────────────────────────────
-  // ⌥G for "manaGe" (docs/plans/apps.md §9.2). Not ⌥M: that key is the pane's,
-  // and an app opens in a companion pane, where the pane needs it.
   'app-surface.toggle-manage':     { combo: { alt: true, code: 'KeyG' },                   scope: 'app-surface',        label: 'Switch between the app and Manage', group: 'App' },
-  // "/" focuses the search of a Manage section that has one (Files), as on the list pages.
   'app-manage.focus-search':       { combo: { code: 'Slash' },                              scope: 'app-surface',        label: 'Focus search',             group: 'App' },
 
-  // ── Shortcuts help modal ───────────────────────────────────────────────────
 
-  // ── Unassigned by default ──────────────────────────────────────────────────
-  // Menus and pages that are only reachable by pointer or through the command
-  // palette. They ship with no combo so they claim no key from anyone, and are
-  // listed in Settings → Keybindings for a user who reaches for one often
-  // enough to want a key of their own. They join the sections above by `group`,
-  // so declaration here keeps them out of the way without moving them in the UI.
   'global.switch-branch':         { combo: null,                                           scope: 'global',             label: 'Switch branch',            group: 'Git' },
   'global.new-session-worktree':  { combo: null,                                           scope: 'global',             label: 'New session in new worktree', group: 'Git' },
   'global.new-session-in':        { combo: null,                                           scope: 'global',             label: 'New session in branch or worktree…', group: 'Git' },
@@ -272,25 +203,16 @@ export const KEYBINDINGS = {
   'global.add-server':            { combo: null,                                           scope: 'global',             label: 'Add server',               group: 'General' },
   'global.find-hosts':            { combo: null,                                           scope: 'global',             label: 'Find hosts nearby',        group: 'General' },
   'global.check-for-updates':     { combo: null,                                           scope: 'global',             label: 'Check for updates',        group: 'General' },
-  // Desktop only: the shell that can replace its own binary.
   'global.restart-to-update':     { combo: null,                                           scope: 'global',             label: 'Restart to update',        group: 'General' },
 } as const satisfies Record<string, BindingDef>
 
 export type BindingId = keyof typeof KEYBINDINGS
 
-/** All bindings for a given scope, preserving declaration order. */
 export function bindingsForScope(scope: string): Array<[BindingId, BindingDef]> {
-  // SAFETY: KEYBINDINGS is a closed declaration whose keys define BindingId.
   return (Object.entries(KEYBINDINGS) as Array<[BindingId, BindingDef]>)
     .filter(([, def]) => def.scope === scope)
 }
 
-/**
- * Platform-aware combo hint for inline UI labels/tooltips (e.g. "⌘B").
- * Reflects the effective default for the current platform; ignores user
- * overrides (matching how these static hints behaved before they were editable).
- * Empty for a binding that ships unassigned.
- */
 export function comboHint(id: BindingId): string {
   const combo = defaultCombo(KEYBINDINGS[id])
   return combo ? formatComboText(combo) : ''

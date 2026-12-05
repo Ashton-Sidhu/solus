@@ -1,12 +1,5 @@
 import type { CodebaseColor } from '@solus/contracts/codebase-badge'
 
-/**
- * The classes of each badge colour of a codebase (`codebase-badge.ts`). Each
- * class is written out in full, so Tailwind finds it. `badge`: the front card
- * with the letters. `card`: the card behind it. `swatch`: the colour's dot in
- * the picker. The badge reads in light and dark mode: an opaque tint with
- * strong ink, as the project badge has.
- */
 export const CODEBASE_BADGE_STYLES = {
   gray: {
     badge: 'bg-gray-100 text-gray-700 dark:bg-gray-950 dark:text-gray-300',

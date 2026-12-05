@@ -2,13 +2,6 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { dirname } from 'path'
 import { storedGrantSchema, type StoredGrant, type TokenStore } from '@solus/client-core/oauth-session'
 
-/**
- * The desktop's `TokenStore` (docs/adr/0001-standard-authentication.md §3.2): the one
- * place the refresh token is persisted. Encrypted with the OS keychain
- * (`safeStorage`) and written 0600; refuses to store anything when the keychain is
- * unavailable rather than falling back to plaintext. A file of the old session-token
- * form does not parse, so that install reads as signed out and signs in again.
- */
 
 export interface AccountCipher {
   isEncryptionAvailable(): boolean

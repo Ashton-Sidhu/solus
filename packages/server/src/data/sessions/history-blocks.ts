@@ -33,7 +33,6 @@ export interface RowsDigest {
   hasInlineImages: boolean
 }
 
-/** Compute the content digest of a provider page's rows once so repeated manifest checks skip JSON.stringify per row. */
 export function computeRowsDigest(messages: readonly SessionLoadMessage[]): RowsDigest {
   const hash = createHash('sha256')
   let bytes = 64
@@ -47,18 +46,30 @@ export function computeRowsDigest(messages: readonly SessionLoadMessage[]): Rows
   return { rowsHash: hash.digest('hex'), bytes, hasInlineImages }
 }
 
-/** Attach a precomputed rows digest to a fresh message array returned from `ProviderHistoryPages`. */
 export function noteCachedRowsDigest(messages: readonly SessionLoadMessage[], rowsHash: string, hasInlineImages: boolean): void {
   cachedRowsDigests.set(messages, { rowsHash, hasInlineImages })
 }
 
-/** Drop the precomputed digest whenever a later pass mutates a row in place. */
 export function invalidateCachedRowsDigest(messages: readonly SessionLoadMessage[]): void {
   cachedRowsDigests.delete(messages)
 }
 
-/** Turn boundaries keep older blocks reusable when the first page slides
- * forward. Split large turns so one streamed edit replaces at most 48 rows. */
+export function amendCachedRowsDigest(messages: readonly SessionLoadMessage[], patch: string): void {
+  const cached = cachedRowsDigests.get(messages)
+  if (!cached) return
+  const rowsHash = createHash('sha256').update(cached.rowsHash).update('\0').update(patch).digest('hex')
+  cachedRowsDigests.set(messages, { rowsHash, hasInlineImages: cached.hasInlineImages })
+}
+
+export function copyCachedRowsDigest(from: readonly SessionLoadMessage[], to: readonly SessionLoadMessage[], patch?: string): void {
+  const cached = cachedRowsDigests.get(from)
+  if (!cached) return
+  const rowsHash = patch === undefined
+    ? cached.rowsHash
+    : createHash('sha256').update(cached.rowsHash).update('\0').update(patch).digest('hex')
+  cachedRowsDigests.set(to, { rowsHash, hasInlineImages: cached.hasInlineImages })
+}
+
 export function resumeHistoryPage(page: SessionHistoryPage, known: readonly string[]): SessionHistoryPage {
   const held = new Set(known)
   const messages: SessionHistoryPage['messages'] = []
@@ -81,10 +92,6 @@ export function resumeHistoryPage(page: SessionHistoryPage, known: readonly stri
   return { ...page, messages, historyBlocks, historyRevision }
 }
 
-/** Remember only the last verified manifest and its projected blocks for a page.
- * Every request still reads the authorized source rows and activity. No cached
- * row can cross readers. Full, partial, and empty-known requests reuse the
- * cached blocks without re-running projection or SHA-256 block hashing. */
 export class HistoryPageManifests {
   private readonly pages = new Map<string, CachedManifestEntry>()
   private totalBytes = 0
@@ -92,7 +99,6 @@ export class HistoryPageManifests {
   sourceKey(provider: string, sessionId: string, defersHtml: boolean, until: number, page: SessionHistoryPage, activity: readonly Activity[]): string | null {
     const cached = cachedRowsDigests.get(page.messages)
     const digest = cached ?? computeRowsDigest(page.messages)
-    // Storing inline images can have a different outcome on a later request.
     if (digest.hasInlineImages) return null
     return createHash('sha256')
       .update(JSON.stringify([provider, sessionId, defersHtml, until, page.before, page.turnDiffs, activity, digest.rowsHash]))
@@ -102,7 +108,6 @@ export class HistoryPageManifests {
   resume(key: string, known: readonly string[]): SessionHistoryPage | null {
     const entry = this.pages.get(key)
     if (!entry) return null
-    // Touch LRU order.
     this.pages.delete(key)
     this.pages.set(key, entry)
     const hashes = new Set(known)
@@ -126,7 +131,6 @@ export class HistoryPageManifests {
   }
 
   remember(key: string, page: SessionHistoryPage, rows: SessionHistoryPage['messages']): void {
-    // An exchange can finish without changing its provider transcript.
     if (!page.historyBlocks || page.historyBlocks.length > 128 || rows.some(row => row.artifactWorkRef?.contentVersion || row.agentConversationResults?.some(result => result.messageId))) return
     const blocks: CachedManifestBlock[] = []
     let offset = 0

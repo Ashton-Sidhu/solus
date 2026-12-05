@@ -4,7 +4,6 @@ import { ConversationPage } from '../helpers/conversation.page'
 
 const ACTIVE_SHELL = '.workspace-shell'
 
-// SessionSidebar belongs to the wide workspace layout.
 
 test.describe('Sidebar task navigation', () => {
   test('expanding a task shows its sessions and clicking a session activates its tab', async ({
@@ -18,7 +17,6 @@ test.describe('Sidebar task navigation', () => {
     await conversation.waitForResponse()
     await app.waitForWorkspace()
 
-    // Cmd+T creates another draft under the active task.
     await page.keyboard.press('ControlOrMeta+t')
     await expect(async () => {
       expect(await app.getTabCount()).toBe(2)
@@ -33,7 +31,6 @@ test.describe('Sidebar task navigation', () => {
       .first()
     await expect(taskRow).toBeVisible({ timeout: 3000 })
 
-    // Selecting a task with multiple sessions toggles its disclosure state.
     await taskRow.click()
     await expect(taskRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 })
 

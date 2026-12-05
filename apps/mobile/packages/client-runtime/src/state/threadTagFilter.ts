@@ -16,13 +16,11 @@ type FilterableThread = Pick<
 export interface TagFilteredEnvironment {
   readonly environmentId: EnvironmentId;
   readonly threads: ReadonlyArray<FilterableThread>;
-  /** Tags this environment hides, or null while its filter is off. */
   readonly hiddenTags: ReadonlyArray<string> | null;
 }
 
 export const NO_HIDDEN_THREADS: ReadonlySet<string> = new Set();
 
-/** The thread a subagent, side chat or delegated task takes its visibility from, if any. */
 export function visibilityParentKey(
   environmentId: EnvironmentId,
   thread: Pick<FilterableThread, "lineage" | "delegatedFrom">,
@@ -34,11 +32,6 @@ export function visibilityParentKey(
   return thread.delegatedFrom === undefined ? null : threadKey(thread.delegatedFrom);
 }
 
-/**
- * Pull request linked-thread rows the tag filter leaves visible. Loaded threads use the
- * parent-aware hidden set. Rows the shell leaves out carry no lineage, so while any
- * environment hides tags they stay out.
- */
 export function visibleLinkedThreads<Row extends { readonly id: ThreadId }>(
   rows: ReadonlyArray<Row>,
   environmentId: EnvironmentId,
@@ -62,12 +55,6 @@ function hasHiddenTag(
   return hiddenTags?.some((tag) => tags?.includes(tag) === true) === true;
 }
 
-/**
- * Keys of threads the tag filter hides. Children (subagents, side chats, delegated tasks) follow
- * their parent; while any environment hides tags, a child whose parent is not loaded stays hidden.
- * For a partial list such as an archive page, `alreadyHidden` and `loadedElsewhere` give the
- * hidden and loaded keys of live threads, and `hidingAnywhere` the global flag.
- */
 export function hiddenThreadKeys(
   environments: ReadonlyArray<TagFilteredEnvironment>,
   alreadyHidden: ReadonlySet<string> = NO_HIDDEN_THREADS,
@@ -111,7 +98,6 @@ export function hiddenThreadKeys(
       hiddenByKey.set(key, hidden);
       return hidden;
     }
-    // Seed before following the parent so a malformed cycle ends visible.
     hiddenByKey.set(key, false);
     const hidden = isHidden(parentKey);
     hiddenByKey.set(key, hidden);

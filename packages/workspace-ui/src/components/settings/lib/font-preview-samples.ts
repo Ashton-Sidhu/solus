@@ -1,6 +1,3 @@
-/** Sample copy for the typography previews in Settings → Appearance. Each
- *  sample is written for the surface it stands in for, and carries the glyphs a
- *  face is judged on: mixed digits, `0O` and `1lI`, and a few descenders. */
 
 export const INTERFACE_PREVIEW = {
   prompt: "Move the stale-guard logic out of the workspace context.",

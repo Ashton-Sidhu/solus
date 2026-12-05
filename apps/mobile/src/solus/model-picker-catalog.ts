@@ -52,7 +52,6 @@ export function runOptionSelections(run: {
   return options;
 }
 
-/** Accept only values offered for this model, including a staged model switch. */
 export function pickerRunOptions(
   model: ModelOption,
   selections: ReadonlyArray<ProviderOptionSelection>,

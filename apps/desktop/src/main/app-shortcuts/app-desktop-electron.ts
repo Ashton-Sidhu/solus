@@ -19,27 +19,21 @@ const log = createLogger('main', 'app-desktop')
 
 const LOGIN_ITEMS_SETTINGS_URL = 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
 const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-/** Notifications kept so a click still reaches its handler: Electron drops one that nothing holds. */
 const NOTIFICATIONS_KEPT = 20
 const TRAY_ICON_SIZE = 16
 
-/** Tells Solus that its login item started it, so the workspace stays hidden (Windows and Linux). */
 export const SOLUS_LOGIN_ARGUMENT = '--solus-login'
 
 interface AppDesktopElectronDeps {
-  /** The app windows. A getter: the windows take the lifecycle that this returns. */
   windows(): AppWindows
   records: AppShortcutRecords
   launchers: AppLaunchers
   platform: DesktopPlatform
   loginItem: LoginItemInstall
-  /** The icon of Solus in the tray, for an app with no icon file. */
   solusTrayIcon(): NativeImage
-  /** The apps' badge counts changed: the badge of Solus is drawn again, where they add into it. */
   badgesChanged(): void
 }
 
-/** The desktop capabilities with their Electron parts, and the lifecycle the app windows report to. */
 interface AppDesktopParts {
   desktop: AppDesktop
   lifecycle: AppWindowLifecycle
@@ -47,28 +41,21 @@ interface AppDesktopParts {
 }
 
 export interface AppWindowsRuntimeDeps extends Omit<AppDesktopElectronDeps, 'windows' | 'loginItem'>, Omit<AppWindowsOptions, 'records' | 'launchers' | 'lifecycle'> {
-  /** This copy of Solus, for its login item. */
   install: Omit<LoginItemInstall, 'loginArgument'>
 }
 
-/** The app windows of this run, the desktop capabilities of their apps, and their IPC. */
 export interface AppWindowsRuntime {
   windows: AppWindows
   desktop: AppDesktop
-  /** For the session's permission handler: what a request of an app window's page gets. */
   permissionRequest: AppWindowPermissionRequest
-  /** For the session's display-media handler: an app page's `getDisplayMedia` gets the system's audio, or nothing. */
   displayMediaRequest(request: Electron.DisplayMediaRequestHandlerHandlerRequest, callback: (streams: Electron.Streams) => void): void
-  /** An app the person allowed to start at login opens with no window each time Solus starts. */
   openAppsThatStartAtLogin(): void
 }
 
-/** Tells every window of Solus that a list it shows changed. */
 function broadcastToWindows(channel: string): void {
   for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel)
 }
 
-/** Where a removed launcher goes on this system (docs/app-shortcuts.md §4). */
 function launcherGoesTo(): string {
   if (process.platform === 'darwin') return 'Its launcher goes to the Trash.'
   if (process.platform === 'win32') return 'Its launcher goes to the Recycle Bin.'
@@ -116,7 +103,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
   const { records, launchers, platform } = deps
   const isMac = platform.id === 'darwin'
   const notifications: Notification[] = []
-  /** The macOS menu bar of Solus, while an app window's menu takes its place. */
   let solusMenu: Menu | null = null
   let isAppMenuShown = false
   const windowMenus = new Map<BrowserWindow, Menu>()
@@ -150,9 +136,7 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
     isAppMenuShown = true
   }
 
-  /** The trays of the apps, for the place of their popovers. */
   const trays = new Map<string, Tray>()
-  /** Each open app's own icon, from its window's page; its tray shows it on every system. */
   const appIcons = new Map<string, NativeImage>()
 
   function trayIcon(target: AppShortcutTarget): NativeImage {
@@ -160,7 +144,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
     if (own) return own.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE, quality: 'best' })
     const iconPath = launchers.windowIdentity(target, '').iconPath
     if (iconPath && existsSync(iconPath)) return nativeImage.createFromPath(iconPath).resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE, quality: 'best' })
-    // macOS shows the title alone; Windows and Linux need an image.
     return isMac ? nativeImage.createEmpty() : deps.solusTrayIcon()
   }
 
@@ -189,7 +172,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
       return response === 0
     },
     async mediaAccess(permission) {
-      // macOS and Windows have one switch for Solus as a whole; a refusal there is one for every app.
       if (platform.id === 'linux') return true
       const step = systemMediaStep(platform.id, systemPreferences.getMediaAccessStatus(permission))
       if (step === 'allowed') return true
@@ -212,7 +194,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
     floatingSupported: !isNativeWayland(platform.id, process.env, app.commandLine.getSwitchValue('ozone-platform')),
     async systemAudioAccess() {
       if (!isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted') return true
-      // macOS lists Solus under Screen & System Audio Recording only after it asked once.
       const { response } = await dialog.showMessageBox({
         type: 'none',
         message: 'Allow Solus to record system audio.',
@@ -239,13 +220,9 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
       trays.set(key, tray)
       let menu: Menu | null = null
       let hasPopover = false
-      // A click opens the menu-bar page where there is one. With none, a Windows click opens the app, and
-      // macOS and Linux show the menu. A Linux tray icon (StatusNotifierItem) often gives no click at all:
-      // its menu then has the page's item (`appTrayMenuTemplate`).
       tray.on('click', () => {
         if (hasPopover || platform.trayShowsOnClick) onClick()
       })
-      // macOS: with a popover, the menu is on a right click (Executor's `showTray`).
       tray.on('right-click', () => {
         if (isMac && hasPopover && menu) tray.popUpContextMenu(menu)
       })
@@ -321,7 +298,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
       if (response !== 0) return
       const removal = await removeAppShortcut({ records, launchers }, target)
       broadcast('solus:app-shortcuts-changed')
-      // The Trash refused the launcher: it stays and still opens the app, so the person learns where it is.
       if (removal.launcher === 'kept') {
         const notice: Electron.MessageBoxOptions = {
           type: 'none',
@@ -345,7 +321,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
     grantsChanged: () => broadcast('solus:app-permissions-changed'),
   })
 
-  // macOS: the menu bar is the focused window's. Another window of Solus gets the Solus menu back.
   if (isMac) {
     app.on('browser-window-focus', (_event, window) => {
       if (deps.windows().targetOf(window.webContents)) {
@@ -370,7 +345,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
       if (isMac && !BrowserWindow.getFocusedWindow()) restoreSolusMenu()
     },
   }
-  /** The page of an app window sent the app's icon: an item it shows now takes it. */
   function setAppIcon(target: AppShortcutTarget, png: Buffer): void {
     const image = nativeImage.createFromBuffer(png)
     if (image.isEmpty()) return
@@ -382,7 +356,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
 }
 
 const menuBarPageSchema = z.object({ width: z.number().int().min(200).max(640), height: z.number().int().min(120).max(720) }).nullable()
-/** A PNG of the app's icon, as the page draws it: at most 2 MiB. */
 const iconSchema = z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= 2 * 1024 * 1024)
 const callSchema = z.object({ operation: z.string().max(100), args: z.json() })
 const targetSchema = z.object({ host: z.string(), appId: z.string() }).refine(isAppShortcutTarget)
@@ -393,14 +366,7 @@ const changeSchema = z.object({
   state: z.enum(['granted', 'denied', 'prompt']),
 }).refine(isAppShortcutTarget)
 
-/**
- * The calls of the desktop capabilities. `solus:app-desktop-call` comes only
- * from the Solus page of an app window, which relays its app's page; the app
- * is the one of the sender's window, never one the call names. Settings reads
- * and changes the grants of every app.
- */
 function registerAppDesktopIpc({ desktop, setAppIcon }: AppDesktopParts, windows: AppWindows): void {
-  // From the Solus page of an app window, never from a popover: what its app's active version has.
   ipcMain.on('solus:app-menu-bar-page', (event, rawPage) => {
     const target = windows.targetOf(event.sender)
     const page = menuBarPageSchema.safeParse(rawPage)
@@ -425,13 +391,6 @@ function registerAppDesktopIpc({ desktop, setAppIcon }: AppDesktopParts, windows
   ipcMain.handle('solus:app-permission-set', (_event, rawChange) => desktop.change(changeSchema.parse(rawChange)))
 }
 
-/**
- * What a `getDisplayMedia` of a page gets (Executor's `displayMediaRequest`).
- * Only an app's frame in its app window or popover, with the `systemAudio`
- * grant, gets the system's audio: with its own frame as the video, which the
- * page drops. Any other page, and Solus's own pages, get nothing: no screen
- * of this computer goes to a page through this handler.
- */
 function appDisplayMediaRequest(desktop: AppDesktop, windows: AppWindows): AppWindowsRuntime['displayMediaRequest'] {
   return (request, callback) => {
     const frame = request.frame
@@ -449,12 +408,6 @@ function appDisplayMediaRequest(desktop: AppDesktop, windows: AppWindows): AppWi
   }
 }
 
-/**
- * What a permission request of an app window's page gets: its grants, asked
- * for when needed. Null leaves the request to the handler of Solus's own
- * pages. The app's page gets no other permission; the Solus page of the
- * window keeps what Solus's pages get.
- */
 function appWindowPermissionRequest(desktop: AppDesktop, windows: AppWindows): AppWindowPermissionRequest {
   return (contents, permission, details) => {
     const target = windows.targetOf(contents)

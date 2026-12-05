@@ -1,10 +1,5 @@
 import { scenario } from '../src/scenario'
 
-/**
- * Phase 0 exit (plan §9): the admission path the tunnel takes. The credential rides
- * the socket handshake, a grant admits every socket while it lives, and a
- * grant-admitted socket ends at the grant's expiry.
- */
 export default scenario('uplink admission: credential in the handshake, expiry disconnect', async (ctx) => {
   ctx.step('a grant in the handshake admits the socket, and admits another while it lives')
   const bob = ctx.client('bob')

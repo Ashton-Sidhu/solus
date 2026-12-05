@@ -17,8 +17,6 @@ const REQUEST_REVIEW_DESC = [
   'Call read_work first and pass its content_version as expected_content_version. Reviewers are named by user id; a Local work has no organization to ask.',
 ].join('\n')
 
-/** The same tool for Claude and Codex. It goes through the workspace operations,
- *  so an organization session asks its Solus API and every other session this host. */
 export const requestWorkReviewAgentTool: AgentTool<typeof requestWorkReviewFields> = {
   name: 'request_work_review',
   description: REQUEST_REVIEW_DESC,

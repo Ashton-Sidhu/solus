@@ -2,8 +2,7 @@ import ExpoModulesCore
 import Network
 import WebKit
 
-/// A webview whose loopback is another environment's: `localhost` requests go to a SOCKS
-/// listener in this process, which carries each connection over the environment's tunnel.
+
 final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   let onAccessRequest = EventDispatcher()
   let onNavigationChange = EventDispatcher()
@@ -15,7 +14,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var environmentId: String?
   private var pendingUrl: String?
   private var requestedUrl: URL?
-  /// A link that failed before its page committed leaves the old page current, so retry it.
   private var failedUrl: URL?
   private var observations: [NSKeyValueObservation] = []
   private var reportedScrollY: CGFloat = 0
@@ -23,7 +21,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var lastOffsetY: CGFloat = 0
   private var topInset: CGFloat = 0
 
-  /// JavaScript remounts the view for another environment, so only the first one counts.
   func setEnvironment(_ environmentId: String) {
     guard self.environmentId == nil else { return }
     self.environmentId = environmentId
@@ -41,7 +38,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
-    // The page scrolls under the browser bar, like Safari; `topInset` keeps its top clear.
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     webView.isOpaque = false
     applyTopInset(to: webView)
@@ -74,7 +70,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     if let webView { applyIndicatorInsets(to: webView) }
   }
 
-  /// The scroll indicator runs from under the bar to above the home indicator.
   private func applyIndicatorInsets(to webView: WKWebView) {
     let insets = UIEdgeInsets(top: topInset, left: 0, bottom: safeAreaInsets.bottom, right: 0)
     if webView.scrollView.verticalScrollIndicatorInsets != insets {
@@ -95,7 +90,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     webView.load(URLRequest(url: target))
   }
 
-  /// Opens `url`, even when it is the address already showing.
   func navigate(_ url: String) {
     guard let webView else {
       pendingUrl = url
@@ -112,7 +106,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     if let webView { applyTopInset(to: webView) }
   }
 
-  /// A page resting at its top stays there when the bar grows or shrinks.
   private func applyTopInset(to webView: WKWebView) {
     let scrollView = webView.scrollView
     let atTop = scrollView.contentOffset.y <= -scrollView.contentInset.top + 1
@@ -123,7 +116,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
 
   func goBack() { webView?.goBack() }
   func goForward() { webView?.goForward() }
-  // After a failed load the webview may show no page or the previous one, so retry what failed.
   func reload() {
     guard let environmentId else { return reloadPage() }
     T3EnvironmentProxy.forEnvironment(environmentId).ensureListening { [weak self] _ in
@@ -141,9 +133,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     }
   }
 
-  /// Reports how far the user has scrolled, in steps, enough for the bar to follow its direction.
   private func reportScroll(_ scrollView: UIScrollView) {
-    // Rubber-banding past either end isn't scrolling, or the bounce back would flip the bar.
     let top = -scrollView.adjustedContentInset.top
     let bottom = max(
       top,
@@ -152,7 +142,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     )
     let offset = min(max(scrollView.contentOffset.y, top), bottom)
     defer { lastOffsetY = offset }
-    // WebKit's own offset changes while loading aren't the user scrolling.
     let userScrolling = scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
     if userScrolling { scrolledDistance = max(0, scrolledDistance + offset - lastOffsetY) }
     if offset <= top + 1 { scrolledDistance = 0 }
@@ -170,7 +159,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       "loading": webView.isLoading,
       "canGoBack": webView.canGoBack,
       "canGoForward": webView.canGoForward,
-      // What Safari tints its bar with: the page's theme-color, else its background.
       "pageColor": Self.hex(webView.themeColor ?? webView.underPageBackgroundColor) ?? "",
     ])
   }
@@ -196,7 +184,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     reportError(error)
   }
 
-  /// Links and redirects to loopback go to the stand-in host, which is the one the proxy carries.
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
@@ -207,7 +194,6 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       T3Loopback.standIn(url) != url
     else { return decisionHandler(.allow) }
     decisionHandler(.cancel)
-    // The same request at the stand-in host, so a form keeps its method, headers and body.
     var request = navigationAction.request
     let target = T3Loopback.standIn(url)
     request.url = target
@@ -239,10 +225,8 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   }
 }
 
-/// Each environment keeps one listener on one port for the app's life, restarted there if iOS tore
-/// it down, and one in-memory data store pointed at it, so cookies survive closing or maximizing a
-/// page and never reach another environment's pages. A store saved on disk kept an old launch's
-/// proxy port on devices. Access requests go to the newest live view. Main thread only.
+
+
 private final class T3EnvironmentProxy {
   nonisolated(unsafe) private static var proxies: [String: T3EnvironmentProxy] = [:]
 
@@ -250,7 +234,6 @@ private final class T3EnvironmentProxy {
 
   static func forEnvironment(_ environmentId: String) -> T3EnvironmentProxy {
     if let proxy = proxies[environmentId] { return proxy }
-    // A real device can drop listening sockets while the app is suspended; the simulator never does.
     foregroundObserver = foregroundObserver ?? NotificationCenter.default.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
     ) { _ in
@@ -273,7 +256,6 @@ private final class T3EnvironmentProxy {
     var proxy = ProxyConfiguration(
       socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: proxyPort)!)
     )
-    // Only the stand-in host belongs to the environment; everything else loads directly.
     proxy.matchDomains = [T3Loopback.standInHost]
     proxy.allowFailover = false
     store.proxyConfigurations = [proxy]
@@ -286,7 +268,6 @@ private final class T3EnvironmentProxy {
     ensureListening(onReady)
   }
 
-  /// Starts the listener, or restarts it on its port if iOS tore it down.
   func ensureListening(_ onReady: @escaping (UInt16) -> Void) {
     if let port, listener?.isListening == true { return onReady(port) }
     waiting.append(onReady)
@@ -317,8 +298,6 @@ private final class T3EnvironmentProxy {
         DispatchQueue.main.async {
           guard let self, let listener, self.listener === listener else { return }
           if self.waiting.isEmpty { return self.ensureListening { _ in } }
-          // Startup failed before it was ready: try again shortly, then give the waiters up so
-          // a later reload starts over instead of queueing behind a listener that never came.
           guard attempt < 4 else {
             self.listener = nil
             self.waiting = []
@@ -347,10 +326,8 @@ private struct WeakView {
   weak var view: T3TunnelWebView?
 }
 
-/// Real iPhones never send loopback addresses to a webview's proxy (the simulator does), so the
-/// view loads them under a stand-in host the proxy does carry, and shows `localhost` instead.
-/// It is as long as `localhost`, so the proxy can swap the two in plain HTTP without
-/// changing a message's length.
+
+
 enum T3Loopback {
   static let standInHost = "t3lo.test"
 

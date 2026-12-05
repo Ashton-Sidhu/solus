@@ -40,14 +40,11 @@ export interface WorkReferenceToken extends WorkReference {
   kind: "work";
 }
 
-/** A pull request of another folder of the session also names its
- *  repository and that folder (`PullRequestReference`). */
 export interface PrReferenceToken extends PullRequestReference {
   kind: "pr";
   title: string;
 }
 
-/** `#12`, or `api#12` for a pull request of another repository of the session. */
 export function prReferencePrefix(token: Pick<PrReferenceToken, "number" | "repo">): string {
   return `${token.repo?.repo ?? ""}#${token.number}`;
 }
@@ -61,9 +58,6 @@ export interface SessionReferenceToken extends SessionReference {
   kind: "session";
 }
 
-/** Tasks and automations are pointers only: the chip carries the id so the
- *  label can be re-resolved at render, and the markdown link carries enough
- *  text for the agent to act on it without a store lookup. */
 export interface TaskReferenceToken {
   kind: "task";
   taskId: string;
@@ -76,19 +70,14 @@ export interface AutomationReferenceToken {
   title: string;
 }
 
-/** An organization member, by user id; the name is the one saved with it. */
 export interface PersonReferenceToken extends PersonMention {
   kind: "person";
 }
 
-/** A host, by server id, with what the client knew of it when the chip was
- *  made. */
 export interface HostReferenceToken extends HostReference {
   kind: "host";
 }
 
-/** A code-host account, written the way the host reads a mention: `@login`.
- *  Plain text, never a chip, so the host notifies the person. */
 export interface LoginReferenceToken {
   kind: "login";
   login: string;
@@ -115,15 +104,12 @@ export interface ReferenceTokenRange {
 
 export interface ReferenceParseOptions {
   slashCommands?: Iterable<string>;
-  /** Only these kinds are references; other text stays text. A comment reads
-   *  `@name` as prose, so it keeps only its mentions. */
   kinds?: ReadonlySet<ReferenceToken["kind"]>;
 }
 
 const CUSTOM_REFERENCE_RE =
   /\[((?:\\.|[^\]\\\n])*)\]\(((?:(?:plan|work|pr|session|task|automation|person|host):\/\/|%2F|%5C%5C|[A-Za-z]%3A)[^)\s]*)\)/g;
-// `@"my file.ts"` is the form for a path with whitespace — the same quoting the
-// Claude Code CLI uses — so the token does not end at the first space.
+
 const FILE_REFERENCE_RE = /(^|\s)@(?:"([^"\n]+)"|([^\s"]\S*))/g;
 const SLASH_REFERENCE_RE = /(^|\s)(\/[a-zA-Z-]+(?::[a-zA-Z-]+)*)/g;
 
@@ -243,7 +229,6 @@ function parseCustomReference(label: string, href: string): ReferenceToken | nul
   return null;
 }
 
-/** Read project folders, mentions, and hosts through their shared contracts. */
 function parseLinkReference(label: string, href: string): ReferenceToken | null {
   const folder = projectFolderPath(href);
   if (folder) return { kind: "file", path: folder, name: hostPathBaseName(folder) || folder, projectFolder: true };
@@ -264,17 +249,10 @@ function overlaps(
   return ranges.some((range) => from < range.to && to > range.from);
 }
 
-/** The `@path` text for a file, quoted when the path holds whitespace. */
 export function fileReferenceText(path: string): string {
   return /\s/.test(path) ? `@"${path}"` : `@${path}`;
 }
 
-/**
- * What a reference reads as in text: what a person copying it expects to get.
- * A file is its path; anything with a name is its name. The canonical token
- * (`serializeReferenceToken`) is what a prompt sends and what a paste back into
- * a composer restores (`data-solus-reference`).
- */
 export function referenceCopyText(token: ReferenceToken): string {
   switch (token.kind) {
     case "file":
@@ -298,8 +276,6 @@ export function referenceCopyText(token: ReferenceToken): string {
   }
 }
 
-/** The link a linked reference opens (`task://…`), or null for a plain
- *  file mention, a command, or a login. */
 export function referenceHref(token: ReferenceToken): string | null {
   return serializeReferenceToken(token).match(/\]\(([^()\s]+)\)$/)?.[1] ?? null;
 }

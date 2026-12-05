@@ -10,12 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-/**
- * For clients that opt in, the server blanks a turn item's body that its record already carries
- * (message text, checkpoint files, a subagent's prompt and result) and marks the field. The client
- * copies the value back from the record. Only a body equal to the record's is blanked, so the
- * restore is exact.
- */
 export interface DedupedBodySource {
   readonly messageText: (id: MessageId) => string | undefined;
   readonly checkpointFiles: (id: CheckpointId) => OrchestrationV2Checkpoint["files"] | undefined;
@@ -32,7 +26,6 @@ const sameCheckpointFiles = Schema.toEquivalence(
   Schema.Array(OrchestrationV2CheckpointFileSummary),
 );
 
-/** For subagent items and for a repeated `subagent.updated`, whose `previous` was sent earlier. */
 export function dedupeSubagentBodies<T extends WithSubagentBodies>(
   value: T,
   previous: SubagentBodies | undefined,
@@ -47,10 +40,6 @@ export function dedupeSubagentBodies<T extends WithSubagentBodies>(
   };
 }
 
-/**
- * A marked body whose record is missing, or whose record field is itself still marked, stays
- * blank and marked; the server only blanks bodies it sent, so either means a server bug.
- */
 export function restoreSubagentBodies<T extends WithSubagentBodies>(
   value: T,
   previous: WithSubagentBodies | undefined,
@@ -60,7 +49,6 @@ export function restoreSubagentBodies<T extends WithSubagentBodies>(
   const result = value.resultOmitted === true && previous.resultOmitted !== true;
   if (!prompt && !result) return value;
   const { promptOmitted, resultOmitted, ...rest } = value;
-  // Dropping both optional markers from `T` and keeping the unrestored one leaves a `T`.
   return {
     ...rest,
     ...(prompt ? { prompt: previous.prompt } : promptOmitted === true ? { promptOmitted } : {}),
@@ -119,7 +107,6 @@ export function restoreTurnItemBodies(
   }
 }
 
-/** Builds each index on first lookup, so a snapshot without marked items builds none. */
 function snapshotBodySource(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
   let messages: Map<MessageId, string> | undefined;
   let checkpoints: Map<CheckpointId, OrchestrationV2Checkpoint["files"]> | undefined;
@@ -140,10 +127,6 @@ function snapshotBodySource(projection: OrchestrationV2ThreadProjection): Dedupe
   };
 }
 
-/**
- * Inherited rows belong to another thread, whose records this projection lacks. Maps each item
- * once, so an item shared by `visibleTurnItems` and `turnItems` stays one object.
- */
 function mapLocalTurnItems(
   projection: OrchestrationV2ThreadProjection,
   map: (item: OrchestrationV2TurnItem) => OrchestrationV2TurnItem,
@@ -175,7 +158,6 @@ export function dedupeSnapshotBodies(
   return mapLocalTurnItems(projection, (item) => dedupeTurnItemBodies(item, source));
 }
 
-/** Call on every decoded snapshot before reducers or caches see it. */
 export function restoreSnapshotBodies(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadProjection {

@@ -12,28 +12,16 @@
   import type { PrInboxFailure } from "./lib/pr-inbox-failure";
   import { prUnavailableTitle, type PrSurfaceError } from "./lib/pr-surface-error";
 
-  /** Empty and failed states for the list. Partial failures keep their rows
-   *  visible and notify through a toast from the page. */
   interface Props {
-    /** Every project is in view, rather than one. */
     allProjects: boolean;
     isCodebase: boolean;
     codebaseUnavailable: boolean;
-    /** A project is scoped (always true across every project). */
     hasScope: boolean;
-    /** The one project's read failure. */
     scopeError: PrSurfaceError | null;
-    /** The one project's name, so a state says which project it is about. */
     scopeLabel: string | null;
-    /** The host the one project reads through. */
     serverId: string | null;
-    /** Every project's read failures, folded into one statement. */
     projectsFailure: PrInboxFailure;
-    /** Any row loaded at all — before the page's own filters. */
     hasItems: boolean;
-    /** The host was asked a narrower question than the open list (a search,
-     *  an author or label, merged or closed work). An empty answer then means
-     *  nothing matches, not that the project has no pull requests. */
     narrowed: boolean;
     loading: boolean;
     onRetry: () => void;
@@ -88,10 +76,6 @@
     <GithubConnectionRequired serverId={projectsFailure.serverId} layout="stacked" />
   </PageEmpty>
 {:else if !allProjects && scopeError?.kind === "unavailable"}
-  <!-- A project with no pull requests — a chat, a plain directory, a
-       repository never pushed. A state to state, not a failure. The page
-       scope is shared with the other project pages, so it may have been
-       picked elsewhere: name the project and offer the way back out. -->
   <PageEmpty
     icon={GitPullRequestIcon}
     tone="muted"

@@ -35,7 +35,6 @@ function splitQualifierList(raw: string): string[] {
     .filter((part) => part.length > 0);
 }
 
-/** `me` and `@me` both name the viewer; logins are case-insensitive. */
 function authorKey(login: string): string {
   return login.toLowerCase().replace(/^@me$/, "me");
 }
@@ -54,7 +53,6 @@ export function parsePullRequestQuery(raw: string): {
   const text: string[] = [];
   const labels: string[][] = [];
   const excludedLabels: string[] = [];
-  // `null` once two different logins are named: GitHub ORs them, the contract carries one.
   let author: string | null | undefined;
   let draft: PullRequestListFilters["draft"];
   let review: PullRequestListFilters["review"];
@@ -99,7 +97,6 @@ export function parsePullRequestQuery(raw: string): {
         checks = state;
         continue;
       }
-      // GitHub's own search qualifiers, not labels: the list sets scope and order itself.
       case "is":
       case "archived":
       case "state":
@@ -148,10 +145,6 @@ function uniqueBy<T>(values: ReadonlyArray<T>, key: (value: T) => string): T[] {
 
 const labelKey = (name: string) => name.trim().toLowerCase();
 
-/**
- * Typed qualifiers outrank the menu's values, but label groups from both apply together. Not
- * capped, so local filtering keeps every group; `boundPullRequestFilters` fits it to a request.
- */
 export function combinePullRequestFilters(
   menuFilters: PullRequestListFilters,
   typed: PullRequestListFilters,
@@ -171,7 +164,6 @@ export function combinePullRequestFilters(
   };
 }
 
-/** Cuts combined filters to what a list request carries; the client still applies the rest. */
 export function boundPullRequestFilters(filters: PullRequestListFilters): PullRequestListFilters {
   return {
     ...filters,
@@ -182,9 +174,12 @@ export function boundPullRequestFilters(filters: PullRequestListFilters): PullRe
   };
 }
 
-/** The Filters menu's radio qualifiers: it shows a typed one in place of its own value. */
 const MENU_QUALIFIERS = ["author", "draft", "review", "checks"] as const;
 type MenuQualifier = (typeof MENU_QUALIFIERS)[number];
+
+function menuAuthor(author: string | undefined): string | undefined {
+  return author !== undefined && authorKey(author) === "me" ? "me" : author;
+}
 
 export function pullRequestMenuFilters(
   typed: PullRequestListFilters,
@@ -192,31 +187,28 @@ export function pullRequestMenuFilters(
 ): PullRequestListFilters {
   return {
     ...menuFilters,
-    author: typed.author ?? menuFilters.author,
+    author: menuAuthor(typed.author ?? menuFilters.author),
     draft: typed.draft ?? menuFilters.draft,
     review: typed.review ?? menuFilters.review,
     checks: typed.checks ?? menuFilters.checks,
   };
 }
 
-/**
- * Picking another menu value takes the matching typed qualifier out of the query: left in, it
- * would keep outranking whatever the menu stores.
- */
 export function applyPullRequestFilterChange(
   query: string,
   menuFilters: PullRequestListFilters,
   next: PullRequestListFilters,
 ) {
   const typed = parsePullRequestQuery(query).filters;
-  const changed = (key: MenuQualifier) => next[key] !== (typed[key] ?? menuFilters[key]);
+  const shown = pullRequestMenuFilters(typed, menuFilters);
+  const changed = (key: MenuQualifier) =>
+    (key === "author" ? menuAuthor(next.author) : next[key]) !== shown[key];
   const replaced = MENU_QUALIFIERS.filter((key) => typed[key] !== undefined && changed(key));
   const removes = (token: string) => {
     const filters = parsePullRequestQuery(token).filters;
     return replaced.some((key) => filters[key] !== undefined);
   };
   return {
-    // Cut by source span so text the tokenizer skips, like an unclosed quote, stays as typed.
     query:
       replaced.length === 0
         ? query

@@ -18,20 +18,11 @@
 
   interface Props {
     comment: PlanComment
-    /** The thread the reader is in. Deepens the fill, thickens the edge, and
-     *  is the one state that earns a shadow. */
     focused?: boolean
-    /** False once the highlight has scrolled out of the reading viewport —
-     *  which is the only time the card quotes its anchor back. */
     anchorVisible?: boolean
-    /** Which viewport edge this card is holding, once it is the focused thread
-     *  and its anchor has scrolled away. Null while it rides its own line. */
     stickyEdge?: 'top' | 'bottom' | null
-    /** True while the rail is in motion. Everything decorative — shadow, verbs,
-     *  the reply hint — is suppressed so the margin is quiet during a scroll. */
     moving?: boolean
     editing?: boolean
-    /** Ticking clock, so times age without the card owning a timer each. */
     now: number
     onFocus: () => void
     onResolve: (resolved: boolean) => void
@@ -40,7 +31,6 @@
     onSaveEdit: (text: string) => void
     onCancelEdit: () => void
     onDelete: () => void
-    /** A floating card has no margin to click away into, so it carries its own close. */
     onClose?: () => void
   }
 
@@ -65,28 +55,17 @@
   const byAgent = $derived(isAgentMessage(comment))
   const resolved = $derived(isResolved(comment))
   const replies = $derived(visibleReplies(comment))
-  // Who is reading (docs/plans/multiplayer-comments.md): another person's thread
-  // carries their face and name; the reader's own carries none, as it always did.
-  // Edit and Delete are offered only where the host would allow them.
   const viewer = getCommentViewer()
   const reader = $derived(viewer())
   const person = $derived(messageUser(comment, reader))
   const canChange = $derived(canChangeThread(comment, viewer()))
 
-  // Resolved threads collapse to one sage row; "Show" re-expands this one
-  // without unresolving it, so the reader can read a settled conversation.
   let showResolved = $state(false)
   let allRepliesShown = $state(false)
   let replying = $state(false)
 
   const shownReplies = $derived(allRepliesShown ? (comment.replies ?? []) : replies.shown)
 
-  /**
-   * Resolving is a 400ms fade to sage, and only then does the thread collapse —
-   * so the reader sees which card settled. Holding the resolve back until the
-   * fade is over is what makes the cards below rise *after* it rather than
-   * during, which would read as the margin snapping shut under the pointer.
-   */
   const SETTLE_MS = 400
   let settling = $state(false)
   let settleTimer: ReturnType<typeof setTimeout> | null = null
@@ -116,8 +95,6 @@
 </script>
 
 {#if resolved && !showResolved}
-  <!-- Resolved: one sage row. The dotted trace in the text stays, so the
-       conversation is still findable — it never disappears silently. -->
   <div class="ctc-resolved-row" data-comment-id={comment.id}>
     <span class="ctc-resolved-row__dot" aria-hidden="true"></span>
     <span class="ctc-resolved-row__label">Resolved</span>
@@ -148,9 +125,6 @@
     {#if focused}<span class="ctc__edge" aria-hidden="true"></span>{/if}
 
     <div class="ctc__head">
-      <!-- Only the agent names itself. Your own thread carries no byline: in a
-           document with one human reader, "You" is the one thing the card can
-           never tell you that you did not already know. -->
       {#if byAgent}
         <span class="ctc__spark" aria-hidden="true">✦</span>
         <span class="ctc__author">{authorLabel(comment, reader)}</span>
@@ -161,12 +135,7 @@
       {#if comment.createdAt}
         <span class="ctc__time">{threadTime(comment.createdAt, now)}</span>
       {/if}
-      <!-- The one action with durable outbound state, so it stays visible at
-           rest: whether this comment reached the document is not something the
-           reader should have to hover to learn. -->
 
-      <!-- Verbs are type, never filled buttons — a thread is a note, not a
-           toolbar. They appear on hover or focus and are gone otherwise. -->
       <div class="ctc__verbs">
         {#if !editing && canChange}
           <button type="button" class="ctc-text-btn" onclick={onStartEdit}>Edit</button>
@@ -188,9 +157,6 @@
       {/if}
     </div>
 
-    <!-- The highlight in the text is the real anchor. This quote is the
-         fallback for when it has scrolled away, so it is a caption. A stuck
-         card also offers the way back to the line it belongs to. -->
     {#if !anchorVisible}
       <div class="ctc__anchor-row">
         <div class="ctc__anchor">“{comment.selectedText}”</div>
@@ -202,13 +168,8 @@
       </div>
     {/if}
 
-    <!-- The one nested scroller the document allows: a focused thread that has
-         outgrown the reading viewport scrolls its own replies rather than
-         pushing every card below it off the page. -->
     <div class="ctc__convo">
       {#if editing}
-        <!-- Stop click and keydown reaching the card's activate handler, or
-             Space typed in the editor would scroll to the mark instead. -->
         <div onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           <CommentComposer
             initialValue={comment.comment}
@@ -250,7 +211,6 @@
       {/each}
     </div>
 
-    <!-- A viewer reads the thread; the host takes replies from a commenter up. -->
     {#if reader.canReply}
     <div class="ctc__footer">
       {#if replying}
@@ -278,9 +238,6 @@
 {/if}
 
 <style>
-  /* One thread. The same surface the diff inline comment wears — popover fill
-     behind a 1px accent-tinted edge — so a comment box reads the same wherever
-     it is left. Never a shadow at rest; the edge is what ties it to the mark. */
   .ctc {
     position: relative;
     display: flex;
@@ -298,9 +255,6 @@
       border-color var(--duration-quick) var(--ease-premium),
       box-shadow var(--duration-quick) var(--ease-premium);
   }
-  /* Focused: a stronger edge, the amber rail in the margin, and the one shadow
-     the card is ever allowed. The fill stays put, so a focused thread is the
-     same surface as every other comment box. Hover only reveals verbs. */
   .ctc--focused {
     border-color: color-mix(in oklab, var(--solus-accent) 45%, var(--solus-container-border));
     box-shadow: 0 0.5rem 1.375rem -0.875rem rgba(0, 0, 0, 0.45);
@@ -314,9 +268,6 @@
     border-radius: 9999px;
     background: var(--solus-art-2);
   }
-  /* Who wrote it and where it stands are carried by the edge, the ✦ and the
-     margin rail — never by the fill, which is the one thing every comment box
-     in the app holds in common with the diff's. */
   .ctc--solus {
     border-color: color-mix(in srgb, var(--solus-accent) 30%, transparent);
   }
@@ -329,21 +280,13 @@
   .ctc--resolved {
     border-color: color-mix(in srgb, var(--solus-art-3) 40%, transparent);
   }
-  /* Resolving: 400ms to sage, and only then does the thread collapse. The card
-     announces where it went instead of blinking out from under the pointer —
-     the edge says it, at the pace the fill used to. */
   .ctc--settling {
     border-color: color-mix(in srgb, var(--solus-art-3) 55%, transparent);
     transition: border-color 400ms var(--ease-premium);
   }
-  /* Stuck to a viewport edge because the thread you are in has scrolled past
-     its own line. It is the only card allowed a shadow besides focus, and it
-     earns one here because it is floating over cards that are on their lines. */
   .ctc--stuck {
     box-shadow: 0 0.625rem 1.75rem -1rem rgba(0, 0, 0, 0.55);
   }
-  /* In motion: cards track their anchors and nothing else. No shadow to smear
-     across the margin, no verbs surfacing under a pointer that is only passing. */
   .ctc--moving {
     box-shadow: none;
   }
@@ -366,15 +309,12 @@
     line-height: 1.1875rem;
     color: var(--solus-accent);
   }
-  /* A Solus reply gets the same mark, sized to the reply avatar it stands in
-     for, so the column of avatars keeps one left edge. */
   .ctc__spark--reply {
     width: 1.0625rem;
     text-align: center;
     font-size: var(--text-xs);
     line-height: 1.0625rem;
   }
-  /* The only bold text in the card. */
   .ctc__author {
     font-size: var(--text-xs);
     font-weight: 500;
@@ -449,7 +389,6 @@
       margin: -0.75rem -0.625rem -0.75rem 0;
     }
   }
-  /* The quoted anchor, with the amber rule that ties it to the highlight. */
   .ctc__anchor-row {
     display: flex;
     align-items: center;
@@ -459,8 +398,6 @@
   .ctc__anchor-row .ctc__anchor {
     flex: 1;
   }
-  /* Back to the anchor: an arrow, not a labelled button — the card has already
-     said what it is attached to, this only says which way. */
   .ctc__back {
     flex-shrink: 0;
     font-size: var(--text-xs);
@@ -476,16 +413,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The conversation: body, earlier-replies affordance and the replies, as one
-     block so it can become the card's single scroller when focused. */
   .ctc__convo {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
     min-width: 0;
   }
-  /* 40% of the reading viewport, capped — past that a thread is long enough
-     that scrolling it beats letting it displace every card below it. */
   .ctc--focused .ctc__convo {
     max-height: min(calc(var(--doc-viewport-h, 100vh) * 0.4), 26.25rem);
     overflow-y: auto;
@@ -494,8 +427,6 @@
   .ctc__earlier {
     align-self: flex-start;
   }
-  /* Replies are rows in the same container, not nested cards — indented only
-     by the reply avatar. */
   .ctc__reply {
     display: flex;
     gap: 0.4375rem;
@@ -518,8 +449,6 @@
     padding-top: 0.4375rem;
     border-top: 0.0625rem solid color-mix(in srgb, var(--solus-art-border) 55%, transparent);
   }
-  /* The reply and edit fields write in the thread's own register: the body's
-     size and leading, flush with its left edge, without the input bar's tall well. */
   .ctc {
     --plain-editor-padding: 0.25rem 0;
   }
@@ -551,8 +480,6 @@
     opacity: 1;
   }
 
-  /* Resolved, collapsed: sage dot and a line of type. No card, no border —
-     a settled thread has stopped asking for the margin. */
   .ctc-resolved-row {
     display: flex;
     align-items: center;

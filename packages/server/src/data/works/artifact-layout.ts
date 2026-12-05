@@ -11,20 +11,13 @@ const measurements = z.array(z.tuple([z.number().int().positive(), z.number().in
 export type ArtifactMeasurements = z.infer<typeof measurements>
 
 const MAX_MEASUREMENT_CACHE = 512
-/** Two frame widths this close lay a render out the same way. */
 const SAME_FRAME_WIDTH_PX = 4
-/** The most widths one render keeps (the store's own limit). */
 const MAX_FRAME_WIDTHS = 12
 
 export function artifactLayoutId(html: string): string {
   return createHash('sha256').update(html).digest('hex')
 }
 
-/**
- * Adds one height a client measured at one frame width. A width already known
- * takes the new height; a render that keeps every width it was ever shown at
- * stays within the store's limit by dropping the width nearest the new one.
- */
 export function withFrameHeight(sizes: ArtifactMeasurements, width: number, height: number): ArtifactMeasurements {
   const others = sizes.filter(([known]) => Math.abs(known - width) > SAME_FRAME_WIDTH_PX)
   if (others.length >= MAX_FRAME_WIDTHS) {
@@ -47,7 +40,6 @@ function artifactLayoutOf(sizes: ArtifactMeasurements | undefined): ArtifactLayo
   return { height: Math.max(...sizes.map(([, height]) => height)), heights: sizes }
 }
 
-/** Stores measured HTML and artifact frame heights under one data root with a bounded in-memory cache. */
 export class ArtifactLayoutStore {
   private readonly cache = new Map<string, ArtifactMeasurements | null>()
 
@@ -62,7 +54,6 @@ export class ArtifactLayoutStore {
     }
   }
 
-  /** Only dimensions are kept. A missing preview never delays history for a browser render. */
   readMeasurements(id: string): Promise<ArtifactMeasurements | undefined> {
     return this.readAt(id, this.resolveRoot())
   }
@@ -86,10 +77,6 @@ export class ArtifactLayoutStore {
     await this.writeMeasurements(artifactLayoutId(html), sizes, this.resolveRoot())
   }
 
-  /**
-   * A client measured a reply's HTML frame: kept, so every client that opens the
-   * reply later sizes the frame before it loads (`withReplyHtmlLayouts`).
-   */
   async recordFrameHeight(attachmentId: string, width: number, height: number): Promise<void> {
     if (!/^[0-9a-f]{64}$/.test(attachmentId)) return
     const root = this.resolveRoot()
@@ -99,7 +86,6 @@ export class ArtifactLayoutStore {
     await this.writeMeasurements(attachmentId, next, root)
   }
 
-  /** Keeps the frame a save check measured for one saved version, and answers it. */
   async keepVersionLayout(
     workId: string,
     contentVersion: number,
@@ -112,7 +98,6 @@ export class ArtifactLayoutStore {
     return layout
   }
 
-  /** Adds the measured frame to each artifact receipt that names a saved version. */
   async withArtifactLayouts(messages: WireSessionLoadMessage[]): Promise<WireSessionLoadMessage[]> {
     if (!messages.some((row) => row.artifactWorkRef?.contentVersion)) return messages
     const root = this.resolveRoot()
@@ -124,7 +109,6 @@ export class ArtifactLayoutStore {
     }))
   }
 
-  /** Adds measured reply HTML frame dimensions to matching assistant replies in parallel. */
   async withReplyHtmlLayouts(messages: WireSessionLoadMessage[]): Promise<WireSessionLoadMessage[]> {
     const root = this.resolveRoot()
     return Promise.all(messages.map(async (row) => {

@@ -1,16 +1,13 @@
 import { test, expect } from '../fixtures/electron-app'
 import { AppPage } from '../helpers/app.page'
 
-// The settings page has a permanent "Projects" tab listing projects; selecting one
-// edits its config. The project panel gear deep-links into that tab with the current
-// project preselected, so locators are scoped to the visible tablist.
+
 test.describe('Projects settings tab', () => {
   test('gear opens the Projects tab with project config shown', async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await app.waitForWorkspace()
 
-    // The gear lives in the project panel; open the panel first if collapsed.
     if (await page.locator('.workspace-layout .workspace-body.project-panel-collapsed').count()) {
       await page.keyboard.press('Alt+m')
     }
@@ -29,23 +26,18 @@ test.describe('Projects settings tab', () => {
     await app.waitForAppReady()
     await app.waitForWorkspace()
 
-    // Reach the Projects tab via the keyboard path: open settings, click the tab.
     await page.keyboard.press('ControlOrMeta+Comma')
     await page.locator('[role="tablist"]:visible [role="tab"]', { hasText: 'Projects' }).click()
 
-    // The editor always shows at least one row; each row has its own command input.
     const commandInputs = page.locator('input[aria-label="Run command"]:visible')
     await expect(commandInputs).toHaveCount(1)
 
-    // Adding a row gives a second independent command, proving the config is a list
-    // (multiple run commands per project), not a single command field.
     await page.locator('button:visible', { hasText: 'Add command' }).click()
     await expect(commandInputs).toHaveCount(2)
     await commandInputs.nth(0).fill('npm run dev')
     await commandInputs.nth(1).fill('npm run worker')
     await expect(page.locator('input[aria-label="Port override"]:visible')).toHaveCount(2)
 
-    // Removing a row deletes only that command.
     await page.locator('button[aria-label="Remove command"]:visible').nth(1).click()
     await expect(commandInputs).toHaveCount(1)
     await expect(commandInputs.first()).toHaveValue('npm run dev')

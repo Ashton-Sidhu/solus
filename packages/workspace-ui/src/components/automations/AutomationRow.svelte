@@ -18,25 +18,15 @@
   import AutomationRunChart from "./AutomationRunChart.svelte";
   import { triggerSummary } from "./lib/automation-format";
 
-  /** One line of the automations list, in the shared list-page row grammar:
-   *  a 20px status tile, the name, the machine facts, then a right end that
-   *  states the cadence and the last run at rest and swaps them for the verbs
-   *  on hover. Lifecycle lives in the tile's tint and in the group heading —
-   *  never in a badge, which would cost row width to say what the section
-   *  already says. */
   interface Props {
     automation: Automation;
     projectLabel: string;
     projectPath: string;
     serverId?: string | null;
-    /** The reader's role allows changing it (star, pause, delete) and running it (docs/plans/access-model.md §2.7). */
     canEdit: boolean;
     canRun: boolean;
-    /** The reader may make new automations on this host; cloning needs no role on the source. */
     canClone: boolean;
-    /** Newest first; drawn as the row's run graph. */
     recentRuns: readonly AutomationRunPoint[];
-    /** Ticking clock from the page, so the age column counts up on its own. */
     now: number;
     selected?: boolean;
     onOpen: (a: Automation) => void;
@@ -82,8 +72,6 @@
               ? "ended"
               : "scheduled",
   );
-  // One status token in, one fill/glyph pair out — no row picks a background
-  // and a text colour separately and drifts from the chips beside it.
   const tile = $derived(
     {
       running: "bg-[color-mix(in_oklch,var(--running)_14%,transparent)] text-[var(--running)]",
@@ -122,7 +110,6 @@
     class="grid h-full min-w-0 flex-1 overflow-hidden cursor-pointer grid-cols-[20px_minmax(140px,1fr)_minmax(120px,14rem)_4.5rem_11rem_2.5rem] items-center gap-x-[11px] border-0 bg-transparent p-0 text-left focus-visible:outline-none @max-[44rem]:grid-cols-[20px_minmax(100px,1fr)_128px_2.5rem]"
     onclick={() => onOpen(a)}
   >
-    <!-- Slot 1 — cadence kind as a glyph, status as the tile's tint. -->
     <span
       class="flex size-5 shrink-0 items-center justify-center rounded-full shadow-[inset_0_0_0_.5px_color-mix(in_oklch,var(--foreground)_8%,transparent)] {tile}"
       title="{schedule} — {toneLabel}"
@@ -136,7 +123,6 @@
       {/if}
     </span>
 
-    <!-- Slot 2 — the only full-strength text in the row. -->
     <span
       class="min-w-0 truncate text-workspace-chrome font-normal"
       title={a.name}
@@ -144,8 +130,6 @@
       {a.name}
     </span>
 
-    <!-- Slot 3 — the project where this automation runs. In the compact row the
-         verbs reach across it, so it steps aside for them as slots 5 and 6 do. -->
     <span
       class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground transition-opacity duration-150 @max-[44rem]:group-hover:opacity-0 @max-[44rem]:group-focus-within:opacity-0 @max-[44rem]:pointer-coarse:opacity-0"
       title="Project: {projectLabel}"
@@ -154,15 +138,10 @@
       <span class="truncate">{projectLabel}</span>
     </span>
 
-    <!-- Slot 4 — the recent runs at a glance. It stays put on hover: the verbs
-         cover only the cadence and the age. -->
     <span class="flex min-w-0 items-center @max-[44rem]:hidden">
       <AutomationRunChart runs={recentRuns} variant="compact" />
     </span>
 
-    <!-- Slots 5 and 6 — what it does and when it last did it. They step aside
-         for the verbs rather than sharing the line with them, so the right end
-         is never two things at once. -->
     <span
       class="truncate text-right text-xs whitespace-nowrap text-muted-foreground opacity-85 transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:opacity-0 @max-[44rem]:hidden"
     >

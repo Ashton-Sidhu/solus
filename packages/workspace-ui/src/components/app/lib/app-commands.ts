@@ -7,7 +7,6 @@ import { appIconsStore } from '../../../contexts/apps/app-icons.store.svelte'
 
 type AppsShell = Pick<WorkspaceContext, 'openApp' | 'openAppManage' | 'openApps'>
 
-/** One row of "Open app…" or "Manage app…", with the app's own icon when it has one. The host is named when the apps are on more than one. */
 export function openAppCommand(row: AppRow, hostLabel: string | null, open: (row: AppRow) => void, id = `app:${row.serverId}:${row.app.id}`): Command {
   return {
     id,
@@ -20,10 +19,6 @@ export function openAppCommand(row: AppRow, hostLabel: string | null, open: (row
   }
 }
 
-/**
- * "Apps" opens the Workspace page on its Apps tab; "Open app…" and "Manage
- * app…" list the apps of every connected host (docs/plans/apps.md §9.3).
- */
 export function appsPaletteCommands(shell: AppsShell): Command[] {
   const rows = appsStore.rows
   const hasSeveralHosts = new Set(rows.map((row) => row.serverId)).size > 1

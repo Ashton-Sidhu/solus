@@ -2,12 +2,6 @@ import { registerHost } from '../../src/cloud-sign-in'
 import { cloudModeScenario } from '../../src/cloud-mode'
 import { controlTokenWith, directory, hostKeyOf, removeHost, uplinkStatus } from '../../src/cloud-fixtures'
 
-/**
- * Registration (docs/adr/0001-standard-authentication.md §2.2 rules 8 and 9): a
- * signed-in owner registers a host identity without a cloud route. Removal ends the
- * registration, and the host reads as not registered. Registering again keeps the host
- * id, advances the generation, and rotates the key: the old key gets no token.
- */
 export default cloudModeScenario('registration: register, remove host, register again with a new key', async (ctx) => {
   const persona = ctx.stack.personas.alice
   const alice = await ctx.signIn('alice')
@@ -39,13 +33,10 @@ export default cloudModeScenario('registration: register, remove host, register 
   ctx.check('Remove host is accepted', removed === 204, String(removed))
   ctx.check('the directory no longer lists the host', !(await directory(ctx.stack, alice)).some((entry) => entry.hostId === hostId))
   ctx.check('the removed key gets no control token', (await controlTokenWith(ctx.stack, firstKey)).error === 'invalid_client')
-  // A running host keeps its record until it next asks for its own token; at boot it
-  // checks its registration (ADR 0001 "A refused registration"). The Lab restarts it.
   ctx.step('the host restarts and checks its registration')
   const restarted = await ctx.restartHost(host)
   const afterRemove = await ctx.until(() => uplinkStatus(restarted, persona), (status) => !status.registration.registered)
   ctx.check('the host reads as not registered', !afterRemove.registration.registered, JSON.stringify(afterRemove.registration))
-  // The log is written a moment after the record changes.
   ctx.check('the host logged the refusal', await ctx.until(() => restarted.log().some((entry) => entry.msg === 'host_registration_refused' && entry.hostId === hostId), (yes) => yes, 5_000))
   ctx.check('the host forgot its key', hostKeyOf(restarted) === null)
 

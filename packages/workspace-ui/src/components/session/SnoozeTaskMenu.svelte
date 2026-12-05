@@ -26,27 +26,19 @@
 
   interface Props {
     taskTitle: string;
-    /** The control the menu drops from, or the point a context menu opened at. */
     anchor?: SnoozeAnchor;
-    /** The context submenu already offered presets; open its custom form directly. */
     customTime?: boolean;
-    /** While the session is rate limited: when its provider window reopens,
-     *  in epoch ms. Adds "Until limit resets" when it is known and ahead. */
     limitResetsAt?: number;
     onConfirm: (until: number, note: string) => void;
     onClose: () => void;
   }
   let { taskTitle, anchor, customTime = false, limitResetsAt, onConfirm, onClose }: Props = $props();
 
-  // The clock is read once: the menu is short-lived, and a choice must not
-  // vanish under the pointer.
   const openedAt = Date.now();
   const limitResetUntil = $derived(limitResetSnoozeUntil(limitResetsAt, openedAt));
 
   let open = $state(true);
   let note = $state("");
-  // The custom time opens on the "Tomorrow morning" preset, the usual
-  // starting point for a time of one's own.
   let isCustomOpen = $state(false);
   let customValue = $state(snoozePickerValue(snoozeUntilFor("tomorrow", new Date(openedAt))));
   const customUntil = $derived(customSnoozeUntil(customValue, openedAt));
@@ -55,8 +47,6 @@
   const noteId = $props.id();
   const anchorTarget = $derived(anchor && snoozeAnchorTarget(anchor));
 
-  /** Presets take focus on open, so the menu answers ↓/↑/⏎ the way every other
-   *  menu does. The note is one Shift+Tab away for the rarer case. */
   function focusRow(step: number, from: HTMLElement) {
     const rows = [...(rowsEl?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const next = rows[(rows.indexOf(from) + step + rows.length) % rows.length];
@@ -71,7 +61,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open && (customTime || isCustomOpen) });
 </script>
 

@@ -5,39 +5,23 @@
   import FlowZoomControl from "./FlowZoomControl.svelte";
   import { canvasTakesTouch } from "./lib/flow";
 
-  /**
-   * The one card of a Manage section that holds a node diagram: the run graph
-   * of Workflows and the flow of Signals (docs/plans/apps.md §9.2). A
-   * read-only Svelte Flow canvas on a dot grid: the nodes do not move or
-   * connect, and the controls inside them are the only things to press. It
-   * fits its nodes when it mounts, and again when `fitKey` changes. The
-   * page scrolls past it; a drag pans and the zoom control zooms. On a touch
-   * device one finger scrolls the page and two fingers pan and pinch. Svelte
-   * Flow's own colours are set to the Solus tokens, so light and dark work.
-   */
   interface Props {
     nodes: Node[];
     edges: Edge[];
     nodeTypes: NodeTypes;
-    /** What the canvas shows, read aloud. */
     label: string;
-    /** A new value fits the view to the nodes again: another run, another signal, another layout. */
     fitKey: string;
-    /** The height of the card, which Svelte Flow needs. */
     class: string;
     testId: string;
   }
   let { nodes: givenNodes, edges, nodeTypes, label, fitKey, class: className, testId }: Props = $props();
 
-  // Svelte Flow writes the measured size of each node back to its nodes.
   let nodes = $derived(givenNodes);
 
   const MIN_ZOOM = 0.4;
   const MAX_ZOOM = 1.5;
-  // The user decided to hide the Svelte Flow attribution badge.
   const PRO_OPTIONS = { hideAttribution: true };
 
-  /** A one-finger touch never reaches Svelte Flow on a touch device, so the browser scrolls the page with it. */
   function holdTouch(event: TouchEvent) {
     if (!canvasTakesTouch(event.touches.length, runtime.isTouchDevice)) event.stopPropagation();
   }

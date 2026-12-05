@@ -31,39 +31,20 @@
   import TurnToolTotals from "./TurnToolTotals.svelte";
   import TurnTranscript from "./TurnTranscript.svelte";
 
-  /**
-   * One turn's readings, laid out: the page under the turn panel's band.
-   *
-   * The Insights page draws it from the host's live answers. Where the readings
-   * lead elsewhere — another turn, the task — the caller passes the way there.
-   *
-   * The page is ordered by the question a reader opens a turn with: what
-   * happened, and why did it take this long or cost this much. So the result
-   * leads — what the turn changed and whether it was checked — then the
-   * findings (the failure, the repeat, the wait, the cache miss), the trace,
-   * and the exchange. Everything that is context rather than measurement — the
-   * session, the tool ranking, the attribute list — sits in the rail beside them.
-   */
   interface Props {
     trace: MetricsTurnTrace;
     view: TraceView;
-    /** The view's root turn span: a trace with none has no page to draw. */
     root: MetricsSpan;
-    /** The root has not closed: git records the change when it does. */
     isLive: boolean;
     session: MetricsSessionSummary | null;
     sessionName: string | null;
     taskTitle: string | null;
     baselines: TurnBaseline[];
-    /** The one-line prompt of each turn in the session, by trace id. */
     prompts: Map<string, string>;
-    /** Null hides the result card: there is no project to read the change from. */
     change: TurnChangeReading | null;
     showResult: boolean;
     loadRepoFiles: (repoRoot: string) => Promise<readonly string[] | null>;
-    /** The span a link named, which the waterfall lands on. */
     spanId: string | null;
-    /** The verbs beside the title. */
     actions?: Snippet;
     onOpenSpan: (spanId: string) => void;
     onOpenTurn?: (traceId: string) => void;
@@ -92,7 +73,6 @@
     onOpenSessionTask,
   }: Props = $props();
 
-  /** The icon for each stat verdict; the colour carries good or bad. */
   const VERDICT_ICONS = {
     up: AboveIcon,
     down: BelowIcon,
@@ -106,9 +86,6 @@
   const prompt = $derived(String(root.attrs.prompt ?? ""));
   const transcript = $derived(turnTranscript(root));
 
-  /** A deep link that points at a Solus row reveals it whatever the stored
-   *  preference says — a link that lands on a span the reader cannot see is a
-   *  broken link — without turning the preference on for every later turn. */
   const deepLinkedSpanKind = $derived(
     spanId ? (trace.spans.find((span) => span.spanId === spanId)?.kind ?? null) : null,
   );
@@ -118,20 +95,13 @@
   );
   const offersInternals = $derived(hasInternalRows(view));
 
-  /** Where the waterfall opens: the span the link named, or, on a failed turn
-   *  nobody deep-linked into, the span that failed — the error is what the
-   *  reader came for, not the prompt. */
   const landingSpanId = $derived(spanId ?? (root.status === "error" ? firstFailingSpanId(view) : null));
 
-  // The readings. Every one is derived from the trace as recorded; the page
-  // only lays them out.
   const findings = $derived(turnFindings(root, view, trace, session));
   const stats = $derived(
     annotateStats(turnStats(root, view), baselines, cacheEconomics(root), contextGrowth(root, session)),
   );
   const coverage = $derived(coverageReadings(root, view));
-  // Held across turns: a reader comparing turns by cost wants the next turn
-  // opened on cost too. A turn that cannot answer it shows span kind.
   let coverageReadingId = $state<CoverageReadingId>("kind");
   const activeCoverage = $derived(
     coverage.find((reading) => reading.id === coverageReadingId) ?? coverage[0] ?? null,
@@ -142,23 +112,14 @@
 </script>
 
 <div class="mx-auto flex w-full max-w-[87.5rem] flex-col gap-4 pt-2 pb-16">
-  <!-- One line, at every width: the title truncates and the actions stay
-       beside it. As the panel narrows, the actions give up their labels
-       (the rungs in `turnActions`) rather than wrap under the title. -->
   <div class="flex items-start justify-between gap-x-6">
     <div class="flex min-w-0 flex-[1_1_0%] flex-col gap-1.5">
-      <!-- The prompt is a message, not a title: one line names the turn,
-           and the Summary card below holds the whole text. -->
       <h1
         class="m-0 max-w-[72ch] truncate text-h3 leading-[1.4] font-medium select-text"
         title={singleLine(prompt)}
       >
         {singleLine(prompt) || "This turn recorded no prompt text"}
       </h1>
-      <!-- Under the name, not above it: the identity line answers "which
-           turn is this" only once the reader has the turn. The backend
-           that ran it carries its logo, so a reader comparing Claude Code
-           against Codex recognises the turn before reading the line. -->
       <span
         class="flex flex-wrap items-center gap-1.5 text-insights-chrome text-muted-foreground select-text"
       >
@@ -171,8 +132,6 @@
           {modelName(root.provider, root.model) ?? providerName(root.provider) ?? "Unknown model"}
         </span>
         · {root.origin ?? "typed"} · {formatDuration(view.totalMs)}
-        <!-- The queue wait precedes the turn, so it is said here, beside
-             the turn's own length, and not as a share of it. -->
         {#if view.queuedMs > 0}
           · waited {formatDuration(view.queuedMs)} in the queue first
         {/if}
@@ -185,12 +144,6 @@
     {/if}
   </div>
 
-  <!-- The turn's outcome in one card, every figure judged. Each tile
-       carries a badge that says whether the figure is good, typical,
-       or the thing to look at, and a meter against its reference: the
-       median for duration, cost, and tokens (the tick), the hit rate
-       for the cache, the warning line for the context. Only the badge
-       and the meter carry colour. The hover holds the full comparison. -->
   {#if stats.length > 0}
     <dl
       class="m-0 grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-1 rounded-xl bg-card p-1 shadow-[shadow:var(--insights-card-shadow)]"
@@ -242,11 +195,7 @@
     </dl>
   {/if}
 
-  <!-- What the numbers bought: the change and whether it was checked.
-       Full width, because the map needs it and because it is the
-       outcome of the turn, not context beside it. -->
   {#if showResult}
-    <!-- Keyed: which diffs are open belongs to one turn. -->
     {#key traceId}
       <TurnResult
         {verification}
@@ -263,10 +212,6 @@
     <div class="flex min-w-0 flex-1 flex-col gap-4">
       <TurnFindings {findings} {onOpenSpan} />
 
-      <!-- No `overflow-hidden` here: it would make this card a scroll
-           container and the waterfall's sticky detail dock would stop
-           sticking. Nothing inside paints past the radius — the header's
-           rule is an inset shadow — so the corners stay clean without it. -->
       <section
         class="rounded-xl bg-card shadow-[shadow:var(--insights-card-shadow)]"
         aria-label="Trace"
@@ -291,8 +236,6 @@
             />
           {/if}
           {#if offersInternals}
-            <!-- The switch reads as a statement of what is on screen, so
-                 the label is the thing shown rather than an instruction. -->
             <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-insights-chrome text-muted-foreground">
               <Switch
                 checked={showInternals}
@@ -307,10 +250,6 @@
             calls</span
           >
         </header>
-        <!-- Coverage sits on the plot's own edge, at the plot's own
-             width: the share bar and the waterfall picture the same
-             interval, and they only read as one statement when they
-             share one. -->
         {#if activeCoverage}
           <div class="px-5 pt-3.5 pb-3 shadow-[inset_0_-0.5px_0_var(--hairline)]">
             <TraceCoverage trace={view} reading={activeCoverage} />
@@ -323,17 +262,9 @@
         </div>
       </section>
 
-      <!-- The turn's own words, after the measurement of them: the ask is
-           already the title, and the answer is read once the reader knows
-           what it cost. -->
       <TurnTranscript panes={transcript} />
     </div>
 
-    <!-- Context, not measurement: the session this turn sits in, the
-         tool ranking, and the long reference list.
-         Not sticky — four cards outrun a short window, and a sticky
-         column taller than the screen hides its own foot until the page
-         ends. -->
     <aside class="flex w-full shrink-0 flex-col gap-4 @4xl:w-[19.25rem]">
       {#if session && sessionView}
         <SessionSummary

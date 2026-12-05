@@ -9,7 +9,6 @@ const {
   withDangerousMod,
 } = require("expo/config-plugins");
 
-// Preserve AppCompat's default 16dp dialog inset.
 const DIALOG_BACKGROUND_DRAWABLE = `<?xml version="1.0" encoding="utf-8"?>
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:insetLeft="16dp"
@@ -52,7 +51,6 @@ function withAlertDialogStyles(config) {
 
     const appTheme = resources.style.find((style) => style.$?.name === "AppTheme");
     if (appTheme) {
-      // React Native uses the AppCompat attr; platform dialogs need the framework attr too.
       assignStyleItem(appTheme, "alertDialogTheme", "@style/AppAlertDialog");
       assignStyleItem(appTheme, "android:alertDialogTheme", "@style/AppAlertDialog");
     }
@@ -70,9 +68,7 @@ function withAlertDialogStyles(config) {
           { _: "@drawable/alert_dialog_background", $: { name: "android:windowBackground" } },
           { _: "@color/alert_dialog_secondary_text", $: { name: "android:textColorPrimary" } },
           { _: "@color/alert_dialog_secondary_text", $: { name: "android:textColorSecondary" } },
-          // Theme fontFamily covers text views without their own font, including the message body.
           { _: "@font/xml_dm_sans_regular", $: { name: "android:fontFamily" } },
-          // AppCompat titles use android:windowTitleStyle; there is no unprefixed equivalent.
           { _: "@style/AppAlertDialog.Title", $: { name: "android:windowTitleStyle" } },
           { _: "@style/AppAlertDialog.Button", $: { name: "buttonBarPositiveButtonStyle" } },
           { _: "@style/AppAlertDialog.Button", $: { name: "buttonBarNegativeButtonStyle" } },
@@ -93,7 +89,6 @@ function withAlertDialogStyles(config) {
           parent: "Widget.AppCompat.Button.ButtonBar.AlertDialog",
         },
         item: [
-          // Override AppCompat's hardcoded sans-serif-medium button font.
           { _: "@font/dm_sans_500medium", $: { name: "android:fontFamily" } },
           { _: "@color/alert_dialog_button_text", $: { name: "android:textColor" } },
           { _: "false", $: { name: "android:textAllCaps" } },

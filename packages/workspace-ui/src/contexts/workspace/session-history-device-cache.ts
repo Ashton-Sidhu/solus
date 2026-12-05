@@ -5,7 +5,6 @@ import { indexedDbOfflineCacheDatabase } from '../../lib/offline-cache-indexeddb
 const DATABASE_NAME = 'solus-session-history'
 let attached = false
 
-/** Attach IndexedDB persistence to the shared session history cache once on desktop and web. */
 export function attachSessionHistoryDeviceCache(): void {
   if (attached || !('indexedDB' in globalThis)) return
   attached = true

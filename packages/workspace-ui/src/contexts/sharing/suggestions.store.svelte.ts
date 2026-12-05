@@ -5,7 +5,6 @@ import type { SessionSuggestion, SessionSuggestRequest, SuggestionDecision } fro
 import type { IpcContext } from '@solus/contracts/types'
 import { toasts } from '../../lib/toasts'
 
-/** Where one session's suggestions are read and changed: its host and the context its calls carry. */
 export interface SuggestionTarget {
   serverId: string
   sessionId: string
@@ -17,12 +16,6 @@ function keyOf(serverId: string, sessionId: string): string {
   return `${serverId}|${sessionId}`
 }
 
-/**
- * The suggestions of each session a mounted conversation shows
- * (docs/plans/custom-roles.md §7). The host owns them; this store keeps what it
- * answered and reads it again on `session.suggestionsChanged`. A read that a newer
- * read overtook is dropped, so a slow answer never replaces a newer one.
- */
 export class SuggestionsStore {
   readonly lists = new SvelteMap<string, SessionSuggestion[]>()
   private readonly targets = new Map<string, SuggestionTarget>()
@@ -34,7 +27,6 @@ export class SuggestionsStore {
     return this.lists.get(keyOf(serverId, sessionId)) ?? []
   }
 
-  /** Read once for a mounted conversation; later changes arrive as events. */
   ensure(target: SuggestionTarget): void {
     this.watch()
     const key = keyOf(target.serverId, target.sessionId)
@@ -90,7 +82,6 @@ export class SuggestionsStore {
       const list = await target.api.sessionSuggestions(target.ctx)
       if (this.reads.get(key) === read) this.lists.set(key, list)
     } catch {
-      // A host without suggestions, or a caller it refuses: nothing to show.
       if (this.reads.get(key) === read) this.lists.set(key, [])
     }
   }

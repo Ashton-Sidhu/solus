@@ -4,9 +4,7 @@
   import TimelineMarker from "./timeline-marker.svelte";
 
   interface StepProps {
-    /** `row`: the steps run left to right in an `<ol class="flex">`, each joined to the next by its connector. */
     layout?: "setup" | "compact" | "row";
-    /** `row` only: how far the connector after this step is filled, 0–100, while the step reports a percentage. */
     progress?: number;
     entry: TimelineStepState;
     copy: TimelineStepCopy;
@@ -15,7 +13,6 @@
     onedit?: () => void;
     trailing?: Snippet;
     body?: Snippet;
-    /** Shown under a folded step's line while its work goes on, such as a cloud host that starts. */
     foldedBody?: Snippet;
     children?: never;
     style?: string;
@@ -49,7 +46,6 @@
     glyph, tone, ariaHidden, style, children, class: className,
   }: StepProps | ActivityProps = $props();
 
-  // A row step has the compact marker, title and detail; only its direction differs.
   const compact = $derived(layout === "compact" || layout === "row");
   const isOpen = $derived(entry?.status === "open");
   const isDone = $derived(entry?.status === "done");
@@ -71,7 +67,6 @@
   aria-hidden={ariaHidden}
 >
   {#if layout === "activity"}
-    <!-- Activity feeds draw one line behind their rows, including the spaces between rows. -->
     <span
       class={[
         "relative grid size-[22px] shrink-0 place-items-center",
@@ -100,7 +95,6 @@
       {/if}
     </div>
     {#if !isLast}
-      <!-- The connector to the next step. While this step reports a percentage it fills in ink, as the setup card's bar does. -->
       <span class="relative mt-2.5 h-px min-w-6 flex-1 bg-(--hairline)" aria-hidden="true">
         {#if progress !== undefined}
           <span class="absolute inset-y-[-0.5px] left-0 bg-(--solus-text-primary) transition-[width] duration-200 ease-out motion-reduce:transition-none" style:width="{Math.min(100, Math.max(0, progress))}%"></span>

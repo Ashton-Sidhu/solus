@@ -26,13 +26,6 @@ export const prReactionContentSchema = z.enum([
   'ROCKET',
   'EYES'
 ])
-/**
- * The reaction fields of any reactable node, read with the node itself
- * (pull-request-detail.ts, provider.ts) rather than by a read of their own.
- * `reactors` is bounded: a hover names the first people, and `totalCount`
- * says how many more. GitHub never says which reactor is the viewer, so the
- * reads that use this also ask for `viewer { login }`.
- */
 export const GITHUB_REACTION_FIELDS = `viewerCanReact reactionGroups { content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on User { login } ... on Bot { login } ... on Organization { login } ... on Mannequin { login } } } }`
 
 export const reactionFieldsSchema = z.object({
@@ -52,8 +45,6 @@ export const reactionFieldsSchema = z.object({
 })
 export type GqlReactionFields = z.infer<typeof reactionFieldsSchema>
 
-/** GitHub's answer as the contract shapes it: groups nobody used are left out,
- *  and the viewer is `viewerHasReacted`, never an actor. */
 export function toPrReactions(node: GqlReactionFields, viewer: string | null): PrReactions {
   const viewerKey = viewer?.toLowerCase() ?? null
   const groups: PrReaction[] = []
@@ -99,8 +90,7 @@ const subjectSchema = z.object({
     ])
     .nullable()
 })
-// Each kind names its pull request under its own alias: GitHub rejects one
-// field name that is nullable on a comment and non-null on a review.
+
 export const PR_REACTION_TARGET_QUERY = `query PullRequestReactionTarget($id: ID!) { viewer { login } node(id: $id) { __typename
  ... on PullRequest { number repository { nameWithOwner } }
  ... on IssueComment { isMinimized pullRequest { number repository { nameWithOwner } } }
@@ -115,8 +105,6 @@ export const PR_REACTION_PULL_REQUEST_QUERY = `query PullRequestReactionSubject(
 const mutationSchema = z.object({ change: z.object({ subject: reactionFieldsSchema }) })
 const NOT_THIS_PULL_REQUEST = 'This reaction target does not belong to the pull request, or is hidden.'
 
-/** The node to react to, checked to be this pull request or a visible
- *  comment or review on it, and the viewer who reacts. */
 async function reactionSubject(
   client: Pick<GitHubClient, 'graphql'>,
   repo: RepoRef,
@@ -144,7 +132,6 @@ async function reactionSubject(
   return { id: targetId, viewer: viewer.login }
 }
 
-/** The pull request a subject is on; null for a hidden comment or review. */
 function visibleSubjectParent(node: NonNullable<z.infer<typeof subjectSchema>['node']>) {
   switch (node.__typename) {
     case 'PullRequest':
@@ -158,8 +145,6 @@ function visibleSubjectParent(node: NonNullable<z.infer<typeof subjectSchema>['n
   }
 }
 
-/** Adds or removes the viewer's reaction, and answers with the subject's
- *  reactions from the mutation itself, so no read follows the write. */
 export async function changeGithubPrReaction(
   client: Pick<GitHubClient, 'graphql'>,
   repo: RepoRef,

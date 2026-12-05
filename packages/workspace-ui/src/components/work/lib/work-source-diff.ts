@@ -8,8 +8,6 @@ export interface WorkSourceDiff {
   error: string | null
 }
 
-/** Parse once for the counts, moved-line analysis, and source renderer. Compare
- * bodies, not archive heads: the current draft can be ahead of its Git commit. */
 export function workSourceDiff(type: WorkType, before: string, after: string): WorkSourceDiff {
   if (before === after) return { file: null, additions: 0, deletions: 0, error: null }
   const extension = type === 'artifact' ? 'html' : 'md'

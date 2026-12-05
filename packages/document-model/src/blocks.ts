@@ -2,28 +2,15 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { parseWorkEmbed, serializeWorkEmbed } from '@solus/contracts/work-embed'
 import { htmlBlockFence, mermaidBlockFence, serializeHtmlBlock, serializeMermaidBlock } from './fences'
 
-/**
- * The document's custom blocks: their schema and their markdown. The editor
- * extends each one with a node view; the host uses them as they are.
- *
- * A live block holds its payload as an attribute rather than as editable
- * content: it is one definition the renderer draws, not prose the schema
- * should be splitting into paragraphs. Its markdown never changes shape, so
- * the file stays as portable as it was before Solus opened it.
- */
 
-/** Where a fence can open: a line that starts with three backticks or tildes. */
 const fenceStart = (src: string) => src.search(/(?:^|\n)[ \t]{0,3}(?:`{3,}|~{3,})/)
-/** Where an embed can open: a line that starts with a link. */
 const embedStart = (src: string) => /^\s*\[/.exec(src)?.index ?? -1
 
-/** The first line of `src`, and the text a block token consumes for it. */
 function firstLine(src: string): { line: string; raw: string } {
   const newline = src.indexOf('\n')
   return newline === -1 ? { line: src, raw: src } : { line: src.slice(0, newline), raw: src.slice(0, newline + 1) }
 }
 
-/** A ```mermaid fence in a document or plan, drawn in place. */
 export const MermaidBlock = Node.create({
   name: 'mermaidBlock',
   group: 'block',
@@ -43,8 +30,6 @@ export const MermaidBlock = Node.create({
     start: fenceStart,
     tokenize(src: string) {
       const block = mermaidBlockFence(src)
-      // Anything else — another language, a `source` fence, an unclosed fence —
-      // falls through to marked's own fence rule and stays a code block.
       if (!block) return undefined
       return { type: 'mermaidBlock', raw: block.raw, source: block.source }
     },
@@ -71,7 +56,6 @@ export const MermaidBlock = Node.create({
   },
 })
 
-/** A ```html fence in a document or plan, rendered live. */
 export const HtmlBlock = Node.create({
   name: 'htmlBlock',
   group: 'block',
@@ -82,8 +66,6 @@ export const HtmlBlock = Node.create({
   addAttributes() {
     return {
       html: { default: '' },
-      /** The author or the reader asked for a render in the info string, and
-       *  the fence writes that word back so the choice survives a save. */
       explicit: { default: false },
     }
   },
@@ -94,8 +76,6 @@ export const HtmlBlock = Node.create({
     start: fenceStart,
     tokenize(src: string) {
       const block = htmlBlockFence(src)
-      // Anything else — a snippet, another language, an unclosed fence — falls
-      // through to marked's own fence rule and stays a code block.
       if (!block) return undefined
       return { type: 'htmlBlock', raw: block.raw, html: block.html, explicit: block.explicit }
     },
@@ -122,7 +102,6 @@ export const HtmlBlock = Node.create({
   },
 })
 
-/** An artifact work embedded on its own line: `[title](work://embed?…&type=artifact)`. */
 export const ArtifactEmbed = Node.create({
   name: 'artifactEmbed',
   group: 'block',

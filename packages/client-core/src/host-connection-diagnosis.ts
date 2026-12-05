@@ -6,30 +6,19 @@ import { hostDiagnosticRows, type HostDiagnostics } from './host-diagnostics'
 import { hostReadinessCopy } from './host-readiness'
 import { unreachableCause, type UnreachableCause } from './host-unreachable'
 
-/**
- * Where the connection to a host stopped, from this device
- * (docs/plans/host-readiness.md, Staged diagnosis). Desktop, web, and mobile render
- * this one model. Only evidence makes a stage `ok`: an answer proves the stages it
- * came through, and nothing proves a stage because a later one failed.
- */
 
 const STAGE_ORDER: readonly ConnectionStage[] = ['device', 'cloud', 'tunnel', 'host']
 const DIRECT_ROUTE_STAGES: readonly ConnectionStage[] = ['device', 'host']
 
 export interface HostConnectionDiagnosis {
-  /** Names the first failed stage, or what is known when no stage failed. */
   headline: string
   stages: ConnectionStageReport[]
-  /** Null when no stage failed. */
   failedStage: ConnectionStage | null
-  /** What to try, for each failed stage in order. */
   steps: string[]
-  /** When the last connection check ran; null when none ran. */
   checkedAt: number | null
   isChecking: boolean
 }
 
-/** One thing a check found. Without a stage, it explains a state that no stage can be blamed for. */
 interface Finding {
   stage: ConnectionStage | null
   headline: string
@@ -49,13 +38,11 @@ class Evidence {
     if (!this.byStage.has(stage)) this.byStage.set(stage, { result: 'ok', detail })
   }
 
-  /** A failure replaces an `ok`: the answer that proved the stage says less than this one. */
   failed(stage: ConnectionStage, detail: string, finding: Omit<Finding, 'stage'>): void {
     this.byStage.set(stage, { result: 'failed', detail })
     this.findings.push({ stage, ...finding })
   }
 
-  /** Known to be unclear: the stage stays `unknown`, and the detail says why. */
   unknown(stage: ConnectionStage, detail: string): void {
     this.byStage.set(stage, { result: 'unknown', detail })
   }
@@ -83,7 +70,6 @@ function answerDetail(answer: AddressAnswer): string {
   }
 }
 
-/** Something answered, so this device has a network. */
 function isAnswer(answer: RouteAnswer): boolean {
   return answer.kind !== 'no-answer' && answer.kind !== 'timeout'
 }
@@ -122,7 +108,7 @@ function readHostAnswered(evidence: Evidence, host: string): void {
     stage: null,
     headline: `${host} answers, but the connection did not open`,
     steps: [
-      'Select Retry now.',
+      'Select Reconnect.',
       'A proxy or VPN on this device can block WebSockets.',
       `If the versions below differ, update Solus on ${host}.`,
     ],
@@ -136,7 +122,6 @@ function readUnproven(evidence: Evidence, host: string): void {
   })
 }
 
-/** Cloudflare answers for the tunnel, so its status names the stage that failed. */
 function readTunnel(evidence: Evidence, answer: RouteAnswer, host: string): void {
   if (isAnswer(answer)) evidence.ok('device')
   switch (answer.kind) {
@@ -162,7 +147,6 @@ function readTunnel(evidence: Evidence, answer: RouteAnswer, host: string): void
       })
       return
     case 'status':
-      // Cloudflare answers 530 (error 1033) when the tunnel has no live connector.
       if (answer.status === 530) {
         evidence.failed('tunnel', 'HTTP 530: no live connection from the host', {
           headline: `${host}'s tunnel is offline`,
@@ -190,7 +174,6 @@ function readTunnel(evidence: Evidence, answer: RouteAnswer, host: string): void
       return
     case 'no-answer':
     case 'timeout':
-      // With Solus Cloud also silent, this device is the likely cause, not the tunnel.
       if (evidence.of('cloud').result === 'failed') {
         evidence.unknown('tunnel', answerDetail(answer))
         return
@@ -236,7 +219,6 @@ function readDirectRoutes(evidence: Evidence, routes: HostConnectionCheck['route
     return
   }
   if (routes.length === 0) return
-  // The request's own error can name why (docs/plans/tailscale-support.md D2).
   const causeOf = (answer: RouteAnswer): UnreachableCause | null => answer.kind === 'no-answer' && answer.error ? unreachableCause(new Error(answer.error), false) : null
   const blocked = routes.filter((route) => causeOf(route.answer) === 'insecure-blocked')
   if (blocked.length > 0) {
@@ -271,7 +253,6 @@ function readCheck(evidence: Evidence, check: HostConnectionCheck, usesTunnel: b
   else if (!usesTunnel) readDirectRoutes(evidence, check.routes, host)
 }
 
-/** What readiness already knows, with no check. Answers whether a check can add to it. */
 function readReadiness(evidence: Evidence, diagnostics: HostDiagnostics, usesTunnel: boolean): boolean {
   const { state, label: host, dialedUrl, routes } = diagnostics
   if (state.readiness === 'refused') {
@@ -297,10 +278,6 @@ function readReadiness(evidence: Evidence, diagnostics: HostDiagnostics, usesTun
   return true
 }
 
-/**
- * Null for a host that is `ready` or `gone`: nothing is on the way to it. Without a
- * connection check, every stage that readiness cannot name is `unknown`.
- */
 export function diagnoseHostConnection(diagnostics: HostDiagnostics): HostConnectionDiagnosis | null {
   const { state, label: host, connectionCheck: check, routes, isCheckingConnection } = diagnostics
   if (state.readiness === 'ready' || state.readiness === 'gone') return null
@@ -323,7 +300,6 @@ export function diagnoseHostConnection(diagnostics: HostDiagnostics): HostConnec
   }
 }
 
-/** The rows as plain text, for a support message. */
 export function hostDiagnosticsText(diagnostics: HostDiagnostics, now = Date.now()): string {
   const rows = [
     { label: 'Host', value: diagnostics.label },

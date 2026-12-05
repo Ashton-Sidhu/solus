@@ -13,16 +13,13 @@ const rowSchema = z.object({
   user_id: z.string().nullable(), user_email: z.string().nullable(), provider: z.string().nullable(), model: z.string().nullable(),
   started_at: z.number(), ended_at: z.number(), duration_ms: z.number(), status: z.string(), attrs: z.string(),
   name: z.string(), service: z.string(), origin: z.string().nullable(), project_root: z.string().nullable(),
-  /** The root's prompt, an `insight_span_texts` row; null when the turn recorded none. */
   prompt: z.string().nullable(),
 })
 const measuresSchema = z.object({ costUsd: z.number().finite().nonnegative().nullish(), inputTokens: z.number().int().nonnegative().nullish(), outputTokens: z.number().int().nonnegative().nullish() })
-/** A turn row carries the start of its prompt; the tree carries all of it. */
 const PROMPT_PREVIEW_CHARS = 200
 const identitySchema = z.tuple([z.string().min(1).max(256), z.string().min(1).max(256)])
 export interface InsightPosition { time: number; id: string; hostId?: string }
 
-/** Mirrored span identity includes its source host; trace IDs alone are not a database key. */
 export function insightIdentity(hostId: string, traceId: string): string {
   return Buffer.from(JSON.stringify([hostId, traceId])).toString('base64url')
 }
@@ -41,8 +38,6 @@ function parsedAttributes(json: string): InsightAttributes {
   try { return workspaceInsightAttributesSchema.parse(JSON.parse(json)) } catch { return {} }
 }
 
-/** The root's attributes as a turn row, with its prompt cut short. The response
- *  and the system prompt stay in `insight_span_texts` until the tree is read. */
 function rowAttributes(row: z.infer<typeof rowSchema>): InsightAttributes {
   const attrs = parsedAttributes(row.attrs)
   if (row.prompt !== null) {
@@ -66,7 +61,6 @@ function turn(row: z.infer<typeof rowSchema>): WorkspaceInsight {
   }
 }
 
-/** A root row with its prompt joined on, for the preview a list row carries. */
 const rootColumns = sql`${insightSpans}.trace_id, ${insightSpans}.host_id, ${insightSpans}.session_id, ${insightSpans}.user_id, ${insightSpans}.user_email,
   ${insightSpans}.provider, ${insightSpans}.model, ${insightSpans}.started_at, ${insightSpans}.ended_at, ${insightSpans}.duration_ms, ${insightSpans}.status,
   CAST(${insightSpans}.attrs AS TEXT) AS attrs, ${insightSpans}.name, ${insightSpans}.service, ${insightSpans}.origin, ${insightSpans}.project_root,
@@ -76,7 +70,6 @@ const promptJoin = sql`LEFT JOIN ${insightSpanTexts} AS prompt_text
   AND prompt_text.span_id = ${insightSpans}.span_id AND prompt_text.name = 'prompt'`
 const rootTurn = sql`${insightSpans}.kind = 'turn' AND ${insightSpans}.span_id = ${insightSpans}.trace_id`
 
-/** One indexed seek; no full result materialization, OFFSET, COUNT or SUM. */
 export async function listApiInsights(
   organizationId: string, query: WorkspaceInsightQuery, since: number, until: number, after?: InsightPosition,
 ): Promise<WorkspaceInsight[]> {
@@ -118,11 +111,6 @@ const eventRowSchema = z.object({
   span_id: z.string(), occurred_at: z.number(), level: z.enum(['debug', 'info', 'warn', 'error']), name: z.string(), tag: z.string(), file: z.string(), attrs: z.string(),
 })
 
-/**
- * Every span and log event of one turn, with all of its attributes — the texts
- * back in `attrs`, as `turnTrace` answers on the host — for any member of its
- * organization who may read it.
- */
 export async function getApiInsightTree(organizationId: string, id: string): Promise<WorkspaceInsightTree | null> {
   const identity = parseInsightIdentity(id)
   if (!identity) return null
@@ -169,7 +157,6 @@ export async function getApiInsightTree(organizationId: string, id: string): Pro
   }
 }
 
-/** Drops mirrored spans, their texts, and events older than `cutoff`, as the metrics file drops its own. */
 export async function pruneMirroredInsights(cutoff: number): Promise<void> {
   const db = getDatabase()
   await db.run(sql`DELETE FROM ${insightLogEvents} WHERE occurred_at < ${cutoff}`)

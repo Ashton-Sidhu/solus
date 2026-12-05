@@ -23,51 +23,37 @@
   interface Props {
     card: StatusCardState;
     skipMotion?: boolean;
-    /** Keep the steps open once done: the last step is the result to read (adding a machine over SSH). */
     keepsStepsOpen?: boolean;
     onRetry?: () => void;
-    /** The `sync` setup step failed: the turn runs again, with its sync. */
     onRetrySync?: () => void;
     onWorkLocally?: () => void;
     onCancel?: () => void;
-    /** A session sync failed for want of a seat: open the connect flow. */
     onConnectSeat?: () => void;
-    /** "Connect Claude" or "Connect Codex". */
     connectSeatLabel?: string;
-    /** What the person needs under a step while it runs, such as the check code of an approval request. */
     stepAddon?: Snippet<[StatusCardStep]>;
   }
 
   let { card, skipMotion = false, keepsStepsOpen = false, onRetry, onRetrySync, onWorkLocally, onCancel, onConnectSeat, connectSeatLabel = "Connect", stepAddon }: Props = $props();
   const syncAction = $derived(card.status === "error" && card.syncFailureReason ? sessionSyncFailureAction(card.syncFailureReason) : null);
 
-  // A card the client makes has no host times: its step times are what this
-  // client sees as the steps change. A host card's steps carry their own.
   const timing = new SetupStepTiming();
   $effect(() => timing.observe(card, Date.now()));
 
   const isDone = $derived(card.status === "done");
   const isError = $derived(card.status === "error");
   const line = $derived(statusCardLine(card, timing.totalMs));
-  // Only the host's worktree setup can be stopped, through the run it belongs to.
   const canCancel = $derived(card.status === "active" && isWorktreeSetupCard(card) && !!onCancel);
-  // While the host makes the worktree, the person can stop it and work in the project folder.
   const canWorkLocally = $derived(mayWorkLocallyDuringSetup(card) && !!onWorkLocally);
 
-  // The steps show while setup runs or fails. Once everything has finished the
-  // card collapses to its line, unless the user chose otherwise.
   let userExpanded = $state<boolean | null>(null);
-  // A step with a warning is what the reader must see, so its card stays open.
   const hasWarning = $derived(card.steps.some((step) => step.status === "warning"));
   const expanded = $derived(userExpanded ?? (!isDone || keepsStepsOpen || hasWarning));
 
   const railSteps = $derived(card.steps.map((step) => ({ title: step.label, state: stepRailStateOf(step.status) })));
-  // The host's output sits next to what failed.
   const outputHome = $derived(setupOutputHome(card));
   const output = $derived(outputHome && card.output ? setupOutputTail(card.output) : "");
 </script>
 
-<!-- The time a finished setup took; the line has no step count. -->
 {#snippet railTime()}{line.rail}{/snippet}
 
 <div role="status" aria-live="polite">
@@ -117,8 +103,6 @@
       {/if}
     {/snippet}
     {#snippet body()}
-      <!-- The steps on the step timeline every "this, then that" uses. A step
-           of several repositories shows each one as a branch off its rail. -->
       <div class="text-activity-label">
         <StepRail steps={railSteps}>
           {#snippet trailing(_railStep, index)}
@@ -130,7 +114,6 @@
           {#snippet detail(_railStep, index)}
             {@const step = card.steps[index]!}
             {#if step.status === "active" && step.percent !== undefined && !step.substeps?.length}
-              <!-- A running step that reports its share (a clone, a checkout) shows it on a bar. -->
               <div class="mt-1.5 flex items-center gap-2.5">
                 <span class="flex h-0.5 w-60 max-w-full overflow-hidden rounded-full bg-(--hairline)">
                   <span class="h-full rounded-full bg-(--solus-text-primary) transition-[width] duration-350 ease-(--ease-premium) motion-reduce:transition-none" style:width="{step.percent}%"></span>

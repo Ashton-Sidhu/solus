@@ -6,7 +6,6 @@ import type { z } from 'zod'
 
 type JsonValue = z.core.util.JSONType
 
-/** Adds one prompt's tokens to the turn's. Reasoning is part of the output. */
 function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   const add = (current: number | undefined, value: number | null | undefined) => value == null ? current : (current ?? 0) + value
   total.inputTokens = add(total.inputTokens, usage.inputTokens)
@@ -16,7 +15,6 @@ function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens))
 }
 
-/** The first ACP prompt of a turn and any steers that replace it. */
 export class AcpPrompt {
   private latest: Promise<AcpStopReason> | null = null
   private settled = false
@@ -45,7 +43,6 @@ export class AcpPrompt {
         if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
         return parsed.stopReason
       })
-    // The most recent prompt alone controls when the turn can finish.
     void answer.catch(() => {})
     this.latest = answer
   }

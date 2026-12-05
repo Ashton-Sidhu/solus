@@ -1,11 +1,9 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import type { JSONContent } from '@tiptap/core'
 
-/** The kinds of a GitHub alert, which a callout is. */
 export const CALLOUT_KINDS = ['note', 'tip', 'important', 'warning', 'caution'] as const
 export type CalloutKind = (typeof CALLOUT_KINDS)[number]
 
-/** The label each kind shows, and the order a reader steps through them. */
 export const CALLOUT_LABELS = {
   note: 'Note',
   tip: 'Tip',
@@ -14,21 +12,13 @@ export const CALLOUT_LABELS = {
   caution: 'Caution',
 } as const satisfies Record<CalloutKind, string>
 
-/** A marker line, then the quoted lines that follow it. A marker with text on
- *  its own line (`> [!NOTE] aside`) is a quote, as it is on GitHub. */
 const CALLOUT_RE = /^ {0,3}>[ \t]*\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)((?: {0,3}>[^\n]*(?:\n|$))*)/i
 
-/** The kind a marker or an attribute names; an unknown kind reads as a note. */
 export function calloutKind(value: string | null | undefined): CalloutKind {
   const kind = (value ?? '').toLowerCase()
   return CALLOUT_KINDS.find((candidate) => candidate === kind) ?? 'note'
 }
 
-/**
- * A callout (`> [!NOTE]` and its kin): a labelled block of prose. The file
- * keeps GitHub's form, so a document reads the same on GitHub and in Solus.
- * The editor adds a node view; the host uses it as it is.
- */
 export const Callout = Node.create({
   name: 'callout',
   group: 'block',
@@ -63,7 +53,6 @@ export const Callout = Node.create({
   parseMarkdown(token, helpers) {
     const parseBlocks = helpers.parseBlockChildren ?? helpers.parseChildren
     const children: JSONContent[] = parseBlocks(token.tokens ?? [])
-    // The schema needs one block; a marker with no body is an empty callout.
     return helpers.createNode('callout', { kind: calloutKind(token.kind) }, children.length > 0 ? children : [helpers.createNode('paragraph')])
   },
 

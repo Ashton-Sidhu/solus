@@ -7,7 +7,6 @@
   import { optionLabelParts } from './lib/interrupt';
   import { resolveAnswer, summarizeAnswered } from './lib/answered-question';
 
-  /** Who answered is a `question_answered` activity beside the card (plans/012 §5). */
   let { message }: { message: Message } = $props();
   const input = $derived(message.questionAnswer ?? parseQuestionInput(message.toolInput));
   const answers = $derived(input?.answers);
@@ -23,7 +22,6 @@
   );
 
   const summary = $derived(summarizeAnswered(questions));
-  // Nothing structured survived, so the row says what it has instead of a pick.
   const fallbackTarget = $derived(
     message.questionResult ?? (message.toolStatus === 'error' ? 'did not complete' : 'no answer recorded'),
   );
@@ -31,9 +29,6 @@
   let expanded = $state(false);
 </script>
 
-<!-- One row grammar for every option, chosen or not, so an opened list reads
-     as the list the user picked from: the pick carries the check, the rest an
-     empty ring and muted text. -->
 {#snippet optionRow(option: QuestionOption, chosen: boolean)}
   {@const label = optionLabelParts(option.label)}
   <div
@@ -96,8 +91,6 @@
             </div>
           {/if}
 
-          <!-- Opening the disclosure completes the list the user chose from:
-               the pick keeps its check, the rest appear beneath it unmarked. -->
           {#if others.length}
             <details class="group">
               <summary class="-ml-1 flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1 text-transcript-meta text-(--muted-foreground) outline-none transition-colors select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
@@ -120,8 +113,6 @@
 
     {#if !hasAnswers}
       {#if message.questionResult}
-        <!-- No structured answer survived, so the transcript's own record of
-             it is the answer. -->
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-transcript-meta text-(--muted-foreground)">Answer, from the transcript</span>
           <p class="m-0 rounded-lg border border-border/50 bg-card px-[0.6875rem] py-[0.5rem] leading-relaxed break-words whitespace-pre-wrap">{message.questionResult}</p>
@@ -135,9 +126,6 @@
   </div>
 {/snippet}
 
-<!-- The resolved twin of QuestionCard, and history rather than an interrupt: it
-     folds to the same one-line activity row every finished step in the turn
-     uses, and opens to the full record of what was asked and picked. -->
 <section
   class="my-2 min-w-0"
   aria-label="Question and answer"

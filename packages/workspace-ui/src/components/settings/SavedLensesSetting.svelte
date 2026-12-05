@@ -9,11 +9,6 @@
   import { Input } from "../ui/input";
   import EditorField from "../code-editor/EditorField.svelte";
 
-  /**
-   * Saved lenses: named prompts the Lens tab offers on every review
-   * (docs/plans/review-lenses.md). Editing one here never changes a lens that
-   * was already made from it — the lens keeps its own copy of the prompt.
-   */
   const settings = getSettingsContext();
   const lenses = $derived(settings.savedLenses);
   const unusedTemplates = $derived(
@@ -41,7 +36,6 @@
     requestInputFocus();
   }
 
-  /** A blank lens takes focus so the user can name it straight away. */
   let blankLensId = $state<string | null>(null);
 
   function add(template?: Omit<SavedLens, "id">) {

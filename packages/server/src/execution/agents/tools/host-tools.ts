@@ -36,24 +36,12 @@ import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 
-/**
- * The host tools that apply to every host (plans/036-host-tools.md §3): one list of
- * the person's hosts, with the actions that apply to each; a Solus update or a setup
- * change; a health check; and sharing a personal host with an organization. A tool
- * refuses a host where its action does not apply, before any request.
- */
 
 type HostKind = DirectoryHost['kind'] | 'unknown'
 
-/** The scan of this host's LAN and tailnet for Solus hosts (`discoverNearbyServers`); null before boot sets it. */
 let discoverNearby: (() => Promise<DiscoveredServer[]>) | null = null
 export function setHostDiscovery(next: (() => Promise<DiscoveredServer[]>) | null): void { discoverNearby = next }
 
-/**
- * The Solus hosts this host finds near it that are not on the list yet, for the
- * person who can add them with add_host. Null for a caller who cannot add a host,
- * so a scan runs only when its answer is of use.
- */
 async function nearbyHosts(): Promise<{ name: string; installationId: string; url: string; os: string | null; network: DiscoveredServer['source'] }[] | null> {
   if (!discoverNearby || !mayPairHosts()) return null
   const found = await discoverNearby().catch(() => [])
@@ -66,7 +54,6 @@ async function nearbyHosts(): Promise<{ name: string; installationId: string; ur
   }))
 }
 
-/** The actions that apply to a host, as the agent names them. */
 function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: ListedRemoteHost['source'] | null; isThisHost: boolean }, isSignedIn: boolean): string[] {
   const actions = ['check_host']
   if (!row.isThisHost) actions.push('update_host release')
@@ -78,7 +65,6 @@ function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: L
   return actions
 }
 
-/** The name a person knows a Node platform by; another platform as it is. */
 function osName(platform: string): string {
   if (platform === 'darwin') return 'macOS'
   if (platform === 'win32') return 'Windows'
@@ -88,13 +74,11 @@ function osName(platform: string): string {
 
 const MACHINE_READ_MS = 5_000
 
-/** The two reads a host answers about its machine: the ones a client sends. */
 interface MachineReads {
   capabilities: () => Promise<HostCapabilities>
   resources: () => Promise<HostResources>
 }
 
-/** What a host says about its machine, so the agent can tell hosts apart. Null when the host does not answer in time. */
 async function machineOf(reads: MachineReads): Promise<HostMachine | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('late')), MACHINE_READ_MS) })
@@ -118,7 +102,6 @@ async function machineOf(reads: MachineReads): Promise<HostMachine | null> {
   }
 }
 
-/** The machine of another host, read over its socket; null when it is not online. */
 async function remoteMachine(row: ListedRemoteHost, caller: ReachCaller): Promise<HostMachine | null> {
   if (row.status !== 'online') return null
   const remote = await connectRemoteHost(row.id, caller)
@@ -126,7 +109,6 @@ async function remoteMachine(row: ListedRemoteHost, caller: ReachCaller): Promis
   return machineOf({ capabilities: () => remote.api.serverGetCapabilities(), resources: () => remote.api.hostResources() })
 }
 
-/** The machine of this host, read as the person of the turn reads it from a client. */
 async function thisMachine(context: AgentToolContext): Promise<HostMachine | null> {
   const person = personCall('list_hosts', context)
   if ('error' in person) return null
@@ -134,19 +116,16 @@ async function thisMachine(context: AgentToolContext): Promise<HostMachine | nul
 }
 
 interface HostMachine {
-  /** `macOS`, `Windows`, `Linux`, or the raw platform of another system. */
   os: string | null
   platform: string | null
   solusVersion: string | null
   headless: boolean | null
-  /** The agent CLIs the host found on its PATH. */
   agentClis: string[] | null
   cpuCount: number
   totalMemoryBytes: number
   totalDiskBytes: number | null
 }
 
-/** Who reaches other hosts for this call: its session, or an outside app's person (plans/035 §0.6). */
 function toolReachCaller(context: AgentToolContext): ReachCaller | null {
   return reachCallerOf({ sessionId: context.sessionId(), requesterKey: context.requesterKey?.() })
 }
@@ -160,7 +139,6 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const caller = toolReachCaller(context)
     const reached = caller ? await listedRemoteHosts(caller) : null
     if (!reached) return failed('Only a person with host access can list their other hosts.')
-    // Signed out, the list has the hosts this host reaches and no cloud facts.
     const person = await cloudPerson(context)
     const read = person ? await readDirectory(person) : null
     const directory = read?.ok ? read.value : null
@@ -188,7 +166,6 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
         actions: actionsFor(facts, isSignedIn),
       }
     })
-    // A cloud machine this host does not reach for start_sessions is still the person's to manage.
     for (const host of directory?.hosts ?? []) {
       if (host.kind !== 'cloud' || isThisHost(host) || hosts.some((row) => row.id === host.hostId || row.installationId === host.installationId)) continue
       const facts = machineFacts(host)
@@ -196,7 +173,6 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     }
     const self = thisHostId()
     const catalog = directory?.managedHostCatalog
-    // A host already on the list, by any record of it, is not nearby: it is there.
     const known = new Set(hosts.map((row) => row.installationId))
     const nearby = found?.filter((server) => !known.has(server.installationId)).map((server) => ({ ...server, actions: ['add_host url'] }))
     return answered({
@@ -222,7 +198,6 @@ const updateFields = {
   reason: reasonField,
 }
 
-/** The newest Solus release on another host, through its own gate. */
 async function updateRelease(named: string, context: AgentToolContext): Promise<AgentToolResult> {
   const remote = await connectRemoteHost(named, toolReachCaller(context))
   if ('error' in remote) return failed(remote.error)
@@ -238,7 +213,6 @@ async function updateRelease(named: string, context: AgentToolContext): Promise<
 
 const NAME_A_CHANGE = 'Name what to change: release: true installs the newest Solus release. packages and setup_script apply only to a cloud machine that Solus runs.'
 
-/** Whether this host reaches a host of that name: a computer, which has no stored setup. */
 async function isReachedHost(named: string, context: AgentToolContext): Promise<boolean> {
   const name = named.trim()
   const caller = toolReachCaller(context)
@@ -246,7 +220,6 @@ async function isReachedHost(named: string, context: AgentToolContext): Promise<
   return reached.some((row) => row.id === name || row.installationId === name || row.name.toLowerCase() === name.toLowerCase())
 }
 
-/** A change of the stored setup of a cloud machine that Solus runs: the given one, or the person's choice on the edit card. */
 async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, context: AgentToolContext, found: { person: CloudPerson; host: DirectoryHost; directory: DirectoryResponse }): Promise<AgentToolResult> {
   const { person, host, directory } = found
   const problem = specProblem(input.packages, undefined)
@@ -275,14 +248,12 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
     const changesSetup = input.packages !== undefined || input.setup_script !== undefined || input.idle_timeout_minutes !== undefined
     if (input.release && changesSetup) return failed('Give release, or packages and setup_script, in one call: each change restarts the host.')
     if (input.release) return updateRelease(input.host, context)
-    // A setup change, or no change named: both need the machine in the person's directory.
     const person = await cloudPerson(context)
     if (!person) return failed(changesSetup ? SIGN_IN : NAME_A_CHANGE)
     const found = await personAndHost(context, input.host, { mayBeThisHost: false })
     if ('ok' in found) {
       if (found.text === NOT_THIS_HOST) return found
       if (!changesSetup) return failed(NAME_A_CHANGE)
-      // A computer that this host reaches is not in the directory of cloud machines, and it has no stored setup.
       return await isReachedHost(input.host, context) ? failed(NO_STORED_SETUP) : found
     }
     if (found.host.kind !== 'cloud' || !found.host.hasManagedCompute) return failed(changesSetup ? NO_STORED_SETUP : NAME_A_CHANGE)
@@ -322,7 +293,6 @@ const shareFields = {
   organization: z.string().max(200).optional().describe('An organization id or name; the only one when absent.'),
 }
 
-/** The personal host and the organization of a share; the sentence that says why not. */
 async function shareTarget(input: z.output<z.ZodObject<typeof shareFields>>, context: AgentToolContext): Promise<{ userId: string; hostId: string; hostName: string; organizationId: string; organizationName: string; person: NonNullable<Awaited<ReturnType<typeof personalPerson>>> } | AgentToolResult> {
   const person = await personalPerson(context)
   if (!person) return failed('Only the owner of a personal host, signed in to Solus on this host, can share it.')
@@ -335,7 +305,6 @@ async function shareTarget(input: z.output<z.ZodObject<typeof shareFields>>, con
   const named = input.host?.trim()
   let hostId: string | null
   let hostName: string
-  // The directory that a host reads leaves itself out, so this host is found by its own id.
   if (!named || namesThisHost(named)) {
     hostId = thisHostId()
     hostName = 'this host'
@@ -353,7 +322,6 @@ export const shareHostAgentTool: AgentTool<typeof shareFields> = {
   name: 'share_host',
   description: 'Share your personal host with an organization, so its members run agent work on it. This host when host is absent. Only when the person asks. unshare_host takes it back.',
   inputFields: shareFields,
-  // Members can run agents on the machine once it is shared (plans/036 §3).
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
   async execute(input, context) {

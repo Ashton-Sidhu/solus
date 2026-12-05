@@ -7,7 +7,6 @@ import { fitSheetBottomInset, type FitSheetProps } from "./FitSheet.types";
 import { ScreenContent } from "./ScreenContent";
 export type { FitSheetProps } from "./FitSheet.types";
 
-/** The route sizes the sheet to this content, so the column shrinks to fit and stops short of the top. */
 export function FitSheet({
   header,
   footer,
@@ -19,8 +18,6 @@ export function FitSheet({
 }: FitSheetProps) {
   const insets = useSafeAreaInsets();
   return (
-    // Material sheet drags follow the first nested-scrolling native view, and a header's
-    // Compose button is one, so the content renders first in a reversed column.
     <SheetContainer avoidsKeyboard={avoidsKeyboard}>
       <ScreenContent fitToContents>
         <ScrollView
@@ -34,7 +31,7 @@ export function FitSheet({
           ]}
         >
           {children}
-          {/* Partial-height sheets keep submit actions inside the scrolling form. */}
+          { }
           {footer ? (
             <View
               className="mt-4 bg-sheet-solid pt-3"

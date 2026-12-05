@@ -1,12 +1,6 @@
-/**
- * Arrow keys on the host map: from one host to the nearest host in that
- * direction, as the person sees them. It reads the places the hosts are drawn at,
- * so a card, a tile in a full zone, and this device are one set of stops.
- */
 
 export type FleetDirection = 'up' | 'down' | 'left' | 'right'
 
-/** The direction of an arrow key; null for any other key. */
 export function arrowDirection(key: string): FleetDirection | null {
   switch (key) {
     case 'ArrowUp': return 'up'
@@ -17,7 +11,6 @@ export function arrowDirection(key: string): FleetDirection | null {
   }
 }
 
-/** A host as it is drawn: its box in any one coordinate space. */
 export interface FleetStop {
   id: string
   x: number
@@ -26,14 +19,8 @@ export interface FleetStop {
   h: number
 }
 
-/** How much more a step sideways counts than a step along: an arrow keeps to its row or column. */
 const SIDEWAYS_WEIGHT = 3
 
-/**
- * The host one arrow key moves to from `fromId`; null when nothing lies that way.
- * A host is that way when its center is past the edge of the current one, so the
- * hosts of one row or column are stepped in order, and the nearest one wins.
- */
 export function nextFleetStop(stops: readonly FleetStop[], fromId: string | null, direction: FleetDirection): string | null {
   const from = stops.find((stop) => stop.id === fromId)
   if (!from) return stops[0]?.id ?? null
@@ -54,10 +41,6 @@ export function nextFleetStop(stops: readonly FleetStop[], fromId: string | null
   return best?.id ?? null
 }
 
-/**
- * The host Find goes to: the `index`th match in name order, round again past the
- * last. Enter in Find steps through them.
- */
 export function foundStop<T extends { label: string }>(matches: readonly T[], index: number): T | null {
   if (!matches.length) return null
   const sorted = [...matches].sort((a, b) => a.label.localeCompare(b.label))

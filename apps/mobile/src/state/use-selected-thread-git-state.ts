@@ -12,7 +12,6 @@ import type { GitRepositoryTarget } from "./thread-git-target";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
 
-/** Git state for the selected thread's own folder, or for `repository` when given. */
 export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
   const messages = useMessages();
   const { selectedThread } = useThreadSelection();

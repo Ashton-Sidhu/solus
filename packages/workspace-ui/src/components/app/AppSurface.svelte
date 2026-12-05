@@ -43,12 +43,6 @@
     type AppSurfaceView,
   } from "./lib/app-view";
 
-  /**
-   * One app (docs/plans/apps.md §9.1): a header with its name, the Manage
-   * button, and its menu, over the app frame, which gets all of the pane. The
-   * header uses the pills of the other panes, so the app reads as a Solus pane. The route owns the view and the section
-   * of the Manage page, so a link opens one and the reader comes back to it.
-   */
   let { params, paneId, surfaceVisible = true }: RouteSurfaceProps<"app"> = $props();
 
   const session = getWorkspaceContext();
@@ -58,21 +52,17 @@
 
   $effect(() => appsStore.watch());
 
-  // A link names no host: the first connected host that has the app.
   const serverId = $derived(params.serverId ?? appsStore.hostOf(params.slug));
   const row = $derived(serverId ? appsStore.find(serverId, params.slug) : undefined);
   const app = $derived(row?.app);
   const appState = $derived(serverId && app ? appsStore.stateFor(serverId, app.id) : undefined);
   const readiness = $derived(serverId ? serversStore.readinessFor(serverId) : null);
-  // The app's place in the sidebar's places column (docs/plans/sidebar-places-and-sky.md).
   const pin = $derived(serverId && app ? appPinOf(serverId, app.id, serversStore.hostFor(serverId)) : null);
   const isPinned = $derived(pin ? isAppPinned(settings.sidebarApps, pin) : false);
-  // The app's own window and its shortcut on this computer (docs/app-shortcuts.md). The pin names the app as they do.
   const hasShortcut = $derived(pin ? appShortcutsStore.has(pin) : false);
   const shortcutChange = $derived(pin ? appShortcutsStore.changeFor(pin) : null);
   appShortcutsStore.start();
   accountStore.start();
-  // Web: the link that Solus for desktop takes (docs/app-shortcuts.md §5). It names the host by installation id, so a host with none gets no link.
   const host = $derived(serverId ? serversStore.hostFor(serverId) : null);
   const linkHost = $derived(host && "url" in host && host.installationId ? host : null);
   let isShortcutLinkOpen = $state(false);
@@ -88,7 +78,6 @@
     const appId = app?.id;
     if (hostId && appId) untrack(() => appsStore.ensure(hostId, appId));
   });
-  // Opening an app, from any surface, goes into the person's history (docs/plans/person-state.md).
   $effect(() => {
     const hostId = serverId;
     const appId = app?.id;
@@ -97,7 +86,6 @@
 
   const phase = $derived(
     appSurfacePhase({
-      // Without a host, the hosts that still read their lists decide between loading and missing.
       hostPresent: readiness ? readiness.readiness !== "gone" && !readiness.away : true,
       hostStatus: serverId ? appsStore.statusFor(serverId) : appsStore.isSettled ? "ready" : "loading",
       app,
@@ -111,7 +99,6 @@
   const view = $derived(appSurfaceView(params.view, app));
   const section = $derived(manageSectionOf(params.section));
 
-  // What the frame needs of the app: the hosts its policy allows, and the host call behind its bridge.
   const frameApp = $derived.by(() => {
     const hostId = serverId;
     const appId = app?.id;
@@ -122,13 +109,8 @@
 
   let isBusy = $state(false);
   let reloadKey = $state(0);
-  /** The Manage page was opened with the keyboard: it takes the keyboard. */
   let manageTakesFocus = $state(false);
 
-  /**
-   * Shows one view, in the pane this surface is in. The route keeps the section
-   * a reader left while the app shows, so Manage opens on it again.
-   */
   function show(nextView: AppSurfaceView, nextSection: AppManageSection | undefined = params.section) {
     const next: RouteParams["app"] = { slug: params.slug };
     if (params.serverId) next.serverId = params.serverId;
@@ -154,7 +136,6 @@
     show("manage");
   }
 
-  // The key belongs to the app surface that has focus, not to every mounted one.
   const hasFocus = () => surfaceVisible && session.router.focusedPaneId === paneId;
   useScope("app-surface", { active: hasFocus });
   useKeybinding("app-surface.toggle-manage", toggleView, { enabled: () => hasFocus() && app !== undefined });
@@ -199,7 +180,6 @@
     if (target && current) void run(() => appShortcutsStore.openWindow(target, current.name), "The app window did not open");
   }
 
-  // The store keeps the change that runs, so the menu shows it and a second click does nothing.
   function toggleShortcut() {
     const target = pin;
     const hostId = serverId;
@@ -216,16 +196,12 @@
     void run(async () => {
       await appsStore.remove(hostId, current.id);
       if (currentPin) settings.setPersonal("sidebarApps", withAppPinned(settings.sidebarApps, currentPin, false));
-      // A deleted app keeps nothing on this computer. A delete from another client reaches the follower (`app-desktop-follower.ts`).
       if (currentPin) await appShortcutsStore.forgetApp(currentPin).catch(() => {});
       pane.close();
     }, "The app was not deleted");
   }
 </script>
 
-<!-- The header reserves the raised pane cluster as Files does: the 0.625rem
-     right inset, two 1.625rem pills 0.375rem apart, and one more gap, so the
-     app's pills and the cluster read as one row. -->
 <div
   class="flex h-full min-h-0 w-full flex-col bg-(--solus-container-bg) {isUnderStrip() ? '' : 'pointer-fine:[--solus-pane-chrome-inset:4.625rem]'}"
   data-testid="app-surface"
@@ -267,7 +243,6 @@
           <TooltipUI.Content value={APP_STOPPED_TEXT} />
         </TooltipUI.Root>
       {/if}
-      <!-- Nothing is drawn over the app for a problem: the Manage button shows it, and the Manage page lists it. -->
       {#if app.hasUi}
         <AppManageToggle {view} problemCount={problems.length} problemTone={problemsTone(problems)} onSelect={selectView} />
       {/if}
@@ -295,12 +270,10 @@
 
   <div class="relative min-h-0 flex-1 overflow-hidden" data-testid="app-surface-body">
     {#if serverId && showsAppViews(phase, app)}
-      <!-- One surface can show another app when its route changes: what a reader opened or typed for one app is not the next one's. -->
       {#key `${serverId}\n${app.id}`}
       <AppViewStack {view}>
         {#snippet appContent()}
           {#if phase.kind === "frame" && frameApp}
-            <!-- The app gets all of the pane, with no padding: its UI scrolls inside its own frame. -->
             <div class="flex h-full min-h-0 flex-col">
               <SandboxFrame
                 html={phase.ui.html}
@@ -338,7 +311,6 @@
           {/if}
         {/snippet}
         {#snippet manageContent()}
-          <!-- The Manage page brings the diff reader; it loads when the page first opens. -->
           {#await import("./manage/AppManagePage.svelte")}
             <ContentSkeleton label="Loading the Manage page" />
           {:then manageModule}
@@ -383,8 +355,6 @@
     {/if}
   </div>
 </div>
-<!-- After the content, as the other surfaces do: the cluster's no-drag holes
-     must come after any drag rect. Under the strip it draws nothing. -->
 <PaneChrome
   onClose={pane.close}
   onToggleMaximize={pane.toggleMaximize}

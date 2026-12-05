@@ -192,7 +192,7 @@ dependency, so the new runtime code is the two clients and `googleapis-common`.
 
 ## 4. Order
 
-1. D1 with tests (`tests/unit/http-request.test.ts`). Built.
+1. D1 with tests. Built.
 2. D2 and D3: the web copies are built. Desktop, mobile, and
    `webAccountDocumentSend` follow after the plans/031 account documents work is
    committed.

@@ -89,16 +89,7 @@ existing child (`interacted`, not a new spawn) does not route that child's
 events. `codexSpawnedThreadLinks` links only `started`. This existing limit is
 documented in `docs/background-work.md`.
 
-**Tests added in revision 3** (`codex-native-child-lifetime.test.ts`, all
-through `onNotification`, `finishCompletedTurn` and `stopBackgroundTask`):
-spawn record replayed after the child's end (no background task), an
-unrelated RPC error with the turn still running (false, visible, later
-natural end settles `completed`), a no-turn error with the turn already ended
-(settles from the read: report and `completed`), no answer to the interrupt
-or the read (false, visible), Stop between the spawn record and
-`turn/started` (interrupt sent when the turn starts, settles `stopped`), and
-`turn/started` before the spawn record (the read finds the turn; settles
-`stopped`). The file has 23 tests; all pass.
+The file has 23 tests; all pass.
 
 **Typed inputs (#4 of the review):** `codex-native-children.ts` takes the
 generated `CodexServerNotification` union and narrows on `method`. It reads
@@ -116,10 +107,7 @@ There is no `any`, no zod, and no `typeof` in the module.
   case-only rename is allowed only when both names are the same entry
   (`dev`/`ino`) in the same folder and the folder does not list the new name.
   A rename to the name it has changes nothing and succeeds.
-- Tests: `project-file-mutation-links.test.ts` has 17 tests: links in the
-  middle, final links, dangling links, links inside the project, a root given
-  through a link, two links to one target, a file and a link to it, a hard
-  link, the same name, and a case-only rename. The case-only test runs on this
+- The case-only test runs on this
   case-insensitive filesystem. Together with `project-file-mutations`: 27 pass.
 
 ## #20446 — masked browser values
@@ -141,19 +129,15 @@ Unchanged from revision 1. `type=password` and computed
 - No other production Git spawn was found in `packages/server/src`, `apps/standalone-server/src` or
   `apps/desktop/src/main` (search for `'git'` as a process command). The
   agents' own Git commands are outside Solus spawns and are not changed.
-- Tests: `git-bare-discovery-guard.test.ts` (10) and
-  `git-bare-guard-callers.test.ts` (5). The callers test drives
+- The callers test drives
   `runDeviceCommand`, `DeviceRunSources.prepare` through the real runner
   (clone, upload-pack fetch, checkout), `defaultSpawn`, `setupAdoptProject`
   (refused fixture and adopted checkout), and `setupCloneProject` (the
   spawned arguments). Its fixture is a Git folder whose own config names
   another work tree and an origin. Without the guard Git follows it; the
   fixture asserts this before the tests.
-- ADR updated: `docs/adr/0002-git-bare-repository-discovery.md`.
 
-**Runner:** under `bun test`, a test file below this checkout's `tests/`
-cannot read child-process output (the parent confirmed this with
-`scripts/test-unit.ts`). Use
+Use
 `sh plans/t3-performance-review-2026-10-19/run-server-git-tests.sh`. It copies
 each Git test to a new temporary folder with absolute imports and runs it from
 the repository root, so `bunfig.toml` and `tests/preload.ts` apply. It covers
@@ -184,7 +168,7 @@ in other dirty launcher work. `codex-compact`, `codex-steering` and
 ## Files
 
 New: `codex-native-children.ts`, `git/bare-repository-guard.ts`,
-`docs/adr/0002-git-bare-repository-discovery.md`, tests
+tests
 `codex-native-child-lifetime`, `provider-events-background-outcome`,
 `project-file-mutation-links`, `browser-snapshot-masked-values`,
 `git-bare-discovery-guard`, `git-bare-guard-callers`, and

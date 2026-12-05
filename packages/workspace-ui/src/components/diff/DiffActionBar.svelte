@@ -9,25 +9,14 @@
   import { formatComboText } from "../../lib/keybindings/match";
 
   interface Props {
-    /** Tab that owns the queued comments and receives current-session feedback. */
     tabId?: string;
-    /** Currently-viewed file — used for "Send to new session" context. */
     filePath?: string | null;
-    /** Raw diff for the current scope. */
     diffText?: string;
-    /** "feature/x vs main" — optional branch context for the fresh-session prompt. */
     branchContext?: string;
-    /** Called after a successful submit so the parent can close the diff panel. */
     onSubmitted?: () => void;
-    /** Called before sending — lets the parent auto-save any pending inline comment. */
     beforeSend?: () => void;
-    /** If the parent has an in-progress (typed but unsaved) inline comment, bump the count. */
     pendingInlineDraft?: boolean;
-    /** Feedback for a detached review target must start a fresh session. The
-     *  current-session button is hidden because that conversation does not own
-     *  the reviewed change. */
     feedbackToNewSession?: boolean;
-    /** Checkout and host for a detached review's fresh feedback session. */
     feedbackSessionTarget?: {
       workingDirectory: string;
       gitContext: GitCheckout | null;
@@ -59,17 +48,9 @@
   let composerRef: ReturnType<typeof PromptComposer> | null = $state(null);
   let useWorktree = $state(false);
   let collapsed = $state(true);
-  // The bar used to carry two send buttons — an arrow that replied here and a
-  // split arrow that opened a fresh session — so the destination was a property
-  // of *which button you hit*. One send, and the destination is a state you can
-  // see and change before you press it. ⌘⇧↵ still forces a new session, so the
-  // one-keystroke path did not get longer.
   let startNewSession = $state(false);
   const toNewSession = $derived(feedbackToNewSession || startNewSession);
 
-  // A fresh session can be given its own checkout, so the worktree choice only
-  // means something on that path — offer it whenever the source is a real repo
-  // that isn't already inside a worktree.
   const showWorktree = $derived(
     toNewSession && !!checkoutGit(sess?.run) && !checkoutGit(sess?.run)?.worktreePath,
   );
@@ -83,8 +64,6 @@
     if (count > previousInlineCount) collapsed = false;
     previousInlineCount = count;
   });
-  // When sending is enabled purely by queued comments (empty message), the
-  // generic "Reply…" placeholder hides what the send button will actually do.
   const placeholder = $derived.by(() => {
     const n = diffComments.length;
     if (n > 0 && generalComment.trim().length === 0) {
@@ -93,7 +72,6 @@
     return toNewSession ? "Send to a new session…" : "Reply to the agent…";
   });
 
-  /** Composer picks that differ from the session's effective config. */
   function changedConfig(payload: PromptComposerSubmit) {
     const current = statusBar.ctxFor(targetTabId);
     const providerChanged = payload.provider !== current.activeAgent;
@@ -187,9 +165,6 @@
     {placeholder}
   >
     {#snippet afterPicker()}
-      <!-- Icon toggles rather than a labelled switch, matching the plan review
-           bar: the destination and its checkout read as two states of the send,
-           and the row keeps the width for the model chip's label. -->
       {#if !feedbackToNewSession}
         <TooltipUI.Root>
           <TooltipUI.Trigger>

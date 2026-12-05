@@ -24,7 +24,6 @@ export async function reportStatus(paths: RuntimePaths, log: (line: string) => v
   if (!running) return
   const cloudMachine = readCloudMachineRecord(paths.dataDir)
   if (cloudMachine) {
-    // A cloud host refuses the local socket, so nothing below can be asked.
     log(`Solus Cloud: cloud host of organization ${cloudMachine.registration.organizationId}`)
     log(`  ${cloudMachine.tunnel ? describeReach(cloudMachine.tunnel, cloudMachine.reach, cloudMachine.registration.hasManagedCompute === true) : 'Not linked yet'}`)
     log('  See the machine in the Solus console for live status.')

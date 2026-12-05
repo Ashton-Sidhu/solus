@@ -11,13 +11,6 @@ export interface HostLoadOfHost {
   readonly load: HostLoad;
 }
 
-/**
- * The machine load of each host this phone is connected to (docs/host-load-warnings.md).
- * Reading a host's `load` fact watches it while the connection is open; a drop
- * clears it, so a disconnected host's last reading never shows as current.
- * Upstream reads `hostPressure` from its server config; a Solus host sends it
- * as a host fact instead.
- */
 export function useHostLoads(): readonly HostLoadOfHost[] {
   const [hostLoads, setHostLoads] = useState<HostLoadOfHost[]>([]);
   useEffect(() => {
@@ -26,7 +19,6 @@ export function useHostLoads(): readonly HostLoadOfHost[] {
       const loads: HostLoadOfHost[] = [];
       const hosts = solus.registry.hosts();
       for (const host of hosts) {
-        // Never dial a host only to read its load.
         if (solus.connections.readiness(host.id).readiness !== "ready") continue;
         const facts = solus.connections.connection(host.id)?.facts;
         if (!facts) continue;

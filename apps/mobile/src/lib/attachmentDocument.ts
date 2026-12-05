@@ -24,12 +24,10 @@ import { attachmentDocumentPresentation } from "./attachmentDocumentPresentation
 
 const isLocalUri = (uri: string) => /^(file|content):/.test(uri);
 
-/** Signed asset URLs live for an hour; treat anything older than this as worth re-minting. */
 const STALE_URL_MS = 5 * 60_000;
 
 interface AttachmentTextKey {
   readonly uri: string;
-  /** When a remote `uri` was signed; null for local files. */
   readonly authorizedAt: number | null;
   readonly environmentId: EnvironmentId | null;
   readonly resource: AssetResource;
@@ -41,7 +39,6 @@ async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
   if (isLocalUri(key.uri)) {
     return readFilePreviewResponse({ ok: true, body: new File(key.uri).readableStream() }, signal);
   }
-  // Reauthorize before source reads; the opening URL may have expired.
   let target = key.uri;
   if (key.authorizedAt === null || Date.now() - key.authorizedAt > STALE_URL_MS) {
     const refreshed =
@@ -69,8 +66,7 @@ class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError
   },
 ) {}
 
-// Plain-object keys compare structurally (Effect `Equal`/`Hash`). Unmounting the
-// last reader interrupts the read, which aborts the fetch.
+
 const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
   Atom.make(
     Effect.tryPromise({
@@ -88,7 +84,6 @@ const noAttachmentText = Atom.make(
   AsyncResult.initial<{ text: string; truncated: boolean }, AttachmentTextReadError>(),
 ).pipe(Atom.withLabel("attachment-text:none"));
 
-/** Captured bytes never resolve against the workspace. */
 export function useAttachmentDocument(input: {
   readonly name: string;
   readonly mimeType: string;
@@ -184,7 +179,6 @@ export function useAttachmentDocument(input: {
     kind,
     ...presentation,
     uri,
-    /** Native viewers resolve their own fresh URL from this instead of reusing `uri`. */
     resource,
     content,
     table,

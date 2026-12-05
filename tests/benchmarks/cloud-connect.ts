@@ -1,17 +1,3 @@
-/**
- * How long a client waits to talk to a cloud host (an Uplink tunnel route).
- *
- * A real host sits behind a TCP proxy that adds a fixed one-way delay, the way
- * the relay adds the distance client → edge → host. The account site that mints
- * host tokens answers after one round trip. Each case dials as production does:
- * through `HostLink`, whose route choice (`chooseRoute`) checks every route at once
- * before each dial. Each case measures, from `start()`, when the socket is accepted
- * and when the first queued RPC is answered.
- *
- * Run with: bun tests/benchmarks/cloud-connect.ts [oneWayMs] [--skip-direct]
- *
- * No benchmark touches live Solus data: the host runs in memory on loopback.
- */
 import { plugin } from 'bun'
 import { Database } from 'bun:sqlite'
 import { createServer, type Server as HttpServer } from 'node:http'
@@ -20,8 +6,7 @@ import type { WsTransport as WsTransportType } from '@solus/client-core/ws-trans
 import type { HostLink as HostLinkType } from '@solus/client-core/host-link'
 import type { HostRoute } from '@solus/contracts/host-routes'
 
-// The server's websocket module reaches the database module, which imports
-// `node:sqlite`; Bun has none, so the same stand-in the unit tests use.
+
 plugin({
   setup(build) {
     build.module('node:sqlite', () => ({ exports: { DatabaseSync: Database }, loader: 'object' }))
@@ -40,7 +25,6 @@ const ONE_WAY_MS = Number(process.argv[2] ?? 40)
 const RTT_MS = ONE_WAY_MS * 2
 const ITERATIONS = 5
 const INSTALLATION_ID = 'bench-host'
-/** A non-routable address: a direct route that a client away from home cannot reach. */
 const UNREACHABLE_DIRECT = 'http://10.255.255.1:7777'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -61,7 +45,6 @@ async function startHost(): Promise<{ url: string; close: () => void }> {
   const transport = attachWebSocketTransport(http, server, {
     clientEvents: new ClientEventRegistry(),
     requireAuth: true,
-    // A real host takes a grant in the handshake at every dial while it lives.
     doors: {
       admitCredential: async (credential) => credential.kind === 'access-token' && credential.token.startsWith('grant:')
         ? { ok: true, principal: { kind: 'owner', via: 'grant', userId: 'user_1', deviceId: 'device_1', expiresAt: Date.now() + 600_000, deviceLabel: 'Solus cloud' } }
@@ -75,7 +58,6 @@ async function startHost(): Promise<{ url: string; close: () => void }> {
   return { url: `http://127.0.0.1:${address.port}`, close: () => { transport.close(); http.close() } }
 }
 
-/** The relay: every byte reaches the far side `ONE_WAY_MS` later, in order. */
 async function startRelay(hostUrl: string): Promise<{ url: string; close: () => void }> {
   const { port } = new URL(hostUrl)
   const relay: TcpServer = createTcpServer((client) => {
@@ -94,7 +76,6 @@ async function startRelay(hostUrl: string): Promise<{ url: string; close: () => 
 }
 
 let grantCounter = 0
-/** The account site: one round trip for a host token, kept until it ends, as `OAuthSession` keeps it. */
 function accountGrants(): () => Promise<string | null> {
   let kept: string | null = null
   return async () => {
@@ -105,7 +86,6 @@ function accountGrants(): () => Promise<string | null> {
   }
 }
 
-/** Whether a route answers `/health` as the bench host: `ServerConnections.answersAsHost`. */
 async function answersAsHost(url: string, signal: AbortSignal): Promise<boolean> {
   return (await readHostHealth(fetch, url, signal))?.installationId === INSTALLATION_ID
 }
@@ -115,7 +95,6 @@ interface Dial {
   link: HostLinkType
 }
 
-/** Wires a transport and its link the way `ServerConnections` does. */
 function dial(routes: HostRoute[]): Dial {
   let transport!: WsTransportType
   transport = new WsTransport({
@@ -130,7 +109,6 @@ function dial(routes: HostRoute[]): Dial {
 
 interface Sample { acceptedMs: number; firstRpcMs: number }
 
-/** Resolves when the link reaches `ready`, with the time it took since `started`. */
 function whenConnected(link: HostLinkType, started: number): Promise<number> {
   return new Promise((resolve) => {
     const poll = () => (link.readiness === 'ready' ? resolve(performance.now() - started) : setTimeout(poll, 1))
@@ -155,7 +133,6 @@ async function measureRedial(routes: HostRoute[]): Promise<Sample> {
   const { transport, link } = dial(routes)
   link.start()
   await transport.invoke('connectionsGetServerInfo', [])
-  // A network change: the standing socket is gone and the link redials now.
   ;(transport as unknown as { socket: { ws: WebSocket } | null }).socket?.ws.close()
   const started = performance.now()
   const firstRpc = transport.invoke('connectionsGetServerInfo', [])
@@ -190,7 +167,6 @@ report('redial after drop, tunnel only', redial)
 
 if (!process.argv.includes('--skip-direct')) {
   report('cold dial, refused direct route first', [await measure([{ kind: 'lan', url: UNREACHABLE_DIRECT }, tunnel])])
-  // A LAN address seen from another network: packets go nowhere and nothing answers.
   const silent: TcpServer = createTcpServer(() => {})
   await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve))
   const silentAddress = silent.address()

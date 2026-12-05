@@ -1,7 +1,6 @@
 import { createFileTreeIconResolver, getBuiltInSpriteSheet, type FileTreeIcons } from "@pierre/trees";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 
-// One configuration for native files, composer references, previews, and file trees.
 const customSprite = `
 <symbol id="solus-file-icon-agents" viewBox="0 0 24 24">
   <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -47,7 +46,6 @@ const tokensByName = new Map<string, FileIconToken>(FILE_ICON_TOKENS.map((token)
   ["agents", "pnpm", "video", "folder"].includes(token) ? `solus-file-icon-${token}` : `file-tree-builtin-${token}`, token,
 ]));
 
-// Pierre's semantic file colors, with separate values for light and dark UI.
 const FILE_ICON_COLORS = {
   agents: ["#84848a", "#adadb1"],
   astro: ["#a631be", "#d568ea"],
@@ -117,14 +115,12 @@ function cssIconColor(token: FileIconToken): string {
   return `light-dark(${light}, ${dark})`;
 }
 
-// Filename overrides do not receive Pierre's built-in color token. Apply the
-// same palette by icon name so tree rows and individual file icons still match.
+
 export const FILE_TREE_ICON_COLOR_CSS = [...tokensByName].map(([name, token]) =>
   `[data-item-section="icon"] [data-icon-name="${name}"] { color: ${cssIconColor(token)}; }`,
 ).join("\n");
 
-// Parse the package's static sprite once. Each file contains only its own icon,
-// with no document-global sprite or DOM lifecycle to maintain across tabs.
+
 const icons = new Map<string, string>();
 const coloredIcons = new Map<string, string>();
 for (const match of `${getBuiltInSpriteSheet("complete")}${customSprite}`.matchAll(
@@ -136,7 +132,6 @@ for (const match of `${getBuiltInSpriteSheet("complete")}${customSprite}`.matchA
 }
 
 export function resolveFileIcon(path: string) {
-  // Callers can pass an absolute host path, a Windows path, or a link position.
   const normalized = path.replace(/:\d+(?::\d+)?$/, "");
   const name = /[\\/]$/.test(normalized)
     ? "solus-file-icon-folder"
@@ -148,7 +143,6 @@ export function resolveFileIcon(path: string) {
   };
 }
 
-/** Static SVG for native image generation; it uses the same symbols as the UI. */
 export function fileIconSvg(token: FileIconToken): string {
   const name = [...tokensByName].find(([, value]) => value === token)?.[0];
   const svg = name && icons.get(name);

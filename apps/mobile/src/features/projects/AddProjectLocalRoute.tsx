@@ -6,9 +6,7 @@ export type FolderMove = { sessionId: string; from: string; onlyIfMissing?: bool
 type AddProjectLocalRouteParams = {
   readonly moveSession?: FolderMove;
   readonly environmentId?: string | string[];
-  /** Solus: the codebase that gets the folder as a root. Without it, the folder becomes a project. */
   readonly codebaseId?: string | string[];
-  /** Solus: the first folder of a new codebase. The chosen folder becomes its second folder. */
   readonly codebaseWith?: string | string[];
 };
 

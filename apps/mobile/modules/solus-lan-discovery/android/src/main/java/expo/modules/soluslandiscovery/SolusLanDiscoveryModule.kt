@@ -9,12 +9,6 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
-/**
- * The datagram half of LAN discovery (`@solus/contracts/lan-discovery`).
- * The protocol lives in TypeScript; this module only lists the local network
- * interfaces and sends one packet to many addresses, then collects the
- * answers for a fixed window.
- */
 class SolusLanDiscoveryModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SolusLanDiscovery")
@@ -27,7 +21,6 @@ class SolusLanDiscoveryModule : Module() {
   }
 }
 
-/** Wi-Fi and wired interfaces only: cellular and VPN tunnels never reach a host on the local network. */
 private fun localInterfaces(): List<Map<String, String>> {
   val result = mutableListOf<Map<String, String>>()
   val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
@@ -54,7 +47,6 @@ private fun exchange(text: String, addresses: List<String>, port: Int, windowMs:
     socket.broadcast = true
     val payload = text.toByteArray(Charsets.UTF_8)
     for (address in addresses) {
-      // An unreachable address is normal in a sweep; the others still go out.
       runCatching { socket.send(DatagramPacket(payload, payload.size, InetAddress.getByName(address), port)) }
     }
     val deadline = System.currentTimeMillis() + windowMs

@@ -116,10 +116,6 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
   );
 }
 
-/**
- * Whether a composer's draft model pick is what the thread already runs. Web sends
- * `fastMode: false` for models with a fast toggle while mobile omits it, so off counts as unset.
- */
 export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelSelection): boolean {
   const withoutFastModeOff = (selection: ModelSelection) =>
     createModelSelection(
@@ -130,7 +126,6 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
 }
 
-/** Cursor ACP can default Fast to true; T3 requires a user selection. */
 export function withImplicitFastModeDefault(
   caps: ModelCapabilities,
   modelOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
@@ -214,7 +209,6 @@ function withDescriptorCurrentValue(
   };
 }
 
-// Ultracode was a Claude effort level before it became its own toggle; that level ran at xhigh.
 export function withLegacyUltracodeEffort<
   Selections extends ReadonlyArray<ProviderOptionSelection> | null | undefined,
 >(
@@ -284,7 +278,6 @@ export function getProviderOptionStatedValue(
   );
 }
 
-/** The variant choice that sends no variant; distinct from any variant name a provider defines. */
 export const DEFAULT_VARIANT_CHOICE_ID = "t3:default";
 
 export function getProviderOptionCurrentValue(
@@ -296,10 +289,8 @@ export function getProviderOptionCurrentValue(
     return undefined;
   }
   const hasExplicitOption = selection?.options?.some((option) => option.id === descriptor.id);
-  // Reported values are display-only; callers that build dispatch options omit this context.
   const reportedValue = getReportedOptionValue(descriptor.id, selection, reportedSelection);
   if (reportedValue !== undefined) return reportedValue;
-  // Without an explicit variant none is sent, which is exactly the catalog's Default choice.
   if (
     descriptor.type === "select" &&
     descriptor.id === "variant" &&
@@ -424,7 +415,6 @@ export function normalizeModelSlug(
   return typeof aliased === "string" ? aliased : trimmed;
 }
 
-/** Custom model identifiers are provider-owned, so only trim them; never expand aliases. */
 export function normalizeCustomModelSlug(model: string | null | undefined): string | null {
   if (typeof model !== "string") {
     return null;
@@ -551,7 +541,6 @@ export function createModelSelection(
   return selections.length > 0 ? { ...base, options: selections } : base;
 }
 
-/** A model picker's pick: re-picking the current model keeps its options, another model starts without any. */
 export function pickModelSelection(
   current: ModelSelection | null | undefined,
   instanceId: ProviderInstanceId,
@@ -585,7 +574,6 @@ export function applyClaudePromptEffortPrefix(
   if (!trimmed) {
     return trimmed;
   }
-  // Prefixing slash commands prevents Claude invocation; command names allow any token without a second slash.
   if (effort !== "ultrathink" || /^\/[^\s/]+(?:\s|$)/u.test(trimmed)) {
     return trimmed;
   }

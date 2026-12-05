@@ -18,15 +18,12 @@
 
   interface Props {
     value: string;
-    /** Debounced markdown — fired off the keystroke hot path. */
     onValueChange: (md: string) => void;
-    /** Cheap synchronous per-edit signal (host marks dirty / flushes). */
     onInput?: () => void;
     pluginCommands: PluginCommandsResult;
     provider: AgentId;
     workingDirectory: string | undefined;
     onRefsChange?: (planRefs: PlanReference[], workRefs: WorkReference[]) => void;
-    /** Fired when no autocomplete menu consumed the key (e.g. Cmd+Enter submit). */
     onKeyDown?: (e: KeyboardEvent) => void;
     onPlanRefClick?: (planId: string) => void;
     onWorkRefClick?: (workId: string, title?: string) => void;
@@ -40,13 +37,11 @@
     placeholder?: string;
     readOnly?: boolean;
     dictation?: boolean;
-    /** Caps the editor height; content scrolls past it (inline composers). */
     maxHeight?: number;
     class?: string;
     style?: string;
     menuPlacement?: "up" | "down";
     useRelativeFilePaths?: boolean;
-    /** Mount the hover-to-grab block drag handle. Off for the task description. */
     dragHandle?: boolean;
   }
 
@@ -95,8 +90,6 @@
     () => docEl?.getCursorRect() ?? null,
   );
 
-  // The reference-autocomplete machine, with the `/` channel off — the document
-  // editor's own block-command menu owns `/`. Only @ and # insert references here.
   const ac = new UnifiedAutocompleteController({
     readOnly: () => readOnly,
     tabId: () => session.activeTabId,
@@ -115,9 +108,6 @@
     getEditor: () => autocompleteEditor,
   });
 
-  // Reference nodes first, then any host-supplied extensions (e.g. comments).
-  // Derived so the reactive `extraExtensions` prop is tracked; DocumentEditor
-  // reads it once at init.
   const allExtensions: AnyExtension[] = $derived([
     ...referenceExtensions,
     ...extraExtensions,
@@ -129,7 +119,6 @@
 
   function handleEditorReady(editor: Editor) {
     onEditorReady?.(editor);
-    // Emit refs already present in the starting value (setContent fires no update).
     ac.syncRefs();
   }
 
@@ -144,13 +133,10 @@
     return e.defaultPrevented;
   }
 
-  // ─── Exposed methods ───
 
   export function focus() {
     docEl?.focus();
   }
-  /** Latest markdown (mode-aware), flushing any pending debounce. For hosts that
-   *  read content on submit/blur rather than the debounced `onValueChange`. */
   export function getMarkdown(): string {
     return docEl?.getCurrentMarkdown() ?? "";
   }
@@ -163,7 +149,6 @@
   export function toggleMode() {
     docEl?.toggleMode();
   }
-  // This imperative component API intentionally hides the child component instance.
   // oxlint-disable-next-line solus/no-pass-through-wrappers
   export function getEditor(): Editor | null {
     return ed();

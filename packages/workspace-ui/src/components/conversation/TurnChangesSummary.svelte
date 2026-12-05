@@ -6,11 +6,6 @@
   import { turnSnapshotFor, turnWindow } from "./lib/turn-snapshot";
   import type { Turn } from "./lib/turns";
 
-  /**
-   * What one settled turn changed, under the turn. The run host's checkpoint
-   * comes first; a turn read from the session's cloud copy, which the run host
-   * has no checkpoint of, reads its diff from Solus Cloud.
-   */
   let { tabId, sessionId, turns, turnIdx, turnSnapshots }: {
     tabId: string;
     sessionId: string;
@@ -28,8 +23,6 @@
 
 {#if snapshot && snapshot.filesChanged > 0}
   {@const scope = { kind: "turn", index: snapshot.index } as const}
-  <!-- Stands off the turn it reports on: the summary is a footnote to
-       the turn's last message, not the next line of it. -->
   <div class="flex justify-center pt-3">
     <DiffSummaryCard
       {tabId}

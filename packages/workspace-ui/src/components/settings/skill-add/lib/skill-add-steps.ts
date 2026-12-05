@@ -2,43 +2,30 @@ import type { SkillProgressEvent, SourceSkillsFailure } from '@solus/contracts/s
 import type { RemoteSkill } from '@solus/contracts/types'
 import type { TimelineStepCopy, TimelineStepState } from '../../../ui/timeline'
 
-/**
- * Adding skills is three steps for every source (docs/skills.md): Source
- * (a skills.sh search, a GitHub repository, or a website), Choose, and
- * Install. These answers are what the horizontal timeline shows for each.
- */
 export type SkillAddPhase = 'source' | 'choose' | 'install' | 'done'
 
-/** One chosen skill during and after an install. */
 export type SkillRowState = 'queued' | 'working' | 'done' | 'failed'
 
-/** Settings installs on a host; the agent profile adds a reference each host installs later. */
 export type SkillAddVerb = 'Install' | 'Add'
 
 export interface SkillAddView {
   phase: SkillAddPhase
   verb: SkillAddVerb
-  /** A search or a source read is running. */
   reading: boolean
-  /** `owner/repo` or a host while one is read or after; null for a skills.sh search. */
   source: string | null
   failure: SourceSkillsFailure | null
-  /** The search answered with no skills. */
   isEmpty: boolean
-  /** The token field is open and the source has not been read with it yet. */
   waitingForToken: boolean
   progress: SkillProgressEvent | null
   resultCount: number
   selected: readonly RemoteSkill[]
   rows: readonly SkillRowState[]
-  /** Who the skills reach: the host's agents, such as "Claude Code, Codex", or the profile. */
   audience: string
 }
 
 export interface SkillAddStep {
   state: TimelineStepState
   copy: TimelineStepCopy
-  /** Fills the connector after the step while a clone reports a percentage. */
   progress?: number
 }
 
@@ -48,7 +35,6 @@ function openSource(marker: TimelineStepState['marker'], detail: string, progres
   return step
 }
 
-/** While a search or a read runs: a percentage only while Git reports one. */
 function readingSource(view: SkillAddView): SkillAddStep {
   const event = view.progress
   if (!view.source) return openSource('spinner', 'Searching skills.sh…')
@@ -111,7 +97,6 @@ export function skillAddSteps(view: SkillAddView): [SkillAddStep, SkillAddStep, 
   return [sourceStep(view), chooseStep(view), installStep(view)]
 }
 
-/** The line under a chosen skill while it installs and after. `stage` is the host's words for the skill that installs now. */
 export function skillRowDetail(skill: RemoteSkill, state: SkillRowState | undefined, verb: SkillAddVerb, error: string | undefined, stage: string | null): string {
   if (state === 'working') return stage ?? (verb === 'Install' ? 'Installing…' : 'Adding…')
   if (state === 'done') return verb === 'Install' ? `Installed · ${skill.repo}` : `Added to your profile · ${skill.repo}`
@@ -119,7 +104,6 @@ export function skillRowDetail(skill: RemoteSkill, state: SkillRowState | undefi
   return `Waiting · ${skill.repo}`
 }
 
-/** A skill already present under the same name from another source: choosing it replaces that one for every agent. */
 export interface SkillNameConflict {
   skill: RemoteSkill
   installedFrom: string | null

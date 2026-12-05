@@ -8,14 +8,8 @@ import { cn } from "../lib/cn";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { solus } from "./runtime";
 
-/** The rows shown before "Show N more", as on desktop. */
 const FIRST_ROWS = 8;
 
-/**
- * The machines this host reaches as the owner (docs/plans/host-reach.md): each
- * pairing with its health, and each introduction. Read-only: a person's machines
- * reach each other with no step. Shown to the host's local owner only.
- */
 export function ReachedMachinesSection({ hostId }: { hostId: string }) {
   const view = useListened(solus.hostReach.changes, () => solus.hostReach.viewOf(hostId));
   const [isExpanded, setIsExpanded] = useState(false);

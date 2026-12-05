@@ -85,7 +85,6 @@ export const VcsRef = Schema.Struct({
   name: GitRefName,
   isRemote: Schema.optional(Schema.Boolean),
   remoteName: Schema.optional(GitRefName),
-  // Full Git ref, for example refs/remotes/origin/feature.
   upstreamRef: Schema.optional(GitRefName),
   current: Schema.Boolean,
   isDefault: Schema.Boolean,
@@ -114,14 +113,12 @@ export type VcsStatusInput = typeof VcsStatusInput.Type;
 
 export const VcsBranchStatus = Schema.Struct({
   refName: Schema.NullOr(Schema.String),
-  /** Absent from older servers, where a removed checkout looks like a detached HEAD. */
   isRepo: Schema.optional(Schema.Boolean),
 });
 export type VcsBranchStatus = typeof VcsBranchStatus.Type;
 
 export const VcsStatusSubscriptionInput = Schema.Struct({
   ...VcsStatusInput.fields,
-  /** Passive observers receive cached remote status without retaining its refresh loop. */
   includeRemote: Schema.optional(Schema.Boolean),
 });
 export type VcsStatusSubscriptionInput = typeof VcsStatusSubscriptionInput.Type;
@@ -229,8 +226,6 @@ const VcsStatusLocalShape = {
   refName: Schema.NullOr(GitRefName),
   hasWorkingTreeChanges: Schema.Boolean,
   workingTree: Schema.Struct({
-    // Absolute worktree root on the environment that every files[].path is
-    // relative to. Absent when the server could not resolve it.
     rootPath: Schema.optional(GitFilePath),
     files: Schema.Array(
       Schema.Struct({
@@ -273,7 +268,6 @@ export type VcsStatusResult = typeof VcsStatusResult.Type;
 
 export const VcsRefreshStatusResult = Schema.Struct({
   ...VcsStatusResult.fields,
-  // Digest of the repository's refs after the refresh; absent when they could not be read.
   refsDigest: Schema.optional(TrimmedNonEmptyString),
 });
 export type VcsRefreshStatusResult = typeof VcsRefreshStatusResult.Type;
@@ -316,7 +310,6 @@ export const GitPreparePullRequestThreadResult = Schema.Struct({
   pullRequest: GitResolvedPullRequest,
   branch: GitRefName,
   worktreePath: TrimmedNonEmptyStringSchema.pipe(Schema.NullOr),
-  /** False when local commits or edits prevented a reused worktree from reaching the PR head. */
   isOnPullRequestHead: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 });
 export type GitPreparePullRequestThreadResult = typeof GitPreparePullRequestThreadResult.Type;
@@ -362,9 +355,7 @@ export const VcsPullResult = Schema.Struct({
 });
 export type VcsPullResult = typeof VcsPullResult.Type;
 
-// Git stderr can echo credentials from argv and remote URLs. Only a fixed
-// reason reaches the error and its diagnostic suffix; newer, unknown reasons
-// decode as absent through GitCommandError.
+
 export const GitCommandFailureReason = Schema.Literals([
   "authentication_failed",
   "branch_already_exists",

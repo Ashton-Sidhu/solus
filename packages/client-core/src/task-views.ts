@@ -29,7 +29,6 @@ function matchesQuery(task: IssueSummary, query: string): boolean {
     .includes(query)
 }
 
-/** Saved filters have the same meaning on every client. Board layout is a presentation choice. */
 export function tasksForSavedView<T extends IssueSummary>(
   tasks: readonly T[],
   filters: TaskViewFilters,

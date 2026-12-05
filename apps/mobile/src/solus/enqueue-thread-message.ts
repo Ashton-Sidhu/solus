@@ -8,7 +8,6 @@ type HostComposerMessage = Pick<
   "messageId" | "commandId" | "createdAt" | "text" | "context" | "dispatchMode"
 >;
 
-/** T3's enqueue completes at local persistence. Solus delivers the saved record independently. */
 export function enqueueHostThreadMessage(
   controller: Pick<ConversationController, "submit">,
   message: HostComposerMessage,
@@ -34,7 +33,6 @@ export function enqueueHostThreadMessage(
     void submission.delivered.catch(reportDeliveryError);
     return null;
   }
-  // Delivery includes the save. A save error belongs to the composer and must be reported only once.
   void submission.delivered.catch(async (error) => {
     if (await submission.saved.catch(() => false)) reportDeliveryError(error);
   });

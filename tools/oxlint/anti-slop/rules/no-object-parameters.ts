@@ -47,7 +47,6 @@ function lexicalTypeParameterNames(node: ESTree.Node): ReadonlySet<string> {
 	return names;
 }
 
-/** Ban the broad object type on function inputs, including local aliases to object. */
 export const noObjectParametersRule = defineRule({
 	meta: {
 		type: "problem",

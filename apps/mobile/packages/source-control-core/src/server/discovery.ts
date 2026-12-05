@@ -43,9 +43,7 @@ export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly executable: string;
   readonly versionArgs: ReadonlyArray<string>;
   readonly authArgs: ReadonlyArray<string>;
-  /** Asked in order while the answer is signed out; one counts only when it finds a sign-in. */
   readonly authRetryArgs?: (environment: NodeJS.ProcessEnv) => ReadonlyArray<ReadonlyArray<string>>;
-  /** Environment overrides for one auth or remote probe. */
   readonly probeEnv?: (
     args: ReadonlyArray<string>,
     environment: NodeJS.ProcessEnv,
@@ -55,7 +53,6 @@ export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   ) => ReadonlyArray<string>;
   readonly probeTimeoutMs?: number;
   readonly parseAuth: (input: SourceControlAuthProbeInput) => SourceControlProviderAuth;
-  /** `null` when the CLI holds nothing for the remote; `undefined` when its output cannot say. */
   readonly refineUnknownRemote?: (
     input: SourceControlUnknownRemoteRefinementInput,
   ) => SourceControlProviderInfo | null | undefined;
@@ -69,7 +66,6 @@ export type SourceControlApiDiscoverySpec = SourceControlDiscoverySpecBase & {
 export type SourceControlManagedCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: "managed-cli";
   readonly probe: (cwd: string) => Effect.Effect<SourceControlProviderDiscoveryItem>;
-  /** Null includes missing CLIs. Failure means unknown and must not be cached by the registry. */
   readonly refineUnknownRemote: (input: {
     readonly cwd: string;
     readonly context: SourceControlProvider.SourceControlProviderContext;
@@ -86,7 +82,6 @@ type SourceControlCliRemoteRefinementSpec = SourceControlCliDiscoverySpec & {
 };
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
-/** An API host that stalls must not hold the whole discovery answer behind it. */
 const API_PROBE_TIMEOUT = "3 seconds";
 
 function probeTimeoutMs(spec: SourceControlCliDiscoverySpec): number {
@@ -306,7 +301,6 @@ export function probeSourceControlProvider(input: {
     return first;
   });
 
-  // The auth check does not depend on the version output, so both spawn at once.
   return Effect.all(
     [
       probeCli({
@@ -330,7 +324,6 @@ export function probeSourceControlProvider(input: {
 
 const isVcsProcessSpawnError = Schema.is(VcsProcessSpawnError);
 
-/** The spawner checks cwd first, so ChildProcess NotFound identifies the executable. */
 export function isMissingExecutable(error: unknown): boolean {
   return (
     isVcsProcessSpawnError(error) &&
@@ -340,8 +333,7 @@ export function isMissingExecutable(error: unknown): boolean {
   );
 }
 
-// macOS's EBADARCH, which Node has no name for: the binary is built for another CPU, such as an
-// Intel-only `gh` on Apple Silicon without Rosetta.
+
 const BAD_CPU_TYPE_ERRNO = -86;
 
 const unavailableInstallHint = Effect.fn("discovery.unavailableInstallHint")(function* (
@@ -366,7 +358,6 @@ const unavailableInstallHint = Effect.fn("discovery.unavailableInstallHint")(fun
   return `\`${path ?? executable}\` is built for another CPU architecture, so this ${architecture} machine cannot run it. Remove or replace it. ${installHint}`;
 });
 
-/** An installed CLI whose version probe failed needs a repair, not install advice. */
 function probeFailureHint(
   probe: { readonly executable: string; readonly versionArgs: ReadonlyArray<string> },
   cause: unknown,
@@ -389,7 +380,6 @@ export const failedProbeHint = Effect.fn("discovery.failedProbeHint")(function* 
   cause: unknown,
 ) {
   const hint = yield* unavailableInstallHint(probe.executable, probe.installHint, cause);
-  // A wrong-CPU hint or an absent executable keeps its advice; other failures need repair.
   return hint !== probe.installHint || isMissingExecutable(cause)
     ? hint
     : probeFailureHint(probe, cause);
@@ -452,7 +442,6 @@ export const refineUnknownRemoteProvider = Effect.fn("refineUnknownRemoteProvide
     const results = yield* Effect.forEach(input.specs, (spec) =>
       refineWithSpec({ ...input, spec }).pipe(Effect.result),
     );
-    // An earlier integration that could not answer might have claimed this host.
     let settled = true;
     for (const result of results) {
       if (Result.isFailure(result)) settled = false;

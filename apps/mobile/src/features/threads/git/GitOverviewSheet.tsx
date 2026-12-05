@@ -75,7 +75,6 @@ export function GitOverviewSheet(props: GitOverviewSheetProps) {
   );
 }
 
-/** What a person can do with one session folder besides its Git actions (docs/plans/codebases.md §6 and §8). */
 function SessionFolderActionRows(props: {
   readonly controller: ConversationController;
   readonly folder: SessionFolder;
@@ -87,7 +86,6 @@ function SessionFolderActionRows(props: {
   const { controller, folder } = props;
   const actions = sessionFolderActions(folder);
   const [isChanging, setIsChanging] = useState(false);
-  // A promise chain, not `try` with `finally`: the React Compiler does not compile that statement.
   const change = (failureTitle: string, run: () => Promise<void>) => {
     if (isChanging) return Promise.resolve();
     setIsChanging(true);
@@ -141,7 +139,6 @@ function SessionFolderActionRows(props: {
   );
 }
 
-/** The heading of the sheet: the branch of the thread's own folder, or the name of the repository with its branch below. */
 function sheetHeading(
   repository: GitRepositoryTarget | undefined,
   branch: string,
@@ -155,16 +152,10 @@ function sheetHeading(
   };
 }
 
-/** The session's own worktree of a repository in a task folder. Null for a folder that is the original. */
 function isolatedWorktreePath(folder: SessionFolder | undefined): string | null {
   return folder && sessionFolderMark(folder) === "worktree" ? folder.path : null;
 }
 
-/**
- * The text for a thread whose working directory stands in for a plain folder in a task folder:
- * that folder has no worktree and holds links to the originals, and the host says so
- * (`taskFolderOf`).
- */
 function LinkedFolderNotice(props: { readonly environmentId: string; readonly cwd: string }) {
   const gt = useGT();
   const { cwd } = props;
@@ -201,7 +192,6 @@ function GitOverviewSheetContent(
   const environmentId = EnvironmentId.make(props.route.params.environmentId);
   const threadId = ThreadId.make(props.route.params.threadId);
   const { controller } = props;
-  // The sheet of the thread's own folder, or of one repository of the thread (docs/plans/codebases.md §8).
   const target = useCheckoutGitTarget(controller, props.route.params);
   const { repository, folder } = target;
   const repositoryParams = gitRepositoryRouteParams(repository);

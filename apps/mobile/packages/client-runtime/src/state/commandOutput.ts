@@ -5,10 +5,8 @@ import {
   type TerminalOutputState,
 } from "@t3tools/shared/terminalOutput";
 
-/** One command row's output as a client holds it. */
 export interface CommandOutputView {
   readonly output: TerminalOutputState;
-  /** False once the command settled and `output` is final. */
   readonly running: boolean;
 }
 
@@ -17,11 +15,6 @@ export const EMPTY_COMMAND_OUTPUT: CommandOutputView = {
   running: true,
 };
 
-/**
- * Applies one server frame. A `replace` carries the whole bounded tail (the
- * first frame, a viewer that fell behind, or the final output); an `append`
- * is raw terminal text normalized with the same rules the server uses.
- */
 export function applyCommandOutputFrame(
   view: CommandOutputView,
   frame: OrchestrationV2CommandOutputFrame,

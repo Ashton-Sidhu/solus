@@ -1,14 +1,4 @@
 <script lang="ts">
-  /**
-   * The approval of a found server (docs/plans/mcp-first-class.md §8.3, §8.6):
-   * the command or URL exactly as the host read it, the files, and for a
-   * `changed` server the one in use beside the one in the file. The host reads
-   * the file again at the add and refuses another entry, so the person approves
-   * what they read here. The shell follows `McpConnectDialog`, with no outline
-   * border: the shadow and the backdrop set it apart from the page. A server
-   * that runs on the host's loopback (§9.2) shows its port, its process, and
-   * what it said about itself; the add probes it as a typed URL.
-   */
   import { Dialog } from "bits-ui";
   import { TriangleAlert, X } from "@lucide/svelte";
   import type { FoundServer, Integration } from "@solus/contracts/integration-types";
@@ -20,10 +10,8 @@
 
   interface Props {
     server: FoundServer;
-    /** The integration a `changed` server would update. */
     current: Integration | null;
     projectName: string | null;
-    /** The host whose loopback a running server is on. */
     hostLabel: string;
     isAdding: boolean;
     error: string;

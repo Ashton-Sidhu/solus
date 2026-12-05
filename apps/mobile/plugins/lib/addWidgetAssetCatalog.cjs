@@ -1,6 +1,5 @@
 "use strict";
 
-// xcodebuild ignores Resources phases on expo-widgets targets; compile assets in a shell phase.
 
 const PHASE_NAME = "Compile Widget Assets";
 

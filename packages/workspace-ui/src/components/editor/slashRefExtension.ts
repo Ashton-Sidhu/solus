@@ -4,7 +4,6 @@ import { REFERENCE_ATTRIBUTE } from './reference-clipboard'
 import { tokenClassName } from './tokenStyle'
 
 export interface SlashRefAttrs {
-  /** Full slash command including leading `/` (e.g. `/init`). */
   command: string
 }
 

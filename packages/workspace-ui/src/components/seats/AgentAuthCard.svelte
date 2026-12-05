@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * A Claude Design or MCP server sign-in the person asked for with a command
-   * (docs/plans/agent-auth-commands.md). It takes the attention shell at the tail
-   * of the transcript, like the seat card, and offers the same browser prompt.
-   */
   import { KeyRound as KeyIcon, X as XIcon } from "@lucide/svelte";
   import { agentAuthStore } from "../../contexts/seats/agent-auth.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";

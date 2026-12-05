@@ -20,8 +20,6 @@ async function prepare(source: FileDragSource, signal: AbortSignal): Promise<str
   return await localApi.prepareFileDrag?.(name, await downloadSignedFile(relativeUrl, origin, signal)) ?? null
 }
 
-/** Stage with the same signed host URL as Download. The native shell receives
- * bytes only and can only drag files staged by this window. */
 export function fileDrag(node: HTMLElement, sourceFor: (target: HTMLElement) => FileDragSource | null) {
   const platform = localApi.getPlatform?.()
   if ((platform !== 'darwin' && platform !== 'win32') || !localApi.startFileDrag) return

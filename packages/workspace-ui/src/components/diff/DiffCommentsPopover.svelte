@@ -10,7 +10,6 @@
   interface Props {
     open: boolean
     comments: DiffComment[]
-    /** Line-anchored GitHub review threads, navigable alongside local comments. */
     threads?: ReviewThread[]
     anchor: HTMLElement | null
     onClose: () => void
@@ -53,8 +52,6 @@
   $effect(() => {
     if (!open) return
     recomputePosition()
-    // Scroll can fire several times per frame from nested scrollers; coalesce
-    // the getBoundingClientRect into at most one layout read per frame.
     let rafId = 0
     const queueRecompute = () => {
       if (rafId) return
@@ -90,8 +87,6 @@
     | { kind: 'comment'; comment: DiffComment }
     | { kind: 'thread'; thread: ReviewThread }
 
-  // Merge local comments and review threads into one list grouped by file,
-  // preserving first-seen path order (comments first, then threads).
   const grouped = $derived.by((): { path: string; entries: Entry[] }[] => {
     const map = new Map<string, Entry[]>()
     const push = (path: string, entry: Entry) => {

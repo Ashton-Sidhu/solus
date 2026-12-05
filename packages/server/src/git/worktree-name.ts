@@ -28,7 +28,6 @@ function worktreeNameTool(capture: (name: string) => void): AgentTool {
       name: z.string().describe('Three to six short words that name the concrete requested outcome.'),
     },
     requiresApproval: false,
-    // A deferred tool costs a tool-search turn, and the run has only two.
     alwaysLoad: true,
     execute: async (args) => {
       const { name } = worktreeNameSchema.parse(args)
@@ -44,9 +43,7 @@ export async function generateWorktreeName(
   cwd: string,
   abortSignal: AbortSignal | undefined,
   seatFor: SeatResolver | undefined,
-  /** The person's preferences: their writing model names the worktree. */
   preferences: ExecutionPreferences | undefined,
-  /** The organization the worktree's work is for; its policies govern the run. */
   organizationId: string,
 ): Promise<string | null> {
   const prompt = promptText.trim()
@@ -94,8 +91,6 @@ export async function generateWorktreeNameWith(
       model: selection.model,
       error: error instanceof Error ? error.message : String(error),
     })
-    // A run that ends in error after the tool call, such as at its turn
-    // limit, still submitted a correct name.
     if (!submitted.name?.trim()) return null
   }
 

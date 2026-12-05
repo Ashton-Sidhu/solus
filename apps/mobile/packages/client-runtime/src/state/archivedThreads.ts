@@ -50,11 +50,8 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
-  /** Live threads the tag filter hides, so archived children of hidden parents stay hidden. */
   readonly hiddenThreadKeysAtom: Atom.Atom<ReadonlySet<string>>;
-  /** Live threads, so archived children of loaded, visible parents stay visible. */
   readonly liveThreadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
-  /** Whether any connected environment hides tags, including ones outside this archive's scope. */
   readonly anyEnvironmentHidingAtom: Atom.Atom<boolean>;
   readonly labelPrefix: string;
 }) {
@@ -73,7 +70,6 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
         if (snapshot !== null) {
           snapshots.push({ environmentId, snapshot });
         }
-        // A page that has not arrived still counts, so its tags apply to children elsewhere.
         environments.push({
           environmentId,
           threads: snapshot?.threads ?? [],
@@ -85,8 +81,6 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
         }
       }
 
-      // One pass over every environment's page, so archived tasks follow parents archived elsewhere.
-      // Any connected machine may hide an unloaded parent, so the global flag decides, not the scope.
       const hidingAnywhere = get(options.anyEnvironmentHidingAtom);
       const hidden = hiddenThreadKeys(
         environments,

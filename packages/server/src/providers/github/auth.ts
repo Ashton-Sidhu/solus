@@ -9,14 +9,10 @@ const ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 const USER_URL = 'https://api.github.com/user'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
-// `repo` is intentionally coarse: OAuth Apps can't scope per-repo, and it's the
-// minimum required to read private PRs and post reviews/comments as the user.
-// `project` is mandatory for Projects v2 read/write (it is NOT covered by `repo`)
-// — without it the task panel can't read or edit native due/priority/status.
-// `read:org` and `gist` are the other minimum scopes gh validates when importing
-// this token through `gh auth login --with-token`.
-// The connect UI states this plainly. Migrating to fine-grained perms is a
-// GitHub-App swap behind ProviderAuth, not a rewrite of consumers.
+
+
+
+
 const SCOPE = GITHUB_OAUTH_SCOPES.join(' ')
 
 const deviceCodeResponseSchema = z.object({
@@ -63,7 +59,6 @@ async function getJson(url: string, token: string): Promise<{ status: number; bo
   }
 }
 
-/** Raised when connect() is cancelled, so consumers can distinguish it from a real failure. */
 export class ConnectCancelledError extends Error {
   constructor() {
     super('GitHub connection was cancelled.')
@@ -71,7 +66,6 @@ export class ConnectCancelledError extends Error {
   }
 }
 
-/** Sleep that resolves early when `signal` aborts, so cancellation isn't stuck waiting a poll tick. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) { resolve(); return }
@@ -88,11 +82,6 @@ async function requestDeviceCode(): Promise<DeviceCodeResponse> {
   return deviceCodeResponseSchema.parse(JSON.parse(res.body))
 }
 
-/**
- * Poll for the access token until the user authorizes, the code expires, or the
- * grant is denied. Honors GitHub's `authorization_pending` / `slow_down`
- * back-pressure protocol.
- */
 async function pollForToken(deviceCode: string, intervalSeconds: number, expiresIn: number, signal: AbortSignal): Promise<GithubStoredToken> {
   let interval = intervalSeconds
   const deadline = Date.now() + expiresIn * 1000
@@ -115,7 +104,6 @@ async function pollForToken(deviceCode: string, intervalSeconds: number, expires
       case 'authorization_pending':
         continue
       case 'slow_down':
-        // GitHub returns a new minimum interval; fall back to a +5s bump.
         interval = data.interval ?? interval + 5
         continue
       case 'expired_token':
@@ -133,18 +121,10 @@ export async function fetchLogin(token: string): Promise<{ login: string; scopes
   const res = await getJson(USER_URL, token)
   if (res.status !== 200) throw new Error(`Failed to fetch GitHub user: ${res.body}`)
   const user = githubUserSchema.parse(JSON.parse(res.body))
-  // `X-OAuth-Scopes` lists the scopes actually granted to *this* token — the
-  // authoritative source. The device-flow token-exchange `scope` echo can lag
-  // behind a re-authorization, so prefer the header (comma-separated).
   const scopes = (res.headers['x-oauth-scopes'] ?? '').trim()
   return { login: user.login, scopes }
 }
 
-/**
- * Device-flow sign-in for GitHub OAuth Apps. No client secret, no loopback
- * server — ideal for a distributed desktop binary. Returns the token with its
- * login and its real granted scopes; the caller keeps it.
- */
 export async function authorizeWithDeviceFlow(
   onUserCode: (c: DeviceCodePrompt) => void,
   signal: AbortSignal,
@@ -159,8 +139,6 @@ export async function authorizeWithDeviceFlow(
   const token = await pollForToken(device.device_code, device.interval, device.expires_in, signal)
   const { login, scopes } = await fetchLogin(token.accessToken)
   token.login = login
-  // Trust the token's real granted scopes (header) over the exchange echo, so
-  // the Projects-scope hint reflects what the token can actually do.
   if (scopes) token.scope = scopes
   return token
 }

@@ -6,34 +6,49 @@ import type { HostThreads } from './thread-directory'
 const MAX_MEMORY_PAGES = 32
 const MAX_MEMORY_BYTES = 12 * 1024 * 1024
 const MAX_MEMORY_ENTRY_BYTES = 4 * 1024 * 1024
+const HYDRATE_MEMORY_PAGES = 16
 
-/** Device copies use an L1 in-memory LRU for synchronous frame-0 opens backed
- * by the bounded SQLite response store. A scope change drops L1 entries and
- * ends every read and write opened by the previous account. */
+export interface PrefetchMatch {
+  readonly provider?: string
+  readonly projectPath?: string
+  readonly turnLimit?: number
+}
+
+interface ActivePrefetch {
+  readonly promise: Promise<SessionHistoryPage | null>
+  readonly match?: PrefetchMatch
+}
+
 export class MobileSessionCache {
   private readonly historyMemory = new MemoryByteLru<SessionHistoryPage>({
     maxEntries: MAX_MEMORY_PAGES,
     maxBytes: MAX_MEMORY_BYTES,
     maxEntryBytes: MAX_MEMORY_ENTRY_BYTES,
   })
+  private readonly serializedBytes = new WeakMap<SessionHistoryPage, number>()
   private readonly historyReads = new Map<string, Promise<SessionHistoryPage | null>>()
-  /** History pages read from the host ahead of an open, until their copy is written. */
-  private readonly historyFetches = new Map<string, Promise<SessionHistoryPage | null>>()
+  private readonly historyFetches = new Map<string, ActivePrefetch>()
 
   constructor(private readonly storage: OfflineCache, readonly scope: () => string) {}
+
+  pageBytes(page: SessionHistoryPage): number | undefined {
+    return this.serializedBytes.get(page)
+  }
 
   private readMemory(scope: string, entryId: string): SessionHistoryPage | null {
     this.historyMemory.ensureScope(scope)
     return this.historyMemory.get(entryId) ?? null
   }
 
-  private writeMemory(scope: string, entryId: string, page: SessionHistoryPage | null): void {
+  private writeMemory(scope: string, entryId: string, page: SessionHistoryPage | null, knownBytes?: number): void {
     this.historyMemory.ensureScope(scope)
     if (!page) {
       this.historyMemory.delete(entryId)
       return
     }
-    this.historyMemory.set(entryId, page, utf8Length(JSON.stringify(page)))
+    const bytes = knownBytes ?? this.serializedBytes.get(page) ?? utf8Length(JSON.stringify(page))
+    this.serializedBytes.set(page, bytes)
+    this.historyMemory.set(entryId, page, bytes)
   }
 
   forHost(hostId: string) {
@@ -53,20 +68,31 @@ export class MobileSessionCache {
       if (mem) return Promise.resolve(mem)
       const pending = this.historyReads.get(id(sessionId))
       if (pending) return pending
-      const result = read<SessionHistoryPage>(['history-items', sessionId]).then(page => {
-        if (page && this.scope() === scope) this.writeMemory(scope, id(sessionId), page)
-        return page
+      const result = this.storage.readWithSize<SessionHistoryPage | null>(hostId, key(['history-items', sessionId])).then(readResult => {
+        if (!readResult?.value || this.scope() !== scope) return null
+        this.serializedBytes.set(readResult.value, readResult.bytes)
+        this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
+        return readResult.value
       }).finally(() => {
         if (this.historyReads.get(id(sessionId)) === result) this.historyReads.delete(id(sessionId))
       })
       this.historyReads.set(id(sessionId), result)
       return result
     }
-    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => {
+    const persistHistory = (sessionId: string, page: SessionHistoryPage | null): Promise<void> => {
       this.historyReads.delete(id(sessionId))
-      if (this.scope() === scope) this.writeMemory(scope, id(sessionId), page)
-      return write(['history-items', sessionId], page)
+      if (this.scope() !== scope) return Promise.resolve()
+      if (!page) {
+        this.writeMemory(scope, id(sessionId), null)
+        return write(['history-items', sessionId], null)
+      }
+      const payload = JSON.stringify(page)
+      const bytes = utf8Length(payload)
+      this.serializedBytes.set(page, bytes)
+      this.writeMemory(scope, id(sessionId), page, bytes)
+      return this.storage.writePayload(hostId, key(['history-items', sessionId]), payload, bytes)
     }
+    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => persistHistory(sessionId, page)
     return {
       directory: () => read<HostThreads>(['directory']),
       clearDirectory: () => write(['directory'], null),
@@ -78,9 +104,7 @@ export class MobileSessionCache {
           threads, unlisted: directory.unlisted?.filter(row => pins.has(row.record.sessionId)) ?? [],
         })
       },
-      /** Reads which pages this device keeps for the host, so that `hasHistoryKey` answers true or false. */
       readKeys: () => this.storage.readResponseKeys(hostId),
-      /** True when a page is held in memory, prefetching, or stored on disk. Undefined until keys are read. */
       hasHistoryKey: (sessionId: string) => {
         if (this.scope() === scope) {
           this.historyMemory.ensureScope(scope)
@@ -89,36 +113,58 @@ export class MobileSessionCache {
         return this.historyFetches.has(id(sessionId)) ||
           this.storage.hasResponseKey(hostId, key(['history-items', sessionId]))
       },
-      /** When this device wrote its page of the session; undefined when it keeps none or the keys are not read yet. */
       historySavedAt: (sessionId: string) =>
         this.storage.responseWrittenAt(hostId, key(['history-items', sessionId])),
-      /** Synchronous L1 memory hit for frame-0 paint and zero-delay network dispatch. */
       historySync,
-      /** The page in memory or prefetching now, else the saved page on disk. */
+      warmMemory: diskHistory,
+      hydrateMemory: async (sessionIds: readonly string[]) => {
+        await this.storage.readResponseKeys(hostId)
+        if (this.scope() !== scope) return
+        let loaded = 0
+        for (const sessionId of sessionIds) {
+          if (loaded >= HYDRATE_MEMORY_PAGES || this.scope() !== scope) break
+          if (historySync(sessionId)) {
+            loaded++
+            continue
+          }
+          if (this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) !== true) continue
+          await diskHistory(sessionId).catch(() => null)
+          loaded++
+          if (loaded % 2 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0))
+        }
+      },
       history: (sessionId: string) => {
         const mem = historySync(sessionId)
         if (mem) return Promise.resolve(mem)
-        return this.historyFetches.get(id(sessionId)) ?? diskHistory(sessionId)
+        return this.historyFetches.get(id(sessionId))?.promise ?? diskHistory(sessionId)
       },
       prefetching: (sessionId: string) => this.historyFetches.has(id(sessionId)),
-      /**
-       * Reads the page of a session ahead of its open and saves it. One read of
-       * a session at a time: a second call gets the first read. `read` gets the
-       * saved page, to send the blocks it holds. `isCurrent` is false when the
-       * connection the read went on is gone: its page is then not kept.
-       */
-      prefetchHistory: (sessionId: string, readPage: (saved: () => Promise<SessionHistoryPage | null>) => Promise<SessionHistoryPage>, isCurrent: () => boolean) => {
+      inFlightPrefetch: (sessionId: string, match: PrefetchMatch): Promise<SessionHistoryPage | null> | null => {
+        const active = this.historyFetches.get(id(sessionId))
+        if (!active?.match) return null
+        if (active.match.provider !== match.provider || active.match.projectPath !== match.projectPath || active.match.turnLimit !== match.turnLimit) return null
+        return active.promise
+      },
+      prefetchHistory: (
+        sessionId: string,
+        readPage: (saved: () => Promise<SessionHistoryPage | null>) => Promise<SessionHistoryPage>,
+        isCurrent: () => boolean,
+        match?: PrefetchMatch,
+      ) => {
         const held = this.historyFetches.get(id(sessionId))
-        if (held) return held
-        const fetch: Promise<SessionHistoryPage | null> = readPage(() => diskHistory(sessionId)).then(async page => {
-          if (!isCurrent() || this.scope() !== scope) return null
-          await saveHistory(sessionId, page)
-          return page
-        }, () => null).finally(() => {
-          if (this.historyFetches.get(id(sessionId)) === fetch) this.historyFetches.delete(id(sessionId))
-        })
-        this.historyFetches.set(id(sessionId), fetch)
-        return fetch
+        if (held) return held.promise
+        const entry: ActivePrefetch = {
+          match,
+          promise: readPage(() => diskHistory(sessionId)).then(page => {
+            if (!isCurrent() || this.scope() !== scope) return null
+            void persistHistory(sessionId, page).catch(() => {})
+            return page
+          }, () => null).finally(() => {
+            if (this.historyFetches.get(id(sessionId)) === entry) this.historyFetches.delete(id(sessionId))
+          }),
+        }
+        this.historyFetches.set(id(sessionId), entry)
+        return entry.promise
       },
       saveHistory,
     }

@@ -3,15 +3,11 @@ import { relative, sep } from 'node:path'
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// A reader names the owner of the host it means (docs/plans/host-model.md
-// §3.3): the tab's host, the device, or the Run on host, through `hosts`. A
-// direct pick from `serverConnections` let stores keep one copy of a fact that
-// followed the wrong host; the usage meters and the mic both broke that way.
+
+
 const hostChoiceMethods = new Set(['runOnHostId', 'localServerId', 'localHostApi'])
 
-// The registry that answers these questions, and the readers that chose a
-// host this way before the rule: the Run on picker's own flows and the
-// device-only surfaces. Add a file here only for a new Run on or device surface.
+
 const allowedFiles = new Set([
   'apps/client/src/App.svelte',
   'apps/client/src/components/input/lib/attachments.ts',
@@ -60,7 +56,6 @@ function hostChoice(node: ESTree.MemberExpression): string | null {
   return hostChoiceMethods.has(node.property.name) ? node.property.name : null
 }
 
-/** Require a reader to get its host from its owner, not pick one directly. */
 export const explicitHostChoiceRule = defineRule({
   meta: {
     type: 'problem',

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import {
     codebasesStore,
     getWorkspaceContext,
@@ -69,33 +69,15 @@
   import { Button } from "../ui/button";
 
   interface Props {
-    /** The tab or draft this rail describes — it lives inside that view. The
-     *  rail is about where work happens, so it resolves a run from whichever it
-     *  was handed rather than requiring a conversation to exist. */
     sourceId: string;
-    /** Whether this rail belongs to a pinned split chat rather than the leading
-     *  conversation. Every piece of the rail's view state — open, and which
-     *  sections are collapsed — is stored per role, so adjusting the split
-     *  chat's rail never moves the leading one's. */
     isSplit?: boolean;
-    /** Width of the hosting conversation view. Decides whether there is room for
-     *  the rail at all, and caps it in a split too narrow to give the full
-     *  width away. */
     containerWidth: number;
-    /** Width of the whole workspace body — the same measure the session sidebar
-     *  sizes against, so the two rails match. */
     workspaceWidth: number;
-    /** The workspace width while this conversation has the workspace to itself,
-     *  so the rail folds with the session sidebar. Omitted in a split. */
     soleViewWorkspaceWidth?: number;
-    /** Temporarily minimize without changing the role's persisted preference. */
     minimized?: boolean;
-    /** The user opened the rail in a view too narrow for it to open alone. */
     revealed?: boolean;
-    /** False while the owning workspace surface is mounted but hidden. */
     active?: boolean;
-    /** Collapse the rail through its owning conversation so transient and
-     *  persisted open state stay in sync. */
+    backdrop?: Snippet;
     onCollapse: () => void;
   }
   let {
@@ -107,6 +89,7 @@
     minimized = false,
     revealed = false,
     active = true,
+    backdrop,
     onCollapse,
   }: Props = $props();
 
@@ -123,15 +106,9 @@
   $effect(() => {
     const element = sectionsElement;
     if (!outerScrollbar || !element) return;
-    // Registration reads and mutates the parent's reactive target list. Keep
-    // those implementation reads out of this element-lifecycle effect or the
-    // effect subscribes to its own write and repeatedly tears itself down.
     return untrack(() => outerScrollbar.register(element));
   });
 
-  // Both rails render the same component, so every piece of their view state is
-  // stored per role. Reading it through one pair of deriveds is what keeps a
-  // split chat's rail from moving the leading one's when either is adjusted.
   const preferOpen = $derived(
     isSplit ? settings.splitProjectPanelOpen : settings.projectPanelOpen,
   );
@@ -193,9 +170,6 @@
 
   $effect(() => () => resizeCleanup?.());
 
-  // The role owns the preference; this owns whether the current layout can
-  // honour it. Temporary minimization leaves that preference intact, so the
-  // rail returns when the secondary panel closes.
   const open = $derived(
     isProjectRailOpen(preferOpen, containerWidth, minimized, revealed, soleViewWorkspaceWidth),
   );
@@ -204,8 +178,6 @@
   const panelRun = $derived(session.runFor(sourceId));
   const panelEnvironment = $derived(environmentStore.environmentFor(panelRun));
 
-  // A link that reveals a section of this rail (the background row's Running
-  // servers) scrolls the card into view once the rail and the card are drawn.
   let handledSectionReveal = untrack(() => session.panelSectionReveal?.seq ?? 0);
   $effect(() => {
     const reveal = session.panelSectionReveal;
@@ -219,8 +191,6 @@
     });
   });
 
-  // What the person chose to show. A hidden item unmounts, and the reads that
-  // only it needs stop with it.
   const hiddenItems = $derived(settings.projectPanelHiddenItems);
   const serversShown = $derived(isSectionShown(hiddenItems, "servers"));
   const serverHostId = $derived(
@@ -231,7 +201,6 @@
   const goalShown = $derived(isSectionShown(hiddenItems, "goal"));
   const webhooksShown = $derived(isSectionShown(hiddenItems, "webhooks"));
 
-  // The project's webhooks: the section exists only while it has some.
   $effect(() => {
     if (webhooksShown) return untrack(() => webhooksStore.watch());
   });
@@ -245,9 +214,6 @@
 
   const gitCtx = $derived(panelEnvironment.checkout);
   const gitCwd = $derived(panelEnvironment.cwd);
-  // The repositories of the Git card. The folders of a session exist on its
-  // host once it has started. A draft whose working directory is no repository
-  // lists the repositories of its codebase on the run host.
   const hasStarted = $derived(
     !!panelSession && hasSessionStarted(panelSession),
   );
@@ -277,8 +243,6 @@
     },
     codebases: codebasesStore,
   });
-  // The task folder of a started session: its record names the repositories
-  // of the card, so no Git event can take one of them off it.
   const taskFolder = useTaskFolderRead({
     get active() {
       return active && open && gitShown && hasStarted;
@@ -292,13 +256,11 @@
     read: (root) => session.apiFor(sourceId).taskFolderOf(root),
   });
   const gitRepositories = $derived(
-    // A new chat has no folder, so it has no repository.
     gitShown && gitCwd
       ? gitCardRepositories({
           working: {
             path: gitCwd,
             repositoryPath: panelEnvironment.repoRoot,
-            // A dispatch has its project home on a different host.
             projectPath: isDispatch(panelRun)
               ? (panelEnvironment.repoRoot ?? gitCwd)
               : projectRoot(panelRun),
@@ -316,12 +278,6 @@
       : [],
   );
 
-  // A split chat mounts a second rail, so both instances register these ids and
-  // the dispatcher fires only the first enabled handler. Each rail arms its
-  // bindings solely while its own conversation holds focus, so the shortcut acts
-  // on the chat the user is actually in rather than always the primary one. A
-  // rail on a draft has no tab to compare against, so it arms them whenever the
-  // pane it belongs to is the one on screen.
   const focused = $derived(
     active &&
       (panelSession
@@ -329,8 +285,6 @@
         : !isSplit),
   );
 
-  // Registered here (not in GitSection) so the shortcuts keep working while
-  // the Git section is collapsed and unmounted.
   useKeybinding(
     "orb.sync",
     () => {
@@ -378,15 +332,12 @@
       refreshResetTimer = null;
     }
     refreshState = "spinning";
-    // The repository's setup (a remote added outside Solus) is read once per
-    // checkout; a person's refresh reads it again.
     if (gitCwd && gitCwd !== "~")
       void repositorySetupStore.refresh(
         session.apiFor(sourceId),
         serverHostId,
         gitCwd,
       );
-    // Floor the spin at one full rotation so a fast refresh still reads.
     const [result] = await Promise.all([
       environmentStore.refreshEnvironment(session, {
         sourceId,
@@ -404,15 +355,12 @@
     }, 1400);
   }
 
-  // The menu of what the panel shows: from the header button, a right-click,
-  // or the context-menu key (Shift+F10) anywhere in the panel.
   let itemsMenuOpen = $state(false);
   let serverUrlsOpen = $state(false);
   let itemsMenuAnchor = $state<PanelMenuAnchor | null>(null);
   let customizeButton = $state<HTMLButtonElement | null>(null);
 
   function openItemsMenuAt(event: MouseEvent) {
-    // A text field keeps its own menu (spelling, paste).
     if (
       event.target instanceof Element &&
       event.target.closest("input, textarea, [contenteditable]")
@@ -533,9 +481,8 @@
   maxWidth={SIDEBAR_MAX_WIDTH}
   isResizing={dragWidth !== null}
   background="var(--solus-container-bg)"
+  {backdrop}
 >
-  <!-- The menu listeners catch a right-click or the context-menu key from any
-       control inside; the region itself takes no focus. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={sectionsElement}
@@ -564,8 +511,6 @@
         />
       </PanelSection>
     {:else}
-      <!-- Environment is hidden. The panel's controls and the window's drag
-           band stay, in a bar with no card. -->
       <div
         class="workspace-titlebar flex min-h-6 shrink-0 items-center justify-end px-1.5"
       >
@@ -573,7 +518,6 @@
       </div>
     {/if}
     {#if allPanelItemsHidden(hiddenItems, shell.supportsNativeSettings)}
-      <!-- Every section is hidden: say so, and give the way back. -->
       <div
         class="flex flex-col items-start gap-2 px-1.5 text-(--solus-text-tertiary)"
       >
@@ -588,10 +532,6 @@
         </span>
       </div>
     {/if}
-    <!-- The card shows for a repository, and for a folder that holds
-         repositories: it then lists them, and its Git rows work in the chosen
-         one. With no repository at all, the card is only the way in: the
-         Environment section above already names the folder. -->
     {#if gitShown && (gitCtx || showsRepositoryRows(gitRepositories) || (gitSetupShown && !isUnconfiguredCwd(gitCwd)))}
       <PanelSection
         title="Git"
@@ -623,11 +563,7 @@
         />
       {/key}
     {/if}
-    <!-- The section exists only while a goal is set. It owns its own card
-         because the header controls share edit/confirm state with the body. -->
     {#if goalShown && panelSession?.goal}
-      <!-- Only ever reached with a session behind it — a goal is something a
-           conversation has, so the section names that conversation. -->
       <GoalSection
         sessionId={panelSession.id}
         collapsed={collapsedSections.goal}
@@ -696,21 +632,11 @@
     flex: 1;
     min-height: 0;
     flex-direction: column;
-    /* The rail is the same surface as the conversation view beside it — no tray,
-       no recess — so the section cards separate themselves with a hairline. The
-       even gutter still makes a collapsed section read as a gap, not a shorter
-       list. The surface itself is painted once, by the SidePanel root below:
-       --solus-container-bg carries alpha in dark mode over a transparent
-       window, so a second coat here would read lighter than the conversation
-       card. */
     gap: 0.5rem;
     padding: 0.5rem;
     overflow-y: auto;
     overscroll-behavior-y: contain;
     scrollbar-gutter: stable;
-    /* Row labels: 13px with a precise pointer, 14px on touch. Supporting text
-       (counts, durations, reset times) steps down to the dense rung on its own
-       element. */
     font-size: 0.8125rem;
     line-height: 1.1875rem;
   }
@@ -720,8 +646,6 @@
     }
   }
 
-  /* At the rail's narrow measure the fixed gutter is a large share of
-     the column, so the cards give chrome back to their content. */
   @container (max-width: 17rem) {
     .project-sections {
       gap: 0.375rem;
@@ -782,7 +706,6 @@
     }
   }
 
-  /* Result states win over the tiny-icon hover color. */
   .tiny-icon.is-success,
   .tiny-icon.is-success:hover {
     color: var(--solus-status-complete);

@@ -1,9 +1,6 @@
-// The news a pull request watch woke the agent with, read back from the wake's
-// own text (docs/plans/pr-watch.md §12). The host writes the wake as one prompt
-// (`prs/pr-watch-rules.ts` `wakeText`), and a history row keeps no origin, so
-// the text is what every client has — live and after a reload alike. The
-// first line is the watch's signature; `tests/unit/pull-request-watch-wake.test.ts`
-// runs the host's template through this reader so the two cannot drift.
+
+
+
 
 export type PullRequestWatchNewsKind =
   | 'checks-failed'
@@ -17,21 +14,14 @@ export type PullRequestWatchNewsKind =
 
 export interface PullRequestWatchNews {
   kind: PullRequestWatchNewsKind
-  /** The checks or remarks the news names, or the minutes the head waited for
-   *  a check; null for news that names no count. */
   count: number | null
 }
 
 export interface PullRequestWatchWake {
   number: number
   url: string
-  /** Each kind of news once, in the order the wake lists it. */
   news: PullRequestWatchNews[]
-  /** The watch ended with this wake: the pull request closed, the remarks
-   *  limit was reached, or the host could not read it. */
   ended: boolean
-  /** The news needs the agent: a failure, a conflict, a close, or an end the
-   *  agent did not ask for. */
   attention: boolean
 }
 
@@ -51,8 +41,6 @@ const NEWS_LINES: ReadonlyArray<readonly [RegExp, PullRequestWatchNewsKind]> = [
 
 const ATTENTION_NEWS = new Set<PullRequestWatchNewsKind>(['checks-failed', 'conflicting', 'closed'])
 
-/** The wake this prompt is, or null for any other prompt. Reads only the first
- *  line before it commits, so a transcript of ordinary prompts pays nothing. */
 export function pullRequestWatchWake(text: string): PullRequestWatchWake | null {
   const trimmed = text.trimStart()
   const firstLine = trimmed.slice(0, trimmed.indexOf('\n') === -1 ? undefined : trimmed.indexOf('\n'))
@@ -63,8 +51,6 @@ export function pullRequestWatchWake(text: string): PullRequestWatchWake | null 
   const update = UPDATE_LINE.exec(firstLine)
   if (!update) return null
   const news: PullRequestWatchNews[] = []
-  // The failed checks and the remarks are listed one per indented line below
-  // their heading, with "and N more" past the host's limit.
   let listing: PullRequestWatchNews | null = null
   for (const line of trimmed.split('\n')) {
     const heading = NEWS_LINES.find(([pattern]) => pattern.test(line))
@@ -107,8 +93,6 @@ function headingCount(kind: PullRequestWatchNewsKind, line: string, pattern: Reg
   }
 }
 
-/** The names in "build, test (ubuntu, 20), and 3 more": a comma inside a
- *  matrix job's parentheses does not part two names. */
 function namedCount(list: string): number {
   const more = /, and (\d+) more$/.exec(list)
   const names = more ? list.slice(0, more.index) : list
@@ -153,8 +137,6 @@ function endWords(wake: PullRequestWatchWake): string {
   return wake.news.length === 0 ? 'could not be read, stopped watching' : 'stopped watching'
 }
 
-/** The wake in a few words, for the row's tooltip and a screen reader:
- *  "2 checks failed, 1 new comment". */
 export function pullRequestWatchWakeSummary(wake: PullRequestWatchWake): string {
   const words = wake.news.map(newsWords)
   if (wake.ended) words.push(endWords(wake))
@@ -163,11 +145,8 @@ export function pullRequestWatchWakeSummary(wake: PullRequestWatchWake): string 
 
 export type PullRequestWatchMarkTone = 'failing' | 'passing' | 'pending' | 'review' | 'quiet'
 
-/** One piece of news as an icon and a short figure, for the folded row. Each
- *  client picks the icon by `kind` and the colour by `tone`. */
 export interface PullRequestWatchMark {
   kind: PullRequestWatchNewsKind | 'stopped'
-  /** Shown beside the icon: a count, "12m", or empty. */
   figure: string
   tone: PullRequestWatchMarkTone
 }
@@ -183,7 +162,6 @@ const MARK_TONE = {
   merged: 'passing',
 } satisfies { [Kind in PullRequestWatchNewsKind]: PullRequestWatchMarkTone }
 
-/** The wake as marks: ✕ 2 · 💬 3 · stopped, in the order the wake lists it. */
 export function pullRequestWatchWakeMarks(wake: PullRequestWatchWake): PullRequestWatchMark[] {
   const marks: PullRequestWatchMark[] = wake.news.map((item) => ({
     kind: item.kind,

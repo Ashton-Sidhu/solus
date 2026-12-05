@@ -35,7 +35,6 @@ export type VoiceInputPhase =
   | "post-processing"
   | "error";
 
-/** Which known failure `error` describes, so clients label it without reading the text. */
 export type VoiceInputErrorCode =
   | "microphone-blocked"
   | "draft-unavailable"
@@ -100,12 +99,7 @@ export type VoiceInputControllerDependencies = {
   readonly configureRecording: () => Promise<void>;
   readonly releaseRecording: () => Promise<void>;
   readonly deleteRecording: (uri: string) => void;
-  /** Keep a recording whose transcription failed so the next start retries it without recording again. */
   readonly retryFailedRecording?: boolean;
-  /**
-   * Optional cleanup of the transcript before insertion. Returning null skips it for this
-   * recording; a failure falls back to the raw transcript.
-   */
   readonly postProcess?:
     | ((
         transcript: string,
@@ -119,7 +113,6 @@ export type VoiceInputControllerDependencies = {
     selection: { readonly start: number; readonly end: number },
   ) => void;
   readonly onStateChange: (state: VoiceInputState) => void;
-  /** Resolves error copy in the UI language; English when omitted. */
   readonly resolve?: MFunctionType;
 };
 
@@ -137,14 +130,12 @@ const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "cmn", "yue", "th", "lo", 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
-// Where `position` in `before` lands in `text`, placed after anything inserted at it.
 function mapPosition(before: string, text: string, position: number, suffixFirst: boolean) {
   const shared = Math.min(before.length, text.length);
   const matchesFromEnd = (offset: number) =>
     before[before.length - 1 - offset] === text[text.length - 1 - offset];
   let prefix = 0;
   let suffix = 0;
-  // Matching is per UTF-16 unit; never let a boundary split a surrogate pair.
   const scanSuffix = (limit: number) => {
     while (suffix < limit && matchesFromEnd(suffix)) suffix += 1;
     if (suffix > 0 && isLowSurrogate(before.charCodeAt(before.length - suffix))) suffix -= 1;
@@ -174,8 +165,6 @@ export function resolveTranscriptCommit(
   }
 
   const { text } = current;
-  // An edit made while recording (a citation, a paste) is never replaced. The edit's position is
-  // ambiguous over repeated text, so insert after the selection under both extreme alignments.
   const unchanged = text === captured.text;
   const end = unchanged
     ? captured.selection.end
@@ -643,8 +632,6 @@ export class VoiceInputController {
         this.skipPostProcessingRequested = false;
         const rawTranscript = transcript;
         try {
-          // Skip resolves immediately with the raw transcript; the abort signal tells the
-          // provider request to stop but its settlement is not awaited.
           transcript = await Promise.race([
             cleanup,
             new Promise<string>((resolve) =>

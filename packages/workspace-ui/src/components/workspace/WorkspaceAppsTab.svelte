@@ -8,11 +8,9 @@
   import type { WorkspaceLedger } from "./lib/workspace-ledger.svelte";
   import type { WorkspaceAppItem } from "./lib/workspace-apps";
 
-  /** The Apps tab of the Workspace page: the apps of every connected host, in the ledger's date buckets. */
   interface Props {
     ledger: WorkspaceLedger;
     onOpen: (item: WorkspaceAppItem) => void;
-    /** Opens the Manage page of the app, on the section a problem leads to. */
     onManage: (item: WorkspaceAppItem, section?: AppManageSection) => void;
   }
   let { ledger, onOpen, onManage }: Props = $props();

@@ -20,28 +20,17 @@ import { isAbsolutePath } from "@t3tools/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];
 
-/** One tracked Git repository a thread reaches. */
 export interface ThreadRepositoryScope {
   readonly scopeId: CheckpointScopeId;
-  /** Display name. */
   readonly name: string;
-  /** Stable identity; matches `ThreadTurnDiff.repositories[].repositoryPath`. */
   readonly repositoryPath: string;
-  /** The repository folder on the environment's disk; file paths resolve against it. */
   readonly cwd: string;
-  /**
-   * The repository folder from the thread's folder, `/`-separated; starts with `../` outside it.
-   * Absent when the two folders share no root.
-   */
   readonly relativePath?: string;
 }
 
-/** What one turn changed in one repository. `files` paths are relative to the repository. */
 export interface TurnRepositoryChanges extends ThreadRepositoryScope {
-  /** May be a prefix of the changed files when `filesTotal` is set. */
   readonly files: ChangedFiles;
   readonly filesTotal?: OrchestrationV2CheckpointFileTotals;
-  /** The turn changed this repository, but nothing was recorded before it to compare with. */
   readonly baselineMissing: boolean;
 }
 
@@ -50,26 +39,20 @@ interface ChangedFileList {
   readonly filesTotal?: OrchestrationV2CheckpointFileTotals | undefined;
 }
 
-/** A turn's own files plus its repositories; `ThreadCheckpointSummary` has this shape. */
 export interface TurnChangesSource extends ChangedFileList {
   readonly repositories?: ReadonlyArray<TurnRepositoryChanges> | undefined;
 }
 
 export interface TurnChanges {
-  /** Files changed in the thread's own folder, relative to it. */
   readonly rootFiles: ChangedFiles;
   readonly repositories: ReadonlyArray<TurnRepositoryChanges>;
-  /** Across the thread's folder and every repository. */
   readonly totals: OrchestrationV2CheckpointFileTotals;
 }
 
-/** One patch of a turn diff. Its file paths are relative to `relativePath`. */
 export interface TurnDiffSection {
   readonly key: string;
   readonly name: string;
-  /** Null for the thread's own folder. */
   readonly repositoryPath: string | null;
-  /** Empty for the thread's own folder. */
   readonly relativePath: string;
   readonly diff: string;
 }
@@ -87,18 +70,12 @@ export function isRepositoryCheckpointScope(
   return typeof scope.repositoryPath === "string";
 }
 
-/** Scopes whose checkpoints belong to a repository, never to the thread's own timeline. */
 export function repositoryCheckpointScopeIds(
   scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "repositoryPath">>,
 ): ReadonlySet<CheckpointScopeId> {
   return new Set(scopes.flatMap((scope) => (isRepositoryCheckpointScope(scope) ? [scope.id] : [])));
 }
 
-/**
- * What a rewind to `checkpoint`, the thread's own rewind target, can restore on disk: every file,
- * only the repositories of a task folder whose project folder has no snapshot, or nothing.
- * The server refuses a file rewind this does not offer.
- */
 export function rewindFileRestore(input: {
   readonly projection: Pick<OrchestrationV2ThreadProjection, "checkpoints" | "checkpointScopes">;
   readonly checkpoint: Pick<OrchestrationV2Checkpoint, "status" | "appRunOrdinal"> | undefined;
@@ -151,7 +128,6 @@ function relativeFolderPath(from: string, to: string): string | undefined {
   );
 }
 
-/** Whether a `/`-separated path from a folder stays inside that folder. */
 export function isRelativePathInsideFolder(relativePath: string): boolean {
   return relativePath !== ".." && !relativePath.startsWith("../") && !isAbsolutePath(relativePath);
 }
@@ -178,7 +154,6 @@ function byNameThenPath(left: ThreadRepositoryScope, right: ThreadRepositoryScop
   );
 }
 
-/** The repositories a thread reaches, by name and then path. */
 export function threadRepositoryScopes(
   projection: Pick<OrchestrationV2ThreadProjection, "checkpointScopes">,
 ): ReadonlyArray<ThreadRepositoryScope> {
@@ -198,8 +173,7 @@ export function threadRepositoryScopes(
     .sort(byNameThenPath);
 }
 
-// Rows compare a turn's repositories by identity, so an unchanged turn keeps the same objects
-// while later turns append checkpoints.
+
 const changesByCheckpoint = new WeakMap<
   OrchestrationV2Checkpoint,
   {
@@ -213,10 +187,6 @@ const turnChangesByFirst = new WeakMap<
   ReadonlyArray<TurnRepositoryChanges>
 >();
 
-/**
- * Per run, the repositories it changed, by name and then path. A run that changed none has no
- * entry. Unchanged runs keep their array across calls.
- */
 export function deriveTurnRepositoryChanges(
   projection: Pick<OrchestrationV2ThreadProjection, "checkpoints" | "checkpointScopes">,
 ): ReadonlyMap<RunId, ReadonlyArray<TurnRepositoryChanges>> {
@@ -280,7 +250,6 @@ export function deriveTurnRepositoryChanges(
   return stable;
 }
 
-/** Totals for a file list that may be a prefix of what changed. */
 function changedFileTotals(list: ChangedFileList): OrchestrationV2CheckpointFileTotals {
   if (list.filesTotal !== undefined) return list.filesTotal;
   let additions = 0;
@@ -292,7 +261,6 @@ function changedFileTotals(list: ChangedFileList): OrchestrationV2CheckpointFile
   return { count: list.files.length, additions, deletions };
 }
 
-/** A turn's changed files: the thread folder's own, then each repository's, with totals. */
 export function turnChanges(turn: TurnChangesSource): TurnChanges {
   const repositories = turn.repositories ?? NO_REPOSITORY_CHANGES;
   const totals = { ...changedFileTotals(turn) };
@@ -305,23 +273,14 @@ export function turnChanges(turn: TurnChangesSource): TurnChanges {
   return { rootFiles: turn.files, repositories, totals };
 }
 
-/**
- * Whether a turn has changes to show. The thread folder's own checkpoint need not be ready: a
- * plain folder holding repositories never has one, and its turns still change those repositories.
- */
 export function turnHasChanges(turn: TurnChangesSource): boolean {
   return turn.files.length > 0 || (turn.repositories?.length ?? 0) > 0;
 }
 
-/** A repository file's path from the thread's folder, as the turn diff sections name it. */
 export function repositoryFilePath(relativePath: string, filePath: string): string {
   return relativePath === "" || relativePath === "." ? filePath : `${relativePath}/${filePath}`;
 }
 
-/**
- * The patches of a turn diff, the thread folder's own first. Empty patches are left out, so a
- * diff without repositories gives its one patch or nothing.
- */
 export function turnDiffSections(
   diff: {
     readonly diff: string;
@@ -359,10 +318,6 @@ export function turnDiffSections(
   ];
 }
 
-/**
- * The repository section a thread-relative path belongs to, and the path inside that repository.
- * Null for a file of the thread's own folder.
- */
 export function repositorySectionForPath(
   sections: ReadonlyArray<TurnDiffSection>,
   filePath: string,
@@ -379,33 +334,22 @@ export function repositorySectionForPath(
   return match;
 }
 
-/** How many repository sections a thread shows before the rest fold behind "Show N more". */
 export const THREAD_REPOSITORY_SECTIONS_VISIBLE = 4;
 
-/** A tracked repository the user asked to see in a thread, besides those the thread changed. */
 export interface PinnedThreadRepository {
-  /** The tracked folder's path; matches `ThreadRepositoryScope.repositoryPath`. */
   readonly repositoryPath: string;
   readonly name: string;
 }
 
-/** One repository a thread shows Git state and actions for. */
 export interface ThreadRepositorySection {
-  /** Stable across renders and reorders; the repository's path. */
   readonly key: string;
   readonly name: string;
-  /** The folder Git commands run in. */
   readonly cwd: string;
-  /**
-   * Pinned sections can be removed; changed ones stay for as long as the thread has them. A
-   * `worktree` section is the thread's own worktree of that repository.
-   */
   readonly origin: "pinned" | "changed" | "worktree";
 }
 
 export interface ThreadRepositorySections {
   readonly visible: ReadonlyArray<ThreadRepositorySection>;
-  /** Folded away until the user asks for them. Clients render and subscribe for none of these. */
   readonly hidden: ReadonlyArray<ThreadRepositorySection>;
 }
 
@@ -414,17 +358,12 @@ const NO_SECTIONS: ThreadRepositorySections = Object.freeze({
   hidden: Object.freeze([]),
 });
 
-/**
- * The repositories a thread changed, most recently changed first. A repository no turn has a
- * checkpoint for yet sorts last, by name.
- */
 export function threadChangedRepositories(
   projection: Pick<OrchestrationV2ThreadProjection, "checkpoints" | "checkpointScopes">,
 ): ReadonlyArray<ThreadRepositoryScope> {
   const scopes = threadRepositoryScopes(projection);
   if (scopes.length < 2) return scopes;
   const lastChange = new Map<CheckpointScopeId, number>();
-  // A repository scope's ordinal is the run's; a loaded snapshot is not in capture order.
   for (const checkpoint of projection.checkpoints) {
     if (checkpoint.runId === null) continue;
     const latest = lastChange.get(checkpoint.scopeId) ?? -1;
@@ -432,23 +371,16 @@ export function threadChangedRepositories(
       lastChange.set(checkpoint.scopeId, checkpoint.ordinalWithinScope);
     }
   }
-  // `scopes` is by name already, and the sort is stable.
   return [...scopes].sort(
     (left, right) => (lastChange.get(right.scopeId) ?? -1) - (lastChange.get(left.scopeId) ?? -1),
   );
 }
 
-/** A repository whose uncommitted and branch changes a thread can show. */
 export type ThreadGitRepository = Pick<ThreadRepositoryScope, "repositoryPath" | "name" | "cwd">;
 
-/**
- * Every repository a thread can read Git changes of: the ones it changed first, then the rest of
- * its task folder's worktrees, or of the project's tracked repositories when it runs in place.
- */
 export function threadGitRepositories(input: {
   readonly changed: ReadonlyArray<ThreadGitRepository>;
   readonly taskFolder: Pick<TaskFolder, "repositories"> | null;
-  /** The project's folders, for a thread in the project folder itself; null otherwise. */
   readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state">> | null;
   readonly threadCwd: string | null;
 }): ReadonlyArray<ThreadGitRepository> {
@@ -465,7 +397,6 @@ export function threadGitRepositories(input: {
             : [],
         );
   if (reached.length === 0) return input.changed;
-  // A checkpoint scope keeps the folder it was captured in, which a moved thread has left.
   const reachedByPath = new Map(
     reached.map((repository) => [repository.repositoryPath, repository]),
   );
@@ -478,10 +409,6 @@ export function threadGitRepositories(input: {
   ];
 }
 
-/**
- * A task folder's repositories, each bound to its worktree: changed ones first, then the rest.
- * A changed repository inside one of those worktrees, such as a submodule, follows them.
- */
 function taskFolderSections(
   taskFolder: Pick<TaskFolder, "repositories" | "root">,
   changed: ReadonlyArray<ThreadRepositoryScope>,
@@ -521,23 +448,12 @@ function taskFolderSections(
   return [...worktrees, ...inside];
 }
 
-/**
- * The repository sections of a thread: pinned ones in the order they were pinned, then the ones
- * the thread changed. `threadCwd` is the thread's own folder, which has its own Git controls.
- *
- * A thread with a `taskFolder` lists that folder's repositories instead, changed or not, and
- * never a pin or a changed repository outside it: those would be someone else's checkout.
- */
 export function threadRepositorySections(input: {
   readonly changed: ReadonlyArray<ThreadRepositoryScope>;
   readonly pinned: ReadonlyArray<PinnedThreadRepository>;
   readonly threadCwd: string | null;
   readonly showAll: boolean;
   readonly taskFolder?: Pick<TaskFolder, "repositories" | "root"> | null | undefined;
-  /**
-   * False for a thread that reaches no tracked repository: a project that tracks none, or a
-   * single worktree. It lists what it changed, such as a submodule, and no pin.
-   */
   readonly reachesTracked?: boolean | undefined;
 }): ThreadRepositorySections {
   const sections: ThreadRepositorySection[] = [];
@@ -567,7 +483,6 @@ export function threadRepositorySections(input: {
   };
 }
 
-/** Adds a pin at the end; pinning a repository twice keeps its place. */
 export function pinThreadRepository(
   pinned: ReadonlyArray<PinnedThreadRepository>,
   repository: PinnedThreadRepository,
@@ -585,7 +500,6 @@ export function unpinThreadRepository(
   return next.length === pinned.length ? pinned : next;
 }
 
-/** The tracked Git repositories a thread can still add: not its own folder, not shown yet. */
 export function pinnableThreadRepositories(input: {
   readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state">>;
   readonly sections: ThreadRepositorySections;
@@ -601,7 +515,6 @@ export function pinnableThreadRepositories(input: {
   );
 }
 
-/** The tracked Git repositories a task folder has no worktree for yet. */
 export function addableTaskFolderRepositories(input: {
   readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state">>;
   readonly taskFolder: Pick<TaskFolder, "projectRoot" | "repositories">;
@@ -618,16 +531,12 @@ export function addableTaskFolderRepositories(input: {
   );
 }
 
-/** A tracked Git repository a new worktree thread can get a worktree of. */
 export interface WorktreeRepositoryChoice {
-  /** The tracked folder's path; what `workspaceStrategy.repositories[].path` takes. */
   readonly repositoryPath: string;
   readonly name: string;
-  /** The folder from the project folder, `/`-separated, when it sits inside it. */
   readonly relativePath?: string;
 }
 
-/** A project's tracked Git folders, in the project's order. */
 export function worktreeRepositoryChoices(input: {
   readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state">>;
   readonly projectRoot: string;
@@ -650,27 +559,14 @@ export function worktreeRepositoryChoices(input: {
 }
 
 export interface WorktreeRepositorySelection {
-  /** Chosen tracked paths, in the choices' order. */
   readonly selected: ReadonlyArray<string>;
-  /** Short text for the control that opens the checklist. */
   readonly label: string;
-  /** Nothing is selected only because the project tracks too many to take them all by default. */
   readonly needsChoice: boolean;
-  /**
-   * What the launch sends as `workspaceStrategy.repositories`. Undefined until the user chooses,
-   * so the server applies its own default.
-   */
   readonly strategyRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
 }
 
-/**
- * Which repositories a new worktree thread takes. Without a choice it mirrors the server: all of
- * them up to `TASK_FOLDER_DEFAULT_REPOSITORIES_MAX`, none above. Chosen paths the project no
- * longer tracks are dropped once its folders are known.
- */
 export function resolveWorktreeRepositorySelection(
   input: {
-    /** Null while the project's tracked folders are still loading. */
     readonly choices: ReadonlyArray<WorktreeRepositoryChoice> | null;
     readonly chosen: ReadonlyArray<string> | undefined;
   },
@@ -712,15 +608,12 @@ export function resolveWorktreeRepositorySelection(
   };
 }
 
-/** What a collapsed repository section shows; null until the first status arrives. */
 export interface RepositorySectionSummary {
-  /** Null on a detached HEAD. */
   readonly branch: string | null;
   readonly isRepository: boolean;
   readonly changedFiles: number;
   readonly insertions: number;
   readonly deletions: number;
-  /** The branch's pull request, from the last remote read anyone made of this folder. */
   readonly pullRequest: NonNullable<VcsStatusResult["pr"]> | null;
 }
 

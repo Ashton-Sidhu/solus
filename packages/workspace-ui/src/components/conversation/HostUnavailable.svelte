@@ -10,15 +10,8 @@
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import { Button } from "../ui/button";
+  import { runHostReadinessAction } from "./lib/host-readiness-action";
 
-  /**
-   * A conversation's host, when it is not ready (docs/plans/host-readiness.md).
-   *
-   * - `whisper`: inside the grace. One quiet line over the composer, which stays.
-   * - `card`: past the grace. One statement of what happened and the one thing
-   *   to do takes the composer's place; the transcript above stays readable.
-   *   The details to debug the host or send to support wait behind Details.
-   */
   interface Props {
     serverId: string;
     variant: "whisper" | "card";
@@ -31,7 +24,6 @@
   const label = $derived(serversStore.hostFor(serverId)?.label ?? "This host");
   const isWaiting = $derived(isWaitingForHost(readiness.readiness));
 
-  // "Last seen 4 min ago" must not go stale while the host stays away.
   let now = $state(Date.now());
   $effect(() => {
     if (variant !== "card") return;
@@ -53,11 +45,8 @@
   }
 
   function act(action: HostReadinessAction) {
-    if (action === "retry") {
-      serversStore.retry(serverId);
-      if (detailsOpen) serversStore.checkConnection(serverId);
-    } else if (action === "start") void serversStore.startManagedHost(serverId);
-    else serversStore.openAddServer(serversStore.servers.find((server) => server.id === serverId)?.url ?? "");
+    runHostReadinessAction(serverId, action);
+    if (action === "retry" && detailsOpen) serversStore.checkConnection(serverId);
   }
 </script>
 

@@ -36,13 +36,6 @@
   import { surfaceLabel, type SurfaceTitleSources } from "./lib/surface-labels";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
 
-  /**
-   * The companion pane's strip: one tab per surface the destination opened
-   * beside it (docs/plans/companion-surfaces.md). Shown whenever the
-   * companion pane is open, so one surface already reads as a tab. It is the
-   * pane's header: maximize and hide sit at its end, and the surfaces under it
-   * draw no cluster of their own (`underStrip`).
-   */
   interface Props {
     pane: PaneEntry;
   }
@@ -52,7 +45,6 @@
   const sidebarStore = getSessionSidebarStore();
   const router = session.router;
 
-  // Every route has a glyph, so a lookup never falls through.
   const ICONS = {
     chat: ChatIcon,
     draft: ChatIcon,
@@ -93,21 +85,16 @@
     appName: (serverId, slugOrId) => appRowOf({ serverId, slug: slugOrId })?.app.name,
   };
 
-  /** The app a surface shows: a link names no host, so the first connected host that has it. */
   function appRowOf(params: { serverId?: string; slug: string }): AppRow | undefined {
     const hostId = params.serverId ?? appsStore.hostOf(params.slug);
     return hostId ? appsStore.find(hostId, params.slug) : undefined;
   }
 
   let menu = $state<{ index: number; x: number; y: number } | null>(null);
-  // A page paints its own background up to the pane's top edge, so the strip
-  // over it takes the same one rather than the framed pane's stepped-back tone.
   const activeIsPage = $derived(
     ROUTES[pane.surfaces[pane.activeSurfaceIndex]?.name ?? "chat"].ownsTitlebarChrome === true,
   );
 
-  // What the "+" menu opens beside: the leading conversation, or the draft it
-  // is composing. Its changes and files are what a new tab shows.
   const leadingSourceId = $derived(
     router.destination.name === "draft" ? router.destination.params.draftId : session.activeTabId,
   );
@@ -115,7 +102,6 @@
     router.destination.name === "chat" && !!checkoutPlace(session.sessionFor(session.activeTabId)?.run)?.path,
   );
   const canOpenFiles = $derived(!!leadingSourceId && !!session.runFor(leadingSourceId));
-  // What the leading conversation produced or linked; a draft has made nothing yet.
   const leadingSessionId = $derived(
     router.destination.name === "chat" ? session.sessionFor(session.activeTabId)?.id : undefined,
   );
@@ -134,14 +120,12 @@
   }
   let stripEl: HTMLDivElement | undefined = $state();
 
-  // The active tab stays in view when the strip scrolls.
   $effect(() => {
     const index = pane.activeSurfaceIndex;
     const tab = stripEl?.querySelector<HTMLElement>(`[data-surface-index="${index}"]`);
     tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
-  /** The strip hides its scrollbar, so a vertical mouse wheel scrolls it sideways. */
   function onWheel(event: WheelEvent) {
     if (!stripEl || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     if (stripEl.scrollWidth <= stripEl.clientWidth) return;
@@ -158,7 +142,6 @@
     requestInputFocus();
   }
 
-  /** A conversation or a draft can lead; the other surfaces cannot. */
   function canMoveToMain(ref: RouteRef): boolean {
     return ROUTES[ref.name].placement === "either";
   }
@@ -186,7 +169,6 @@
     menu = { index, x: event.clientX, y: event.clientY };
   }
 
-  /** Arrow keys move between tabs; the focused tab is the active one. */
   function onKeydown(event: KeyboardEvent) {
     const count = pane.surfaces.length;
     let next: number | null = null;
@@ -208,7 +190,6 @@
     session.maximizedPaneId = maximized ? null : pane.id;
   }
 
-  /** Hide the pane and keep its tabs; the open-in-split key brings them back. */
   function hidePane() {
     router.hideCompanion();
     requestInputFocus();
@@ -239,8 +220,6 @@
     {@const Icon = ICONS[surface.name]}
     {@const appRow = surface.name === "app" ? appRowOf(surface.params) : undefined}
     {@const label = surfaceLabel(surface, titles)}
-    <!-- One pill per surface: the glyph doubles as its close button, which
-         shows an × while the pointer is over the tab. -->
     <div
       class="group/tab flex h-7 max-w-44 min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded-md pr-2 pl-1.5 text-workspace-chrome pointer-coarse:h-9 {isActive
         ? 'bg-accent text-foreground'
@@ -327,7 +306,6 @@
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </div>
-  <!-- Outside the scroller, so they stay put however many tabs are open. -->
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}

@@ -37,21 +37,16 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
     issueEnvironment.candidates({ ...target, input: { ...target.input, query: needle } }),
   );
   const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
-  // The atom carries a closed sheet's picks to the next one; this sheet's own live here.
   const [stored, setStored] = useAtom(issueLabelPicksFamily(issueParamsKey(route.params)));
-  // Picks against an older read are dropped once, when the sheet opens.
   const [picks, setPicks] = useState(() =>
     detail ? issuePicksFor(stored, detail, false) : noIssuePicks<IssueLabelCandidate>(),
   );
   const own = detail ? issuePicksFor(picks, detail, true) : noIssuePicks<IssueLabelCandidate>();
-  // What was last sent is read from the atom, so a write that fails while this sheet is open is
-  // sent again when it closes.
   const current = { ...own, written: stored.basis === detail ? stored.written : null };
   const draft = current.draft;
   const allowed = access?.labels === true;
   const applied = new Set(detail?.labels.map((label) => label.name));
   const filter = query.trim().toLowerCase();
-  // Host order, not applied-first: re-sorting on toggle would move the row out from under a tap.
   const labels = new Map<string, IssueLabelCandidate>(
     (result.data?.labels ?? []).map((label) => [label.name, label]),
   );
@@ -77,7 +72,6 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
         void update({ ...target, input: { ...target.input, labels } }).then((response) => {
           const failure = issueCommandError(response);
           if (failure === null) return refreshIssueLists(target.environmentId);
-          // Picks made after this write was sent are kept.
           setStored((latest) => issuePicksAfterFailedWrite(latest, sent));
           Dialog.alert(m(msg("Couldn't change labels")), failure);
         });
@@ -95,7 +89,6 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
         title: label.name,
         ...(label.description ? { subtitle: label.description } : {}),
         leading: <PullRequestLabelDot color={pullRequestLabelColor(label.color)} />,
-        // Sent when the sheet closes; a failure puts the tracker's answer back.
         selected: isSelected(draft, label.name, applied.has(label.name)),
       }))}
       allowed={allowed}

@@ -1,23 +1,11 @@
 import { diffArrays } from 'diff'
 import { z } from 'zod'
 
-/** Which frame of an artifact comparison a page is: the older body or the newer one. */
 export type ArtifactSide = 'before' | 'after'
 
-/** A frame stops reporting past this many words; a diff past it costs more than it shows. */
 const MAX_WORDS = 20_000
 
-/**
- * Marks what changed between two artifact renders. An artifact is often a
- * script that builds its page, so the comparison reads the words each frame
- * shows after it runs, not its markup. Each frame reports its words; the
- * dialog diffs them and sends back the indexes to mark. The frame paints them
- * with the CSS Custom Highlight API, which does not touch the DOM, so a page
- * that re-renders keeps working. A re-render reports again and the marks follow.
- */
 export function withChangeMarks(html: string, channel: string, side: ArtifactSide): string {
-  // A light tint and a heavy line: the line reads on any fill, so a mark on a
-  // coloured button stays legible where a solid fill turned muddy.
   const style = side === 'after'
     ? 'background-color:rgba(46,160,67,.16);text-decoration:underline 2px rgb(46,160,67)'
     : 'background-color:rgba(248,81,73,.14);text-decoration:line-through 2px rgb(229,72,77)'
@@ -36,7 +24,6 @@ function start(){report();new MutationObserver(report).observe(document.body,{su
 document.readyState==="loading"?addEventListener("DOMContentLoaded",start):start()})()</script>`
 }
 
-/** The word indexes each side should mark: words only the older body shows, and words only the newer one shows. */
 export interface ChangedWords {
   before: number[]
   after: number[]
@@ -68,8 +55,6 @@ const wordsMessageSchema = z.object({
   words: z.array(z.string()).max(MAX_WORDS),
 })
 
-/** The dialog's half of the exchange for one comparison. `channel` names the
- *  comparison, so a frame of an earlier comparison is not heard. */
 export class ArtifactChangeMarks {
   readonly #channel: string
   readonly #reports = new Map<ArtifactSide, { words: string[]; frame: MessageEventSource }>()

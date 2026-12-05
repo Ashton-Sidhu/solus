@@ -24,49 +24,30 @@ import { resolveRange, type ResolvedRange, type TimeRange } from './lib/time-ran
 import type { TurnRow, TurnSort, TurnStatusFilter } from './lib/turn-rows'
 import type { TimeSelection } from './lib/volume'
 
-/**
- * Insights in an organization's scope (docs/user/insights.md): the organization's
- * turns from Solus Cloud, as many as the caller may see (docs/insights-visibility.md:
- * Solus Cloud decides, the client only shows the answer). One per client: the
- * Insights page reads it on desktop and web, and leaving the page keeps the view.
- *
- * Every read carries a generation, so an answer to an older filter never replaces a
- * newer one. A failed read says why: signed out, not a member (`forbidden`), Solus
- * Cloud did not answer (`offline`), or an error. Offline or an error keeps the last
- * answer on screen under its notice; signed out and forbidden clear it.
- */
 
 export type OrganizationInsightsStatus = 'idle' | 'loading' | 'ready' | 'signed-out' | 'forbidden' | 'offline' | 'error'
 
-/** One turn's waterfall as the detail panel reads it. */
 export type TurnTraceRead =
   | { status: 'loading' }
   | { status: 'ready'; value: OrganizationInsightsTrace }
   | { status: 'failed'; message: string }
 
-/** An organization's turn as the detail panel shows it: the page reads it from Solus Cloud and hands it over. */
 export interface OrganizationTurn {
   read: TurnTraceRead | undefined
-  /** The turns on screen, for the turn's baselines and its session's prompts. */
   rows: TurnRow[]
   onOpenTurn: (traceId: string) => void
   onOpenSpan: (spanId: string) => void
 }
 
 export interface OrganizationInsightsPorts {
-  /** Null with no account on this client. */
   requests: () => OrganizationInsightsRequests | null
-  /** The account with its organizations; null when there is no account source. */
   readAccount: () => Promise<AccountResponse | null> | null
   now: () => number
-  /** How long a typed search waits for the next key before it reads. */
   searchDelayMs: number
 }
 
 const DEFAULT_PORTS: OrganizationInsightsPorts = {
   requests: () => {
-    // Desktop main holds the token and answers through the preload bridge; the web
-    // client signs each call with the page's own account sign-in.
     if (localApi.organizationInsightsSummary !== undefined) return localApi
     const account = cloudAccount()
     return account ? webOrganizationInsightsRequests(account.consoleUrl, account.session) : null
@@ -81,17 +62,13 @@ type Failure = Exclude<OrganizationInsightsResult<unknown>, { kind: 'ok' }>
 export const ORGANIZATION_PAGE_SIZE = 25
 
 export class OrganizationInsightsStore {
-  /** The organizations of the signed-in account; null until the account is read. */
   organizations = $state<InsightsOrganization[] | null>(null)
   organizationId = $state<string | null>(null)
 
   range = $state<TimeRange>(ORGANIZATION_DEFAULT_RANGE)
-  /** The range resolved when it was read, so a relative window does not slide between reads. */
   window = $state<ResolvedRange>({ from: 0, to: 0 })
-  /** A brush on the histogram narrows the listing to its instants. */
   selection = $state<TimeSelection | null>(null)
   statusFilter = $state<TurnStatusFilter | null>(null)
-  /** The search as typed; the reads use it once typing pauses. */
   search = $state('')
   hostId = $state<string | null>(null)
   userId = $state<string | null>(null)
@@ -103,7 +80,6 @@ export class OrganizationInsightsStore {
   errorMessage = $state<string | null>(null)
   summary = $state.raw<OrganizationInsightsSummary | null>(null)
   page = $state.raw<OrganizationInsightsPage | null>(null)
-  /** A page read in flight, beside a summary already on screen. */
   pageLoading = $state(false)
   readonly traces = new SvelteMap<string, TurnTraceRead>()
 
@@ -118,7 +94,6 @@ export class OrganizationInsightsStore {
     return this.organizations?.find((organization) => organization.organizationId === organizationId)?.name ?? null
   }
 
-  /** Reads the account's organizations, for the scope switch. A failed read keeps the last list. */
   async loadOrganizations(): Promise<void> {
     const read = this.ports.readAccount()
     if (!read) {
@@ -130,7 +105,6 @@ export class OrganizationInsightsStore {
     else this.organizations ??= []
   }
 
-  /** Shows one organization. Another organization starts from the default view; the same one reads again. */
   open(organizationId: string): Promise<void> {
     if (organizationId !== this.organizationId) {
       this.organizationId = organizationId
@@ -139,7 +113,6 @@ export class OrganizationInsightsStore {
     return this.refresh()
   }
 
-  /** Reads the summary and the page again, with a relative range resolved to now. */
   refresh(): Promise<void> {
     this.window = resolveRange(this.range, this.ports.now())
     return this.readAll()
@@ -168,7 +141,6 @@ export class OrganizationInsightsStore {
     return this.narrow(() => (this.userId = userId))
   }
 
-  /** A new order starts the list over; the summary does not change. */
   setSort(sort: TurnSort): Promise<void> {
     this.sort = sort
     return this.setPage(0)
@@ -179,7 +151,6 @@ export class OrganizationInsightsStore {
     return this.setPage(0)
   }
 
-  /** The search reads once typing pauses; each key starts the wait again. */
   setSearch(text: string): void {
     this.search = text
     if (this.searchTimer) clearTimeout(this.searchTimer)
@@ -190,7 +161,6 @@ export class OrganizationInsightsStore {
     }, this.ports.searchDelayMs)
   }
 
-  /** Another page of the same turns: the summary does not change. */
   async setPage(pageIndex: number): Promise<void> {
     if (!this.organizationId || pageIndex < 0) return
     this.pageIndex = pageIndex
@@ -210,7 +180,6 @@ export class OrganizationInsightsStore {
     return this.traces.get(traceKey(hostId, traceId))
   }
 
-  /** One turn's spans. A turn that finished does not change, so a good read is kept. */
   async readTrace(hostId: string, traceId: string): Promise<void> {
     const organizationId = this.organizationId
     const key = traceKey(hostId, traceId)
@@ -231,7 +200,6 @@ export class OrganizationInsightsStore {
     )
   }
 
-  /** What every read narrows by; a filter not in force is left out. */
   filter(): OrganizationInsightsFilter {
     const listed = this.selection ?? this.window
     const filter: OrganizationInsightsFilter = { from: listed.from, to: listed.to }
@@ -285,7 +253,6 @@ export class OrganizationInsightsStore {
     this.pageLoading = false
     this.status = result.kind
     this.errorMessage = failureMessage(result)
-    // What a person may not read, or can no longer read, leaves the screen.
     if (result.kind === 'signed-out' || result.kind === 'forbidden') {
       this.summary = null
       this.page = null
@@ -318,7 +285,6 @@ function traceKey(hostId: string, traceId: string): string {
 
 const TURN_NOT_VISIBLE = 'This turn is not one you can see, or it is no longer stored.'
 
-/** What the page says for each failure of the organization's reads. */
 export function failureMessage(result: Failure): string {
   switch (result.kind) {
     case 'signed-out':

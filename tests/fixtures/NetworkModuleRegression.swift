@@ -11,7 +11,6 @@ struct NWPath {
     case satisfied, unsatisfied
   }
 
-  // A reference inside the value models the native path's retained storage.
   final class Storage {
     let type: NWInterface.InterfaceType
     init(_ type: NWInterface.InterfaceType) { self.type = type }
@@ -52,7 +51,6 @@ final class NWPathMonitor {
     }
   }
 
-  // Already queued callbacks can run after cancellation.
   func cancel() {}
 }
 

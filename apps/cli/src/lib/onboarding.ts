@@ -21,7 +21,6 @@ export interface OnboardingDeps {
   setUpProvider(provider: Provider): Promise<boolean>
 }
 
-/** Reads and clears the code before setup starts a service process. */
 export function takeSetupLinkCode(flag: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
   const fromEnvironment = env[LINK_CODE_ENV]?.trim()
   delete env[LINK_CODE_ENV]
@@ -46,7 +45,6 @@ export async function onboard(options: OnboardingOptions, deps: OnboardingDeps):
   await offerProviders(deps)
 }
 
-/** Offers each provider's own sign-in once; skipping is always an answer. Never runs without a terminal. */
 async function offerProviders(deps: OnboardingDeps): Promise<void> {
   const prompter = deps.prompter
   if (!prompter) return

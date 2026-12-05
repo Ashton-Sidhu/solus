@@ -1,4 +1,3 @@
-/** One readable audit sentence for labels added and/or removed from a record. */
 export function labelChangeText(
   who: string,
   added: string[],

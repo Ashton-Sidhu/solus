@@ -7,7 +7,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'server-lock')
 
-/** `server.lock` in the data folder: the server that owns the folder, and where it listens. */
 export interface ServerLock {
   pid: number
   port: number
@@ -39,7 +38,6 @@ function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-/** Whether something accepts a connection on the lock's port. */
 function portAccepts(host: string, port: number, timeoutMs = 1000): Promise<boolean> {
   const target = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
   return new Promise((resolve) => {
@@ -51,30 +49,17 @@ function portAccepts(host: string, port: number, timeoutMs = 1000): Promise<bool
   })
 }
 
-/**
- * Another server that owns this data folder and still runs, or null. Two
- * servers on one folder share one SQLite database, one host identity, and one
- * set of sessions, so the second must not boot. A live process id alone is not
- * proof: Windows reuses them, so the lock's port must also answer.
- */
 export async function otherServerOnDataFolder(): Promise<ServerLock | null> {
   const existing = readLock()
   if (!existing || existing.pid === process.pid || !isAlive(existing.pid)) return null
   return (await portAccepts(existing.host, existing.port)) ? existing : null
 }
 
-/** Why a boot stopped: the folder belongs to another running server. */
 export function dataFolderInUseMessage(owner: ServerLock): string {
   return `Another Solus server (process ${owner.pid}, port ${owner.port}) is using this data folder. `
     + 'Stop that server, or start this one with SOLUS_DATA_DIR set to another folder.'
 }
 
-/**
- * Takes the single-instance lock. If a live Solus instance owns the lock,
- * returns null. Stale locks (dead PID) are reclaimed. Boot has already refused
- * a folder another server owns (`otherServerOnDataFolder`), so null here means
- * that server started in between.
- */
 export function acquireLock(host: string, port: number): { release(): void } | null {
   const stateDir = solusDir()
   if (!existsSync(stateDir)) mkdirSync(stateDir, { recursive: true })

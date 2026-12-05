@@ -47,7 +47,6 @@ type MarkdownImageHastNode = {
   children?: MarkdownImageHastNode[];
 };
 
-// Whole tags, attributes, and comments, so closing-anchor text inside them never counts as a tag.
 const RAW_HTML_TAG_PATTERN = /<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
 
 function rehypePreserveBareAnchorPlaceholders() {
@@ -59,7 +58,6 @@ function rehypePreserveBareAnchorPlaceholders() {
         const tags = new RegExp(RAW_HTML_TAG_PATTERN);
         let offset = 0;
         while (rawTextTag !== "plaintext") {
-          // Raw text ends at its closing tag even inside comment-looking text.
           const matcher = rawTextTag ? new RegExp(`</${rawTextTag}\\s*>`, "gi") : tags;
           matcher.lastIndex = offset;
           const match = matcher.exec(node.value);
@@ -110,7 +108,6 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   remarkNormalizeLinksAndTagInlineCode,
 ];
 
-// Leading whitespace is kept only where each line renders as a line.
 export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
   remarkGfm,
   remarkEndAutolinksAtScriptPunctuation,
@@ -128,15 +125,12 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
   remarkNormalizeLinksAndTagInlineCode,
 ];
 
-// Users type paths like ~/a and (~/b, which GFM's single-tilde strikethrough hides as <del>.
-// Appended after the base list, this reconfigures its remark-gfm entry; ~~double~~ still strikes.
-// Users also indent lines with spaces, which CommonMark drops from a paragraph.
+
 export const CHAT_USER_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   [remarkGfm, { singleTilde: false }],
   remarkEnableLeadingWhitespace,
 ];
 
-// Start tags an HTML parser closes an open `<p>` for.
 const CLOSES_PARAGRAPH = new Set(
   "address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li listing main menu nav ol p plaintext pre search section summary table ul xmp dd dt".split(
     " ",
@@ -150,11 +144,6 @@ interface HtmlScope {
   readonly heading: boolean;
 }
 
-/**
- * Whether the tree needs the HTML parser: raw HTML, or nesting it repairs (a footnote call in a
- * link label nests `<a>`). Otherwise it only rewrites properties as hast-util-to-parse5 does and
- * drops `data`, both repeated here, and moves blank text that renders the same.
- */
 function needsHtmlParser(node: MarkdownImageHastNode, scope: HtmlScope): boolean {
   if (node.type === "raw") return true;
   let inner = scope;
@@ -196,7 +185,6 @@ function needsHtmlParser(node: MarkdownImageHastNode, scope: HtmlScope): boolean
 
 const TOP_SCOPE: HtmlScope = { anchor: false, paragraph: false, heading: false };
 
-/** rehype-raw reparses the whole tree through an HTML parser, which most trees can skip. */
 function rehypeRawWhenPresent(this: Processor) {
   const transform = rehypeRaw.call(this) as unknown as (
     tree: MarkdownImageHastNode,
@@ -255,11 +243,6 @@ function breakLinesAroundImages(paragraph: Paragraph) {
   });
 }
 
-/**
- * Agents label screenshots with a line like `**Palette**` right above the image. CommonMark
- * joins those lines into one paragraph, which puts the image inline beside its label. An
- * image alone on its source line keeps that line; prose and inline badges still wrap.
- */
 function remarkBreakAroundImageLines() {
   return (tree: Root) => {
     const visit = (node: Root | RootContent) => {
@@ -326,15 +309,9 @@ function remarkKeepAutolinkSuffixes(): Transformer<Root> {
   };
 }
 
-// Punctuation and symbols from CJK Symbols and Punctuation and from Halfwidth and Fullwidth Forms,
-// plus the Arabic-script comma, semicolon, question mark, and full stop.
+
 const SCRIPT_PUNCTUATION = /(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]/u;
 
-/**
- * GFM runs a bare URL on until whitespace, so Chinese, Japanese, and Arabic punctuation joins it,
- * along with the rest of the sentence and any `**` that should have closed around it. A URL that is
- * ASCII up to such a mark ends there. Unicode earlier in the URL means the mark may belong to it, so it stays.
- */
 function scriptPunctuationIndex(link: Link): number {
   const label = link.children.length === 1 ? link.children[0] : undefined;
   if (label?.type !== "text" || !/^https?:\/\//i.test(link.url)) return -1;
@@ -343,7 +320,6 @@ function scriptPunctuationIndex(link: Link): number {
   return index > 0 && SCRIPT_PUNCTUATION.test(label.value.charAt(index)) ? index : -1;
 }
 
-/** GFM's text pass links bare URLs without positions; its tokenizer's links span their URL. */
 function isBareLink(link: Link, source: string): boolean {
   const start = link.position?.start.offset;
   const end = link.position?.end.offset;
@@ -357,7 +333,6 @@ function isBareLink(link: Link, source: string): boolean {
   );
 }
 
-/** Source offsets of the marks that tokenized bare URLs run past. */
 function scriptPunctuationOffsets(node: RootContent, source: string): number[] {
   if (node.type === "link") {
     const index = scriptPunctuationIndex(node);
@@ -375,7 +350,6 @@ const hasReference = (node: RootContent): boolean =>
   node.type === "footnoteReference" ||
   ("children" in node && (node.children as RootContent[]).some(hasReference));
 
-/** How many of the ascending numbers are below `value`. */
 function countBelow(sorted: readonly number[], value: number): number {
   let low = 0;
   let high = sorted.length;
@@ -387,26 +361,17 @@ function countBelow(sorted: readonly number[], value: number): number {
   return low;
 }
 
-/**
- * Parses the block's text again with a tab before each mark. The tab ends the URL as a space would,
- * so emphasis around the URL closes and later URLs and code get their own nodes. The tabs are then
- * dropped and positions mapped back to the source. Returns false and leaves the block alone when its
- * text would parse differently on its own, as a quote's continuation lines do.
- */
 function reparseAtScriptPunctuation(
   processor: Processor,
   block: Paragraph | Heading | TableCell,
   source: string,
   offsets: number[],
 ): boolean {
-  // A task item's paragraph starts at its checkbox; its first child starts after it.
   const from = block.children[0]?.position?.start;
   const to = block.children.at(-1)?.position?.end;
   if (from?.offset === undefined || to?.offset === undefined || hasReference(block)) return false;
   const base = from.offset;
   const text = source.slice(base, to.offset);
-  // A tab is the marker, a quote's `>` on a later line would read as a new quote, a list's
-  // indentation would join a code span, and only a table unescapes `\|` in code.
   if (
     text.includes("\t") ||
     /[\r\n][ ]*>/.test(text) ||
@@ -416,7 +381,6 @@ function reparseAtScriptPunctuation(
     return false;
   }
   const marks = offsets.map((offset) => offset - base);
-  // Each pass finds the next URL in a run with no spaces, like `http://a，http://b，http://c`.
   for (let attempt = 0; attempt < 16; attempt++) {
     marks.sort((a, b) => a - b);
     const tabs = marks.map((mark, index) => mark + index);
@@ -468,7 +432,6 @@ function reparseAtScriptPunctuation(
   return false;
 }
 
-/** Ends the bare URLs a reparse could not, and those GFM's text pass linked after emphasis. */
 function splitAtScriptPunctuation(node: RootContent, source: string) {
   if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
   const children = node.children as RootContent[];
@@ -481,7 +444,6 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
     const at = isBareLink(child, source) ? scriptPunctuationIndex(child) : -1;
     const label = child.children[0];
     if (at < 0 || label?.type !== "text") continue;
-    // GFM drops this punctuation from the end of a URL; remarkKeepAutolinkSuffixes restores `_` and `~`.
     const length = label.value.slice(0, at).replace(/[!"'*,.:;?_~]+$/, "").length;
     const tail: Text = { type: "text", value: label.value.slice(length) };
     const start = child.position?.start;
@@ -521,7 +483,6 @@ function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Roo
 
 function remarkLinkAbsoluteFilePaths(): Transformer<Root> {
   return (tree) => {
-    // Raw `<a>` tags are sibling html nodes, so text inside one is not under a link node.
     let rawAnchorDepth = 0;
     const visit = (node: Root | RootContent) => {
       if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
@@ -690,9 +651,6 @@ interface ImageSourceNode {
   readonly children?: ReadonlyArray<ImageSourceNode>;
 }
 
-/**
- * Collect the fallback and every theme variant so images are available to all viewers.
- */
 export function chatMarkdownImageSources(markdown: string): Array<string> {
   const sources: Array<string> = [];
   const visit = (node: ImageSourceNode) => {
@@ -717,14 +675,10 @@ export function chatMarkdownImageSources(markdown: string): Array<string> {
 
 const linkDestinationProcessor = unified().use(remarkParse).use(remarkKeepWindowsPaths);
 
-// An angle destination cannot hold an unescaped `<` or `>`, or end on a lone backslash.
 const ANGLE_DESTINATION_CONTENT = /^(?:[^\\<>]|\\.)*$/;
 
-/** Reads a destination from `extractMarkdownLinkHrefs` as the renderer's parser does. */
 export function decodeMarkdownLinkEscapes(href: string): string {
-  // Only the parser knows character references, so destinations that may have one go through it.
   if (href.includes("&")) {
-    // The extractor drops angle brackets, and only that form keeps an unmatched `)` in the path.
     const destination = ANGLE_DESTINATION_CONTENT.test(href) ? `<${href}>` : href;
     const paragraph = linkDestinationProcessor.parse(`[](${destination})`).children[0];
     const link = paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;

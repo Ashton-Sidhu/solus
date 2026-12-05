@@ -13,20 +13,13 @@ import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 
 const HEAD_BYTES = 4096
 export const MAX_SESSION_HEAD_BYTES = 4 * 1024 * 1024
-// Claude Code's `/rename` appends a `{"type":"custom-title",...}` line to the end
-// of the transcript. Read a small tail window to surface it without paying the
-// SDK's 64KB head+tail cost on every file. A rename buried before this much
-// trailing transcript (rare) is missed and the session falls back to its prompt.
+
+
 const CMD_METADATA_REGEX = /<command-(?:name|message)>[\s\S]*?<\/command-(?:name|message)>/g
 const CMD_ARGS_REGEX = /<command-args>([\s\S]*?)<\/command-args>/
 const CMD_ARGS_BLOCK_REGEX = /<command-args>[\s\S]*?<\/command-args>/g
 const CMD_NAME_REGEX = /<command-name>\s*([^<\s]+)\s*<\/command-name>/
 
-/**
- * Find a Claude transcript by the caller's path first, then by the path recorded
- * by the session index. Claude can move a transcript into an agent worktree
- * after the session starts, while a restored tab still carries the project root.
- */
 export function resolveClaudeSessionFilePath(
   projectsRoot: string,
   sessionId: string,
@@ -49,12 +42,6 @@ export function resolveClaudeSessionFilePath(
   return existsSync(fallbackFilePath) ? fallbackFilePath : null
 }
 
-/**
- * The files Claude keeps for one thread: its transcript, and everything under
- * the `<threadId>/` folder beside it (subagent transcripts and the tool results
- * that the transcript names by path). Another host needs all of them to
- * continue the thread.
- */
 export async function claudeThreadFiles(transcriptPath: string, threadId: string): Promise<ThreadFile[]> {
   const files: ThreadFile[] = [{ key: 'main', relativePath: `${threadId}.jsonl`, path: transcriptPath }]
   const folder = join(dirname(transcriptPath), threadId)
@@ -83,7 +70,6 @@ const claudeToolResultBlockSchema = z.object({
   is_error: z.boolean().optional(),
   content: z.union([
     z.string(),
-    // `passthrough` keeps an image block's source for the asset store.
     z.array(z.object({ text: z.string().optional() }).passthrough()),
   ]).optional(),
 })
@@ -116,15 +102,12 @@ const claudeTranscriptLineSchema = z.object({
   isSidechain: z.boolean().optional(),
   isMeta: z.boolean().optional(),
   subtype: z.string().optional(),
-  /** On a `compact_boundary` system line. Claude writes it in camel case here,
-   *  unlike the snake-case `compact_metadata` of the live stream. */
   compactMetadata: z.object({
     trigger: z.enum(['manual', 'auto']).optional().catch(undefined),
     preTokens: z.number().optional().catch(undefined),
     postTokens: z.number().optional().catch(undefined),
   }).optional().catch(undefined),
   parent_tool_use_id: z.string().optional(),
-  /** On the synthetic assistant line Claude writes for a failed API call. */
   error: z.string().optional().catch(undefined),
   message: z.object({
     content: z.union([z.string(), z.array(claudeContentBlockSchema)]).optional(),
@@ -135,8 +118,6 @@ const claudeTranscriptLineSchema = z.object({
     isAsync: z.boolean().optional(),
     status: z.string().optional(),
   }).optional().catch(undefined),
-  /** On an `attachment` line. A prompt sent while a turn ran is a
-   *  `queued_command` with `commandMode: 'prompt'`, and has no user line. */
   attachment: z.object({
     type: z.string(),
     prompt: z.union([z.string(), z.array(claudeContentBlockSchema)]).optional(),
@@ -469,8 +450,6 @@ export function claudeHistoryRows(line: string): SessionLoadMessage[] {
   }
 }
 
-/** Offer the last visible response in each completed turn. A running turn's
- * saved rows may already contain an assistant UUID, but it cannot be forked yet. */
 export function claudeForkResponses(messages: SessionLoadMessage[], latestTurnRunning: boolean): SessionLoadMessage[] {
   let sawResponse = latestTurnRunning
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -486,8 +465,6 @@ export function claudeForkResponses(messages: SessionLoadMessage[], latestTurnRu
   return messages
 }
 
-/** Find the assistant message immediately before the latest real user prompt.
- * Claude's resumeSessionAt option accepts only an assistant SDK message UUID. */
 export function findClaudeForkResumeId(lines: string[]): string | null {
   let lastAssistantId: string | null = null
   let resumeId: string | null = null

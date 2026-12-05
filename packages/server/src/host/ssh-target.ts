@@ -75,7 +75,6 @@ async function discoverSshTarget(): Promise<SshTarget | undefined> {
   return sshTargetFromStatus(status, user, listening, tailscaleSshEnabled)
 }
 
-/** First read resolves discovery. Later reads serve stale data while one refresh runs. */
 export function sshTarget(): Promise<SshTarget | undefined> {
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
   if (!pending) {

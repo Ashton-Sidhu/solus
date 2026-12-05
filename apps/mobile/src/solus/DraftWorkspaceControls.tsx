@@ -17,15 +17,8 @@ import { retargetNewTaskDraft } from "../state/use-composer-drafts";
 import type { DraftCodebase } from "./session-repositories";
 import { useDraftStart } from "./use-draft-start";
 
-/**
- * The base that a new worktree of a plain project folder names. The host
- * needs a base for each new worktree. No repository has a branch with this
- * name, so each repository starts from its own default branch: the control
- * says "Default branches" (docs/plans/codebases.md §7).
- */
 const REPOSITORY_DEFAULTS_BASE = "HEAD";
 
-/** The codebase of the new thread. It shows only when more than one codebase holds the folder: one codebase needs no choice. */
 function CodebaseControl(props: {
   readonly codebase: DraftCodebase;
   readonly onChoose: (codebaseId: string | null) => void;
@@ -84,12 +77,6 @@ function CodebaseControl(props: {
   );
 }
 
-/**
- * T3's workspace controls of a new thread (`NewTaskDraftScreen`), for a Solus
- * draft: the codebase, the checkout or a new worktree, the repositories of
- * the new worktree, and the branch. Each control writes the start of the run
- * (`ConversationController`), which the first prompt sends.
- */
 export function DraftWorkspaceControls(props: {
   readonly store: ConversationStore;
   readonly disabled: boolean;

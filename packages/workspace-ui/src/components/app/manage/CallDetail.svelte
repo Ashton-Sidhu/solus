@@ -12,24 +12,13 @@
   import { callFieldGroups, callJsonText, callSheetFacts, fieldGroupsMatching, type CallSheetTab } from "./lib/call-sheet";
   import { callTraceView, logLineOffset } from "./lib/trace";
 
-  /**
-   * One call of an operation with what the host kept of it (docs/plans/apps.md
-   * decision 21), as a log document: its key facts, its error, then its
-   * fields in groups with its log lines, its JSON, its trace, and the calls
-   * around it. Never a result. The call sheet shows it; a schedule's run
-   * strip shows it in place.
-   */
   interface Props {
     serverId: string;
     appId: string;
     callId: string;
-    /** The webhooks of the app: a webhook caller goes by its declared name. */
     webhooks?: AppWebhookView[];
-    /** The p95 of the calls in the query, beside the call's duration. */
     p95Ms?: number | null;
-    /** The version that runs now. */
     liveVersion?: number | null;
-    /** The calls next to this one in the log; absent where there is no log around it. */
     around?: Snippet;
     columns?: readonly CallFieldName[];
     onFilter?: (term: AppCallTerm) => void;
@@ -44,7 +33,6 @@
     return untrack(() => appsStore.callDetail.watch(hostId, id, call));
   });
   const read = $derived(appsStore.callDetail.get(serverId, appId));
-  // The store holds one call of an app at a time: the answer for another call is not this one's.
   const detail = $derived(read && read.id === callId ? read : null);
   const isMissing = $derived(read === null && appsStore.callDetail.queryFor(serverId, appId) === callId);
   const error = $derived(appsStore.callDetail.errorFor(serverId, appId));
@@ -75,7 +63,6 @@
                   <li class="grid grid-cols-[4rem_3rem_minmax(0,1fr)] items-baseline gap-x-3 py-0.5 leading-5">
                     <span class="text-right font-mono tabular-nums text-(--solus-text-tertiary)">{logLineOffset(line.atMs)}</span>
                     <span class="font-mono {line.level === 'error' ? 'text-(--failure)' : line.level === 'warn' ? 'text-(--warning)' : 'text-(--solus-text-tertiary)'}">{line.level}</span>
-                    <!-- The line is the app's own text: it keeps the code face, so a column of output lines up. -->
                     <span class="min-w-0 font-mono break-words whitespace-pre-wrap text-foreground select-text">{line.text}</span>
                   </li>
                 {/each}

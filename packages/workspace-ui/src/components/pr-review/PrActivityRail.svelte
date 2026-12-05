@@ -54,17 +54,6 @@
   import ReviewerVerdictIcon from "./ReviewerVerdictIcon.svelte";
   import type { PullRequest as IndexedPullRequest } from "../../contexts/prs/pull-request.svelte";
 
-  // The activity tab's reference rail. The status leads it: what state
-  // the pull request is in and the move that changes it; the review guide is
-  // in its ⋯ menu. Under it sit reviewers, checks, and the changed files as
-  // collapsible sections.
-  //
-  // The rail has two homes. Beside the conversation it is a pinned column.
-  // Once the reading column is too narrow to keep one, the same rail is drawn
-  // inline instead: the sections start folded under the description. The
-  // status is not drawn inline — the page's header carries the move and the
-  // facts list carries the state — so the pull request's state stays in the
-  // first screen without pushing the description out of it.
   let {
     detail,
     readiness,
@@ -92,11 +81,7 @@
     variant = "column",
   }: {
     detail: PullRequest | null;
-    /** The page's one reading of whether the pull request can land, which
-     *  the status card states and the actions act on. Null until detail. */
     readiness: MergeReadiness | null;
-    /** The indexed pull request, which holds the workflow runs that wait
-     *  for approval. The status above approves them; Checks lists them. */
     pullRequest?: IndexedPullRequest | null;
     reviewers: PrReviewer[];
     reviewersLoading: boolean;
@@ -115,17 +100,9 @@
     fixingCheckId?: string | null;
     onFixCheck?: (check: CheckItem) => void;
     onFileJump?: (path: string) => void;
-    /** Re-reads everything the rail shows. Offered beside any section that
-     *  failed to load. */
     onRetry?: () => void;
-    /** The PR's action cluster, which lives with the readiness status it acts
-     *  on. It is handed the shared readiness reading the card states. */
     actions?: Snippet<[MergeReadiness]>;
-    /** The ⋯ menu of rarely-used PR actions. It rides beside the status,
-     *  where it is always present, rather than under a cluster that a draft
-     *  or a closed PR leaves empty. */
     menu?: Snippet;
-    /** A column beside the conversation, or a block inside it. */
     variant?: "column" | "inline";
   } = $props();
 
@@ -134,13 +111,7 @@
 
   let reviewerMenuOpen = $state(false);
   let reviewerTrigger = $state<HTMLButtonElement | null>(null);
-  // Which reference sections are unfolded. Open is the resting state of a
-  // column with room to spare; inline, the sections start folded so the
-  // description is still on the first screen. Folding is a reading choice for
-  // this sitting, not a preference worth persisting. Read once on mount: a
-  // rail that moves homes is a different instance, not the same one resized.
   const startsOpen = untrack(() => variant === "column");
-  // Checks stay folded until a failure or a waiting workflow needs attention.
   let sectionOpen = $state({
     reviewers: startsOpen,
     checks: false,
@@ -148,11 +119,7 @@
   });
   type SectionKey = keyof typeof sectionOpen;
 
-  // Failing checks lead, so the rows above "Show more" always show what's
-  // broken rather than whichever the host happened to list first.
   const allChecks = $derived(orderedChecks(checks));
-  // Runs held for approval have no checks yet, so they are rows of their own
-  // above the checks. The status's move approves them.
   const waitingRuns = $derived(
     (detail && waitingWorkflowRuns(detail, pullRequest?.pendingWorkflowRuns)?.runs) || [],
   );
@@ -161,8 +128,6 @@
     checksHeadline.icon === "failed" || checksHeadline.icon === "waiting",
   );
   const hasChecksSection = $derived(allChecks.length > 0 || waitingRuns.length > 0);
-  // Open when failures or waiting runs arrive, but let the reader fold the
-  // section again.
   $effect(() => {
     if (needsAttention) sectionOpen.checks = true;
   });
@@ -171,9 +136,6 @@
     showAllChecks ? allChecks : allChecks.slice(0, CHECKS_VISIBLE_ROWS),
   );
   const hiddenCheckCount = $derived(allChecks.length - visibleChecks.length);
-  // A folded section is one line, so the next head sits close under it; the
-  // full section gap is only needed to close off an open list of rows.
-  // Drawn without the status above it, the first section needs no gap at all.
   const checksGap = $derived(
     inline ? "" : !sectionOpen.reviewers ? "" : "mt-6",
   );
@@ -194,16 +156,12 @@
     if (open) onOpenReviewerMenu?.();
   }
 
-  /** The row's one action, and the handler that carries it out — absent when
-   *  the viewer may not touch review requests on this pull request. */
   function reviewerAction(reviewer: PrReviewer) {
     const action = reviewerRowAction(reviewer.state);
     const run = action.kind === "remove" ? onRemoveReviewer : onRequestReviewer;
     return run ? { ...action, run } : null;
   }
 
-  // The file list is virtualized, so it needs a row height and a scrollport
-  // height in pixels.
   const fileRowSizes = $derived(
     changedFiles.map(fileRowHeight),
   );
@@ -225,16 +183,6 @@
   }
 </script>
 
-<!-- Section head: the whole row is the fold control — label on the left,
-     the section's one-line answer on the right, the chevron at the far edge —
-     so a folded section still says what is in it. Sentence case at the chrome
-     rung, not a letterspaced caps caption: the rail reads as quiet sections.
-
-     A raw button, not the ghost primitive. `aria-expanded` on a disclosure
-     means "this section is unfolded", and the ghost variant reads that
-     attribute as a *menu trigger* and paints `aria-expanded:bg-muted`, so
-     every open heading wore a permanent pressed chip. A section heading is a
-     semantic-only control: no fill at rest, the hover wash only. -->
 {#snippet sectionHead(label: string, key: SectionKey, trailing?: Snippet, foldable = true)}
   {#if foldable}
     <h3>
@@ -258,7 +206,6 @@
       </button>
     </h3>
   {:else}
-    <!-- Nothing to unfold: the same row, as a plain label and its answer. -->
     <h3 class="flex min-h-9 items-center gap-1.5">
       <span class="shrink-0 font-medium text-foreground">{label}</span>
       <span class="ml-auto flex min-w-0 items-center justify-end text-xs">
@@ -268,9 +215,6 @@
   {/if}
 {/snippet}
 
-<!-- A section that could not be read says so where its rows would be, and
-     offers the same retry the whole tab has — no banner over the page for one
-     request that did not answer. -->
 {#snippet loadFailure(message: string)}
   <p class="flex items-center gap-2 px-2 py-1 text-muted-foreground">
     <span class="min-w-0 flex-1">{message}</span>
@@ -286,10 +230,6 @@
   </p>
 {/snippet}
 
-<!-- The readiness glyph: the same host palette as the list's status dots, and
-     coloured only when the colour says something the headline does not. A
-     bare glyph beside the headline, not a filled disc: the card reports a
-     state, it is not a call to action. -->
 {#snippet readinessGlyph()}
   <span
     class="grid h-[1lh] shrink-0 place-items-center {tone === 'positive'
@@ -319,9 +259,6 @@
   </span>
 {/snippet}
 
-<!-- The card's text: the headline names the state, and the note under it
-     names what stands in the way. Both truncate rather than re-flow the card;
-     the full sentence stays on the title. -->
 {#snippet readinessText()}
   <div class="flex min-w-0 flex-1 flex-col">
     <h3
@@ -341,31 +278,16 @@
   </div>
 {/snippet}
 
-<!-- Fixed widths rather than a percentage clamp: the rail's contents are mono
-     paths, verdict words, and a status block whose line breaks were chosen
-     against one measure, and a rail that resizes with the pane re-breaks all
-     of them on every drag frame. Inline, it is the reading column's own
-     width, and there is nothing to pin. -->
 <aside
   class={inline
     ? "w-full text-workspace-chrome"
     : "w-[330px] shrink-0 pb-6 text-workspace-chrome"}
 >
-  <!-- The cap is what makes `sticky` safe. Pinned flush, a rail taller than the
-       scrollport never moves, so everything past the fold — the tail of an
-       expanded checks list, and all of Changed files — becomes unreachable.
-       Capping it gives the rail its own scroll instead. The negative inline
-       gutter gives its scrollbox room for the rows' hover wash and focus
-       rings, which are wider than the rail's text column. -->
   <div
     class={inline
       ? "flex flex-col"
       : "sticky top-[38px] -mx-[11px] flex flex-col px-[11px] max-h-[calc(100vh-102px)] overflow-y-auto overscroll-contain"}
   >
-    <!-- The status: what state the pull request is in and the move that
-         changes it, set straight on the canvas with no card around it — it
-         reports a state, it is not a call to action. A hairline under it
-         closes it off from the reference sections below. -->
     {#if !inline}
     <section class="shrink-0 border-b border-[var(--hairline)] pb-4">
       {#if !detail || !readiness}
@@ -381,9 +303,6 @@
           <div class="flex items-start gap-2.5">
             {@render readinessGlyph()}
             {@render readinessText()}
-            <!-- The ⋯ rides with the headline, where it is always present,
-                 rather than under a cluster that a draft or a closed PR
-                 empties. -->
             {#if menu}<span class="-mr-1 shrink-0">{@render menu()}</span>{/if}
           </div>
           {#if actions}{@render actions(readiness)}{/if}
@@ -392,16 +311,6 @@
     </section>
     {/if}
 
-    <!-- Reviewers. One row per person: their avatar, login, and the verdict as
-         a single lower-case word at the row's far edge. Hovering the row swaps
-         that word for the one thing you can do to them — take a pending
-         request back, or ask someone who has answered to look again. The two
-         share one grid cell, so the verdicts stay in a single edge whether or
-         not a row has an action.
-
-         Only while the rail is a column. Inline, the reviewers are a row of
-         the facts list under the title (PrReviewerFacts), so a folded section
-         here would be the same people twice. -->
     {#if !inline}
     <section class="mt-6">
       {#snippet reviewerCount()}
@@ -409,9 +318,6 @@
           {approvedReviewers} of {reviewers.length} approved
         </span>
       {/snippet}
-      <!-- No one requested: the head says so only when nothing under it says
-           it already. An open section with the request row needs no second
-           "none" above that row. -->
       {#snippet noReviewers()}
         <span class="text-muted-foreground">None requested</span>
       {/snippet}
@@ -427,8 +333,6 @@
             : reviewerCount,
         !(reviewersEmpty && !onRequestReviewer),
       )}
-      <!-- Folded with `hidden`, not unmounted: the rows carry hover and menu
-           state, and a fold is a reading choice, not a reason to rebuild them. -->
       <div class="-mx-2" class:hidden={!sectionOpen.reviewers}>
       {#if reviewersLoading}
         <div class="flex h-8 items-center gap-2.5 px-2">
@@ -438,7 +342,6 @@
       {:else if reviewersLoadFailed}
         {@render loadFailure("Couldn’t load reviewers.")}
       {:else if reviewers.length === 0 && !onRequestReviewer}
-        <!-- The head already says "None requested". -->
       {:else}
         <ul class="flex flex-col" role="list">
           {#each reviewers as reviewer (reviewer.login)}
@@ -447,9 +350,6 @@
             <li
               class="group/reviewer flex h-8 items-center gap-2.5 rounded-lg px-2 transition-colors hover:bg-[var(--wash-2)]"
             >
-              <!-- The verdict as an icon on the avatar's corner, in its own
-                   colour; the word stays on the title and in the
-                   accessibility tree. A pending request carries no badge. -->
               {#snippet verdict()}
                 <ReviewerVerdictIcon state={reviewer.state} size={10} />
               {/snippet}
@@ -468,8 +368,6 @@
               </span>
               <span class="grid shrink-0 items-center justify-items-end">
                 {#if action}
-                  <!-- Precise pointers reveal it on hover; touch has no
-                       hover, so the control stays visible as a glyph. -->
                   <Button
                     type="button"
                     variant="ghost"
@@ -497,10 +395,6 @@
               </span>
             </li>
           {/each}
-          <!-- Requesting is a row in the list it adds to, not an action word in
-               the section head: on an empty section that row *is* the empty
-               state, and on a full one it stays the same object in the same
-               place instead of moving once someone is listed. -->
           {#if onRequestReviewer}
             <li>
               <Button
@@ -513,8 +407,6 @@
                 aria-expanded={reviewerMenuOpen}
                 onclick={() => handleReviewerMenuOpenChange(!reviewerMenuOpen)}
               >
-                <!-- The glyph sits in the avatar column, so the row reads as
-                     the next entry of the list. -->
                 <span class="grid size-5 shrink-0 place-items-center text-muted-foreground">
                   {#if reviewerCandidatesLoading}
                     <CircleNotchIcon size={12} class="animate-spin" />
@@ -554,8 +446,6 @@
     {#if hasChecksSection}
       <section class={checksGap}>
         {#snippet checksCount()}
-          <!-- The folded section's whole answer: the rows' own status glyph,
-               then the words. -->
           <span class="flex items-center gap-1.5 tabular-nums text-muted-foreground">
             {#if checksHeadline.icon === "failed"}
               <XCircleFillIcon size={13} class="shrink-0 text-(--solus-art-negative)" aria-hidden="true" />
@@ -571,10 +461,6 @@
         {/snippet}
         {@render sectionHead("Checks", "checks", checksCount)}
 
-        <!-- Failing checks lead, then the first six rows; the rest wait
-             behind "Show more" instead of a scrollport inside the rail's own
-             scroll. Folded with `hidden`, not unmounted, so a fold keeps the
-             "Show more" choice. -->
         <div
           class="-mx-2"
           class:hidden={!sectionOpen.checks}
@@ -582,9 +468,6 @@
           aria-label="Checks"
         >
           <ul class="flex flex-col" role="list">
-            <!-- Each run held for approval: the same row as a check, with a
-                 dashed ring for a check that has not started and the word
-                 "waiting" in the duration column. -->
             {#each waitingRuns as run (run.id)}
               <li class="flex h-[30px] items-center rounded-lg transition-colors hover:bg-[var(--wash-2)]">
                 <button
@@ -636,8 +519,6 @@
                     {item.name}
                   </span>
                   <span class="sr-only">{verdict.word}</span>
-                  <!-- The duration column holds its width whether or not a row
-                       has one, so the verdicts stay in a single edge. -->
                   <span
                     class="w-[48px] shrink-0 text-right text-xs whitespace-nowrap tabular-nums text-muted-foreground"
                   >
@@ -699,15 +580,10 @@
       {/snippet}
       {@render sectionHead("Changed files", "files", fileCount)}
 
-      <!-- No churn summary here. The facts line under the title already
-           carries this pull request's totals; the per-file counts below are
-           the thing this section adds. -->
       <div class="-mx-2" class:hidden={!sectionOpen.files}>
         {#if filesLoading}
           <ul class="flex flex-col" role="list">
             {#each [0, 1, 2, 3] as i (i)}
-              <!-- The skeleton reserves the glyph slot too, so the text column
-                   does not jump left-to-right when the files land. -->
               <li class="flex items-center gap-2.5 px-2 py-[7px]">
                 <Skeleton class="size-3.5 shrink-0 rounded bg-muted" />
                 <span class="flex min-w-0 flex-1 flex-col gap-1">
@@ -720,11 +596,6 @@
         {:else if filesLoadFailed}
           {@render loadFailure("Couldn’t load the changed files.")}
         {:else}
-          <!-- Seven rows, then the section scrolls itself. A rename-heavy or
-               generated change runs to hundreds of files, and the rail is
-               pinned: without a cap the list either runs past the bottom of a
-               `sticky` column or forces the whole rail to scroll for one
-               section. -->
           <div role="group" aria-label="Changed files">
             <VirtualList
               items={changedFiles}
@@ -733,18 +604,6 @@
               keyOf={(file) => file.path}
             >
               {#snippet children(file, _index, style)}
-                <!-- Two lines behind a file-type glyph: the filename carries the
-                     churn on its own baseline, the directory sits under it.
-                     Rail paths are long and a single line would truncate the
-                     part that identifies the file. Both lines are sans: mono at
-                     this rung renders soft and reads larger than the rail
-                     around it. The directory takes the muted colour alone — an
-                     `opacity` on text drops it to grayscale antialiasing and
-                     blurs it.
-
-                     The row height comes from the list's own `style`; a file at
-                     the repository root has no directory line and gets the
-                     short height (see lib/rail-rows). -->
                 <div {style}>
                   <Button
                     type="button"

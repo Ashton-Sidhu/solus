@@ -33,15 +33,12 @@
     attachments: Attachment[]
     tabId?: string
     onRemove: (id: string) => void
-    /** Drop one mark from a browser annotation. A chip is one mark, so the row
-     *  needs a way to remove a mark that is not "remove everything I marked". */
     onRemoveMark?: (attachmentId: string, markId: string) => void
     onOpen?: (id: string) => void
     onEditImage?: (attachment: Attachment, render: () => Promise<Blob>) => Promise<void>
     onCloseImage?: () => void
     localImagePaths?: boolean
     showImagePreview?: boolean
-    /** The composer's host for media bytes that are stored there. */
     host?: Pick<HostMediaRequest, 'serverId' | 'ctx'>
   }
 
@@ -49,7 +46,6 @@
 
   let previewImageId = $state<string | null>(null)
   const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
-  // The preview steps through the draft's images in strip order.
   const previewImages = $derived(attachments.filter((attachment) =>
     attachment.type === 'image' && !attachment.needsReattach && !!imageSource(attachment)))
   const previewIndex = $derived(previewImages.findIndex((attachment) => attachment.id === previewImageId))
@@ -116,8 +112,6 @@
 
 
 {#if attachments.length > 0}
-  <!-- The row wraps; it never scrolls. A chip pushed off the end of a scroller
-       is an attachment the user cannot see they are about to send. -->
   <div class="flex flex-wrap gap-1.5">
     {#each attachments as a (a.id)}
       {@const label = attachmentLabel(a)}
@@ -128,11 +122,6 @@
       {@const isFolder = a.mimeType === 'inode/directory'}
       {@const marks = isAnnotation ? browserMarkChips(a) : []}
       {@const resourceIcon = resourceAttachments.chipIcon(a.id)}
-      <!-- One animated root per item (Svelte requires the `animate:` element to
-           be the each's only child); the branch lives inside. A browser
-           annotation is not one chip: it is one chip per mark, in pin order,
-           and each chip is self-contained — the tool, the pin, the element, and
-           the page and viewport it was marked up on. There is no second chip. -->
       <div
         animate:flip={{ duration: 150 }}
         in:scale={{ start: 0.85, duration: 120 }}
@@ -166,7 +155,6 @@
             />
           {/each}
           {#if marks.length === 0}
-            <!-- No marks: an older draft. It still has to be removable. -->
             <button
               type="button"
               onclick={() => onRemove(a.id)}
@@ -243,7 +231,6 @@
                   {uploadProgressPercent(upload.loadedBytes, upload.totalBytes)}%
                 </span>
               {:else if upload?.status === 'uploading'}
-                <!-- The host reads it (an MCP resource): no byte count to show. -->
                 <LoaderCircleIcon size={12} class="flex-shrink-0 text-(--solus-text-tertiary) motion-safe:animate-spin" />
               {/if}
             {/if}
@@ -266,8 +253,6 @@
   </div>
 
   {#if previewVideo}
-    <!-- The same lightbox as an image. The player takes its own clicks, so
-         only the backdrop closes it; Esc closes it from the keyboard. -->
     <div
       data-solus-ui
       use:portal={document.body}
@@ -280,7 +265,6 @@
       class="fixed inset-0 z-[9999] flex items-center justify-center media-backdrop p-4"
       transition:fly={{ duration: 150 }}
     >
-      <!-- Focus moves into the dialog, so Tab reaches the player's controls. -->
       <button
         type="button"
         {@attach (el) => el.focus()}

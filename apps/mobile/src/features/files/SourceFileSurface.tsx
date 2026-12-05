@@ -197,7 +197,6 @@ function useSourceFileRefresh(onRefresh: SourceFileSurfaceProps["onRefresh"]) {
       return;
     }
     setIsPullRefreshing(true);
-    // RefreshControl only needs the spinner cleared; the caller surfaces its own errors.
     await settlePromise(async () => onRefresh());
     setIsPullRefreshing(false);
   };
@@ -278,11 +277,9 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   ) : undefined;
 
   const usesLineList = !props.selectable;
-  // Android lays out a full selectable TextView on the UI thread, which can stall large files.
   const usesWebSelection = props.selectable === true && Platform.OS === "android";
   const usesTextSelection = props.selectable === true && !usesWebSelection;
 
-  // Layout effect so a pending jump is cancelled in the commit that swaps the file.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to the target line and cancels a pending jump when the file changes
   useLayoutEffect(() => {
     if (targetIndex === null || !usesLineList) {
@@ -312,7 +309,6 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     />
   );
 
-  // One native text view permits document-wide selection; virtualized rows cannot.
   const selectableBlock = usesTextSelection ? (
     <SourceText
       selectable
@@ -375,8 +371,6 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
         }),
       }}
       originWhitelist={["*"]}
-      // Android pastes copied HTML as styled text with collapsed whitespace, so copy plain text.
-      // Wrapped text reflows once the WebView reaches its final width, so scroll again then.
       injectedJavaScript={`addEventListener("copy",(event)=>{event.clipboardData.setData("text/plain",getSelection().toString());event.preventDefault();});${
         targetIndex === null
           ? ""
@@ -393,7 +387,6 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const list = (
     <LegendList
       ref={listRef}
-      // An embedded viewer sits inside another screen's scroll surface.
       renderScrollComponent={props.embedded ? undefined : NativeScrollView}
       contentInsetAdjustmentBehavior={usesAutomaticInsets ? "automatic" : "never"}
       automaticallyAdjustsScrollIndicatorInsets={usesAutomaticInsets}

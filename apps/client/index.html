@@ -3,11 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <!-- Safari tints its toolbars with this, then lays its own translucent
-         material over the result. Black is the compensated dark value; the
-         boot script below switches to the compensated light value before the
-         first paint. `toolbarTint` in settings.context restates the value on
-         every later theme change. -->
     <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -16,7 +11,7 @@
     <script>
       (function () {
         try {
-          var mode = 'system'
+          var mode = 'light'
           var profile = 'solus.personal-settings.v1:'
           var account = localStorage.getItem('solus.personal-settings.active')
           var raw = (account && localStorage.getItem(profile + account)) || localStorage.getItem(profile + 'anonymous')

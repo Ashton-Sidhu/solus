@@ -21,7 +21,6 @@
   const host = $derived(hosts.get(serverId));
   const capabilities = $derived(host.capabilityRecord);
   const isSupported = $derived(supportsSettingsSurface(capabilities, "voice"));
-  // Read only where the host transcribes: asking a server that cannot is an error row.
   const modelStatus = $derived(isSupported ? host.voiceStatus : { state: "checking" as const });
   const modelProgressPct = $derived(isSupported ? host.voiceProgressPct : null);
 
@@ -56,9 +55,6 @@
   <SettingsHostUnsupported feature="Voice features" {hostLabel} />
 {:else}
 <SettingsSection {...settingsDefinitions["voice.section-dictation"]}>
-  <!-- Dictation transcribes on this device when it has a host, else on the Run on
-       host (`hosts.transcription`). The selected host above frames only the
-       model-status surface below. -->
   <SettingsRow
     {...settingsDefinitions["voice.auto-send-transcripts"]}
   >
@@ -86,8 +82,6 @@
   </SettingsRow>
 </SettingsSection>
 
-<!-- Passed to SettingsRow only in the states they apply to, so the row doesn't
-     reserve empty slots for a retry button or progress bar that isn't there. -->
 {#snippet retryDownload()}
   <Button
     variant="outline"

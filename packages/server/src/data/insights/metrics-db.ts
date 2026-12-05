@@ -11,14 +11,6 @@ let metricsDb: DatabaseSync | null = null
 let readOnlyMetricsDb: DatabaseSync | null = null
 let abandonedTurnsClosed = false
 
-/**
- * Closes turn rows a previous run of this host left open, and answers how many.
- * A turn's row is open only while the process that started it runs, so before
- * this process writes its first span every open row belongs to a turn the host
- * stopped under. Left open, Insights would list it as running for ever. It ends
- * where its last recorded child ended, is marked interrupted, and gets its
- * measures as a turn that ended normally does.
- */
 export function closeAbandonedTurns(db: DatabaseSync): number {
   const lastChildEnd = `MAX(started_at, COALESCE((
     SELECT MAX(child.ended_at) FROM spans AS child
@@ -32,7 +24,6 @@ export function closeAbandonedTurns(db: DatabaseSync): number {
     WHERE kind = 'turn' AND ended_at IS NULL
     RETURNING trace_id
   `).all()
-  // SAFETY: RETURNING names the one column.
   const closed = rawRows as Array<{ trace_id: string }>
   for (const { trace_id } of closed) storeTurnMeasures(db, trace_id)
   return closed.length
@@ -49,8 +40,6 @@ export function getMetricsDb(): DatabaseSync {
 
   const openedDb = new DatabaseSync(metricsDbPath())
   try {
-    // First: auto_vacuum takes effect only before the file's first page is
-    // written, and switching to WAL writes it.
     openedDb.exec('PRAGMA auto_vacuum = INCREMENTAL')
     openedDb.exec('PRAGMA journal_mode = WAL')
     openedDb.exec('PRAGMA foreign_keys = ON')
@@ -58,8 +47,6 @@ export function getMetricsDb(): DatabaseSync {
     openedDb.exec('PRAGMA synchronous = NORMAL')
     runSqliteSchemaMigrations(openedDb, 'metrics', 'metrics.db')
     createMetricsViews(openedDb)
-    // Once per process: a reopen later in the same process would find this
-    // process's own running turns open, and they are not abandoned.
     if (!abandonedTurnsClosed) {
       abandonedTurnsClosed = true
       closeAbandonedTurns(openedDb)
@@ -74,16 +61,10 @@ export function getMetricsDb(): DatabaseSync {
   return metricsDb
 }
 
-/**
- * Dedicated read-only connection for user- and agent-authored SQL. `query_only`
- * makes the read-only promise hold at the connection level even where the open
- * flag is not honored; the short busy timeout bounds lock waits from the write
- * connection.
- */
 export function getReadOnlyMetricsDb(): DatabaseSync {
   if (readOnlyMetricsDb) return readOnlyMetricsDb
 
-  getMetricsDb() // the file, schema, and views must exist before a read-only open
+  getMetricsDb()
 
   const openedDb = new DatabaseSync(metricsDbPath(), { readOnly: true })
   try {

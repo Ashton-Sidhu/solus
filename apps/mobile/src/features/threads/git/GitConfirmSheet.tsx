@@ -47,7 +47,6 @@ function Confirmation({
   const gt = useGT();
   const messages = useMessages();
   const navigation = useNavigation();
-  // The action of the thread's own folder, or of the repository that the route names.
   const target = useCheckoutGitTarget(controller, params);
   const git = useCheckoutGit(controller, target.cwd, target);
   const action = params.confirmAction;

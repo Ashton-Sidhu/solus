@@ -17,17 +17,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { solus, useSolusWorkspace } from "./runtime";
 
-/**
- * The Add over SSH sheet of the Add environment screen (docs/plans/host-routes.md
- * D6). A phone cannot run `ssh`: a connected host where this phone holds
- * `host.local.reach` runs it. A password or passphrase lives only in this
- * state until the one request that sends it.
- */
 
-/** `form` waits on the person; `running` waits on the host; `done` shows what the add did. */
 export type AddOverSshPhase = "form" | "running" | "done";
 
-/** The connected hosts that may run SSH for this phone, the one it connected to last first. */
 export function useSshRunners(): SshRunner[] {
   const { environments } = useSolusWorkspace();
   const connected = environments
@@ -40,7 +32,6 @@ export function useSshRunners(): SshRunner[] {
   return sshRunnerChoices(connected, (hostId) => solus.connections.may(hostId, "host.local.reach"));
 }
 
-/** The hosts a finished add changed: the account's directory, or the runner's forwards. */
 function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
   if (outcome.kind === "forwarded") {
     void solus.forwardedHosts.load(runnerHostId);
@@ -48,7 +39,6 @@ function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: 
   }
 }
 
-/** The typed values of the form. */
 function useSshAddFields() {
   const [sshTarget, setSshTarget] = useState("");
   const [identityFile, setIdentityFile] = useState("");
@@ -56,7 +46,6 @@ function useSshAddFields() {
   return { sshTarget, setSshTarget, identityFile, setIdentityFile, authSecret, setAuthSecret };
 }
 
-/** What the host answered last: a request for a password, a key to fix, or an error. */
 function useSshAddAnswers() {
   const [askAuth, setAskAuth] = useState<string | null>(null);
   const [keyFix, setKeyFix] = useState<string | null>(null);
@@ -79,7 +68,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
   const answers = useSshAddAnswers();
   const [phase, setPhase] = useState<AddOverSshPhase>("form");
   const [steps, setSteps] = useState<readonly SshAddProgress[]>([]);
-  // Two taps can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
   const mounted = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that lands after the sheet closed changes nothing on screen
@@ -94,7 +82,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     runnerHostId: runner?.hostId ?? null,
     sshTarget: fields.sshTarget,
     identityFile: fields.identityFile,
-    // The secret goes only into the add that follows the host's request for it.
     authSecret: answers.askAuth !== null ? fields.authSecret : "",
   };
 
@@ -116,7 +103,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     setPhase("form");
   };
 
-  /** Why Add cannot send now, or null; a password over a connection that is not encrypted is refused here. */
   const sendIssue = (): string | null => {
     const issue = sshAddFormIssue(form);
     if (issue || !runner || !form.authSecret) return issue;

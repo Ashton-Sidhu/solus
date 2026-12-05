@@ -77,14 +77,13 @@ host makes, and who reads each one, are in the integration plan.
 | `plans/002-session-exchange/schema.sql` | Executable schema |
 | `plans/002-session-exchange/statements.mjs` | Every statement used by the proof and benchmark |
 | `plans/002-session-exchange/normal-trace.sql` | Exact delegation round-trip SQL with fixture values |
-| `plans/002-session-exchange/proof.test.mjs` | Counts, failure, restart, steer, wait and cancel tests over a model of the host's memory |
+| | Counts, failure, restart, steer, wait and cancel tests over a model of the host's memory |
 | `plans/002-session-exchange/benchmark.mjs` | Disposable local SQLite latency study |
 | `plans/002-session-exchange/benchmark-results.json` | Measured percentiles |
 
-Run `node --test plans/002-session-exchange/proof.test.mjs`. To regenerate the
+To regenerate the
 trace, set `EXPORT_EXCHANGE_TRACE=1`. The proof uses `node:sqlite` in a new
-temporary directory per test with WAL and synchronous=NORMAL, as the host does.
-It never opens live Solus data. Do not apply schema.sql to an existing database.
+temporary directory per test with WAL and synchronous=NORMAL, as the host does. It never opens live Solus data. Do not apply schema.sql to an existing database.
 
 Verification on 2026-09-23 with Node v25.8.1: **20/20 tests pass**, including
 the coordinator self route and a typed turn that makes no call. The exported

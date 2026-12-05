@@ -27,7 +27,6 @@ export type ApprovalResponder = (
   feedback?: string,
 ) => Promise<AtomCommandResult<unknown, unknown> | undefined>;
 
-/** Feedback belongs to the displayed request, which may be a native child's tool call. */
 export async function sendApprovalFeedback(
   approval: Pick<ThreadPendingApproval, "requestId" | "supportsFeedback" | "responseCapability">,
   feedback: string,
@@ -38,13 +37,11 @@ export async function sendApprovalFeedback(
   return (await respond(approval.requestId, "decline", feedback.trim()))?._tag === "Success";
 }
 
-/** Declines every approval a redirect replaces; any one still pending would block the agent. */
 export async function declinePendingApprovals(
   approvals: ReadonlyArray<ThreadPendingApproval>,
   respond: ApprovalResponder,
 ): Promise<boolean> {
   for (const approval of approvals) {
-    // A request the provider can no longer answer has nothing to decline.
     if (approval.responseCapability !== "live") continue;
     if ((await respond(approval.requestId, "decline"))?._tag !== "Success") return false;
   }
@@ -110,7 +107,6 @@ export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?
   >,
   drafts: Record<string, Draft>,
 ): Record<string, Draft | { customAnswer: string }> {
-  // Entries, not assignment, so an id such as `__proto__` becomes an own draft.
   const seeds = questions.flatMap((question) =>
     question.initialAnswer === undefined ||
     question.allowCustomAnswer === false ||
@@ -121,7 +117,6 @@ export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?
   return seeds.length === 0 ? drafts : { ...drafts, ...Object.fromEntries(seeds) };
 }
 
-/** Keys a user-input draft by thread so a thread's resolved requests can be pruned together. */
 export function userInputDraftKey(
   environmentId: string,
   threadId: string | null,
@@ -130,10 +125,6 @@ export function userInputDraftKey(
   return JSON.stringify([environmentId, threadId, requestId]);
 }
 
-/**
- * Drops the thread's drafts for requests outside `pendingRequestIds`, leaving
- * other threads alone. Returns the input itself when nothing is dropped.
- */
 export function pruneResolvedUserInputDrafts<T>(
   draftsByRequestKey: Record<string, T>,
   environmentId: string,
@@ -152,16 +143,11 @@ export function pruneResolvedUserInputDrafts<T>(
     : Object.fromEntries(retained);
 }
 
-/**
- * Question attachment drafts are keyed `<thread prefix><encoded [requestId, questionId]>`.
- * Returns the keys under `threadPrefix` whose request is outside `pendingRequestIds`.
- */
 export function resolvedQuestionDraftKeys(
   keys: Iterable<string>,
   threadPrefix: string,
   pendingRequestIds: ReadonlyArray<string>,
 ): string[] {
-  // encodeURIComponent is per character, so an encoded JSON prefix prefixes the encoded key.
   const pendingPrefixes = pendingRequestIds.map(
     (requestId) =>
       `${threadPrefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
@@ -177,19 +163,12 @@ export function resolvedQuestionDraftKeys(
 export interface ThreadRequestsResolved {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** Every request the thread still waits on; drafts for any other request are stale. */
   readonly pendingRequestIds: ReadonlyArray<RuntimeRequestId>;
-  /** Requests that closed without an answer (cancelled or expired), so typed drafts were never sent. */
   readonly unansweredRequestIds: ReadonlyArray<RuntimeRequestId>;
 }
 
 const threadRequestsResolvedListeners = new Set<(event: ThreadRequestsResolved) => void>();
 
-/**
- * Clients register draft pruners once at module level. Thread state announces
- * when its synchronized projection first lands and whenever a request leaves
- * pending, wherever the resolution came from (another device, interrupt, turn end).
- */
 export function onThreadRequestsResolved(
   listener: (event: ThreadRequestsResolved) => void,
 ): () => void {
@@ -202,7 +181,6 @@ function notifyThreadRequestsResolved(event: ThreadRequestsResolved): void {
     try {
       listener(event);
     } catch (error) {
-      // A failing pruner must neither stop the others nor break thread sync.
       queueMicrotask(() => {
         throw error;
       });
@@ -210,11 +188,6 @@ function notifyThreadRequestsResolved(event: ThreadRequestsResolved): void {
   }
 }
 
-/**
- * Tracks one thread's announced pending requests. Feed it the runtime requests
- * of each authoritative projection; it notifies on the first one and whenever an
- * announced request is no longer pending. New requests alone stay quiet.
- */
 export function makeThreadRequestsResolvedAnnouncer(
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -356,7 +329,6 @@ export function createQuestionHistoryProjector<
     const sameRequests = requests === previousRequests;
     if (rows === previousRows && sameRequests && previousResult) return previousResult;
     if (!sameRequests) byId = new Map(requests.map((request) => [request.id, request]));
-    // Nothing was overlaid and requests are unchanged, so only an exactly replaced row can differ.
     const replacedIndex =
       sameRequests && previousRows !== undefined && previousResult === previousRows
         ? getProjectionArrayReplacementIndex(previousRows, rows)
@@ -388,7 +360,6 @@ export function createChildThreadApprovalsAtom(input: {
       const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
         if (!child.hasPendingApprovals) return [];
         const thread = { environmentId: child.environmentId, threadId: child.id };
-        // Only children asking for approval need a detail subscription.
         return (get(input.pendingRequestsAtom(thread))?.approvals ?? []).map((approval) => ({
           thread,
           title: child.title,

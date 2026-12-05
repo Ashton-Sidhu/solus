@@ -57,9 +57,7 @@
   let { item, skipMotion, burst, replySegments, tabId, linkContext, activeHandoffDivider, activeHandoffTargetModel,
     navigateToSourceSession }: {
     item: GroupedItem; skipMotion: boolean;
-    /** A prompt's place in a burst of one person's messages. */
     burst?: UserBurst;
-    /** A finished turn's final reply, split around its pull request cards. */
     replySegments?: ReplySegment[];
     tabId: string; linkContext: TaskLinkContext;
     activeHandoffDivider?: Message; activeHandoffTargetModel: string | null;
@@ -68,14 +66,10 @@
   const session = getWorkspaceContext();
   const planStore = getPlanStore();
   const sess = $derived(session.sessionFor(tabId));
-  // Chosen once: the streaming flag is the session's, and switching renderers
-  // when it changes would mount every visible reply again, frames included.
   const rendersSettled = untrack(() => !(!skipMotion && !!sess?.isStreamingText));
   const artifactRevisions = getArtifactRevisions();
   provideArtifactMessage(() => "message" in item ? item.message.id : undefined);
   setReplyFrameMessage(() => "message" in item ? item.message : undefined);
-  /** The store is the truth for a work's title and type; the message's
-   *  own ref is the fallback that keeps a historical row named. */
   function documentStackEntries(messages: Message[]): DocumentStackEntry[] {
     const entries: DocumentStackEntry[] = [];
     for (const message of messages) {
@@ -118,7 +112,6 @@
     data-streaming={streaming ? "" : undefined}
   >
     {#if replySegments}
-      <!-- The turn is over, so its reply is settled: each part renders on its own. -->
       {#each replySegments as segment, index (index)}
         {#if segment.kind === "text"}
           {@const text = index === 0 && sess?.parentSessionId ? replyWithoutUpdateMark(segment.text) : segment.text}
@@ -166,8 +159,6 @@
     onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
   />
 {:else if item.kind === "user"}
-  <!-- The host's own caption — a watched pull request's news, a background
-       command that finished — is a row, not a person's bubble. -->
   {@const notice = hostNoticeKind(item.message)}
   {#if notice === "pull-request-watch"}
     <PullRequestWatchRow message={item.message} {skipMotion} />
@@ -181,21 +172,14 @@
     <UserMessageBubble message={item.message} {burst} {tabId} />
   {/if}
 {:else if item.kind === "assistant"}
-  <!-- A session that another one started marks the first line of its reply for
-       that session's thread. Its own reader sees a plain sentence. -->
   {@const displayContent = sess?.parentSessionId ? replyWithoutUpdateMark(item.message.content) : item.message.content}
   {#if displayContent.trim()}
-    <!-- The rail hangs in the column's left margin, at the
-         bottom of the assistant message. -->
     <div
       class="py-0.5 relative cv-rail-host {skipMotion
         ? ''
         : 'animate-msg-in-side'}"
       data-testid="assistant-message"
     >
-      <!-- A hover rail needs somewhere to hover. That is the
-           pointer, not the window: a touch laptop in a wide window
-           has no hover either, and an iPad with a trackpad does. -->
       {#if !runtime.isTouchDevice}
         <MessageHoverRail
           timestamp={item.message.timestamp}
@@ -227,7 +211,6 @@
   {#if item.message.updateLine}
     <UpdateLine line={item.message.updateLine} messageId={item.message.id} timestamp={item.message.timestamp} {skipMotion} />
   {:else if item.message.relay}
-    <!-- The row only leads the parent's reply about its sessions: it draws nothing. -->
   {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}
@@ -247,9 +230,6 @@
       {/if}
     </TranscriptDivider>
   {:else}
-    <!-- Cancellations, interrupts and errors alike: centred between
-           hairlines, never a bubble and never tinted. A transient
-           state is not a message, so it gets no fill of its own. -->
     <TranscriptDivider
       timestamp={item.message.timestamp}
       {skipMotion}
@@ -279,8 +259,6 @@
     {skipMotion}
   />
 {:else if item.kind === "document"}
-  <!-- One work is not a stack: a single write keeps the plain
-       document card, and the fan begins at two. -->
   {#if item.messages.length === 1}
     {@const workMessage = item.messages[0]}
     {@const work = session.worksStore.get(
@@ -340,8 +318,6 @@
 {:else if item.kind === "artifact"}
   {@render artifactRender(item.message)}
 {:else if item.kind === "artifact-group"}
-  <!-- One work is a flush render of its newest write in the turn; its
-       version line reaches the earlier writes. -->
   {@const works = artifactGroupTabs(item.messages)}
   {#if works.length === 1}
     {@render artifactRender(works[0].message)}

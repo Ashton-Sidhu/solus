@@ -18,10 +18,6 @@ import {
   type ThreadSubject,
 } from '../comments/comment-threads'
 
-/**
- * A work's comments (docs/plans/multiplayer-comments.md): its threads are
- * `comment_threads` rows under the work.
- */
 
 const stateRowSchema = z.object({ organization_id: z.string() })
 
@@ -33,12 +29,6 @@ function threadsOf(organizationId: string, workId: string): ThreadSubject {
   return { organizationId, kind: 'work', id: workId }
 }
 
-/**
- * The work's organization: the work's own
- * organization (organization-scope §3, owned children inherit). A work outside
- * the scope, or one that does not exist, has none. A write needs the work here:
- * a moved work's comments are read, never changed.
- */
 async function commentState(db: Db, scope: RecordScope, workId: string, forWrite = false): Promise<WorkCommentState | null> {
   const here = forWrite ? sql` AND location IS NULL` : sql``
   const row = stateRowSchema.nullish().parse(await db.get(sql`
@@ -59,20 +49,12 @@ async function annotationsOf(db: Db, workId: string, state: WorkCommentState): P
   }
 }
 
-/** The work's threads; null for a work not in scope. */
 export async function loadWorkAnnotations(scope: RecordScope, workId: string): Promise<WorkAnnotations | null> {
   const db = getDatabase()
   const state = await commentState(db, scope, workId)
   return state ? annotationsOf(db, workId, state) : null
 }
 
-/**
- * One person's change to a work's threads (docs/plans/multiplayer-comments.md).
- * The command is applied to the one thread it names, against the version it was
- * read at: two people commenting at once each land beside the other's result
- * instead of over it. Everyone who can open the work is told, so their rails
- * re-read. A person a message first mentions is recorded as `mentioned` activity.
- */
 export async function applyWorkComment(
   scope: RecordScope,
   workId: string,
@@ -90,12 +72,6 @@ export async function applyWorkComment(
   return next
 }
 
-/**
- * A transferred work's comments, written under the work that was just made in
- * `organizationId` (`importWorkFromHost`): every thread as it was, in its order.
- * The threads are new rows under a new work,
- * so there is no copy here they could be stale against.
- */
 export async function importWorkAnnotations(db: Db, organizationId: string, workId: string, annotations: WorkAnnotations): Promise<void> {
   const subject = threadsOf(organizationId, workId)
   for (const comment of annotations.comments) {

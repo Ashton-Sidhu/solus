@@ -26,15 +26,11 @@ import Icon from "@iconify/svelte";
 
   ensureIconCollections();
 
-  // Tokens minted before the `project` scope existed can't read/write Projects v2
-  // fields (due date, priority, status). Prompt those users to reconnect.
   const needsProjectScope = $derived(
     !!connections.providerStatus?.connected &&
       !connections.providerStatus.scopes?.includes("project"),
   );
 
-  // Only once the host has answered: an unanswered status is not a connected
-  // account. A later refresh does not blank the check, so it does not flicker.
   const isConnected = $derived(
     connections.providerLoaded && !!connections.providerStatus?.connected,
   );
@@ -71,8 +67,6 @@ import Icon from "@iconify/svelte";
 
 </script>
 
-<!-- The GitHub rows only: Source Control and Integrations each put them in
-     their own section. -->
   <SettingsRow {...githubSetting} description={accountDescription}>
     {#snippet icon()}
       <Icon icon={PROVIDER_LOGOS.github} width={16} height={16} />

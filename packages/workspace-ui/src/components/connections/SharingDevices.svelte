@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** "Devices" on Settings › Sharing & access: the phones and computers that
-   *  use Solus on this host, with Revoke; "Pair a device", which makes a
-   *  pairing code; and the machines that ask to pair without a code. The
-   *  host's owner reads its pairings; anyone else sees the devices connected
-   *  now. Outside apps are in the directory above, not here. */
   import { Monitor as MonitorIcon, Smartphone as PhoneIcon } from "@lucide/svelte";
   import { connectionsStore, pairApprovalsStore } from "../../contexts";
   import { relativeTime } from "../../lib/relative-time";
@@ -18,11 +13,8 @@
 
   interface Props {
     serverId: string;
-    /** This client may make a pairing code: a local owner of a personal host. */
     showsPairCode: boolean;
-    /** This person may decide the host's approval requests. */
     showsApprovals: boolean;
-    /** This person reads the host's pairings (its owner). */
     showsPairedDevices: boolean;
   }
 
@@ -30,7 +22,6 @@
 
   const connections = connectionsStore;
   let isPairing = $state(false);
-  /** Rows before "Show more": a host with many devices keeps the page short. */
   const DEVICE_ROWS_SHOWN = 5;
   let isShowingAllDevices = $state(false);
 

@@ -40,15 +40,9 @@ async function linkAutomationToSessionTask(
   })
 }
 
-/** RPC surface for the renderer to drive the same automation operations the
- *  agent tools expose. A call that names an automation passed the gate with the
- *  role it needs (`RESOURCE_VERB_OF_METHOD`); a list holds only what the caller
- *  may see (docs/plans/access-model.md §4 D4). */
 export function registerAutomationHandlers(server: SolusServer): void {
   server.register('automationCreate', async (args, ctx) => {
     const [name, action, enabled, trigger, executionPreferences] = args
-    // The creator comes from the verified caller, never from the request. Their
-    // preferences choose behaviour, never authority.
     const preferences = executionPreferences && knownExecutionPreferences(executionPreferences).preferences
     enforce(hostPolicies().forWork(organizationForNew(ctx.principal)).selectionDenial(action.agentProvider, action.modelId))
     const automation = await createAutomation(name, action, attributionOf(ctx.actor), enabled ?? true, trigger ?? { type: 'manual' }, preferences, organizationForNew(ctx.principal))

@@ -9,14 +9,7 @@ import { createLogger } from '../../logger'
 const log = createLogger('main', 'mdm-policy')
 const execFileAsync = promisify(execFile)
 
-/**
- * The machine's MDM policy (plans/030 §5.1): a file, a macOS device profile, or a
- * Windows registry value that an administrator installs. Read once, when the host
- * starts. A policy the host cannot fully enforce stops the host instead of leaving it
- * looking managed.
- */
 export interface MdmPolicy {
-  /** Where it was read from, for errors and `solus policy show`. */
   source: string
   document: PolicyDocument
   fingerprint: string
@@ -37,14 +30,11 @@ export const MDM_POLICY_FILES = {
 export const MDM_PROFILE_PLIST = '/Library/Managed Preferences/com.solus.app.plist'
 export const MDM_REGISTRY_KEY = 'HKLM\\SOFTWARE\\Policies\\Solus'
 
-/** What the reader touches, so tests run it without a machine policy. */
 export interface MdmPolicyEnvironment {
   platform: NodeJS.Platform
   exists(path: string): boolean
   readFile(path: string): string
-  /** A system tool's stdout; throws when it fails. */
   run(command: string, args: string[]): Promise<string>
-  /** Dev builds only; release builds never read an override a user can set. */
   devOverridePath: string | null
 }
 
@@ -62,7 +52,6 @@ export function policyFingerprint(document: PolicyDocument): string {
   return createHash('sha256').update(canonicalPolicyJson(document)).digest('hex').slice(0, 12)
 }
 
-/** Decode raw JSON text from one source; refuses anything the validator refuses. */
 export function decodeMdmPolicy(source: string, text: string): MdmPolicy {
   let input: unknown
   try {
@@ -75,7 +64,6 @@ export function decodeMdmPolicy(source: string, text: string): MdmPolicy {
   return { source, document: result.document, fingerprint: policyFingerprint(result.document) }
 }
 
-/** The machine's MDM policy, or null when none is installed. Throws `MdmPolicyError` when one cannot be enforced. */
 export async function readMdmPolicy(environment: MdmPolicyEnvironment = systemMdmEnvironment()): Promise<MdmPolicy | null> {
   if (environment.devOverridePath) {
     if (!environment.exists(environment.devOverridePath)) return null
@@ -110,13 +98,11 @@ export async function readMdmPolicy(environment: MdmPolicyEnvironment = systemMd
 
 let machinePolicy: Promise<MdmPolicy | null> | null = null
 
-/** This process's MDM policy, read once: the boot and every early reader (telemetry) share the one read. */
 export function loadMachinePolicy(): Promise<MdmPolicy | null> {
   machinePolicy ??= readMdmPolicy()
   return machinePolicy
 }
 
-/** A device profile adds its own `Payload*` keys beside the policy's; they are not policy keys. */
 function withoutProfileKeys(json: string): string {
   try {
     const parsed: unknown = JSON.parse(json)
@@ -127,7 +113,6 @@ function withoutProfileKeys(json: string): string {
   }
 }
 
-/** `reg query` prints `    Policy    REG_SZ    <value>`; a missing key or value exits non-zero. */
 async function readRegistryPolicy(environment: MdmPolicyEnvironment): Promise<string | null> {
   let stdout: string
   try {
@@ -146,6 +131,5 @@ function warnWhenUserWritable(source: string, environment: MdmPolicyEnvironment)
     const writableByUser = typeof process.getuid === 'function' && stat.uid === process.getuid() && (stat.mode & 0o200) !== 0
     if (writableByUser || (stat.mode & 0o002) !== 0) log.warn('mdm_policy_user_writable', { source })
   } catch {
-    // A profile path or a file that vanished: nothing to warn about.
   }
 }

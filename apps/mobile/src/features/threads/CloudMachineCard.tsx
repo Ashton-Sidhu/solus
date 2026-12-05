@@ -38,10 +38,8 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { Sheet } from "../../components/ui/Sheet";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
-// Adapted from the Add machine card (LinkRequestCard.tsx): the same card, Decline
-// link, and Sheet with Settings choice rows, for the machine card of a cloud
-// machine tool (question kind `cloud-machine`, plans/035-cloud-machine-tools.md §6).
-// The card only collects the choices. The host tool answers itself after it gets them.
+
+
 
 const STATE_PILL = {
   ready: { pillClassName: "bg-adaptive-emerald-500-a12-a16", textClassName: "text-adaptive-emerald-700-300" },
@@ -58,9 +56,7 @@ export function CloudMachineCard(props: {
   readonly question: PendingQuestion;
   readonly ask: CloudMachineAsk;
   readonly responding: boolean;
-  /** False for a reader who may only view the session: an editor answers. */
   readonly mayDrive: boolean;
-  /** Sends the card's answers to the host with `respondQuestion`. */
   readonly onAnswer: (answers: Record<string, string>) => Promise<void>;
 }) {
   const { ask } = props;
@@ -133,7 +129,6 @@ export function CloudMachineCard(props: {
   );
 }
 
-/** What the agent chose, and what is still missing, as label and value rows. */
 function FactRows(props: { readonly facts: readonly CloudMachineFact[] }) {
   return (
     <View className="overflow-hidden">
@@ -320,7 +315,6 @@ function CloudMachineSheet(props: {
   );
 }
 
-/** A typed value with its title, its hint, and the problem that blocks a submit. */
 function Field(props: {
   readonly title: string;
   readonly hint?: string;

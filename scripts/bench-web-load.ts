@@ -1,21 +1,3 @@
-/**
- * How long a first visit takes to download and run the web client's workspace
- * code, on a shaped network, in Chromium and WebKit (Safari's engine).
- *
- *   node scripts/bench-web-load.ts before=/tmp/build-a after=/tmp/build-b [--runs 5] [--profile slow|fast|local] [--json out.json]
- *
- * Each label names a `vite build` output of apps/client. The script serves it the
- * way the CDN does (HTTP/2 over TLS, Brotli) and shapes every response itself, so
- * both engines see the same network: each request waits one round trip, and all
- * responses share one bandwidth limit. Every run is a fresh browser context with
- * an empty cache. The timer ends at the `solus:workspace-code` mark, which
- * apps/client/src/main.ts sets when the workspace code has loaded and run. The
- * same run reads first contentful paint: before the mark when the HTML holds
- * the first screen, after it when the page draws nothing until its code has run.
- *
- * It measures code loading only: no sign-in and no host. Requests outside the
- * build answer 404 after one round trip.
- */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createSecureServer, type Http2SecureServer, type ServerHttp2Stream } from 'node:http2'
@@ -25,11 +7,8 @@ import { brotliCompressSync, constants } from 'node:zlib'
 import { chromium, webkit, type Browser } from 'playwright'
 
 const PROFILES = {
-  // A poor mobile connection.
   slow: { roundTripMs: 300, megabitsPerSecond: 1.5, cpuSlowdown: 4 },
-  // A good home connection.
   fast: { roundTripMs: 40, megabitsPerSecond: 20, cpuSlowdown: 1 },
-  // Files on this machine, as the desktop app loads them: only parse, compile, and run remain.
   local: { roundTripMs: 0, megabitsPerSecond: 100_000, cpuSlowdown: 1 },
 }
 const TYPES = new Map(Object.entries({
@@ -72,7 +51,6 @@ function compressBuild(dir: string): Map<string, Served> {
   return files
 }
 
-/** One bandwidth limit shared by every response, sent in 16 KB slices. */
 function bandwidthLimit(megabitsPerSecond: number) {
   const bytesPerMs = (megabitsPerSecond * 1_000_000) / 8 / 1000
   let nextFree = 0
@@ -105,7 +83,6 @@ async function serve(files: Map<string, Served>, tls: Tls): Promise<{ server: Ht
   let send = bandwidthLimit(profile.megabitsPerSecond)
   const server = createSecureServer(tls)
   server.on('stream', (stream: ServerHttp2Stream, headers) => {
-    // A run ends at its mark and closes the page while later chunks still stream.
     stream.on('error', () => {})
     const path = String(headers[':path'] ?? '/').split('?')[0]
     const file = files.get(path === '/' ? '/index.html' : path)
@@ -137,14 +114,11 @@ async function measure(browser: Browser, engine: string, origin: string): Promis
   }
   await page.goto(origin, { waitUntil: 'commit' })
   await page.waitForFunction(() => performance.getEntriesByName('solus:workspace-code').length > 0, undefined, { timeout: 180_000, polling: 50 })
-  // A page with no first screen in its HTML paints only after the mark (the page that follows it).
   await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, undefined, { timeout: 60_000, polling: 50 })
   const sample = await page.evaluate(() => {
-    // SAFETY: entries of type 'resource' are PerformanceResourceTiming by the Resource Timing spec.
     const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
     return {
       firstPaintMs: Math.round(performance.getEntriesByName('first-contentful-paint')[0].startTime),
-      // The stylesheets the HTML links hold the first paint: when the last of them has arrived.
       stylesMs: Math.round(Math.max(0, ...[...document.querySelectorAll<HTMLLinkElement>('head > link[rel="stylesheet"]')]
         .map((link) => resources.find((entry) => entry.name === link.href)?.responseEnd ?? 0))),
       workspaceCodeMs: Math.round(performance.getEntriesByName('solus:workspace-code')[0].startTime),

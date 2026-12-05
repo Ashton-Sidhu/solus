@@ -2,26 +2,10 @@ import type { AppAddress } from '@solus/contracts/host-api'
 import { appAddressesOf, appAddressSourceLabel, cloudAppAddress } from './app-addresses'
 import type { AppAddressTestState, HostAccessState } from './host-access'
 
-/**
- * What stands between a person and the steps that connect an outside app from
- * the phone (plans/035 §10, §0.8). The phone offers only apps that run in the
- * cloud, so the host needs an address that the internet reaches: its Solus
- * tunnel, Tailscale Funnel, or the person's own ingress. The host does not have
- * to be linked to a Solus account. The host then tests that address from
- * outside, as an app would ask it. Only `open` lets the person go on.
- *
- * The phone is never the host machine: it cannot turn the tunnel or Funnel on
- * (both need `host.local.reach`), so the screen says where to do it. A person who
- * may change host settings sets their own address from the phone.
- */
 export type OutsideAppGate =
-  /** `address`: the host tests the address that the app would use. */
   | { kind: 'checking'; step: 'host' | 'address' }
-  /** No address that the internet reaches. `solus` is how far the Solus link got, when the host said. */
   | { kind: 'no-address'; hasTailnetAddress: boolean }
-  /** The address does not answer from outside. */
   | { kind: 'unreachable'; address: AppAddress; reason: string }
-  /** The host cannot be read. */
   | { kind: 'offline'; reason: string }
   | { kind: 'open'; address: AppAddress }
 
@@ -41,7 +25,6 @@ export function outsideAppGate(input: {
       hasTailnetAddress: addresses.some((entry) => entry.reach === 'tailnet'),
     }
   }
-  // A test of an address the host no longer gives says nothing about this one.
   const test = input.addressTest?.url === address.url ? input.addressTest : null
   if (test === null || test.kind === 'running') return { kind: 'checking', step: 'address' }
   if (test.kind === 'error') return { kind: 'unreachable', address, reason: test.message }
@@ -49,34 +32,24 @@ export function outsideAppGate(input: {
   return { kind: 'open', address }
 }
 
-/** The test the gate waits for: the address the app would use, when it has no test yet. */
 export function addressToTest(gate: OutsideAppGate, access: HostAccessState): AppAddress | null {
   if (gate.kind !== 'checking' || gate.step !== 'address' || access.kind !== 'loaded' || !access.appEndpoint) return null
   return cloudAppAddress(appAddressesOf(access.appEndpoint))
 }
 
-/** One way to give the host an address. */
 export interface OutsideAppWay {
   label: string
   detail: string
 }
 
-/** What the phone says about a gate that is not open. */
 export interface OutsideAppGateMessage {
   title: string
   lines: string[]
   ways: OutsideAppWay[]
-  /** The person may type their own address here (`publicAddress`, `host.admin`). */
   showsAddressField: boolean
-  /** The person can act: on the host, or by asking the host again. */
   canCheckAgain: boolean
 }
 
-/**
- * What the phone says about a gate that is not open. The phone cannot change how
- * the host is reached, so it says where to. `appName` is the app the person
- * chose; null when they opened the ways from the host's addresses.
- */
 export function outsideAppGateMessage(
   gate: Exclude<OutsideAppGate, { kind: 'open' }>,
   hostName: string,
@@ -100,7 +73,6 @@ export function outsideAppGateMessage(
             ? `${hostName} can only be reached on your devices now. Pick one way to open it to ${target}.`
             : `${hostName} has no address on the internet. Pick one way to open it to ${target}.`,
         ],
-        // Funnel first: it needs no account. The phone cannot turn on Funnel or the tunnel.
         ways: [
           {
             label: 'Tailscale Funnel',

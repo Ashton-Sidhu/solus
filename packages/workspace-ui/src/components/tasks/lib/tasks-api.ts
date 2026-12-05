@@ -1,4 +1,3 @@
-// Pure, non-reactive helpers for the tasks UI.
 import type {
   Issue,
   IssueColumn,
@@ -10,12 +9,9 @@ import type {
 import type { IssueStatusCategory } from '@solus/contracts/task-sources'
 import type { TaskViewFilters } from '@solus/contracts/task-views'
 
-/** How the list/board orders tasks. `created` is the default;
- *  `priority` and `due` answer "what's next". */
 export type TaskSort = 'created' | 'updated' | 'priority' | 'due'
 export const DEFAULT_TASK_SORT: TaskSort = 'created'
 
-/** The sort menu's choices, in the order it shows them. */
 export const TASK_SORT_OPTIONS: { value: TaskSort; label: string }[] = [
   { value: 'created', label: 'Created' },
   { value: 'updated', label: 'Updated' },
@@ -23,7 +19,6 @@ export const TASK_SORT_OPTIONS: { value: TaskSort; label: string }[] = [
   { value: 'due', label: 'Due' },
 ]
 
-/** The Involvement filter's choices, in the order it shows them. */
 export const TASK_INVOLVEMENT_OPTIONS: { value: TaskViewFilters['involvement']; label: string }[] = [
   { value: 'all', label: 'Everyone' },
   { value: 'authored', label: 'Authored by me' },
@@ -31,12 +26,8 @@ export const TASK_INVOLVEMENT_OPTIONS: { value: TaskViewFilters['involvement']; 
   { value: 'mentioned', label: 'Mentioning me' },
 ]
 
-/** Display + ordering metadata per priority. `rank` drives the sort (lower =
- *  more urgent); the colour classes drive the badge. */
-// Classes are full literals (no runtime string-building) so Tailwind's scanner
-// emits them. `chipClass` = badge bg+text, `flagClass` = icon text colour.
-// Each colour pairs a darker light-mode value with a brighter dark-mode one —
-// the dark-palette hexes alone fall below readable contrast on light surfaces.
+
+
 interface PriorityMeta {
   label: string
   rank: number
@@ -63,8 +54,6 @@ function dueRank(t: SortableTask): number {
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms
 }
 
-/** Order tasks for display. Priority/due both tie-break by the other then by
- *  recency, so "what's next" surfaces urgent + soon-due work first. */
 export function sortTasks<T extends SortableTask>(tasks: readonly T[], sort: TaskSort): T[] {
   const byUpdated = (a: T, b: T) => b.updatedAt - a.updatedAt
   const byCreated = (a: T, b: T) =>
@@ -82,8 +71,7 @@ export function sortTasks<T extends SortableTask>(tasks: readonly T[], sort: Tas
   return arr
 }
 
-// Status glyphs, drawn on a 14×14 box with a 1.45 stroke. Status is never
-// carried by colour alone: each state has a distinct shape as well as a token.
+
 const RING = 'M7 12.6A5.6 5.6 0 107 1.4a5.6 5.6 0 000 11.2'
 const STATUS_GLYPHS = {
   idle: RING,
@@ -93,8 +81,6 @@ const STATUS_GLYPHS = {
   slash: `${RING}M3 3l8 8`,
 } as const
 
-/** Display metadata for a status category — label, the theme token its dot
- *  and glyph use, the dot class, and the SVG path for the glyph form. */
 interface CategoryMeta {
   label: string
   dotClass: string
@@ -108,12 +94,8 @@ export const CATEGORY_META = {
   done: { label: 'Done', dotClass: 'bg-(--success)', token: '--success', glyph: STATUS_GLYPHS.check },
 } satisfies Record<IssueStatusCategory, CategoryMeta>
 
-/** The three status categories, in the order a view that mixes sources shows them. */
 export const TASK_CATEGORIES: IssueStatusCategory[] = ['open', 'active', 'done']
 
-/** Every priority a person can set, most urgent first. Unset is offered as
- *  "No priority" by the menus rather than living in this list, because it is
- *  the absence of one. */
 export const PRIORITY_OPTIONS: IssuePriority[] = ['urgent', 'high', 'medium', 'low']
 
 export const PROVIDER_NAMES = {
@@ -122,22 +104,12 @@ export const PROVIDER_NAMES = {
   linear: 'Linear',
 } satisfies Record<IssueProviderId, string>
 
-/**
- * A task as a row names it: `#123` for a GitHub issue, `PROJ-12` for a Jira
- * issue, `Draft` for a GitHub Project item that is not an issue yet.
- *
- * The repository of a GitHub issue is left out: a row has a narrow cell, and
- * the full reference (`owner/repo#123`) is the cell's title.
- */
 export function taskRef(task: Pick<Issue, 'reference' | 'kind'>): string {
   if (!task.reference) return task.kind === 'draft' ? 'Draft' : ''
   const hash = task.reference.lastIndexOf('#')
   return hash > 0 ? task.reference.slice(hash) : task.reference
 }
 
-/** Up-to-two-letter initials for a comment author's avatar. Splits on the usual
- *  name separators (space, dot, underscore, dash) so `ashton.sidhu` → "AS";
- *  falls back to the first two characters, or "?" when there's no author. */
 export function authorInitials(login: string | null | undefined): string {
   const name = (login ?? '').trim()
   if (!name) return '?'
@@ -146,9 +118,6 @@ export function authorInitials(login: string | null | undefined): string {
   return name.slice(0, 2).toUpperCase()
 }
 
-/** Compact "updated 5m ago" style relative time for the freshness hint and
- *  comment timestamps. Falls back to the raw string if it won't parse. Pass
- *  `now` from a ticking $state so the label re-renders as time passes. */
 export function relativeTime(iso: string | number, now = Date.now()): string {
   const then = Number.isFinite(iso) ? Number(iso) : Date.parse(String(iso))
   if (Number.isNaN(then)) return String(iso)
@@ -165,12 +134,8 @@ export function relativeTime(iso: string | number, now = Date.now()): string {
   return `${Math.round(months / 12)}y ago`
 }
 
-/** Three 64px controls under a compact task row: one for each status category. */
 export const TASK_CATEGORY_SWIPE_REVEAL_WIDTH = TASK_CATEGORIES.length * 64
 
-/** Presentation for a task's due date: a compact label plus a tone the card uses
- *  to colour it. `overdue` = before today (and not done elsewhere), `soon` =
- *  today or tomorrow, else `normal`. Returns null when no due date is set. */
 export function dueDateMeta(
   dueDate: string | undefined,
 ): { label: string; tone: 'overdue' | 'soon' | 'normal' } | null {
@@ -190,25 +155,18 @@ export function dueDateMeta(
   return { label, tone }
 }
 
-// ── The board ──
 
-/** What the Tasks page plots: the columns of one task source, or every source
- *  of the project grouped by status category. */
 export type BoardView =
   | { kind: 'all' }
   | { kind: 'source'; source: Pick<IssueSourceState, 'sourceKey' | 'columns'> }
 
-/** The id of a board view, to key what a person keeps for one view. */
 export function boardViewId(view: BoardView): string {
   return view.kind === 'all' ? 'all' : view.source.sourceKey
 }
 
-/** The column for the board items of a source that have no column yet. It is
- *  not a provider column, so nothing can be moved into it. */
 export const NO_COLUMN_ID = ''
 
 export interface BoardColumn<T> {
-  /** A `IssueColumn.id` in a source view, a status category in the mixed view. */
   id: string
   label: string
   category: IssueStatusCategory
@@ -217,8 +175,6 @@ export interface BoardColumn<T> {
 
 type BoardTask = Pick<Issue, 'category' | 'placements'>
 
-/** The column that holds a task in a view, or null when the view does not
- *  show the task (a source that does not list it). */
 export function boardColumnIdOf(task: BoardTask, view: BoardView): string | null {
   if (view.kind === 'all') return task.category
   const placement = task.placements.find((held) => held.sourceKey === view.source.sourceKey)
@@ -227,17 +183,6 @@ export function boardColumnIdOf(task: BoardTask, view: BoardView): string | null
   return known && placement.columnId !== null ? placement.columnId : NO_COLUMN_ID
 }
 
-/**
- * Bucket tasks into the columns of a view. `tasks` arrives already searched,
- * filtered and ordered by the page, so the board is the *same* set as the list
- * re-plotted — a card can never appear in one layout and not the other.
- *
- * A source view shows the provider's columns with the provider's names in the
- * provider's order. The mixed view has one column for each status category,
- * because columns of two sources do not line up, and a task that two sources
- * list shows one time. A task whose column the source did not report goes to
- * a leading "No column", so it never vanishes from the board.
- */
 export function buildBoard<T extends BoardTask>(tasks: readonly T[], view: BoardView): BoardColumn<T>[] {
   const columns: BoardColumn<T>[] = view.kind === 'all'
     ? TASK_CATEGORIES.map((category) => ({ id: category, label: CATEGORY_META[category].label, category, tasks: [] }))
@@ -255,8 +200,6 @@ export function buildBoard<T extends BoardTask>(tasks: readonly T[], view: Board
   return [{ id: NO_COLUMN_ID, label: 'No column', category: 'open', tasks: unplaced }, ...columns]
 }
 
-/** What `issuesMove` takes to put a task in a column of a view. Null for the
- *  "No column" column, which no provider has. */
 export function moveTargetFor(view: BoardView, columnId: string): IssueMoveTarget | null {
   if (columnId === NO_COLUMN_ID) return null
   if (view.kind === 'source') return { sourceKey: view.source.sourceKey, columnId }
@@ -264,18 +207,14 @@ export function moveTargetFor(view: BoardView, columnId: string): IssueMoveTarge
   return category ? { category } : null
 }
 
-/** Where a task is in one source that lists it, in words a person reads. */
 export interface TaskPlacementLabel {
   sourceKey: string
-  /** The source as the host names it, or its key until a host describes it. */
   sourceLabel: string
-  /** Null for a board item that has no column yet. */
   columnName: string | null
   columns: IssueColumn[]
   columnId: string | null
 }
 
-/** A task's column in each source that lists it. */
 export function taskPlacementLabels(
   task: Pick<Issue, 'placements'>,
   sourceByKey: ReadonlyMap<string, Pick<IssueSourceState, 'label' | 'columns'>>,

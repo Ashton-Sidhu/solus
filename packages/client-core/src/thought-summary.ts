@@ -1,5 +1,4 @@
-// Adapted from T3 Code's work-log/presentation.ts (MIT).
-/** A compact thought uses its opening title, or its first sentence in plain text. */
+
 export function thoughtSummary(markdown: string): string {
   const source = markdown.slice(0, 8192)
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(source)?.[1]

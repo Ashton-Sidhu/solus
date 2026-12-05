@@ -7,14 +7,11 @@ import { createLogger } from '../logger'
 
 const log = createLogger('integrations', 'integration-icons.ts')
 
-/** An icon bigger than this is not kept: a logo is a few kilobytes. */
 export const ICON_MAX_BYTES = 64 * 1024
 const FETCH_TIMEOUT_MS = 5_000
-/** A server's icon is read again after a week, so a new logo at the same address shows. */
 const REFETCH_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 const IMAGE_TYPES = new Set(['image/png', 'image/svg+xml', 'image/jpeg', 'image/webp', 'image/gif'])
 
-/** The icons to fetch for a light and a dark background: a scalable one first, else the largest. */
 export function chooseIcons(icons: readonly Icon[]): { light: Icon | null; dark: Icon | null } {
   const usable = icons.filter((icon) => icon.src.startsWith('https://') || /^data:image\//i.test(icon.src))
   const best = (candidates: Icon[]) => candidates.sort((a, b) => rank(b) - rank(a))[0] ?? null
@@ -29,11 +26,6 @@ function rank(icon: Icon): number {
   return Math.max(0, ...(icon.sizes ?? []).map((size) => (size === 'any' ? Number.MAX_SAFE_INTEGER - 1 : Number.parseInt(size, 10) || 0)))
 }
 
-/**
- * One icon as a `data:` URI, or null when it is not a small image. The host
- * fetches an `https:` address with no credentials and no redirect, and checks
- * the type and the size; an `http:` or other address is never fetched.
- */
 export async function iconDataUri(icon: Icon, fetchImpl: typeof fetch): Promise<string | null> {
   if (icon.src.startsWith('data:')) {
     const type = /^data:([^;,]+)/.exec(icon.src)?.[1]?.toLowerCase()
@@ -50,7 +42,6 @@ export async function iconDataUri(icon: Icon, fetchImpl: typeof fetch): Promise<
   return bytes ? `data:${type};base64,${Buffer.from(bytes).toString('base64')}` : null
 }
 
-/** The body, or null when it is longer than `limit`: a missing or false length header does not let a big body through. */
 async function readAtMost(response: Response, limit: number): Promise<Uint8Array | null> {
   const reader = response.body?.getReader()
   if (!reader) return null
@@ -71,13 +62,6 @@ async function readAtMost(response: Response, limit: number): Promise<Uint8Array
 
 const rowSchema = z.object({ icon: z.string(), source_key: z.string(), fetched_at: z.number() })
 
-/**
- * The icons that integrations' servers name in their `serverInfo`, in the host
- * table `integration_icon`. The gateway asks for a refresh after each tool
- * list; the fetch runs apart from the list, once per integration at a time,
- * and a changed icon tells the listeners, so the clients read the record again.
- * A fetch that fails keeps the icon the host had.
- */
 export class IntegrationIcons {
   private readonly refreshing = new Map<string, Promise<void>>()
   private readonly listeners: Array<(integrationId: string) => void> = []
@@ -91,7 +75,6 @@ export class IntegrationIcons {
     return parsed.success ? parsed.data : null
   }
 
-  /** Reads the server's icons again when they changed or the saved ones are old. Never throws. */
   refresh(integrationId: string, icons: readonly Icon[] | undefined): Promise<void> {
     const running = this.refreshing.get(integrationId)
     if (running) return running
@@ -106,7 +89,6 @@ export class IntegrationIcons {
     this.listeners.push(listener)
   }
 
-  /** A removal, or a new command: the old server's icon goes with it. The caller's own change event tells the clients. */
   remove(integrationId: string): boolean {
     return runSql(sql`DELETE FROM integration_icon WHERE integration_id = ${integrationId}`) > 0
   }
@@ -115,7 +97,6 @@ export class IntegrationIcons {
     const chosen = chooseIcons(icons)
     const sourceKey = JSON.stringify([chosen.light?.src ?? null, chosen.dark?.src ?? null])
     const saved = this.row(integrationId)
-    // A dark icon alone is often white: on a light background it would not show, so the tile keeps its fallback.
     if (!chosen.light) {
       if (saved && this.remove(integrationId)) this.changed(integrationId)
       return
@@ -142,5 +123,4 @@ export class IntegrationIcons {
   }
 }
 
-/** The host's one cache of server icons: the gateway fills it, and the integration answers read it. */
 export const integrationIcons = new IntegrationIcons()

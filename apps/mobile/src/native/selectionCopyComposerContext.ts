@@ -5,11 +5,6 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import type { SelectionCopyEvent } from "react-native-enriched-markdown";
 
-/**
- * Attaches T3 context metadata when a copied selection includes a context reference backed by
- * `fragment`, canonicalizing matched link labels to their record labels. Selections without
- * matching records leave the native clipboard untouched.
- */
 export function writeCopiedSelectionComposerContext(
   event: Pick<SelectionCopyEvent, "format" | "text">,
   fragment: ComposerContextClipboardFragment,

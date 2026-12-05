@@ -3,15 +3,6 @@ import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 
-/**
- * What each live session's current run was dispatched with, by Solus session
- * id: the organization its work belongs to and the preferences of the person
- * it works for (plans/018 §3.1). Tools a turn calls, and the children and
- * subagents it starts, read it.
- *
- * In memory: a run that outlives the host is dispatched again, and recorded
- * again, after the restart.
- */
 export interface SessionSettings {
   organizationId: string
   preferences: ExecutionPreferences | undefined
@@ -27,15 +18,6 @@ export function sessionSettings(sessionId: string | undefined): SessionSettings 
   return sessionId ? sessions.get(sessionId) : undefined
 }
 
-/**
- * The organization a session's work belongs to when its own record says
- * Local: a child session (a subagent, a worker, a fork) inherits the
- * organization of the session it came from. `originRecordId` is the record id
- * (provider thread) of that session. The origin's durable record answers
- * first, then each ancestor's through its record's parent link, so the answer
- * survives a host restart; a live origin whose record is not written yet
- * answers from its dispatch. An origin with neither leaves the child Local.
- */
 export async function inheritedOrganizationOf(
   sessionId: string,
   recordOrganizationId: string,
@@ -57,10 +39,8 @@ export async function inheritedOrganizationOf(
   return LOCAL_ORGANIZATION_ID
 }
 
-/** Each record's parent link, once its record is read: written with the record's first row, it does not change. */
 const parentLinks = new Map<string, string | null>()
 
-/** The session a session was started from; null for a root, undefined before the record exists. */
 export async function parentSessionIdOf(sessionId: string): Promise<string | null | undefined> {
   if (parentLinks.has(sessionId)) return parentLinks.get(sessionId)
   const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
@@ -68,7 +48,6 @@ export async function parentSessionIdOf(sessionId: string): Promise<string | nul
   return record?.parentSessionId
 }
 
-/** For tests: start with no recorded sessions. */
 export function resetSessionSettingsForTests(): void {
   sessions.clear()
 }

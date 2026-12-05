@@ -1,19 +1,12 @@
 import { appSignalActionSchema, type AppSignalAction, type AppSignalActionType, type AppSignalActionView } from '@solus/contracts/apps'
 import type { DraftResult } from '../../../webhooks/lib/webhook-draft'
 
-/**
- * The Signals section (docs/plans/apps.md §8.4, §9.2): the draft of one
- * signal action. Plain text fields with no defaults, as the webhook editor
- * has: a save never sends a value the owner did not choose.
- */
 
 export interface SignalActionDraft {
   type: AppSignalActionType
   enabled: boolean
-  /** The templates of a `notify` action. */
   title: string
   detail: string
-  /** The prompt template of the two actions that start agent work. */
   template: string
   sessionId: string
   automationId: string
@@ -31,22 +24,16 @@ export function signalActionTypeLabel(type: AppSignalActionType): string {
   return ACTION_TYPE_LABELS[type]
 }
 
-/** What the owner reads under each template field. */
 export const SIGNAL_TEMPLATE_HELP = 'A template takes {{payload.path}}, {{payload}}, {{signal}}, and {{app}}.'
-/** What the owner reads under a prompt template. */
 export const SIGNAL_EMPTY_TEMPLATE_TEXT = 'An empty template gives the signal and its payload.'
-/** A signal that must start a new session runs an automation (§8.4). */
 export const SIGNAL_NEW_SESSION_TEXT = 'To start a new session, run an automation: the automation holds the agent, the model, and the folder.'
-/** A payload can hold text from another service. */
 export const SIGNAL_PROMPT_WARNING = 'Payload text is not safe: the host marks it as data, but that does not make sure that the agent ignores it.'
-/** Decision 24 of the plan. */
 export const SIGNAL_AGENT_LIMIT_TEXT = 'An action that starts agent work runs at most 30 times in one hour.'
 
 export function emptySignalActionDraft(type: AppSignalActionType = 'notify'): SignalActionDraft {
   return { type, enabled: true, title: '', detail: '', template: '', sessionId: '', automationId: '' }
 }
 
-/** The draft of an action the owner changes. */
 export function signalActionDraftOf(view: Pick<AppSignalActionView, 'enabled' | 'action'>): SignalActionDraft {
   const draft = { ...emptySignalActionDraft(view.action.type), enabled: view.enabled }
   const { action } = view
@@ -64,7 +51,6 @@ function refused(error: string): DraftResult<AppSignalAction> {
   return { ok: false, error }
 }
 
-/** The action a draft makes, or why it makes none. Only the fields of the chosen type go to the host. */
 export function signalActionOf(draft: SignalActionDraft): DraftResult<AppSignalAction> {
   let candidate: AppSignalAction
   switch (draft.type) {
@@ -85,7 +71,6 @@ export function signalActionOf(draft: SignalActionDraft): DraftResult<AppSignalA
   return { ok: true, value: parsed.data }
 }
 
-/** One line for an action in the list of a signal. */
 export function signalActionSummary(action: AppSignalAction, automationName: (automationId: string) => string | undefined = () => undefined): string {
   switch (action.type) {
     case 'notify':

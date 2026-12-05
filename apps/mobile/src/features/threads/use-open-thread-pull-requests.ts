@@ -10,7 +10,6 @@ import {
   type ThreadPrPresentation,
 } from "../../state/thread-pr-presentation";
 
-/** Called once per thread list so virtualized rows share one stable handler. */
 export function useOpenThreadPullRequests() {
   const gt = useGT();
   const navigation = useNavigation();

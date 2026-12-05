@@ -29,7 +29,6 @@ import { ACP_PROTOCOL_VERSION } from '../agents/acp/acp-protocol'
 import { ANTIGRAVITY_COMMAND, antigravityArgs } from '../agents/acp/antigravity'
 import { antigravityEnvironment, prepareAntigravityProfile } from '../agents/acp/antigravity-auth'
 
-/** What the `BROWSER` helper prints before the link (`seat-manager.ts`, `ensureSeatShims`). */
 export const ANTIGRAVITY_BROWSER_MARKER = '__SOLUS_AGY_AUTH_URL__'
 const MAX_URL_LENGTH = 16_384
 const LINK_TIMEOUT_MS = 60_000
@@ -40,16 +39,12 @@ export interface EnterpriseSignInOptions {
   gcpProject: string
   gcpLocation: string
   launch: LaunchOptions
-  /** The helper agy runs as its browser: it prints the link instead of opening one. */
   browserHelper: string
-  /** The folder whose `open` and `xdg-open` fail, first on the PATH. */
   shimBin: string
   spawnProcess?: (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcess
-  /** Delivers the browser's redirect to agy's listener; a plain GET by default. */
   forward?: (callback: URL) => Promise<void>
 }
 
-/** agy answered `authenticate` without a browser: the profile already holds a Gemini Enterprise sign-in. */
 export class EnterpriseAlreadySignedIn extends Error {
   constructor() {
     super('Google Antigravity is already signed in to Gemini Enterprise.')
@@ -59,16 +54,13 @@ export class EnterpriseAlreadySignedIn extends Error {
 
 export interface EnterpriseSignIn {
   verificationUrl: string
-  /** The address the person's browser ended on. Throws when it does not answer this sign-in. */
   submit(value: string): Promise<void>
   cancel(): void
-  /** Resolves when agy accepted the sign-in; rejects with the reason it did not. */
   done: Promise<void>
 }
 
 interface PendingLink { authorizationUrl: string; redirectUri: string; state: string }
 
-/** Google's link with a loopback redirect, or null for anything else. */
 export function parseEnterpriseLink(value: string): PendingLink | null {
   if (value.length > MAX_URL_LENGTH || /\s/.test(value)) return null
   const url = URL.parse(value)
@@ -89,14 +81,12 @@ export function parseEnterpriseLink(value: string): PendingLink | null {
   return { authorizationUrl: value, redirectUri, state }
 }
 
-/** Google answers with one code or one error, never both. */
 function hasOneAnswer(params: URLSearchParams): boolean {
   const codes = params.getAll('code')
   const errors = params.getAll('error')
   return (codes.length === 1 && !!codes[0] && errors.length === 0) || (errors.length === 1 && !!errors[0] && codes.length === 0)
 }
 
-/** The pasted address, when it is Google's answer to this sign-in and nothing else. */
 export function enterpriseCallbackOf(pending: PendingLink, value: string): URL {
   const callback = URL.parse(value.trim())
   const invalid = 'Paste the whole address of the page your browser ended on after you signed in.'
@@ -115,7 +105,6 @@ export function enterpriseCallbackOf(pending: PendingLink, value: string): URL {
   return callback
 }
 
-/** One GET to agy's listener, with no proxy and no redirect. */
 function forwardToListener(callback: URL): Promise<void> {
   return new Promise((resolve, reject) => {
     const failed = () => reject(new Error('Solus could not deliver the sign-in to Google Antigravity. Start the sign-in again.'))

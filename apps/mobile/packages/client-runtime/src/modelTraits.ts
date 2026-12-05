@@ -14,7 +14,6 @@ const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
   "thinking",
 ]);
 
-/** The model's reasoning control: a known effort id, or a select its agent marked as reasoning. */
 export function isReasoningControl(descriptor: ProviderOptionDescriptor): boolean {
   return (
     (descriptor.type === "select" && descriptor.role === "reasoning") ||
@@ -60,7 +59,6 @@ export function getDescriptorStringValue(
   return typeof value === "string" ? value : null;
 }
 
-// Prompt-injected levels such as Ultrathink still work when typed, but pickers do not offer them.
 export function selectableProviderOptionChoices(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
 ) {
@@ -118,7 +116,6 @@ export function buildTraitsTriggerDisplay(
   resolve: MFunctionType = mFallback,
 ): {
   label: string;
-  /** "Fast" or "Ultrafast" when a speed option is on. */
   speedLabel: string | null;
   ultracode: boolean;
 } {

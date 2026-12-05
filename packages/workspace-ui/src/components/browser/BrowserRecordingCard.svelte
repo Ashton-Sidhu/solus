@@ -15,16 +15,8 @@
     recordingTitle,
   } from "./lib/recording";
 
-  /**
-   * A recording an agent made of a browser page, as a player.
-   *
-   * Like a snapshot, the card is what the user sees whatever the agent writes
-   * after it. The wire carries an asset id; the host signs a URL for the video
-   * when the player needs it.
-   */
   interface Props {
     recording: BrowserRecordingRef;
-    /** The host that stored the recording. */
     serverId: string | undefined;
     tabId: string;
     skipMotion?: boolean;
@@ -64,13 +56,9 @@
     <span>{relativeTime(recording.capturedAt)}</span>
   {/snippet}
   {#snippet body()}
-    <!-- The video keeps its own shape, so a phone recording is not a strip
-         in a wide black box. The width follows from a 22rem height cap. -->
     <div class="mx-auto" style:width={`min(100%, calc(22rem * ${aspectRatio}))`}>
       <HostVideoPlayer {request} label={title} {aspectRatio} />
     </div>
-    <!-- A limit or a closed page ended it early: the video is shorter than
-         the flow may have been, and the reader has to know why. -->
     {#if stopNote}
       <p class="px-1 pt-1.5 text-review-meta text-(--muted-foreground)">
         {stopNote}

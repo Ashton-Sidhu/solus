@@ -10,25 +10,12 @@ import { formatSshTarget } from './ssh-targets'
 
 const log = createLogger('main', 'ssh-provisioner')
 
-/**
- * Adds a machine that this host reaches with SSH (docs/plans/host-routes.md D6).
- * It checks the machine, installs Solus there with the published installer when it
- * is not there, starts it as a service with `solus setup`, and makes a session for
- * this host's forward. A server
- * that already runs there is used as it is, and Solus does not take it over.
- *
- * The installer and `solus setup` own the install and the service on every system:
- * a `systemd --user` service on Linux, a `launchd` agent on macOS, and a logon task
- * on Windows. This class only drives them over SSH.
- */
 
-/** Where Solus lives on the machine; empty means the installer's defaults. A test uses a place of its own beside a live install. */
 export interface RemoteInstallPlace {
   dataDir?: string
   port?: number
   runtimeDir?: string
   binDir?: string
-  /** The release to install; empty means the latest. A WSL distro gets this host's own version. */
   version?: string
 }
 
@@ -40,11 +27,6 @@ const installPlaceSchema = z.object({
   version: z.string().min(1).optional(),
 })
 
-/**
- * The place `SOLUS_SSH_INSTALL_PLACE` names, as JSON. It lets a test (or a second
- * instance) install Solus beside one that already runs on the machine; empty in
- * normal use. An unreadable value is refused at boot, not ignored.
- */
 export function installPlaceFromEnv(value: string | undefined): RemoteInstallPlace {
   if (!value) return {}
   return installPlaceSchema.parse(JSON.parse(value))
@@ -54,21 +36,16 @@ export interface ProvisionRequest {
   target: SshTarget
   authSecret?: string
   deviceLabel: string
-  /** What the person calls the machine; its own host name when omitted. A WSL distro reports the computer's name. */
   label?: string
 }
 
-/** A machine Solus runs on after an add. */
 export interface ProvisionedHost {
   target: SshTarget
   os: HostOperatingSystem
   label: string
   installationId: string
-  /** The loopback port the server listens on there. */
   remotePort: number
-  /** Solus installed or started the service, so removing the host stops it. */
   startedBySolus: boolean
-  /** The client session for the host's forward. */
   session?: { sessionToken: string; identityKey: string }
 }
 
@@ -76,33 +53,26 @@ export type ProvisionOutcome =
   | { status: 'needs-auth'; message: string }
   | { status: 'ready'; host: ProvisionedHost }
 
-/** What the check reads on the machine. */
 interface RemoteMachine {
   shell: 'sh' | 'powershell'
   os: HostOperatingSystem
   name: string
-  /** The `solus` command there; empty when Solus is not installed. */
   cli: string
-  /** The port of a server that runs now; null when none runs. */
   port: number | null
   installationId: string
 }
 
-/** A download and an install can take minutes on a slow link. */
 const INSTALL_TIMEOUT_MS = 10 * 60_000
 const STEP_TIMEOUT_MS = 2 * 60_000
 
-/** SSH refused the keys, or the password or passphrase. Trying again with the same answer cannot succeed. */
 export class AuthNeeded extends Error {}
 
 export class SshProvisioner {
   constructor(
-    /** Runs the steps over SSH, or in a WSL distro of this host. */
     private readonly ssh: Pick<MachineClient, 'run'>,
     private readonly place: RemoteInstallPlace = {},
   ) {}
 
-  /** `progress` gets each step as it starts, then the install again each time its percentage moves. */
   async add(request: ProvisionRequest, progress: (step: SshAddStep, message: string, percent?: number) => void): Promise<ProvisionOutcome> {
     const name = formatSshTarget(request.target)
     try {
@@ -113,7 +83,6 @@ export class SshProvisioner {
       if (!machine.cli) {
         const message = `Installing Solus on ${machine.name}`
         progress('install', message)
-        // Only the installer's progress lines leave this host.
         let lastPercent = -1
         const onOutput = (line: string) => {
           const percent = installPercent(line)
@@ -150,7 +119,6 @@ export class SshProvisioner {
     }
   }
 
-  /** Stops and removes the service Solus installed there. The install and its data stay. */
   async uninstallService(target: SshTarget, os: HostOperatingSystem, authSecret?: string): Promise<void> {
     const request: ProvisionRequest = { target, authSecret, deviceLabel: '' }
     const machine = await this.check(request)
@@ -158,7 +126,6 @@ export class SshProvisioner {
     await this.runStep(request, { ...machine, os }, 'service-uninstall', [], STEP_TIMEOUT_MS)
   }
 
-  /** Reads the machine. On a host with no `sh` (Windows), PowerShell reads it. */
   async check(request: Pick<ProvisionRequest, 'target' | 'authSecret' | 'label'>): Promise<RemoteMachine> {
     let shell: RemoteMachine['shell'] = 'sh'
     let result = await this.run(request, shell, unixScript('check', this.place), [], STEP_TIMEOUT_MS)
@@ -171,7 +138,6 @@ export class SshProvisioner {
     return request.label ? { ...machine, name: request.label } : machine
   }
 
-  /** The port the server listens on now; null when it is not running. Throws `AuthNeeded` when SSH refuses. */
   async remotePort(target: SshTarget, authSecret?: string): Promise<number | null> {
     return (await this.check({ target, authSecret })).port
   }
@@ -231,7 +197,6 @@ const sessionSchema = z.object({
   identityKey: hostIdentityKeySchema,
 })
 
-/** The session `auth session create --json` printed; null when the line is not one. */
 function parseSession(line: string): z.infer<typeof sessionSchema> | null {
   try {
     const parsed = sessionSchema.safeParse(JSON.parse(line))
@@ -241,15 +206,9 @@ function parseSession(line: string): z.infer<typeof sessionSchema> | null {
   }
 }
 
-/** Where the install stands at each stage the installer reports; the download fills the space before unpacking. */
 const INSTALL_STAGE_PERCENT = { download: 5, unpack: 85, setup: 92 } as const
 const DOWNLOAD_SHARE = INSTALL_STAGE_PERCENT.unpack - INSTALL_STAGE_PERCENT.download
 
-/**
- * The whole install's percentage from one installer line, or null for any other
- * line. With SOLUS_INSTALL_PROGRESS set, the installer prints
- * `solus-progress <stage> [percent]` (scripts/install.sh, scripts/install.ps1).
- */
 export function installPercent(line: string): number | null {
   const match = /^solus-progress (download|unpack|setup)(?: (\d{1,3}))?\s*$/.exec(line.trim())
   if (!match) return null
@@ -284,7 +243,6 @@ function parseCheck(stdout: string, shell: RemoteMachine['shell']): RemoteMachin
   }
 }
 
-/** The installer's and the CLI's place variables, so a test install never touches the live one. */
 function placeVariables(place: RemoteInstallPlace): Array<[string, string]> {
   const variables: Array<[string, string]> = []
   if (place.dataDir) variables.push(['SOLUS_DATA_DIR', place.dataDir])
@@ -300,16 +258,13 @@ function unixCommand(place: RemoteInstallPlace): string {
   return [...(variables.length ? ['env', ...variables] : []), 'sh', '-s', '--'].join(' ')
 }
 
-/** The POSIX script of one step. The CLI path is `$1`; the step's own arguments follow. */
 function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
   const findCli = place.binDir
-    // A test names its own bin folder: only a `solus` there counts, never the live one on PATH.
     ? 'cli=""; [ -x "$bin_dir/solus" ] && cli="$bin_dir/solus"'
     : [
       'cli=""',
       'if [ -x "$bin_dir/solus" ]; then cli="$bin_dir/solus"',
       'elif command -v solus >/dev/null 2>&1; then cli="$(command -v solus)"',
-      // sshd's PATH leaves out shell-managed folders: ask the account's login shell.
       'elif [ -n "${SHELL:-}" ] && [ -x "$SHELL" ]; then cli="$("$SHELL" -ilc \'command -v solus\' 2>/dev/null | tail -n 1)"; fi',
       '[ -n "$cli" ] && [ -x "$cli" ] || cli=""',
     ].join('\n')
@@ -332,7 +287,6 @@ function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
       'set -eu',
       'shift',
       `url=${quoteRemoteArg(INSTALL_SCRIPT_URLS.unix)}`,
-      // The installer prints its progress lines only when asked.
       'if command -v curl >/dev/null 2>&1; then curl -fsSL "$url" | SOLUS_INSTALL_PROGRESS=1 sh -s -- "$@"',
       'elif command -v wget >/dev/null 2>&1; then wget -qO- "$url" | SOLUS_INSTALL_PROGRESS=1 sh -s -- "$@"',
       'else echo "Install curl or wget on this machine." >&2; exit 1; fi',
@@ -343,7 +297,6 @@ function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
   }
 }
 
-/** The PowerShell script of one step on a Windows host; `args` are the CLI path and the step's arguments. */
 function windowsScript(step: RemoteStep, place: RemoteInstallPlace, args: string[]): string {
   const variables = placeVariables(place).map(([name, value]) => `$env:${name} = ${powerShellLiteral(value)}`)
   const [cli = '', ...rest] = args
@@ -381,10 +334,8 @@ function windowsScript(step: RemoteStep, place: RemoteInstallPlace, args: string
   })()
   return [
     "$ErrorActionPreference = 'Stop'",
-    // Windows PowerShell 5.1 does not offer TLS 1.2 unless asked, and GitHub needs it.
     '[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12',
     ...variables,
-    // An error leaves as one plain line: over SSH, PowerShell would write it as CLIXML.
     `try {\n${body}\n} catch {\n  [Console]::Error.WriteLine($_.Exception.Message)\n  exit 1\n}`,
   ].join('\n')
 }

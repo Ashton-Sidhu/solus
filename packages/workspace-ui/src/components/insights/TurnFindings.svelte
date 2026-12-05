@@ -11,23 +11,8 @@
   import type { FindingKind, TurnFinding } from "./lib/turn-analysis";
   import FindingRow from "./FindingRow.svelte";
 
-  /**
-   * What to look at first.
-   *
-   * The trace is a record; this is the reading of it. A failed span with its
-   * error text, a denied permission, a command run three times, a turn that
-   * mostly waited, a cache written and never read, a top-tier model spent on
-   * a lookup — each one a line, in the order a reader should take them, and
-   * each one a way into the span it is about. Absent when there is nothing
-   * to say: a card that reads "no findings" is a card that cost the reader a
-   * glance for nothing.
-   *
-   * The icon names what the finding is about; its tint says how much it
-   * matters, the same badge the stat tiles use for their verdicts.
-   */
   interface Props {
     findings: TurnFinding[];
-    /** Lands the waterfall on the finding's first span. */
     onOpenSpan: (spanId: string) => void;
   }
 
@@ -63,8 +48,6 @@
       {#each findings as finding (finding.id)}
         {@const spanId = finding.spanIds[0]}
         <li class="m-0">
-          <!-- A finding with a span is a way into the trace; one without is a
-               statement about the whole turn, and stays a line of text. -->
           <FindingRow
             icon={KIND_ICONS[finding.kind]}
             color={toneColor(finding.tone)}

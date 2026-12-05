@@ -5,38 +5,17 @@ import { LOG_EVENT_ATTRS, SPAN_KINDS, SPAN_SERVICES, type SpanAttributes, type S
 import { recordOtelCount, recordOtelDuration } from '../../otel'
 import { endSolusSpan, startSolusSpan } from './tracer'
 
-/**
- * App calls as OpenTelemetry spans (docs/plans/apps.md §9.4).
- *
- *   app_call  <operation>          one call of an operation
- *     └─ app_work  GET api.x.com   each thing the call waited for
- *   app_run   <workflow>           one execution of a workflow's function
- *     ├─ app_work  <step>          each step
- *     └─ app_call  <operation>     the operation a step ran
- *
- * A span states its Solus facts with the names Insights reads (`appSlug`,
- * `caller`, `work`), and what OpenTelemetry has a convention for with that
- * convention's names (`code.function.name`, `http.request.method`,
- * `server.address`, `db.system.name`, `exception.*`), so a collector's own
- * views read an app's trace with no mapping.
- *
- * A line the app logged is an event of the call's span, in the form the
- * logger's own events have. The log level `log` of `console.log` is `info`.
- */
 
 const LOG_FILE = 'app.ts'
 const LOG_TAG = 'app'
 const LOG_EVENT_NAME = 'app_log'
 
-/** The spans of the runs whose function runs now, by run id: a step's operation is a child of its run. */
 const openRuns = new Map<string, Span>()
 
-/** Epoch milliseconds as OTel reads them (see `tracer.ts`). */
 function epochTime(ms: number): [number, number] {
   return [Math.floor(ms / 1_000), Math.round((ms % 1_000) * 1e6)]
 }
 
-/** The span a call hangs off: its run for a step's operation; what is active here for an agent's call; else none. */
 function parentOf(facts: AppCallFacts): Context {
   if (facts.caller.kind === 'workflow' && facts.caller.step) {
     const run = openRuns.get(facts.caller.runId)
@@ -67,16 +46,13 @@ function callAttributes(facts: AppCallFacts): SpanAttributes {
 function workAttributes(facts: AppCallFacts, work: AppSpan): SpanAttributes {
   const attrs: SpanAttributes = { appSlug: facts.appSlug, work: work.kind, ...work.attributes }
   if (work.detail !== undefined) attrs.detail = work.detail
-  // OpenTelemetry names why an operation failed with `error.type`; the runner gives the reason as text.
   if (!work.ok && attrs['error.type'] === undefined) attrs['error.type'] = work.detail ?? 'error'
   return attrs
 }
 
-/** The tracer's side of an app's telemetry. `boot-server.ts` installs it. */
 export const otelAppTelemetry: AppTelemetry = (facts) => {
   const isRun = facts.operationKind === 'workflow'
   const dimensions: SpanDimensions = { organizationId: facts.organizationId }
-  // An agent's call belongs to its session, so Insights reads it beside the turn that made it.
   if (facts.caller.kind === 'agent' && facts.caller.sessionId) dimensions.sessionId = facts.caller.sessionId
   const span = startSolusSpan({
     kind: isRun ? SPAN_KINDS.appRun : SPAN_KINDS.appCall,

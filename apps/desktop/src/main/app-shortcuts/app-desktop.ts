@@ -22,107 +22,66 @@ import { appTrayMenuTemplate, appWindowMenuTemplate, type AppMenuModel } from '.
 import { shortcutProblem } from './app-permission-text'
 import { appShortcutId } from './launcher-files'
 
-/** The window of one app, as the capabilities change it. */
 export interface AppWindowHandle {
   isVisible(): boolean
   isFocused(): boolean
   show(): void
   hide(): void
-  /** Shows the window and brings it in front of every other app's windows. */
   reveal(): void
   setAlwaysOnTop(isOn: boolean): void
   reload(): void
-  /** The app's name as its page names the window. */
   title(): string
   send(event: AppDesktopEvent): void
 }
 
 export interface AppTrayHandle {
-  /** The text in the menu bar on macOS; the tooltip elsewhere. */
   setTitle(text: string): void
-  /**
-   * The menu of the item. `hasPopover`: a click opens the app's menu-bar page,
-   * so macOS shows the menu on a right click only.
-   */
   setMenu(template: MenuItemConstructorOptions[], hasPopover: boolean): void
   destroy(): void
 }
 
-/** The Electron parts of the capabilities, so the rules run in a test with no operating system. */
 export interface AppDesktopPorts {
   os: DesktopOs
   records: Pick<AppShortcutRecords, 'grantOf' | 'setGrant' | 'forgetGrants' | 'grantsList' | 'find' | 'loginItemForApps'>
   windowOf(target: AppShortcutTarget): AppWindowHandle | null
   openWindow(target: AppShortcutTarget, name: string, options: { isHidden: boolean }): void
-  /** Closes the window of the app, even when it would hide. */
   closeWindow(target: AppShortcutTarget): void
-  /** The native Allow / Don't Allow dialog, on the app's window when it shows. True is Allow. */
   ask(request: { target: AppShortcutTarget; name: string; permission: AppDesktopPermission; isOnWindow: boolean }): Promise<boolean>
-  /** The operating system's own access for a device, after the app has the grant. */
   mediaAccess(permission: 'microphone' | 'camera'): Promise<boolean>
-  /** This system can give an app what it plays (Windows, macOS 13 and later, Linux with PulseAudio or PipeWire). */
   systemAudioSupported: boolean
-  /** A window can stay above others: not in a native Wayland session, whose protocol gives a program no such state. */
   floatingSupported: boolean
-  /**
-   * macOS: Solus may record the screen and system audio. When it may not, this
-   * offers System Settings and answers false. True on Windows and Linux.
-   */
   systemAudioAccess(): Promise<boolean>
   globalShortcuts: {
     isRegistered(accelerator: string): boolean
-    /** False when another program holds it; throws for an accelerator Electron does not read. */
     register(accelerator: string, onPress: () => void): boolean
     unregister(accelerator: string): void
   }
-  /** A click on the item: the popover of the menu-bar page, else the app's window (where a click opens anything). */
   createTray(target: AppShortcutTarget, onClick: () => void): AppTrayHandle
-  /** Shows the popover of the app's menu-bar page under its item, or hides the one that shows. */
   togglePopover(target: AppShortcutTarget, name: string, page: AppMenuBarPage): void
   closePopover(target: AppShortcutTarget): void
   notify(notification: { title: string; body: string; onClick: () => void }): void
   readClipboard(): Promise<string>
   setOpenAtLogin(isOn: boolean): Promise<void>
-  /**
-   * The person made a login item of Solus themselves: Solus then does not
-   * take it, so a start at login shows the workspace as they asked. Only
-   * macOS has one login item for both; elsewhere Solus's own item carries an
-   * argument of its own.
-   */
   personOpensAtLogin(): boolean
-  /** The menu of the app's window: the macOS menu bar while it has focus, the window's own menu bar elsewhere. */
   applyWindowMenu(target: AppShortcutTarget, template: MenuItemConstructorOptions[]): void
-  /** Asks the person, then removes the app's shortcut. */
   removeShortcut(target: AppShortcutTarget, name: string): Promise<void>
-  /** The count of one app changed; null is none. */
   badgeChanged(target: AppShortcutTarget, count: number | null): void
-  /** A grant changed: Settings and every menu read again. */
   grantsChanged(): void
 }
 
-/** What one app holds while its window is open. */
 interface RunningApp {
   target: AppShortcutTarget
-  /** Accelerator by shortcut id. */
   shortcuts: Map<string, string>
-  /** The text the page put in the menu bar; null shows the app's name. */
   menuBarTitle: string | null
   tray: AppTrayHandle | null
-  /** The size of the app's menu-bar page, from its main page; null when the active version has none. */
   menuBarPage: AppMenuBarPage | null
   isFloating: boolean
   badge: number | null
 }
 
-/**
- * The permissions that a request of an app's page to Chromium needs, or null
- * when it is no app capability. A request for a device the app has no
- * permission for (audio and video and anything else) needs nothing it can have.
- */
 export function requestedAppPermissions(permission: string, mediaTypes: readonly string[] | undefined): AppDesktopPermission[] | null {
   if (permission === 'notifications') return ['notifications']
   if (permission === 'clipboard-read') return ['clipboardRead']
-  // `getDisplayMedia`: Electron 44 asks as `media` with no device type; later versions name it `display-capture`.
   if (permission === 'display-capture') return ['systemAudio']
   if (permission !== 'media') return null
   const types = mediaTypes ?? []
@@ -131,14 +90,6 @@ export function requestedAppPermissions(permission: string, mediaTypes: readonly
   return types.length > 0 && devices.length === types.length ? devices : []
 }
 
-/**
- * Solus's own login item started this run, for the apps that start at login:
- * the workspace window then stays hidden, as on every operating system.
- * Windows and Linux tell it by the argument of the item. macOS has no
- * arguments for a login item: it tells a start at login by the launch itself
- * (`wasOpenedAtLogin`), and the item is Solus's own only while Solus turned it
- * on for the apps.
- */
 export function startedByOwnLoginItem(start: {
   os: DesktopOs
   argv: readonly string[]
@@ -150,32 +101,14 @@ export function startedByOwnLoginItem(start: {
   return start.os === 'darwin' ? start.wasOpenedAtLogin : start.argv.includes(start.loginArgument)
 }
 
-/** The operating system's privacy status of a device, as Electron reads it (macOS and Windows). */
 export type SystemMediaStatus = 'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown'
 
-/**
- * What Solus does for a device of an app that has its grant: the system has
- * its own switch for Solus on macOS and Windows. `ask` shows the system
- * question (macOS); `settings` offers the system's privacy settings, because a
- * refusal there is one for every app of Solus. Linux has no such switch for a
- * desktop program.
- */
-/**
- * Where an app can capture what this computer plays (Executor's
- * `systemAudioSupported`, with Linux): Windows; macOS 13 (Darwin 22) and
- * later, through ScreenCaptureKit; Linux, through the monitor of the default
- * PulseAudio sink, which PipeWire gives too (Chromium's
- * `PulseaudioLoopbackForScreenShare`, which Solus turns on).
- */
+
+
 export function systemAudioSupported(os: DesktopOs, darwinMajor: number): boolean {
   return os !== 'darwin' || darwinMajor >= 22
 }
 
-/**
- * Whether this run draws its windows with Wayland itself. Electron then has
- * no keep-on-top and no window position ("Not supported on Wayland" in its
- * API). A run under XWayland (`--ozone-platform=x11`) has both.
- */
 export function isNativeWayland(os: DesktopOs, env: { WAYLAND_DISPLAY?: string; XDG_SESSION_TYPE?: string; ELECTRON_OZONE_PLATFORM_HINT?: string }, ozonePlatform: string): boolean {
   if (os !== 'linux' || ozonePlatform === 'x11' || env.ELECTRON_OZONE_PLATFORM_HINT === 'x11') return false
   return Boolean(env.WAYLAND_DISPLAY) || env.XDG_SESSION_TYPE === 'wayland'
@@ -187,13 +120,11 @@ export function systemMediaStep(os: DesktopOs, status: SystemMediaStatus): 'allo
   return status === 'denied' ? 'settings' : 'allowed'
 }
 
-/** The privacy page of the system for a device. */
 export function systemMediaSettingsUrl(os: 'darwin' | 'win32', device: 'microphone' | 'camera'): string {
   if (os === 'win32') return device === 'microphone' ? 'ms-settings:privacy-microphone' : 'ms-settings:privacy-webcam'
   return `x-apple.systempreferences:com.apple.preference.security?${device === 'microphone' ? 'Privacy_Microphone' : 'Privacy_Camera'}`
 }
 
-/** `toggle` hides a window that shows and has focus, and shows and focuses any other. */
 function windowAction(window: AppWindowHandle, action: 'show' | 'hide' | 'focus' | 'toggle'): null {
   if (action === 'show') window.show()
   else if (action === 'hide') window.hide()
@@ -212,21 +143,12 @@ function invalidInput(message: string): DesktopFailure {
   return new DesktopFailure({ code: 'DesktopInvalidInput', message })
 }
 
-/**
- * The desktop capabilities of the apps in their app windows
- * (docs/plans/app-desktop-capabilities.md). It names an app from its window,
- * keeps the person's answers in the records of this device, asks with a
- * native dialog one question at a time, and keeps what each open app holds:
- * its shortcuts, its menu-bar item, its badge, and its window above others.
- */
 export class AppDesktop {
   private readonly running = new Map<string, RunningApp>()
-  /** One permission dialog at a time, for every app. */
   private asking: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly ports: AppDesktopPorts) {}
 
-  // ─── Permissions ───
 
   permissionState(target: AppShortcutTarget, permission: AppDesktopPermission): AppDesktopPermissionState {
     if (permission === 'systemAudio' && !this.ports.systemAudioSupported) return 'unavailable'
@@ -249,13 +171,11 @@ export class AppDesktop {
     }
   }
 
-  /** Asks the person when they have not answered, and gives the state after. */
   private async request(target: AppShortcutTarget, permission: AppDesktopPermission): Promise<AppDesktopPermissionState> {
     const turn = this.asking.then(async () => {
       if (this.permissionState(target, permission) !== 'prompt') return
       const name = this.nameOf(target)
       const isAllowed = await this.ports.ask({ target, name, permission, isOnWindow: this.ports.windowOf(target)?.isVisible() ?? false })
-      // The window may have closed while the dialog was open: the answer still counts.
       this.ports.records.setGrant(target, name, permission, isAllowed ? 'granted' : 'denied')
       await this.applied(target, permission, 'prompt')
     })
@@ -264,17 +184,10 @@ export class AppDesktop {
     return this.permissionState(target, permission)
   }
 
-  /** Resolves when the app has the permission; asks first when the person has not answered. */
   private async ensure(target: AppShortcutTarget, permission: AppDesktopPermission): Promise<void> {
     if (await this.request(target, permission) !== 'granted') throw new DesktopFailure(desktopPermissionDenied(permission))
   }
 
-  /**
-   * Whether the app may have what a request of its page asks for: the grant of
-   * each permission, asked for when needed, and for a device the operating
-   * system's access too. The permission handler of the session calls it for an
-   * app window's `getUserMedia`.
-   */
   async allows(target: AppShortcutTarget, permissions: readonly AppDesktopPermission[]): Promise<boolean> {
     for (const permission of permissions) {
       if (await this.request(target, permission) !== 'granted') return false
@@ -283,7 +196,6 @@ export class AppDesktop {
     return permissions.length > 0
   }
 
-  /** The apps with an answer on this device, for Settings. */
   list(): AppPermissionsView[] {
     return this.ports.records.grantsList().map(({ host, appId, name }) => ({
       host,
@@ -293,7 +205,6 @@ export class AppDesktop {
     }))
   }
 
-  /** A change from Settings or a menu. It applies at once. */
   async change({ host, appId, permission, state }: AppPermissionChange): Promise<void> {
     const target = { host, appId }
     const before = this.permissionState(target, permission)
@@ -301,7 +212,6 @@ export class AppDesktop {
     await this.applied(target, permission, before)
   }
 
-  /** A deleted app keeps nothing on this device: no answer, no shortcut it holds, no menu-bar item. */
   async forget(target: AppShortcutTarget): Promise<void> {
     const hadStartAtLogin = this.permissionState(target, 'startAtLogin') === 'granted'
     this.ports.records.forgetGrants(target)
@@ -316,7 +226,6 @@ export class AppDesktop {
     this.ports.grantsChanged()
   }
 
-  /** What a change of one grant does to an open app. `before`: the state the change came from. */
   private async applied(target: AppShortcutTarget, permission: AppDesktopPermission, before: AppDesktopPermissionState): Promise<void> {
     const running = this.running.get(appShortcutId(target))
     const isGranted = this.permissionState(target, permission) === 'granted'
@@ -325,8 +234,6 @@ export class AppDesktop {
       if (permission === 'menuBar') this.removeTray(running)
       if (permission === 'shortcuts') this.releaseShortcuts(running)
       if (permission === 'floating') this.setFloating(running, false)
-      // A capture that runs keeps running until the page stops it: a reload stops it. A first answer of
-      // Don't Allow started no capture, and a reload then would only lose what the page holds.
       const isDevice = permission === 'microphone' || permission === 'camera' || permission === 'systemAudio'
       if (isDevice && before === 'granted') this.ports.windowOf(target)?.reload()
     }
@@ -334,32 +241,23 @@ export class AppDesktop {
     this.ports.grantsChanged()
   }
 
-  // ─── Start at login ───
 
-  /** The apps that open with no window each time Solus starts. */
   appsThatStartAtLogin(): { target: AppShortcutTarget; name: string }[] {
     return this.ports.records.grantsList()
       .filter((record) => record.grants.startAtLogin === 'granted')
       .map(({ host, appId, name }) => ({ target: { host, appId }, name }))
   }
 
-  /**
-   * Solus opens at login while an app needs it. Solus turns its login item
-   * off only when it turned it on, so a login item the person made stays.
-   */
   private async syncLoginItem(): Promise<void> {
     const isWanted = this.appsThatStartAtLogin().length > 0
     const records = this.ports.records
     if (isWanted === records.loginItemForApps) return
-    // The person's own login item already opens Solus at login, and the apps open with it.
     if (isWanted && this.ports.personOpensAtLogin()) return
     await this.ports.setOpenAtLogin(isWanted)
     records.loginItemForApps = isWanted
   }
 
-  // ─── The calls of an app's page ───
 
-  /** One `@desktop/<operation>` call from the page of the app's window, read at the IPC edge. Never throws: a failure is the answer. */
   async call(target: AppShortcutTarget, request: AppDesktopCall): Promise<AppDesktopResult> {
     try {
       return { ok: true, value: await this.run(target, request) }
@@ -388,11 +286,6 @@ export class AppDesktop {
     }
   }
 
-  /**
-   * Readies a capture of what this computer plays (Executor's `systemAudio`):
-   * the grant, asked for once, and on macOS the system's access. The page then
-   * calls `getDisplayMedia`, which `allowsSystemAudio` answers.
-   */
   private async systemAudio(target: AppShortcutTarget): Promise<null> {
     if (!this.ports.systemAudioSupported) throw new DesktopFailure(desktopUnavailable())
     await this.ensure(target, 'systemAudio')
@@ -402,7 +295,6 @@ export class AppDesktop {
     return null
   }
 
-  /** Whether a `getDisplayMedia` call of the app's page gets the system's audio: the grant only, never a question. */
   allowsSystemAudio(target: AppShortcutTarget): boolean {
     return this.ports.systemAudioSupported && this.permissionState(target, 'systemAudio') === 'granted'
   }
@@ -451,7 +343,6 @@ export class AppDesktop {
     if (!holdsIt() && new Set(running.shortcuts.values()).size >= APP_SHORTCUTS_MAX) throw tooMany()
     await this.ensure(running.target, 'shortcuts')
     const id = randomUUID()
-    // The app holds it already: a page that loaded again registers its shortcuts again, and takes them.
     if (holdsIt()) {
       for (const [heldId, held] of running.shortcuts) if (held === accelerator) running.shortcuts.delete(heldId)
       running.shortcuts.set(id, accelerator)
@@ -488,7 +379,6 @@ export class AppDesktop {
     this.ports.windowOf(running.target)?.setAlwaysOnTop(isOn)
   }
 
-  /** A click on a notification: the window in front, at the route. */
   private openAt(target: AppShortcutTarget, route: string | null): void {
     const window = this.ports.windowOf(target)
     if (!window) {
@@ -499,7 +389,6 @@ export class AppDesktop {
     if (route) window.send({ event: 'open-route', detail: { route } })
   }
 
-  // ─── The menu-bar item ───
 
   private showTray(running: RunningApp): void {
     if (this.permissionState(running.target, 'menuBar') !== 'granted') return
@@ -513,13 +402,6 @@ export class AppDesktop {
     else this.open(running.target)
   }
 
-  /**
-   * The app's main page says whether its version has a menu-bar page
-   * (docs/plans/app-desktop-capabilities.md §9). An app with one asks for
-   * the menu-bar item when it opens, as Executor does, and a click on the
-   * item opens the page. A new version with no such page closes it; the
-   * item stays only while the page shows a title in it.
-   */
   async menuBarPageChanged(target: AppShortcutTarget, page: AppMenuBarPage | null): Promise<void> {
     const running = this.running.get(appShortcutId(target))
     if (!running) return
@@ -540,7 +422,6 @@ export class AppDesktop {
     this.ports.closePopover(running.target)
     running.tray.destroy()
     running.tray = null
-    // A hidden window with no item is out of reach: it ends.
     const window = this.ports.windowOf(running.target)
     if (window && !window.isVisible()) this.ports.closeWindow(running.target)
   }
@@ -551,7 +432,6 @@ export class AppDesktop {
     else this.ports.openWindow(target, this.nameOf(target), { isHidden: false })
   }
 
-  // ─── The menus ───
 
   private refreshMenus(running: RunningApp): void {
     const target = running.target
@@ -575,13 +455,11 @@ export class AppDesktop {
     running.tray?.setMenu(appTrayMenuTemplate(model), model.hasPopover)
   }
 
-  /** The shortcuts or the name changed outside a call, such as a removed launcher. */
   refresh(target: AppShortcutTarget): void {
     const running = this.running.get(appShortcutId(target))
     if (running) this.refreshMenus(running)
   }
 
-  // ─── The life of an app window ───
 
   private runningOf(target: AppShortcutTarget): RunningApp {
     const key = appShortcutId(target)
@@ -601,12 +479,10 @@ export class AppDesktop {
     return this.ports.windowOf(target)?.title() || null
   }
 
-  /** The window of the app opened. */
   opened(target: AppShortcutTarget): void {
     this.refreshMenus(this.runningOf(target))
   }
 
-  /** The window's page loaded again: what the old page held is gone with it. */
   reloaded(target: AppShortcutTarget): void {
     const running = this.running.get(appShortcutId(target))
     if (!running) return
@@ -616,7 +492,6 @@ export class AppDesktop {
     this.refreshMenus(running)
   }
 
-  /** The page's title changed: the menus and the item show the new name. */
   renamed(target: AppShortcutTarget): void {
     const running = this.running.get(appShortcutId(target))
     if (!running) return
@@ -624,7 +499,6 @@ export class AppDesktop {
     this.refreshMenus(running)
   }
 
-  /** A close hides the window of an app with a menu-bar item: its page keeps running. */
   keepsRunning(target: AppShortcutTarget): boolean {
     return this.running.get(appShortcutId(target))?.tray != null
   }
@@ -635,13 +509,11 @@ export class AppDesktop {
     if (type === 'focus' && running) this.refreshMenus(running)
   }
 
-  /** Quit <App>: the window closes, and what the app held goes. */
   quit(target: AppShortcutTarget): void {
     this.ended(target)
     this.ports.closeWindow(target)
   }
 
-  /** The window closed for good. */
   ended(target: AppShortcutTarget): void {
     const key = appShortcutId(target)
     const running = this.running.get(key)
@@ -653,7 +525,6 @@ export class AppDesktop {
     if (running.badge !== null) this.ports.badgeChanged(target, null)
   }
 
-  /** The sum of every app's badge, for the Dock or launcher count. */
   badgeTotal(): number {
     let total = 0
     for (const running of this.running.values()) total += running.badge ?? 0

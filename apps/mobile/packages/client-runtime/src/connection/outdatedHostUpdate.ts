@@ -40,7 +40,6 @@ import {
   usableRoutes,
 } from "./routes.ts";
 
-// A v1 host restarting into v2 runs migrations before its descriptor answers again.
 const OUTDATED_HOST_RESTART_TIMEOUT = Duration.minutes(4);
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 
@@ -70,15 +69,9 @@ const reachOutdatedHost = Effect.fn("clientRuntime.connection.reachOutdatedHost"
   return { entry, prepared, descriptor };
 });
 
-// The normal session cannot read config from a host behind the protocol gate.
 export const describeOutdatedHost = (environmentId: EnvironmentId) =>
   reachOutdatedHost(environmentId).pipe(Effect.map(({ descriptor }) => descriptor));
 
-/**
- * The normal session refuses to open against such a host, so this opens a bare
- * socket and calls only the self-update RPCs, whose wire shape has not changed
- * across protocol versions.
- */
 export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutdatedHost")(
   function* (
     environmentId: EnvironmentId,
@@ -89,8 +82,6 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     const webSocketConstructor = yield* Socket.WebSocketConstructor;
     const httpClient = yield* HttpClient.HttpClient;
     const { entry, prepared, descriptor } = yield* reachOutdatedHost(environmentId);
-    // Discovery still holds the old relay descriptor and would re-block the
-    // environment from it, so replace that before clearing the block.
     const switchBackOn = Effect.gen(function* () {
       if (hasRelayRoute(entry)) {
         const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
@@ -100,8 +91,6 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       yield* registry.setEnabled(environmentId, true);
     });
 
-    // A host updated by hand is already compatible, and a bare socket would be
-    // rejected with 426, so there is nothing to update.
     if (isCompatibleDescriptor(descriptor)) {
       yield* switchBackOn;
       return { targetVersion: descriptor.serverVersion };
@@ -166,7 +155,6 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
                   Effect.exit,
                 );
                 const selfUpdateMethod = capabilities.serverSelfUpdate;
-                // Desktop preparation needs its terminal commit token.
                 const accepted =
                   receivedProgress &&
                   (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
@@ -180,7 +168,6 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
                 );
               })
             : yield* client[WS_METHODS.serverUpdateServer](input).pipe(
-                // Older servers can drop the socket before acknowledging the restart.
                 Effect.catchCauseIf(
                   (cause) =>
                     (capabilities.serverSelfUpdate === "boot-service" ||
@@ -198,7 +185,6 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
           updateResult.method === "desktop-app" &&
           updateResult.desktopUpdateToken !== undefined
         ) {
-          // The commit relaunches the desktop app, so a dropped socket is success.
           yield* client[WS_METHODS.serverCommitDesktopUpdate]({
             requestId: updateResult.desktopUpdateToken,
           }).pipe(

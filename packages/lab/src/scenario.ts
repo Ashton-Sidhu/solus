@@ -7,21 +7,13 @@ import type { LabHost } from './host'
 import type { LabIssuer } from './issuer'
 import { ORGANIZATION_ID, PERSONAS, personaForHost } from './personas'
 
-/**
- * The scenario DSL (plan §8.6): a named script over personas, with expectations that
- * name the refusal they want, and a timeline of every dial, call, and event.
- */
 
 export interface ScenarioContext {
-  /** What the scenario's clients reach: the Lab host of one flavor, or the Solus API (`cloudScenario`). */
   hostKind: HostKind
   host: LabHost
   issuer: LabIssuer
-  /** A connected client for the persona; the first call dials. */
   as(personaId: string): Promise<LabClient>
-  /** A fresh, not yet connected client, for admission scenarios. */
   client(personaId: string, options?: { shareSecret?: string; grantTtlSeconds?: number; route?: 'remote' | 'local' }): LabClient
-  /** A working directory sessions and works can use. */
   cwd: string
   step(name: string): void
   check(name: string, ok: boolean, detail?: string): void
@@ -30,7 +22,6 @@ export interface ScenarioContext {
 
 export interface ScenarioDefinition {
   name: string
-  /** Absent means both flavors. */
   only?: MachineKind
   run(ctx: ScenarioContext): Promise<void>
 }
@@ -39,7 +30,6 @@ export function scenario(name: string, run: ScenarioDefinition['run'], options: 
   return { name, run, only: options.only }
 }
 
-/** Awaits a call that must be refused with the given code. The record API answers a resource it will not show with NOT_FOUND. */
 export async function expectRefused(ctx: ScenarioContext, name: string, call: Promise<unknown>, code = 'FORBIDDEN'): Promise<void> {
   try {
     await call
@@ -50,13 +40,6 @@ export async function expectRefused(ctx: ScenarioContext, name: string, call: Pr
   }
 }
 
-/**
- * Awaits a call the Solus API must refuse because it serves no execution: it registers
- * no execution handler (plans/013-unified-cloud-application.md §4;
- * tests/unit/solus-api-service.test.ts), so the socket answers that the method does not
- * exist. `PLANE_DISABLED` is the guard of a host whose handler exists but whose roles
- * exclude its plane; either refusal passes.
- */
 export async function expectNotServed(ctx: ScenarioContext, name: string, call: Promise<unknown>): Promise<void> {
   try {
     await call
@@ -67,7 +50,6 @@ export async function expectNotServed(ctx: ScenarioContext, name: string, call: 
   }
 }
 
-/** Awaits a call that must succeed; returns its value or undefined after recording the failure. */
 export async function expectOk<T>(ctx: ScenarioContext, name: string, call: Promise<T>): Promise<T | undefined> {
   try {
     const value = await call
@@ -110,9 +92,6 @@ export async function runScenario(definition: ScenarioDefinition, deps: { host: 
       hostKind: deps.hostKind,
       hostOwnerUserId: deps.hostKind === 'personal' ? ownerUserId : undefined,
       shareSecret: options.shareSecret,
-      // The Lab's personal host is shared with the organization: the owner's client names
-      // it, as a real client names the window's organization, so the ticket door makes
-      // her delegation for it (ADR 0001 stage 4). The host stays personal.
       organizationId: persona.kind === 'host-owner' && route === 'remote' ? ORGANIZATION_ID : undefined,
       credentialFree: route === 'local',
       localOwnerToken: () => deps.host.localOwnerToken(),

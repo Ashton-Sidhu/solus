@@ -25,36 +25,25 @@
   import { hasActiveRun } from "./lib/run-app.svelte";
   import { pendingKey } from "./lib/device-tools";
 
-  /**
-   * The Devices pane: one session's simulators and emulators beside its
-   * conversation (docs/plans/native-devices.md). The host owns which devices
-   * the session has open; this pane shows one at a time with tabs, the live
-   * screen, control, and Tools. Closing a tab never powers a device off.
-   */
 
   let { params, paneId, surfaceVisible = true }: RouteSurfaceProps<"devices"> = $props();
 
   const session = getWorkspaceContext();
   const actions = paneActions(() => paneId);
-  // Under the companion strip the pane draws no seam and no floating cluster.
   const isUnderStrip = underStrip();
-  /** The PaneChrome controls shown: close, plus move and maximize when offered. */
   const chromeControls = $derived(1 + (actions.isLeading ? 0 : 1) + (actions.inPane ? 1 : 0));
   const sessionId = $derived.by(() => {
     if (params.sessionId) return params.sessionId;
     const tabId = session.focusedChatTabId ?? session.activeTabId;
     return tabId ? (session.sessionFor(tabId)?.id ?? null) : null;
   });
-  // Devices belong to the host the session runs on.
   const serverId = $derived(params.serverId ?? (sessionId ? session.serverIdForSession(sessionId) : session.fallbackServerId));
 
   const deviceState = $derived(devicesStore.state(serverId));
   const showRunApp = $derived(deviceViewState.isShowingRunApp(serverId));
-  /** A build or dev server still going on this host, so the person can find it again. */
   const runActive = $derived(hasActiveRun(devicesStore.runs(serverId)));
   const unavailable = $derived(devicesStore.unavailable.get(serverId));
   const previews = $derived(devicesStore.previewsFor(serverId, sessionId));
-  // An extra Devices tab shows only the device chosen in it; until then, the picker.
   const preview = $derived.by(() => {
     if (!sessionId) return null;
     if (!params.surfaceId) return selectedPreview(previews, deviceViewState.selected(serverId, sessionId));
@@ -69,8 +58,6 @@
   const hostStatus = $derived(preview ? deviceState?.hostStatuses.find((entry) => entry.deviceHostId === preview.deviceHostId) : undefined);
   const liveState = $derived(deviceLiveState(device, preview ? devicesStore.isBooting(serverId, preview) : false, hostStatus));
   const othersUsing = $derived(preview && sessionId ? devicesStore.otherSessionsUsing(serverId, sessionId, preview) : 0);
-  // The first touch takes control, also from another person. A working agent's
-  // device needs an explicit Take control first.
   const canInteract = $derived(liveState === "live" && !!control && !(control.lease?.holder.kind === "agent" && !control.agentPaused));
 
   let adding = $state(false);
@@ -81,14 +68,12 @@
   let pendingAction = $state<string | null>(null);
   let renaming = $state<string | null>(null);
   let stream = $state<ReturnType<typeof DeviceStream> | null>(null);
-  /** This client failed to draw 3D once; it shows the flat view until reload. */
   let phoneUnavailable = $state(false);
 
   $effect(() => {
     if (!deviceState && !unavailable) void devicesStore.load(serverId);
   });
 
-  // Read settings while Tools is open and visible; nothing polls otherwise.
   $effect(() => {
     if (cloud || !toolsOpen || !surfaceVisible || !preview || liveState !== "live") return;
     const target = { deviceHostId: preview.deviceHostId, deviceId: preview.deviceId };
@@ -102,7 +87,6 @@
     return (cause: unknown) => void toasts.error(action, { description: deviceErrorMessage(cause) });
   }
 
-  // Setup is its own page: Settings → Devices, on the host of this pane.
   function openDeviceSettings() {
     settingsHost.pick(serverId);
     session.showSettings("devices");
@@ -218,8 +202,6 @@
   }
 </script>
 
-<!-- The header reserves the raised pane cluster: the 0.625rem right inset,
-     one 1.625rem pill per control 0.375rem apart, and one more gap. -->
 <div
   class="relative flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) {actions.isLeading || isUnderStrip() ? '' : 'border-l border-(--solus-container-border)'} {isUnderStrip()
     ? ''
@@ -231,13 +213,10 @@
   onfocusin={() => session.router.focusPane(paneId)}
   data-testid="devices-pane"
 >
-  <!-- The same chrome row as the browser pane: device chips grouped under the
-       device host that runs them, then the way to add another. -->
   <div class="workspace-titlebar flex h-(--solus-chrome-row-h,2.5rem) shrink-0 items-center gap-1.5 pr-[max(0.625rem,var(--solus-pane-chrome-inset,6.25rem))] pl-[max(0.625rem,var(--solus-chrome-lead-inset,0px))] pointer-coarse:pr-[max(0.625rem,var(--solus-pane-chrome-inset,9.625rem))]">
     <div class="no-scrollbar no-drag flex min-w-0 flex-1 items-center gap-2 overflow-x-auto" role="tablist" aria-label="Devices in this session">
       {#each previewGroups(deviceState, previews) as group (group.deviceHostId)}
         {@const holdsActive = group.previews.some((target) => target.devicePreviewId === preview?.devicePreviewId)}
-        <!-- The chips keep their look on the Builds page: the pressed Builds pill says which view is open. -->
         <div class="no-drag flex shrink-0 items-center gap-0.5 rounded-full py-0.5 pr-0.5 pl-2.5 {holdsActive ? 'bg-[var(--wash-1)] shadow-[shadow:0_0_0_0.5px_var(--hairline)]' : ''}">
           <Monitor class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
           <span class="text-workspace-chrome mr-1 ml-1.5 max-w-32 shrink-0 truncate text-(--solus-text-tertiary)" title={group.label}>{group.label}</span>
@@ -264,8 +243,6 @@
                   {tabLabel(target)}
                 </button>
               {/if}
-              <!-- The close holds its slot at zero opacity, so hovering a chip
-                   never shifts the label under the pointer. -->
               <button type="button"
                 class="flex size-4 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) transition-opacity group-hover/page:opacity-100 hover:bg-[var(--wash-3)] hover:text-(--solus-text-primary) focus-visible:opacity-100 {chosen ? 'opacity-50' : 'opacity-0'}"
                 aria-label="Close {tabLabel(target)}" onclick={() => closePreview(target)}>
@@ -276,8 +253,6 @@
         </div>
       {/each}
     </div>
-    <!-- The header controls of the other panes: soft raised pills, pressed
-         when their view is open. -->
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -333,8 +308,6 @@
       onSetup={openDeviceSettings}
       onCancel={preview ? () => { adding = false; refocusComposer(); } : undefined} />
   {:else if preview}
-    <!-- The stage: the device sits on the app background, with its
-         controls in a pill beside it. -->
     <div class="text-workspace-chrome relative flex min-h-0 flex-1 overflow-hidden">
       {#if liveState === "stopped" && device}
         <div class="relative flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">

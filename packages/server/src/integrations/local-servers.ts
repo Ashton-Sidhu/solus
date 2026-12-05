@@ -9,27 +9,12 @@ import type { IntegrationGateway } from './gateway'
 
 const log = createLogger('integrations', 'local-servers.ts')
 
-/** One request waits at most this long (docs/plans/mcp-first-class.md §9.1). */
 const PROBE_TIMEOUT_MS = 1500
-/** At most this much of one answer is read. */
 const MAX_ANSWER_BYTES = 16 * 1024
-/** At most this many requests run at one time on the host. */
 const MAX_PROBES = 4
-/**
- * A running-servers list this old still tells whether a port has a listener
- * (§9.3). The registry scans each 3 seconds while a client holds a lease, and a
- * client renews its lease each 8 seconds.
- */
 const FRESH_MS = 10_000
-/**
- * A TCP listener of a process that Solus started is checked only when the list
- * has shown it this long, so a process that is still starting gets no request.
- * The registry scans each 3 seconds, so it is the next scan that sees it.
- */
 const SETTLE_MS = 2000
-/** The two loopback addresses the running-servers list gives a listener; a wildcard listener is reached on these. */
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1'])
-/** The body of the one request: `server/discover` of revision 2026-07-28, with no credential. */
 const DISCOVER_BODY = JSON.stringify({
   jsonrpc: '2.0',
   id: 0,
@@ -41,25 +26,20 @@ const DISCOVER_BODY = JSON.stringify({
   } },
 })
 
-/** What one request learned: an MCP server, with what it said about itself, or not one. */
 export type LocalProbeAnswer = { isMcp: true; serverInfo?: FoundPortPlace['serverInfo'] } | { isMcp: false }
-/** Sends the one `server/discover` request to a loopback URL. Tests give a fake. */
 export type LocalProbe = (target: URL) => Promise<LocalProbeAnswer>
 
-/** An MCP server that runs on the host's loopback now: the address that answered, and where it is. */
 export interface RunningMcpServer {
   url: string
   place: FoundPortPlace
 }
 
-/** One endpoint of a running server that may be checked, and the paths that may get a request. */
 interface Candidate {
   key: string
   server: RunningServer
   endpoint: ServerEndpoint
   origin: string
   paths: string[]
-  /** The list knows it only as TCP: a process that Solus started, not yet known as HTTP. */
   isTcp: boolean
 }
 
@@ -70,7 +50,6 @@ type Verdict =
 
 type Scan = { at: number; servers: RunningServer[]; listeningPorts: ReadonlySet<number> } | { at: number; error: string }
 
-/** Whether a port has a listener in the newest list, and which listed process holds it. */
 interface PortState {
   reachable: IntegrationReachable
   holder: string | null
@@ -79,65 +58,34 @@ interface PortState {
 type ServerInfo = NonNullable<FoundPortPlace['serverInfo']>
 
 export interface LocalMcpServersDeps {
-  /** Every integration on this host, of every owner: a listener that comes back changes each one on its port. */
   integrations: () => Integration[]
   gateway: Pick<IntegrationGateway, 'invalidate'>
-  /** Tells clients to read an integration's facts again (`integration.changed`, `change: 'facts'`). */
   factsChanged: (integrationId: string) => void
   probe?: LocalProbe
   now?: () => number
 }
 
-/**
- * The MCP servers that run on this host's loopback (docs/plans/mcp-first-class.md
- * §9). It follows the running-servers registry and adds no timer or scan of its
- * own: a scan runs only while a client holds a running-servers lease, or when a
- * person reads Found on this host. The registry learns nothing about MCP.
- *
- * Do no harm to other processes. A request goes only to 127.0.0.1 or ::1, and
- * only to an endpoint the list knows as HTTP (a Server URL that answered), or
- * to a TCP listener of a process that Solus started (an agent's or a terminal's,
- * as the registry attributes it) once the list has shown it for two seconds.
- * An endpoint known as HTTP gets at most two `server/discover` requests in the
- * life of its process: `POST /mcp`, and `POST /` only when its `GET /` did not
- * answer with HTML; an endpoint with a path gets one, to that path. A TCP
- * listener gets one, `POST /mcp`, for each process and port. No `initialize`
- * follows: a server of revision 2025 answers `server/discover` with a JSON-RPC
- * error, and that already says MCP. No credential, no redirect, 1.5 seconds,
- * 16 KB, and four requests at one time. The answer, "not MCP" and a timeout
- * too, is kept until the process lets go of its port or another process holds
- * it, so no refresh sends a request again.
- */
 export class LocalMcpServers {
   private readonly verdicts = new Map<string, Verdict>()
-  /** When the list first showed each TCP listener of a Solus process that is not checked yet. */
   private tcpFirstSeen = new Map<string, number>()
   private scan: Scan | null = null
   private running = 0
   private readonly queue: Array<() => void> = []
-  /** Null until the host's running-servers list exists, and where it has none. */
   private registry: Pick<RunningServerRegistry, 'list' | 'observeScans'> | null = null
   private stopObserving: () => void = () => undefined
 
   constructor(private readonly deps: LocalMcpServersDeps) {}
 
-  /** Follows the scans of the host's running-servers list from now on. */
   follow(registry: Pick<RunningServerRegistry, 'list' | 'observeScans'>): void {
     this.stopObserving()
     this.registry = registry
     this.stopObserving = registry.observeScans((scan) => this.scanned(scan))
   }
 
-  /**
-   * The MCP servers that run on the loopback now (§9.2), after the checks of
-   * the newest list end. A person who reads the list is a client that looks, so
-   * a list older than the freshness limit is read again: one scan, no timer.
-   */
   async runningNow(): Promise<{ servers: RunningMcpServer[]; portScan: NonNullable<FoundServerList['portScan']> }> {
     if (!this.registry) return { servers: [], portScan: { state: 'unavailable', reason: 'This host has no list of its running servers.' } }
     if (!this.isFresh()) {
       try {
-        // Its scan reaches `scanned` through the observer.
         await this.registry.list()
       } catch (error) {
         this.scanned({ at: this.now(), error: error instanceof Error ? error.message : String(error) })
@@ -149,10 +97,6 @@ export class LocalMcpServers {
     return { servers: this.runningIn(scan.servers), portScan: { state: 'ready' } }
   }
 
-  /**
-   * Whether the server of a loopback integration runs (§9.3), derived from the
-   * newest list and never saved. Undefined for any other address.
-   */
   reachable(integration: Pick<Integration, 'kind' | 'url'>): IntegrationReachable | undefined {
     const port = integration.kind === 'mcp' ? loopbackServerPort(integration.url) : null
     return port === null ? undefined : this.portState(port).reachable
@@ -169,7 +113,6 @@ export class LocalMcpServers {
     this.scan = scan
     if (!('error' in scan)) {
       const holders = portHolders(scan.servers)
-      // A process that let go of its port, or a port another process holds now: its answer goes (§9.1).
       for (const [key, verdict] of this.verdicts) {
         const holder = holders.get(verdict.port)
         if (!scan.listeningPorts.has(verdict.port) || (holder && holder !== verdict.serverId)) this.verdicts.delete(key)
@@ -178,7 +121,6 @@ export class LocalMcpServers {
       for (const candidate of candidatesOf(scan.servers)) {
         if (this.verdicts.has(candidate.key)) continue
         if (candidate.isTcp) {
-          // One check for each process and port: an answer of its Server URL counts too.
           if ([...this.verdicts.values()].some((verdict) => verdict.serverId === candidate.server.serverId && verdict.port === candidate.endpoint.port)) continue
           const since = this.tcpFirstSeen.get(candidate.key) ?? scan.at
           if (scan.at - since < SETTLE_MS) {
@@ -188,18 +130,11 @@ export class LocalMcpServers {
         }
         this.check(candidate)
       }
-      // A listener that went before it settled is forgotten with its process.
       this.tcpFirstSeen = firstSeen
     }
     this.followIntegrations(before)
   }
 
-  /**
-   * A loopback integration whose state changed gets a facts event, so an open
-   * row says it at once. When its port has a listener again, or another process
-   * holds it, the gateway drops its sessions and lists: the next run lists the
-   * tools of the server that runs now (§9.3).
-   */
   private followIntegrations(before: Map<string, PortState>): void {
     for (const [integrationId, now] of this.loopbackStates()) {
       const was = before.get(integrationId)
@@ -233,7 +168,6 @@ export class LocalMcpServers {
     return this.scan !== null && this.now() - this.scan.at <= FRESH_MS
   }
 
-  /** The MCP endpoints of the servers in a list, with the place each shows. */
   private runningIn(servers: RunningServer[]): RunningMcpServer[] {
     return servers.flatMap((server) => server.endpoints.flatMap((endpoint) => {
       const verdict = this.verdicts.get(keyOf(server, endpoint))
@@ -245,14 +179,12 @@ export class LocalMcpServers {
     const entry: Verdict = { state: 'checking', port: candidate.endpoint.port, serverId: candidate.server.serverId, done: Promise.resolve() }
     this.verdicts.set(candidate.key, entry)
     entry.done = this.verdictOf(candidate).then((verdict) => {
-      // The process let go of its port while it was checked.
       if (this.verdicts.get(candidate.key) !== entry) return
       this.verdicts.set(candidate.key, verdict)
       log.info('integration_local_server_checked', { port: candidate.endpoint.port, isMcp: verdict.state === 'mcp', isTcp: candidate.isTcp })
     })
   }
 
-  /** The requests of one endpoint, one after the other; the first MCP answer ends them. */
   private async verdictOf(candidate: Candidate): Promise<Verdict> {
     const at = { port: candidate.endpoint.port, serverId: candidate.server.serverId }
     for (const path of candidate.paths) {
@@ -279,7 +211,6 @@ export class LocalMcpServers {
   }
 }
 
-/** The same server on the host's loopback: the same port, path, and query, whatever loopback name each uses. */
 export function sameLocalAddress(a: string, b: string): boolean {
   const port = loopbackServerPort(a)
   if (port === null || port !== loopbackServerPort(b)) return false
@@ -290,11 +221,6 @@ export function sameLocalAddress(a: string, b: string): boolean {
   return path(a) === path(b)
 }
 
-/**
- * The endpoints a request may go to, on a loopback address: known as HTTP by
- * the list, or a TCP listener of a process that an agent or a terminal of
- * Solus started.
- */
 function candidatesOf(servers: RunningServer[]): Candidate[] {
   return servers.flatMap((server) => server.endpoints.flatMap((endpoint): Candidate[] => {
     if (!LOOPBACK_ADDRESSES.has(endpoint.address) || !URL.canParse(endpoint.url)) return []
@@ -316,7 +242,6 @@ function keyOf(server: RunningServer, endpoint: ServerEndpoint): string {
   return `${server.serverId}\u0000${endpoint.endpointId}`
 }
 
-/** The process that holds each port in a list. */
 function portHolders(servers: RunningServer[]): Map<number, string> {
   return new Map(servers.flatMap((server) => server.endpoints.map((endpoint) => [endpoint.port, server.serverId] as const)))
 }
@@ -339,13 +264,6 @@ const jsonRpcAnswerSchema = z.object({
   error: z.unknown().optional(),
 }).refine((answer) => answer.result !== undefined || answer.error !== undefined)
 
-/**
- * The one request to a loopback endpoint (§9.1): `POST` `server/discover`, no
- * credential, no redirect followed, 1.5 seconds, at most 16 KB read. MCP when
- * the answer is a JSON-RPC result or error (a server of revision 2025 answers
- * with an error), an event stream, or a 401 whose challenge names
- * `resource_metadata`.
- */
 export async function discoverOnLoopback(target: URL): Promise<LocalProbeAnswer> {
   const hostname = target.hostname.replace(/^\[|\]$/g, '')
   if (target.protocol !== 'http:' || !LOOPBACK_ADDRESSES.has(hostname)) return { isMcp: false }
@@ -365,21 +283,18 @@ export async function discoverOnLoopback(target: URL): Promise<LocalProbeAnswer>
       return { isMcp: /resource_metadata/i.test(response.headers.get('www-authenticate') ?? '') }
     }
     if (media === 'text/event-stream') {
-      // The stream may stay open after its answer: one event is enough.
       const text = await readBounded(response, (sofar) => sofar.includes('data:') && /\r?\n\r?\n/.test(sofar.slice(sofar.indexOf('data:'))))
       return mcpAnswer(jsonRpcAnswerOf(text.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('')))
     }
     const answer = jsonRpcAnswerOf(await readBounded(response, () => false))
     return answer ? mcpAnswer(answer) : { isMcp: false }
   } catch {
-    // A refused connection, a timeout, or a stream that broke: not MCP for this process.
     return { isMcp: false }
   }
 }
 
 type JsonRpcAnswer = z.infer<typeof jsonRpcAnswerSchema>
 
-/** The JSON-RPC answer in a body, or null when it holds none. */
 function jsonRpcAnswerOf(text: string): JsonRpcAnswer | null {
   try {
     const answer = jsonRpcAnswerSchema.safeParse(JSON.parse(text))
@@ -389,7 +304,6 @@ function jsonRpcAnswerOf(text: string): JsonRpcAnswer | null {
   }
 }
 
-/** An MCP answer, with what the server said about itself when it is in the answer (an event stream may give none). */
 function mcpAnswer(answer: JsonRpcAnswer | null): LocalProbeAnswer {
   const info = answer?.result?._meta?.['io.modelcontextprotocol/serverInfo']
   if (!info) return { isMcp: true }
@@ -399,7 +313,6 @@ function mcpAnswer(answer: JsonRpcAnswer | null): LocalProbeAnswer {
   return { isMcp: true, serverInfo }
 }
 
-/** Reads at most 16 KB, or until `enough`; then stops the stream, which may stay open. */
 async function readBounded(response: Response, enough: (sofar: string) => boolean): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) return ''

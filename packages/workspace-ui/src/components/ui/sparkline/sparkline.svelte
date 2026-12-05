@@ -1,13 +1,9 @@
 <script lang="ts">
-  /** A green line with a light fill under it, through percentages (0 to 100), the newest
-   *  on the right. It keeps its size with fewer than two readings, so nothing moves when they come. */
   import { sparklinePath } from "./sparkline";
 
   interface Props {
     values: readonly number[];
-    /** Size the line: the box stretches to it. */
     class?: string;
-    /** Name what the line shows. Without it, the line is decoration. */
     label?: string;
   }
 

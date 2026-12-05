@@ -29,7 +29,6 @@ import { isWindowsRenameLock } from "./atomicWrite.ts";
 import * as HostProcess from "./HostProcess.ts";
 
 export const CLOUDFLARED_VERSION = "2026.10.4";
-// Minimum for --output support and the eMudhra fix, which 2026.10.2 macOS builds lack.
 export const CLOUDFLARED_MIN_VERSION = "2026.10.3";
 const CLOUDFLARED_PATH_ENV_NAME = "T3CODE_CLOUDFLARED_PATH";
 
@@ -128,7 +127,6 @@ const CLOUDFLARED_RELEASE_ASSETS: Readonly<
     sha256: "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8",
     archive: "binary",
   },
-  // Cloudflare publishes no Windows ARM64 build; Windows 11 on ARM runs x64 under emulation.
   "win32-arm64": {
     url: "https://github.com/cloudflare/cloudflared/releases/download/2026.10.4/cloudflared-windows-amd64.exe",
     sha256: "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8",
@@ -138,10 +136,8 @@ const CLOUDFLARED_RELEASE_ASSETS: Readonly<
 
 const INSTALL_LOCK_RETRY_COUNT = 100;
 const INSTALL_LOCK_RETRY_DELAY = "100 millis";
-// Legacy locks have no owner; allow both ten-minute download stages and the install tail.
 const INSTALL_LOCK_LEGACY_STALE_MS = 30 * 60 * 1_000;
 const VERSION_PROBE_TIMEOUT = "10 seconds";
-// Antivirus scans can hold the first launch of a freshly downloaded binary for 20-30 s.
 const INSTALL_VALIDATION_TIMEOUT = "2 minutes";
 
 const ACTIVATE_RETRY_COUNT = 40;
@@ -173,7 +169,6 @@ export interface RelayClientShape {
   readonly installWithProgress: (
     report: (event: RelayClientInstallProgressEvent) => Effect.Effect<void>,
   ) => Effect.Effect<AvailableRelayClient, RelayClientInstallError>;
-  /** Removes managed releases older than the pin, except the newest one. Call once the pin has connected. */
   readonly pruneManagedVersions: Effect.Effect<void>;
 }
 
@@ -315,7 +310,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
       );
   });
 
-  // Cache successful version probes per file revision; do not let transient failures hide valid binaries.
   const versionCache = yield* Cache.makeWith(
     (key: VersionProbeKey) => runVersionProbe(key.executablePath, VERSION_PROBE_TIMEOUT),
     {
@@ -358,7 +352,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     return { status: "available", executablePath, source, version } satisfies AvailableRelayClient;
   });
 
-  // Newer managed folders may belong to another server; never use or prune them.
   const olderManagedVersions = Effect.gen(function* () {
     const entries = yield* fileSystem
       .readDirectory(managedRoot)
@@ -373,16 +366,12 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
   });
 
   const resolvePathExecutable = Effect.gen(function* () {
-    // Read hydrated PATH directly; ConfigProvider may have cached it before fixPath.
     const rawPathValue = (yield* HostProcess.Environment).PATH;
-    // POSIX keeps the raw value, so trimming never turns " :/bin" into an empty entry.
     const pathValue = platform === "win32" ? rawPathValue?.trim() : rawPathValue;
     if (!pathValue) return null;
     const delimiter = platform === "win32" ? ";" : ":";
     const cwd = yield* HostProcess.WorkingDirectory;
     for (const directory of pathValue.split(delimiter)) {
-      // POSIX shells search the working directory for an empty entry. Resolve it now: the
-      // connector may be launched from elsewhere.
       const workingDirectoryEntry = directory === "" && platform !== "win32";
       const trimmed = directory.trim().replace(/^"|"$/gu, "");
       if (trimmed.length === 0 && !workingDirectoryEntry) continue;
@@ -430,9 +419,7 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
   }).pipe(Effect.withSpan("cloudflared.resolve"));
 
   const pruneManagedVersions: RelayClientShape["pruneManagedVersions"] = Effect.gen(function* () {
-    // Retain the newest older release for rollback or older servers that cannot redownload it.
     for (const version of (yield* olderManagedVersions).slice(1)) {
-      // Windows cannot delete another server's running connector; retry next prune.
       yield* fileSystem.remove(path.join(managedRoot, version), { recursive: true }).pipe(
         Effect.tap(() => Effect.logInfo("Removed an older managed relay client", { version })),
         Effect.catch((cause) =>
@@ -529,7 +516,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     owner: string,
   ) {
     yield* fileSystem.remove(path.join(lockPath, owner), { force: true }).pipe(Effect.ignore);
-    // A replacement contains a different owner entry, so rmdir cannot remove it.
     yield* removeEmptyLock(lockPath);
   });
 
@@ -545,7 +531,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     yield* fileSystem.writeFileString(path.join(candidate, owner), "");
     for (let attempt = 0; attempt < INSTALL_LOCK_RETRY_COUNT; attempt += 1) {
       const acquired = yield* Effect.acquireRelease(
-        // Publish a populated directory atomically, with no ownerless acquisition window.
         fileSystem.rename(candidate, lockPath),
         () => releaseOwnedLock(lockPath, owner),
       ).pipe(
@@ -576,7 +561,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
         const now = yield* Clock.currentTimeMillis;
         const mtime = lockInfo.value.mtime;
         if (Option.isSome(mtime) && now - mtime.value.getTime() > INSTALL_LOCK_LEGACY_STALE_MS) {
-          // Nonrecursive removal also refuses a populated directory that replaced this file.
           yield* fileSystem.remove(lockPath, { force: true }).pipe(Effect.ignore);
           continue;
         }
@@ -661,7 +645,6 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
           .pipe(wrapInstallFailure("write_failed", "Could not make the relay client executable."));
       }
       yield* report("validating");
-      // Verify the pin so mislabeled assets cannot cause repeated redownloads.
       const installedVersion = yield* runVersionProbe(executablePath, INSTALL_VALIDATION_TIMEOUT);
       if (installedVersion !== CLOUDFLARED_VERSION) {
         return yield* new RelayClientInstallError({

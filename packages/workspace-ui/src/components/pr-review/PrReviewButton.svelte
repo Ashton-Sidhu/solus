@@ -8,13 +8,9 @@
   import { Button } from "../ui/button";
   import * as Popover from "../ui/popover";
 
-  // The Review button and the review form that hangs from it. Drafts written
-  // on Diff and Guide are counted here, so the band says how much is waiting
-  // to go out. The form is a popover, not a modal: the diff stays in view.
   let { draftCount, open = $bindable(false), form }: {
     draftCount: number;
     open?: boolean;
-    /** Mounted only while open, so its keybinding scope lives with it. */
     form: Snippet;
   } = $props();
 

@@ -2,8 +2,6 @@ import { mount, unmount } from 'svelte'
 import FrontMatterNodeView from './FrontMatterNodeView.svelte'
 import { FrontMatter, setFrontMatterValue } from '@solus/document-model/front-matter'
 
-/** Front matter shown as a list of properties. The node and its markdown are
- *  the document model's (`@solus/document-model/front-matter`). */
 export const FrontMatterExtension = FrontMatter.extend({
   addNodeView() {
     return ({ node, editor, getPos }) => {
@@ -44,8 +42,6 @@ export const FrontMatterExtension = FrontMatter.extend({
           }
           return true
         },
-        // The fields own their pointer and key events; ProseMirror claiming
-        // them would turn a click into a node selection and typing into edits.
         stopEvent: (event) => event.target instanceof Element && !!event.target.closest('textarea'),
         ignoreMutation: () => true,
         destroy() {

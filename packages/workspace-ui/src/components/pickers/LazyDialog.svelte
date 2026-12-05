@@ -16,25 +16,16 @@
     children,
   }: {
     open: boolean;
-    /** Mount before the first open, so that open only shows the dialog. */
     warm?: boolean;
-    /** The dialog's lazy module. Called once, on the first open or warm. */
     load: () => Promise<{ default: T }>;
-    /** The dialog's search placeholder, shown with a search icon. */
     placeholder?: string;
-    /** The dialog's heading, for a dialog that opens on a form, not a search. */
     title?: string;
-    /** Centre the card vertically, as the dialog does. */
     centered?: boolean;
-    /** The dialog card's own size, so the dialog replaces the skeleton in place. */
     class?: string;
-    /** Close the dialog from its skeleton or load error: a scrim click or Escape. */
     onclose: () => void;
     children: Snippet<[T]>;
   } = $props();
 
-  // The dialog stays mounted after its first open, so its draft and focus
-  // state survive a close.
   let hasMounted = $state(false);
   $effect(() => {
     if (open || warm) hasMounted = true;
@@ -42,8 +33,6 @@
   const dialogModule = $derived(hasMounted ? untrack(load) : null);
 </script>
 
-<!-- While the module loads, the dialog's frame with placeholder rows, never a
-     full-window wash. -->
 {#snippet frame(body: Snippet)}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->

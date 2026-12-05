@@ -1,15 +1,3 @@
-/**
- * Which pull requests the page reads, and through which host.
- *
- * The page reads one project, the repositories in one codebase, or every
- * project. The tab in focus never sets the scope.
- *
- * A project's pull requests are read through a host with its checkout. The
- * Solus API is never that host: it serves records, not repositories
- * (docs/plans/workspace-and-machines.md).
- *
- * Constructed during a component's setup; every answer is reactive.
- */
 import { hostKey } from '@solus/client-core/host-key'
 import { codebaseRepositoryCheckouts, codebaseScopeKey } from '@solus/client-core/codebases'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -30,7 +18,6 @@ export class PrPageScope {
   readonly codebaseId = $derived.by(() => this.session.projectPageScope.kind === 'all' ? this.selectedCodebase() : null)
   readonly aggregate = $derived.by(() => this.session.projectPageScope.kind === 'all')
   readonly allProjects = $derived.by(() => this.aggregate && !this.codebaseId)
-  /** The selected filter key, or null across every project. */
   readonly pageKey = $derived.by(() => {
     if (this.codebaseId) return codebaseScopeKey(this.codebaseId)
     const scope = this.session.projectPageScope
@@ -40,8 +27,6 @@ export class PrPageScope {
     const scope = this.session.projectPageScope
     return scope.kind === 'project' ? scope.checkout : null
   })
-  /** One row per project, never one per host. A local-only project has no
-   *  pull requests, so it stays listed but inert and is never read. */
   readonly projectOptions = $derived.by(() =>
     this.session.projectScopeOptions.map((option) =>
       option.localOnly ? { ...option, available: false, unavailableNote: 'no git remote' } : option,
@@ -57,18 +42,13 @@ export class PrPageScope {
       available: true,
     })),
   ])
-  /** The one project's name, for a state that has to say which project. */
   readonly projectLabel = $derived.by(
     () => this.scopeOptions.find((option) => option.key === this.pageKey)?.label ?? null,
   )
 
-  /** The one project's path on its checkout's host. */
   readonly projectPath = $derived.by(() => this.checkout?.projectRoot ?? null)
-  /** The host the one project reads through. Null when nothing is connected to
-   *  read from: a host is a precondition for loading, not something to assume. */
   readonly serverId = $derived.by(() => this.checkout?.serverId ?? null)
   readonly api = $derived.by(() => (this.serverId ? serverConnections.apiFor(this.serverId) : null))
-  /** The one project's identity; empty with none. */
   readonly scopeKey = $derived.by(
     () => (this.serverId && this.projectPath ? hostKey(this.serverId, this.projectPath) : ''),
   )
@@ -100,7 +80,6 @@ export class PrPageScope {
     !this.scopedMemberHosts.some(({ presence }) => presence === 'ready'),
   )
 
-  /** Every repository the aggregate list can read right now. */
   readonly projectTargets = $derived.by<(PrProject & { repositoryKey?: string })[]>(() => {
     const reach = {
       isOnlineCheckout: (serverId: string) =>
@@ -122,8 +101,6 @@ export class PrPageScope {
       ctx: repositoryContext(this.session.ctx, path),
     }))
   })
-  /** Which projects are reachable, as one key: hosts finish dialing and drop
-   *  while the page is open, and the every-project read follows that set. */
   readonly reachableKey = $derived.by(() =>
     this.projectTargets.map((project) => `${project.serverId}\0${project.projectRoot}\0${project.repositoryKey ?? ''}`).join('\n'),
   )

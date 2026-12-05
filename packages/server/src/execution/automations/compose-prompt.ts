@@ -2,16 +2,9 @@ import { loadWork } from '../../data/works/works'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import type { AutomationAction } from '@solus/contracts/types'
 
-// Mirrors the renderer's PromptComposer: plan/work references are rendered as
-// pointer blocks appended to the prompt. Plans use the source captured at save
-// time; a work is named by the id `read_work` takes, since it is a database
-// row and not a file the agent could open.
 
-/**
- * Expand an automation's plan (`#`) and work (`%`) references into context
- * blocks appended to its prompt. File (`@`) and skill (`/`) references stay
- * inline — the agent provider resolves those natively.
- */
+
+
 export async function composeAutomationPrompt(action: AutomationAction): Promise<string> {
   const blocks: string[] = []
 

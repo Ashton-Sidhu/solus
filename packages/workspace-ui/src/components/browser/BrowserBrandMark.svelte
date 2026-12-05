@@ -4,8 +4,6 @@
   import FirefoxLogo from "./logos/FirefoxLogo.svelte";
   import SafariLogo from "./logos/SafariLogo.svelte";
 
-  /** The logo of a browser Solus can import cookies from. It is decoration:
-   *  the words beside it name the browser. */
 
   interface Props {
     browser: BrowserCookieBrowser;

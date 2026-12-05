@@ -6,54 +6,29 @@ import type { AgentHistoryProject } from '@solus/contracts/agent-history'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
 import { isChat } from '@solus/contracts/chat'
 
-/**
- * The folders the person used with Claude Code and Codex on this host
- * (docs/plans/one-page-onboarding.md decision 6, §3.2). A folder is the working
- * directory a thread file names: Claude Code writes `cwd` on its entries, Codex
- * writes it on the `session_meta` entry. The name of a Claude project folder
- * encodes the path lossily, so it is never decoded.
- *
- * Only the head of each file is read, newest files first, with a limit on the
- * files, the bytes, and the time; a file that names no folder in its head
- * counts for nothing.
- *
- * A git worktree is not a project: its threads count for the checkout it was
- * made from, so a repository used only through worktrees is still offered. A
- * Solus task folder that no longer holds a worktree is left out, and so is a
- * Solus chat's folder: a chat is not a project.
- */
 
 type AgentHistorySource = AgentHistoryProject['sources'][number]
 
 export interface AgentHistoryRoots {
-  /** `<CLAUDE_CONFIG_DIR>/projects`: one folder per project, its thread files directly inside. */
   claudeProjects: string
-  /** `<CODEX_HOME>/sessions`: `<year>/<month>/<day>/rollout-*.jsonl`. */
   codexSessions: string
 }
 
 export interface AgentHistoryLimits {
-  /** The newest thread files read. */
   maxFiles: number
-  /** The bytes read from the start of one file to find its folder. */
   headBytes: number
-  /** The time for the whole read; older files past it are left out. */
   budgetMs: number
-  /** The folders returned. */
   maxProjects: number
 }
 
 export const AGENT_HISTORY_LIMITS: AgentHistoryLimits = {
   maxFiles: 2000,
-  // The first Claude entry with `cwd` follows the first prompt, which can be long.
   headBytes: 1024 * 1024,
   budgetMs: 3000,
   maxProjects: 200,
 }
 
-/** Thread files listed before any is read: the listing itself must stay bounded. */
 const MAX_LISTED_FILES = 20_000
-/** `<year>/<month>/<day>` under the Codex sessions folder. */
 const CODEX_SESSIONS_DEPTH = 3
 const READ_CHUNK_BYTES = 64 * 1024
 const READ_CONCURRENCY = 8
@@ -66,7 +41,6 @@ interface ThreadFile {
 
 export async function readAgentHistoryProjects(options: {
   roots: AgentHistoryRoots
-  /** The paths of this host's projects. */
   projectPaths: ReadonlySet<string>
   limits?: Partial<AgentHistoryLimits>
 }): Promise<AgentHistoryProject[]> {
@@ -124,15 +98,8 @@ export async function readAgentHistoryProjects(options: {
   })))
 }
 
-/** `gitdir: <checkout>/.git/worktrees/<name>`: what a linked worktree's `.git` file says. */
 const WORKTREE_GITDIR = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/m
 
-/**
- * The project a thread's folder belongs to: the checkout a worktree was made
- * from, the folder itself otherwise. Null for a Solus chat's folder and for a
- * task folder with no worktree left in it. Reads the `.git` file only, never
- * runs git: there may be hundreds.
- */
 async function projectFolderOf(folder: string): Promise<string | null> {
   if (isChat(folder)) return null
   const dotGit = await readFile(join(folder, '.git'), 'utf8').catch(() => null)
@@ -141,7 +108,6 @@ async function projectFolderOf(folder: string): Promise<string | null> {
   return isTaskFolderPath(folder) ? null : folder
 }
 
-/** `<root>/<project>/<thread>.jsonl`. A thread's subagents sit one folder lower and are not threads. */
 async function claudeThreadFiles(root: string): Promise<Omit<ThreadFile, 'modifiedAt'>[]> {
   const projects = await readdir(root, { withFileTypes: true }).catch(() => [])
   const files: Omit<ThreadFile, 'modifiedAt'>[] = []
@@ -178,7 +144,6 @@ async function withModifiedAt(files: Omit<ThreadFile, 'modifiedAt'>[]): Promise<
   return stated
 }
 
-/** The folder a thread file names in its first `headBytes`, or null. */
 async function folderOfThread(file: ThreadFile, headBytes: number): Promise<string | null> {
   const handle = await open(file.path, 'r').catch(() => null)
   if (!handle) return null
@@ -191,7 +156,6 @@ async function folderOfThread(file: ThreadFile, headBytes: number): Promise<stri
       const atEnd = bytesRead < chunk.length
       offset += bytesRead
       pending = Buffer.concat([pending, chunk.subarray(0, bytesRead)])
-      // A newline byte never occurs inside a UTF-8 sequence, so each complete line decodes alone.
       let newline = pending.indexOf(0x0a)
       while (newline !== -1) {
         const folder = folderOfEntry(pending.subarray(0, newline).toString('utf8'), file.source)
@@ -209,9 +173,7 @@ async function folderOfThread(file: ThreadFile, headBytes: number): Promise<stri
   }
 }
 
-/** Claude Code writes the working directory on its entries. */
 const claudeEntrySchema = z.object({ cwd: z.string() })
-/** Codex writes it once, on the thread's `session_meta` entry. */
 const codexEntrySchema = z.object({ type: z.literal('session_meta'), payload: z.object({ cwd: z.string() }) })
 
 function folderOfEntry(line: string, source: AgentHistorySource): string | null {

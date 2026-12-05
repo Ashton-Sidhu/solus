@@ -1,11 +1,6 @@
 import type { SkillProgressEvent } from '@solus/contracts/skill-types'
 import { PROVIDER_NAMES } from './provider-startup'
 
-/**
- * What a person reads while the host reads a skill source or installs a skill:
- * the same words on desktop, web, and mobile. A clone shows Git's own step and
- * percentage (`Receiving objects · 42%`).
- */
 export function skillProgressLabel(event: SkillProgressEvent): string {
   switch (event.phase) {
     case 'cloning':

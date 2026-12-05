@@ -4,13 +4,6 @@
   import { Button } from "../../ui/button";
   import { steppedOption, type AgentFilterOption } from "./lib/agent-filter";
 
-  /**
-   * The agent filter (docs/plans/session-digests.md): All, This session, then
-   * each session this one started. It narrows what is under it, as a turn of
-   * the timeline does. A radio group on one line: it scrolls sideways, and the
-   * carets page through it when it is wider than the pane. One chip is in the
-   * tab order, and Left and Right step between them.
-   */
   interface Props {
     options: readonly AgentFilterOption[];
     selected: AgentScope;
@@ -29,7 +22,6 @@
     canScrollOn = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
   }
 
-  // The carets follow the row's width and its chips: a pane resize or a new started session changes both.
   $effect(() => {
     if (!scroller) return;
     const observer = new ResizeObserver(measure);
@@ -38,7 +30,6 @@
     return () => observer.disconnect();
   });
 
-  /** A page is most of the visible row, so the chip cut at its edge stays in view. */
   function page(direction: -1 | 1) {
     if (!scroller) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -58,7 +49,6 @@
 </script>
 
 <div class="flex min-w-0 items-center gap-1">
-  <!-- Room around each chip for its focus outline, which the scroller would otherwise clip. -->
   <div
     bind:this={scroller}
     role="radiogroup"
@@ -94,7 +84,6 @@
       </button>
     {/each}
   </div>
-  <!-- The carets show only when the row is wider than the pane. -->
   {#if canScrollBack || canScrollOn}
     <div class="flex shrink-0 gap-0.5 pr-0.5">
       <Button variant="ghost" size="icon-xs" class="text-muted-foreground pointer-coarse:tap-area" aria-label="Earlier sessions" title="Earlier sessions" disabled={!canScrollBack} data-testid="agent-filter-previous" onclick={() => page(-1)}>

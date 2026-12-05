@@ -24,12 +24,6 @@ function startedSession(agentSessionId: string, taskId?: string): Parameters<Pen
   return result
 }
 
-/**
- * A member's turn calls GitHub, Google, and Atlassian as that member
- * (cloud-service-model.md §22): every tool the run is handed executes under
- * their credential scope. The host's own work keeps the host's connections.
- * A call runs only when its person may take the action it names (plans/035 §5).
- */
 export function credentialScopedAgentTools(tools: AgentTool[], actor: Actor = HOST_ACTOR): AgentTool[] {
   return tools.map((agentTool) => {
     const scoped: AgentTool = {
@@ -40,7 +34,6 @@ export function credentialScopedAgentTools(tools: AgentTool[], actor: Actor = HO
         return withActorScope(actor, () => withWorkspaceToolAuthority(actor.principal, () => agentTool.execute(input, context)))
       },
     }
-    // Whether the tool is for this person is read as them too.
     const { isOffered } = agentTool
     if (isOffered) scoped.isOffered = () => withWorkspaceToolAuthority(actor.principal, isOffered)
     return scoped
@@ -60,22 +53,12 @@ export async function startRun(
 ): Promise<SessionRunLifecycle> {
   rt.rememberSessionActor(request.sessionId, request.actor)
   await rt.settleRunOrganization(request)
-  // Every prepared/initialized view of a run shares this one exchange array.
-  // The request is copied while setup resolves, but ownership must not be.
   request.exchangeIds ??= []
   request.runId ??= crypto.randomUUID()
   if (request.reportExchangeIds?.length) rt.orchestration?.reportsAccepted(request.reportExchangeIds)
   const runStartedAt = Date.now()
   const promptSource = request.options.promptSource ?? 'typed'
-  // Read before dispatch: Auto routing overwrites the model with the one it
-  // picked, and the turn must still say what was asked for. `model`, not
-  // `preferredModel`: the preference is the session's stored choice, which
-  // outlives a switch of provider, while `model` is the choice resolved
-  // against the provider this turn runs on.
   const requestedModel = request.input.model || undefined
-  // The session's organization and the acting account ride every span of the
-  // turn (organization-scope §6.1); the organization is the record's, read
-  // once here, never a window's later choice.
   const organizationId = await rt.turnOrganization(request.sessionId)
   rt.restarts.saveRestartRun(request, await sessionIsOrganizationWork(request.sessionId))
   const account = insightsAccountOf(request.actor)
@@ -90,9 +73,6 @@ export async function startRun(
     promptSource,
     startedAt: runStartedAt,
     dispatchedAt: request.servedEnqueuedAt ?? runStartedAt,
-    // The backend and project a dispatch step runs for are settled before the
-    // dispatch starts; the executed model is not, and arrives with the setup
-    // the provider answers into.
     provider: request.input.provider,
     projectRoot: request.input.projectPath || request.input.workingDirectory,
     actor,
@@ -126,13 +106,8 @@ async function finishRunSetup(
   const { runStartedAt, promptSource, requestedModel } = trace
   const { handle, run } = startedRun
   const startedExchanges = rt.runExchanges(request)
-  // The provider can refuse the turn on a limit before its launch finishes
-  // reporting; a parked run has not started, and its release starts it again.
   const parkedBeforeStart = rt.activeSessions.get(request.sessionId)?.status === 'rate_limited'
   if (startedExchanges && !parkedBeforeStart) rt.orchestration?.received.runStarted(startedExchanges)
-  // Its own scope: this runs after `launch_run` resolved, so there is no
-  // ambient step left to nest under — but it is still inside the setup
-  // window, being awaited before setup is closed below.
   const turnTask = await rt.sessionEmitter.runDispatch(
     request.sessionId,
     'task_dimension',
@@ -208,12 +183,6 @@ function observeRun(
       permission_denial_count: handle.permissionDenials.length,
     })
   }
-  // A provider limit ends this attempt, but the prompt is still owned by Solus
-  // while it waits for a reset or a user decision. Its senders are not told it
-  // ended: the exchanges move with the parked queue entry, which shares their
-  // ids, or stay open until the user chooses what to do. Codex ends such a
-  // turn normally and Claude with an error, so both endings ask. A limit that
-  // defers to the next send leaves this turn to finish, like the exit handler.
   const isParkedRateLimit = (): boolean => {
     if (handle.agentSessionId && rt.handoffs.previousThreads.has(handle.agentSessionId)) return false
     const limit = rt.rateLimitPark.currentRateLimitEvent(settledSessionId)
@@ -261,11 +230,6 @@ function observeRun(
   }
 }
 
-/**
- * Hands an ended turn to the session repository writer
- * (docs/plans/portable-sessions.md §7.2). Not awaited: the turn is settled, and
- * the writer records its own failures.
- */
 function archiveTurn(rt: SessionRuntime, request: SessionRunRequest, run: SessionRunRequest, handle: RunHandle, status: 'completed' | 'interrupted' | 'failed'): void {
   const threadId = handle.agentSessionId
   const sessionArchive = rt.sessionArchive
@@ -273,7 +237,6 @@ function archiveTurn(rt: SessionRuntime, request: SessionRunRequest, run: Sessio
   const sessionId = request.sessionId
   const endedAt = Date.now()
   const workTree = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? run.input.gitContext?.worktreePath ?? run.input.workingDirectory
-  // The provider files of a member's thread are in that member's home, so the read acts as them.
   void withActorScope(request.actor ?? HOST_ACTOR, async () => sessionArchive.turnEnded({
     sessionId,
     organizationId: await rt.turnOrganization(sessionId).catch(() => undefined) ?? LOCAL_ORGANIZATION_ID,
@@ -296,7 +259,6 @@ function failLaunch(rt: SessionRuntime, request: SessionRunRequest, turn: Turn, 
   rt.sessionEmitter.finishTurn(request.sessionId, interrupted ? 'interrupted' : 'failed', Date.now(), turnTraceId)
   rt.cancelRunExchanges(request, interrupted ? 'interrupted' : 'failed',
     interrupted ? undefined : `The turn could not start: ${error.message}`)
-  // No provider ran, so no provider exit starts the next queued prompt.
   if (turn.signal.aborted) rt.scheduler.processQueueForSession(request.sessionId)
   throw error
 }

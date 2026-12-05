@@ -8,34 +8,14 @@ import type { HostApi } from "@solus/client-core/host-api";
 import { serverConnections } from "@solus/client-core/server-connections";
 
 export interface GuideLoaderOptions {
-  /** RPC surface that owns the review checkout. */
   getApi: () => HostApi;
-  /** The host that surface belongs to, for the progress subscription. Named by
-   *  the caller rather than recovered from `getApi()`: an id is a stable name,
-   *  an API object is only a key while it is the registry's live connection. */
   getServerId: () => string;
-  /** The session IPC context to issue calls against. */
   getCtx: () => IpcContext;
   getKey: () => string;
-  /** Typed target for a checkout prepared outside the source project. */
   getTarget?: () => ReviewGuideTarget | undefined;
-  /** Live provider revision; never infer PR freshness from an unrelated checkout. */
   getCurrentRevision?: () => { headSha?: string; baseSha?: string } | null;
-  /** Effective agent/model/reasoning for a fresh generation. */
   getAgent: () => { agent: AgentId; model: string | null; reasoningEffort: ReasoningEffort | null };
-  /** The review context the host has already resolved for this checkout, when
-   *  it has one. Reading it twice for one open is two round trips for one
-   *  answer; a host without one omits this and the loader asks itself. */
   getResolvedReviewContext?: () => ReviewContext | null;
-  /**
-   * The patch for `scope` as the host's own diff surface has it, when that
-   * surface is showing this exact comparison.
-   *
-   * A string — including the empty one, while the host's own load is still in
-   * flight — means the host owns these bytes, so the loader neither requests
-   * them again nor holds a second copy. `null` means the guide is comparing
-   * something the host is not showing, and the loader loads it itself.
-   */
   getHostPatch?: (scope: Extract<DiffScope, { kind: "pr" }>) => string | null;
 }
 
@@ -47,8 +27,6 @@ function guideRequestOptions(opts: GuideLoaderOptions): ReviewGuideRequestOption
   };
 }
 
-/** Why a generation leaves nothing to show. A guide kept after the change
- *  moved during its run is shown; its status marks it outdated. */
 function generationFailure(generated: Awaited<ReturnType<HostApi["generateGuide"]>>): string | null {
   if (!generated) return "The guide could not be generated.";
   return generated.outdated && !generated.persisted
@@ -56,27 +34,12 @@ function generationFailure(generated: Awaited<ReturnType<HostApi["generateGuide"
     : null;
 }
 
-/**
- * Loads the structured review guide for a key plus its episode diff, and
- * hands them to the native GuideView. Prefers the cached guide; generates on
- * first open (or `refresh()`) and streams the producer's phase.
- *
- * Pure data layer: it owns no chrome. Each host instantiates one and drives the
- * initial/key-change load from its own `$effect` (so the loader stays free of an
- * effect root). `$state` fields make every field reactive for the host's markup.
- */
 export class GuideLoader {
   guide = $state<ReviewGuide | null>(null);
   diffScope = $state<Extract<DiffScope, { kind: "pr" }> | null>(null);
-  // Background generation has its own status. Only an active load owns this flag.
   loading = $state(false);
-  /** This load is generating, not only reading the saved guide. Only a
-   *  generation shows the stepped progress screen. */
   generating = $state(false);
   progressStep = $state<ReviewProgressStep>("preparing");
-  /** A cached guide whose `headSha` no longer matches the checkout's HEAD —
-   *  the walkthrough describes an older state of the change. Commit-level
-   *  only: working-tree edits don't move HEAD, so those stay undetected. */
   error = $state<string | null>(null);
   #loadedRevision = $state<{ headSha?: string; baseSha?: string } | null>(null);
   #loadVersion = 0;
@@ -106,9 +69,6 @@ export class GuideLoader {
     return target?.kind === "pr" ? target : this.#loadedRevision;
   }
 
-  /** The patch the guide quotes its snippets from. Read through the host first,
-   *  so a guide comparing what the host's diff already shows follows that one
-   *  load instead of duplicating it. */
   get patch(): string {
     const scope = this.diffScope;
     const hosted = scope && this.guide ? this.#hostPatchFor(this.guide, scope, this.currentRevision) : null;
@@ -173,8 +133,6 @@ export class GuideLoader {
       if (!current()) return;
       const comparison = await this.#loadComparison(api, ctx, guide, target, current);
       if (!current()) return;
-      // Commit content and its comparison together. A failed replacement keeps
-      // the previous guide, patch, and outdated warning intact.
       this.guide = guide;
       this.diffScope = comparison.diffScope;
       this.#loadedPatch = comparison.patch;
@@ -246,24 +204,10 @@ export class GuideLoader {
     return loading;
   }
 
-  /**
-   * Follow generation progress for this key for as long as the host is mounted.
-   *
-   * `load()` subscribes only around its *own* `generateGuide` call, which misses
-   * the case the "Generate guide" button actually takes: that queues a durable
-   * background generation (`requestReviewGuide`), so this loader never enters
-   * `loading` and the stepped progress screen never appeared. Both paths
-   * broadcast the same `review.progressChanged`, so listening for the loader's
-   * lifetime is what makes background generation legible.
-   *
-   * Returns an unsubscribe, for the host's `$effect`.
-   */
   trackProgress(): () => void {
     return serverConnections
       .eventsFor(this.#opts.getServerId())
       .subscribe('review.progressChanged', (event) => {
-        // Events broadcast to every subscriber; keep only this key's, and read the
-        // key per event so a key change mid-flight doesn't adopt stale progress.
         if (event.key !== this.#opts.getKey()) return;
         this.progressStep = event.step;
       });

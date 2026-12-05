@@ -40,11 +40,8 @@ interface StartOptions extends CommonOptions {
 }
 
 interface SetupOptions extends CommonOptions {
-  /** A link code from Solus; connects the server once the service is healthy. */
   link?: string
-  /** This machine's own HTTPS address: the internet reaches the server there, with no tunnel. */
   address?: string
-  /** The account plane to sign in to when no code names one; the default is Solus Cloud. */
   cloudUrl?: string
 }
 
@@ -169,7 +166,6 @@ Usage:
   solus --help`)
 }
 
-/** Starts the service, then enrolls with an organization code or prints pairing details. */
 async function setup(opts: SetupOptions): Promise<void> {
   const paths = runtimePaths(opts.dataDir)
   await runSetup(paths, (line) => console.log(line))
@@ -229,7 +225,6 @@ async function service(args: string[]): Promise<void> {
   }
 }
 
-/** Managed policy for administrators (plans/030 §7). */
 async function policy(args: string[]): Promise<void> {
   const [subcommand, ...rest] = args
   if (subcommand === 'check') {
@@ -246,7 +241,6 @@ async function policy(args: string[]): Promise<void> {
   throw new Error('Unknown policy command. Expected: solus policy <check FILE|show>')
 }
 
-/** The linking steps of `solus setup`, for a server that is already running. */
 async function start(opts: StartOptions): Promise<void> {
   const paths = runtimePaths(opts.dataDir)
   mkdirSync(paths.dataDir, { recursive: true })
@@ -269,7 +263,6 @@ async function logs(opts: LogsOptions): Promise<void> {
   }
   const { text, end } = readLastLines(paths.logFile, opts.lines)
   process.stdout.write(text)
-  // The file watch keeps the process alive until Ctrl+C, as `tail -f` does.
   followFile(paths.logFile, end, (chunk) => process.stdout.write(chunk))
 }
 
@@ -318,7 +311,7 @@ async function pairLines(paths: RuntimePaths, opts: PairOptions): Promise<string
         const probe = await fetch(`${serveUrl}/health`, { signal: AbortSignal.timeout(2500) })
         const health = await probe.json() as { installationId?: string }
         if (probe.ok && health.installationId === body.installationId) { ready = true; break }
-      } catch { /* The first certificate can take time. */ }
+      } catch {  }
       if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 1000))
     }
     if (!ready) throw new Error('Tailscale HTTPS did not answer as this host. Check `tailscale serve status`, then try again.')
@@ -363,7 +356,6 @@ async function auth(args: string[]): Promise<void> {
 }
 
 async function gitCredential(args: string[]): Promise<void> {
-  // Git appends the operation to the configured helper command, so it can trail flags.
   const { action, args: optionArgs } = extractGitCredentialAction(args, (value) => {
     if (value === 'get' || value === 'store' || value === 'erase') return value
     throw new Error('Unknown git-credential action. Expected: solus git-credential <get|store|erase>')

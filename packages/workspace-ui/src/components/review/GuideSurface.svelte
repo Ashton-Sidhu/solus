@@ -10,10 +10,6 @@
   import { describeGuideFailure } from "@solus/client-core/review-guide-failure";
   import type { GuideLoader } from "./lib/guide-loader.svelte";
 
-  // Presentation for a loaded guide: stepped progress while generating, a
-  // skeleton while reading the saved guide, the native GuideView once data is
-  // ready, or an empty note.
-  // Owns no chrome and no data loading — the host supplies the loader.
   let {
     loader,
     meta,
@@ -31,30 +27,18 @@
     onAlwaysGenerate,
   }: {
     loader: GuideLoader;
-    /** PR identity for the guide's intro header; absent for local-branch reviews. */
     meta?: { repo?: string; number?: number; baseRef: string; branch: string };
-    /** Routed to GuideView so file chips can switch a host's Diff tab. */
     onFileJump?: (path: string) => void;
-    /** Review-draft comments + handlers for inline guide comments. */
     comments?: DiffComment[];
     onCommentSave?: (comment: GuideDiffCommentSave) => void;
     onCommentDelete?: (id: string) => void;
-    /** Ask an agent about one section; absent where the host has no place to ask. */
     onAsk?: (section: GuideSection) => void;
-    /** What generating will cost, in this change's terms ("18 files · about a
-     *  minute"). Hosts that can't size the change omit it. */
     emptyHint?: string;
-    /** Durable background generation state for PR guides. Unlike the loader's
-     *  local state, this survives leaving and reopening the review surface. */
     generationStatus?: ReviewGuideStatus;
     generationEvent?: ReviewGuideStatusEvent;
     unavailable?: boolean;
     onCancel?: () => void;
-    /** Queue durable background generation. Standalone guides without this
-     *  callback continue to generate through their local loader. */
     onGenerate?: () => void;
-    /** Turn on generate-on-open, so the choice made here sticks. Absent where
-     *  no such preference exists (local-branch reviews). */
     onAlwaysGenerate?: () => void;
   } = $props();
 
@@ -70,10 +54,6 @@
 </script>
 
 <div class="text-sm flex min-h-0 flex-1 flex-col overflow-hidden">
-  <!-- Notices above the guide: a hairline band on the faintest wash rather than
-       a filled grey slab, led by the glyph for its state and closed by the one
-       move that answers it. They sit at the chrome rung, so a notice never
-       competes with the guide's own prose for the eye. -->
   {#if unavailable}
     <div role="status" class="flex shrink-0 items-center gap-2.5 border-b border-[var(--hairline)] bg-[var(--wash-1)] px-4 py-2 text-workspace-chrome text-muted-foreground">
       <InfoIcon size={14} class="shrink-0 opacity-70" aria-hidden="true" />
@@ -108,9 +88,6 @@
       <span class="min-w-0 flex-1">Cannot check whether this guide is current. Refresh this view to check again.</span>
     </div>
   {/if}
-  <!-- Not while a replacement is generating: that notice already says the
-       saved guide is being superseded, and its Cancel is the only move that
-       makes sense then. Outdated returns if the run fails or is cancelled. -->
   {#if stale && hasGuide && !generationInProgress}
     <div role="status" class="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-[var(--hairline)] bg-[var(--wash-1)] px-4 py-2 text-workspace-chrome text-muted-foreground">
       <CircleAlertIcon size={14} class="shrink-0 opacity-70" aria-hidden="true" />
@@ -121,7 +98,6 @@
   {#if !hasGuide && !unavailable && (loader.generating || generationInProgress)}
     <ReviewProgress subject="guide" {step} queued={status === "queued"} onCancel={generationInProgress ? onCancel : undefined} />
   {:else if !hasGuide && loader.loading}
-    <!-- Reading the saved guide is not a generation: no steps to show. -->
     <ContentSkeleton label="Loading review guide" />
   {:else if loader.guide}
     <GuideView
@@ -136,13 +112,8 @@
       {onAsk}
     />
   {:else}
-    <!-- Guides are opt-in, so this is a real offer, not an error. Center it in
-         the available guide canvas so returning to an empty tab has one clear
-         focal point. -->
     <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto px-[clamp(20px,2.6cqi,56px)] py-10 text-workspace-chrome">
       <div class="flex max-w-[520px] flex-col items-center text-center">
-        <!-- A neutral medallion, not an accent one: the accent belongs to the
-             Generate button below, which is the actual offer. -->
         <span
           class="flex size-[44px] shrink-0 items-center justify-center rounded-2xl bg-[color:color-mix(in_oklab,var(--muted)_70%,transparent)] text-muted-foreground"
           aria-hidden="true"

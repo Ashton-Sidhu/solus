@@ -1,6 +1,5 @@
 import type { DeviceServiceState } from "@t3tools/contracts";
 
-/** Host identity is part of the selection because Android serials repeat across hosts. */
 export function threadDevicePreviews<
   K extends DeviceServiceState["hosts"][number]["kind"],
   S extends {

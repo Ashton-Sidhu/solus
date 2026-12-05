@@ -24,15 +24,8 @@ interface ComposerFocusOptions {
   refocusComposer: () => void;
 }
 
-/** Routes focus and quote requests only to the visible, addressed composer. */
 export function useComposerFocus(options: ComposerFocusOptions) {
   const session = getWorkspaceContext();
-  // Recording disables the editor, so its live words cannot move the transcript
-  // or be sent half finished. Once the recorder settles, return keyboard input
-  // to the composer.
-  // The mic stops holding the bar open in this same flush and the focus lands
-  // a frame later, well inside the bar's fold grace (ADR-0027), so the bar
-  // never folds on its own after a dictation.
   let previousVoiceStateForFocus = untrack(() => options.voiceState());
   $effect(() => {
     const previousState = previousVoiceStateForFocus;
@@ -65,13 +58,9 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     prevFocusable = isFocusable;
 
     if (!isFocusable || options.isReadOnly() || runtime.shouldSuppressFocus) return;
-    // A focused companion pane owns the keyboard. Read untracked: a pane focus
-    // change alone must not re-run this and pull the caret out of the control
-    // that just took focus.
     if (!untrack(() => options.isFocusedPaneComposer())) return;
 
     if (justBecameFocusable) {
-      // rAF ensures focus lands after display:none → visible transitions
       requestAnimationFrame(() => {
         if (options.active() && !session.ui.unifiedPickerOpen && !options.isReadOnly()) {
           options.editor()?.focus();
@@ -93,10 +82,6 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     options.editor()?.focus();
   });
 
-  // "Quote in reply": main sends the selected conversation text when the user
-  // picks it from the native right-click menu. Prepend it as a markdown
-  // blockquote so they can type their message addressing that snippet. Only the
-  // visible composer subscribes when several conversation surfaces are mounted.
   function insertQuote(text: string) {
     const quoted = quotedReplyDraft(text);
     if (!quoted) return;
@@ -115,8 +100,6 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     });
   });
 
-  // "Reference in Prompt" from a session's menu: the focused pane's composer
-  // inserts the chips at its caret.
   $effect(() => {
     if (!options.active()) return;
     return onReferenceSessionsRequest((references) => {
@@ -139,7 +122,6 @@ export function useComposerFocus(options: ComposerFocusOptions) {
   });
 
   $effect(() => {
-    // One focus per frame: a session open asks several times before it paints.
     let isFocusPending = false;
     let focusFrame = 0;
     const handleFocusRequest = (event: Event) => {

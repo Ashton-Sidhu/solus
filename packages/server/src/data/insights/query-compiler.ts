@@ -9,33 +9,25 @@ import { fieldExpression, fieldsForKind, viewNameForKind } from './field-registr
 import { SPAN_KINDS, type SpanKind } from './registries'
 import type { InsightFilter } from './visibility'
 
-// ─── QuerySpec → parameterized SQL ───
-//
-// The builder and presets produce a QuerySpec; this compiler is the only thing
-// that turns one into SQL. Field names resolve against the promoted spans
-// columns, `attrs.<path>` JSON paths, or the field registry (when the spec pins
-// a kind); every value rides in a bind parameter. Percentiles compile to an
-// ordered-window pass because SQLite has no native percentile.
+
+
+
 
 export interface CompiledQuery {
   sql: string
   params: Array<string | number>
-  /** The view of the pinned kind, when the spec pins one — the declared grain
-   *  the handler forwards on the result. */
   sourceView?: string
 }
 
 export const DEFAULT_QUERY_LIMIT = 1_000
 export const MAX_QUERY_LIMIT = 10_000
 
-/** Promoted spans columns a spec may reference directly. */
 const SPAN_COLUMNS = new Set([
   'span_id', 'parent_span_id', 'trace_id', 'kind', 'name', 'service',
   'session_id', 'provider', 'model', 'project_root', 'origin',
   'started_at', 'ended_at', 'duration_ms', 'status',
 ])
 
-/** Columns a no-aggregate listing returns, in order. */
 const LISTING_COLUMNS = [
   'span_id', 'trace_id', 'kind', 'name', 'service', 'session_id', 'provider',
   'model', 'project_root', 'origin', 'started_at', 'ended_at', 'duration_ms',
@@ -60,12 +52,10 @@ const PLAIN_AGGREGATES = new Map<MetricsAggregate['fn'], string>([
 
 const registeredKinds = new Set<string>(Object.values(SPAN_KINDS))
 
-/** The kind an `eq` filter pins, letting registry field names resolve. */
 function pinnedKind(filters: MetricsFilter[]): SpanKind | undefined {
   const filter = filters.find((f) => f.field === 'kind' && f.op === 'eq')
   const value = filter === undefined ? '' : String(filter.value)
   if (!registeredKinds.has(value)) return undefined
-  // SAFETY: `registeredKinds` holds exactly the members of `SPAN_KINDS`.
   return value as SpanKind
 }
 
@@ -85,20 +75,17 @@ function resolveField(field: string, kind: SpanKind | undefined): string {
     : `Unknown query field: ${field} (registry fields need an eq filter on kind)`)
 }
 
-/** SQLite has no boolean storage class, so a boolean filter binds as 0 or 1. */
 function bindable(value: string | number | boolean): string | number {
   if (value === true) return 1
   if (value === false) return 0
   return value
 }
 
-/** A compiled `WHERE` clause and the values its placeholders bind. */
 interface WhereClause {
   clause: string
   params: Array<string | number>
 }
 
-/** The spec's conditions, inside what the reader may see (`visibleInsights`). */
 function buildWhere(spec: MetricsQuerySpec, kind: SpanKind | undefined, visible: InsightFilter): WhereClause {
   const conditions: string[] = [`(${visible.sql})`]
   const params: Array<string | number> = [...visible.params]
@@ -181,7 +168,6 @@ function assertUniqueAliases(aliases: string[]): void {
   }
 }
 
-/** ORDER BY resolves to 1-based output positions, so aliases stay unambiguous. */
 function buildOrderBy(spec: MetricsQuerySpec, outputColumns: string[]): string {
   if (!spec.orderBy?.length) return ''
   const terms = spec.orderBy.map(({ field, dir }) => {
@@ -261,7 +247,6 @@ function compileWithPercentiles(
       ? `COUNT(*) AS ${aggregate.alias}`
       : `${PLAIN_AGGREGATES.get(aggregate.fn)}(${valueAlias(index)}) AS ${aggregate.alias}`),
   ]
-  // With nothing else to aggregate, a hidden count keeps one anchor row per group.
   if (plainSelects.length === groupAliases.length) plainSelects.push('COUNT(*) AS __n')
   const plainSql = [
     `SELECT ${plainSelects.join(', ')}`,

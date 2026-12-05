@@ -9,9 +9,6 @@
   import type { PrReviewer } from "@solus/contracts/providers";
   import { reviewerStateColor } from "./lib/reviewer-state";
 
-  /** A reviewer's verdict as one glyph in its own colour. The rail's rows and
-   *  the narrow pane's avatar badges share it, so a verdict looks the same in
-   *  both. The word stays on the caller's title and accessible name. */
   let { state, size = 14 }: { state: PrReviewer["state"]; size?: number } = $props();
 </script>
 

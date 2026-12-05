@@ -1,16 +1,9 @@
-/**
- * The icon file of an app shortcut on macOS (`.icns`) and on Windows (`.ico`),
- * made from PNG images of the app's tile. Both formats hold PNG data as it is,
- * so this code only writes the two containers.
- */
 
 export interface IconImage {
-  /** The width and the height, in pixels. */
   size: number
   png: Uint8Array
 }
 
-/** The pixel sizes of a macOS icon, each with the types that hold it (a size at 1x and the half size at 2x). */
 const ICNS_TYPES: ReadonlyArray<{ size: number; types: readonly string[] }> = [
   { size: 32, types: ['ic11'] },
   { size: 64, types: ['ic12'] },
@@ -21,7 +14,6 @@ const ICNS_TYPES: ReadonlyArray<{ size: number; types: readonly string[] }> = [
 ]
 
 export const ICNS_SIZES: readonly number[] = ICNS_TYPES.map((entry) => entry.size)
-/** Windows draws a shortcut from 16 to 256 pixels; 256 is the largest size an `.ico` names. */
 export const ICO_SIZES: readonly number[] = [16, 24, 32, 48, 64, 256]
 
 function imageOfSize(images: readonly IconImage[], size: number): IconImage {
@@ -57,7 +49,6 @@ export function icoFile(images: readonly IconImage[]): Buffer {
   let offset = directory.byteLength
   chosen.forEach(({ size, png }, index) => {
     const entry = 6 + 16 * index
-    // A byte holds 0 to 255, so the format writes 256 as 0.
     directory.writeUInt8(size === 256 ? 0 : size, entry)
     directory.writeUInt8(size === 256 ? 0 : size, entry + 1)
     directory.writeUInt8(0, entry + 2)

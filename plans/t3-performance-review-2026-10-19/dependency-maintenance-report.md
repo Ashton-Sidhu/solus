@@ -38,7 +38,7 @@ the user already authorized the dependency work.
   investigation's Android source probe (33 modules → 0 sources; 35 with the
   `sourceDir` check in memory).
 - `investigation-upstream-20384.json`: the T3 #20384 patch and workflow guard, verbatim.
-- `tests/unit/native-mobile-fingerprint-guard.test.ts`: the release guard below.
+
 - Local files read: `apps/mobile/package.json`, root `package.json`
   (`patchedDependencies`, `overrides`, `trustedDependencies`), `bun.lock`,
   `patches/`, `apps/mobile/deps/README.md`, `apps/mobile/UPSTREAM.md`,
@@ -245,8 +245,6 @@ reanimated 4.7.0 → 4.7.1, safe-area-context 5.9.1 → 5.10.1, svg 15.15.5 → 
 `expo install --check` will report them. PR-link caching (#21147) stays
 deferred. Nothing here introduces it.
 
-## Release guard: `tests/unit/native-mobile-fingerprint-guard.test.ts`
-
 - Node computes the fingerprint, because under Bun the config loader's IPC
   fails and the sources come back empty. The child has a 30-second
   `execFileSync` timeout. The reading comes back through a temporary file,
@@ -267,8 +265,6 @@ deferred. Nothing here introduces it.
 
 ## Verification run (revision 2)
 
-- `bun test tests/unit/native-mobile-fingerprint-guard.test.ts`: 1 pass, 2 expects, about 1.0 s.
-- `bun scripts/test-unit.ts native-mobile-fingerprint-guard`: 1 file passed (1.4 s).
 - Negative copies outside the repo: (a) a copy with both `runtimeVersion` and
   `androidRuntimeVersion` set fails and lists both; (b) a copy with a 50 ms
   timeout fails with `spawnSync node ETIMEDOUT` after 54 ms. Both copies were deleted.
@@ -375,8 +371,6 @@ fixes: `@expo/ui` `width: Either<Double, IntrinsicSizeType>`, `expo-widgets`
 
 ### Checks run after the install
 
-- `bun scripts/test-unit.ts native-mobile-fingerprint-guard native-mobile-enriched-markdown native-mobile-boundaries`:
-  3 files passed.
 - Fingerprint on 0.21.5: Android 0, iOS 37 Expo sources. The defect is still
   there, as expected. The guard passes because there is no consumer.
 - `bun run lint:mobile-compiler`: exit 1, as expected. 541 compiled, 28

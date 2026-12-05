@@ -3,12 +3,6 @@ import { hostClient, registerHost } from '../../src/cloud-sign-in'
 import { cloudModeScenario } from '../../src/cloud-mode'
 import { removeHost } from '../../src/cloud-fixtures'
 
-/**
- * The base of cloud mode (docs/adr/0001-standard-authentication.md §2.2 rules 1, 2, 6,
- * 8): alice signs in with no browser, her identity comes from the ID token, she
- * registers a new host to her account with no link, presents her token for the host
- * at its ticket door, and the host then holds her personal delegation.
- */
 const serverInfoSchema = z.object({ principal: z.string() })
 
 export default cloudModeScenario('cloud sign-in: identity, registration without a link, a personal delegation', async (ctx) => {

@@ -21,7 +21,6 @@ export function composerAttachmentUploadKey(
   return `${environmentId}:${attachmentId}`;
 }
 
-/** Environment and thread ids may both contain colons, so a thread draft key resolves to the longest known environment it starts with. */
 export function composerDraftEnvironmentId(
   draftKey: string,
   environmentIds: Iterable<EnvironmentId>,
@@ -76,7 +75,6 @@ export function canUploadComposerAttachment(
   );
 }
 
-/** Render callers pass `useMessages()` so the reason follows a language switch. */
 export function composerAttachmentUploadBlockReason(
   input: {
     readonly environmentId: EnvironmentId;

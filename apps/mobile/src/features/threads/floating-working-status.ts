@@ -42,7 +42,6 @@ export type FloatingWorkingStatus =
       readonly onPress: () => void;
     };
 
-/** A connection still retrying on its own; short enough for the thread header subtitle. */
 export function connectionRetryLabel(
   input: {
     readonly connectionError: string | null;

@@ -1,8 +1,3 @@
-/**
- * Requests borrow the `origin` CLI's session token and go straight to `api.cursor.com/v1/origin`
- * over one long-lived HTTP/2 connection: spawning the CLI per request costs about 0.8s, a warm
- * request about 0.2s.
- */
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -25,7 +20,6 @@ import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MISSING_TOKEN_TTL_MS = 10_000;
-/** How long a session is trusted before the CLI is asked again, as the GitHub and GitCafe credentials are. */
 const SESSION_TTL_MS = 5 * 60_000;
 const MAX_OUTPUT_BYTES = 8_000_000;
 const API_BASE_URL = "https://api.cursor.com";
@@ -45,7 +39,6 @@ export class OriginCliError extends Schema.TaggedError<OriginCliError>()("Origin
     "failed",
   ]),
   httpStatus: Schema.optional(Schema.Int),
-  /** When a rate-limited request may be sent again, in epoch milliseconds. */
   retryAt: Schema.optional(Schema.Number),
   cause: Schema.optional(Schema.Defect()),
 }) {
@@ -54,7 +47,6 @@ export class OriginCliError extends Schema.TaggedError<OriginCliError>()("Origin
   }
 }
 
-/** What `origin auth status --json` reports. Only the fields this package reads. */
 const OriginAuthStatusSchema = Schema.Struct({
   authenticated: Schema.Boolean,
   tokenValid: Schema.optional(Schema.Boolean),
@@ -69,7 +61,6 @@ export function parseOriginAuthStatus(raw: string): OriginAuthStatus | null {
   return Result.isSuccess(decoded) ? decoded.success : null;
 }
 
-/** The signed-in account's email, which is what `origin auth status` names it by. */
 export function originAccount(status: OriginAuthStatus | null): string | null {
   if (!status?.authenticated || status.tokenValid === false) return null;
   return status.account?.email?.trim() || null;
@@ -85,12 +76,10 @@ const OriginNamespaceListSchema = Schema.Struct({
   ),
 });
 
-/** `owner/repo` for a REST path, each segment escaped. */
 export function originRepositoryPath(repository: string): string {
   return `/v1/origin/repos/${repository.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** The message an Origin error body carries, Connect-style or REST-style. */
 function errorBodyMessage(body: string): string | null {
   const decoded = decodeJsonResult(
     Schema.Struct({
@@ -108,7 +97,6 @@ function errorBodyMessage(body: string): string | null {
 const UNAUTHENTICATED_DETAIL =
   "Cursor Origin CLI is not signed in. Run `origin auth login` and retry.";
 
-/** A failed `origin` command, read from its exit and output. */
 function classifyOriginFailure(input: {
   readonly operation: string;
   readonly cwd: string;
@@ -145,7 +133,6 @@ function classifyOriginFailure(input: {
   });
 }
 
-/** A non-2xx API response. */
 function classifyOriginResponse(input: {
   readonly operation: string;
   readonly cwd: string;
@@ -187,7 +174,6 @@ function classifyOriginResponse(input: {
 interface OriginApiInput {
   readonly cwd: string;
   readonly operation: string;
-  /** A full `/v1/origin/...` path, query included. */
   readonly path: string;
   readonly method?: "GET" | "POST" | "PATCH";
   readonly body?: unknown;
@@ -196,22 +182,17 @@ interface OriginApiInput {
 export class OriginCli extends Context.Service<
   OriginCli,
   {
-    /** Runs `origin …args` and fails with a classified error on a non-zero exit. */
     readonly execute: (input: {
       readonly cwd: string;
       readonly operation: string;
       readonly args: ReadonlyArray<string>;
     }) => Effect.Effect<string, OriginCliError>;
-    /** One REST request, decoded with `schema`. */
     readonly api: <S extends Schema.Codec<unknown, unknown, never, never>>(
       input: OriginApiInput,
       schema: S,
     ) => Effect.Effect<S["Type"], OriginCliError>;
-    /** The signed-in account, held until the session's token is refused. */
     readonly viewer: (cwd: string) => Effect.Effect<string, OriginCliError>;
-    /** The signed-in user's own namespace slug, which owns their repositories and pull requests. */
     readonly personalNamespace: (cwd: string) => Effect.Effect<string, OriginCliError>;
-    /** `owner/repo` for the checkout, from the caller's remote or the checkout's primary remote. */
     readonly resolveRepository: (input: {
       readonly cwd: string;
       readonly context?: SourceControlProviderContext;
@@ -263,9 +244,6 @@ const make = Effect.gen(function* () {
     },
   );
 
-  // The CLI's session token, kept a few minutes or until Origin refuses it. One read at a time, so a burst of
-  // requests on a cold server spawns the CLI once; a failed read is shared for a few seconds, so
-  // a burst while signed out does not queue one CLI process per request either.
   const tokenLock = yield* Semaphore.make(1);
   let token: Result.Result<Redacted.Redacted<string>, OriginCliError> | null = null;
   let tokenExpiresAt = 0;
@@ -301,7 +279,6 @@ const make = Effect.gen(function* () {
   const forgetSession = (refused: Redacted.Redacted<string>) =>
     tokenLock.withPermits(1)(
       Effect.sync(() => {
-        // A late 401 from an old request must not discard another request's fresh token.
         if (token !== null && Result.isSuccess(token) && token.success === refused) {
           token = null;
           viewerAccount = null;
@@ -352,7 +329,6 @@ const make = Effect.gen(function* () {
   const api: OriginCli["Service"]["api"] = Effect.fn("OriginCli.api")(function* (input, schema) {
     const bearer = yield* currentToken(input.cwd);
     let exchange = yield* send(input, Redacted.value(bearer));
-    // A refused token may have been rotated by `origin auth login`; read it again once.
     if (exchange.response.status === 401) {
       yield* forgetSession(bearer);
       exchange = yield* send(input, Redacted.value(yield* currentToken(input.cwd)));
@@ -399,9 +375,6 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  // A session's first question is who is signed in, which the CLI answers in most of a second.
-  // The token read and the API connection's TLS handshake happen meanwhile, so the request that
-  // follows starts warm. The API's root takes no credentials and counts against no limit.
   const warmUp = (cwd: string) =>
     Effect.all(
       [
@@ -486,11 +459,6 @@ const make = Effect.gen(function* () {
   return OriginCli.of({ execute, api, viewer, personalNamespace, resolveRepository });
 });
 
-/**
- * Origin answers from a few hundred milliseconds away, so a new TLS connection doubles a request.
- * A keep-alive agent holds idle connections until Origin closes them. Undici would add HTTP/2, but
- * the single-executable CLI cannot resolve its static import.
- */
 const httpClientLayer = NodeHttpClient.layerNodeHttpOptions({ keepAlive: true });
 
 export const layer = Layer.effect(OriginCli, make).pipe(Layer.provide(httpClientLayer));

@@ -16,7 +16,7 @@ export function ThreadContextDivider(props: {
     <View className="mb-3 flex-row items-center gap-3 px-1 py-1">
       <View className="h-px min-w-4 flex-1 bg-separator" />
       <View className="shrink flex-row flex-wrap items-center justify-center gap-1.5">
-        {/* One row, so a long label wraps beside its icon instead of under it. */}
+        { }
         <View className="shrink flex-row items-center gap-1.5">
           {props.icon ? (
             <SymbolView name={props.icon} size={12} tintColor={props.iconColor} type="monochrome" />
@@ -55,7 +55,6 @@ export interface ThreadStatusLineModel {
   readonly icon: AppSymbolName;
   readonly label: string;
   readonly accessibilityLabel?: string;
-  /** Tapping the label opens the state's detail. */
   readonly onOpen?: () => void;
   readonly action: {
     readonly label: string;
@@ -65,7 +64,6 @@ export interface ThreadStatusLineModel {
   };
 }
 
-/** A thread state that closes the feed with its one action, left-aligned as on web. */
 export function ThreadStatusLine(props: {
   readonly line: ThreadStatusLineModel;
   readonly iconColor: ColorValue;

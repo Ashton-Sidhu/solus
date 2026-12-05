@@ -22,11 +22,6 @@
   import type { CommentPin } from "@solus/contracts/types";
   import { comboHint } from "../../lib/keybindings/manifest";
 
-  /**
-   * The pane surface for an `artifact` work: the works header the document
-   * shell shares, over the same sandboxed render the conversation shows. There is no editor — an artifact is revised by the agent through
-   * `update_work`, and the header's History/Restore covers what it changed.
-   */
   interface Props {
     content: string;
     title: string;
@@ -35,11 +30,8 @@
     onRename?: (title: string) => void;
     onDelete?: () => void;
     onDuplicate?: () => void | Promise<void>;
-    /** Opens the save picker on a chosen format; absent when there is no host. */
     onExport?: (request: WorkExportRequest) => void;
-    /** The save picker's filesystem is not this device's — see WorkHeaderActions. */
     hostIsRemote?: boolean;
-    /** Leave the artifact for the Workspace page it lives in. */
     onOpenWorkspace?: () => void;
   }
 
@@ -56,8 +48,6 @@
     onOpenWorkspace,
   }: Props = $props();
 
-  // Double-click to rename, like the session crumb. The field commits on
-  // Enter or blur and cancels on Escape (`SessionNameInput`).
   let renaming = $state(false);
   function startRename() {
     if (!onRename) return;
@@ -72,16 +62,12 @@
     });
   }
 
-  // The one file an artifact is: its own HTML document, openable in any browser.
   const htmlPayload = (): FilePayload | null =>
     content.trim() ? { contents: content, encoding: "utf8" } : null;
   const exportFormats: WorkExportFormat[] = [
     { extension: "html", label: "HTML", mimeType: "text/html", produce: htmlPayload },
   ];
 
-  // There is no source view: an artifact work has no file to edit, so the
-  // markup leaves the pane as a file instead. The picker writes to this
-  // machine when the host is here; otherwise the browser downloads it.
   function saveAsHtml() {
     const payload = htmlPayload();
     if (!payload) return;
@@ -90,29 +76,19 @@
     else downloadPayload(fileName, "text/html", payload);
   }
 
-  // A width to check the render against, from the browser pane's own catalogue.
-  // Resting state is the pane's width; a fixed width is a deliberate check.
   let widthChoice = $state("fit");
   const pinnedWidth = $derived(artifactWidthFor(widthChoice));
 
-  /** Re-creates the iframe, which is the only way to restart a render that has
-   *  drifted — a finished animation, a fetch that failed. */
   let reloadKey = $state(0);
 
   const artifact = $derived({ kind: "html" as const, html: content });
 
-  // ─── Comments (docs/plans/multiplayer-comments.md §4) ───
-  // Threads pinned to points over the render, on the same host-stamped model as
-  // a document's: the store sends commands, the host names who
-  // wrote what, and everyone who can open the work hears the change.
   const session = getSurfaceContext();
   const serverId = $derived(session.worksStore.hostFor(workId));
   const shareResource = $derived({ kind: "work" as const, id: workId });
   setCommentViewer(() => workCommentViewer(session.worksStore.hostFor(workId), { kind: "work", id: workId }));
   const comments = $derived(session.worksStore.annotationComments(workId));
   const openCommentCount = $derived(openThreads(comments).length);
-  // A viewer on the share list reads the threads; the host would refuse a
-  // comment anyway, so the pin tool is not offered.
   const callerRole = $derived(serverId ? sharesStore.listFor(serverId, shareResource)?.callerRole : undefined);
   const commentsReadOnly = $derived(callerRole === "viewer");
 
@@ -125,7 +101,6 @@
   $effect(() => {
     const id = workId;
     void session.worksStore.loadAnnotations(id);
-    // Who the reader is on this host, so their own threads carry no byline.
     if (serverId) void presenceStore.ensure(serverId);
     return session.worksStore.watchAnnotations(id);
   });
@@ -157,15 +132,10 @@
   });
   useKeybinding("artifact.dismiss", dismissCommentOverlay, { enabled: () => hasCommentOverlay });
 
-  // Hand the open threads to the work's own session, as the Review popover's
-  // "Send open comments to agent" does (docs/plans/work-review-and-live-editing.md).
-  // The threads stay open: the agent answers and resolves each one. Only an
-  // owner or editor sends, because the agent changes the work.
   const shell = getClientShellContext();
   const canSendComments = $derived(
     !!session.workspace && shell.canOpenResource("chat") && (callerRole === undefined || callerRole === "owner" || callerRole === "editor") && openCommentCount > 0,
   );
-  // Guards a second send while the first one opens its chat.
   let sendingComments = $state(false);
   async function sendCommentsToAgent() {
     const workspace = session.workspace;
@@ -186,24 +156,10 @@
   class="flex h-full min-h-0 flex-col bg-(--solus-container-bg)"
   data-testid="artifact-shell"
 >
-  <!-- A de-chromed control strip: the pane's own
-       close / split live in the floating PaneChrome cluster, which
-       this row reserves room for on its right.
-
-       The chrome row is a *floor*, not a fixed height. It used to be fixed with
-       a `max-md:` escape hatch — but that reads the OS window, and this row
-       lives in a pane: an artifact in a 356px companion pane on a 1440px monitor
-       kept the 40px height while its controls grew past it. Two different
-       things enlarge this row and neither is the window. The hand does (touch
-       targets are 44px), and so does the narrow layout, where the crumb becomes
-       a 44px back chevron. `h-auto` + `min-h` fits whichever is tallest without
-       having to enumerate them. -->
   <div
     class="workspace-titlebar flex h-auto min-h-[var(--solus-chrome-row-h,2.5rem)] shrink-0 items-center gap-1.5 pl-[max(1rem,var(--solus-chrome-lead-inset,0px))] pr-[max(1rem,var(--solus-pane-chrome-inset,0px))] @max-[30rem]/pane:flex-wrap @max-[30rem]/pane:gap-1 @max-[30rem]/pane:pl-2"
   >
     {#if onOpenWorkspace}
-      <!-- The optical inset pulls a *word* back onto the row's edge. A chevron
-           is already centred in its own 44px box, so the rung gives it back. -->
       <span class="-ml-[7px] flex shrink-0 items-center @max-[30rem]/pane:ml-0">
         <ParentPageCrumb page="folio" onOpen={onOpenWorkspace} />
       </span>
@@ -246,9 +202,6 @@
         Send {openCommentCount} to agent
       </Button>
     {/if}
-    <!-- The pane's own tools share one pill, like the pull request header's
-         groups: save, comment and the comment list, then width and reload.
-         Every button inside shares one geometry (`.artifact-tool`). -->
     <div class={PAGE_PILL_GROUP} role="group" aria-label="Artifact actions">
     {#if content.trim()}
       <button
@@ -335,15 +288,7 @@
     />
   </div>
 
-  <!-- A short render fills the pane; a taller render keeps its content height
-       and scrolls here instead of introducing a second iframe scrollbar. -->
   <div class="min-h-0 flex-1 overflow-auto p-4" data-testid="artifact-shell-body">
-    <!-- A pinned width centres the render so the pane reads as a device
-         frame rather than a left-aligned column with dead space. The box is
-         as tall as the render, so the comment layer over it covers every
-         point a pin can be dropped on. A flex column, so a short render
-         grows to the pane's height: a percentage height cannot resolve
-         against a min-height. -->
     <div
       class="relative mx-auto flex min-h-full flex-col"
       style:width={pinnedWidth ? `${pinnedWidth}px` : undefined}
@@ -371,9 +316,6 @@
 </div>
 
 <style>
-  /* One button inside a header pill, the same as PAGE_PILL_ICON_BTN: 1.75rem on
-     a desktop display, a 2.5rem touch target on mobile. `:global` because the Select trigger is a child component and a
-     scoped class would not reach it; the titlebar ancestor keeps it local. */
   .workspace-titlebar :global(.artifact-tool) {
     display: inline-flex;
     flex-shrink: 0;
@@ -401,7 +343,6 @@
     background: var(--wash-1);
     color: var(--foreground);
   }
-  /* An armed tool or an open list reads as pressed. */
   .workspace-titlebar :global(.artifact-tool.is-active) {
     background: var(--solus-accent-soft);
     color: var(--solus-accent);

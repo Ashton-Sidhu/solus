@@ -2,25 +2,12 @@
   import { formatDuration, formatPercent } from "./lib/format";
   import type { ToolTotal } from "./lib/waterfall";
 
-  /**
-   * The turn's tool calls, longest first.
-   *
-   * A card of its own beside the session summary: it measures this turn, while
-   * the neighbouring card answers a different question at session depth.
-   *
-   * Plain rows, not filled ones. The row's background used to be a bar of its
-   * own share, and five bars of tool-call teal directly above a waterfall of
-   * the same teal read as five more spans. The share is printed instead, and
-   * the waterfall below keeps the picture.
-   */
   interface Props {
     totals: ToolTotal[];
   }
 
   let { totals }: Props = $props();
 
-  // Five is a list a reader takes in at a glance; past that the ranking is
-  // reading matter of its own, and the trace below already holds every call.
   const visible = $derived(totals.slice(0, 5));
 </script>
 

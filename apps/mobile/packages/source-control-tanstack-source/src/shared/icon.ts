@@ -1,6 +1,5 @@
 import type { SourceControlIcon } from "@t3tools/source-control-core/shared/definition";
 
-/** The TanStack Source favicon, drawn in the text colour as the site draws it per theme. */
 export const icon: SourceControlIcon = {
   viewBox: "-9.9 0 83.84 83.84",
   paths: [

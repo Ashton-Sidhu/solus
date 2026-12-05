@@ -21,7 +21,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Modes were removed from ACP v2, so the v1 wire schema is the source of truth.
 const isSessionModelState = Schema.is(EffectAcpSchema.SessionModelState);
 const isSessionModeState = Schema.is(EffectAcpSchemaV1.SessionModeState);
 
@@ -50,7 +49,6 @@ export interface AcpAgentTerminalState {
   readonly command?: string;
   readonly cwd?: string;
   readonly output: string;
-  /** UTF-8 byte length of `output`, so appending a chunk never re-encodes the buffer. */
   readonly outputBytes: number;
   readonly exitStatus?: EffectAcpSchema.TerminalExitStatus;
   readonly pendingOutputBytes?: Uint8Array;
@@ -61,9 +59,7 @@ type AcpAgentTerminalUpdate = Extract<
   { readonly sessionUpdate: "terminal_update" | "terminal_output_chunk" }
 >;
 
-// CommandOutputHub reads the last 256 KiB; retain more so its display cut stays unchanged.
 export const MAX_AGENT_TERMINAL_OUTPUT_CHARS = 320 * 1024;
-// A UTF-16 code unit is at most 3 UTF-8 bytes, so the post-trim floor still holds the projected tail.
 const MAX_ACP_TERMINAL_OUTPUT_BYTES = 4 * MAX_AGENT_TERMINAL_OUTPUT_CHARS;
 const ACP_TERMINAL_OUTPUT_TRIM_BYTES = 256 * 1024;
 const MAX_ACP_TERMINAL_FRAME_BYTES = 16 * 1024 * 1024;
@@ -132,7 +128,6 @@ function decodeTerminalOutputChunk(
     : { text, pendingOutputBytes: Uint8Array.from(bytes.subarray(completeEnd)) };
 }
 
-// Drop an extra batch at UTF-8 boundaries so flattening the retained string is amortized.
 function appendTerminalOutput(
   output: string,
   outputBytes: number,
@@ -409,7 +404,6 @@ type AcpSelectConfigOption = Extract<
   { readonly type: "select" }
 >;
 
-// ACP resolves options in the same category by array order.
 export function findModelConfigOption(
   configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
 ): AcpSelectConfigOption | undefined {
@@ -578,7 +572,6 @@ function extractToolCallCommand(
       return executable;
     }
   }
-  // Only execute tools may treat titles as commands.
   if (kind !== "execute") {
     return undefined;
   }
@@ -647,11 +640,9 @@ function locationsFromToolCallInput(input: {
   return locations.length > 0 ? locations : undefined;
 }
 
-// Agents resend cumulative output; bound it to avoid flooding event ingestion.
 const TOOL_CALL_CONTENT_MAX_CHARS = 8_000;
 const TOOL_CALL_CONTENT_TRUNCATION_MARKER = "[Earlier output truncated]\n\n";
 
-/** The tail to keep, or undefined when the text fits or an adapter already bounded it. */
 function retainedToolCallOutputTail(text: string): string | undefined {
   if (
     text.length <= TOOL_CALL_CONTENT_MAX_CHARS ||
@@ -660,7 +651,6 @@ function retainedToolCallOutputTail(text: string): string | undefined {
   ) {
     return undefined;
   }
-  // A tail starting inside a surrogate pair is invalid Unicode.
   return text.slice(-TOOL_CALL_CONTENT_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, "");
 }
 
@@ -671,7 +661,6 @@ function boundToolCallOutputText(text: string): string {
 
 const RAW_OUTPUT_TEXT_FIELDS = ["content", "stdout", "stderr", "output"] as const;
 
-// rawOutput can duplicate cumulative output and bypass content limits.
 function boundToolCallRawOutput(rawOutput: unknown): unknown {
   if (!isRecord(rawOutput)) {
     return rawOutput;
@@ -856,7 +845,6 @@ function makeToolCallState(
       ? title
       : undefined;
   const data: Record<string, unknown> = { toolCallId };
-  // ACP v2 clears a field set to null; mergeToolCallState consumes these markers.
   const clearable = {
     name: input.name,
     title: input.title,
@@ -874,7 +862,6 @@ function makeToolCallState(
     data.kind = kind;
   }
   if (title) {
-    // Identity checks need the verbatim title; presentation summarizes the state title.
     data.title = title;
   }
   if (command) {
@@ -884,7 +871,6 @@ function makeToolCallState(
     data.rawInput = input.rawInput;
   }
   if (isRecord(input._meta)) {
-    // goose, qwen, and claude-acp may identify MCP calls only in metadata.
     data.meta = input._meta;
   }
   if (input.rawOutput !== undefined) {
@@ -916,7 +902,6 @@ function makeToolCallState(
         fallbackSummary: title ?? TOOL_FALLBACK_SUMMARY,
       })
     : undefined;
-  // A titleless update omits an unchanged title; the generic fallback must not replace it.
   const presentationTitle =
     title === undefined && presentation?.summary === TOOL_FALLBACK_SUMMARY
       ? undefined
@@ -978,7 +963,6 @@ export function mergeToolCallState(
   };
 }
 
-// Bounded terminal tails still shift on each redraw; coalesce those updates.
 const TOOL_CALL_UPDATE_MIN_DETAIL_GROWTH_CHARS = 256;
 const TOOL_CALL_UPDATE_COALESCE_LIMIT = 10;
 
@@ -1000,7 +984,6 @@ function toolCallOutputUnchanged(previous: AcpToolCallState, next: AcpToolCallSt
   );
 }
 
-// Command detail is static; measure stdout in content/rawOutput to detect progress.
 export function toolCallProgressLength(state: AcpToolCallState): number {
   let contentChars = 0;
   const content = state.data.content;
@@ -1105,30 +1088,21 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
       const unwrapped = typeof parsed === "string" ? JSON.parse(parsed) : parsed;
       if (isRecord(unwrapped)) return unwrapped;
     } catch {
-      // Unknown shell quoting retains MCP identity but omits unparseable input.
     }
   }
   return undefined;
 }
 
-// Known T3 inventory gates matches, so server-name separators can stay loose. Kiro titles "@t3-code/<tool>".
 const T3_MCP_TITLE_CALL =
   /^(?:@|mcp[-_]{1,2})?t3[-_ ]?code[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
 
 const T3_MCP_TITLE_SUFFIX_CALL =
   /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(t3[-_ ]?code MCP Server\)(?::|$)|[-_.]t3[-_ ]?code$)/i;
 
-/**
- * glm and Kimi use bare names. Kimi appends streamed JSON arguments. Require a
- * name or JSON opening brace so built-ins titled "<tool>: <description>" cannot
- * impersonate an inventory entry.
- */
 const T3_MCP_BARE_TITLE_CALL = /^(?<tool>[A-Za-z0-9_]+)(?::\s*\{|$)/;
 
-// Antigravity titles calls "Running <tool>" or, from agy 1.5.8, "Run mcp_<server>_<tool>"; prompts end in "?".
 const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
 
-/** ACP lacks typed MCP calls; recognize provider metadata and terminal fallback commands. */
 export function extractMcpToolCallIdentity(
   toolCall: AcpToolCallState,
   options?: {
@@ -1142,16 +1116,12 @@ export function extractMcpToolCallIdentity(
   if (meta?.is_mcp_tool_call === true && server.length > 0 && tool.length > 0) {
     return { server, tool };
   }
-  // Antigravity reaches MCP tools its context budget left out through call_mcp_tool, an execute
-  // call titled "MCP Tool <tool>" whose rawInput names the server, tool, and arguments.
   const proxiedServer = typeof rawInput?.ServerName === "string" ? rawInput.ServerName.trim() : "";
   const proxiedTool = typeof rawInput?.ToolName === "string" ? rawInput.ToolName.trim() : "";
   if (proxiedServer.length > 0 && proxiedTool.length > 0) {
     const input = isRecord(rawInput?.Arguments) ? rawInput.Arguments : undefined;
     return { server: proxiedServer, tool: proxiedTool, ...(input === undefined ? {} : { input }) };
   }
-  // Kiro names the server in `_meta.kiro.serverName` and the call in `rawInput.tool_id`
-  // ("<server>::<tool>"), with the tool's own input under `rawInput.arguments`.
   const kiroServer = isRecord(meta?.kiro) ? meta.kiro.serverName : undefined;
   const kiroToolId = typeof rawInput?.tool_id === "string" ? rawInput.tool_id.trim() : "";
   if (
@@ -1188,7 +1158,6 @@ export function extractMcpToolCallIdentity(
   const assertsForeignOrigin =
     (metaServerId.length > 0 && !/^t3[-_ ]?code$/i.test(metaServerId)) ||
     (gooseExtension.length > 0 && !/^t3[-_ ]?code$/i.test(gooseExtension));
-  // goose metadata also tags built-ins; retain their command/file projections instead of classifying as MCP.
   if (assertsForeignOrigin) {
     if (metaServerId.length === 0 || metaToolName.length === 0) return undefined;
     const prefix = [`mcp__${metaServerId}__`, `mcp::${metaServerId}::`].find((prefix) =>
@@ -1197,8 +1166,6 @@ export function extractMcpToolCallIdentity(
     const tool = prefix === undefined ? metaToolName : metaToolName.slice(prefix.length);
     return tool ? { server: metaServerId, tool } : undefined;
   }
-  // OMP mounts MCP tools as xd://mcp__<server>_<tool> devices and calls them by writing JSON
-  // args; a read of the same path only fetches the tool's docs.
   const devicePath = typeof rawInput?.path === "string" ? rawInput.path : "";
   if (devicePath.startsWith("xd://") && typeof rawInput?.content === "string") {
     const deviceTool = T3_MCP_TITLE_CALL.exec(devicePath.slice("xd://".length))?.groups?.tool;
@@ -1216,7 +1183,6 @@ export function extractMcpToolCallIdentity(
   for (const candidate of candidates) {
     const trimmed = candidate.trim();
     const qualified = /^mcp__(.+?)__(.+)$/i.exec(trimmed);
-    // Hermes renames client MCP servers to editor_<sanitized name>_<8 hex of a per-session hash>.
     if (
       qualified?.[1] &&
       qualified[2] &&
@@ -1239,7 +1205,6 @@ export function extractMcpToolCallIdentity(
   }
   const commands = [
     ...(toolCall.command === undefined ? [] : [toolCall.command]),
-    // pi-acp reports the exec command line only as the verbatim title.
     ...(typeof toolCall.data.title === "string" ? [toolCall.data.title] : []),
     ...(options?.embeddedTerminalCommands ?? []),
   ];
@@ -1253,7 +1218,6 @@ export function extractMcpToolCallIdentity(
   return undefined;
 }
 
-/** Capture IDs before resolveEmbeddedTerminalContent replaces them with text, to recover commands later. */
 export function embeddedTerminalIdsFromSessionUpdate(
   notification: EffectAcpSchema.SessionNotification,
 ): { readonly toolCallId: string; readonly terminalIds: ReadonlyArray<string> } | undefined {
@@ -1267,7 +1231,6 @@ export function embeddedTerminalIdsFromSessionUpdate(
   return terminalIds.length === 0 ? undefined : { toolCallId: update.toolCallId, terminalIds };
 }
 
-/** ACP lets a permission request name its tool call by ID only; omitted (not null) fields come from the tracked call. */
 export function withTrackedPermissionToolCall(
   params: EffectAcpSchema.RequestPermissionRequest,
   tracked: AcpToolCallState | undefined,
@@ -1281,7 +1244,6 @@ export function withTrackedPermissionToolCall(
       ...(title === undefined && typeof tracked.data.title === "string"
         ? { title: tracked.data.title }
         : {}),
-      // Unrecognised kinds map to command approvals, so only a tracked execute kind may grant execution.
       ...(kind === undefined && tracked.kind === "execute" ? { kind: "execute" as const } : {}),
       ...(rawInput === undefined && tracked.data.rawInput !== undefined
         ? { rawInput: tracked.data.rawInput }
@@ -1412,7 +1374,6 @@ export function syntheticLoadSessionResponseFromInitialize(
   };
 }
 
-// Persisted rawPayload must not bypass cumulative output limits.
 function boundToolCallRawPayload(
   params: EffectAcpSchema.SessionNotification,
   update: AcpToolCallUpdate,
@@ -1621,7 +1582,6 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
         _meta: upd._meta,
       });
       if (toolCall !== undefined) {
-        // Summary and error are independent patches; null clears only its own field.
         events.push({
           _tag: "ToolCallUpdated",
           toolCall:

@@ -142,7 +142,6 @@ const STREAMING_CHOICES: ReadonlyArray<{
   },
 ];
 
-// Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
 const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "sidebarAutoSettleOnMerge",
   "sidebarAutoSettleAfterDays",
@@ -200,7 +199,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   );
   const [pendingWrites, setPendingWrites] = useState(0);
   const writeInFlight = useRef(false);
-  // Closing views can save after controls disable; queue those patches behind the pending write.
   const queuedPatch = useRef<{ key: string; patch: ServerSettingsPatch } | null>(null);
   const targetsKey = targets
     .map((target) => `${target.environment.environmentId}:${target.projectId}`)
@@ -216,7 +214,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const reference = displayTargets[0] ?? null;
   const uniform = <K extends keyof ServerSettings>(key: K) =>
     uniformMobileSetting(displayTargets, key);
-  // `uniform` folds a real null into "mixed"; nullable keys need the distinction.
   const isMixed = (key: keyof ServerSettings) =>
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
@@ -248,8 +245,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
       const queued = queuedPatch.current;
       queuedPatch.current = null;
-      // These targets may not show this write yet, so send it again with the
-      // queued patch; project overrides are replaced whole.
       if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
     });
   };
@@ -268,7 +263,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     setPendingWrites((count) => count + 1);
     void writeSettings(targets, writes).finally(() => {
       writeInFlight.current = false;
-      // Resending a draft over these pre-clear targets would undo the clear.
       queuedPatch.current = null;
       setPendingTargets(null);
       setPendingWrites((count) => count - 1);
@@ -276,7 +270,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   };
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
-  // A locked row keeps its explanation and says who manages it.
   const managedSubtitle = (key: string, subtitle: string) => {
     const reason = managed(key);
     return reason === undefined ? subtitle : gt("{subtitle} {reason}", { subtitle, reason });
@@ -625,7 +618,6 @@ function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
   );
 }
 
-/** Locked settings are refused when saved; say so before the user tries. */
 function ManagedPolicyNotice(props: { readonly targets: readonly ScopedMobileSettingsTarget[] }) {
   const organizations = [
     ...new Set(

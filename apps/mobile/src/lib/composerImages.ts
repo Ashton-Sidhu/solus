@@ -37,7 +37,6 @@ export interface DraftComposerImageAttachment extends Omit<UploadChatImageAttach
   readonly uploading?: boolean;
   readonly fileUri?: string;
   readonly dataUrl?: string;
-  /** Every paste is stored under a new file name, so only this tells a repeated paste apart. */
   readonly contentDigest?: string;
   readonly uploadedAttachmentId?: string;
   readonly uploadEnvironmentId?: EnvironmentId;
@@ -88,11 +87,6 @@ export async function createPastedTextComposerAttachment(input: {
 
 export type DraftComposerAttachment = DraftComposerImageAttachment | DraftComposerFileAttachment;
 
-/**
- * Non-media attachments require chip references; missing references mean lost draft files.
- * A chip cannot retry an upload or show its progress, so a document whose upload failed joins
- * the strip until its retry finishes.
- */
 export function composerStripAttachments(
   attachments: ReadonlyArray<DraftComposerAttachment>,
   uploadStatus: (attachment: DraftComposerAttachment) => AttachmentUploadStatus | undefined,
@@ -113,7 +107,6 @@ export function composerStripAttachments(
   });
 }
 
-/** Promote legacy document-picked images only when their originals fit the image contract. */
 export function isComposerImageAttachment(
   attachment: DraftComposerAttachment,
 ): attachment is DraftComposerImageAttachment {
@@ -132,7 +125,6 @@ export function isFileBackedComposerAttachment(
   return attachment.fileUri !== undefined;
 }
 
-/** Legacy inline images have only a local draft id, so a remote asset lookup cannot load them. */
 export function composerAttachmentInlineUri(
   attachment: DraftComposerAttachment | undefined,
 ): string | undefined {
@@ -143,7 +135,6 @@ export function composerAttachmentInlineUri(
 const OWNED_PASTED_IMAGE_DIRECTORY = "t3-composer-paste";
 const ATTACHMENT_COPY_CHUNK_BYTES = 64 * 1024;
 
-// Android's java.net.URI rejects characters expo-file-system leaves unencoded, such as `[` and `]`.
 function safeComposerAttachmentName(name: string): string {
   return name.replace(/[^\w. -]/g, "-") || "file";
 }
@@ -157,7 +148,6 @@ export async function persistComposerAttachmentFile(
   const directory = new Directory(Paths.document, COMPOSER_ATTACHMENT_DIRECTORY);
   directory.create({ idempotent: true, intermediates: true });
   const prefix = `${uuidv4()}-`;
-  // The basename is ASCII. Keep its tail for the extension within the 255-byte filesystem limit.
   const nameBudget = 255 - prefix.length;
   const destination = new File(
     directory,
@@ -210,7 +200,6 @@ export async function persistComposerAttachmentFile(
   try {
     await source.copy(destination);
   } catch (error) {
-    // Failed copies may leave untracked partial files; delete before surfacing failure.
     try {
       if (destination.exists) {
         destination.delete();
@@ -220,7 +209,6 @@ export async function persistComposerAttachmentFile(
     }
     throw error;
   }
-  // Android content streams may exceed reported size; validate the persisted copy.
   const copiedSize = destination.size;
   if (maxBytes !== undefined && copiedSize !== null && copiedSize > maxBytes) {
     try {
@@ -339,7 +327,6 @@ export async function pickComposerFiles(input: {
   const endHandoff = beginForegroundHandoff();
   let result: DocumentPickerResult;
   try {
-    // Import a readable cache copy because FileSystem may not read provider URIs directly.
     result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
   } catch (cause) {
     return {
@@ -364,7 +351,6 @@ export async function pickComposerFiles(input: {
       exceededAttachmentLimit = true;
       break;
     }
-    // SAF can return blank display names, but the wire contract rejects them; fill before persisting.
     const name = file.name.trim().length > 0 ? file.name : "file";
     try {
       const mimeType = imageMimeType({ name, mimeType: file.mimeType ?? "" });
@@ -544,7 +530,6 @@ export async function pickComposerMedia(input: {
     }
 
     const name = asset.fileName?.trim() || "image";
-    // Android content streams can exceed their reported size; measure the file before loading bytes into JS.
     let sourceBytes: number | null = null;
     let supportedMimeType = imageMimeType({ name, mimeType: mimeType ?? "" });
     try {
@@ -555,7 +540,6 @@ export async function pickComposerMedia(input: {
     } catch {
       sourceBytes = null;
     }
-    // Pass through supported, under-cap originals unchanged to preserve transparency and animation.
     const originalMimeType =
       sourceBytes !== null &&
       sourceBytes > 0 &&
@@ -651,7 +635,6 @@ function isOwnedPastedImageUri(uri: string): boolean {
   }
 }
 
-/** Leave out existingCount when the draft store caps after its duplicate check. */
 export async function convertPastedImagesToAttachments(input: {
   readonly uris: ReadonlyArray<string>;
   readonly existingCount?: number;

@@ -38,7 +38,6 @@ const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
   "full-access": 3,
 };
 
-/** Whether `mode` grants the agent more than `ceiling`; no ceiling allows every mode. */
 export const isRuntimeModeAbove = (mode: RuntimeMode, ceiling: RuntimeMode | undefined): boolean =>
   ceiling !== undefined && RUNTIME_MODE_RANK[mode] > RUNTIME_MODE_RANK[ceiling];
 
@@ -64,8 +63,7 @@ export const ProviderApprovalDecision = Schema.Literals([
 ]);
 export type ProviderApprovalDecision = typeof ProviderApprovalDecision.Type;
 
-// Why an approval reached the user although the thread runs with full access:
-// the user's own ask rule, or a check the provider enforces even when bypassed.
+
 export const ProviderApprovalFullAccessOverride = Schema.Literals(["ask_rule", "provider_check"]);
 export type ProviderApprovalFullAccessOverride = typeof ProviderApprovalFullAccessOverride.Type;
 

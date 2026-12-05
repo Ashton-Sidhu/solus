@@ -1,10 +1,5 @@
 import { localApi } from './local-api'
 
-/**
- * What this device calls itself when it pairs. The desktop app is always
- * "Solus desktop"; a browser names itself by browser and OS so the server's
- * device list distinguishes a phone from the desktop that paired it.
- */
 export function defaultDeviceLabel(): string {
   if (localApi.getPlatform() !== 'web') return 'Solus desktop'
   const ua = navigator.userAgent

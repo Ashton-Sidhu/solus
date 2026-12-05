@@ -7,7 +7,6 @@ import {
   type IssueRef,
 } from "@t3tools/contracts";
 
-/** Route params that name one issue. Plain strings, so a link can carry them. */
 export type IssueParams = {
   readonly environmentId: string;
   readonly projectId: string;
@@ -16,7 +15,6 @@ export type IssueParams = {
   readonly scope: string;
   readonly issueKey: string;
   readonly issueUrl?: string;
-  /** The list row the issue was opened from, shown until its detail arrives. */
   readonly solusTaskId?: string;
   readonly initialSummary?: IssueListEntry & { readonly solusTaskId?: string };
 };
@@ -35,13 +33,11 @@ export function issueTarget(params: IssueParams) {
   return { environmentId: EnvironmentId.make(params.environmentId), input };
 }
 
-/** The params without the list row, for the screens an issue opens. */
 export function issueIdentity({ initialSummary, ...identity }: IssueParams) {
   const taskId = identity.solusTaskId ?? initialSummary?.solusTaskId;
   return taskId ? { ...identity, solusTaskId: taskId } : identity;
 }
 
-/** The identity the Issues tab remembers and the list marks as selected. */
 export function issueParamsKey(
   params: Pick<IssueParams, "environmentId" | "projectId" | "host" | "scope" | "issueKey">,
 ) {
@@ -54,7 +50,6 @@ export function issueParamsKey(
   ].join("\u0000");
 }
 
-/** Whether a list row is the selected issue. A key without a host names the issue on its public host. */
 export function isSelectedIssueRow(
   selectedKey: string | null | undefined,
   row: Readonly<Record<"environmentId" | "projectId" | "host" | "scope" | "key", string>>,
@@ -64,7 +59,6 @@ export function isSelectedIssueRow(
   );
 }
 
-/** The selected issue's key from a route's params, when they name one. */
 export function selectedIssueKeyOf(params: object | undefined) {
   const value = params as Partial<Record<keyof IssueParams, unknown>> | undefined;
   return typeof value?.environmentId === "string" &&
@@ -81,7 +75,6 @@ export function selectedIssueKeyOf(params: object | undefined) {
     : null;
 }
 
-/** The issue the detail pane shows, for marking its row in the Android sidebar. */
 export function selectedIssueKey(state: Pick<NavigationState, "routes" | "index">) {
   for (let index = state.index; index >= 0; index--) {
     const route = state.routes[index];

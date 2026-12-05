@@ -33,10 +33,6 @@ export function dedupeProviderSkillsByName(
   });
 }
 
-/**
- * Exclude disabled and agent-only skills (Claude Code's `user-invocable: false`).
- * Skills the agent cannot start on its own can still be invoked by users in the provider's native form.
- */
 export function isProviderSkillUserInvocable(
   skill: Pick<ServerProviderSkill, "enabled" | "userInvocable">,
 ): boolean {
@@ -133,7 +129,6 @@ export function resolveProviderSlashCommandsForCwd(
   return resolveProviderWorkspaceSnapshot(provider, cwd)?.slashCommands ?? provider.slashCommands;
 }
 
-/** A project's own provider config can add models that only its workspace snapshot lists. */
 function resolveProviderModelsForCwd(
   provider: ServerProvider,
   cwd: string | null | undefined,
@@ -141,7 +136,6 @@ function resolveProviderModelsForCwd(
   return resolveProviderWorkspaceSnapshot(provider, cwd)?.models ?? provider.models;
 }
 
-/** Providers keep their identity unless the cwd has its own catalog. */
 export function resolveProvidersForCwd<P extends ServerProvider>(
   providers: ReadonlyArray<P>,
   cwd: string | null | undefined,
@@ -154,21 +148,13 @@ export function resolveProvidersForCwd<P extends ServerProvider>(
 }
 
 const WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS = 10_000;
-// A cwd that never scans, such as a deleted worktree, would otherwise retry forever.
 const WORKSPACE_SNAPSHOT_MAX_ATTEMPTS = 3;
 
 export interface ProviderWorkspaceSnapshotRefreshState {
-  /**
-   * When the last scan was requested. A request inside the TTL is not
-   * repeated, so a client clock ahead of the server's cannot loop rescans.
-   */
   readonly requestedAt: number | null;
-  /** A failed scan is not retried before this time. */
   readonly retryNotBefore: number | null;
-  /** Failed scans within the current request TTL. */
   readonly failedAttempts: number;
   readonly hadSnapshot: boolean;
-  /** The server published a partial snapshot and is still discovering. */
   readonly snapshotPending: boolean;
 }
 
@@ -180,11 +166,6 @@ const initialProviderWorkspaceSnapshotRefreshState: ProviderWorkspaceSnapshotRef
   snapshotPending: false,
 };
 
-/**
- * Decides whether a composer looking at `cwd` should ask the server to rescan
- * the provider's workspace, and when to look again if a retry is due while the
- * server still reports the scan as pending.
- */
 function planProviderWorkspaceSnapshotRefresh(
   previous: ProviderWorkspaceSnapshotRefreshState,
   provider: ServerProvider | null | undefined,
@@ -198,8 +179,6 @@ function planProviderWorkspaceSnapshotRefresh(
   const hasSnapshot = hasCompleteProviderWorkspaceSnapshot(provider, cwd);
   const snapshot = provider && resolveProviderWorkspaceSnapshot(provider, cwd);
   const pending = Boolean(snapshot && isProviderWorkspaceSnapshotPending(snapshot));
-  // Losing a snapshot (the server dropped it) lifts both the TTL and the retry
-  // cooldown so the scan happens at once.
   const lost = previous.hadSnapshot && !hasSnapshot;
   const requestedAt = lost ? null : previous.requestedAt;
   const retryNotBefore =
@@ -226,18 +205,12 @@ function planProviderWorkspaceSnapshotRefresh(
   return { state, refresh: false, recheckAt: pending ? retryNotBefore : null };
 }
 
-/**
- * A scan that failed, or finished without a complete snapshot, cools down
- * before retrying. After the last attempt the request marker stays, so only
- * the TTL (or a snapshot loss) lets the next scan through.
- */
 function failProviderWorkspaceSnapshotRefresh(
   state: ProviderWorkspaceSnapshotRefreshState,
   requestedAt: number,
   now: number,
   cooldownMs = WORKSPACE_SNAPSHOT_RETRY_COOLDOWN_MS,
 ): ProviderWorkspaceSnapshotRefreshState {
-  // A newer request, or a snapshot loss, already superseded this one.
   if (state.requestedAt !== requestedAt) return state;
   const failedAttempts = state.failedAttempts + 1;
   if (failedAttempts >= WORKSPACE_SNAPSHOT_MAX_ATTEMPTS) return { ...state, failedAttempts };
@@ -249,12 +222,6 @@ function failProviderWorkspaceSnapshotRefresh(
   };
 }
 
-/**
- * A scan is in flight, or the server is still discovering, for a cwd without a
- * complete snapshot, so its skills and commands may still arrive. A failed scan
- * clears `requestedAt`, and exhausted attempts end it, so this cannot stay true
- * for a scan that will not finish.
- */
 export function isProviderWorkspaceSnapshotScanning(
   state: ProviderWorkspaceSnapshotRefreshState | undefined,
 ): boolean {
@@ -283,12 +250,6 @@ interface ProviderWorkspaceSnapshotRefreshTarget {
   readonly cwd: string;
 }
 
-/**
- * Keeps one environment/provider/cwd workspace snapshot fresh while mounted:
- * reading scans when it is missing or stale, and refreshing re-checks (the
- * composer does as the user types). It owns the retry timer, so the timer dies
- * with the last subscriber.
- */
 export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
   readonly providers: (
     environmentId: EnvironmentId,
@@ -302,7 +263,6 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
     unknown
   >;
 }) {
-  // Plain-object keys compare structurally (Effect `Equal`/`Hash`).
   const family = Atom.family((target: ProviderWorkspaceSnapshotRefreshTarget) => {
     const { environmentId, instanceId, cwd } = target;
     const key = `${environmentId}:${instanceId}:${cwd}`;
@@ -317,7 +277,6 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
     const refreshAtom: Atom.Writable<ProviderWorkspaceSnapshotRefreshState, Update> = Atom.writable(
       (get): ProviderWorkspaceSnapshotRefreshState => {
         get(statusAtom);
-        // `once`: unrelated provider updates must not trigger a check.
         const provider = findProvider(get.once(input.providers(environmentId)));
         // @effect-diagnostics-next-line globalDate:off
         const now = Date.now();
@@ -333,9 +292,6 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
         }
         if (!plan.refresh) return plan.state;
         const registry = get.registry;
-        // Outlives this build on purpose: a rebuild must not drop the retry.
-        // Once nothing subscribes, the retry state dies with the node; writing
-        // would recreate and rebuild it, which scans again with no subscriber.
         const retry = (cooldownMs?: number) => {
           const node = registry.getNodes().get(refreshAtom);
           if (node === undefined || node.canBeRemoved) return;
@@ -355,7 +311,6 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
             result._tag === "Success" ? findProvider(result.value.providers) : undefined;
           const snapshot =
             refreshedProvider && resolveProviderWorkspaceSnapshot(refreshedProvider, cwd);
-          // A new server timestamp proves progress even when the client clock is ahead.
           // @effect-diagnostics-next-line globalDate:off
           const completedAt = Date.now();
           const refreshed =
@@ -364,8 +319,6 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
               snapshot?.checkedAt !==
                 (provider && resolveProviderWorkspaceSnapshot(provider, cwd))?.checkedAt);
           if (!refreshed) return retryLater();
-          // A reply is dropped when the provider changed while it was in flight, such as a
-          // SessionStart rescan; ask again at once for the snapshot that change produced.
           const held = findProvider(registry.get(input.providers(environmentId)));
           if (!hasCompleteProviderWorkspaceSnapshot(held, cwd)) retry(0);
         }, retryLater);

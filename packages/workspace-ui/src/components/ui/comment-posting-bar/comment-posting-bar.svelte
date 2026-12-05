@@ -47,7 +47,6 @@
 
   const canSubmit = $derived(hasContent && !uploading && !disabled && !submitDisabled);
 
-  /** Put the caret in the field, for a host whose action ends in typing here. */
   export function focus() {
     editor?.focus();
   }

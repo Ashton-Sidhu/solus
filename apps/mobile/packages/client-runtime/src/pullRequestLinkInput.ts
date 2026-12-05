@@ -37,7 +37,6 @@ export function parsePullRequestReference(input: string): string | null {
   return null;
 }
 
-/** The thread project's repository, so a bare number resolves to one of its pull requests. */
 export function pullRequestLinkProject(identity: RepositoryIdentity | null | undefined) {
   if (!identity) return null;
   const repository =

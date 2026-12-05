@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/devices/DeviceStreamWebView.tsx (MIT, see UPSTREAM.md).
 import type {
   DeviceButton,
   DeviceHostSummary,
@@ -39,7 +38,6 @@ type DeviceStreamProps = {
   readonly target: DeviceTarget;
   readonly platform: DevicePlatform;
   readonly kind: DeviceHostSummary["kind"];
-  /** True while this viewer holds the device's control lease; input reaches the device only then. */
   readonly enabled: boolean;
   readonly onTakeControl: () => Promise<boolean>;
   readonly colors: DeviceStreamConfiguration["colors"];
@@ -122,7 +120,6 @@ function DeviceStreamDocumentView({
     fail("Device viewer could not start. Reconnect to try again."),
   );
   const streamEnded = useEffectEvent(() => onStreamingChange(false));
-  // The stream lives exactly as long as this view.
   useLayoutEffect(() => {
     active.current = true;
     const view = webView.current;

@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * Added and deleted line counts, in the diff's own green and red, as the
-   * conversation's changed-files card writes them. A side with nothing is left out, so a new
-   * file shows only what it adds and a deleted one only what it removes.
-   * With `columns`, each side has its own column of one width, so the counts
-   * of a list line up under each other: additions under additions, deletions
-   * under deletions.
-   */
   interface Props {
     additions: number;
     deletions: number;

@@ -14,8 +14,6 @@
   let { ...restProps }: SonnerProps = $props();
 </script>
 
-<!-- Every shell mounts the Toaster, so the dialog for a long toast message lives
-     beside it (hostless and pairing pages included). -->
 <ToastMessageDialog />
 
 <Portal to={toastSurface.target ?? document.body}>
@@ -29,12 +27,9 @@
     <Loader2Icon class="size-4 animate-spin" />
   {/snippet}
   {#snippet successIcon()}
-    <!-- Same green a completed run wears elsewhere, in both themes. -->
     <CircleCheckIcon class="size-4 text-(--solus-status-complete)" />
   {/snippet}
   {#snippet errorIcon()}
-    <!-- Circle to match the success mark, in the same red an error wears
-         elsewhere; the stock icon inherited body text and read as neutral. -->
     <CircleXIcon class="size-4 text-(--solus-status-error)" />
   {/snippet}
   {#snippet infoIcon()}
@@ -47,22 +42,10 @@
 </Portal>
 
 <style>
-  /* Dialog scroll locks disable pointer events on the body. Toast actions must
-     stay usable, including while a modal is open. */
   :global(.toaster [data-sonner-toast]) {
     pointer-events: auto;
   }
 
-  /* Sonner's action buttons never shrink, so a long message beside them
-     squeezes to one word per line and then breaks mid-word. Give the content
-     the leftover row width instead: text wraps at word boundaries while the
-     icon and buttons keep Sonner's stock single-row shadcn layout.
-
-     A backend error can contain a full command and hundreds of paths, so the
-     content also carries the height cap that keeps the card inside the
-     viewport; the description below truncates until the reader opens it, and
-     the Copy action still exposes the complete message. The cap sits here and not on the card,
-     because the card must not clip its own overhanging close button. */
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-content]) {
     flex: 1 1 0%;
     min-width: 0;
@@ -72,7 +55,6 @@
     overflow: hidden;
   }
 
-  /* Sonner's 16px padding leaves a tall card for one or two lines of text. */
   :global(.toaster [data-sonner-toast][data-styled="true"]) {
     padding: 12px 14px;
   }
@@ -81,12 +63,6 @@
     text-wrap: balance;
   }
 
-  /* Sonner puts the buttons on the same row as the text, and they never
-     shrink, so the text gets one narrow column. Give the text the full first
-     line and put the buttons in a footer under it, aligned to the right. The
-     content basis leaves 40px: room for the icon with Sonner's margins and the
-     gap (23px), but less than any button, so the buttons wrap to the next
-     line. */
   :global(.toaster [data-sonner-toast][data-styled="true"]:has(> [data-button])) {
     flex-wrap: wrap;
     align-items: flex-start;
@@ -106,8 +82,6 @@
     margin-left: auto;
   }
 
-  /* Sonner gives every button an automatic start margin, which on the footer
-     line splits the free space between them; only the first one takes it. */
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-button]) {
     margin-inline: 0;
     height: 26px;
@@ -115,7 +89,6 @@
     border-radius: 6px;
   }
 
-  /* The second action (often Copy) is secondary: no fill until hover. */
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-button][data-cancel]) {
     background: transparent;
     color: var(--color-muted-foreground);
@@ -133,8 +106,6 @@
     white-space: nowrap;
   }
 
-  /* The reader opened the description (toast-detail.svelte): show it all, with
-     its own line breaks, and scroll inside it past a third of the window. */
   :global(.toaster [data-sonner-toast].solus-toast-expanded [data-description]) {
     max-height: 33dvh;
     overflow-y: auto;
@@ -142,9 +113,6 @@
     white-space: pre-wrap;
   }
 
-  /* Sonner only spins its loader on "loading" toasts, and those lose the close
-     button, so a running Solus operation draws its own spinner in the icon
-     gutter. Sonner already owns the toast's ::before and ::after. */
   :global(.toaster [data-sonner-toast].solus-toast-progress) {
     padding-left: 2.5rem;
   }
@@ -176,8 +144,6 @@
     }
   }
 
-  /* Keep the full hit area on the button itself, including the part outside
-     the card. */
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-close-button]) {
     --close-size: 20px;
     --close-padding: 8px;
@@ -203,7 +169,6 @@
     z-index: -1;
   }
 
-  /* Keep pointer capture on the button, including clicks on the SVG strokes. */
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-close-button] svg) {
     pointer-events: none;
   }

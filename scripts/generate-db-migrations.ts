@@ -1,12 +1,7 @@
-// Generate the next migration of every database (docs/database-schema.md):
-// `bun run db:generate --name <name>`.
-//
-// drizzle-kit compares each schema module with the last snapshot of its folder
-// and writes `NNNN_<name>.sql` only for a database whose schema changed. SQL
-// that `defineTable` cannot say (FTS5 tables, triggers, tsvector columns) goes in
-// a custom migration: `bunx drizzle-kit generate --custom --config
-// drizzle.<schema>.config.ts --name <name>` in packages/server, then write the
-// SQL into the empty file it makes.
+
+
+
+
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 

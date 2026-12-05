@@ -5,12 +5,6 @@ import type { AppBarAction } from "../../components/ui/AppBar.types";
 import { useContinueBlock } from "../../solus/session-continuation";
 import { continueBlockText } from "./continue-block-text";
 
-/**
- * The thread header's "Continue on another host" action. It is disabled, with
- * the reason as its subtitle, while a continuation is under way, while a
- * message waits on this device, or for a person who may not prompt. Mid-turn it
- * stays enabled: the continuation waits for the turn to end.
- */
 export function useContinueOnHostAction(hostId: string, sessionId: string, hidden: boolean): AppBarAction | null {
   const gt = useGT();
   const navigation = useNavigation();

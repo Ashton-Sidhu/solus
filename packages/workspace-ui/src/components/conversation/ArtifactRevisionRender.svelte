@@ -8,21 +8,13 @@
   import { getSurfaceContext } from "../../contexts";
   import { loadArtifactHtml, worksArtifactHtmlSources } from "../../contexts/workspace/artifact-history";
 
-  /**
-   * The render of one completed revision. A revision whose HTML the history
-   * page left on its host reads it when this mounts. `showRail` is false in an
-   * artifact group, whose own line names the work and opens it in the pane.
-   */
   let { revision, showRail = true, versions }: {
     revision: ArtifactRevision;
     showRail?: boolean;
-    /** The chain this revision is one version of, for the rail's controls. */
     versions?: ArtifactVersions;
   } = $props();
   const origin = getHtmlBlockOrigin();
   const surface = getSurfaceContext();
-  // A saved render remembers its height under its work and version: that is
-  // all a revision whose HTML is still on its host knows about itself.
   const heightKey = $derived(revision.workRef?.contentVersion ? `work:${revision.workRef.workId}:${revision.workRef.contentVersion}` : undefined);
   const pendingHtml = $derived(revision.pendingHtml?.artifact?.historyHtml);
 

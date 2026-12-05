@@ -8,16 +8,10 @@ import { runtime } from '../app/runtime.svelte'
 import { artifactHasBody, isPreviewArtifactCall, partialArtifactHtml } from './streaming-artifact'
 import { runDirectoryName, runHost } from './run-location'
 
-/** A floor, not a target: a slower host may raise it. Each tick re-creates the
- *  iframe, so the reader watches the render arrive in steps rather than
- *  watching a document repaint at the rate the model writes. */
 const PROGRESSIVE_RENDER_MS = 400
 
-/** An in-flight create_work tool call backing a provisional skeleton card. */
 interface WorkStreamEntry {
-  /** Provisional store id the skeleton renders from until work_created rekeys it. */
   tempId: string
-  /** Id of the pushed workRef message, so finalize/sweep can find it. */
   msgId: string
   finalized: boolean
 }
@@ -25,20 +19,12 @@ interface WorkStreamEntry {
 type WorkCreatedEvent = Extract<NormalizedEvent, { type: 'work_created' }>
 type ArtifactCreatedEvent = Extract<NormalizedEvent, { type: 'artifact_created' }>
 
-/** Matches both Claude (`mcp__solus__create_work`) and Codex (`create_work`). */
 function isCreateWorkTool(name: string | undefined): boolean {
   return !!name && name.endsWith('create_work')
 }
 
 export class WorkStreamTracker {
-  /** In-flight create_work streams per session. Correlates streamed tool input
-   *  to provisional store work; work_created reconciles them positionally.
-   *  Keyed by the conversation that is streaming, not by a tab watching it —
-   *  two views of one session share the one in-flight card. */
   private workStreamsBySession = new Map<string, WorkStreamEntry[]>()
-  /** When each tool call last let a streaming render through. Throttled here
-   *  rather than in the view: one clock per tool call, and the transcript
-   *  never sees an update it has to discard. */
   private lastProgressiveTickByTool = new Map<string, number>()
 
   constructor(
@@ -62,7 +48,6 @@ export class WorkStreamTracker {
     this.workStreamsBySession.set(session.id, entries)
   }
 
-  /** The artifact card a work update renders in, or undefined when the work is not an artifact. */
   private artifactWorkRef(session: Session, workId: string): Message['workRef'] {
     const previous = session.messages.findLast((message) => message.workRef?.workId === workId && message.artifact)
     const work = this.worksStore.get(workId)
@@ -70,18 +55,10 @@ export class WorkStreamTracker {
     return { workId, title: previous?.workRef?.title ?? work?.title ?? '', workType: 'artifact' }
   }
 
-  /**
-   * Show a `render_artifact` or artifact `update_work` call as it is written.
-   * No card exists before the input has a body to render: a call shows only its
-   * tool row until then. Off on a touch client, where re-creating an iframe
-   * every few hundred milliseconds costs more than the wait it saves.
-   */
   updateStreamingArtifact(session: Session, toolName: string | undefined, toolInput: string, toolId?: string): void {
     if (!toolId) return
     const isUpdate = !!toolName?.endsWith('update_work')
     if (!isArtifactRenderTool(toolName) && !isUpdate) return
-    // The html can stream before the preview flag. A preview renders nothing in
-    // the conversation, so its card goes as soon as the input says so.
     if (!isUpdate && isPreviewArtifactCall(toolInput)) return this.failArtifact(session, toolId)
     if (runtime.isTouchDevice) return
     const now = Date.now()
@@ -91,13 +68,10 @@ export class WorkStreamTracker {
     const html = partialArtifactHtml(toolInput, isUpdate ? 'content' : 'html')
     if (!html || !artifactHasBody(html)) return
     const card = session.messages.find((m) => m.artifact?.toolId === toolId)
-    // A completed card is the last word; a late input tick cannot reopen it.
     if (card && !card.artifact?.streaming) return
 
     this.lastProgressiveTickByTool.set(`${session.id}:${toolId}`, now)
     if (card?.artifact) {
-      // Mutated in place, never replaced: a new message object would invalidate
-      // every derived read of the transcript on each tick.
       card.artifact.html = html
       return
     }
@@ -118,8 +92,6 @@ export class WorkStreamTracker {
     if (stream) {
       stream.finalized = true
       this.worksStore.finalizeProvisional(stream.tempId, event.workId, event.title, event.docType, event.content, ownerServerId)
-      // If the user opened the provisional card mid-stream, follow the rekey so
-      // the open pane points at the persisted id, not the deleted temp one.
       if (this.router.params('work')?.workId === stream.tempId) {
         this.router.navigate(
           { name: 'work', params: { workId: event.workId, serverId: ownerServerId } },
@@ -134,7 +106,6 @@ export class WorkStreamTracker {
         msg.workRef.contentVersion = 1
       }
     } else {
-      // No streamed provisional (Codex/mock emit work_created directly).
       this.worksStore.finalizeProvisional(null, event.workId, event.title, event.docType, event.content, ownerServerId)
       session.messages.push({
         id: nextMsgId(),
@@ -147,8 +118,6 @@ export class WorkStreamTracker {
   }
 
   finalizeArtifact(session: Session, event: ArtifactCreatedEvent): void {
-    // An HTML artifact was persisted as an `artifact` work: place it in the
-    // store so the gallery, task links, and the pane can open it by id.
     const workRef = event.workId
       ? { workId: event.workId, title: event.title ?? '', workType: 'artifact' as const, contentVersion: 1 }
       : undefined
@@ -160,14 +129,8 @@ export class WorkStreamTracker {
   }
 
   private completeArtifactPreview(session: Session, event: ArtifactCreatedEvent, workRef: Message['workRef']): Message {
-    // Match only the originating call. An artifact with no tool id (a Codex
-    // image) appends a completed card; unmatched streaming cards are removed at turn end.
-    // The persisted document is the last word: a progressive render stops the
-    // moment this lands, so what stays on screen is the work, not a tick of it.
     this.lastProgressiveTickByTool.delete(`${session.id}:${event.toolId}`)
     const card = event.toolId ? session.messages.find((m) => m.artifact?.toolId === event.toolId) : undefined
-    // A completed card of this call is already its revision: the host replays a
-    // running turn's events to a client that loaded its history page.
     if (card?.artifact && !card.artifact.streaming) return card
     if (card?.artifact) {
       card.artifact.kind = event.kind
@@ -199,9 +162,6 @@ export class WorkStreamTracker {
   }
 
   updateWork(session: Session, event: Extract<NormalizedEvent, { type: 'work_updated' }>): void {
-    // An update never changes a work's type, and a cloud-owned save cannot read
-    // the row it updates: it reports `doc` and no title. The saved record or
-    // an artifact card of the work in this conversation is the authority.
     const saved = this.worksStore.get(event.workId)
     const artifactRef = this.artifactWorkRef(session, event.workId)
     const title = event.title || saved?.title || artifactRef?.title || ''
@@ -219,8 +179,6 @@ export class WorkStreamTracker {
       })
       return
     }
-    // The reducer applies the authoritative update to WorksStore. Completing
-    // the inline preview must not replace that record or its saved metadata.
     const completed = this.completeArtifactPreview(session, {
       type: 'artifact_created', kind: 'html', html: event.content,
       workId: event.workId, title, toolId: event.toolId,
@@ -228,9 +186,6 @@ export class WorkStreamTracker {
     if (completed.artifact) completed.artifact.updatedAt = event.updatedAt
   }
 
-  /** Drop provisional cards whose create_work never persisted (tool errored, or
-   *  the turn ended), plus any artifact cards still streaming when the call
-   *  failed or the turn ended. Finalized streams keep their card; only the tracking is cleared. */
   sweep(session: Session): void {
     for (const key of this.lastProgressiveTickByTool.keys()) {
       if (key.startsWith(`${session.id}:`)) this.lastProgressiveTickByTool.delete(key)

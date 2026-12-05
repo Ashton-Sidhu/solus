@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The Sign in card of `add_host` (docs/host-provider-sign-in.md). The
-   *  machine is added, but the provider that the work needs is not signed in
-   *  there. Sign in opens the host's AI providers tab and starts the sign-in;
-   *  the session host closes the card when the new host reports it, and the
-   *  conversation comes back. Not now is the one answer this card sends. */
   import { hostProvidersSkipAnswers, type HostProvidersAsk } from "@solus/contracts/add-machine";
   import type { QuestionRequest, SetupAgent } from "@solus/contracts/types";
   import { getClientShellContext, getWorkspaceContext, serversStore } from "../../contexts";
@@ -24,7 +19,6 @@
     tabId: string;
     request: QuestionRequest;
     ask: HostProvidersAsk;
-    /** Answers another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, answers: Record<string, string>) => Promise<boolean>;
   }
   let { tabId, request, ask, answer }: Props = $props();
@@ -33,7 +27,6 @@
   const shell = getClientShellContext();
   const sess = $derived(session.sessionFor(tabId));
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
-  // The host list follows the pairing a moment after the card shows; until then this device cannot reach the host.
   const server = $derived(serverOfInstallation(serversStore.servers, ask.installationId));
   const serverId = $derived(server?.id ?? null);
   const isReachable = $derived(server?.readiness === "ready");
@@ -42,7 +35,6 @@
   let didFail = $state(false);
   const closed = $derived(!!request.expired || !canDrive || isSending);
 
-  // Read the new host's providers once this device reaches it: the rows say where each one stands.
   $effect(() => {
     if (serverId && isReachable && !hostSetupStore.hasProbed(serverId)) void hostSetupStore.probeHost(serverId);
   });
@@ -55,7 +47,6 @@
       }).map((row) => (closed ? { ...row, disabled: true } : row))
     : []);
 
-  /** Opens the host's page, and brings the conversation back when this card closes while the person is still there. */
   function openHostPage(targetServerId: string, tab: HostPageTab) {
     signInReturns.begin(
       {

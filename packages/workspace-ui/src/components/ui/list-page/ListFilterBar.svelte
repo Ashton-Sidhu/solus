@@ -5,7 +5,6 @@
   import type { ListFilterSpec } from "./list-page";
   import * as DropdownMenu from "../dropdown-menu";
 
-  /** Search and presentation controls stay visible; membership filters share a menu. */
   interface Props {
     query: string;
     placeholder: string;
@@ -13,9 +12,7 @@
     compactText?: boolean;
     filterContent?: Snippet;
     activeCount?: number;
-    /** Offered in the Filters menu while a filter is active. */
     onClearFilters?: () => void;
-    /** Presentation controls between search and Filters. */
     trailing?: Snippet;
     searchEl?: HTMLInputElement | null;
   }
@@ -32,9 +29,6 @@
   }: Props = $props();
 </script>
 
-<!-- Sits inside the page's narrowing row rather than owning a band of its own,
-     so the view switch before it and the creating action after it share one
-     baseline. The row's bottom measure belongs to `ListPage`. -->
 <div
   class="flex min-w-0 flex-1 items-center gap-2 @max-[30rem]/pane:order-3 @max-[30rem]/pane:basis-full {compactText ? 'text-workspace-chrome' : ''}"
 >

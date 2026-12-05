@@ -15,7 +15,6 @@ import {
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import { FX_DRIVER_KIND } from "./acpSupport.ts";
 
-/** The stable release `fx upgrade` and fx's setup script install. */
 const FX_LATEST_RELEASE_URL = "https://releases.fx.sh/latest.txt";
 
 export const fetchLatestFxVersion = Effect.fn("fetchLatestFxVersion")(function* () {
@@ -30,7 +29,6 @@ export const fetchLatestFxVersion = Effect.fn("fetchLatestFxVersion")(function* 
   );
 });
 
-// fx after 0.0.13 needs Darwin 24, but its updater does not check the host version.
 export const makeFxMaintenance = (
   lookupLatestVersion: Effect.Effect<string | null>,
 ): ProviderMaintenanceCapabilitiesResolver => ({
@@ -43,7 +41,6 @@ export const makeFxMaintenance = (
     ) {
       return manualOnly;
     }
-    // fx has no mise registry tool, so a mise-owned install stays manual-only.
     if (yield* resolveMiseProviderMaintenance(input, undefined, context)) {
       return makeManualOnlyProviderMaintenanceCapabilities({
         ...input,

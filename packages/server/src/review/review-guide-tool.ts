@@ -6,11 +6,8 @@ import type { AgentTool } from '../execution/agents/tools/agent-tool'
 
 const log = createLogger('review', 'review-guide-tool.ts')
 
-// ─── submit_review_guide: the agent's structured PR walkthrough ───
-//
-// Replaces the old `extractHtml()` text-scrape. The review agent calls this tool
-// with the whole guide as its arguments — those args ARE the guide, captured
-// directly (no markup, no parsing of free text).
+
+
 
 const lineRangeSchema = z.object({
   side: z
@@ -98,7 +95,6 @@ const SUBMIT_REVIEW_GUIDE_DESC = [
   'sections have none. Do not hunt for bugs and do not invent concerns.',
 ].join('\n')
 
-/** The guide as the agent submits it: line ranges, not yet the stored hunks. */
 export type SubmittedGuide = z.infer<typeof submitReviewGuideObject>
 
 export interface ParseGuideResult {
@@ -107,8 +103,6 @@ export interface ParseGuideResult {
   error?: string
 }
 
-/** Validate raw tool args into a draft. A call over the /mcp endpoint carries raw
- *  JSON for every harness, so we parse here. */
 export function parseGuideArgs(args: Parameters<typeof submitReviewGuideObject.safeParse>[0]): ParseGuideResult {
   const parsed = submitReviewGuideObject.safeParse(args ?? {})
   if (!parsed.success) {
@@ -139,11 +133,8 @@ export function createReviewGuideAgentTool(
   }
 }
 
-// ─── post-capture validation ───
 
 export interface NormalizeGuideContext {
-  /** The exact patch the guide reviews: the coverage target, and the only
-   *  source of the hunks and line counts the guide stores. */
   patch: string
 }
 
@@ -151,19 +142,6 @@ type LineRange = SubmittedGuide['sections'][number]['files'][number]['ranges'][n
 
 const BAND = { core: 0, supporting: 1, 'low-signal': 2 } satisfies Record<GuideSignificance, number>
 
-/**
- * Turn a submitted guide into the stored guide, checked against the real
- * change, so the persisted guide always satisfies its invariants:
- *  - every file reference names a file of the patch; others are dropped;
- *  - a file's hunks and line counts come from the patch, never from the agent:
- *    the hunks are the ones its ranges touch, copied verbatim, so the line
- *    numbers are real and the text cannot drift from the change;
- *  - coverage — any changed file absent from every section is appended to a
- *    synthesized low-signal "Remaining changes" section, so an omission never
- *    silently reads as "fully reviewed";
- *  - sections sort into the core → supporting → low-signal bands, with
- *    `order` renumbered contiguously for a stable reading sequence.
- */
 export function normalizeGuide(submitted: SubmittedGuide, ctx: NormalizeGuideContext): ReviewGuideDraft {
   const patchFiles = new Map(parsePatch(ctx.patch).map((file) => [file.filePath, file]))
   const sections: GuideSection[] = submitted.sections.map((section) => {
@@ -223,14 +201,11 @@ function fileReference(file: ParsedFile, ranges: LineRange[], sectionId: string)
   if (ranges.length > 0 && touched.length === 0) {
     log.warn('guide_file_ranges_outside_diff', { sectionId })
   }
-  // A whole file is shown when no range lands on a hunk.
   return touched.length > 0 && touched.length < file.hunks.length
     ? { path: file.filePath, additions, deletions, hunks: renderFile(file, file.filePath, touched) }
     : { path: file.filePath, additions, deletions }
 }
 
-/** Whether a line range overlaps the lines a hunk covers on that side. A hunk
- *  with no lines on a side (a pure addition or deletion) sits at its start. */
 function touches(hunk: ParsedHunk, range: LineRange): boolean {
   const start = range.side === 'new' ? hunk.newStart : hunk.oldStart
   const count = range.side === 'new' ? hunk.newLines : hunk.oldLines

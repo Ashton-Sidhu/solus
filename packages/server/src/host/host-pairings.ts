@@ -26,7 +26,6 @@ function pairingUrl(input: string): string {
   return url
 }
 
-/** What `pair` sends: the token of a pair link, or a 6-digit code. Anything else (a password) is refused before any request. */
 function pairingSecret(url: string, code: string): string {
   const secret = classifyPairSecret(code)
   if (!secret) throw new Error('That is not a pairing code. A pairing code is 6 digits or a pair link. Nothing was sent.')
@@ -35,14 +34,12 @@ function pairingSecret(url: string, code: string): string {
   return secret.pairToken
 }
 
-/** The check code that the caller shows for an approval request, in its one written form. */
 function approvalCheckCode(value: string | undefined): string {
   const checkCode = value === undefined ? null : normalizeCheckCode(value)
   if (!checkCode) throw new Error('That is not a check code. A check code is 8 letters and digits, such as K7QM-2XFD.')
   return checkCode
 }
 
-/** The host to pair, checked before any secret goes to it. */
 interface PairingTarget {
   url: string
   name: string
@@ -52,19 +49,15 @@ interface PairingTarget {
   replaced: string | undefined
 }
 
-/** Explicit local reach for the owner. The host keeps its credential; each client gets a new one. */
 export class HostPairings {
-  // A forget or a second pair invalidates a pair that is still in flight.
   private readonly generations = new Map<string, number>()
   private readonly renewals = new Map<string, Promise<string | null>>()
-  /** What this process saw of each pairing: when the machine last accepted the credential, and why the last use failed. */
   private readonly uses = new Map<string, { reachedAt?: number; error: string | null }>()
   constructor(
     private readonly selfId: () => string,
     private readonly selfName: () => string,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now = Date.now,
-    /** The requester side of an approval request; tests give their own. */
     private readonly approve: typeof requestPairApproval = requestPairApproval,
     private readonly introducedCredential?: (installationId: string) => Promise<string | null>,
   ) {}
@@ -79,11 +72,6 @@ export class HostPairings {
     }
   }
 
-  /**
-   * The owner's list of pairings, each with its health (docs/host-pairing.md,
-   * "Pairing health"): what its uses showed, and when its credential ends. Nothing
-   * is dialed. A change of a pairing's error announces the list again.
-   */
   listed(): HostPairingsSnapshot {
     const now = this.now()
     const snapshot = this.snapshot()
@@ -105,24 +93,15 @@ export class HostPairings {
     }
   }
 
-  /** Records one use of a pairing: null when the machine accepted the credential, else why the use failed. */
   noteUse(installationId: string, error: string | null): void {
     const known = this.uses.get(installationId)
     this.uses.set(installationId, error === null ? { reachedAt: this.now(), error: null } : { reachedAt: known?.reachedAt, error })
-    // Clients follow the list: a pairing that starts or stops failing is news; another good use is not.
     if ((known?.error ?? null) !== error) announceHostRecordsChanged()
   }
 
-  /**
-   * Pairs with the host at `request.url`, with its pairing code or link, with
-   * no code as a device that its network trusts, or with a check code: an
-   * approval request that the host's owner approves there
-   * (docs/plans/add-machine-card.md). All are saved the same way.
-   */
   async pair(input: HostPairRequest, signal?: AbortSignal): Promise<HostListing> {
     const request = hostPairRequestSchema.parse(input)
     const url = pairingUrl(request.url)
-    // The shape check comes before any request: a value that is not a code goes nowhere.
     const way: { pairToken: string | undefined } | { checkCode: string } = request.code !== undefined ? { pairToken: pairingSecret(url, request.code) }
       : request.checkCode !== undefined ? { checkCode: approvalCheckCode(request.checkCode) }
       : { pairToken: undefined }
@@ -133,9 +112,7 @@ export class HostPairings {
     return this.save(target, result, signal)
   }
 
-  /** With no `pairToken`, the target lets this host join only when its network trusts it. */
   private async pairWithCode(target: PairingTarget, pairToken: string | undefined, label: string | undefined, signal?: AbortSignal): Promise<PairServerResult> {
-    // A bounded request, with no redirects: a pairing code must reach only the named address.
     const fetchPair: typeof fetch = async (input, init) => {
       const timeout = AbortSignal.timeout(TIMEOUT_MS)
       const pairSignal = signal ? AbortSignal.any([timeout, signal]) : timeout
@@ -148,7 +125,6 @@ export class HostPairings {
         throw new Error('Could not send the pairing request to the host.')
       }
       if (response.ok) return response
-      // A remote error body can contain the code. Report the HTTP status only.
       void response.body?.cancel().catch(() => {})
       if (response.status === 401 && !pairToken) throw new Error(`${target.name || 'That host'} does not let this host join without a pairing code.`)
       if (response.status === 401) throw new Error('The host did not accept the pairing code (HTTP 401). Run solus pair on that host for a new code.')
@@ -158,9 +134,7 @@ export class HostPairings {
     return pairServer({ url: target.url, pairToken, serverLabel: label, reportedName: target.name, deviceLabel: this.deviceLabel(), replacesSessionToken: target.replaced, fetchImpl: fetchPair })
   }
 
-  /** No code: the target's owner approves the request that shows `checkCode`. */
   private async pairByApproval(target: PairingTarget, checkCode: string, label: string | undefined, signal?: AbortSignal): Promise<PairServerResult> {
-    // No redirects. The wait is a long poll, so `requestPairApproval` sets the time limit of each call.
     const fetchApproval: typeof fetch = (input, init) => this.fetchImpl(input, { ...init, redirect: 'error' })
     const answer = await this.approve({ url: target.url, checkCode, serverLabel: label, reportedName: target.name, deviceLabel: this.deviceLabel(), replacesSessionToken: target.replaced, fetchImpl: fetchApproval, signal })
     if (answer.status === 'denied') throw new Error('The owner of that host denied the request.')
@@ -169,7 +143,6 @@ export class HostPairings {
     return answer.result
   }
 
-  /** The host at `url`, as its health check names it; never this host. */
   private async target(url: string, signal?: AbortSignal): Promise<PairingTarget> {
     const health = await readHostHealth(this.fetchImpl, url, AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]))
     if (!health) throw new Error('The Solus host did not answer its health check.')
@@ -211,7 +184,6 @@ export class HostPairings {
     return removeHostListing(installationId)
   }
 
-  /** A token goes only to the saved host, and a late refresh cannot restore a forgotten connection. */
   async credential(installationId: string): Promise<string | null> {
     const record = findHostRecord(installationId)
     const connection = record?.pairing
@@ -236,8 +208,6 @@ export class HostPairings {
     return refreshed.sessionToken
   }
 
-  /** A connection can stay open longer than the token's idle lifetime. Renew
-   * when it is used, at the same cadence as a fresh dial. */
   async renewOnUse(installationId: string): Promise<boolean> {
     const record = findHostRecord(installationId)
     if (!record?.pairing || record.forgotten) return false
@@ -250,7 +220,6 @@ export class HostPairings {
     return (await renewal) !== null
   }
 
-  /** The client's own pairing uses a fresh code; the persistent host credential never leaves this process. */
   async forClient(installationId: string): Promise<HostClientPairing> {
     const record = findHostRecord(installationId)
     const kind = record?.pairing ? 'pairing' : 'introduction'

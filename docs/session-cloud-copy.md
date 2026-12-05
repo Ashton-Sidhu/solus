@@ -78,9 +78,31 @@ The format is in `docs/plans/session-storage.md`.
 | Session search | The hosts, and the Solus API for cloud machines | The hosts only |
 | A machine that Solus makes, while it is stopped | Its sessions are listed and readable | Its sessions are not listed until it starts |
 
-When a client cannot read a session because its host is off and there is no
-copy, it says: "Solus Cloud has no copy of this session. It is stored only on
-the machine that ran it."
+When the host of a session is away and the conversation shows no rows, each
+client shows one card in the conversation (`awayHostCloudText` in
+`packages/client-core/src/session-cloud-read-text.ts`). Its title names the
+host, for example "sidhu is offline". It has two rows, and each row has its
+own state and its own action:
+
+- **The host**, with its operating system logo, its state, and **Reconnect**
+  (or **Start** or **Pair again**).
+- **Solus Cloud**, with the state of the copy. The row shows only when someone
+  is signed in to Solus Cloud.
+
+A failed read of the copy says its cause (`sessionCloudReadFailure`):
+
+| Cause | The Solus Cloud row says | Action |
+| --- | --- | --- |
+| The connection to Solus Cloud dropped | Lost the connection · couldn't load the read-only copy | **Retry** |
+| Solus Cloud refused the sign-in | Your sign-in expired | **Sign in** |
+| Any other failure | Couldn't load the read-only copy | **Retry** |
+| There is no copy for this account | No copy of this conversation for your account | None |
+| The setting is known to be off | Cloud sync is off for this conversation | None |
+
+The button of the action most likely to help is solid. **Details** shows the
+host's connection checks and the code of a failed read. While the card shows,
+the composer shows no host card of its own. When the conversation has rows,
+the composer shows the host card, as before.
 
 ## When the setting changes
 

@@ -19,7 +19,6 @@
 
   interface Props {
     store: OpenProjectStore;
-    /** Built by the dialog, which owns ↑↓ over the same array. */
     rows: HomeRow[];
     highlightedIndex: number;
     onHighlight: (index: number) => void;
@@ -37,7 +36,6 @@
   }: Props = $props();
 
   const recentRows = $derived(rows.filter((row) => row.kind === "recent"));
-  /** Where the recents end — the divider and the action group start there. */
   const firstActionIndex = $derived(rows.findIndex((row) => row.kind === "action"));
 
   const ACTION_LABELS = {
@@ -66,7 +64,6 @@
 {/snippet}
 
 <div class="text-xs px-3 pb-3">
-  <!-- One box for both questions home answers: which project, or which repo. -->
   <label
     class="mb-1 flex h-[2.125rem] items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--solus-container-border)_60%,transparent)] bg-transparent px-2.5 transition-[border-color] duration-100 ease-in-out focus-within:border-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
   >

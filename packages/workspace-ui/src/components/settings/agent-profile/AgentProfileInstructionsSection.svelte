@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Agent profile → Instructions: the person's own instructions, a
-   * personal setting every prompt carries (plans/018 §3.1), so they follow the
-   * person to every host like the rest of the profile. The extra instructions
-   * go with every run; the per-model instructions only when that model runs.
-   * The home's CLAUDE.md and AGENTS.md are not here: they belong with a project.
-   */
   import EditorField from "../../code-editor/EditorField.svelte";
   import SessionChip from "../../pickers/SessionChip.svelte";
   import type { PickerSelection } from "../../pickers/lib/picker-selection";
@@ -22,7 +15,6 @@
   const groups = $derived(modelInstructionGroups(agentContext.agents, agentContext.metadata));
   const modelRows = $derived(groups.flatMap((group) => group.models));
 
-  // The model whose instructions show. The shared model picker edits it in place.
   const modelSelection = $state<PickerSelection>({
     provider: theme.activeAgent,
     modelId: agentContext.metadata[theme.activeAgent]?.defaultModel ?? null,

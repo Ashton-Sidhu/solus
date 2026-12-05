@@ -29,7 +29,6 @@ export function foregroundNotificationBehavior(
   return {
     ...SHOW,
     shouldShowList: data?.ephemeral !== true,
-    // Android needs this flag for heads-up display. Its silent channel controls audio.
     shouldPlaySound: Platform.OS === "android" || data?.silent !== true,
   };
 }

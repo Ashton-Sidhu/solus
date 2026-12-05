@@ -1,4 +1,3 @@
-// The canvas runs without network access. React Native owns the controls and draft attachment.
 export const draftImageCanvas = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">

@@ -25,7 +25,6 @@ type McpAppFullscreenScreenProps = StaticScreenProps<{
   readonly revision?: string;
 }>;
 
-/** Resolve apps from stored tool calls so links cannot supply apps the call never produced. */
 export function McpAppFullscreenScreen({ route }: McpAppFullscreenScreenProps) {
   const gt = useGT();
   const navigation = useNavigation();

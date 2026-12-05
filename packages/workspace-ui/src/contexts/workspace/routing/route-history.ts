@@ -94,8 +94,6 @@ interface BrowserLocationLike {
   search: string
 }
 
-/** The Navigation API's answers. Chromium and Safari have it; where it is
- *  missing, both answers stay `true`. */
 interface BrowserNavigationLike {
   readonly canGoBack: boolean
   readonly canGoForward: boolean
@@ -115,9 +113,6 @@ export class BrowserRouteHistory implements RouteHistory {
 
   constructor(private readonly browserWindow: BrowserWindowLike = window, private readonly accountOrigin = false) {}
 
-  // `History` does not expose its cursor; the Navigation API does. Without it
-  // these answer only whether requesting navigation is meaningful, and the
-  // browser remains authoritative about whether an entry actually exists.
   get canGoBack(): boolean {
     return this.browserWindow.navigation?.canGoBack ?? true
   }
@@ -128,7 +123,6 @@ export class BrowserRouteHistory implements RouteHistory {
 
   current(): string {
     const { hash, pathname, search } = this.browserWindow.location
-    // Old workspace links still open. Share and pairing secrets are not routes.
     if (hash.startsWith('#/')) return hash.slice(1)
     const accountTab = this.accountOrigin && accountSettingsDestination(pathname)
     return accountTab ? `/settings/${accountTab}${search}` : `${pathname}${search}`
@@ -147,7 +141,6 @@ export class BrowserRouteHistory implements RouteHistory {
   }
 
   replace(location: string): void {
-    // Replace even when the route matches: boot converts old hash links in place.
     this.browserWindow.history.replaceState(null, '', this.address(location))
     this.emit()
   }

@@ -58,8 +58,6 @@ function ActivityRow(props: { readonly activity: ThreadFeedActivity }) {
   }, [open, activity.loadHostDetail, attempt]);
   const fetchedItem = detail?.item;
   const shownItem = fetchedItem ?? row.item;
-  // A command or tool call reads as what was called, as on the thread screen; only an item with
-  // no call to show falls back to its full detail.
   const call = !open
     ? null
     : shownItem.type === "command_execution"
@@ -122,10 +120,6 @@ function ActivityRow(props: { readonly activity: ThreadFeedActivity }) {
   );
 }
 
-/**
- * One entry of the thread's feed, as the thread screen's own feed model has it. Only reading
- * rows are drawn: what needs the thread's environment (files, visuals, apps) is left out.
- */
 function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
   const { entry } = props;
   const styles = useMarkdownPreviewStyles();
@@ -138,7 +132,6 @@ function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
       </View>
     );
   }
-  // A message the agent sent with a tool reads as its own words, as on the thread screen.
   if (entry.type === "sent-message") {
     return <SelectableMarkdownText markdown={entry.text} textStyle={styles.nativeTextStyle} />;
   }
@@ -182,14 +175,8 @@ function FailureCard(props: {
   );
 }
 
-/**
- * Stands where a composer would: the thread takes no messages from here. `action` is the one way
- * forward it offers, and `notice` what came of it.
- */
 function LinkedThreadComposer(props: {
-  /** The linked environment the thread is on. */
   readonly label: string;
-  /** The environment that reads it. */
   readonly via: string;
   readonly working: boolean;
   readonly action?: React.ReactNode;
@@ -223,15 +210,9 @@ const subscribeAppState = (onChange: () => void) => {
 };
 const appIsActive = () => AppState.currentState === "active";
 
-/**
- * A linked environment's thread, read through the environment this app is connected to. The app
- * never connects to the linked one, so the view only reads. It shows in the inspector, where
- * `presentation` maximizes it, or as its own screen, where `presentation` closes it.
- */
 export function LinkedThreadView(props: {
   readonly target: LinkedThreadTarget;
   readonly parentSessionId?: string;
-  /** Closes the screen by going back when absent. */
   readonly presentation?: ThreadInspectorPresentation;
 }) {
   const { target } = props;
@@ -316,7 +297,6 @@ export function ReadOnlyThreadHistory({
     ? { title: gt("Couldn’t read session"), detail: view.error, retryable: true }
     : null;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  // Follows new items only while the reader is already at the end.
   const atEnd = useRef(true);
   const showHistoryError = view.ready && view.hasOlder && view.historyFailed;
   const lastLayoutHadHistoryError = useRef(false);
@@ -327,7 +307,6 @@ export function ReadOnlyThreadHistory({
       className="flex-1"
       contentInsetAdjustmentBehavior="automatic"
       contentContainerClassName="gap-3 px-5 pb-3 pt-3"
-      // An earlier page lands above what is being read without moving it.
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       scrollEventThrottle={64}
       onScroll={({ nativeEvent }) => {
@@ -389,7 +368,6 @@ export function ReadOnlyThreadHistory({
   );
 }
 
-/** The read-only view as its own screen: a sheet, or the whole screen when maximized from the inspector. */
 export function LinkedThreadSheet({ route }: StaticScreenProps<LinkedThreadRouteParams>) {
   const { viaEnvironmentId, environmentId, threadId, label, title, parentSessionId } = route.params;
   return (

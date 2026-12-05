@@ -5,14 +5,9 @@ import { z } from 'zod'
 import { dataDir } from '../../platform/paths'
 import { secretStore } from '../../platform/secrets'
 
-/**
- * A webhook's URL token and verification secret (docs/plans/webhooks.md §5):
- * in the host's secret store, never in a table. One entry for each webhook.
- */
 
 const storedSecretsSchema = z.object({
   token: z.string().min(1),
-  /** The verification secret's bytes, base64. */
   secret: z.string().optional(),
 })
 export type WebhookSecrets = z.infer<typeof storedSecretsSchema>
@@ -27,7 +22,6 @@ function electronPath(webhookId: string): string {
   return join(dir, `${webhookId}.bin`)
 }
 
-/** A new URL token: 32 random bytes, base64url. */
 export function newWebhookToken(): string {
   return randomBytes(32).toString('base64url')
 }

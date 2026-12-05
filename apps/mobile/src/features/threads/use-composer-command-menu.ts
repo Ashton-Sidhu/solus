@@ -88,11 +88,6 @@ export function detectComposerMenuTrigger(text: string, cursor: number) {
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
 }
 
-/**
- * A caret placed by an insertion (chips, pasted context) wins while the draft
- * still has the text it was placed in. Otherwise the composer's own caret is
- * clamped to the draft, and a caret from another owner starts at the end.
- */
 export function resolveComposerMenuSelection(input: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -122,7 +117,6 @@ export function buildComposerSlashCommandItems(
     readonly hasThread: boolean;
     readonly hasCompactableConversation?: boolean;
     readonly offersUsageLimits?: boolean;
-    /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
@@ -142,8 +136,6 @@ export function buildComposerSlashCommandItems(
       ]
     : [];
 
-  // Providers expand commands only at the start of a message. T3 commands
-  // change local state and do not have this restriction, except `/clear`.
   if (!input.atMessageStart) return items;
   if (input.offersSideChat) {
     for (const [command, description] of [
@@ -199,7 +191,6 @@ export function buildComposerModelItems(
   query: string,
   providers: ReadonlyArray<ServerProvider>,
 ): ComposerCommandItem[] {
-  // The picker retains saved selections even when their provider is no longer usable.
   const readyProviderIds = new Set(
     providers
       .filter(
@@ -295,7 +286,6 @@ export function useComposerCommandMenu({
   readonly currentProjectId?: ProjectId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
-  /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
   readonly currentThreadId?: ThreadId | null;
   readonly projectCwd: string | null;
@@ -309,11 +299,9 @@ export function useComposerCommandMenu({
   readonly enabled?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
-  /** `/model` opens this picker instead of inserting text. */
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
 }) {
@@ -323,7 +311,6 @@ export function useComposerCommandMenu({
     ownerKey,
     ...composerSelectionAtEnd(draftMessage),
   }));
-  // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const insertedSelection = useComposerDraftSelection(ownerKey, draftMessage);
   const selection = resolveComposerMenuSelection({
@@ -348,8 +335,6 @@ export function useComposerCommandMenu({
         })
       : idleWorkspaceSnapshotRefreshAtom,
   );
-  // Every draft change rechecks a stale snapshot, including drafts written by
-  // another surface (a prompt link) that never move the editor selection.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the provider workspace snapshot atom whenever the draft text changes from any surface
   useEffect(() => {
     refreshWorkspaceSnapshot();
@@ -375,8 +360,6 @@ export function useComposerCommandMenu({
     isDraft: !hasThread,
     query: trigger?.kind === "path" ? trigger.query : null,
   });
-  // Mounts older settled threads matching the mention, here and on linked machines, which shells
-  // may leave out.
   useThreadSearch(
     trigger?.kind === "path" && environmentId ? [environmentId, ...linkedEnvironments.keys()] : [],
     trigger?.kind === "path" ? trigger.query : "",
@@ -581,7 +564,6 @@ export function useComposerCommandMenu({
             }))
           : []),
         ...pathSearch.entries.map((entry) => {
-          // A match in another folder of the session shows `<folder>/<path>` and inserts its absolute path.
           const parts = (entry.label ?? entry.path).normalize("NFC").split("/");
           return {
             id: `path:${entry.path}`,

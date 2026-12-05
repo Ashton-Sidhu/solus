@@ -1,7 +1,5 @@
 <script lang="ts">
-  /** The Firefox logo (2019), from Mozilla; MPL 2.0. */
   let { class: className = "" }: { class?: string } = $props();
-  // Gradient ids are document-global: each mark on screen needs its own.
   const uid = $props.id();
 </script>
 

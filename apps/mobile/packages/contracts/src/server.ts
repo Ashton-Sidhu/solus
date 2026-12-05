@@ -70,7 +70,6 @@ export const ServerProviderAuth = Schema.Struct({
   subscriptionSharing: Schema.optional(Schema.Boolean),
   profileId: Schema.optional(TrimmedNonEmptyString),
   workspaceId: Schema.optional(TrimmedNonEmptyString),
-  /** Origin of the custom endpoint the instance sends its requests to. */
   endpoint: Schema.optional(TrimmedNonEmptyString),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
@@ -85,17 +84,13 @@ export const ServerProviderModel = Schema.Struct({
   isCustom: Schema.Boolean,
   isDefault: Schema.optional(Schema.Boolean),
   isLegacy: Schema.optional(Schema.Boolean),
-  // False when the provider can run this model in sessions but not for
-  // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   capabilities: Schema.NullOr(ModelCapabilities),
 });
 export type ServerProviderModel = typeof ServerProviderModel.Type;
 
-/** A backend a provider's models run on, such as one of fx's. */
 export const ServerProviderSubProvider = Schema.Struct({
   name: TrimmedNonEmptyString,
-  /** Why none of its models can run now, such as a signed-out backend. */
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
 });
 export type ServerProviderSubProvider = typeof ServerProviderSubProvider.Type;
@@ -128,9 +123,7 @@ export const ServerProviderSkill = Schema.Struct({
   enabled: Schema.Boolean,
   displayName: Schema.optional(TrimmedNonEmptyString),
   shortDescription: Schema.optional(TrimmedNonEmptyString),
-  /** Claude disable-model-invocation: only users can invoke; composers must offer a slash command. */
   userInvocationOnly: Schema.optional(Schema.Boolean),
-  /** Claude user-invocable:false: only agents can invoke; composers must hide the slash command. */
   userInvocable: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderSkill = typeof ServerProviderSkill.Type;
@@ -142,7 +135,6 @@ export const ServerProviderWorkspaceSnapshot = Schema.Struct({
   slashCommandsPending: Schema.optional(Schema.Boolean),
   skills: Schema.Array(ServerProviderSkill),
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
-  // Absent means the provider's machine `models`, which keeps most snapshots small.
   models: Schema.optional(Schema.Array(ServerProviderModel)),
   modelsPending: Schema.optional(Schema.Boolean),
 });
@@ -157,14 +149,12 @@ export function isProviderWorkspaceSnapshotCurrent(
   return nowMs - Date.parse(snapshot.checkedAt) < PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS;
 }
 
-/** A pending snapshot keeps what it found before and is rescanned before its TTL. */
 export function isProviderWorkspaceSnapshotPending(
   snapshot: Pick<ServerProviderWorkspaceSnapshot, "slashCommandsPending" | "modelsPending">,
 ): boolean {
   return snapshot.slashCommandsPending === true || snapshot.modelsPending === true;
 }
 
-/** Unavailable snapshots must set installed and enabled false. */
 export const ServerProviderAvailability = Schema.Literals(["available", "unavailable"]);
 export type ServerProviderAvailability = typeof ServerProviderAvailability.Type;
 
@@ -228,12 +218,10 @@ export const ServerProviderUpdateState = Schema.Struct({
 export type ServerProviderUpdateState = typeof ServerProviderUpdateState.Type;
 
 export const ServerProvider = Schema.Struct({
-  // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,
   driver: ProviderDriverKind,
   displayName: Schema.optional(TrimmedNonEmptyString),
   accentColor: Schema.optional(TrimmedNonEmptyString),
-  // Validate driver-supplied remote icons against the driver's trusted origin.
   iconUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
   badgeLabel: Schema.optional(TrimmedNonEmptyString),
   continuation: Schema.optional(ServerProviderContinuation),
@@ -267,8 +255,6 @@ export const ServerProvider = Schema.Struct({
   enabled: Schema.Boolean,
   installed: Schema.Boolean,
   version: Schema.NullOr(TrimmedNonEmptyString),
-  // Version reported by the installed CLI for a local provider with a separate
-  // server. Null means unknown; absence keeps legacy snapshots on `version`.
   installedVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   status: ServerProviderState,
   auth: ServerProviderAuth,
@@ -277,41 +263,27 @@ export const ServerProvider = Schema.Struct({
   availability: Schema.optional(ServerProviderAvailability),
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
   models: Schema.Array(ServerProviderModel),
-  // Pickers group `models` under these, in order, by `subProvider`.
   subProviders: Schema.optional(Schema.Array(ServerProviderSubProvider)),
-  // Set for the one failed check that follows a ready one: pickers keep offering `models`.
   modelsRetained: Schema.optionalKey(Schema.Boolean),
-  // Kept apart from `models` so clients that predate it never offer them.
   updateRequiredModels: Schema.optionalKey(Schema.Array(ServerProviderUpdateRequiredModel)),
   slashCommands: Schema.Array(ServerProviderSlashCommand).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   skills: Schema.Array(ServerProviderSkill).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   workspaceSnapshots: Schema.optionalKey(Schema.Array(ServerProviderWorkspaceSnapshot)),
-  /**
-   * Set when the server rescanned a workspace after a session start and its skills or commands
-   * changed. Clients holding fetched workspace snapshots for this provider fetch them again.
-   */
   workspaceRescannedAt: Schema.optionalKey(IsoDateTime),
   usageLimits: Schema.optional(ServerProviderUsageLimits),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),
-  /**
-   * Stands for the machine slash commands and skills, which are then left out. Sent to clients
-   * that ask for catalog digests; they load both lists with their next cwd snapshot.
-   */
   catalogDigest: Schema.optionalKey(TrimmedNonEmptyString),
-  /** Set by the client, never sent: the `catalogDigest` its slash commands and skills belong to. */
   loadedCatalogDigest: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ServerProvider = typeof ServerProvider.Type;
 
-/** A provider without the lists that equal the ones its reader already holds. */
 export const ServerProviderDelta = ServerProvider.mapFields((fields) => ({
   ...fields,
   models: Schema.optionalKey(fields.models),
-  // Declared again without the decoding default, which would read as a change to an empty list.
   slashCommands: Schema.optionalKey(Schema.Array(ServerProviderSlashCommand)),
   skills: Schema.optionalKey(Schema.Array(ServerProviderSkill)),
 }));
@@ -320,7 +292,6 @@ export type ServerProviderDelta = typeof ServerProviderDelta.Type;
 const sameJson = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
 
-/** Leaves each provider's models, slash commands, and skills out when `previous` has the same. */
 export function serverProviderDeltas(
   previous: ReadonlyArray<ServerProvider>,
   next: ReadonlyArray<ServerProvider>,
@@ -339,7 +310,6 @@ export function serverProviderDeltas(
   });
 }
 
-/** Rebuilds the provider list `serverProviderDeltas` was made from. */
 export function applyServerProviderDeltas(
   previous: ReadonlyArray<ServerProvider>,
   deltas: ReadonlyArray<ServerProviderDelta>,
@@ -350,7 +320,6 @@ export function applyServerProviderDeltas(
     const models = delta.models ?? base?.models;
     const slashCommands = delta.slashCommands ?? base?.slashCommands;
     const skills = delta.skills ?? base?.skills;
-    // A list this reader never held cannot be rebuilt; drop the provider like an unreadable one.
     return models && slashCommands && skills ? [{ ...delta, models, slashCommands, skills }] : [];
   });
 }
@@ -361,7 +330,6 @@ export type ServerProviders = typeof ServerProviders.Type;
 export const isProviderAvailable = (snapshot: ServerProvider): boolean =>
   snapshot.availability !== "unavailable";
 
-/** Legacy producers omit this field and support text generation. */
 export const isProviderTextGenerationCapable = (snapshot: ServerProvider): boolean =>
   snapshot.supportsTextGeneration !== false;
 
@@ -402,22 +370,16 @@ export const OtlpEndpointCheckResult = Schema.Union([
 ]);
 export type OtlpEndpointCheckResult = typeof OtlpEndpointCheckResult.Type;
 
-/** The client tells the server what it is, so the triage context can name it. */
 export const ServerPrepareTriageInput = Schema.Struct({
   client: AuthClientPresentationMetadata,
 });
 export type ServerPrepareTriageInput = typeof ServerPrepareTriageInput.Type;
 
 export const ServerPrepareTriageResult = Schema.Struct({
-  /** Composer text that links the session's prompt file. */
   prompt: Schema.String,
 });
 export type ServerPrepareTriageResult = typeof ServerPrepareTriageResult.Type;
 
-/**
- * The prompt file links as a chip in the user's message; clients spot a triage
- * draft by it.
- */
 export const TRIAGE_PROMPT_FILE_NAME = "triage-playbook.md";
 
 export class ServerPrepareTriageError extends Schema.TaggedError<ServerPrepareTriageError>()(
@@ -628,7 +590,6 @@ export const EnvironmentThemeColor = Schema.String.check(
 );
 export type EnvironmentThemeColor = typeof EnvironmentThemeColor.Type;
 
-/** Reserve appearance keywords so published themes cannot replace stock preferences. */
 export const EnvironmentThemeId = Schema.String.check(
   Schema.isPattern(/^(?!(?:system|light|dark)$)[a-z0-9](?:[a-z0-9-]{0,47})$/),
 );
@@ -645,7 +606,6 @@ const environmentThemeFields = {
   version: Schema.optional(Schema.Literal(1)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(48)),
   appearance: Schema.Literals(["light", "dark"]),
-  /** Derive the palette from canvas/accent, then overlay colors; without them, colors is the palette. */
   canvas: Schema.optional(EnvironmentThemeColor),
   accent: Schema.optional(EnvironmentThemeColor),
   colors: Schema.optional(EnvironmentThemeColors),
@@ -655,7 +615,6 @@ const environmentThemeFields = {
       dark: Schema.optional(EnvironmentThemeColors),
     }),
   ),
-  /** Custom styles for web and desktop clients. */
   css: Schema.optional(Schema.String.check(Schema.isMaxLength(THEME_CSS_MAX_LENGTH))),
 };
 
@@ -665,7 +624,6 @@ export type EnvironmentThemeFile = typeof EnvironmentThemeFile.Type;
 export const EnvironmentTheme = Schema.Struct({
   id: EnvironmentThemeId,
   ...environmentThemeFields,
-  /** Revision of the image file published beside the theme; absent without one. */
   background: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
 });
 export type EnvironmentTheme = typeof EnvironmentTheme.Type;
@@ -677,7 +635,6 @@ export function environmentThemeFileHasColors(file: EnvironmentThemeFile): boole
   );
 }
 
-/** tailnet means this machine's Tailscale interface; other private addresses are lan. */
 export const ServerDirectEndpointKind = Schema.Literals(["lan", "tailnet"]);
 export type ServerDirectEndpointKind = typeof ServerDirectEndpointKind.Type;
 
@@ -687,20 +644,14 @@ export const ServerDirectEndpoint = Schema.Struct({
 });
 export type ServerDirectEndpoint = typeof ServerDirectEndpoint.Type;
 
-/**
- * A stretch where the server's event loop could not run, so it answered
- * nothing and clients may have dropped the connection.
- */
 export const ServerEventLoopStall = Schema.Struct({
   detectedAt: IsoDateTime,
   durationMs: NonNegativeInt,
-  /** One-minute load average when the stall was seen. Absent on Windows, which has none. */
   loadAverage: Schema.optionalKey(Schema.Number),
   cpuCount: PositiveInt,
 });
 export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 
-/** The boolean `T3CODE_FEATURE_FLAGS` a server started with. Unset flags are off. */
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),
   tanstackSource: Schema.optionalKey(Schema.Boolean),
@@ -711,7 +662,6 @@ export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
   cwd: TrimmedNonEmptyString,
-  /** The machine's own name, which file URIs from its shells may carry. Older servers omit it. */
   hostname: Schema.optionalKey(Schema.String),
   keybindingsConfigPath: TrimmedNonEmptyString,
   keybindings: ResolvedKeybindingsConfig,
@@ -719,59 +669,29 @@ export const ServerConfig = Schema.Struct({
   providers: ServerProviders,
   availableEditors: ForwardCompatibleArray(EditorId),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
-  /** Hints only; verify each address answers as this environment. */
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
   observability: ServerObservability,
   settings: ServerSettings,
-  /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
-  /**
-   * The shell can leave idle subagent children out of snapshots (`omitIdleSubagents`), and
-   * `getThreadFamily` and `getWorktreeThreadIds` serve the rows it leaves out.
-   */
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
-  /**
-   * The shell can leave older settled threads out of snapshots (`omitOlderSettled`), and
-   * `getOlderSettledThreads` serves them. Only servers that also advertise `shellThreadFamilies`.
-   */
   shellOlderSettled: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManager: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   threadResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
-  /** Send window fields only when advertised. */
   threadSnapshotPagination: Schema.optionalKey(Schema.Boolean),
   threadFind: Schema.optionalKey(Schema.Boolean),
   threadFindProgressive: Schema.optionalKey(Schema.Boolean),
   featureFlags: Schema.optionalKey(ServerFeatureFlags),
-  /** Settings patches may carry `secretProviders`; older servers drop the key without an error. */
   secretProviderSettings: Schema.optionalKey(Schema.Boolean),
-  /** Secret settings may point at a secret provider; older servers drop the reference. */
   secretReferences: Schema.optionalKey(Schema.Boolean),
-  /** A secret request card may be answered with a secret provider reference. */
   secretRequestReferences: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   newProjectsRoot: Schema.optionalKey(TrimmedNonEmptyString),
-  /**
-   * The latest stall long enough to notice, sent only for a few minutes after
-   * it. A client that reconnects reads it to say why the host stopped
-   * answering. Clients do not cache it, since it describes the host at connect.
-   */
   lastEventLoopStall: Schema.optionalKey(ServerEventLoopStall),
-  /**
-   * The host's clock when it built the config, so clients can count live
-   * elapsed times against host timestamps despite clock skew. Only a
-   * subscription's first snapshot is fresh; later snapshots may repeat it.
-   */
   serverTime: Schema.optionalKey(IsoDateTime),
-  /**
-   * Never sent in a config snapshot: the theme stream emits the current set
-   * before any change, so a snapshot carrying it too would hand every
-   * subscriber the same array twice per connect.
-   */
   environmentThemes: Schema.optional(Schema.Array(EnvironmentTheme)),
-  /** Stream-only and opt-in; the source stream emits the current set on subscribe. */
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
 });
 export type ServerConfig = typeof ServerConfig.Type;
@@ -831,7 +751,6 @@ export const ServerConfigProviderStatusesPayload = Schema.Struct({
 export type ServerConfigProviderStatusesPayload = typeof ServerConfigProviderStatusesPayload.Type;
 
 export const ServerConfigProviderStatusDeltasPayload = Schema.Struct({
-  /** Every provider in order, as `serverProviderDeltas` from the list this client last received. */
   providers: ForwardCompatibleArray(ServerProviderDelta),
 });
 export type ServerConfigProviderStatusDeltasPayload =
@@ -1036,11 +955,8 @@ export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseEr
 }
 
 export const ServerSelfUpdateInput = Schema.Struct({
-  /** Exact npm version, never a dist-tag, so server and client agree on the request. */
   targetVersion: TrimmedNonEmptyString,
-  /** Desktop-managed hosts move their app to this update track first. Sent only for a track switch. */
   channel: Schema.optionalKey(DesktopUpdateChannelSchema),
-  /** The target release's highest migration; the host refuses to leave Nightly without it. */
   targetDatabaseMigration: Schema.optionalKey(Schema.Int),
   stageOnly: Schema.optionalKey(Schema.Boolean),
 });
@@ -1078,7 +994,6 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
   "ServerSelfUpdateError",
   {
     reason: TrimmedNonEmptyString,
-    /** Set when the host's desktop app refused only because its build and saved tracks differ. */
     trackMismatch: Schema.optionalKey(
       Schema.Struct({
         buildChannel: DesktopUpdateChannelSchema,

@@ -24,7 +24,6 @@ import {
   type DeviceStreamConfiguration,
 } from "./device-stream-document";
 
-/** Resolves a status detail the WebView left marked, including marked variables inside it. */
 function streamDetailText(detail: string, resolve: MessageResolver): string {
   const options = decodeOptions(detail);
   if (typeof options?.$_source !== "string") return detail;
@@ -144,7 +143,6 @@ function DeviceStreamDocumentView({
     fail(m(msg("Device viewer could not start. Reconnect to try again."))),
   );
   const resetInput = useEffectEvent(() => void onInputConnected(false));
-  // The stream lives exactly as long as this view.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the bootstrap timeout and stops the WebView device stream when this view unmounts
   useLayoutEffect(() => {
     active.current = true;

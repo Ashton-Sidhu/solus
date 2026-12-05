@@ -1,7 +1,3 @@
-/**
- * True when a click landed on a control inside a card or row (a button, link,
- * or field) rather than on the card itself. The card must not open as well.
- */
 export function isNestedInteractive(
   target: EventTarget | null,
   root: EventTarget | null,

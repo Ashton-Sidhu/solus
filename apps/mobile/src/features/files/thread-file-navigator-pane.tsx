@@ -15,14 +15,12 @@ export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly projectName: string;
-  /** The conversation's other folders on its host, joined by `\0`, for the search. */
   readonly otherFolders?: string;
   readonly selectedPath: string | null;
   readonly onSelectFile: (path: string) => void;
 }) {
   const gt = useGT();
   const workspaceKey = JSON.stringify([props.environmentId, props.cwd]);
-  // The pane stays mounted across thread switches; a query only filters the workspace it was typed in.
   const [search, setSearch] = useState({ workspaceKey, query: "" });
   const searchQuery = search.workspaceKey === workspaceKey ? search.query : "";
   const setSearchQuery = (query: string) => setSearch({ workspaceKey, query });

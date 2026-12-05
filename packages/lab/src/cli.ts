@@ -11,18 +11,9 @@ import { ORGANIZATION_ID } from './personas'
 import { bootLabSolusApi } from './solus-api'
 import { runScenario, type ScenarioDefinition, type ScenarioRun } from './scenario'
 
-/**
- * `bun lab run <scenario|all> [--host personal|cloud|both]` (plan §8.3). Boots the
- * issuer and one host per flavor, runs the named scenarios against each, and exits
- * non-zero on any failed check. `bun lab build` makes the host the Lab boots.
- * `bun lab up --cloud` starts the local cloud and a host and leaves them running;
- * `bun lab run <scenario> --cloud` runs a scenario of `scenarios/cloud/` against them;
- * `bun lab down` stops them. `lab as` and the fleet protocol are the next slice.
- */
 
 const SCENARIOS_DIR = resolve(import.meta.dirname, '../scenarios')
 
-/** A scenario file's default export, checked at the import boundary. */
 const scenarioModuleSchema: z.ZodType<ScenarioDefinition> = z.object({
   name: z.string().min(1),
   only: z.enum(['personal', 'cloud']).optional(),
@@ -39,7 +30,6 @@ function usage(): never {
   process.exit(2)
 }
 
-/** A cloud-mode scenario file's default export (`scenarios/cloud/`). */
 const cloudScenarioModuleSchema: z.ZodType<CloudScenarioDefinition> = z.object({
   name: z.string().min(1),
   run: z.custom<CloudScenarioDefinition['run']>((value) => value instanceof Function),
@@ -51,7 +41,6 @@ async function runCloud(selector: string): Promise<number> {
   const files = readdirSync(dir).filter((file) => file.endsWith('.ts')).sort()
   const chosen = selector === 'all' ? files : files.filter((file) => file === `${selector}.ts` || file === selector)
   if (chosen.length === 0) throw new Error(`No cloud scenario named "${selector}" in ${dir}`)
-  // One evidence directory per run; `bun lab down` keeps it.
   const startedAt = new Date()
   const runDir = resolve(LAB_CLOUD_DIR, 'evidence', `run-${startedAt.toISOString().replace(/[:.]/g, '-')}`)
   mkdirSync(runDir, { recursive: true })
@@ -127,18 +116,11 @@ export async function main(argv: string[]): Promise<number> {
   const scenarios = await loadScenarios(selector)
   const issuer = new LabIssuer()
   await issuer.start()
-  // On a cloud machine the Solus API admits a new session before the provider starts
-  // (plans/009-organization-vms.md §4, §9): every registration the issuer issues names
-  // this one. A scenario that boots its own Solus API puts this route back after it.
   const solusApi = await bootLabSolusApi({ issuer, engine: 'sqlite' })
   issuer.setWorkspaceRoute(solusApi.url)
   const runs: ScenarioRun[] = []
   try {
     for (const flavor of flavors) {
-      // The personal host is alice's own, shared with the organization: members reach it,
-      // and it holds its key, so it can act for them (ADR 0001 stage 4). The cloud
-      // machine is nobody's: it enrolls at boot with the link code in its environment,
-      // whose ticket is the organization's.
       const host = await bootLabHost({ flavor, issuer, sharedWith: flavor === 'personal' ? ORGANIZATION_ID : undefined })
       console.log(`\n== ${flavor} host ${host.hostId} · data ${host.dataDir} · tunnel ${host.tunnelUrl} · local ${host.localUrl}`)
       try {

@@ -3,13 +3,6 @@ import type { TaskProviderEvent, TaskProviderPullRequest } from '@solus/contract
 import type { IssueComment } from '@solus/contracts/task-types'
 import type { GraphQLClient } from '../../../providers/github/octokit'
 
-/**
- * An issue's GitHub history as one GraphQL connection, newest page first. The
- * issue detail query carries its first page, so the issue page needs no second
- * read; an older page is one query (`readGithubIssueTimeline`). Comments are in
- * the timeline too, so a page older than the detail's newest comments brings
- * its comments with it.
- */
 
 const ACTOR = 'actor { login }'
 const TIMELINE_NODES = `
@@ -45,7 +38,6 @@ const ITEM_TYPES = `[
 ]`
 const PAGE_SIZE = 100
 
-/** The newest page of an issue's timeline, as a field of the issue. */
 export const ISSUE_TIMELINE_FIELDS = `
   timelineItems(last: ${PAGE_SIZE}, itemTypes: ${ITEM_TYPES}) {
     pageInfo { hasPreviousPage startCursor }
@@ -53,7 +45,6 @@ export const ISSUE_TIMELINE_FIELDS = `
   }
 `
 
-/** The page of an issue's timeline before `cursor`. */
 export const GITHUB_ISSUE_TIMELINE_QUERY = `query IssueTimeline($id: ID!, $cursor: String) {
   node(id: $id) {
     __typename
@@ -137,7 +128,6 @@ function linkOf(node: TimelineNode): { url: string; label: string } | undefined 
   if (node.commit?.url.startsWith('https://github.com/')) return { url: node.commit.url, label: node.commit.oid.slice(0, 7) }
 }
 
-/** The pull request that a cross-reference names, or null for any other event. */
 function pullRequestOf(node: TimelineNode, link: { url: string; label: string }): TaskProviderPullRequest | null {
   const source = node.source
   if (source?.__typename !== 'PullRequest' || source.number === undefined) return null
@@ -145,7 +135,6 @@ function pullRequestOf(node: TimelineNode, link: { url: string; label: string })
   return { url: link.url, number: source.number, title: link.label, state, closesIssue: false }
 }
 
-/** One page of the timeline as events, comments and the pull requests that reference the issue. */
 export function issueHistoryOf(taskId: string, timeline: GitHubIssueTimeline): GitHubIssueHistory {
   const events: TaskProviderEvent[] = []
   const comments: IssueComment[] = []
@@ -169,7 +158,6 @@ export function issueHistoryOf(taskId: string, timeline: GitHubIssueTimeline): G
   return { events, comments, pullRequests: [...pullRequests.values()], historyCursor }
 }
 
-/** The page of an issue's history before `cursor`: one GraphQL query. */
 export async function readGithubIssueTimeline(graphql: GraphQLClient, taskId: string, issueNodeId: string, cursor?: string): Promise<GitHubIssueHistory | null> {
   const answer = await graphql<{ node: { __typename: string; timelineItems?: unknown } | null }>(GITHUB_ISSUE_TIMELINE_QUERY, { id: issueNodeId, cursor: cursor ?? null })
   if (answer.node?.__typename !== 'Issue') return null

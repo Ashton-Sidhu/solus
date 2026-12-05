@@ -8,14 +8,7 @@ import { scopeClause } from '../scope'
 import { attributionJson, hostAttribution, parseStoredAttribution } from '../stored-attribution'
 import { appCalls, appFiles, appSchedules, appSignalActions, appSignals, appVersions, appWorkflowRuns, appWorkflowSteps, apps } from './schema'
 
-/**
- * The app records (docs/plans/apps.md §4.1): the app, its versions, the state
- * of its schedules, and its call log. Its files, its workflow runs, and its
- * signals have stores of their own beside this one. Plain functions over the
- * ported tables, so the same code runs on SQLite and Postgres.
- */
 
-/** The call log keeps the newest calls of each app. */
 export const MAX_CALLS_PER_APP = 2000
 
 export interface AppRecord {
@@ -23,25 +16,19 @@ export interface AppRecord {
   organizationId: string
   ownerKey: string
   slug: string
-  /** The manifest's name and description: each deploy writes them. */
   name: string
   description: string
-  /** What the owner named and described the app; null shows the manifest's. */
   customName: string | null
   customDescription: string | null
-  /** The hue (0–359) of the app's tile; null takes one from the app's id. */
   colorHue: number | null
   activeVersion: number | null
   stopped: boolean
   agentAccess: boolean
-  /** What the person chose for agents, by operation. An operation with no entry has the app's default. */
   operationAgentSettings: AppOperationAgentSettings
   repository: string
-  /** The newest revision; null until the first save wrote it. */
   latestRevision: string | null
   project: string | null
   createdBy: Attribution
-  /** The webhook record of each webhook the app declares, by the declaration's name. */
   webhookIds: { [name: string]: string }
   createdAt: number
   updatedAt: number
@@ -55,11 +42,9 @@ export interface AppVersionRecord {
   descriptor: AppDescriptor
   hasBackend: boolean
   hasUi: boolean
-  /** The SHA-256 of the build's `icon.svg`; null when it has none. */
   iconHash: string | null
   state: AppVersionState
   error: string | null
-  /** The end of the text of the host's build; null for a version the host did not build. */
   buildLog: string | null
   buildMs: number | null
   message: string
@@ -68,7 +53,6 @@ export interface AppVersionRecord {
   activations: AppVersionActivation[]
 }
 
-/** A version keeps its newest activations: enough for any history a person reads. */
 export const MAX_ACTIVATIONS_PER_VERSION = 50
 
 const activationsSchema = z.array(z.object({ at: z.number(), by: attributionSchema, previous: z.number().nullable() }))
@@ -95,7 +79,6 @@ export interface AppCallRecord {
   outcome: AppCallOutcome
   error: string | null
   errorStack: string | null
-  /** The start of the input as JSON text. */
   input: string | null
   inputTruncated: boolean
   resultBytes: number | null
@@ -107,7 +90,6 @@ export interface AppCallRecord {
   spanId: string | null
 }
 
-/** What a call's end writes over its row. */
 export interface AppCallEnd {
   outcome: 'ok' | 'failed'
   error: string | null
@@ -119,22 +101,16 @@ export interface AppCallEnd {
   finishedAt: number
 }
 
-/** The filters of a read of the call log. */
 export interface AppCallFilter {
   operation?: string
   outcome?: AppCallOutcome
   callerKind?: AppCallerKind
   runId?: string
-  /** Only calls that started before this time. */
   before?: number
-  /** Only calls that hold this text, in any case, in their operation, caller, error, input, or log lines. */
   search?: string
   kind?: AppCallKind
-  /** Only calls that started at this time or later. */
   since?: number
-  /** Only calls that started before this time: the end of a time range. */
   until?: number
-  /** Every group must match; a group matches when one of its terms does. */
   match?: AppCallTerm[][]
 }
 
@@ -206,7 +182,6 @@ export async function insertApp(record: AppRecord, db: Db = getDatabase()): Prom
   `)
 }
 
-/** Writes what changes after the first save. The slug, the owner, the organization, and the repository never change. */
 export async function saveApp(record: AppRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     UPDATE ${apps} SET
@@ -226,7 +201,6 @@ export async function saveApp(record: AppRecord, db: Db = getDatabase()): Promis
   `)
 }
 
-/** An app by its id or its slug, in a read scope. */
 export async function loadApp(scope: RecordScope, idOrSlug: string, db: Db = getDatabase()): Promise<AppRecord | null> {
   const row = await db.get(sql`SELECT * FROM ${apps} WHERE ${scopeClause(scope)} AND (id = ${idOrSlug} OR slug = ${idOrSlug})`)
   return row ? appFromRow(appRowSchema.parse(row)) : null
@@ -236,7 +210,6 @@ export async function slugIsTaken(slug: string, db: Db = getDatabase()): Promise
   return (await db.get(sql`SELECT 1 AS taken FROM ${apps} WHERE slug = ${slug}`)) !== undefined
 }
 
-/** The apps of a read scope, the newest change first. */
 export async function listApps(scope: RecordScope, db: Db = getDatabase()): Promise<AppRecord[]> {
   const rows = await db.all(sql`SELECT * FROM ${apps} WHERE ${scopeClause(scope)} ORDER BY updated_at DESC, id`)
   return z.array(appRowSchema).parse(rows).map(appFromRow)
@@ -256,7 +229,6 @@ export async function deleteApp(id: string, db: Db = getDatabase()): Promise<boo
   })
 }
 
-// ─── Versions ───
 
 const versionRowSchema = z.object({
   app_id: z.string(),
@@ -275,7 +247,6 @@ const versionRowSchema = z.object({
   author: z.string(),
   created_at: timeSchema,
   activations: z.string(),
-  /** `apps.active_version` of the version's app, which decides whether a built version is `active` or `superseded`. */
   app_active_version: nullableNumberSchema,
 })
 
@@ -300,15 +271,10 @@ function versionFromRow(row: z.infer<typeof versionRowSchema>): AppVersionRecord
   }
 }
 
-/**
- * A version is stored `building`, `built`, or `failed`. Which built version is
- * `active` is the app's `active_version`; every other built one is `superseded`.
- */
 function storedVersionState(state: AppVersionState): 'building' | 'built' | 'failed' {
   return state === 'active' || state === 'superseded' ? 'built' : state
 }
 
-/** The version's columns and its app's active version, for `versionRowSchema`. */
 const VERSION_SELECT = sql`SELECT app_versions.*, apps.active_version AS app_active_version FROM ${appVersions} JOIN ${apps} ON apps.id = app_versions.app_id`
 
 export async function insertVersion(record: AppVersionRecord, db: Db = getDatabase()): Promise<void> {
@@ -322,7 +288,6 @@ export async function insertVersion(record: AppVersionRecord, db: Db = getDataba
   `)
 }
 
-/** What a build that ended writes over the row a deploy made when the build started. The state stays `building` until the version starts. */
 export async function saveVersionBuild(record: Pick<AppVersionRecord, 'appId' | 'number' | 'buildCommit' | 'descriptor' | 'hasBackend' | 'hasUi' | 'iconHash' | 'buildLog' | 'buildMs'>, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     UPDATE ${appVersions} SET
@@ -337,7 +302,6 @@ export async function loadVersion(appId: string, number: number, db: Db = getDat
   return row ? versionFromRow(versionRowSchema.parse(row)) : null
 }
 
-/** The versions of an app, the newest first. */
 export async function listVersions(appId: string, db: Db = getDatabase()): Promise<AppVersionRecord[]> {
   const rows = await db.all(sql`${VERSION_SELECT} WHERE app_versions.app_id = ${appId} ORDER BY app_versions.number DESC`)
   return z.array(versionRowSchema).parse(rows).map(versionFromRow)
@@ -348,11 +312,6 @@ export async function latestVersionNumber(appId: string, db: Db = getDatabase())
   return row.number
 }
 
-/**
- * Makes one version the active one: the app's pointer moves to it, so the
- * version before it reads as superseded. The version keeps when, by whom,
- * and over which version it became active, so a rollback has a history.
- */
 export async function activateVersion(app: AppRecord, number: number, by: Attribution, db: Db = getDatabase()): Promise<void> {
   await db.transaction(async (tx) => {
     const row = z.object({ activations: z.string() }).optional().parse(await tx.get(sql`SELECT activations FROM ${appVersions} WHERE app_id = ${app.id} AND number = ${number}`))
@@ -371,12 +330,10 @@ export async function failVersion(appId: string, number: number, error: string, 
   await db.run(sql`UPDATE ${appVersions} SET state = 'failed', error = ${error.slice(0, 2000)} WHERE app_id = ${appId} AND number = ${number}`)
 }
 
-/** A version that was building when the host stopped did not finish. */
 export async function failInterruptedBuilds(db: Db = getDatabase()): Promise<void> {
   await db.run(sql`UPDATE ${appVersions} SET state = 'failed', error = 'The host stopped during the build. Deploy the revision again.' WHERE state = 'building'`)
 }
 
-// ─── Schedules ───
 
 const scheduleRowSchema = z.object({
   app_id: z.string(),
@@ -419,7 +376,6 @@ export async function deleteSchedule(appId: string, name: string, db: Db = getDa
   await db.run(sql`DELETE FROM ${appSchedules} WHERE app_id = ${appId} AND name = ${name}`)
 }
 
-/** The schedules that are on, of apps that run, due at or before `now`. */
 export async function listDueSchedules(now: number, db: Db = getDatabase()): Promise<AppScheduleRecord[]> {
   const rows = await db.all(sql`
     SELECT app_schedules.* FROM ${appSchedules}
@@ -431,7 +387,6 @@ export async function listDueSchedules(now: number, db: Db = getDatabase()): Pro
   return z.array(scheduleRowSchema).parse(rows).map(scheduleFromRow)
 }
 
-/** When the next schedule of a running app is due; null when none is. */
 export async function nextScheduleDueAt(db: Db = getDatabase()): Promise<number | null> {
   const row = z.object({ due: nullableTimeSchema }).parse(await db.get(sql`
     SELECT MIN(app_schedules.next_run_at) AS due FROM ${appSchedules}
@@ -441,7 +396,6 @@ export async function nextScheduleDueAt(db: Db = getDatabase()): Promise<number 
   return row.due
 }
 
-// ─── The call log ───
 
 const callRowSchema = z.object({
   id: z.string(),
@@ -494,7 +448,6 @@ function callFromRow(row: z.infer<typeof callRowSchema>): AppCallRecord {
   }
 }
 
-/** A call that starts: its row has no log line and no span yet. */
 export async function insertCall(record: Pick<AppCallRecord, 'id' | 'appId' | 'version' | 'kind' | 'operation' | 'caller' | 'startedAt' | 'input' | 'inputTruncated' | 'runId' | 'traceId' | 'spanId'>, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     INSERT INTO ${appCalls} (id, app_id, version, kind, operation, caller, caller_kind, started_at, outcome, input, input_truncated, run_id, trace_id, span_id)
@@ -515,21 +468,17 @@ export async function finishCall(id: string, end: AppCallEnd, db: Db = getDataba
   `)
 }
 
-/** A LIKE pattern that finds `text` in any case: a wildcard of SQL in it is text to find. */
 function containsPattern(text: string): string {
   return `%${text.toLowerCase().replace(/[\\%_]/g, (character) => `\\${character}`)}%`
 }
 
-// The log lines and the caller are JSON text; the host keeps at most 2,000 calls of an app, so a scan is cheap.
 const callText = sql`LOWER(operation || ' ' || caller || ' ' || COALESCE(error, '') || ' ' || COALESCE(input, '') || ' ' || logs)`
 
-/** One term of a query as SQL; a term with `not` matches every call the term does not. A call with no run is not in the run, so NULL counts as no match. */
 function termSql(term: AppCallTerm): SQL {
   const match = matchSql(term)
   return term.not ? sql`NOT COALESCE((${match}), 0)` : match
 }
 
-/** What a term finds. A version that is not a whole number matches no call. */
 function matchSql(term: AppCallTerm): SQL {
   const value = term.value.trim()
   switch (term.field) {
@@ -543,7 +492,6 @@ function matchSql(term: AppCallTerm): SQL {
   }
 }
 
-/** What a filter keeps of the calls of an app, as the WHERE of a read. */
 function callWhere(appId: string, filter: AppCallFilter): SQL {
   const where = [sql`app_id = ${appId}`]
   if (filter.operation !== undefined) where.push(sql`operation = ${filter.operation}`)
@@ -561,7 +509,6 @@ function callWhere(appId: string, filter: AppCallFilter): SQL {
   return sql.join(where, sql` AND `)
 }
 
-/** The newest calls of an app that pass the filter. */
 export async function listCalls(appId: string, limit: number, filter: AppCallFilter = {}, db: Db = getDatabase()): Promise<AppCallRecord[]> {
   const rows = await db.all(sql`SELECT * FROM ${appCalls} WHERE ${callWhere(appId, filter)} ORDER BY started_at DESC, id DESC LIMIT ${limit}`)
   return z.array(callRowSchema).parse(rows).map(callFromRow)
@@ -572,7 +519,6 @@ export async function loadCall(appId: string, callId: string, db: Db = getDataba
   return row ? callFromRow(callRowSchema.parse(row)) : null
 }
 
-/** Deletes the calls of an app older than its newest `MAX_CALLS_PER_APP`. */
 export async function pruneCalls(appId: string, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     DELETE FROM ${appCalls} WHERE app_id = ${appId} AND id NOT IN (
@@ -581,12 +527,10 @@ export async function pruneCalls(appId: string, db: Db = getDatabase()): Promise
   `)
 }
 
-/** A call that was running when the host stopped did not finish. */
 export async function failInterruptedCalls(at: number, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`UPDATE ${appCalls} SET outcome = 'failed', error = 'The host stopped before this call ended.', finished_at = ${at} WHERE outcome = 'running'`)
 }
 
-/** When each app was last called. */
 export async function lastCallTimes(appIds: readonly string[], db: Db = getDatabase()): Promise<Map<string, number>> {
   if (appIds.length === 0) return new Map()
   const rows = z.array(z.object({ app_id: z.string(), at: timeSchema })).parse(await db.all(sql`
@@ -595,7 +539,6 @@ export async function lastCallTimes(appIds: readonly string[], db: Db = getDatab
   return new Map(rows.map((row) => [row.app_id, row.at]))
 }
 
-/** How many calls each app had since a time, and how many of them failed. */
 export async function callCountsSince(appIds: readonly string[], since: number, db: Db = getDatabase()): Promise<Map<string, { calls: number; failed: number }>> {
   if (appIds.length === 0) return new Map()
   const rows = z.array(z.object({ app_id: z.string(), calls: z.coerce.number(), failed: z.coerce.number() })).parse(await db.all(sql`
@@ -605,14 +548,12 @@ export async function callCountsSince(appIds: readonly string[], since: number, 
   return new Map(rows.map((row) => [row.app_id, { calls: row.calls, failed: row.failed }]))
 }
 
-/** One run of a schedule, as its calendar reads it. */
 export interface AppScheduleCallTime {
   schedule: string
   startedAt: number
   outcome: AppCallOutcome
 }
 
-/** The calls of an app's schedules from `from` to before `to`. */
 export async function scheduleCallsBetween(appId: string, from: number, to: number, db: Db = getDatabase()): Promise<AppScheduleCallTime[]> {
   const rows = z.array(z.object({ caller: z.string(), started_at: timeSchema, outcome: z.enum(['running', 'ok', 'failed']) })).parse(await db.all(sql`
     SELECT caller, started_at, outcome FROM ${appCalls} WHERE app_id = ${appId} AND caller_kind = 'schedule' AND started_at >= ${from} AND started_at < ${to}
@@ -623,7 +564,6 @@ export async function scheduleCallsBetween(appId: string, from: number, to: numb
   })
 }
 
-/** When the oldest call the log keeps of an app started, when the log is full and so lost older calls; else null. */
 export async function callLogKeptSince(appId: string, db: Db = getDatabase()): Promise<number | null> {
   const row = z.object({ count: z.coerce.number(), oldest: nullableTimeSchema }).parse(await db.get(sql`
     SELECT COUNT(*) AS count, MIN(started_at) AS oldest FROM ${appCalls} WHERE app_id = ${appId}
@@ -631,7 +571,6 @@ export async function callLogKeptSince(appId: string, db: Db = getDatabase()): P
   return row.count >= MAX_CALLS_PER_APP ? row.oldest : null
 }
 
-/** One call as the metrics read it: no input, no log line. */
 export interface AppCallTiming {
   operation: string
   startedAt: number
@@ -639,7 +578,6 @@ export interface AppCallTiming {
   outcome: AppCallOutcome
 }
 
-/** The calls of an app that pass the filter, as the numbers read them, the oldest first. */
 export async function callTimings(appId: string, filter: AppCallFilter, db: Db = getDatabase()): Promise<AppCallTiming[]> {
   const rows = z.array(z.object({ operation: z.string(), started_at: timeSchema, finished_at: nullableTimeSchema, outcome: z.enum(['running', 'ok', 'failed']) })).parse(await db.all(sql`
     SELECT operation, started_at, finished_at, outcome FROM ${appCalls} WHERE ${callWhere(appId, filter)} ORDER BY started_at
@@ -647,7 +585,6 @@ export async function callTimings(appId: string, filter: AppCallFilter, db: Db =
   return rows.map((row) => ({ operation: row.operation, startedAt: row.started_at, finishedAt: row.finished_at, outcome: row.outcome }))
 }
 
-/** The calls of an app since a time, the oldest first. */
 export async function callTimingsSince(appId: string, since: number, db: Db = getDatabase()): Promise<AppCallTiming[]> {
   const rows = z.array(z.object({ operation: z.string(), started_at: timeSchema, finished_at: nullableTimeSchema, outcome: z.enum(['running', 'ok', 'failed']) })).parse(await db.all(sql`
     SELECT operation, started_at, finished_at, outcome FROM ${appCalls} WHERE app_id = ${appId} AND started_at >= ${since} ORDER BY started_at

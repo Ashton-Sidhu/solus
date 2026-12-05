@@ -155,6 +155,7 @@ import { hostIntegrationClients, IntegrationConnectionStore } from './integratio
 import { IntegrationConnections } from './integrations/connections'
 import { IntegrationOAuth, type IntegrationConnectionEvents } from './integrations/oauth'
 import { setIntegrationGateway } from './integrations/integration-tools'
+import { installProjectServers, onProjectServersChanged } from './integrations/project-servers'
 import { cliSkipLog } from './integrations/cli-skips'
 import { AgentProfileManager, hostProfileHomes, type AgentProfileTarget } from './execution/seats/agent-profile'
 import { antigravityProfileFilesHome } from './execution/agents/acp/antigravity-skills'
@@ -218,7 +219,6 @@ import { setAgentToolEndpointUrl } from './execution/agents/tools/agent-tool-end
 import { installAppAccessChecks } from './admission/app-sign-in'
 import { LOCAL_POLICY_ORGANIZATION_ID } from '@solus/contracts/policy'
 
-/** How long a member's access holds after the host renewed their token: their app stops within this after they lose access. */
 const MEMBER_ACCESS_CHECK_MS = 5 * 60 * 1000
 import type { AgentMetadata, NormalizedEvent, EnrichedError, SessionIndexUpdatedEvent } from '@solus/contracts/types'
 import type { HostEventMap } from '@solus/contracts/host-events'
@@ -321,8 +321,11 @@ import { onPinnedSessionChanged } from './data/sessions/pinned-sessions'
 import { HistoryPrewarm } from './execution/sessions/history-prewarm'
 import { registerProjectConfigHandlers } from './transport/handlers/project-config-handlers'
 import { registerCodebaseHandlers } from './transport/handlers/codebase-handlers'
-import { onCodebasesChanged } from './data/codebases/codebases'
-import { onWorkspaceProjectsChanged } from './projects/workspace-projects'
+import { registerProjectSetupHandlers } from './transport/handlers/project-setup-handlers'
+import { codebasesFor, onCodebasesChanged } from './data/codebases/codebases'
+import { onSharedProjectsChanged } from './data/shared-projects/copies'
+import { SharedProjects } from './sync/shared-projects/shared-projects'
+import { registerSharedProjectHandlers } from './transport/handlers/shared-project-handlers'
 import { listProjects, onProjectsChanged } from './project-config/projects-manifest'
 import { registerTasksHandlers } from './transport/handlers/tasks-handlers'
 import { setVoiceModelStatusListener } from './model-downloader'
@@ -335,7 +338,7 @@ import packageJson from '../../../package.json'
 import { appVersion, dataDir, solusDir } from './platform/paths'
 import { onTasksChanged } from './data/tasks/task-store'
 import { onTaskSourcesChanged, stopTaskSourcePolling } from './data/tasks/task-sources'
-import { emitSessionTasksChanged } from './data/tasks/task-sessions'
+import { emitIssueSessionsChanged, emitSessionTasksChanged, onSessionIssuesChanged } from './data/tasks/task-sessions'
 import { onSessionPullRequestsChanged } from './data/sessions/session-pull-requests'
 import { emitSessionArtifactsChanged, onSessionArtifactsChanged } from './data/sessions/session-artifacts'
 import { onPullRequestWatchesChanged, stopSessionPullRequestWatches } from './data/sessions/pull-request-watches'
@@ -373,20 +376,13 @@ const log = createLogger('main', 'server-boot')
 
 export interface BootOptions {
   sessionRuntime: SessionRuntime
-  /** Part C supplies the read-token client here when its host access module is merged. */
   sessionReadAccess?: SessionReadAccess
-  /** Optional dependencies provided by the Electron host. Headless mode passes none of these. */
   windowDeps?: WindowDeps
-  /** Optional host-owned RPC groups, registered only by clients with native capabilities. */
   registerHostHandlers?: (server: SolusServer, services: { forwardedHosts: ForwardedHosts }) => void | Promise<void>
   agentIdFromContext: (ctx?: IpcContext) => AgentId
-  /** Loopback-only auth preference. Non-loopback binds always force auth. */
   requireAuth?: boolean
-  /** Override host (default 127.0.0.1, or 0.0.0.0 when remoteAccess is enabled). */
   host?: string
-  /** Override port (default = WEB_UI_PORT = 3000, or SOLUS_PORT env var). */
   port?: number
-  /** Path to the bundled web client static files. */
   staticDir?: string
   updateSupervisor?: {
     support: ServerUpdateSupport
@@ -394,9 +390,7 @@ export interface BootOptions {
     subscribe(listener: (message: SupervisorMessage) => void): () => void
     shutdown(): void
   }
-  /** Optional voice transcription implementation supplied by the desktop host. */
   transcribeAudio?: (samples: Float32Array, options?: VoiceTranscriptionOptions) => Promise<{ error: string | null; transcript: string | null }>
-  /** Optional boot-time enrollment started ahead of bootCore on a fresh standalone host. */
   startupEnrollment?: Promise<HostRegistration | null>
 }
 
@@ -406,47 +400,23 @@ export interface BootedServer {
   http: HttpServer
   host: string
   port: number
-  /**
-   * The door of an account client in this process (the desktop's main process): it
-   * presents its token for this host, as a remote client does at the ticket door
-   * (docs/adr/0001-standard-authentication.md §2.2 rule 10).
-   */
   localClient: LocalClient
-  /**
-   * Drains in-flight RPCs (best-effort), closes WS sockets (with code 1012 when
-   * `isRestarting` or stopping for an update), then shuts the HTTP server.
-   * Removes the lock file last.
-   */
   shutdown(options?: { isRestarting?: boolean }): Promise<void>
 }
 
-/** Fixed port for the Solus web UI. Override with the SOLUS_PORT env var. */
 export const WEB_UI_PORT = parseInt(process.env.SOLUS_PORT ?? '') || DEFAULT_SERVER_PORT
-/**
- * Loopback port the cloud machine connector forwards to.
- * A second listener on the same routes, tagged so nothing arriving through it is ever
- * a trusted requester. Override with SOLUS_TUNNEL_PORT.
- */
 export const DEFAULT_TUNNEL_LISTENER_PORT = parseInt(process.env.SOLUS_TUNNEL_PORT ?? '') || 34118
 
 const systemErrorSchema = z.object({ code: z.string().optional() })
 
-/**
- * The registration this machine starts with: the one it makes now with the link code in
- * its environment, else the one stored on disk. Answers a registration only when this
- * boot made it.
- */
 async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistration | null>): Promise<HostRegistration | null> {
   if (startupEnrollment) {
     const enrolled = await startupEnrollment
     adoptRegistration(enrolled ?? readStoredRegistration())
     return enrolled
   }
-  // The link code leaves the environment first, whatever happens next.
   const code = readBootLinkCode()
-  // The Solus API service is no machine: it registers nowhere.
   if (isApiMode()) return null
-  // A data directory that was a cloud machine's stays one, also with no registration.
   adoptRegistration(readStoredCloudMachine())
   const enrolled = code
     ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: hostDisplayName(), os: hostOperatingSystem() }, holdsWork: hasSessionRecords })
@@ -455,34 +425,22 @@ async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistra
   return enrolled
 }
 
-/** What this process is to its clients: a person's machine, a cloud machine of an organization, or the Solus API service. */
 function resolveHostKind(apiMode: boolean): HostKind {
   return apiMode ? 'api' : machineKind()
 }
 
-/** The workspace service serves the collaboration plane and nothing else, whatever SOLUS_ROLES says. */
 function resolveServerRoles(apiMode: boolean): ReadonlySet<SolusRole> {
   return apiMode ? new Set<SolusRole>(['collaboration']) : resolveRoles()
 }
 
-/** One verifier per registration: a host with none treats every token as a stranger's. */
 function tokenVerifierFor(registration: HostRegistration | null): AccessTokenVerifier | null {
   return registration ? new AccessTokenVerifier({ issuer: registration.issuer, jwksUrl: registration.jwksUrl, audience: hostAudience(registration.hostId) }) : null
 }
 
-/** The Solus API's one verifier: the account plane's issuer, for `SOLUS_API_AUDIENCE`; null on a host, whose verifier follows its registration. */
 function workspaceTokenVerifier(apiMode: boolean): AccessTokenVerifier | null {
   return apiMode ? new AccessTokenVerifier({ ...apiModeConfig(), audience: SOLUS_API_AUDIENCE }) : null
 }
 
-/**
- * What a host does for its organization's Solus API once it is registered
- * (cloud-service-model.md §4–§6, §16; plans/010-standard-oauth.md): the delivery of
- * its queue, each row with the delegated token of the person whose work it is, its
- * session records once at boot, the mirror of turns its previous process left
- * unsettled, and the mirror of sessions that have a cloud copy and no mirrored row.
- * Those rows wait in the queue until their person's token can carry them.
- */
 function startRunnerCloud(deps: {
   registrar: HostRegistrar
   delegations: Delegations
@@ -495,7 +453,6 @@ function startRunnerCloud(deps: {
     delegations: deps.delegations,
     owner: deps.owner,
   })
-  // Every own organization session's record goes once at boot, the sweep's `interrupted` among them.
   void deps.interruptSweep.then(ownPublishedSessionIds).then((sessionIds) => delivery.reportStoredSessions(sessionIds)).catch((error) => {
     log.warn('session_records_boot_report_failed', { error: String(error) })
   })
@@ -504,7 +461,6 @@ function startRunnerCloud(deps: {
   }).catch((error) => {
     log.warn('transcript_mirror_interrupted_sweep_failed', { error: String(error) })
   })
-  // A session whose cloud copy is older than the mirror of personal sessions goes once, one history read at a time.
   void deps.interruptSweep.then(listUnmirroredCloudSessions).then(async (sessions) => {
     for (const session of sessions) {
       deps.transcriptMirror.touch(session.sessionId, session)
@@ -516,13 +472,6 @@ function startRunnerCloud(deps: {
   return delivery
 }
 
-/**
- * Binds the proxied listener on loopback. The port is part of the link: the
- * tunnel's ingress points at it, so there is no fallback to another port — a
- * listener the tunnel cannot reach would only make the status lie. A linked host
- * whose port is taken reports that instead (`resume` checks it). Answers the
- * bound port, or 0 when the bind failed.
- */
 async function bindTunnelListener(tunnelHttp: HttpServer, tunnelListenerPort: number): Promise<number> {
   try {
     await new Promise<void>((resolve, reject) => {
@@ -546,10 +495,6 @@ async function bindTunnelListener(tunnelHttp: HttpServer, tunnelListenerPort: nu
   }
 }
 
-/**
- * Where the machines of the cloud copies come from (docs/plans/app-deploy.md §8.3): Solus Cloud, with the owner's
- * sign-in; or an app Worker that this host names in its env, for a person who runs their own.
- */
 function cloudMachinesOf(account: CloudMachines): CloudMachines {
   const url = process.env.SOLUS_CLOUD_APPS_URL
   const token = process.env.SOLUS_CLOUD_APPS_TOKEN
@@ -558,27 +503,16 @@ function cloudMachinesOf(account: CloudMachines): CloudMachines {
 }
 
 export async function bootServer(opts: BootOptions): Promise<BootedServer> {
-  // The renderer's first connection waits on this function. An empty store
-  // boots in tens of milliseconds; a real one has cost in the stores and the
-  // host handlers, so the phases report where it went.
   const bootStartedAt = performance.now()
   const phaseDone = (phase: 'db_opened' | 'host_handlers_registered' | 'domain_handlers_registered' | 'update_services_ready'): void => {
     log.info('server_boot_phase', { phase, elapsedMs: Math.round(performance.now() - bootStartedAt) })
   }
-  // Before the listeners or any child process: a machine with a link
-  // code in its environment enrolls with it (plans/034-one-cloud-machine-kind.md §3),
-  // and the registration — that one, or the one stored before — says whether this is
-  // a cloud machine, which decides that no credential-free door opens on it.
   const enrolledAtBoot = await adoptStartupRegistration(opts.startupEnrollment)
-  // And the workspace service refuses to start half-configured (cloud-service-model.md §15).
   applyApiMode()
   const apiMode = isApiMode()
   const apiSettings = solusApiSettings(apiMode, getInstallationId())
-  // Asked each time: a server becomes a cloud machine when it registers with an organization code.
   const hostKind = () => resolveHostKind(apiMode)
-  // A cloud machine and the workspace service demand a credential on every listener, whatever the bind policy says.
   const credentialAlwaysRequired = () => hostKind() !== 'personal'
-  // The machine's MDM policy is read before anything listens; one this host cannot enforce stops the boot (plans/030 §5.1).
   let standingSource: () => HostStanding | null = () => null
   const policyStore = new HostPolicyStore({ mdm: await loadMachinePolicy(), standing: () => standingSource() })
   useHostPolicyStore(policyStore)
@@ -604,38 +538,27 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const server = new SolusServer()
   const roles = resolveServerRoles(apiMode)
   server.useRoles(roles)
-  // Ownership and share lists (docs/plans/multiplayer-sharing.md §3.4): the access
-  // policy consults them on every resource call, and the event stream is filtered
-  // to what each connected principal may see.
   const shares = new ShareManager({
     db: getDatabase(),
     sessionExists: (sessionId) => opts.sessionRuntime.isKnownSession(sessionId),
-    // Only a session on this host moves from Local here; a Local work moves by its upload to the Solus API.
     assignOrganization: async (resource, organizationId) => {
       switch (resource.kind) {
         case 'session': return (await assignSessionOrganization(resource.id, organizationId))?.organizationId ?? null
         case 'work': return workOrganizationId(resource.id)
       }
     },
-    // A member reaches this host with a host access token, which needs the registration (host-sharing.md §4.3), never the link.
     membersReachable: () => apiMode || registrar.current() !== null,
   })
-  // An agent tool reads a record only when the turn's person may open it (plans/031 item 7).
   installToolAccess((principal, resource) => shares.roleFor(principal, resource), shares)
   server.useResourceAccess(shares)
-  /** The host's share rows for a published session, appended for its organization; nothing for a session that is not published. */
   const mirrorShareRows = async (resource: ShareResource): Promise<void> => {
     const destination = await publishedDestination(resource.id)
     if (!destination) return
     appendDelivery(destination, 'shares', [{ key: `${resource.kind}:${resource.id}`, payload: { resource, rows: await shares.mirroredRows(resource) } }])
   }
   const workspaceOperations = createWorkspaceOperations(shares)
-  // An organization run's tools read and write its Solus API (organization-vms §3), once the link and its run authorities exist below.
   let remoteToolOperations: RemoteToolOperations | undefined
   const stopWorkspaceToolOperations = installWorkspaceToolOperations(workspaceOperations, apiSettings.serviceId, (run) => remoteToolOperations?.(run) ?? null)
-  // This host's standing in its organizations (organization-scope §3.1, §6.1): the
-  // control plane's answer, asked for once the link is known below. Its policies and
-  // the machine's MDM policy are read only through the host policy store (plans/030 §6.1).
   useSessionIndexState(sessionIndexComplete)
   const hostOrganizationsDeps: { registration: () => HostRegistration | null; credential: () => HostCredential | null; registrationRefused: () => void } = { registration: () => null, credential: () => null, registrationRefused: () => {} }
   const hostOrganizations = new HostOrganizations({
@@ -652,26 +575,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     optedIn: (organizationId) => getInsightsOptIn().includes(organizationId),
     attached: (organizationId) => hostOrganizations.organization(organizationId)?.shared === true,
   })
-  // Provider seats (Step 2 plan): every turn runs on its author's own login.
-  // The workspace service
-  // VAULT_NOT_CONFIGURED to every seat call.
   const seats = new SeatManager({ db: getDb() })
-  // On a managed host each member runs as their own Linux user, which the host
-  // object makes and lists in the users file (docs/plans/member-isolation.md §4);
-  // boot-core read it.
   const memberUsers = installedMemberUsers()
-  // A member with no user yet starts nothing: never as the server's own user.
   const memberUserOf = (seat: Parameters<typeof seatKey>[0]) => {
     const user = memberUsers?.userOf(seatKey(seat))
     if (!user) throw new WorkspacePreparingError()
     return user
   }
-  // Who every process acts as (plans/019-acting-identity.md): a member's run in
-  // their own home, with their own GitHub connection.
   const identities = new ActingIdentities({
     memberToken: () => githubCredentials().accountToken(),
     fetchLogin: async (accessToken) => (await fetchLogin(accessToken)).login,
-    // Where each member is their own user, the users file names their home (kept) and their secrets folder (memory).
     memberHome: (seat) => memberUsers ? memberUserOf(seat).home : memberHomeDirectory(seats.seatsRoot, seat),
     memberSecrets: memberUsers ? (seat) => memberUserOf(seat).secrets : undefined,
     gitHelper: () => solusGitHelper(['--member-home']),
@@ -679,24 +592,15 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     now: Date.now,
   })
   useActingIdentities(identities)
-  // The credential files the previous design kept per process; nothing reads them now.
   rmSync(join(dataDir(), 'git-credentials'), { recursive: true, force: true })
-  // The secret files request_secret saved for the last process's runs: no timer of this process removes them.
   rmSync(hostSecretFilesFolder(), { recursive: true, force: true })
-  // Every member folder on this host — projects, seats, homes, dispatch checkouts — is named after its member.
   useMemberFolders(new MemberFolders({ db: getDb(), roots: () => [setupProjectsRoot(), join(seats.seatsRoot, 'claude'), join(seats.seatsRoot, 'codex'), join(seats.seatsRoot, 'home')] }))
-  // A task folder that no session names is a creation the previous process did not finish. A new creation waits for this.
   void withHostScope(() => opts.sessionRuntime.taskFolders.sweepUnnamed())
-  // A record this host left `running` names a turn the previous process never settled.
   const interruptSweep = markOwnRunningSessionRecordsInterrupted().catch((error) => {
     log.warn('session_records_interrupt_sweep_failed', { error: String(error) })
   })
-  // Each person's settings on this host, which their work reads (docs/plans/personal-settings-source.md).
   await loadPersonSettings()
   phaseDone('db_opened')
-  // The transcript mirror (cloud-service-model.md §6): a runner ships each
-  // session's history rows to its organization's workspace service. On a host
-  // that mirrors nowhere, and on the service itself, a touch does nothing.
   const transcriptMirror = new TranscriptMirror({
     loadSession: (provider, sessionId, projectPath) => opts.sessionRuntime.history.loadSession(provider, sessionId, projectPath),
     shareRows: (sessionId) => shares.mirroredRows({ kind: 'session', id: sessionId }),
@@ -706,25 +610,17 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (source) transcriptMirror.touch(sessionId, source)
   }
   opts.sessionRuntime.useSeats(seats)
-  // WORKAROUND(openai/codex#54472): Codex history is read through the seat that last ran the thread.
-  // A host built without Codex (the Lab's and the e2e suite's mock registry) has no reader to give seats.
   const codexBackend = opts.sessionRuntime.getBackendIds().includes('codex') ? opts.sessionRuntime.backendFor('codex') : null
   if (codexBackend instanceof CodexBackend) codexBackend.useReaderSeats(seats)
   const seatConnector = new SeatConnector({ seats })
   const agentAuth = new AgentAuthFlows({ seats })
-  // A client with no socket principal is the desktop's own IPC connection: the
-  // local owner, who still does not hear another person's personal events.
   const clientEvents = new ClientEventRegistry((clientId, event) =>
     eventVisibleTo(ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL, event, shares))
   const events = new HostEventPublisher(clientEvents)
-  // Works people edit live (work review plan, phase 3b): a room per open work;
-  // its updates go to that room only, never to everyone with access.
   const workLive = new WorkLiveManager({ publish: (clientIds, type, payload) => { void events.publishToRoom({ kind: 'work', id: payload.workId }, clientIds, type, payload) } })
   const workStorageRuntime = await startWorkStorage({ database: getDatabase, cloud: apiMode, flushLive: workId => workLive.flushPersisted(workId) })
-  // Each ended turn goes to the session's local repository (docs/plans/portable-sessions.md §7.2).
   const sessionRepositories = new SessionRepositories(join(dataDir(), 'sessions', 'repositories'))
   const sessionBundleTransfers = new SessionBundleTransfers(sessionRepositories)
-  // The session pushes that other hosts send here (docs/plans/continue-on-another-host.md decision 5).
   const sessionBundleReceipts = new SessionBundleReceipts(join(dataDir(), 'sessions', 'received-bundles'))
   let sessionPusher: SessionPusher | null = null
   let sessionRemoteAccess: DelegatedSessionRemoteAccess | null = null
@@ -733,7 +629,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onCommit: sessionId => sessionPusher?.committed(sessionId),
     turnDiff: mirrorTurnDiff,
     threadFiles: async (provider, threadId, projectPath) => await opts.sessionRuntime.backendFor(provider).threadFiles?.(threadId, projectPath) ?? [],
-    // A checkpoint reads where the session works now (docs/plans/continue-on-another-host.md decision 10).
     sessionPlace: async (sessionId) => {
       const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
       if (!record) return null
@@ -743,12 +638,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
   sessionArchive.resume()
-  // Who is here (docs/plans/multiplayer-presence.md): one entry per connected
-  // client, named from its principal at admission. The host room is one
-  // organization's — the whole host, or each organization of the workspace
-  // service — and goes to the admitted clients in it (the audience filter keeps
-  // it from guests, and a guest on a work's link gets that work's people); a
-  // session's room goes to that session's watchers, who are the room.
   const presence = new PresenceManager({ describeSession: (sessionId) => opts.sessionRuntime.watchers.sessionActivityFor(sessionId) })
   const publishHostPresence = (organizationId?: string): void => {
     const rooms = organizationId ? [organizationId] : presence.organizations()
@@ -759,19 +648,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (!watchers.length) return
     events.publishToRoom({ kind: 'session', id: sessionId }, watchers, 'session.presenceChanged', presence.sessionSnapshot(sessionId, watchers, opts.sessionRuntime.watchers.activeTurnFor(sessionId)))
   }
-  // Streamed browser frames bypass the typed-event envelope: the transport
-  // registers a per-client binary delivery here, the browser registry publishes
-  // only to the clients watching each page.
   const browserFrames = new BrowserFrameChannel()
-  // Native devices: one manager owns inventory, previews and control; video
-  // rides its own binary channel to subscribed clients only (plan 016, D2).
   const ssh = new SshClient({ run: runDeviceCommand, spawn: spawnHelper })
-  // Machines added over SSH, and the forwards to the ones with no account (docs/plans/host-routes.md D6, D7).
-  // A WSL distro of this Windows host is added the same way, through `wsl.exe` (docs/plans/windows.md §13.6).
   const machines = machineClient(ssh, new WslClient({ run: runDeviceCommand, spawn: spawnHelper }))
   const installPlace = installPlaceFromEnv(process.env.SOLUS_SSH_INSTALL_PLACE)
   const sshProvisioner = new SshProvisioner(machines, installPlace)
-  // A distro gets the release of this host's own version, so the two never skew.
   const wslProvisioner = new SshProvisioner(machines, { ...installPlace, version: installPlace.version ?? appVersion() })
   const forwardedHosts = new ForwardedHosts({
     ssh: machines,
@@ -788,7 +669,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   void devices.manager.start().catch((err) => log.warn('device_domain_start_failed', { error: err instanceof Error ? err.message : String(err) }))
   const codeIntel = new CodeIntelManager()
-  // A client with no socket principal is the desktop's own IPC connection: the local owner.
   const personConnections = new PersonConnections(() => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
   const domainEventUnsubscribes = [
     codeIntel.onStatusChanged((status) => events.broadcast('codeIntel.statusChanged', status)),
@@ -799,44 +679,42 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onWorksChanged((change) => events.broadcast('works.changed', change)),
     onWorkDeleted((change) => events.prepareBroadcast('works.changed', change)),
     onWorkReviewsChanged((change) => events.broadcast('workReviews.changed', change)),
-    // A client with no socket principal is the desktop's own IPC connection: the local owner.
     publishNotificationChanges(events, () => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL),
     publishSessionViewChanges(events, personConnections),
     publishPersonHistoryChanges(events, personConnections),
     publishPersonalDocumentChanges(events, personConnections),
     installWorkLiveBridge(workLive.bridge()),
-    // A deleted work's room ends; its clients hear the delete as `works.changed`.
     onWorkDeleted(async (change) => async () => { workLive.forget(change.workId); return 0 }),
     stopWorkspaceToolOperations,
-    // A session that moved from Local into an organization by any path takes its share rows with it.
     onSessionRecordChanged((record) => {
       if (record.organizationId !== LOCAL_ORGANIZATION_ID) void shares.followRecordOrganization({ kind: 'session', id: record.sessionId }, record.organizationId)
     }),
     onTasksChanged((taskId) => {
-      // A task's links reach sessions and works: room members are checked again.
       events.forgetRoomAdmissions()
       void events.broadcast('issues.invalidated', taskId ? { issueId: taskId } : {})
+      if (taskId) {
+        void emitIssueSessionsChanged(taskId).catch((error) => {
+          log.warn('task_issue_sessions_notify_failed', { taskId, error: String(error) })
+        })
+      }
     }),
-    // The end of a source read: a client reads the state of its sources again.
+    onSessionIssuesChanged((sessionId) => {
+      events.broadcast('session.issuesChanged', { sessionId })
+      void emitSessionArtifactsChanged(sessionId)
+    }),
     onTaskSourcesChanged((sourceKeys) => { void events.broadcast('issues.sourcesChanged', { sourceKeys }) }),
-    // `registerTasksHandlers` starts the timer that keeps the wanted sources fresh.
     stopTaskSourcePolling,
-    // A task reads the pull requests of its sessions, so a session's change is
-    // also a change of each task the session belongs to.
     onSessionStateChanged((sessionId, state) => events.broadcast('session.stateChanged', { sessionId, state })),
-    // A read boundary is the reader's own: only their connections hear it move.
     onSessionReadStateChanged((change) => {
       const recipients = personConnections.of(change.personKey, change.organizationId)
       if (recipients.length) void events.publish(recipients, 'session.readStateChanged', { sessionId: change.sessionId, viewedAt: change.viewedAt })
     }),
-    // A link carries whether it is watched (docs/plans/pr-watch.md).
     onPullRequestWatchesChanged((sessionId) => {
       events.broadcast('session.pullRequestsChanged', { sessionId })
       void emitSessionArtifactsChanged(sessionId)
     }),
     onSessionPullRequestsChanged((sessionId) => {
       events.broadcast('session.pullRequestsChanged', { sessionId })
-      // A session's artifacts list its pull requests (docs/plans/session-artifacts.md).
       void emitSessionArtifactsChanged(sessionId)
       void emitSessionTasksChanged(ANY_ORGANIZATION, sessionId).catch((error) => {
         log.warn('session_pull_request_tasks_notify_failed', { sessionId, error: String(error) })
@@ -844,18 +722,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
     onSessionArtifactsChanged((sessionId) => events.broadcast('session.artifactsChanged', { sessionId })),
     onSessionDigestChanged((sessionId) => events.broadcast('session.digestChanged', { sessionId })),
-    onWorkspaceProjectsChanged(() => events.broadcast('workspaceProjects.changed', {})),
     onCodebasesChanged(() => events.broadcast('codebases.changed', {})),
+    onSharedProjectsChanged(() => events.broadcast('sharedProjects.changed', {})),
+    onProjectServersChanged(() => events.broadcast('integration.changed', { change: 'list' })),
     onProjectsChanged(() => events.broadcast('projects.changed', {})),
     onTurnRowWritten((change) => events.broadcast('metrics.turnsChanged', change)),
     onOutboxChanged(() => events.broadcast('outbox.changed', {})),
   ]
-  // A pull request changed on the code host announces nothing to Solus, so PR
-  // sync asks on the workspace's behalf and turns what it finds into the same
-  // event an in-Solus write sends (docs/plans/pr-sync.md).
-  // Pull request assignments and review requests reach the host user's hub from
-  // every needs-review answer the server reads: a list read's review-requested
-  // search, or PR sync's read for the sidebar count. No poller asks the code host.
   const prObserver = hostPrObserver()
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
@@ -864,7 +737,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     publish: (change) => events.broadcast('pr.changed', change),
     isSessionBusy: isBusyForPullRequestSettlement,
     observeNeedingAttention: (repo, viewer, pullRequests) => prObserver.observe(repo, viewer, pullRequests),
-    // The branch of a session folder can name a pull request too (docs/plans/codebases.md §8).
     liveCheckouts: (now, ofLiveTasks) => liveCheckouts(now, ofLiveTasks, sessionFolderCheckouts(
       opts.sessionRuntime.sessionFolders.gitFolders().map(({ sessionId, folder }) => ({
         sessionId, path: folder.path, repositoryPath: folder.repositoryPath, branch: opts.sessionRuntime.checkouts.get(folder.path)?.checkout?.branch ?? null,
@@ -872,27 +744,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     )),
   })
   prSync.start()
-  // Work outside a turn wakes its session as the person it works for: a
-  // pull request watch, an MCP task, and a resource watch.
   const sessionWake = new SessionWake({
     prompt: async (sessionId, text, origin) => {
       await opts.sessionRuntime.dispatch.promptSession(sessionId, text, 'queue', origin)
     },
   })
-  // Watched pull requests wake their sessions with news (docs/plans/pr-watch.md).
   const prWatcher = new PrWatcher({ sessionWake })
   void prWatcher.start().catch((error) => log.warn('pr_watcher_start_failed', { error: String(error) }))
   const hasDesktopHandlers = !!opts.windowDeps && !!opts.registerHostHandlers
 
-  // Register handlers. Each group only registers what its deps support — the
-  // headless server (no Electron window) skips window/file groups.
   if (opts.windowDeps) registerWindowHandlers(server, opts.windowDeps)
 
-  // Every exchange between sessions — agent tools, a person answering from a
-  // card, delivery of results — goes through the one orchestrator.
   const orchestrator = orchestrateSessions(opts.sessionRuntime)
-  // Every turn and every new session, from a client or an agent, passes one admission
-  // (`PromptDispatch.admitTurn`). The delegations join it once the link exists.
   const turnAdmission: TurnOrganizationDeps = {
     hostOrganizations,
     adoptSession: (sessionId, organizationId, ownerKey, options) => shares.adoptForOrganization({ kind: 'session', id: sessionId }, organizationId, ownerKey, options),
@@ -902,7 +765,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sessionDeps: SessionDeps = {
     sessionRuntime: opts.sessionRuntime,
     orchestrator,
-    // A sender on another host hears where its exchange stands through the client its host connects with.
     exchanges: { received: orchestrator.received, send: (clientId, update) => { void events.publish(clientId, 'exchange.updated', update) } },
     agentIdFromContext: opts.agentIdFromContext,
     shares,
@@ -925,7 +787,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onProviderInstancesChanged: broadcastProviderInstancesChanged,
   })
 
-  // One worktree mover for the user's move, the agent's tool, and an offer's Switch.
   const sessionCheckouts = opts.sessionRuntime.sessionCheckouts
   const worktreeMover = new WorktreeMover({
     checkouts: opts.sessionRuntime.checkouts,
@@ -937,6 +798,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     continueSession: async (sessionId, prompt) => { await opts.sessionRuntime.dispatch.promptSession(sessionId, prompt, 'queue', { sender: { kind: 'agent', sessionId } }) },
     recordActivity: (subject, actor, kind) => opts.sessionRuntime.recordActivity(subject, actor, kind),
     nameWorktreeBranch: (...args) => sessionCheckouts.nameWorktreeBranch(...args),
+    sessionCodebase: async (sessionId, actor) => {
+      const codebaseId = await opts.sessionRuntime.sessionFolders.codebaseIdOf(sessionId)
+      return codebaseId ? codebasesFor(actor).get(codebaseId) : null
+    },
     taskFolders: opts.sessionRuntime.taskFolders,
   })
   setWorktreeMover(worktreeMover, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId))
@@ -952,7 +817,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     worktreeOffers.observe(sessionId, event)
     if (event.type === 'turn_settled') worktreeMover.turnSettled(sessionId, event.outcome)
   })
-  // What each session did, kept up to date by the host that runs it (docs/plans/session-digests.md).
   const executionRecorder = new SessionExecutionRecorder((sessionId, toolId, execution) => {
     events.broadcast('session.executionChanged', { sessionId, ...(toolId ? { toolId } : {}), execution })
     if (!toolId) void announceSessionRecordChanged(sessionId, execution).catch((error) => {
@@ -996,12 +860,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   domainEventUnsubscribes.push(opts.sessionRuntime.sessionEmitter.onTurnCost((cost) => sessionDigests.costed(cost)))
   registerWorktreeHandlers(server, { sessionRuntime: opts.sessionRuntime, events, worktreeMover, worktreeOffers, prSync })
   registerGitPublishHandlers(server, { sessionFolders: opts.sessionRuntime.sessionFolders })
-  // Browsing a host's filesystem must work headless — that is the whole point
-  // of pairing a server that has no window.
   registerFilesystemHandlers(server)
   registerCodeIntelHandlers(server, { codeIntel })
   registerAttachmentHandlers(server)
-  // What a guest who may only propose sends a session waits here for someone who may prompt it.
   const linkExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const suggestions = new SessionSuggestions({ onChanged: (sessionId) => events.broadcast('session.suggestionsChanged', { sessionId }) })
   registerSuggestionHandlers(server, { suggestions, shares, startPromptTurn })
@@ -1018,8 +879,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     })
   })
   await opts.registerHostHandlers?.(server, { forwardedHosts })
-  // Every host reports the CLI terminal editors installed on its own PATH.
-  // Desktop overrides this with local GUI editors and terminal apps too.
   if (!server.hasHandler('detectEditors')) {
     server.register('detectEditors', async () => ({
       editors: detectTerminalEditors(await warmCliPath()),
@@ -1033,10 +892,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerWorkLiveHandlers(server, { live: workLive, shares })
   registerSharingHandlers(server, { shares })
   registerCloudUploadHandlers(server, { shares })
-  // Integrations (docs/plans/mcp-integrations.md): a run lists its person's tools
-  // when it starts (`integrationToolbox`), so nothing is listed at boot.
   const integrations = new IntegrationStore()
-  // A command's verdict and facts are saved, so it starts once and a run start starts nothing (mcp-first-class.md §7.5).
   const integrationGateway = new IntegrationGateway(integrations, undefined, { savedFacts: new ServerFactsStore(), icons: integrationIcons })
   const claudeAppProcesses = new ClaudeAppProcesses()
   const integrationApps = new IntegrationApps(integrationGateway, opts.sessionRuntime, claudeAppProcesses)
@@ -1044,8 +900,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   integrationGateway.useTurnContext((sessionId, toolUseId) => opts.sessionRuntime.sessionEmitter.turnContextOf(sessionId, toolUseId))
   useClaudeAppCapture((sessionId, app) => integrationApps.captureClaude(sessionId, app))
   registerMcpAppHandlers(server, integrationApps)
-  // MCP tasks (mcp-first-class.md §12): a tool call that a server runs as an MCP task
-  // becomes the session's background work, and its end starts the agent again once.
   const mcpTasks = new McpTasks({
     store: new McpTaskStore(),
     gateway: integrationGateway,
@@ -1057,8 +911,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.useMcpTaskHolds((sessionId) => mcpTasks.holdsSession(sessionId))
   registerMcpTaskHandlers(server, mcpTasks)
   mcpTasks.start()
-  // Resource watches (mcp-first-class.md §11.5): a change of a watched MCP resource
-  // starts the session's agent again, once for a burst, after a running turn.
   const resourceWatches = new ResourceWatches({
     store: new ResourceWatchStore(),
     gateway: integrationGateway,
@@ -1068,7 +920,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   integrationGateway.useResourceWatches(resourceWatches)
   opts.sessionRuntime.on('session-status', (event: HostEventMap['session.statusChanged']) => resourceWatches.sessionStatusChanged(event.sessionId, event.status))
-  // A deleted session ends its watches and MCP tasks; an archive ends those of the person who archived it.
   domainEventUnsubscribes.push(
     onSessionRecordDeleted((sessionId) => {
       resourceWatches.sessionDeleted(sessionId)
@@ -1082,22 +933,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   )
   registerResourceWatchHandlers(server, resourceWatches)
   resourceWatches.start()
-  // Apps (docs/plans/apps.md): a backend on this host with its own data. An app's
-  // integration calls go through the gateway; its operations run in its own runner.
-  // An app's calls are spans of the host's one tracer: in metrics.db always, and at a collector when export is on.
   setAppTelemetry(otelAppTelemetry)
   const appRunners = new AppRunners()
   const appStorage = new AppStorage()
   const appFiles = new AppFiles(appStorage)
-  // The host builds what it runs, with the bundler of the Solus plugin it installed for agents (decision 4).
   const appBuilder = new HostAppBuilder({ bundler: () => join(solusPluginsDir(), 'skills', 'visual-artifacts', 'scripts', 'bundle-artifact.mjs') })
   const appRepositories = new AppRepositories()
   const apps = new Apps({ gateway: integrationGateway, integrations, connections: hostConnections, storage: appStorage, runners: appRunners, repositories: appRepositories, builder: appBuilder, files: appFiles })
-  // An app can be published to a container of its own (docs/plans/app-deploy.md): the docker platform runs it on this host's
-  // engine, and the container reaches the service API of this server by the name Docker gives the host.
-  // The release publishes the image of each version (.github/workflows/release-server.yml); a host pulls it at its first publish.
   const appRuntimeImage = () => process.env.SOLUS_APPS_RUNTIME_IMAGE || `ghcr.io/ashton-sidhu/solus-apps-runtime:${packageJson.version}`
-  // Solus Cloud for the apps of the owner (§8.3, §7.3): each request is theirs, with the token this host holds for them.
   const ownerAccountId = () => delegations?.holders().find((holder) => holder.scope === 'personal')?.userId ?? null
   const cloudApps = new SolusCloudApps({
     isSignedIn: () => ownerAccountId() !== null,
@@ -1107,12 +950,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return accountReadsOfServer.fetch(userId, 'personal', path, { method: init.method, body: init.body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(120_000) })
     },
   })
-  // The address that Solus Cloud gives this host, while its tunnel is open.
   const tunnelOrigin = (): string | null => {
     const status = uplinkManager.status()
     return status.linked && status.state.observed === 'online' ? `https://${status.tunnel.hostname}` : null
   }
-  // Where other machines reach this host: outside apps at `/mcp`, and webhooks at their addresses (docs/webhooks.md).
   const hostAddresses = new HostAddresses({
     tunnel: tunnelOrigin,
     serve: () => {
@@ -1121,7 +962,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     publicAddress: () => getHostConfig().config.publicAddress,
     endpoints: () => listReachableEndpoints(host, actualPort),
-    // The Solus Cloud origin is the registration's directory URL, the one the uplink calls.
     cloudForwarder: () => {
       const registration = registrar.current()
       return registration && uplinkManager.forwarderSecret() ? { hostId: registration.hostId, origin: registration.directoryUrl } : null
@@ -1135,14 +975,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     ],
     hasTailscaleKey: () => tailscaleAuthKey() !== null,
     signIn: cloudApps,
-    // A container on this host reaches this server by the name Docker gives the host. A cloud deployment reaches it at the
-    // address that Solus Cloud gives this host, while this host is online. A container on a connected host reaches it at
-    // the route with the widest reach; a server bound to loopback has none.
     solusUrl: async (platform, hostId) => {
       if (hostId !== null) return (await advertisedRoutes(host, actualPort))[0]?.url ?? ''
       return platform === 'docker' ? `http://host.docker.internal:${actualPort}` : process.env.SOLUS_CLOUD_SERVICE_URL || tunnelOrigin() || ''
     },
-    // The container of a deployment can run on another host of the owner (§8.5): the hosts this one reaches for them.
     connectedHosts: {
       list: async () => {
         const hosts = await remoteHosts.list(ownerReach())
@@ -1155,7 +991,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       },
     },
   })
-  // The containers this host runs for the apps of another Solus of its owner. Their names differ from this host's own deployments.
   const hostedAppContainers = new HostedAppContainers(new DockerPlatform({ image: appRuntimeImage, tailscaleAuthKey, namePrefix: 'solus-hosted-app-' }))
   apps.addLifecyclePart(appDeployments)
   const appSchedules = new AppSchedules(apps)
@@ -1168,19 +1003,15 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   apps.addLifecyclePart(appPreflights)
   apps.useWorkflows(appWorkflows)
   apps.useSignals(appSignals)
-  // The app's model calls run with this host's providers (docs/plans/app-models.md); a call the host stopped during is failed at boot.
   const appModelCalls = new AppModelCalls(apps, { dispatcher: opts.sessionRuntime, callLog: modelCallLog })
   apps.useModelCalls(appModelCalls)
   apps.addLifecyclePart(appModelCalls)
-  // A model call of a published copy runs here too, with the owner's model account (§5.2). Each operation it uses as a tool
-  // runs in the copy, on the copy's data. Its record is beside the records of the app, so the owner reads it in Activity.
   const deploymentModelCalls = new AppModelCalls({
     record: (authority, idOrSlug) => apps.record(authority, idOrSlug),
     callOperation: (appId, operation, input, caller) => appDeployments.callOperation(appId, { operation, input, caller }),
   }, { dispatcher: opts.sessionRuntime, callLog: modelCallLog })
   apps.addLifecyclePart(deploymentModelCalls)
   void appModelCalls.recover().catch((error) => log.warn('app_model_calls_recover_failed', { error: error instanceof Error ? error.message : String(error) }))
-  // A deleted app leaves no session linked to it.
   apps.addLifecyclePart({ activated: async () => {}, removed: (app) => unlinkAppFromSessions(app.id) })
   useAppsForTools({ apps, builder: appBuilder, workflows: appWorkflows, signals: appSignals, modelCalls: appModelCalls, deployments: appDeployments })
   domainEventUnsubscribes.push(
@@ -1192,15 +1023,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   setIntegrationGateway(integrationGateway)
   integrationGateway.onToolsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'tools' }) })
   integrationGateway.onFactsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'facts' }) })
-  // A new server icon is part of the record the clients read, so they read it again.
   integrationIcons.onChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'updated' }) })
   cliSkipLog.onChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'facts' }) })
   integrationGateway.onConnectNeeded((request) => { void events.broadcast('integration.connectNeeded', request) })
   integrationGateway.onCustomServerNeeded((request) => { void events.broadcast('integration.customServerNeeded', request) })
-  // A connection is one person's (§4.1): its events go to that person's clients.
   const integrationConnectionEvents: IntegrationConnectionEvents = {
     connectionChanged: (personKey, event) => {
-      // A sign-in or a disconnect changes the header a session must send, and the tools it sees.
       integrationGateway.invalidate(event.integrationId)
       if (event.connection?.status === 'connected') void integrationGateway.warmFor(event.integrationId, personKey)
       void events.publish(personConnections.of(personKey), 'integration.connectionChanged', event)
@@ -1208,11 +1036,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     authFinished: (personKey, event) => { void events.publish(personConnections.of(personKey), 'host.integrationAuthFinished', event) },
   }
   const integrationConnectionStore = new IntegrationConnectionStore()
-  // Every read of a person's account (docs/adr/0001-standard-authentication.md §3.4):
-  // a host reads with its delegated token for the person; the Solus API with the
-  // person's own token, which their client presented and whose `aud` includes the
-  // account plane (docs/plans/simplify-auth-and-sync.md §3 rule 1). A person's connection
-  // may live in their account (plans/020 §5): it is read per call, and nothing else is held.
   const presentedTokens = apiMode ? new PresentedTokens() : null
   const accountReadsOfServer = new AccountReads({
     origin: () => apiMode ? apiModeConfig().issuer : hostOrganizationsDeps.registration()?.directoryUrl ?? null,
@@ -1220,8 +1043,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     ownToken: (userId) => presentedTokens?.tokenFor(userId) ?? null,
   })
   useAccountReads(accountReadsOfServer)
-  // A signed-in person's settings come from their account (ADR 0007 decision 4): the host
-  // reads them with its token for the person, which is the host owner's account or a member's own.
+  const sharedProjects = new SharedProjects({
+    reads: accountReadsOfServer,
+    owner: () => {
+      const userId = hostOrganizations.owner()?.userId
+      if (!userId) return null
+      const delegated = delegations?.holders().flatMap((holder) => holder.userId === userId && holder.scope !== 'personal' ? [holder.scope.organizationId] : []) ?? []
+      const cloudOrganization = cloudOrganizationId()
+      const organizationIds = [...(cloudOrganization ? [cloudOrganization] : []), ...hostOrganizations.organizations().map((entry) => entry.organizationId), ...delegated]
+      return { userId, organizationIds: [...new Set(organizationIds)] }
+    },
+    scopeFor: ({ userId, organizationId }) => delegations?.holders()
+      .find((holder) => holder.userId === userId && holder.scope !== 'personal' && holder.scope.organizationId === organizationId)?.scope ?? null,
+    now: Date.now,
+  })
+  registerSharedProjectHandlers(server, sharedProjects)
   usePersonSettingsAccount({
     userFor: (personKey) => {
       const id = parseUserKey(personKey)
@@ -1232,16 +1068,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     read: (userId) => accountReadsOfServer.fetch(userId, null, ACCOUNT_SETTINGS_PATH),
   })
-  // The one place a person's credentials are kept and read (docs/plans/access-model.md §2.6).
   const credentialVault = new Vault({ reads: accountReadsOfServer })
   useVault(credentialVault)
   const integrationOAuth = new IntegrationOAuth({
     connections: integrationConnectionStore, integrations, vault: credentialVault, clients: hostIntegrationClients, events: integrationConnectionEvents,
-    // The writes are made below; a registration happens only once the host serves.
     recordRegisteredClient: (integration, clientId) => integrationWrites.recordRegisteredClient(integration, clientId),
   })
-  // Atlassian through its CLI (docs/plans/atlassian-cli-server.md): the host installs the CLI, signs each person in,
-  // and keeps each person's connection in the vault on this host. A setup's changes go to that person's clients.
   const atlassianCliSetups = new AtlassianCliSetups({
     dataDirectory: dataDir(),
     platform: process.platform,
@@ -1251,33 +1083,24 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     host: hostEnvironment(),
     connections: cliConnectionStore({ vault: credentialVault, rows: integrationConnectionStore, integrations, events: integrationConnectionEvents }),
     publish: (personKey, setup) => { void events.publish(personConnections.of(personKey), 'integration.cliSetupChanged', { setup }) },
-    // A refusal is on the row of one of the person's `cli` records.
     needsSignIn: (personKey) => integrations.list(ANY_ORGANIZATION, personKey)
       .some((integration) => integration.auth.kind === 'cli' && integrationConnectionStore.get(integration.id, personKey)?.status === 'needs-sign-in'),
   })
   const integrationConnections = new IntegrationConnections({
     store: integrationConnectionStore, integrations, vault: credentialVault, clients: hostIntegrationClients, oauth: integrationOAuth, events: integrationConnectionEvents,
     cliSetups: atlassianCliSetups,
-    // The Solus GitHub app's token, read as the person, is GitHub's MCP server's credential (§13.1).
     firstPartyCredential: async (_client, personKey) => {
       const token = await withUserScope(personKey, () => githubCredentials().accountToken())
       return token ? { token: token.accessToken, label: token.login ?? null } : null
     },
   })
   integrationGateway.useCredentials(integrationConnections)
-  // The agent profile (plans/020-agent-profile.md): one owner applies a person's
-  // files, registry skills, and MCP servers to their seats, or to the host's own
-  // homes on a host they own; a pull reads it from their account.
-  // Registry skills are downloaded once per host and written into each person's homes as files.
   const registrySkills = new RegistrySkillCache(join(dataDir(), 'registry-skills'))
   const profileSeat = (target: AgentProfileTarget): Seat => target.kind === 'owner' ? HOST_LOGIN_SEAT : memberSeat(target.userId, target.name)
   const profiles = new AgentProfileManager({
     sourceHomes: hostProfileHomes,
-    // Where the person's agent reads: a member who is their own Linux user runs with
-    // the CLI's own `~/.claude` and `~/.codex` in their home; elsewhere the seat folder.
     homeFor: (target, provider) => {
       const seat = profileSeat(target)
-      // An Antigravity profile keeps its global skills under `config` (docs/plans/antigravity-provider.md §7.1).
       if (provider === 'antigravity') return antigravityProfileFilesHome(seats.homeFor(seat, provider))
       if (memberUsers && seat.kind === 'user') return join(memberUserOf(seat).home, provider === 'claude-code' ? '.claude' : '.codex')
       return seats.homeFor(seat, provider)
@@ -1296,11 +1119,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
   })
   registerSeatHandlers(server, { seats, connector: seatConnector, profiles, agentAuth, providerInstancesChanged: broadcastProviderInstancesChanged })
-  /**
-   * The organization a member's personal records belong to on this host, for a pull
-   * no principal asked for: the organization this host acts for them in, else the
-   * one it was provisioned for. A member of none has no profile here yet.
-   */
   const memberProfileTarget = (userId: string): AgentProfileTarget | null => {
     const held = delegations?.holders().find((holder) => holder.userId === userId && holder.scope !== 'personal')?.scope
     const organizationId = (held && held !== 'personal' ? held.organizationId : null) ?? cloudOrganizationId()
@@ -1317,16 +1135,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if (target) await profiles.integrationRemoving(target, integration)
     },
   }
-  // Settings, the agent, and Found write integration records through one writer.
   const integrationWrites = new IntegrationWrites({ store: integrations, events, profile: integrationProfile, gateway: integrationGateway, connections: integrationConnections, oauth: integrationOAuth })
-  // The agent adds and connects a service from the same catalog and create path as Settings (§13.2).
+  installProjectServers({ store: integrations, writes: integrationWrites })
   installConnectIntegrationTool({
     catalog: integrationCatalog,
     create: (principal, owner, request) => integrationWrites.addServer(principal, owner, request),
   })
-  // The agent changes one project's servers through the same writer (docs/plans/project-mcp-servers.md).
   installMcpServerTools({ store: integrations, writes: integrationWrites, askToConnect: (integration, sessionId) => reportIntegrationConnection(integration, sessionId) })
-  // The MCP servers on this host's loopback follow the running-servers list once it exists (mcp-first-class.md §9).
   const localMcpServers = new LocalMcpServers({
     integrations: () => integrations.listAnyOwner(ANY_ORGANIZATION),
     gateway: integrationGateway,
@@ -1336,15 +1151,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     store: integrations,
     writes: integrationWrites,
     connections: integrationConnections,
-    // Codex reads its own files, with its rule for a trusted project (mcp-first-class.md §8.1).
     codexLayers: codexBackend ? async (cwd) => (await getCodexAppServerClient().request('config/read', { includeLayers: true, cwd })).layers ?? [] : undefined,
     local: localMcpServers,
-    // Codex writes its own config (`config/value/write`), so Solus does not race it on its file (§8.8).
     configWrites: new ConfigWrites({
       codexWrite: codexBackend ? async (keyPath, value, filePath) => { await getCodexAppServerClient().request('config/value/write', { keyPath, value, mergeStrategy: 'replace', filePath }) } : undefined,
     }),
   })
-  // An agent gives a server it installed for its CLI to every agent, through the same add as Found (§8.7).
   installAddMcpServerTool({
     found: foundServers,
     start: (integrationId, starter) => integrationGateway.startProcess(integrationId, starter),
@@ -1354,25 +1166,19 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const guides = new ReviewGuideJobs((event) => publishGuideStatus(events, event), { pr: prGuideSource, local: localGuideSource })
   registerReviewHandlers(server, opts.sessionRuntime, events, guides)
   registerAutomationHandlers(server)
-  // Isolated automations use the same headless SessionRuntime lifecycle as normal
-  // background sessions, so their live transcript can be opened mid-run.
   setAutomationBackgroundSessionDispatcher(({ automationId, automationName, runId, ...o }) => opts.sessionRuntime.dispatch.startUnattendedSession({ ...o, startedBy: { kind: 'automation', automationId, runId }, automationName }))
   setAutomationWorktreeCreator((prompt, cwd, abortSignal, preferences, organizationId) => (
     opts.sessionRuntime.checkouts.createNamed(cwd, prompt, opts.sessionRuntime, abortSignal, preferences, organizationId)
   ))
-  // Push every automation mutation (saves, deletes, run transitions — incl.
-  // background scheduler fires) to all connected clients so the UI stays live.
   setSessionOrchestration(orchestrator)
   const introducedHosts = new IntroducedHosts(fetch, Date.now, {
     installationId: getInstallationId,
     name: hostDisplayName,
-    // The introduced host keeps the first one that answers as this host.
     urls: async () => (await advertisedRoutes(host, actualPort)).map((route) => route.url),
     issueToken: issueSessionToken,
     revokeDevice,
     identityKey: () => hostIdentity().publicKey(),
   })
-  // An account client in this process (the desktop) presents its token here; the host acts from what it presents.
   const localClient = new LocalClientDoor({
     hostId: () => registrar.current()?.hostId ?? null,
     needsRegistration: () => !apiMode && registrar.needsRegistration(),
@@ -1381,12 +1187,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     delegations: () => apiMode ? null : delegations,
     organizationIds: () => hostOrganizations.organizations().map((entry) => entry.organizationId),
     onEstablished: () => runnerDelivery?.retryWaiting(),
-    // The signed-in account is the host's user; signed out, the local user is (ADR 0001 rule 8).
     onOwnerIdentity: (owner) => { if (!apiMode) void followHostAccount(getDatabase(), owner) },
   })
-  // A registered host that is not linked is reached on the local network (ADR 0001 §2.2 rule 9).
-  // Account reach (docs/plans/host-reach.md §3): the person's directory, and an
-  // one-hour token for one other host, both with this host's delegation for them.
   const accountReach = (actor: ReachActor): AccountReach | null => {
     const held = delegations
     if (apiMode || !held) return null
@@ -1407,15 +1209,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       },
     }
   }
-  // The owner reaches other hosts through their personal delegation and the introduced hosts (host-reach.md §3.2).
   const ownerReach = (): ReachRequest => {
     const owner = delegations?.holders().find((holder) => holder.scope === 'personal')
     return { account: owner ? { userId: owner.userId, scope: 'personal' } : null, isOwner: true }
   }
-  // A caller's reach: the owner's own, a member's organization, and nothing for anyone else.
   const reachOf = (principal: Principal): ReachRequest | null => reachOfPrincipal(principal, ownerReach)
-  // The person an agent tool reaches for: the calling session's current turn, or an outside
-  // app's person. Null for the host's own turn, which has no person.
   const reachingPrincipal = (caller: ReachCaller): Principal | null => {
     if ('principal' in caller) return caller.principal
     const actor = opts.sessionRuntime.activeRunRequests.get(caller.sessionId)?.actor
@@ -1426,7 +1224,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const pairApprovals = new PairApprovals()
   domainEventUnsubscribes.push(registerPairApprovalHandlers(server, pairApprovals, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
   setHostPairingTools(hostPairings)
-  // The cloud machine and organization tools act as the person of the turn, with the token this host holds for them (plans/035 §5).
   setCloudMachineTools({
     reads: accountReadsOfServer,
     holders: () => apiMode ? [] : delegations?.holders() ?? [],
@@ -1435,8 +1232,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     accountOrigin: () => hostOrganizationsDeps.registration()?.directoryUrl ?? null,
   })
   const remoteHosts = new RemoteHosts(accountReach, introducedHosts, () => registrar.current()?.hostId ?? null, () => lanDiscovery.discoverServers(), getInstallationId, forwardedHosts, fetch, hostPairings, readHostList)
-  // This host introduces the machines it holds to each other, so a machine that no
-  // device reaches still joins the person's other machines (host-reach.md §4.4).
   const hostIntroductionsAllowed = () => !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
   const mesh = hostMesh({
     self: () => ({
@@ -1461,7 +1256,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const meshHosts = () => { if (hostIntroductionsAllowed()) mesh.run() }
   registerHostPairingHandlers(server, hostPairings, remoteHosts, meshHosts)
   registerSessionLineageHandlers(server, opts.sessionRuntime, remoteHosts, reachOf)
-  // A session continues on another host: this host, its source, runs the continuation (docs/plans/continue-on-another-host.md).
   const continuationReach = (actor: Actor): ReachRequest => reachOf(actor.principal) ?? { account: null, isOwner: false }
   const sessionContinuations = new SessionContinuations({
     activity: (sessionId) => continuationActivity(opts.sessionRuntime, sessionId),
@@ -1484,7 +1278,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   setContinueOnHostTool({ continuations: sessionContinuations, targets: continuationTargetsFor, actorOfSession: (sessionId) => opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR })
   domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.installationId)))
   setRemoteHosts(remoteHosts)
-  // One scan of this host's LAN and tailnet: the Add host dialog reads it, and so does list_hosts.
   const discoverNearby = () => discoverNearbyServers({ discoverLan: () => lanDiscovery.discoverServers(), boundPort: actualPort, ownInstallationId: getInstallationId() })
   setHostDiscovery(discoverNearby)
   registerIntegrationHandlers(server, {
@@ -1498,20 +1291,17 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     getServerInfo: () => ({ host, port: actualPort }),
     writes: integrationWrites,
     found: foundServers,
-    // The other hosts an MCP discovery asks for the caller (mcp-first-class.md §8.9).
     remote: { hosts: remoteHosts, reachOf },
     hostLabel: hostDisplayName,
     local: localMcpServers,
     cliSetups: atlassianCliSetups,
   })
   setSessionController({
-    // fork_session reads sessions as the person the calling turn works for.
     fork: {
       runtime: opts.sessionRuntime,
       readsFor: (principal) => sessionReadsFor(server, { clientId: 'agent-tool', principal }),
       announce: announceFork,
     },
-    // start_sessions reads this host's usage to choose the fallback model.
     providerUsage: {
       usage: opts.sessionRuntime.usageLimits,
       held: opts.sessionRuntime.rateLimitPark.rateLimits,
@@ -1520,16 +1310,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     permissionModeFor: (sessionId) => opts.sessionRuntime.activeSessions.get(sessionId)?.runInput?.permissionMode ?? opts.sessionRuntime.sessionPermissionModes.get(sessionId),
     codebaseIdFor: (sessionId) => opts.sessionRuntime.sessionFolders.codebaseIdOf(sessionId),
-    // A turn, or an outside app's call, reaches other hosts for its own person by `reachOf`
-    // (host-reach.md §3.2; plans/035 §0.6): the owner through their personal delegation and
-    // the introduced hosts; a member only through their organization; anyone else not at all.
-    // The host's own turn, with no person, reaches as the owner.
     reachRequestFor: (caller): ReachRequest | null => {
       const principal = reachingPrincipal(caller)
       return principal ? reachOf(principal) : ownerReach()
     },
-    // The same people and scopes read their organizations' Solus APIs: the owner every
-    // organization this host holds a delegation for, a member only their own.
     organizationApisFor: (caller) => {
       const held = delegations
       return held ? organizationApisOf(reachingPrincipal(caller), held.holders(), (userId, scope) => held.apiClient(userId, scope)) : []
@@ -1566,8 +1350,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return session ? opts.sessionRuntime.backgroundTasks.markAwaited(sessionId, session.agentSessionId, taskIds, waiting, opts.sessionRuntime.backendFor(session.backendId)) : null
     },
   })
-  // A person deciding on a plan a session it sent work to wrote, from that card.
-  // The decision drives the other session, so the caller must be allowed to.
   server.register('decideSessionPlan', async (args, ctx) => {
     const [sessionCtx, targetSessionId, decision, comment] = args
     await assertRpcAccess('stopSession', ctx.principal, [targetSessionId], shares)
@@ -1576,8 +1358,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('stopSession', async (args, ctx) => {
     const [sessionId] = args
     if (!sessionId.trim()) throw new Error('stopSession requires a session id')
-    // A person's Stop also ends what would wake the agent later
-    // (docs/plans/pr-watch.md §7). A host stop, as when a plan is accepted, does not.
     await stopSessionPullRequestWatches(sessionId)
     return opts.sessionRuntime.stopSession(sessionId, ctx.actor)
   })
@@ -1598,17 +1378,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (!sessionId.trim()) throw new Error('continueSetupLocally requires a session id')
     return opts.sessionRuntime.launcher.continueSetupLocally(sessionId)
   })
-  // Local, in-process automation scheduler. Fires time-based triggers while the
-  // app is open and catches up missed fires on launch (local-only by design).
   startMetricsRollover(() => getServerSettings().metricsRetentionDays)
-  // Set below once this host can act for its owner at the Solus API.
   let insightPull: InsightPull | null = null
   registerObservabilityHandlers(server, { sessionRuntime: opts.sessionRuntime, insightPull: () => insightPull })
   registerProjectConfigHandlers(server)
   const historyPrewarm = new HistoryPrewarm(opts.sessionRuntime)
   registerSessionDirectoryHandler(server, historyPrewarm)
-  // The phone's session list as a snapshot and the changes after it (docs/plans/mobile-session-shell.md §5).
-  // Published host events and the personal changes that no connection may hear move its keys.
   const sessionShell = new SessionShell({
     reads: sessionShellReads(server),
     publish: (clientId, changes) => { void events.publish(clientId, 'sessionShell.changed', changes) },
@@ -1616,7 +1391,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionsStartedBy: async (automationId) => (await listRuns(automationId)).flatMap(run => run.sessionId ? [run.sessionId] : []),
     sessionsLastActiveBetween: sessionIdsLastActiveBetween,
   })
-  // A session leaves the list 30 days after its last activity, with no event: check once an hour.
   const sessionShellIdleCheck = setInterval(() => { void sessionShell.checkIdleSessions() }, 60 * 60_000)
   sessionShellIdleCheck.unref?.()
   sessionShell.attentionChanged(opts.sessionRuntime.attention.list())
@@ -1629,25 +1403,19 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onPinnedSessionChanged((change) => sessionShell.sessionChanged(change.sessionId)),
     () => clearInterval(sessionShellIdleCheck),
   )
-  registerSessionShellHandler(server, sessionShell)
-  // A turn changes the provider file: read the session's first page again before it is next opened.
+  registerSessionShellHandler(server, sessionShell, historyPrewarm)
   opts.sessionRuntime.on('session-status', (event: HostEventMap['session.statusChanged']) => {
     if (event.status === 'completed' || event.status === 'failed' || event.status === 'interrupted') historyPrewarm.afterTurn(event.sessionId)
   })
   registerCodebaseHandlers(server, opts.sessionRuntime.sessionFolders, opts.sessionRuntime.taskFolders)
   registerTasksHandlers(server)
   registerOutboxHandlers(server)
-  // Any host can own tasks (and their works), so the owner-side appliers
-  // register unconditionally.
   registerTaskOutboxApplier()
   registerWorkOutboxApplier()
   registerAtlassianHandlers(server)
   registerVaultHandlers(server)
   setAtlassianOAuthCompletedListener((event) => events.broadcast('atlassian.oauthCompleted', event))
   setConnectionConnectNeededListener((request) => events.broadcast('connection.connectNeeded', request))
-  // A config write from an agent tool converges every mounted client the same
-  // way one made in Settings does. Personal settings and the agent profile live
-  // on the person's clients, so the tools ask one of them (docs/settings.md).
   const personalRequests = new PersonalRequests(personConnections, {
     sourceClientIdOf: (id) => opts.sessionRuntime.activeRunRequests.get(id)?.sourceClientId,
     actorOf: (id) => opts.sessionRuntime.actorOfSession(id),
@@ -1676,7 +1444,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     prSync,
     isSessionBusy: isBusyForPullRequestSettlement,
   })
-  // The PR guide tools start runs through the same owner as the prGenerateGuides RPC.
   installPullRequestGuideToolHost({
     guides,
     dispatcher: opts.sessionRuntime,
@@ -1687,7 +1454,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
   })
   registerChecksHandlers(server)
-  // The clients that run on one seat; a seat's facts go to them and nobody else.
   const clientsForSeat = (seat: Seat): string[] =>
     [...ws.sessions.values()].filter((session) => seatKey(seatFor(actorFor(session.principal))) === seatKey(seat)).map((session) => session.clientId)
   const usageWatches = registerUsageHandlers(server, {
@@ -1722,7 +1488,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
   registerSessionReadStateHandlers(server)
-  // A host is the person's home while they are signed out (docs/plans/person-state.md §3).
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
@@ -1747,7 +1512,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
     send: (message) => { if (!supervisor) throw new Error('No update supervisor.'); supervisor.send(message) },
   }, supervisor?.support ?? { supported: false, reason: 'Start a supported installation through solus start or solus-server to enable remote updates.', operation: null })
-  /** This server stops so that the supervisor starts the new version: its clients come back to that one. */
   let isStoppingForUpdate = false
   const stopSupervisor = supervisor?.subscribe((message) => {
     if (message.type === 'solus:update-status') {
@@ -1760,27 +1524,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   })
   phaseDone('update_services_ready')
-  // Restore receipts before scheduled work or client admission can add requests.
   await interruptOwnSessionExecutions(Date.now())
   const interruptedSessions = await interruptSweep
   orchestrator.recover()
-  // A session on another host did not stop with this host: each such host says where the exchanges
-  // this host restored stand now. The sender's person reaches it, as the sender's tool call did.
   void orchestrator.resumeRemote(async (senderSessionId, hostId) => {
     const host = await connectRemoteHost(hostId, senderSessionId ? { sessionId: senderSessionId } : null)
     return 'error' in host ? null : host
   })
   if (interruptedSessions) orchestrator.reportChildrenInterruptedByRestart(interruptedSessions)
   startAutomationScheduler()
-  // A call or a build that was in progress when the host last stopped did not finish; then the app schedules and the runs start.
   void Promise.all([failInterruptedCalls(Date.now()), failInterruptedBuilds()])
     .catch((err) => log.warn('app_calls_recovery_failed', { error: err instanceof Error ? err.message : String(err) }))
     .then(() => {
       appSchedules.start()
-      // Each run that was in progress starts again from its receipts, and each sleeping run gets its wake.
       appWorkflows.start()
     })
-  // A policy with `updates.mode: off` manages this host's updates (plans/030 §6.8).
   function assertUpdatesAllowed(): void {
     const rule = hostPolicies().hostSetting('updates')
     if (rule?.value.mode === 'off') throw new PolicyRefusedError('UPDATES_MANAGED', `${rule.source.document.organization.name} manages Solus updates.`)
@@ -1797,12 +1555,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     publish: (status) => { events.broadcast('host.modelProfilesChanged', status) },
     onProfilesChanged: () => { void hostUpdates.refreshProviders() },
   })
-  // Claude Code and an ACP agent report models the published list does not know; clients read them from the metadata.
   for (const id of opts.sessionRuntime.getBackendIds()) {
     opts.sessionRuntime.backendFor(id).on('models-reported', () => { events.broadcast('host.modelProfilesChanged', modelProfiles.status) })
   }
   server.register('modelProfilesStatus', () => modelProfiles.status)
-  // An agent that reports its models only when a session opens is asked again at boot and when a person refreshes the list.
   const refreshAllReportedModels = () => Promise.all(opts.sessionRuntime.getBackendIds().map((id) => refreshReportedModels(opts.sessionRuntime.backendFor(id))))
   server.register('modelProfilesRefresh', async () => (await Promise.all([modelProfiles.refresh(), refreshAllReportedModels()]))[0])
   server.register('modelProfilesCheck', () => modelProfiles.checkIfStale())
@@ -1822,7 +1578,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     adopt: (sessionId, path, addToCodebase) => {
       return opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, addToCodebase, opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR)
     },
-    // The project, codebase, sharing, and host tools send the RPC of a person's client, through its gate.
     rpc: {
       listProjects: (args, caller) => server.handle('listProjects', args, caller),
       projectConfigLoad: (args, caller) => server.handle('projectConfigLoad', args, caller),
@@ -1841,8 +1596,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
     },
   })
-  // A Run on prompt copies its repository before its run starts (docs/run-on.md).
   opts.sessionRuntime.launcher.prepareDispatchCheckout = setup.prepareDispatchCheckout
+  registerProjectSetupHandlers(server, setup.prepareDispatchCheckout)
   opts.sessionRuntime.useSessionSync(new SessionSync(opts.sessionRuntime, {
     repositories: sessionRepositories,
     providerInstalled: async (provider) => {
@@ -1874,7 +1629,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         return answer.status === 'ready' ? answer.url : null
       }
       return chooseSessionRepositorySource(decision.allowed && readAccess
-        // A refused local head is not in the cloud history. With no `have`, the cloud source does not answer `diverged`.
         ? cloudRequest => fetchSessionArtifacts(readAccess, codeUrl, localPath, { ...cloudRequest, have: sessionPusher?.refusedHead(sessionId) ? null : cloudRequest.have }) : null,
       async (hostRequest) => {
         if (!sourceHostId && !decision.allowed && decision.reason === 'person-not-signed-in') throw new SessionSyncError('not-signed-in', 'Sign in or connect to the last run host.')
@@ -1888,7 +1642,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         }
       }, request)
     },
-    // The source that served a pull hears that this host holds the newer copy now (decision 14).
     sessionNewerCopy: async (sourceHostId, sessionId, actor) => {
       const target = await remoteHosts.find(reachOf(actor.principal) ?? { account: null, isOwner: false }, sourceHostId)
       if ('error' in target) return
@@ -1899,7 +1652,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     prepareCheckout: setup.prepareDispatchCheckout,
     claimSession: (sessionId, principal, isProject) => shares.claimSession(sessionId, principal, { shareWithOrganization: isProject }),
     adoptFolder: async (sessionId, path, actor) => { await opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, true, actor) },
-    // A pushed continuation reads the bundle that `sessionRepositoryReceive` stored (decision 5).
     receivedBundle: (transferId, sessionId) => sessionBundleReceipts.receivedBundlePath(transferId, sessionId),
   }))
   opts.sessionRuntime.launcher.dispatchCheckoutPathOf = setup.dispatchCheckoutPathOf
@@ -1909,10 +1661,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       ? { ok: false, isLocal: true, checks: [{ name: 'ssh', ok: false, detail: 'This target is this Solus host. Its devices already appear under This machine.' }] }
       : new SshDeviceHost(config, { run: runDeviceCommand, spawn: spawnHelper }).test()),
   })
-  // Browser pages are server-owned so an agent addresses the same page the user
-  // sees, and keeps addressing it after the pane closes. A headless host still
-  // registers the domain: it can discover targets and hold pages, and reports
-  // `no-surface` rather than pretending to drive one.
   const browserRegistry = registerBrowserHandlers(server, { events, frames: browserFrames, checkouts: opts.sessionRuntime.checkouts, resources: shares })
   opts.sessionRuntime.checkouts.onChange((change) => {
     void events.broadcast('git.checkoutChanged', change)
@@ -1925,11 +1673,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     principal,
   }))
 
-  // Attention: expose the active per-session entries and push every change. Each
-  // client receives the full list of the sessions it can open (plan 004 item 5).
   server.register('listAttention', async (_args, ctx) => attentionVisibleTo(ctx.principal, opts.sessionRuntime.attention.list(), shares))
 
-  // Filtering is async; the chain keeps each client's snapshots in the order the changes happened.
   let attentionDelivery = Promise.resolve()
   opts.sessionRuntime.attention.onChange((entries) => {
     sessionShell.attentionChanged(entries)
@@ -1941,20 +1686,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   setVoiceModelStatusListener((status) => events.broadcast('voice.modelStatusChanged', status))
 
-  // One publish per watching client. Two panes on one renderer are one client
-  // and receive one payload; desktop and web are two, with the same payload.
   const streamedProse = new StreamedProse()
   opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
-    // A broadcast event is a change to the session's history; one aimed at a single client is not.
     if (!to) touchTranscript(sessionId)
     const wireEvent = projectSessionEvent(event)
     if (!wireEvent) return
     let clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
     if (to?.only) clients = clients.filter((clientId) => clientId === to.only)
     const projectedEvent = streamedProse.project(sessionId, wireEvent, clients, !to)
-    // Measure the projected event — the payload that actually ships to clients.
-    // Serializing the raw event would re-inflate the tool bodies projection
-    // exists to strip, on every single event.
     if (isDebugEnabled()) {
       const details = {
         sessionId,
@@ -1964,7 +1703,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if ('toolName' in event && event.toolName) Object.assign(details, { toolName: event.toolName })
       log.debug('session_event_bytes', details)
     }
-    // The watchers are the session's room: each is checked on its first event, not on every token.
     if (clients.length) {
       const cursor = opts.sessionRuntime.eventCursor(event)
       events.publishToRoom({ kind: 'session', id: sessionId }, clients, 'session.eventReceived', { sessionId, event: projectedEvent, ...(cursor && { cursor }) })
@@ -1980,51 +1718,33 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.on('session-index-updated', (event: SessionIndexUpdatedEvent) => {
     events.broadcast('session.indexChanged', event)
   })
-  // Global session-status feed: agent-conversation cards track sessions no
-  // client is watching.
   opts.sessionRuntime.on('session-status', (event: HostEventMap['session.statusChanged']) => {
     events.broadcast('session.statusChanged', event)
     if (event.status === 'running') sessionPusher?.running(event.sessionId)
-    // A turn started or settled: the room's "whose turn" line follows the status,
-    // and so does the roster row of everyone who has the session focused.
     publishSessionPresence(event.sessionId)
     if (presence.isSessionFocused(event.sessionId)) publishHostPresence()
-    // A settled turn is mirrored at once, so the cloud copy is whole when the session goes quiet.
     touchTranscript(event.sessionId)
     if (event.agentSessionId && !isSessionBusyStatus(event.status)) void transcriptMirror.flushNow(event.sessionId)
-    // A turn that ended may have pushed a branch or opened a pull request (docs/plans/pr-sync.md §3.4).
     if (event.status === 'completed' || event.status === 'background' || event.status === 'failed' || event.status === 'interrupted') {
       void prSync.turnEnded(event.sessionId).catch((error) => log.warn('pr_sync_turn_end_failed', { sessionId: event.sessionId, error: String(error) }))
     }
   })
-  // A message-mode question was asked or settled, or the input that waits
-  // changed between a permission and a question: the status is unchanged, so
-  // nothing a turn's end does runs again. Only readers of the feed learn of it.
   opts.sessionRuntime.on('session-question', (event: HostEventMap['session.statusChanged']) => {
     events.broadcast('session.statusChanged', event)
   })
-  // A separate topic: the activity changes many times in a turn, and nothing a status change does runs again for it.
   opts.sessionRuntime.on('session-activity', (event: HostEventMap['session.activityChanged']) => {
     events.broadcast('session.activityChanged', event)
   })
   opts.sessionRuntime.on('watchers-changed', (sessionId: string) => publishSessionPresence(sessionId))
 
-  // Cloud machine routes, host account registration, and the
-  // verifier for its grants. All three exist on every host; only a linked host uses them.
-  // The workspace service has none of them (cloud-service-model.md §15): its one
-  // verifier trusts the cloud issuer for `SOLUS_API_AUDIENCE`, and it never links.
   const isTunnelRequest = (incoming: IncomingMessage): boolean =>
     tunnelPort !== 0 && incoming.socket.localPort === tunnelPort
-  // One verifier per registration: it follows the registration record, and a host
-  // with none treats every grant as a stranger's. The link plays no part.
   let tokenVerifier: AccessTokenVerifier | null = workspaceTokenVerifier(apiMode)
   const verifyHostAccessToken = (token: string): Promise<TokenVerdict> => tokenVerifier
     ? tokenVerifier.verify(token)
     : Promise.resolve({ ok: false, reason: 'not-linked' })
   let runnerDelivery: RunnerDelivery | null = null
   let delegations: Delegations | null = null
-  // An outside app's organization may allow only some apps, and a member's app stops when
-  // the member loses access: the host acts for them only while it can renew their token (plans/035 §0.3).
   const memberAccessCache = new Map<string, number>()
   installAppAccessChecks({
     appDenial: (app, approver) => hostPolicies().forWork(approver.kind === 'member' ? approver.organizationId : LOCAL_POLICY_ORGANIZATION_ID).appDenial(app)?.message ?? null,
@@ -2042,30 +1762,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       }
     },
   })
-  // A registration again under the same host id is a new generation with a new OAuth client.
   const registrationKey = (registration: HostRegistration | null) => registration ? `${registration.hostId}:${registration.generation}` : null
   let registeredKey = registrationKey(readStoredRegistration())
   let uplinkManager: UplinkLinkManager
   const followRegistration = (registration: HostRegistration | null): void => {
     if (apiMode) return
     tokenVerifier = tokenVerifierFor(registration)
-    // A cloud machine's registration names the organization it works for (organization-scope §3, R9).
     adoptRegistration(registration)
-    // Another registration is another OAuth client: nothing the old one held acts for anyone now.
     if (registrationKey(registration) !== registeredKey) delegations?.clear()
     registeredKey = registrationKey(registration)
-    // The registration ended (removed from the account, or superseded): the host is linked to
-    // nobody, so its user is local again and it keeps nothing of theirs (docs/plans/cloud-vault.md §2.5).
     if (!registration) void followHostAccount(getDatabase(), null)
     runnerDelivery?.registrationChanged()
     hostOrganizations.registrationChanged()
-    // A tunnel belongs to the registration it was made for.
     uplinkManager?.registrationChanged(registration)
-    // The owner's client in this process presents a token for the new registration, or registers the host again.
     localClient.registrationChanged()
   }
-  // What `uplinkStatus` answers: the registration, and apart from it, the link.
-  /** Set once the webhook services exist; an online link before then asks again through the next online. */
   let drainWebhooks: (reason: WebhookDrainReason) => void = () => {}
   const uplinkStatus = () => ({ registration: registrar.status(), link: uplinkManager.status() })
   const broadcastUplinkStatus = () => { if (uplinkManager) events.broadcast('host.uplinkStatusChanged', uplinkStatus()) }
@@ -2078,7 +1789,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onStatusChanged: broadcastUplinkStatus,
     isDesktopApp: () => detectInstallKind() === 'desktop',
     holdsWork: async () => {
-      // The index may still find sessions on this disk; an answer now could be wrong.
       if (sessionRecordsIndexing()) throw new HostRegistrationError('register-rejected', 'This server is still reading its session history. Try again in a moment.')
       return hasSessionRecords()
     },
@@ -2092,17 +1802,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     controlToken: () => registrar.controlToken(),
     proxiedPort: () => tunnelPort,
     connector: uplinkConnector,
-    // Report the observed connector state when it changes.
     onStatusChanged: broadcastUplinkStatus,
     onOnline: (reason) => drainWebhooks(reason),
   })
   followRegistration(registrar.current())
-  // A registered host shared with an organization delivers its cloud-owned writes and
-  // its session records to the organization's workspace service (§16).
   hostOrganizationsDeps.registration = () => registrar.current()
   hostOrganizationsDeps.credential = () => registrar.credential()
   hostOrganizationsDeps.registrationRefused = () => { void registrar.check() }
-  // A managed machine holds itself awake while it has work, and tells the control plane when to wake it (plan 004 item 3).
   const managedHostActivity = new ManagedHostActivity({
     isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake(),
     nextDueAt: nextAutomationDueAt,
@@ -2110,7 +1816,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     registration: () => registrar.current(),
     credential: () => registrar.credential(),
   })
-  // The phone's Live Activity while the phone is suspended: this host reports its rows to the control plane.
   const liveActivityRelay = new LiveActivityRelay({
     statusOf: (sessionId) => opts.sessionRuntime.statuses.liveActivityStatus(sessionId),
     registration: () => registrar.current(),
@@ -2122,23 +1827,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.on('session-status', reportLiveActivityStatus)
   opts.sessionRuntime.on('session-question', reportLiveActivityStatus)
   if (!apiMode) {
-    // The host's user (plans/012 §1): its `local` id is minted once, before any
-    // client connects. The Solus API has no host user.
     useHostUser(hostUserSettings())
-    // How this host acts for people (docs/adr/0001-standard-authentication.md §3.4): a
-    // refused token means the person may no longer work here in that scope — a
-    // sign-out ended the client grant, or a removal or detach — and it ends everything
-    // there: their runs stop, their automations pause, and what their work left
-    // undelivered is dropped. A personal delegation carries only account reads; the
-    // owner's own work runs on none, so nothing else stops.
     const hostDelegations = new Delegations({
       registration: () => registrar.current(),
       credential: () => registrar.credential(),
       controlToken: () => registrar.controlToken(),
       onRevoked: (userId, scope, refusal) => {
-        // The owner's client in this process presents again once the delegation is gone: another grant of theirs that is still signed in makes it again.
         queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
-        // Credentials the delegation brought, and sessions opened with them, end with it (ADR 0001 rule 5).
         credentialVault.forgetAll()
         void integrationGateway.close()
         if (scope === 'personal') {
@@ -2158,18 +1853,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       },
       onEstablished: (userId, scope) => {
         sessionPusher?.established()
-        // A person's client presented on this machine (a cloud machine has no local client):
-        // rows that waited for someone to deliver them as go now, not at the next five-minute poll.
         runnerDelivery?.retryWaiting()
         if (scope !== 'personal') return
         void integrationConnections.recheckCloud(userId)
-        // The owner's account can be read now: what the link could not upload yet moves into it (docs/plans/cloud-vault.md §2.5).
         if (currentHostUser()?.account?.accountId === userId) {
           void credentialVault.settleLinked(userId)
           void profiles.pullQuietly({ kind: 'owner' })
         }
       },
-      // The owner's delegations derive from their sign-in in this process: one missing here or on the account plane is made again from it.
       renew: (userId) => userId === hostOrganizations.owner()?.userId ? localClient.renew() : Promise.resolve(),
     })
     delegations = hostDelegations
@@ -2179,16 +1870,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       hostId: () => registrar.current()?.hostId ?? null })
     opts.sessionRuntime.dispatch.refusedHead = sessionId => sessionPusher?.refusedHead(sessionId) ?? null
     sessionPusher.resume()
-    // A member the host object removed may act here no more: their credentials leave
-    // the disk and their sessions stop, as when their delegation ends.
     memberUsers?.watch(({ added, removed, layoutChanged }) => {
-      // The folders were named after boot (the script ran late), or changed: start
-      // members with the switch it names, and give them the plugin where they can read it.
       if (layoutChanged) {
         useMemberSwitch(memberUsers.layout()?.switch ?? null)
         void syncBundledPlugins()
       }
-      // Their connections stop showing "Setting up your workspace" (docs/plans/member-isolation.md §8.1).
       for (const { userId } of added) events.broadcast('connection.memberWorkspaceReady', { userId })
       for (const { userId } of removed) {
         identities.revoke(userId)
@@ -2198,7 +1884,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         }
       }
     })
-    // Insights across hosts (docs/plans/insights-across-hosts.md): the owner's turns other hosts ran.
     insightPull = new InsightPull({
       userId: () => hostOrganizations.owner()?.userId ?? null,
       hostId: () => registrar.current()?.hostId ?? null,
@@ -2219,19 +1904,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       transcriptMirror,
       interruptSweep,
     })
-    // A standing change (a share made, a policy edited) is the moment to ask for grants again.
     domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
-      // Registered: the host's user becomes the owner's account, and its rows follow (U5).
       if (standing?.owner) {
         void followHostAccount(getDatabase(), standing.owner)
       }
-      // The registration status names the account it belongs to.
       broadcastUplinkStatus()
-      // The owner's client in this process presents its token again when a delegation is missing.
       localClient.standingChanged(standing?.owner?.userId ?? null)
     }))
-    // Organization runs on a cloud machine (organization-vms §3, §4): the host acts
-    // for the person behind each turn, and its tools use the Solus API as them.
     turnAdmission.delegations = hostDelegations
     remoteToolOperations = (sessionId) => {
       const actor = hostDelegations.actorOf(sessionId)
@@ -2239,8 +1918,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return remoteWorkspaceOperations(hostDelegations.apiClient(actor.userId, { organizationId: actor.organizationId }))
     }
   }
-  // What a token a person's client presents here makes: a host's delegations for them,
-  // or, in the Solus API, the token kept to read their account with (`PresentedTokens`).
   const heldDelegations = delegations
   const establishPresented = heldDelegations
     ? (token: string, scope: DelegationScope) => heldDelegations.establish(token, scope)
@@ -2255,15 +1932,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     delivery: () => ({ backlog: deliveryBacklog(), error: runnerDelivery?.currentStatus().error ?? null }),
   })
 
-  // Webhooks (docs/plans/webhooks.md): the receiver and its actions. Agents run only
-  // on hosts, so the Solus API has no receiver (§2.1).
   const webhookFacts = {
     hostId: () => registrar.current()?.hostId ?? null,
     forwarderSecret: () => uplinkManager?.forwarderSecret() ?? null,
     isPausedByAdmin: (webhookId: string) => hostOrganizations.isWebhookPausedByAdmin(webhookId),
     organizationRefusal: (organizationId: string, work: { unverified: boolean }) => unattendedOrganizationRefusal(hostOrganizations.organization(organizationId)?.hostRules ?? null, hostPolicies().forWork(organizationId), work.unverified)?.message ?? null,
   }
-  // A webhook's `call_app` action runs an app mutation as the app's owner (docs/plans/apps.md §8).
   const webhooks = createWebhookServices(opts.sessionRuntime, webhookFacts, async ({ appId, operation, data, webhookId }) => {
     await apps.callOperation(appId, operation, webhookInput(data), { kind: 'webhook', webhookId }, null)
   })
@@ -2273,7 +1947,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     takeSecretRef: (secretRef, sessionId) => takeSecretRef(secretRef, sessionId),
     onDeleted: (webhook) => mirrorWebhook(webhook, { deleted: true, registered: registrar.current() !== null }),
   })
-  // Organization webhooks and their delivery summaries go to the organization's Solus API for its admins (plan §2.7).
   domainEventUnsubscribes.push(
     onWebhookChanged((event) => { if (event.kind === 'saved') mirrorWebhook(event.webhook, { registered: registrar.current() !== null }) }),
     onWebhookDelivery((summary) => {
@@ -2285,7 +1958,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
   )
   setWebhookToolServices({ webhooks: webhookService, actions: webhooks.actions })
-  // The webhooks an app declares are ordinary webhook records, made when a version becomes active.
   const appWebhooks = new AppWebhooks(apps, webhookService)
   apps.addLifecyclePart(appWebhooks)
   registerAppHandlers(server, { apps, schedules: appSchedules, webhooks: appWebhooks, workflows: appWorkflows, signals: appSignals, modelCalls: appModelCalls, deployments: appDeployments, hostedContainers: hostedAppContainers, preflights: appPreflights })
@@ -2299,12 +1971,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       setHoldWhileOffline: async (hold) => { await uplinkManager?.setHoldWebhooks(hold) },
     },
   })
-  // The host asks Solus cloud for its held webhook requests when its link comes online (plan §2.4).
   drainWebhooks = (reason) => {
     void uplinkManager?.drainWebhooks()
       .then(async (answer) => {
         if (answer?.kind === 'retry') {
-          // The inbox did not answer: ask again after the time Solus cloud named.
           setTimeout(() => drainWebhooks(reason), answer.afterMs).unref()
           return
         }
@@ -2315,23 +1985,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   }
   const linkNow = uplinkManager?.status()
   if (linkNow?.linked && linkNow.state.observed === 'online') drainWebhooks('server_start')
-  // A kind an organization's Solus API refused during a rollout is tried again after each read of the facts.
   domainEventUnsubscribes.push(hostOrganizations.onRefreshed(() => retryUnsupportedKinds()))
-  // An admin's pause or resume reaches clients when the host reads its organization facts (plan §2.7).
   let pausedWebhooks = new Set<string>()
   hostOrganizations.onChanged(() => {
     const paused = new Set(hostOrganizations.pausedWebhookIds())
     for (const id of new Set([...paused, ...pausedWebhooks])) if (paused.has(id) !== pausedWebhooks.has(id)) void webhookService.announce(id)
     pausedWebhooks = paused
   })
-  // The one sweeper of expired operation receipts: API retry keys, replay keys, and delivery IDs, one bounded batch an hour.
   setInterval(() => {
     sweepExpiredReceipts(Date.now()).catch((err) => log.warn('operation_receipts_sweep_failed', { error: err instanceof Error ? err.message : String(err) }))
   }, 60 * 60 * 1000).unref()
 
-  /** The person's choice of Tailscale Funnel, read at each repair, so a mapping made again keeps it (plans/035 §0.8). */
   const wantsFunnel = (): boolean => getServerSettings().tailscaleServe.funnel
-  /** Serve or Funnel changed: the host's addresses follow it, and the clients hear it. */
   const serveChanged = (status: TailscaleServeStatus): void => {
     hostAddresses.invalidate()
     void events.broadcast('host.tailscaleServeChanged', status)
@@ -2348,7 +2013,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         throw error
       }
     }
-    // What Tailscale now has: Funnel stays on only where the new port allows it.
     setTailscaleServe(true, port, status.funnel)
     tailscaleServe.startRepair(port, actualPort, serveChanged, wantsFunnel)
     serveChanged(status)
@@ -2389,14 +2053,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     deviceHub: devices.hubProxy,
     sessionBundles: sessionBundleTransfers,
     sessionBundleReceipts,
-    // No pairing door on a cloud machine or the workspace service: a grant is the only credential there.
     pairingDisabled: credentialAlwaysRequired,
     pairApprovals,
     enableTailscaleServe: async (port) => ({ url: (await enableServe(port)).url }),
     isApiMode: apiMode,
     verifyAccessToken: verifyHostAccessToken,
     establishDelegation: establishPresented,
-    // Every host admits its own guests (docs/plans/host-sharing.md §4.1).
     resolveShareSecret: (secret) => shares.resolveLinkSecret(secret),
     runner: {
       deliver: (runner, request) => applyRunnerDelivery(runner, request, {
@@ -2410,20 +2072,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     webhookReceiver: apiMode ? undefined : webhooks.receiver,
     appService: apiMode ? undefined : new AppServiceApi({ deployments: appDeployments, apps, signals: appSignals, modelCalls: deploymentModelCalls }),
   })
-  // A client's records go over its socket, with the socket's principal as their authority (docs/api/README.md).
   if (solusApiRouter) server.register('solusApiRequest', ([request], ctx) => answerSocketRequest(solusApiRouter, request, ctx.principal))
   const responseReceiptBudget = new ResponseReceiptBudget()
-  // Everyone who can see the resource learns of the change; a removed guest link
-  // ends its sockets at once, a removed member fails on their next call (§3.4).
   domainEventUnsubscribes.push(shares.onChanged((change) => {
-    // A share list changed: room members are checked again on their next event,
-    // and live rooms drop or downgrade the people who lost access.
     events.forgetRoomAdmissions()
-    // A mirrored session's rows follow its transcript up (host-sharing.md §2).
     if (change.resource.kind === 'session') void mirrorShareRows(change.resource)
     void workLive.revalidate((principal, resource) => shares.roleFor(principal, resource))
     const { guestsRevoked, organizationId, organizationSharedBy, ...payload } = change
-    // A session opened to the organization is news to everyone in it (plan 004 step 12).
     if (organizationSharedBy && change.resource.kind === 'session') {
       void opts.sessionRuntime.recordActivity({ kind: 'session', id: change.resource.id }, organizationSharedBy, { kind: 'shared', with: 'organization' })
     }
@@ -2434,20 +2089,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     void events.publish(recipients, 'share.changed', payload)
     scheduleLinkExpiry(change)
     if (!guestsRevoked) return
-    // The link's guests go, and so does what they suggested and nobody sent.
     if (change.resource.kind === 'session') void suggestions.endGuestSuggestions(change.resource.id)
     ws.disconnectWhere((principal) => principal.kind === 'guest'
       && scopeAdmits(recordScopeOf(principal), organizationId)
       && principal.share.resource.kind === change.resource.kind
       && principal.share.resource.id === change.resource.id, 'share-link-revoked')
   }))
-  /**
-   * A link that expires while its guests are connected ends them then, as removing
-   * it would (docs/plans/custom-roles.md §9). A guest admitted after the expiry was
-   * set already has its socket end there; this covers the ones admitted before.
-   * One timer per resource, replaced by each change; nothing past the guest visit,
-   * which ends every socket anyway.
-   */
   function scheduleLinkExpiry(change: ShareChange): void {
     const key = `${change.resource.kind}:${change.resource.id}`
     clearTimeout(linkExpiryTimers.get(key))
@@ -2472,24 +2119,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     timer.unref?.()
     linkExpiryTimers.set(key, timer)
   }
-  // A seat changes for one member; only that member's clients hear it.
   domainEventUnsubscribes.push(seats.onChanged((event) => {
     events.publish(clientsForSeat(event.seat), 'host.seatChanged', event)
-    // A new sign-in can change which models the account has.
     if (event.state === 'connected' && opts.sessionRuntime.getBackendIds().includes(event.provider)) {
       void refreshReportedModels(opts.sessionRuntime.backendFor(event.provider), seats.connectedSeat(event.seat, event.provider) ?? undefined)
     }
-    // A member's seat just connected: their profile follows them here (plans/020 §4).
     if (event.state === 'connected' && event.seat.kind === 'user' && event.seat.userId.kind === 'account') {
       const target = memberProfileTarget(event.seat.userId.accountId)
       if (target) void profiles.pullQuietly(target)
     }
   }))
-  // Boot, and every few minutes after: every person who keeps settings here, and the owner
-  // of a linked host, gets their account's settings without a client's nudge.
+  domainEventUnsubscribes.push(sharedProjects.startPeriodic())
   domainEventUnsubscribes.push(startPersonSettingsPulls(() => hostOrganizations.owner() ? [hostUserKey()] : []))
-  // Boot, and every few minutes after: every person with a seat here, and the owner
-  // of a linked host, gets their account's profile without a client's nudge.
   domainEventUnsubscribes.push(profiles.startPeriodic(() => {
     const targets: AgentProfileTarget[] = seats.memberUserIds().map(memberProfileTarget).filter((target) => target !== null)
     if (hostOrganizations.owner()) targets.push({ kind: 'owner' })
@@ -2498,13 +2139,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   domainEventUnsubscribes.push(agentAuth.onFinished((event) => {
     events.publish(clientsForSeat(event.seat), 'host.agentAuthFinished', event)
   }))
-  // Seats of members who ran nothing for thirty days are removed (plan §3.7).
   const seatSweepTimer = setInterval(() => {
     if (!apiMode) seats.sweep().catch((err) => log.warn('seat_sweep_failed', { error: err instanceof Error ? err.message : String(err) }))
   }, 24 * 60 * 60_000)
   seatSweepTimer.unref()
-  // The host socket answers `/ws` upgrades (`attachWebSocketTransport`); the device
-  // hub proxy answers its own. Nothing else upgrades.
   http.on('upgrade', (request, socket, head) => {
     if (!isHostSocketPath(request.url) && !allowRemoteAddress(request.socket.remoteAddress)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
@@ -2525,7 +2163,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     isVerifyingUpdate: () => server.isVerifyingUpdate,
     onClientConnected: ({ clientId }) => {
       handlePresenceConnected(clientId)
-      // A client that connects may list sessions started outside Solus.
       opts.sessionRuntime.requestSessionIndexRefresh()
     },
     onClientDisconnected: ({ clientId }) => {
@@ -2545,24 +2182,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       devices.dropClient(clientId)
     },
   })
-  // A member the organization standing no longer lists loses their seats and sockets (plan 004 item 10).
-  // The workspace service never reads a standing, so this never fires there.
   domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
     removeDepartedMembers(standing, { seats, disconnectWhere: (predicate, reason) => ws.disconnectWhere(predicate, reason) })
       .catch((err) => log.warn('departed_members_failed', { error: err instanceof Error ? err.message : String(err) }))
   }))
-  // A client is in the rooms of the sessions it watches for exactly as long as
-  // its socket is up: gone from every avatar stack the moment it drops, back the
-  // moment it returns, even though the control plane keeps its watch through the
-  // grace period so its stream can be recovered.
   function handlePresenceConnected(clientId: string): void {
     const principal = ws.principalOf(clientId)
     if (!principal) return
     if (principal.kind === 'runner') return
     const deviceLabel = [...ws.sessions.values()].find((session) => session.clientId === clientId)?.deviceLabel ?? 'Web'
     const joined = presence.join(clientId, principal, deviceLabel)
-    // The newcomer gets the room whether or not it is new: a reconnect has lost
-    // its copy. Everyone else hears only about a new face.
     const room = presence.organizationOf(clientId)
     if (joined) publishHostPresence(room)
     else if (room !== undefined) void publishPresenceRoom(presence, events, room, [clientId])
@@ -2577,11 +2206,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (left.composingSessionId) rooms.add(left.composingSessionId)
     for (const sessionId of rooms) publishSessionPresence(sessionId)
   }
-  // Walk forward from the requested port if it's taken — keeps the picked port
-  // close to the deterministic default so the chance a saved web-client URL
-  // still works stays high. EADDRINUSE on a contiguous range is common when
-  // running Solus alongside another tool that grabbed the same hash bucket;
-  // anything else (permission denied, etc.) bubbles up.
   const MAX_PORT_RETRIES = 20
   async function listenWithRetries(startPort: number): Promise<number> {
     let nextPort = startPort
@@ -2600,7 +2224,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
           http.once('listening', onListening)
           http.listen(nextPort, host)
         })
-        // A TCP server answers its address with a port; a pipe or a closed server does not.
         const address = z.object({ port: z.number() }).safeParse(http.address())
         return address.success ? address.data.port : nextPort
       } catch (err) {
@@ -2615,7 +2238,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   }
 
   actualPort = await listenWithRetries(port)
-  // A harness on this host reaches its run's tools over loopback, whatever address the server binds.
   setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
   const serveSetting = getServerSettings().tailscaleServe
   if (serveSetting.enabled && effectiveRemoteAccess() !== 'off') {
@@ -2635,9 +2257,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     log.warn('lock_acquisition_failed')
   }
 
-  // The proxied listener: same routes, loopback only, never trusted. `cloudflared`
-  // forwards the tunnel here, so every remote caller is loopback on the wire and the
-  // listener — not the address — is what tells the policy it came from outside.
   const tunnelHttp = createNodeHttpServer(requestListener)
   tunnelHttp.on('upgrade', (request, socket, head) => {
     if (isHostSocketPath(request.url)) ws.handleUpgrade(request, socket, head)
@@ -2653,7 +2272,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       tunnelBinding = null
     }
   }
-  // Only cloud machines listen for traffic from the Cloudflare connector.
   const startAccountServices = () => {
     runnerDelivery?.start()
     hostOrganizations.start()
@@ -2663,13 +2281,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     await prepareCloudRoute(uplinkManager.currentTunnel()?.proxiedPort)
     const resumeLink = () =>
       registrar.resumeUntilAnswered(async (remote, isRetrying) => {
-        // A policy that turns the tunnel off does not stop a link at the host's own address, which has no tunnel.
         if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !uplinkManager.isReachedDirectly()) return
         await uplinkManager.resume(remote, isRetrying)
       })
-    // A machine that just enrolled at this boot has no stored link: skip the redundant
-    // GET /link check and link directly, falling back to `resumeUntilAnswered` on a
-    // transient control-plane failure so retries still run.
     const bootLink = enrolledAtBoot && !uplinkManager.currentTunnel()
       ? (async () => {
         if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !enrolledAtBoot.hasManagedCompute) return
@@ -2684,7 +2298,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         }
       })()
       : resumeLink()
-    // A policy that turns the tunnel off keeps a stored link from resuming (plans/030 §6.7).
     void bootLink.catch((err) => {
       log.warn('uplink_resume_failed', { error: err instanceof Error ? err.message : String(err) })
     }).finally(startAccountServices)
@@ -2726,9 +2339,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     requireAuth = nextRequireAuth
     boundRemoteAccess = remoteAccess
     lock?.release()
-    // Existing WS connections (including the one carrying this very toggle)
-    // keep the plain http.close() callback from ever firing, since Node waits
-    // for all live sockets to end on their own. Force them closed first.
     prSync.dropClients()
     try { ws.close() } catch (err) { log.warn('ws_close_failed_during_rebind', { error: err instanceof Error ? err.message : String(err) }) }
     await new Promise<void>((resolve) => http.close(() => resolve()))
@@ -2780,7 +2390,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (!lock) log.warn('lock_acquisition_failed_after_rebind')
     log.info('server_rebound', { host, port: actualPort, requireAuth: isCredentialRequired() })
   }
-  // A policy change applies at once (plans/030 §5.2): the bind moves, the tunnel closes, telemetry export follows.
   policyStore.onChanged(() => {
     const settings = getHostConfig()
     if (previewTunnelEnabled !== settings.config.previewTunnelEnabled || worktreeCleanupUnavailable !== settings.worktreeCleanupUnavailable) publishHostConfig(settings)
@@ -2792,7 +2401,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     void configureOtel(getHostConfig().config.otel, hostPolicies().hostSetting('otel') !== null).catch((error) => log.warn('policy_otel_configure_failed', { error: error instanceof Error ? error.message : String(error) }))
   })
 
-  // Every admitted socket may present the person's account token: renewal and `accountPresent` keep their delegation (ADR 0001 §6 item 5).
   registerAuthHandlers(server, establishPresented ? { verify: verifyHostAccessToken, establish: establishPresented } : null)
   registerRemoteMachinesHandlers(server, { provisioner: sshProvisioner, wslProvisioner, listWslDistros: () => listWslDistros(runDeviceCommand), forwardedHosts, ssh, hostName: hostDisplayName, broadcast: (topic, payload) => events.broadcast(topic, payload) })
   registerConnectionsHandlers(server, {
@@ -2843,8 +2451,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       serveChanged(status)
       return status
     },
-    // Trust is evaluated per request, so no rebind: the next connection
-    // attempt simply reads the new policy.
     setTrustLocalNetwork: (trustLocalNetwork) => ({
       trustLocalNetwork: setTrustLocalNetwork(trustLocalNetwork).trustLocalNetwork,
     }),
@@ -2854,7 +2460,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     manager: uplinkManager,
     prepareRoute: prepareCloudRoute,
     status: uplinkStatus,
-    // One second for the answer of the registration to reach its caller, whose connection ends too.
     onBecameCloudMachine: () => { setTimeout(() => ws.disconnectWhere((principal) => principal.kind === 'owner', 'became-cloud-machine'), 1_000).unref() },
     selfTest: createHostSelfTest({
       installationId: getInstallationId,
@@ -2869,7 +2474,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   log.info('server_listening', { host, port: actualPort })
   console.log(`\n  Solus web UI → http://localhost:${actualPort}\n`)
-  // Once the address is known: a machine held since the last start joins the others.
   meshHosts()
   const stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {
     const registration = registrar.current()
@@ -2920,7 +2524,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         for (const unsubscribe of domainEventUnsubscribes) unsubscribe()
         clearInterval(seatSweepTimer)
         await seatConnector.stopAll()
-        // Before the gateway closes its processes: a host stop is not the end of an MCP task (§12.4).
         mcpTasks.stop()
         resourceWatches.stop()
         await integrationGateway.close()
@@ -2933,11 +2536,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await sessionDigests.settled()
         await executionRecorder.settled()
         await runnerDelivery?.stop()
-        // A registration check still retrying could start cloudflared again after it stops.
         registrar.stopResuming()
         await uplinkConnector.stop()
         prSync.dropClients()
-        // An update or cloud deploy restarts this host: its clients keep it ready and dial the new version at once.
         try { ws.close({ isRestarting }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
         await new Promise<void>((resolve) => http.close(() => resolve()))
         await new Promise<void>((resolve) => tunnelHttp.close(() => resolve()))

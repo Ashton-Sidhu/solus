@@ -2,13 +2,9 @@
   import type { Snippet } from "svelte";
   import type { FleetTone } from "./lib/fleet-model";
 
-  /** A host's mark inside a ring that fills with its CPU: green while healthy,
-   *  amber past 80% or while it reconnects, red when it is unreachable. While
-   *  Solus updates the host, the ring fills with the update instead, in blue. */
   interface Props {
     cpu: number | null;
     tone: FleetTone;
-    /** A Solus update that runs there, 0 to 1. */
     updateProgress?: number | null;
     size?: number;
     children: Snippet;

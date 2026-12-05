@@ -5,17 +5,6 @@ import { fenceRenderMode, isHtmlFence, parseFence } from './fences'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 
-/**
- * An agent reply cut at its live HTML blocks: the ```html fences the shared
- * rules (`@solus/document-model/fences`) read as a page, which desktop and web
- * render in the sandbox frame. Enriched draws only Markdown, so each page is a
- * React slot between the Markdown parts.
- *
- * Only a closed fence at the top level of the reply is a page. A fence that is
- * still streaming stays code, so the frame is not built again for each token.
- * A fence inside a list or a quote stays code too: cutting there would break
- * the list or quote around it.
- */
 export type ReplySegment =
   | { readonly kind: 'markdown'; readonly key: string; readonly text: string }
   | { readonly kind: 'guide'; readonly key: string; readonly guide: InlineReviewGuide }
@@ -23,7 +12,6 @@ export type ReplySegment =
 
 const parser = unified().use(remarkParse)
 
-// Most replies have no rendered fence; they skip the parse.
 const RENDER_FENCE_OPENING = /^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*(?:html|review-guide)\b/im
 
 export function replySegments(markdown: string, layout?: readonly ReplyHtmlLayout[]): readonly ReplySegment[] {
@@ -52,7 +40,6 @@ function* renderedFences(markdown: string) {
     const start = node.position?.start.offset
     const end = node.position?.end.offset
     if (start === undefined || end === undefined) continue
-    // Null while the closing delimiter has not arrived.
     const fence = parseFence(markdown.slice(start, end))
     if (!fence) continue
     const guide = fence.info === INLINE_REVIEW_FENCE ? parseInlineReviewGuide(node.value) : null
@@ -61,8 +48,6 @@ function* renderedFences(markdown: string) {
   }
 }
 
-/** Offsets refer to the original Markdown. Unusual indented or normalized
- * bodies stay on the Markdown path, where the parser has their exact text. */
 export function replyHtmlLayout(markdown: string, identify: (html: string) => string): ReplyHtmlLayout[] | undefined {
   if (!RENDER_FENCE_OPENING.test(markdown)) return
   const layouts: ReplyHtmlLayout[] = []

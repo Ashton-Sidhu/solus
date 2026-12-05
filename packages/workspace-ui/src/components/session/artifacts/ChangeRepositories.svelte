@@ -4,16 +4,9 @@
   import type { RepositoryChange } from "../../conversation/lib/change-repositories";
   import LineCounts from "./LineCounts.svelte";
 
-  /**
-   * The share of each repository in a change, over the Changes card's tree
-   * (docs/plans/codebases.md §8). The rows show only when more than one
-   * repository holds the change. A row opens the diff pane on its repository.
-   */
   interface Props {
     repositories: readonly RepositoryChange[];
-    /** The host of the session: each repository's project mark is read there. */
     serverId: string;
-    /** Opens the diff of one repository. Absent when the session has no conversation open to show it in. */
     onOpen?: (repositoryPath: string) => void;
   }
   let { repositories, serverId, onOpen }: Props = $props();
@@ -29,7 +22,6 @@
       data-testid="artifacts-change-repository"
       onclick={() => onOpen?.(repository.repositoryPath)}
     >
-      <!-- Stands in for the disclosure column, so the icon is in the tree's icon column. -->
       <span class="w-3 shrink-0"></span>
       <ProjectFavicon projectKey={groupKeyFor(serverId, repository.repositoryPath)} class="size-4" />
       <span class="min-w-0 shrink truncate">{repository.name}</span>

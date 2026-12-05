@@ -121,7 +121,6 @@ function snoozeCommand(
 ): Command {
   const { key, title } = row
   const snooze = (until: number, note = '') => {
-    // The custom form can stay open while the session's state or access changes.
     const current = workspace.sessionFor(tabId)
     const currentRow = tabSessionLifecycleActions(workspace, sidebar, tabId)?.snoozeRow
     if (current?.id !== sessionId || currentRow?.key !== key) {

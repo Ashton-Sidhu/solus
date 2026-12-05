@@ -13,13 +13,6 @@
   import { cardCenter, fleetScene, zoneTop } from "./lib/fleet-scene";
   import { anchorView, centerOn, fitView, frameHeight, panView, revealRect, toScene, zoomView, type FleetView, type ScenePoint, type SceneRect } from "./lib/fleet-view";
 
-  /**
-   * The frame of the host map: it lays the map out at its own width, fits it, and
-   * lets the person pan (drag the background), zoom (pinch, Ctrl or ⌘ with the
-   * wheel, the buttons, or + − 0), select several hosts (Shift with a click or a
-   * drag), and drag a host's handle onto another to introduce them. Arrow keys
-   * move between hosts; the map is one Tab stop.
-   */
   interface Props {
     machines: FleetMachine[];
     found: FoundMachine[];
@@ -33,10 +26,8 @@
     pickedIds: ReadonlySet<string>;
     selectedEdgeId: string | null;
     routesOf: (serverId: string) => readonly WireRoute[];
-    /** Whether this device is the local owner of a host, so it may introduce it. */
     isOwner: (serverId: string) => boolean;
     onPoint: (serverId: string | null) => void;
-    /** A click or Enter on a host: Shift adds it to the picked hosts. */
     onActivate: (serverId: string, isAdding: boolean) => void;
     onSelect: (serverId: string | null) => void;
     onPick: (serverIds: string[]) => void;
@@ -44,15 +35,12 @@
     onSelectEdge: (edgeId: string) => void;
     onOpenZone: (zone: FleetZoneId) => void;
     onAdd: (way: AddWay) => void;
-    /** A drop on a found machine: add it. */
     onAddFound: (key: string) => void;
     onStart: (serverId: string) => void;
     onPointFound: (key: string | null) => void;
     onRetry: (zone: FleetZoneId) => void;
     onIntroduce: (sourceId: string, targetIds: string[], skipped: string[]) => void;
-    /** The introduction a drop started, while it runs: its hosts stay marked, and the map says so. */
     introducing: { sourceId: string; targetIds: readonly string[] } | null;
-    /** A click on a handle without a drag: the host's menu, which can introduce it from the keyboard too. */
     onOpenMenu: (serverId: string, x: number, y: number) => void;
   }
 
@@ -65,11 +53,9 @@
   let frameWidth = $state(0);
   let remPx = $state(16);
   const openZones = new SvelteSet<FleetZoneId>();
-  /** A view the person set by hand; null fits the map. Fit (0) returns to null. */
   let manual = $state<FleetView | null>(null);
   let lastFocusedId = $state<string | null>(null);
   let notice = $state<string | null>(null);
-  /** The view eases to a place the person asked for (a button, a key, Find, a zone); it follows a drag or a wheel at once. */
   let isGliding = $state(false);
   let gesture = $state<
     | { kind: "pan"; startX: number; startY: number; startView: FleetView; moved: boolean }
@@ -79,15 +65,12 @@
         sourceId: string
         startX: number
         startY: number
-        /** The box of the host it started from, and the side its handle is on, on the map in its px. */
         sourceRect: SceneRect
         handleSide: "left" | "bottom"
-        /** The pointer on the map, in its px; `at` is the pointer in the frame, for the label. */
         to: ScenePoint
         at: ScenePoint
         overId: string | null
         overFoundKey: string | null
-        /** The box of the host or found machine a drop would act on; null over nothing. */
         targetRect: SceneRect | null
         moved: boolean
       }
@@ -101,8 +84,6 @@
   const frameSize = $derived({ w: frameWidth, h: frameHeight(sceneSize.h) });
   const view = $derived(manual ?? fitView(sceneSize, frameSize));
   const focusId = $derived(pointedId ?? selectedId);
-  // While a handle is dragged, every host is a place to drop it, so none steps back. The pointer is
-  // captured then, so the host it started from would otherwise stay the one in focus.
   const lit = $derived(gesture?.kind !== "link" && focusId ? new Set([focusId, ...reachNeighbors(edges, focusId)]) : null);
   const isLit = (serverId: string) => !lit || lit.has(serverId);
   const device = $derived(machines.find((machine) => machine.zone === "device") ?? null);
@@ -116,16 +97,13 @@
     if (gesture?.kind !== "link" || !gesture.overId) return null;
     return introduceAction({ sourceId: gesture.sourceId, dropId: gesture.overId, selected: pickedIds, edges, blockOf, labelOf });
   });
-  /** Each host a drop would introduce shows it, so a drop on one of several picked hosts lights them all; a refused drop marks only the host under the pointer. */
   const dropStateOf = (serverId: string) => {
     if (introducing) return introducing.targetIds.includes(serverId) ? "ok" : null;
     if (gesture?.kind !== "link" || !dropAction) return null;
     if (dropAction.kind === "introduce") return dropAction.targetIds.includes(serverId) ? "ok" : null;
     return gesture.overId === serverId ? "no" : null;
   };
-  /** The found machine a dragged handle is over: a drop there adds it. */
   const dropFoundKey = $derived(gesture?.kind === "link" ? gesture.overFoundKey : null);
-  /** The line a dragged handle draws, the end it snaps to, and what a drop there would do. */
   const drag = $derived.by(() => {
     if (gesture?.kind !== "link" || !gesture.moved) return null;
     const overFoundKey = gesture.overFoundKey;
@@ -141,14 +119,12 @@
       end,
       isSnapped: snap !== null,
       at: gesture.at,
-      // Near the right edge of the frame the label goes to the left of the pointer.
       isLabelLeft: gesture.at.x > frameSize.w - 240,
       hint: dragHint({ action: dropAction, foundName, labelOf }),
     };
   });
   const dragColor = { ok: "var(--success)", no: "var(--solus-status-error)", none: "var(--foreground)" };
 
-  // The root size can change with the person's zoom; it is read with the frame's width.
   $effect(() => {
     if (!frame) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -156,7 +132,6 @@
       remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     });
     observer.observe(frame);
-    // React's and Svelte's wheel listeners are passive, so the zoom gesture listens here to keep the page from zooming.
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
@@ -185,7 +160,6 @@
     manual = null;
   }
 
-  /** Opens or folds a full zone in place; its top stays where it is on screen. */
   function toggleZone(zoneId: FleetZoneId) {
     const before = zoneTop(scene.map, zoneId, sceneSize);
     const next = new Set(openZones);
@@ -198,11 +172,6 @@
     else openZones.add(zoneId);
   }
 
-  /**
-   * Goes to a host that Find named: a host folded into tiles opens its zone in
-   * place, the map centers it at a scale it can be read at, and it is selected.
-   * A host past the cards an open zone shows opens the zone's page.
-   */
   export function goTo(serverId: string): void {
     const machine = byId.get(serverId);
     if (!machine) return;
@@ -222,7 +191,6 @@
     onSelect(serverId);
   }
 
-  /** Each host as it is drawn, in frame px, for the arrow keys and the selection box. */
   function stops(): Array<FleetStop & { element: HTMLElement }> {
     const box = frame?.getBoundingClientRect();
     if (!frame || !box) return [];
@@ -248,7 +216,6 @@
       const next = all.find((stop) => stop.id === nextId);
       if (!next) return;
       next.element.focus({ preventScroll: true });
-      // A host panned out of view comes into it; one in view moves nothing.
       const topLeft = toScene(view, { x: next.x, y: next.y });
       isGliding = true;
       manual = revealRect(view, { ...topLeft, w: next.w / view.scale, h: next.h / view.scale }, frameSize);
@@ -257,7 +224,6 @@
     if (event.key === " ") {
       const id = hostIdOf(document.activeElement);
       if (!id) return;
-      // Space picks the host for an introduction to several; Enter still selects it.
       event.preventDefault();
       onActivate(id, true);
       return;
@@ -274,7 +240,6 @@
   }
 
   function onPointerDown(event: PointerEvent) {
-    // One pointer owns a gesture, and a control's own click is never a pan.
     if (event.button !== 0 || gesture || (event.target instanceof Element && event.target.closest("button, a, [role=button], input"))) return;
     frame?.setPointerCapture(event.pointerId);
     const at = framePoint(event);
@@ -299,7 +264,6 @@
       const hostElement = under?.closest<HTMLElement>("[data-host-id]") ?? null;
       const overId = hostElement?.dataset.hostId ?? null;
       const isOverSource = overId === gesture.sourceId;
-      // A found machine is not a host yet: a drop on it adds it.
       const foundElement = overId ? null : under?.closest<HTMLElement>("[data-found-key]") ?? null;
       const target = isOverSource ? null : hostElement ?? foundElement;
       gesture = {
@@ -319,7 +283,6 @@
     gesture = null;
     if (!done) return;
     if (done.kind === "pan") {
-      // A click on the background clears the selection.
       if (!done.moved) onClearSelection();
     } else if (done.kind === "box") {
       const left = Math.min(done.startX, done.x);
@@ -340,12 +303,10 @@
       notice = null;
       onAddFound(done.overFoundKey);
     } else {
-      // A drop that lands on nothing says what it takes, so it never fails in silence.
       notice = "Drop it on another of your hosts to introduce the two, or on a found machine to add it.";
     }
   }
 
-  /** An element's box on the map, in its px, whatever the zoom and pan. */
   function sceneRectOf(element: Element) {
     const box = element.getBoundingClientRect();
     const topLeft = toScene(view, framePoint({ clientX: box.left, clientY: box.top }));
@@ -361,13 +322,11 @@
     const source = event.currentTarget.closest("[data-host-id]");
     if (!source) return;
     const at = framePoint(event);
-    // A card's handle is on its left edge, This device's under it.
     const handleSide = event.currentTarget.dataset.handleSide === "bottom" ? "bottom" : "left";
     gesture = { kind: "link", sourceId: serverId, startX: at.x, startY: at.y, sourceRect: sceneRectOf(source), handleSide, to: toScene(view, at), at, overId: null, overFoundKey: null, targetRect: null, moved: false };
   }
 </script>
 
-<!-- The frame takes the map's own keys and gestures: an application role, which Svelte does not count as interactive. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={frame}
@@ -429,7 +388,6 @@
       {onSelectEdge}
     />
     {#if drag}
-      <!-- The drag line, above the cards and in the map's own px, so it never stretches or hides under a card. -->
       <svg aria-hidden="true" class="pointer-events-none absolute inset-0 z-30 overflow-visible" width={sceneSize.w} height={sceneSize.h} viewBox="0 0 {sceneSize.w} {sceneSize.h}">
         <path d={drag.d} fill="none" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"
           stroke-dasharray={drag.hint.tone === "no" ? "6 4" : undefined} style:stroke={dragColor[drag.hint.tone]} />
@@ -441,7 +399,6 @@
   </div>
 
   {#if drag}
-    <!-- What a drop here would do, beside the pointer. -->
     <div
       aria-live="polite"
       class="pointer-events-none absolute z-40 flex max-w-64 items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-chrome-dense whitespace-nowrap shadow-[shadow:var(--solus-menu-shadow)]
@@ -471,7 +428,6 @@
     ></div>
   {/if}
 
-  <!-- What a drop is doing, and why a drop did nothing, where it happened. -->
   {#if introducing}
     <div role="status" aria-busy="true" class="absolute top-3 left-1/2 z-40 flex max-w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-chrome-dense shadow-[shadow:var(--solus-menu-shadow)]">
       <LoaderCircle size={14} class="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />

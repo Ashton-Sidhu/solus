@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The host refused to start this person's turn under the organization model
-   * (plan 004 step 11). Nothing ran and the draft is back in the composer, so
-   * the card says which organization the turn needs and offers the one thing
-   * that fixes it here — choose the organization, or sign in — and then steps
-   * aside for the send. Only the refused person sees it, like the seat card.
-   */
   import { Building2 as OrganizationIcon, X as XIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from "../../contexts";
   import { workPolicy } from "../../contexts/policy/work-policy.svelte";
@@ -18,7 +11,6 @@
   import TranscriptCardAction from "../conversation/TranscriptCardAction.svelte";
   import { loweredPermissionMode, turnRefusalCopy } from "./lib/turn-refusal-copy";
 
-  /** The conversation the refused turn belongs to. */
   let { tabId }: { tabId: string } = $props();
   const workspace = getWorkspaceContext();
 
@@ -26,10 +18,8 @@
   const copy = $derived(refused
     ? turnRefusalCopy(refused.code, { signedIn: accountStore.isSignedIn, activeOrganization: serversStore.activeOrganizationName })
     : null);
-  // Sign-in runs in the client shell; a browser has none, so it keeps the hint alone.
   const canSignIn = $derived(copy?.action === "sign-in" && accountStore.isAvailable);
   const session = $derived(workspace.sessionFor(tabId));
-  // A policy refusal of the mode: offer the highest mode the work's policy allows.
   const loweredMode = $derived(copy?.action === "lower-mode" && session
     ? loweredPermissionMode(workPolicy(runHost(session.run), session.organizationId), session.run.permissionMode)
     : null);

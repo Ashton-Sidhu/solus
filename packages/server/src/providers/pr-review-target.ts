@@ -1,6 +1,5 @@
 import type { PrReviewTarget, PullRequest, RepoRef } from '@solus/contracts/providers'
 
-/** Keep provider identity separate from every local checkout fact. */
 export function buildPrReviewTarget(
   repo: RepoRef,
   detail: PullRequest,

@@ -10,8 +10,6 @@ export type LinkActivation =
   | { kind: "open" }
   | { kind: "preview" };
 
-/** A file path is a file on the host, not a web page: it opens in the file
- *  pane, like a file chip, and never goes to the operating system. */
 export function linkActivation(
   href: string,
   modifiers: LinkActivationModifiers,

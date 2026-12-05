@@ -45,7 +45,6 @@ const COPY_FEEDBACK_DISMISS_MS = 3_000;
 
 const CommandPaletteContext = createContext<ReactNode>(null);
 
-/** Render inside the workspace so palette actions share its navigation and pane state. */
 export function HardwareKeyboardCommandOverlay() {
   return use(CommandPaletteContext);
 }
@@ -165,7 +164,6 @@ export function HardwareKeyboardCommandProvider({
         return;
       }
       if (command === "back") {
-        // Beside a visible list, the first detail page has nothing to go back to.
         if (Platform.OS === "ios" && workspaceHasColumns() && firstWorkspaceDetailOpen(navigation))
           return;
         if (navigation.canGoBack()) {

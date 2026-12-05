@@ -87,7 +87,6 @@ export const MuseDriver: ProviderDriver<
     const { cwd } = host.paths;
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const hostEnvironment = yield* HostProcess.Environment;
-    // Drop an inherited META_API_KEY so Muse uses its login; an instance value still wins.
     const processEnvironment = yield* mergeProviderInstanceEnvironment(
       environment,
       makeMuseEnvironment(hostEnvironment),
@@ -108,7 +107,6 @@ export const MuseDriver: ProviderDriver<
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
-    // Only a running CLI reports usage; status probes cannot fetch it.
     const latestUsage = yield* Ref.make<ProviderUsageLimitsReport | undefined>(undefined);
     const usagePermit = yield* Semaphore.make(1);
     const withLatestUsage = (provider: ServerProvider) =>
@@ -143,8 +141,6 @@ export const MuseDriver: ProviderDriver<
       readonly fresh?: boolean;
     }) {
       const capabilities = yield* resolveInstallation(options);
-      // The maintenance runner requests fresh capabilities around an explicit update
-      // and needs the native target version to verify that the command actually upgraded.
       const latestVersion =
         options?.fresh && !capabilities.lookupLatestVersion
           ? yield* latestMuseVersion(processEnvironment, { fresh: true }).pipe(
@@ -155,7 +151,6 @@ export const MuseDriver: ProviderDriver<
       return latestVersion !== undefined ? { ...capabilities, latestVersion } : capabilities;
     });
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<MuseSettings>>({
-      // Status refresh respects update checks; explicit updates use the resolver below.
       resolveMaintenance: (options) =>
         host.settings.get.pipe(
           Effect.orDie,

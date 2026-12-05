@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * The browser sign-in, shared by the Settings row and the onboarding row so
-   * the two can never disagree about what a failure means.
-   *
-   * No OAuth credential passes through the renderer: the host opens the flow,
-   * the browser completes it, and the host announces the result. The fallback
-   * is an API token the user pastes; it stays in its field for one call.
-   */
   import { tick } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { ATLASSIAN_API_TOKEN_URL } from "@solus/contracts/atlassian";
@@ -20,7 +12,6 @@
 
   interface Props {
     serverId: string;
-    /** Fires once the sign-in is connected. */
     onconnected?: () => void;
   }
 
@@ -31,7 +22,6 @@
   const oauthAvailable = $derived(atlassianStore.oauthAvailable(serverId));
   const apiTokenAvailable = $derived(atlassianStore.apiTokenAvailable(serverId));
 
-  // With no browser sign-in in this build, the token form is the only way in.
   let usesApiToken = $state(false);
   const showsTokenForm = $derived(apiTokenAvailable && (usesApiToken || !oauthAvailable));
   let siteDraft = $state("");
@@ -145,8 +135,6 @@
     </Button>
 
     {#if atlassianStore.awaitingBrowser(serverId)}
-      <!-- Cancelling has to reach the host: the sign-in holds a fixed loopback
-           port while it waits, and leaving it bound blocks the next attempt. -->
       <Button
         variant="ghost"
         size="sm"

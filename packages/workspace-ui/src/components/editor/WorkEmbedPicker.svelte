@@ -9,9 +9,6 @@
   import { portal } from "../portal";
   import type { WorkEmbedChoice } from "./lib/work-embed";
 
-  /**
-   * Choose the artifact a `work://embed` token points at.
-   */
   interface Props {
     choices: WorkEmbedChoice[];
     onSelect: (choice: WorkEmbedChoice) => void;
@@ -48,7 +45,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 

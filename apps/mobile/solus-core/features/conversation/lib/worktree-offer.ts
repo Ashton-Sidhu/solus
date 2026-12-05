@@ -3,7 +3,6 @@ import type { TranscriptItem } from './transcript-model'
 
 type WorktreeOfferItem = Extract<TranscriptItem, { kind: 'worktree_offer' }>
 
-/** The last two folders of a worktree path, which name it without the host's layout. */
 export function shortWorktreePath(path: string): string {
   const parts = hostPathSegments(path)
   const separator = hostPathSeparator(path)
@@ -11,17 +10,13 @@ export function shortWorktreePath(path: string): string {
 }
 
 export interface WorktreeOfferText {
-  /** Uppercase eyebrow: what became of the offer. */
   eyebrow: string
   title: string
-  /** The question, or why the switch failed. */
   detail: string
-  /** Switch and Keep current are offered. A failed switch can be tried again. */
   canDecide: boolean
   failed: boolean
 }
 
-/** The same words as the desktop card (`worktree-offer.ts` in workspace-ui). */
 export function worktreeOfferText(offer: WorktreeOfferItem): WorktreeOfferText {
   const title = `The agent is working in worktree ${offer.branch || shortWorktreePath(offer.path)}`
   switch (offer.resolution?.decision) {

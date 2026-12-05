@@ -5,8 +5,6 @@
 
   interface Props {
     row: DraftRow;
-    /** The row sits in a project folder: one line, with the pencil where a
-     *  slim row keeps its project mark, because the folder names the project. */
     inFolder?: boolean;
     onSelect: () => void;
     onDiscard: () => void;
@@ -57,14 +55,6 @@
   </button>
 {/snippet}
 
-<!--
-  A draft uses the same title and project hierarchy as an open task. Its pencil
-  leads the project favicon and label on the second line. In a folder the row
-  is one line, and the pencil alone says it is a draft.
-
-  There is no selected state either: a draft is listed only once no pane is
-  composing it, so the row you are looking at is never the prompt you are in.
--->
 <div
   class="group/draft relative -mx-2 flex cursor-pointer items-center rounded-lg pr-2 pl-[0.625rem] transition-[background,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring hover:bg-card hover:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:hover:bg-[color-mix(in_oklch,var(--card)_94%,white)] {inFolder
     ? 'h-[2.25rem] gap-[0.5625rem]'
@@ -84,8 +74,6 @@
   }}
 >
   {#if inFolder}
-    <!-- The pencil takes the gutter a slim row keeps for its project mark,
-         so the title lines up with the session titles under the folder. -->
     {@render pencil()}
     {@render titleLine()}
   {:else}

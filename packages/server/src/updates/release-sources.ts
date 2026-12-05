@@ -10,7 +10,6 @@ const releaseSchema = z.object({
 })
 export interface LatestRelease { version: string; url: string }
 
-/** Solus releases only. Each AgentSoftware owns its agent's release source. */
 export async function fetchLatestRelease(currentVersion: string, archive?: string): Promise<LatestRelease> {
   const repo = process.env.SOLUS_RELEASE_REPO || 'Ashton-Sidhu/solus'
   const apiBase = process.env.SOLUS_RELEASE_API_BASE || 'https://api.github.com'
@@ -26,8 +25,6 @@ export async function fetchLatestRelease(currentVersion: string, archive?: strin
   const latest = releaseSchema.parse(await (await request(`${releasesUrl}/latest`)).json())
   if (!archive || hasServerAssets(latest, archive)) return releaseOf(latest)
 
-  // Desktop and server packages publish separately. The newest desktop release
-  // can appear before there is a complete server package for this host.
   let compatible: LatestRelease | null = null
   for (let page = 1; ; page++) {
     const response = await request(`${releasesUrl}?per_page=30&page=${page}`)

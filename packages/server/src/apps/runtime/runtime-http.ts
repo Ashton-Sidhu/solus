@@ -21,24 +21,11 @@ import { verifyManagementRequest } from './management-signature'
 
 const log = createLogger('apps', 'runtime-http.ts')
 
-/**
- * The HTTP listener of a deployment (docs/plans/app-deploy.md §5.1). It has
- * three doors. The management API (§5.3) is what Solus asks of the deployment,
- * each request signed with the app key. The address (§7) is what a visitor's
- * browser asks: the app's UI, and the calls of that UI. A visitor comes in
- * with the link of the app, with a sign-in to Solus, or with nothing when the
- * app is public. The third door is for another service: a webhook that the
- * app declares (§7.4).
- */
 
-/** A version holds a built UI and a backend module: the limits of a build are 8 MiB each. */
 const MAX_VERSION_BYTES = 32 * 1024 * 1024
-/** One call of the UI: an operation's input, or one part of a file. */
 const MAX_CALL_BYTES = 9 * 1024 * 1024
-/** A webhook's request, as the webhook owner of a host limits it. */
 const MAX_WEBHOOK_BYTES = 1024 * 1024
 const SESSION_COOKIE = 'solus_app_session'
-/** What a sign-in keeps in the browser until Solus Cloud sends it back: ten minutes. */
 const SIGN_IN_COOKIE = 'solus_app_sign_in'
 const SIGN_IN_SECONDS = 600
 const EVENTS_PING_MS = 25_000
@@ -61,7 +48,6 @@ async function readBody(request: IncomingMessage, limit: number): Promise<Buffer
   return Buffer.concat(chunks)
 }
 
-/** What the listener writes as JSON: an answer of one of its doors, or why there is none. */
 type RuntimeAnswer = AppDeploymentStatus | AppVersionPushReceipt | AppRuntimeHealth | { ok: true; value?: z.infer<ReturnType<typeof z.json>> } | { ok: false; error: string } | { error: string }
 
 function send(response: ServerResponse, status: number, body: RuntimeAnswer, headers: { [name: string]: string } = {}): void {
@@ -75,7 +61,6 @@ function sendPage(response: ServerResponse, status: number, html: string, connec
     'content-type': 'text/html; charset=utf-8',
     'content-length': Buffer.byteLength(html),
     'cache-control': 'no-store',
-    // The page is one built file with its scripts and styles in it. It reaches this deployment and the hosts the app names.
     'content-security-policy': `default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob: https:; connect-src 'self' ${connect.map((host) => `https://${host}`).join(' ')}; frame-ancestors 'none'`,
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
@@ -95,7 +80,6 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`)
 }
 
-/** One cookie of a request; null with none. */
 function cookieOf(request: IncomingMessage, cookie: string): string | null {
   for (const part of (request.headers.cookie ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=')
@@ -104,7 +88,6 @@ function cookieOf(request: IncomingMessage, cookie: string): string | null {
   return null
 }
 
-/** A cookie that only this deployment reads. Behind a proxy that ends TLS (the Tailscale sidecar, Solus Cloud), it is for HTTPS only. */
 function setCookie(request: IncomingMessage, name: string, value: string, maxAgeSeconds: number): string {
   const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''
   return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`
@@ -116,11 +99,6 @@ function redirect(response: ServerResponse, location: string, cookies: readonly 
   response.end()
 }
 
-/**
- * What Solus puts in the page of an app (`window.solusApp`, see the
- * `@solus/app` module of an app project): here, calls go to this deployment
- * over HTTP, and the events come as server-sent events.
- */
 const BRIDGE = `<script>(() => {
   const listeners = new Set()
   const post = async (body) => {
@@ -146,7 +124,6 @@ const BRIDGE = `<script>(() => {
   new EventSource(${JSON.stringify(APP_VISITOR_PATHS.events)}).addEventListener('data-changed', () => { for (const listener of listeners) listener('data-changed') })
 })()</script>`
 
-/** The page a browser gets when it has no session: it changes the secret in the link for one, or says that the app is private. */
 function enterPage(name: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(name)}</title>
 <style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#2a2618;background:#fffffd}@media(prefers-color-scheme:dark){body{color:#ededed;background:#1b1b1b}}main{max-width:32ch;text-align:center}</style></head>
@@ -167,7 +144,6 @@ function enterPage(name: string): string {
 })()</script></body></html>`
 }
 
-/** The page of an app for named people, for a browser with no session: one way in, which the visitor chooses. */
 function signInPage(name: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(name)}</title>
 <style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#2a2618;background:#fffffd}@media(prefers-color-scheme:dark){body{color:#ededed;background:#1b1b1b}}main{max-width:32ch;text-align:center}a{display:inline-block;margin-top:8px;padding:8px 16px;border-radius:8px;background:#d97757;color:#fff;text-decoration:none;font-weight:500}a:focus-visible{outline:2px solid #d97757;outline-offset:3px}</style></head>
@@ -178,7 +154,6 @@ function messagePage(title: string, text: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}</style></head><body><p>${escapeHtml(text)}</p></body></html>`
 }
 
-/** The app's page with the bridge in it, before each script of the app. */
 function withBridge(html: string): string {
   const head = /<head[^>]*>/i.exec(html)
   return head ? `${html.slice(0, head.index + head[0].length)}${BRIDGE}${html.slice(head.index + head[0].length)}` : `${BRIDGE}${html}`
@@ -186,12 +161,10 @@ function withBridge(html: string): string {
 
 export interface RuntimeHttpOptions {
   runtime: AppRuntime
-  /** The app key that signs each management request; null answers none. */
   appKey: string | null
   now?: () => number
 }
 
-/** One signed request of the management API (§5.3). */
 async function answerManagement(runtime: AppRuntime, method: string, route: string, body: Buffer): Promise<RuntimeAnswer> {
   if (route === APP_MANAGEMENT_PATHS.status && method === 'GET') return runtime.status()
   if (route === APP_MANAGEMENT_PATHS.operations && method === 'POST') {
@@ -201,7 +174,6 @@ async function answerManagement(runtime: AppRuntime, method: string, route: stri
       return { ok: true, value: z.json().parse(await runtime.callOperation(call.data)) }
     } catch (error) {
       if (error instanceof AppRuntimeRefusal) throw error
-      // The app's own failure is the answer of the call: the model reads it.
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   }
@@ -213,7 +185,6 @@ async function answerManagement(runtime: AppRuntime, method: string, route: stri
   throw new HttpProblem(404, 'Not found.')
 }
 
-/** The app's page for a browser at the address: the UI for a visitor who is in, or the way in. */
 async function answerPage(runtime: AppRuntime, visitor: AppVisitor | null, response: ServerResponse): Promise<void> {
   const ui = await runtime.ui()
   if (!visitor) return sendPage(response, 401, runtime.accessMode() === 'people' ? signInPage(ui?.name ?? 'App') : enterPage(ui?.name ?? 'App'))
@@ -221,7 +192,6 @@ async function answerPage(runtime: AppRuntime, visitor: AppVisitor | null, respo
   sendPage(response, 200, withBridge(ui.html), ui.network)
 }
 
-/** The two steps of a sign-in (§7.3), each a navigation of the browser: out to Solus Cloud, and back with a code. */
 async function answerSignIn(runtime: AppRuntime, request: IncomingMessage, response: ServerResponse, route: string, query: URLSearchParams): Promise<void> {
   if (route === APP_VISITOR_PATHS.signIn) {
     const started = runtime.signInStart()
@@ -233,7 +203,6 @@ async function answerSignIn(runtime: AppRuntime, request: IncomingMessage, respo
   redirect(response, '/', [setCookie(request, SESSION_COOKIE, finished.session, finished.maxAgeSeconds), setCookie(request, SIGN_IN_COOKIE, '', 0)])
 }
 
-/** One request of the app's own page: a call, the events, or the secret of the link. A page of another origin cannot send the header. */
 async function answerVisitor(runtime: AppRuntime, request: IncomingMessage, response: ServerResponse, route: string, visitor: AppVisitor | null): Promise<void> {
   const method = request.method ?? 'GET'
   if (route === APP_VISITOR_PATHS.events && method === 'GET') {
@@ -265,14 +234,12 @@ async function answerVisitor(runtime: AppRuntime, request: IncomingMessage, resp
       const answer = z.object({ value: z.json() }).parse(JSON.parse(await runtime.uiCall(call.data.name, call.data.argumentsJson, visitor)))
       return send(response, 200, { ok: true, value: answer.value })
     } catch (error) {
-      // The app's own failure is the answer of the call, for the app's UI to show.
       return send(response, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
     }
   }
   throw new HttpProblem(404, 'Not found.')
 }
 
-/** The request handler of a deployment. `listenRuntime` puts it on a port; a test calls it on a port of its own. */
 export function runtimeRequestHandler({ runtime, appKey, now = Date.now }: RuntimeHttpOptions): (request: IncomingMessage, response: ServerResponse) => void {
   const answer = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const method = request.method ?? 'GET'
@@ -300,7 +267,6 @@ export function runtimeRequestHandler({ runtime, appKey, now = Date.now }: Runti
     const visitor = runtime.visitorOf(cookieOf(request, SESSION_COOKIE))
     if (route.startsWith('/_solus/app/')) return answerVisitor(runtime, request, response, route, visitor)
     if (route.startsWith('/_solus/')) throw new HttpProblem(404, 'Not found.')
-    // Each other path is a page of the app: its routes are after `#`, so one file answers them all.
     if (method !== 'GET') throw new HttpProblem(405, 'Use GET.')
     return answerPage(runtime, visitor, response)
   }
@@ -321,7 +287,6 @@ export function listenRuntime(options: RuntimeHttpOptions, port: number, host = 
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(port, host, () => {
-      // SAFETY: a listener on a TCP port answers an AddressInfo.
       resolve({ server, port: (server.address() as AddressInfo).port })
     })
   })

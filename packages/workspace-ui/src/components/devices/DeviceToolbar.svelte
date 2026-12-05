@@ -7,20 +7,12 @@
   import { controlLabel, liveStateLabel, type DeviceLiveState } from "./lib/device-pane";
   import type { DevicePresentation } from "./lib/device-view-state.svelte";
 
-  /**
-   * A vertical pill that floats on the stage beside the device, like the
-   * side bar of a simulator: hardware buttons, then who controls the device,
-   * then the actions on the device, then power. The tab names the device, so
-   * the pill holds only icons. Take control, Release and Resume agent are
-   * separate, explicit actions (plan 016, S01).
-   */
 
   interface Props {
     platform: DevicePlatform;
     sourceKind?: "local" | "ssh" | "simlock";
     name: string;
     version: string;
-    /** Set when other sessions show this device too. */
     sharedNote: string;
     liveState: DeviceLiveState;
     control: DeviceControlState | null;
@@ -41,11 +33,9 @@
     onToggleTools: () => void;
     onShutdown: () => void;
     presentation: DevicePresentation;
-    /** This client cannot draw 3D (no WebGL); the flat view is shown. */
     phoneUnavailable: boolean;
     onPresentation: (presentation: DevicePresentation) => void;
     onResetView: () => void;
-    /** Runs a build on this device, when one fits it. */
     runBuild?: Snippet;
   }
 
@@ -97,8 +87,6 @@
   aria-label={deviceLabel}
   data-testid="device-toolbar"
 >
-  <!-- The tab shows a device that is not live with a dot; the state is
-       announced here too. -->
   {#if !live}<span class="sr-only" role="status">{liveStateLabel(props.liveState)}</span>{/if}
 
   {#each buttons as entry (entry.button)}
@@ -115,7 +103,6 @@
   {#if props.control}
     {@const control = props.control}
     {@const label = controlLabel(control, props.holdsControl)}
-    <!-- The hand is the action; the full state is its tooltip and is announced. -->
     <span class="sr-only" role="status" aria-live="polite">{label}</span>
     {@render tool(
       props.holdsControl ? `Release control. ${label}` : `Take control. ${label}`,

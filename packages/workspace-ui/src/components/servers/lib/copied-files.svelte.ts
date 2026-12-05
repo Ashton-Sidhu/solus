@@ -5,11 +5,6 @@ import { includeChanges, initialSelection, isCopyable, type CopiedFilesRepositor
 
 type CopiedFilesApi = Pick<SolusAPI, 'listIgnoredProjectFiles' | 'setWorktreeIncluded'>
 
-/**
- * The draft behind the copied files dialog (docs/run-on.md#copied-files): the
- * ignored files of one checkout, and the boxes the person has checked. Nothing
- * is written until Save.
- */
 export class CopiedFilesDraft {
   files = $state<IgnoredProjectFile[]>([])
   truncated = $state(false)
@@ -41,13 +36,11 @@ export class CopiedFilesDraft {
     else this.chosen.delete(path)
   }
 
-  /** Checks every file that fits, or clears them all when they are all checked. */
   toggleAll(): void {
     const next = !this.allChosen
     for (const file of this.copyable) this.toggle(file.path, next)
   }
 
-  /** Writes the changes to `.worktreeinclude`. Answers whether it saved. */
   async save(): Promise<boolean> {
     if (this.status !== 'ready') return false
     this.status = 'saving'
@@ -72,23 +65,16 @@ export class CopiedFilesDraft {
   }
 }
 
-/** One section of the dialog: a repository and its draft. */
 export interface CopiedFilesSection extends CopiedFilesRepository {
   draft: CopiedFilesDraft
 }
 
-/**
- * The drafts of the copied files dialog: one for each repository that Run on
- * copies (docs/plans/run-on-codebases.md). A project with no codebase has one.
- * Each draft saves its own `.worktreeinclude`.
- */
 export class CopiedFilesDrafts {
   sections = $state<CopiedFilesSection[]>([])
   saving = $state(false)
 
   constructor(private readonly api: CopiedFilesApi) {}
 
-  /** Each section has its files, and Save has something to write. */
   canSave = $derived(
     this.sections.length > 0
       && this.sections.every((section) => section.draft.status === 'ready')
@@ -96,7 +82,6 @@ export class CopiedFilesDrafts {
   )
   chosenBytes = $derived(this.sections.reduce((total, section) => total + section.draft.chosenBytes, 0))
 
-  /** Show these repositories, in this order. A repository that is already shown keeps its draft and its boxes. */
   show(repositories: readonly CopiedFilesRepository[]): void {
     const known = new Map(this.sections.map((section) => [section.cwd, section]))
     const next = repositories.map((repository) => known.get(repository.cwd) ?? this.#section(repository))
@@ -104,7 +89,6 @@ export class CopiedFilesDrafts {
     this.sections = next
   }
 
-  /** Writes each `.worktreeinclude` that changes. Answers whether all saved. */
   async save(): Promise<boolean> {
     this.saving = true
     try {

@@ -7,7 +7,6 @@ export interface ExternalPrLinkCandidate {
   meta: string
 }
 
-/** Turn a pasted GitHub PR URL into the durable snapshot a task link needs. */
 export function externalPrLinkCandidate(value: string): ExternalPrLinkCandidate | null {
   const pr = parseGitHubPullRequestUrl(value)
   if (!pr) return null

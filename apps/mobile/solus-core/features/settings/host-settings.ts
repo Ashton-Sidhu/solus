@@ -3,12 +3,6 @@ import { mergeHostConfig, type HostConfig, type HostConfigPatch } from '@solus/c
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 
-/**
- * One host's own settings: the machine's, which every device using the host
- * shares (plans/018 §3.1). The person's settings live in the personal store and
- * never go to a host; `HostConfigPatch` names only host keys, and the host
- * refuses any other.
- */
 
 export type HostSettingsState =
   | { kind: 'idle' }
@@ -18,11 +12,6 @@ export type HostSettingsState =
 
 const IDLE = { kind: 'idle' } as const
 
-/**
- * The words for settings that could not be read. A host that is not ready
- * fails each read with "The host d931… is unreachable": an id, not a reason.
- * The host's readiness says what happened, in the words every surface uses.
- */
 export function hostSettingsErrorText(message: string, readiness: HostReadinessState, hostLabel: string): string {
   return readiness.readiness === 'ready' ? `Settings could not be read: ${message}` : hostReadinessCopy(readiness, hostLabel).headline
 }
@@ -30,12 +19,10 @@ export function hostSettingsErrorText(message: string, readiness: HostReadinessS
 export class HostSettings {
   readonly changes = new Listeners()
   private readonly states = new Map<string, HostSettingsState>()
-  /** One `config.changed` subscription per host connection. */
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void }>()
 
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
-    /** A change the host took; Sync settings spreads its shared keys (docs/plans/settings-sync-hosts.md). */
     private readonly onWritten: (hostId: string, patch: HostConfigPatch) => void = () => {},
   ) {}
 
@@ -59,11 +46,6 @@ export class HostSettings {
     }
   }
 
-  /**
-   * Shows the change at once, then keeps the host's answer. A refused change
-   * reads the host again rather than restoring a snapshot: a second change
-   * may have landed in between, and the host knows what it holds.
-   */
   async update(hostId: string, patch: HostConfigPatch): Promise<void> {
     const connection = this.connectionFor(hostId)
     const current = this.stateOf(hostId)

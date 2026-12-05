@@ -16,15 +16,10 @@ function organization(context: WorkspaceRequestContext): string {
   return context.home.organizationId
 }
 
-/**
- * The person whose turns the caller reads (docs/plans/access-model.md §4 D2): their
- * own; null for an organization owner, an administrator, who reads every member's.
- */
 function readerOf(context: WorkspaceRequestContext): string | null {
   return context.principal.kind === 'org-member' && !isHostAdmin(context.principal) ? context.principal.userId : null
 }
 
-/** Every read enforces the same organization and person policy; knowing an ID grants nothing. */
 export async function readInsight(context: WorkspaceRequestContext, insightId: string): Promise<WorkspaceInsight> {
   const result = await getApiInsight(organization(context), insightId)
   const reader = readerOf(context)
@@ -43,14 +38,12 @@ export async function readInsightPage(context: WorkspaceRequestContext, query: W
   query = workspaceInsightQuerySchema.parse(query)
   const organizationId = organization(context)
   const after = readCursor(query.cursor)
-  // The window's end is fixed on the first page so later pages do not shift when turns arrive.
   const until = query.until ? Date.parse(query.until) : after?.until ?? now
   const since = query.since ? Date.parse(query.since) : until - INSIGHT_DEFAULT_WINDOW_MS
   if (until <= since || until - since > INSIGHT_MAX_WINDOW_MS) {
     throw new SolusApiError(400, 'INVALID_REQUEST', 'Insights requires a positive time range of at most 31 days.')
   }
   const reader = readerOf(context)
-  // A member's page holds their own turns, whatever person the query names.
   const rows = await listApiInsights(organizationId, reader === null ? query : { ...query, userId: reader }, since, until, after)
   const page = pageOf(rows, query.limit, row => ({ time: Date.parse(row.startedAt), hostId: row.hostId, id: row.traceId, until }))
   return { ...page, window: { since: new Date(since).toISOString(), until: new Date(until).toISOString() } }

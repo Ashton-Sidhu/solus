@@ -1,12 +1,6 @@
 import { z } from 'zod'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 
-/**
- * What one client remembers about a session's device tabs: which preview is
- * selected and the names the user gave them. A rename changes the tab label
- * only, never the simulator's own name. The host owns which previews exist,
- * so nothing here can reopen a closed one.
- */
 
 interface SessionDeviceView {
   selectedPreviewId: string | null
@@ -16,7 +10,6 @@ interface SessionDeviceView {
 const STORAGE_KEY = 'solus:device-view:v1'
 const PRESENTATION_KEY = 'solus:device-presentation:v1'
 
-/** How this client shows a device: on a 3D body the user can turn, or as the flat picture. */
 export type DevicePresentation = 'phone' | 'flat'
 const MAX_SESSIONS = 200
 
@@ -52,13 +45,10 @@ function readPresentation(): DevicePresentation {
 }
 
 export class DeviceViewState {
-  /** One choice for every device on this client, as in T3 Code. */
   presentation = $state<DevicePresentation>(readPresentation())
 
   private readonly views = new SvelteMap<string, SessionDeviceView>(readStorage())
-  /** Hosts whose Devices pane shows Run app. Not stored: a new window starts on the devices. */
   private readonly runAppShown = new SvelteSet<string>()
-  /** The preview each extra Devices tab shows, by its surface id. Not stored: a reloaded tab offers the picker. */
   private readonly surfaceSelections = new SvelteMap<string, string>()
 
   isShowingRunApp(serverId: string): boolean {
@@ -75,7 +65,6 @@ export class DeviceViewState {
     try {
       globalThis.localStorage?.setItem(PRESENTATION_KEY, presentation)
     } catch {
-      // Storage unavailable: the choice lasts until the window closes.
     }
   }
 
@@ -117,14 +106,12 @@ export class DeviceViewState {
       const entries = [...this.views.entries()].slice(-MAX_SESSIONS)
       globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(entries))
     } catch {
-      // Storage full or unavailable: the names simply do not persist.
     }
   }
 }
 
 export const deviceViewState = new DeviceViewState()
 
-/** Open the Devices pane on Run app with the selected host. */
 export function openRunApp(shell: { openDevices(sessionId?: string, serverId?: string): void }, serverId: string, sessionId?: string): void {
   deviceViewState.showRunApp(serverId, true)
   shell.openDevices(sessionId, serverId)

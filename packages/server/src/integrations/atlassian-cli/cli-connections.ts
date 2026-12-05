@@ -9,18 +9,9 @@ import type { IntegrationConnectionEvents } from '../oauth'
 import type { CliConnectionRecord, CliConnectionStore } from './atlassian-cli-setup'
 import type { CliCredential } from './cli-home'
 
-/**
- * Where a person's Atlassian CLI connection is kept
- * (docs/plans/atlassian-cli-server.md decision 8): in the vault on this host,
- * as a command's values are, so it is one person's, never leaves the host, and
- * is never read back by a client. A complete connection also makes the
- * person's connection row, which is what every client and the gateway read.
- */
 
-/** One place in the vault for a person: the connection is theirs on this host, whatever record names the server. */
 const VAULT_REF: McpCredentialRef = { kind: 'mcp', integrationId: ATLASSIAN_CLI_SERVER_ID, slug: ATLASSIAN_CLI_SERVER_ID, serverUrl: ATLASSIAN_CLI_SERVER_ADDRESS }
 
-/** The name of the value that holds all of the record that is not a secret. */
 const FACTS = 'SOLUS_CLI_CONNECTION'
 const STORAGE_KEY = 'TWG_AUTH_STORAGE_KEY'
 const USER = 'TWG_USER'
@@ -76,7 +67,6 @@ export interface CliConnectionsDeps {
   events: Pick<IntegrationConnectionEvents, 'connectionChanged'>
 }
 
-/** The store the setup keeps its records in. */
 export function cliConnectionStore(deps: CliConnectionsDeps): CliConnectionStore {
   return {
     read(personKey) {
@@ -85,7 +75,6 @@ export function cliConnectionStore(deps: CliConnectionsDeps): CliConnectionStore
     },
     save(personKey, record) {
       deps.vault.saveEnvironment(personKey, VAULT_REF, valuesOf(record))
-      // The connection works once it has a site: then each of the person's `cli` records reads as connected.
       if (!record.site) return
       for (const integration of deps.integrations.list(ANY_ORGANIZATION, personKey)) {
         if (integration.auth.kind !== 'cli') continue
@@ -96,7 +85,6 @@ export function cliConnectionStore(deps: CliConnectionsDeps): CliConnectionStore
       }
     },
     remove(personKey) {
-      // The person's rows go with the disconnect that asked for this (`IntegrationConnections.disconnect`).
       deps.vault.removeEnvironment(personKey, VAULT_REF)
     },
   }

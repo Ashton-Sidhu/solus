@@ -116,7 +116,6 @@ function normalizedRequest(input: MetricsTurnPageRequest): MetricsTurnPageReques
   return { ...request, pageSize: Math.min(request.pageSize, MAX_PAGE_SIZE) }
 }
 
-/** The filter's conditions, inside what the reader may see (`visibleInsights`). */
 function whereClause(request: MetricsTurnFilter, visible: InsightFilter, includeStatus: boolean, includeHost = true): WhereClause {
   const conditions = [`(${visible.sql})`, 'started_at >= ?', 'started_at < ?']
   const params: Array<string | number> = [...visible.params, request.timeRange.from, request.timeRange.to]
@@ -154,7 +153,6 @@ function countRows(where: WhereClause): number {
   const rawRow: unknown = getReadOnlyMetricsDb()
     .prepare(`SELECT COUNT(*) AS total FROM turns WHERE ${where.sql}`)
     .get(...where.params)
-  // SAFETY: the aggregate statement always returns its single named row.
   const row = rawRow as CountRow
   return Number(row.total)
 }
@@ -168,7 +166,6 @@ function statusCounts(where: WhereClause): MetricsTurnStatusCounts {
     FROM turns
     WHERE ${where.sql}
   `).get(...where.params)
-  // SAFETY: the aggregate statement always returns its three named columns.
   const row = rawRow as StatusRow
   return {
     ok: Number(row.ok ?? 0),
@@ -202,7 +199,6 @@ function stats(where: WhereClause): MetricsTurnStats {
         WHERE duration_count >= 4
           AND rank = CAST(duration_count * 0.95 AS INTEGER) + 1 LIMIT 1) AS p95_duration_ms
   `).get(...where.params)
-  // SAFETY: the CTE's final SELECT always returns its six named aggregates.
   const row = rawRow as StatsRow
   const counted = Number(row.counted ?? 0)
   const failed = Number(row.failed ?? 0)
@@ -233,7 +229,6 @@ function volume(where: WhereClause, from: number, to: number): MetricsTurnVolume
     GROUP BY bucket_index
     ORDER BY bucket_index
   `).all(from, width, ...where.params)
-  // SAFETY: every grouped row is projected to the exact eight columns below.
   const rows = rawRows as VolumeRow[]
   return rows.map((row) => ({
     at: from + Number(row.bucket_index) * width,
@@ -248,7 +243,6 @@ function volume(where: WhereClause, from: number, to: number): MetricsTurnVolume
   }))
 }
 
-/** Every host with turns in the window, busiest first and this host before a tie: the host filter's choices. */
 function hosts(where: WhereClause): MetricsTurnHost[] {
   const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
     SELECT host_id, MAX(hostname) AS hostname, COUNT(*) AS count
@@ -257,13 +251,10 @@ function hosts(where: WhereClause): MetricsTurnHost[] {
     GROUP BY host_id
     ORDER BY count DESC, host_id IS NOT NULL, host_id
   `).all(...where.params)
-  // SAFETY: every grouped row is projected to the exact three columns below.
   const rows = rawRows as HostRow[]
   return rows.map((row) => ({ hostId: row.host_id, hostname: row.hostname, count: Number(row.count) }))
 }
 
-/** One bounded table page. It counts only to keep the page index in range;
- *  the aggregates are `turnListingSummary`'s, because paging does not change them. */
 export function turnPage(input: MetricsTurnPageRequest, visible: InsightFilter): MetricsTurnPageResult {
   const request = normalizedRequest(input)
   const where = whereClause(request, visible, true)
@@ -281,8 +272,6 @@ export function turnPage(input: MetricsTurnPageRequest, visible: InsightFilter):
   return { page, pageIndex, pageSize: request.pageSize }
 }
 
-/** The aggregates over every turn the filter matches. The host choices
- *  ignore the host filter, so choosing one host still offers the others. */
 export function turnListingSummary(input: MetricsTurnFilter, visible: InsightFilter): Omit<MetricsTurnListingSummary, 'pull'> {
   const filter = normalizedFilter(input)
   const filteredWhere = whereClause(filter, visible, true)

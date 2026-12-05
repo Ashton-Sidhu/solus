@@ -24,7 +24,6 @@ const COLLAPSED_HEIGHT = 240;
 
 export function PullRequestDescription(props: {
   readonly markdown: string;
-  /** Clips a long description behind "Show more"; absent, it is always shown in full. */
   readonly collapse?: {
     readonly expanded: boolean;
     readonly onExpandedChange: (expanded: boolean) => void;

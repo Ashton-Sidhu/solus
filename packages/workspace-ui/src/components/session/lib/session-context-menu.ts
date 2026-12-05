@@ -5,8 +5,6 @@ interface SelectSessionRenameOptions {
   onClose: () => void;
 }
 
-/** Preserve the selected tab before closing the menu. Closing clears the
- * sidebar's reactive menu target, but the rename action still needs its id. */
 export function selectSessionRename({
   tabId,
   onStartRename,

@@ -38,7 +38,6 @@ import {
 import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";
 
-/** The environment a detail page edits, once it is connected, and whether this session may. */
 function useDetailEnvironment(environmentId: EnvironmentId) {
   const { environments } = useEnvironments();
   const environment = environments.find(

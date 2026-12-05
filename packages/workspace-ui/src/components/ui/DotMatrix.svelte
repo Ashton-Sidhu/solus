@@ -10,22 +10,16 @@
   } from "./lib/dot-matrix";
 
   interface Props {
-    /** The dot mark to show. The one on screen finishes its cycle first. */
     mark: DotMarkName;
-    /** The box of the grid, in px. 13px is the box of the line glyphs. */
     size?: number;
     label?: string;
   }
   let { mark, size = DOT_MATRIX_BOX_PX, label }: Props = $props();
 
-  // Written only by the switch below: the mark that the grid draws now.
   // svelte-ignore state_referenced_locally
   let shown = $state<DotMarkName>(mark);
   const definition = $derived(DOT_MARKS[shown]);
 
-  // One timeout for each change, never a loop: the new mark waits for the
-  // end of the cycle on screen, and a mark replaced inside that wait never
-  // shows, because the timeout reads the newest `mark`.
   $effect(() => {
     const decision = planDotMarkSwitch({
       shown,
@@ -45,8 +39,6 @@
     return () => clearTimeout(timeout);
   });
 
-  /** Run one dot's keyframes from the timeline origin, so every copy of a
-   *  mark is in phase however late its row mounted. */
   function animateDot(
     element: HTMLElement,
     dot: { keyframes: Keyframe[]; durationMs: number },
@@ -60,8 +52,6 @@
   }
 </script>
 
-<!-- Colour is `currentColor`: the parent sets it. Only `transform: scale`
-     moves, so the compositor does the work. -->
 <span
   class="relative inline-block shrink-0"
   style:width="{size}px"

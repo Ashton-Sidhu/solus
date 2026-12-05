@@ -1,25 +1,51 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as SQLite from "expo-sqlite";
 
 import type { SessionShellStore } from "@solus-mobile/features/threads/session-shell";
 import { runtime } from "../lib/runtime";
 import { MobileDatabase } from "../persistence/mobile-database";
 
-/**
- * The session shell of each host in T3's device table `client_cache`, kind
- * `shell`, through T3's `MobileDatabase` (docs/plans/mobile-session-shell.md
- * §3). One record for each host and account scope: the scope is in the key,
- * so a record of one account is never read in another. The key has its own
- * prefix, so it does not meet T3's own shell record (`snapshot`).
- */
+const DATABASE_NAME = "t3code-client.db";
 const SCHEMA_VERSION = 1;
 const cacheKey = (scope: string) => `solus-session-shell:v${SCHEMA_VERSION}:${scope}`;
+
+let syncDb: SQLite.SQLiteDatabase | null | undefined;
+
+function readSyncDatabase(): SQLite.SQLiteDatabase | null {
+  if (syncDb !== undefined) return syncDb;
+  const openSync = SQLite.openDatabaseSync;
+  if (!openSync) {
+    syncDb = null;
+    return null;
+  }
+  try {
+    syncDb = openSync(DATABASE_NAME);
+  } catch {
+    syncDb = null;
+  }
+  return syncDb;
+}
 
 const withDatabase = <A, E>(use: (database: MobileDatabase["Service"]) => Effect.Effect<A, E>) =>
   runtime.runPromise(MobileDatabase.pipe(Effect.flatMap(use)));
 
 export const sessionShellStore: SessionShellStore = {
+  loadSync: (hostId, scope) => {
+    const db = readSyncDatabase();
+    if (!db) return null;
+    try {
+      const row = db.getFirstSync<{ readonly payload: string }>(
+        "SELECT payload FROM client_cache WHERE environment_id = ? AND kind = 'shell' AND cache_key = ?",
+        EnvironmentId.make(hostId),
+        cacheKey(scope),
+      );
+      return row?.payload ?? null;
+    } catch {
+      return null;
+    }
+  },
   load: (hostId, scope) =>
     withDatabase((database) => database.loadCache(EnvironmentId.make(hostId), "shell", cacheKey(scope))).then(
       Option.getOrNull,

@@ -61,7 +61,6 @@ export interface RpcSession {
   ) => ServerConfigSubscription;
   readonly ready: Effect.Effect<void, ConnectionAttemptError>;
   readonly probe: Effect.Effect<void, ConnectionAttemptError>;
-  /** Frames received so far: proof the socket is alive that needs no reply. */
   readonly inboundFrames: Effect.Effect<number>;
   readonly closed: Effect.Effect<never, ConnectionAttemptError>;
 }
@@ -173,12 +172,10 @@ function mapSessionRpcError(
   }
 }
 
-/** Over T3 Connect the relay already reached the host, so a socket that drops failed between this device and the tunnel. */
 function socketFailureLocation(via: "relay" | "direct") {
   return { hop: via === "relay" ? "tunnel" : "server", via } as const;
 }
 
-/** @public */
 export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
@@ -191,7 +188,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
     ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
   };
-  // Config state merges the snapshots it fetches back in, so no subscriber needs them broadcast.
   const onDemandSnapshots = (input: ServerConfigSubscriptionInput) => ({
     ...input,
     workspaceSnapshotsOnDemand: true,
@@ -209,9 +205,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const socketFailure = () =>
       new ConnectionTransientErrorClass({
         reason: "transport",
-        // The network hint only fits a socket that never opened. Once it
-        // opened, the path worked, and a host that goes quiet is more
-        // often overloaded or asleep than blocked.
         ...(!Deferred.isDoneUnsafe(connected)
           ? translatableDetail(
               msg("{host} could not establish a WebSocket connection.", {
@@ -238,8 +231,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         Effect.asVoid,
       ),
     });
-    // The protocol never reopens its socket, so every frame counted here came
-    // from this session's one socket.
     let inboundFrames = 0;
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
@@ -267,14 +258,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         pingTimeout: PING_TIMEOUT,
         retryTransientErrors: false,
         retryPolicy: Schedule.recurs(0),
-        // RpcClient runs this before it fails the open requests.
         onPingTimeout: Effect.sync(() => {
           pingTimedOut = true;
         }),
       }).pipe(
-        // Teardown sends an interrupt per open stream, and a write to a closed
-        // socket waits out the client's 1s interrupt timeout before reconnecting.
-        // Requests still go through, so they fail with the protocol error.
         Effect.map((protocol) => ({
           ...protocol,
           send: (clientId, request, transferables) =>
@@ -295,8 +282,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const protocolContext = yield* Layer.build(layerProtocol).pipe(
       Effect.withSpan("environment.websocket.connect"),
     );
-    // Building the protocol only starts the socket; this span times the
-    // handshake up to the first open, without making `connect` wait for it.
     yield* Deferred.await(connected).pipe(
       Effect.raceFirst(Deferred.await(disconnected)),
       Effect.withSpan("environment.websocket.open"),
@@ -316,7 +301,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       reason: "remote-unavailable",
       detail: `${connection.label} config subscription ended.`,
     });
-    // An interrupt while the session is not closing came from the server; it ends the subscription.
     let closingSession = false;
     const configRequestedAtMs = yield* Clock.currentTimeMillis;
     const serverConfigSource = protocolClient[WS_METHODS.subscribeServerConfig](
@@ -356,8 +340,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             yield* PubSub.publish(serverConfigUpdates, buffered.value);
           }
           if (event.type === "snapshot") {
-            // Later snapshots may repeat the first one's serverTime. Record
-            // before readiness so the first timers already use its clock.
             if (!(yield* Deferred.isDone(initialConfigDeferred))) {
               const { serverTime } = event.config;
               recordServerClock(connection.environmentId, {
@@ -370,8 +352,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           }
         }),
       ),
-      // An unreadable first snapshot means the versions are incompatible. A later
-      // unreadable update ends the session, and the reconnect's snapshot decides.
       Effect.catchDefect((defect) =>
         Schema.isSchemaError(defect)
           ? Effect.logWarning("Server configuration failed to decode.", {
@@ -425,7 +405,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       }),
     );
     yield* serverConfigSource.pipe(Effect.forkScoped);
-    // Finalizers run in reverse, so this is set before the fork above is interrupted.
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         closingSession = true;
@@ -480,8 +459,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             Cause.fromReasons<never>(cause.reasons.filter(Cause.isInterruptReason)),
           );
         }
-        // The supervisor keeps the original cause. Shared durable consumers
-        // need a transport-shaped failure so they wait for its replacement.
         return Stream.fail(
           new RpcClientError.RpcClientError({
             reason: new RpcClientError.RpcClientDefect({
@@ -539,7 +516,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       ready: initialConfig.pipe(Effect.asVoid),
       probe,
       inboundFrames: Effect.sync(() => inboundFrames),
-      // The config stream also fails on disconnect, and only it can report a decode failure.
       closed: Deferred.await(configSubscriptionClosed),
     } satisfies RpcSession;
   });

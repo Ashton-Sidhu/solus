@@ -12,11 +12,6 @@ import { IOS_NAV_BAR_HEIGHT } from "../../lib/layoutMetrics";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useToolbarLayout } from "./useToolbarLayout";
 
-/**
- * How far below the screen's top edge its AppBar ends: where content that scrolls under a
- * translucent bar starts, and where an overlay pinned under the bar goes. Measured by the native
- * column or stack on iOS; Android draws the bar in-tree from the toolbar geometry.
- */
 export function useBarInset(): number {
   const headerHeight = use(HeaderHeightContext);
   const columnMetrics = useNativeColumnLayoutMetrics();
@@ -28,34 +23,23 @@ export function useBarInset(): number {
   return headerHeight ?? columnMetrics?.safeArea.top ?? insets.top + IOS_NAV_BAR_HEIGHT;
 }
 
-/**
- * How far the bar covers the top of the body below it: the bar inset where the body runs under
- * the iOS bar, 0 on Android, where the bar sits above the body in flow.
- */
 export function useBarOverlap(): number {
   const barInset = useBarInset();
   return Platform.OS === "android" ? 0 : barInset;
 }
 
-/**
- * The content's top safe area under the AppBar: the height of the iOS bar its column lays content
- * under, glass or solid, and zero on Android, where the bar sits in flow. For manual scroll
- * content insets.
- */
 export function useContentTopInset(): number {
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
   return Platform.OS === "ios" ? (columnMetrics?.safeArea.top ?? insets.top) : 0;
 }
 
-/** The content's bottom safe area on iOS, which a list with manual insets must add itself. */
 export function useContentBottomInset(): number {
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
   return Platform.OS === "ios" ? (columnMetrics?.safeArea.bottom ?? insets.bottom) : 0;
 }
 
-/** How much of the screen's bottom edge an AppBar `search` covers: iOS's bottom search toolbar. */
 export function useSearchToolbarInset(search: AppBarSearch | undefined): number {
   const { layout } = useAdaptiveWorkspaceLayout();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();
@@ -66,7 +50,6 @@ export function useSearchToolbarInset(search: AppBarSearch | undefined): number 
     : 0;
 }
 
-/** Where a sheet's scrolling content ends: clear of the bottom safe area, with a little room. */
 export function useSheetContentBottomInset(): number {
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
@@ -75,7 +58,6 @@ export function useSheetContentBottomInset(): number {
     : Math.max(insets.bottom, 18) + 18;
 }
 
-/** The bottom safe area a list in a sheet pads itself: Android's, which its sheets don't adjust for. */
 export function useUnadjustedBottomInset(): number {
   const insets = useSafeAreaInsets();
   return Platform.OS === "android" ? insets.bottom : 0;

@@ -1,24 +1,8 @@
-/**
- * Where the table's selection ring paints.
- *
- * One ring, whatever is selected: a caret in a cell rings that cell, and a cell
- * selection rings the whole range rather than each cell in it. Per-cell borders
- * inside a range read as several selections at once; the range's wash — the
- * `.selectedCell` overlay — already says which cells are in it.
- *
- * The ring floats 3px off the cell bounds so it never crowds the text, and is
- * clamped to the table's outer rules so a first or last row does not ring
- * outside the block. It is measured off the rendered cells, in viewport
- * coordinates, and paints in the chrome overlay: cell padding never changes on
- * select, and the table's box is the same selected and not.
- */
 
 import type { Box } from './table-grips'
 
-/** How far outside the cell bounds the hairline sits. */
 export const RING_FLOAT_PX = 3
 
-/** The cells a ring would enclose: the range if there is one, else the caret's. */
 function ringedCells(table: HTMLTableElement): Element[] {
   const ranged = table.querySelectorAll('td.selectedCell, th.selectedCell')
   if (ranged.length > 0) return Array.from(ranged)
@@ -30,15 +14,6 @@ export interface SelectedBand {
   index: number
 }
 
-/**
- * The whole row or column the current cell selection covers, if it covers one.
- *
- * The grips read this rather than remembering what they last selected: a click
- * in a cell, an undo, a caret arriving from the keyboard, or a reach for a
- * second table all drop the range, and the grips have to agree with the
- * document about that. A remembered band goes stale and makes the second click
- * — the one that opens the menu — land on the first.
- */
 export function selectedBandOf(table: HTMLTableElement | null): SelectedBand | null {
   if (!table) return null
   const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>(

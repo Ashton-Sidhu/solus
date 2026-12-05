@@ -249,7 +249,6 @@ export const CursorDriver: ProviderDriver<
       Effect.map(stampSnapshot),
       Effect.tap((provider) =>
         Effect.sync(() => {
-          // A failed check lists only custom models, so keep the last loaded catalog.
           if (provider.models.some((model) => !model.isCustom)) {
             catalogModels = provider.models;
           }
@@ -259,7 +258,6 @@ export const CursorDriver: ProviderDriver<
         CursorSdkCatalog.CursorSdkCatalog,
         Effect.map(CursorSdkCatalog.CursorSdkCatalog, (catalog) =>
           CursorSdkCatalog.CursorSdkCatalog.of({
-            // Untraced: CursorSdkCatalog.read already spans this call.
             read: Effect.fnUntraced(function* (apiKey) {
               const snapshot = yield* catalog.read(apiKey);
               if (snapshot.models.length > 0) catalogSdkModels = snapshot.models;

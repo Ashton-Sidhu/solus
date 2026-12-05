@@ -22,13 +22,9 @@ import { hasLiveDoc, loadLiveDoc, saveLiveDoc } from './live-store'
 
 const log = createLogger('folio', 'work-live-manager.ts')
 
-/** The origin of a change the host itself makes to a live doc. */
 const HOST_ORIGIN = 'host'
-/** The body is projected this long after the last push … */
 const PROJECT_IDLE_MS = 800
-/** … and at least this often while pushes keep coming. */
 const PROJECT_MAX_MS = 4_000
-/** A write that never commits (its outer transaction rolled back) releases its lock after this. */
 const LOCK_TIMEOUT_MS = 30_000
 
 type LiveTopic = 'workLive.update' | 'workLive.awareness' | 'workLive.state'
@@ -41,14 +37,11 @@ const scheduleTimeout: Schedule = (run, delayMs) => {
 }
 
 interface RoomClient {
-  /** Who opened it, so a share change can check them again. */
   principal: Principal | null
   mode: 'edit' | 'read'
-  /** The client's last cursor, for whoever joins after it. Memory only. */
   awareness: string | null
 }
 
-/** One work open live: its doc, and the clients that opened it. */
 interface Room {
   workId: string
   bodyVersion: number
@@ -56,7 +49,6 @@ interface Room {
   doc: Y.Doc
   clientSeqs: Map<string, number>
   clients: Map<string, RoomClient>
-  /** Pushes the stored state and the body do not have yet. */
   dirty: boolean
   lastAuthor: Attribution | null
   cancelIdle: (() => void) | null
@@ -64,24 +56,10 @@ interface Room {
 }
 
 export interface WorkLiveManagerOptions {
-  /** Sends a live topic to exactly these clients: the room, never everyone with access. */
   publish: Publish
   schedule?: Schedule
 }
 
-/**
- * The live docs of the works people edit together on this host
- * (docs/plans/work-review-and-live-editing.md, phase 3b). One `Y.Doc` in memory
- * for each work a client has open, and the room of those clients. A push is
- * applied and relayed from memory; the clients keep device copies until the
- * host stores the doc when edits pause. The body in `works.content` is projected when edits
- * pause, and before any read (`flush`), so an agent reads what people see.
- *
- * A body written from outside (an agent's `update_work`, a restore, an API
- * write) takes the agent edit lock: pushes are refused as `locked` (clients
- * keep them and retry), the version check runs against the flushed body, and
- * the written body is folded into the doc as a structural change.
- */
 export class WorkLiveManager {
   private readonly rooms = new Map<string, Room>()
   private readonly locks = new Map<string, { lock: WorkLiveLock; release: () => void }>()
@@ -94,7 +72,6 @@ export class WorkLiveManager {
     this.schedule = options.schedule ?? scheduleTimeout
   }
 
-  /** The hooks `Work` calls; installed at boot with `installWorkLiveBridge`. */
   bridge(): WorkLiveBridge {
     return {
       flush: (workId) => this.flush(workId),
@@ -102,7 +79,6 @@ export class WorkLiveManager {
     }
   }
 
-  /** Join the work's room and answer what the client lacks. `canEdit` is the caller's role. */
   async open(input: { clientId: string; principal?: Principal; scope: RecordScope; request: WorkLiveOpenRequest; canEdit: boolean }): Promise<WorkLiveOpenResult> {
     const { clientId, request } = input
     const work = await Work.byId(input.scope, request.workId)
@@ -126,7 +102,6 @@ export class WorkLiveManager {
     })
   }
 
-  /** Apply a client's edits, store them with the receipt, then relay them to the room. */
   async push(input: { clientId: string; request: WorkLivePushRequest; author: Attribution | null }): Promise<WorkLivePushResult> {
     const { clientId, request } = input
     return this.serial(request.workId, async () => {
@@ -140,8 +115,6 @@ export class WorkLiveManager {
       const changed = captureUpdates(room.doc, () => Y.applyUpdate(room.doc, base64ToBytes(request.update), clientId)).length > 0
         || room.doc.store.pendingStructs !== null || room.doc.store.pendingDs !== null
       room.clientSeqs.set(request.clientKey, request.seq)
-      // A push the doc already holds (a reconnect resending deletions) changes
-      // nothing: there is nothing to relay, store, or project.
       if (!changed) return { status: 'accepted', seq: request.seq }
       this.publish(this.othersIn(room, clientId), 'workLive.update', { workId: room.workId, update: request.update })
       room.lastAuthor = input.author
@@ -150,7 +123,6 @@ export class WorkLiveManager {
     })
   }
 
-  /** Relay a cursor to the room; kept in memory for whoever joins next. */
   awareness(clientId: string, workId: string, update: string): void {
     const room = this.rooms.get(workId)
     const client = room?.clients.get(clientId)
@@ -164,17 +136,10 @@ export class WorkLiveManager {
     if (room) this.leave(room, clientId)
   }
 
-  /** A client's socket closed: it leaves every room. */
   disconnected(clientId: string): void {
     for (const room of Array.from(this.rooms.values())) if (room.clients.has(clientId)) this.leave(room, clientId)
   }
 
-  /**
-   * A share list changed: check each client in every room once more. One who
-   * can no longer open the work leaves its room (its next push is `not-open`,
-   * and opening again is refused); one who can no longer edit reads only (its
-   * next push is `read-only`). Nobody gains edit here: a reader opens again.
-   */
   async revalidate(roleOf: (principal: Principal, resource: ShareResource) => Promise<ResourceRole>): Promise<void> {
     for (const room of Array.from(this.rooms.values())) {
       const resource = { kind: 'work', id: room.workId } as const
@@ -187,25 +152,15 @@ export class WorkLiveManager {
     }
   }
 
-  /** A deleted work's room ends; its clients are told by `works.changed`. */
   forget(workId: string): void {
     const room = this.rooms.get(workId)
     if (room) this.drop(room)
   }
 
-  /** The clients in a work's room. */
   clientsOf(workId: string): string[] {
     return [...this.rooms.get(workId)?.clients.keys() ?? []]
   }
 
-  /**
-   * Store the doc and write the body, with the pushes they do not have yet.
-   * Called before every read of a work, when edits pause, and when the room
-   * closes. A push is answered from memory: until this runs, the clients'
-   * device copies hold it, and a reconnect after a host crash sends it again.
-   * The room is marked clean before the write, so the read inside the write
-   * does not flush again.
-   */
   async flush(workId: string): Promise<void> {
     const room = this.rooms.get(workId)
     if (!room?.dirty) return
@@ -219,16 +174,13 @@ export class WorkLiveManager {
       await work.applyLiveProjection({ content, author: room.lastAuthor })
       room.bodyVersion = work.contentVersion
     } catch (error) {
-      // Try again later. The room stays in memory until its doc is stored.
       this.markDirty(room)
       log.error('work_live_flush_failed', { workId, error: error instanceof Error ? error.message : String(error) })
       return
     }
-    // A retry that stored the doc of a room everyone has left lets it go.
     if (room.clients.size === 0 && this.rooms.get(workId) === room) this.drop(room)
   }
 
-  /** The archive writer also projects durable live state after a restart with no open room. */
   async flushPersisted(workId: string): Promise<void> {
     await this.serial(workId, async () => {
       const room = this.rooms.get(workId)
@@ -245,7 +197,6 @@ export class WorkLiveManager {
       try {
         Y.applyUpdate(doc, stored.state)
         if (stored.bodyVersion !== undefined && stored.bodyVersion < work.contentVersion) {
-          // The body committed before the external-write callback could update the live state.
           absorbIntoLiveDoc(doc, work.content, HOST_ORIGIN)
           await saveLiveDoc(work.organizationId, workId, { state: Y.encodeStateAsUpdate(doc), clientSeqs: stored.clientSeqs,
             lastAuthor: work.contentAuthor, bodyVersion: work.contentVersion, needsProjection: false })
@@ -256,16 +207,10 @@ export class WorkLiveManager {
     })
   }
 
-  /**
-   * Shutdown: write every body with pushes it does not have yet, after each work's
-   * operations in flight (a leaving client's write among them). This stores the
-   * pending pushes and keeps the body current for the process that comes next.
-   */
   async flushAll(): Promise<void> {
     await Promise.all([...this.rooms.keys(), ...this.chains.keys()].map(workId => this.serial(workId, () => this.flush(workId))))
   }
 
-  // ── Writes from outside the live doc ──────────────────────────────────────
 
   private async write(workId: string, by: Attribution | null, run: () => Promise<string>): Promise<void> {
     if (!this.rooms.has(workId) && !(await hasLiveDoc(workId))) {
@@ -292,7 +237,6 @@ export class WorkLiveManager {
     })
   }
 
-  /** Pushes already in flight finish first; later ones are answered `locked`. */
   private async acquireLock(workId: string, by: Attribution | null): Promise<void> {
     await this.serial(workId, async () => {
       this.locks.get(workId)?.release()
@@ -316,7 +260,6 @@ export class WorkLiveManager {
     if (room) this.publish([...room.clients.keys()], 'workLive.state', { workId, lock })
   }
 
-  /** Fold a body written from outside into the live doc, and tell the room. */
   private async absorb(workId: string, content: string, by: Attribution | null): Promise<void> {
     await this.serial(workId, async () => {
       const room = this.rooms.get(workId)
@@ -329,7 +272,6 @@ export class WorkLiveManager {
         await saveLiveDoc(room.organizationId, workId, { state: Y.encodeStateAsUpdate(room.doc), clientSeqs: room.clientSeqs,
           lastAuthor: by, bodyVersion: room.bodyVersion, needsProjection: false })
         for (const update of updates) this.publish([...room.clients.keys()], 'workLive.update', { workId, update: bytesToBase64(update) })
-        // The body is the one just written; its formatting stays until someone edits live.
         room.dirty = false
         this.cancelTimers(room)
         return
@@ -345,9 +287,7 @@ export class WorkLiveManager {
     })
   }
 
-  // ── Rooms ─────────────────────────────────────────────────────────────────
 
-  /** The stored doc, or one the host seeds from the body: clients never seed. */
   private async load(workId: string, organizationId: string, content: string, bodyVersion: number): Promise<Room> {
     const stored = await loadLiveDoc(workId)
     let doc: Y.Doc
@@ -376,7 +316,6 @@ export class WorkLiveManager {
     if (!room.clients.delete(clientId)) return
     this.publish([...room.clients.keys()], 'workLive.awareness', { workId: room.workId, clientId, update: null })
     if (room.clients.size > 0) return
-    // The last client left: store the doc and write the body, then let it go.
     void this.serial(room.workId, async () => {
       if (room.clients.size > 0 || this.rooms.get(room.workId) !== room) return
       await this.flush(room.workId)
@@ -408,7 +347,6 @@ export class WorkLiveManager {
     room.cancelMax = null
   }
 
-  /** One work's operations run one after another; a failed one does not block the next. */
   private serial<T>(workId: string, run: () => Promise<T>): Promise<T> {
     const previous = this.chains.get(workId) ?? Promise.resolve()
     const result = previous.then(run, run)
@@ -419,7 +357,6 @@ export class WorkLiveManager {
   }
 }
 
-/** What the host has that a client with this state vector lacks; everything for a vector it cannot read. */
 function diffFor(doc: Y.Doc, stateVector: string): Uint8Array {
   try {
     return Y.encodeStateAsUpdate(doc, base64ToBytes(stateVector))

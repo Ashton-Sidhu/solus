@@ -112,7 +112,6 @@ export async function initBare(path: string): Promise<GitRemote> {
   return { url: new URL(`file://${path}`).href }
 }
 
-/** A push can succeed remotely while its response fails. Verify each ref before retrying. */
 export async function pushRefs(source: string, remote: GitRemote, kind: 'heads' | 'tags'): Promise<void> {
   const expected = (await git(source, ['for-each-ref', '--format=%(objectname) %(refname)', `refs/${kind}`])).stdout.trim().split('\n').filter(Boolean)
   for (let attempt = 0; attempt < 3; attempt++) {

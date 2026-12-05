@@ -20,7 +20,6 @@ export const serverForwardRequestSchema = z.object({
 })
 interface Forward { view: NativeServerForward; server: Server; sockets: Set<Socket>; request: NativeServerForwardRequest; expiry: ReturnType<typeof setTimeout> }
 
-/** The desktop binds loopback. The selected host owns the remote TCP endpoint. */
 export class ServerForwards {
   private readonly forwards = new Map<string, Forward>()
   private readonly opening = new Map<string, Promise<NativeServerForward>>()

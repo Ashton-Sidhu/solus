@@ -6,12 +6,6 @@ import type { CloneProtocol, PackageInstallCommand } from '@solus/contracts/type
 import { safeProjectDirName } from '@solus/contracts/project-folder-name'
 import { findOnPath, getCliPath, hostCliEnv } from '../../cli-env'
 
-/**
- * The commands host setup runs, and the parsing that decides them. Everything
- * here is pure or probe-only, so it stays unit-testable and can never be steered
- * by a client-supplied fragment: argv is built from fixed tables, never from
- * interpolated input.
- */
 
 const GH_APT_INSTALL_SCRIPT = [
   'set -eu',
@@ -37,7 +31,6 @@ export interface BuildInstallCommandOptions {
   platform?: NodeJS.Platform
 }
 
-/** The packages host setup knows how to put on a host by itself. */
 export type InstallablePackage = 'git' | 'gh'
 
 export interface PackageInstallCommandOptions extends BuildInstallCommandOptions {
@@ -50,7 +43,6 @@ export interface PackageInstallCommandSpec extends PackageInstallCommand {
   args: string[]
 }
 
-/** True only when sudo can elevate this service account without opening a prompt. */
 export function canSudoNonInteractive(): boolean {
   try {
     execFileSync('sudo', ['-n', 'true'], {
@@ -64,7 +56,6 @@ export function canSudoNonInteractive(): boolean {
   }
 }
 
-/** Probed in order; the first manager present on the host wins. */
 const LINUX_PACKAGE_INSTALLERS = [
   { command: 'apt-get', args: (pkg: string) => ['install', '-y', pkg] },
   { command: 'dnf', args: (pkg: string) => ['install', '-y', pkg] },
@@ -72,7 +63,6 @@ const LINUX_PACKAGE_INSTALLERS = [
   { command: 'apk', args: (pkg: string) => ['add', pkg] },
 ] as const
 
-/** The GitHub CLI ships under a longer name on the distros that spell it out. */
 const PACKAGE_NAMES = {
   git: {},
   gh: { pacman: 'github-cli', apk: 'github-cli' },
@@ -110,13 +100,6 @@ function brewInstallCommand(pkg: InstallablePackage): PackageInstallCommandSpec 
   return { command: 'brew', args: ['install', pkg], display: `brew install ${pkg}`, autoRunnable: true }
 }
 
-/**
- * On macOS, git comes with Apple's developer tools, even when Homebrew is
- * installed: an app's PATH starts with /usr/bin, so the stub there hides a
- * Homebrew git. The command only opens Apple's installer on the host's screen,
- * so Solus runs it and the user finishes the install there. Nothing on macOS
- * ships `gh` without Homebrew.
- */
 function macPackageInstallCommand(
   pkg: InstallablePackage,
   hasCommand: (command: string) => boolean,
@@ -134,12 +117,6 @@ function macPackageInstallCommand(
   return hasCommand('brew') ? brewInstallCommand(pkg) : null
 }
 
-/**
- * How a package gets installed on this host. Homebrew first — it needs no
- * elevation on either platform; the distro managers all do, so they are only
- * auto-runnable when Solus already runs as root. Everything else is handed over
- * as text.
- */
 export function buildPackageInstallCommand(
   pkg: InstallablePackage,
   opts: PackageInstallCommandOptions = {},
@@ -155,9 +132,6 @@ export function buildPackageInstallCommand(
   if (!manager) return null
   const canElevate = !isRoot && (opts.canElevate ?? canSudoNonInteractive())
 
-  // GitHub recommends its maintained apt repository rather than the stale
-  // Debian/Ubuntu community package. A bare `apt-get install gh` also fails
-  // with exit 100 on minimal hosts whose package index has never seen `gh`.
   if (pkg === 'gh' && manager.command === 'apt-get') {
     const display = 'Install gh from GitHub’s official apt repository'
     if (isRoot) {
@@ -193,10 +167,6 @@ export function buildPackageInstallCommand(
   }
 }
 
-/**
- * Retargets a clone URL at the protocol the user picked. HTTPS is the default
- * because it rides the host's stored token; SSH needs a key on that host.
- */
 export function applyCloneProtocol(cloneUrl: string, protocol: CloneProtocol | undefined): string {
   if (!protocol) return cloneUrl
   const parsed = parseCloneUrlParts(cloneUrl)
@@ -207,7 +177,6 @@ export function applyCloneProtocol(cloneUrl: string, protocol: CloneProtocol | u
 }
 
 export interface CloneDestinationOptions {
-  /** Already host-absolute — the caller expands `~` on the host that owns it. */
   destination?: string
   name?: string
   repoName: string
@@ -215,11 +184,6 @@ export interface CloneDestinationOptions {
   exists?: (candidate: string) => boolean
 }
 
-/**
- * An explicit destination is taken as given (so "Change…" in the dialog means
- * it); otherwise the repo lands beside the host's other projects under a name
- * that doesn't collide with what's already there.
- */
 export function resolveCloneDestination(opts: CloneDestinationOptions): string {
   const explicit = opts.destination?.trim()
   if (explicit) return explicit
@@ -283,7 +247,6 @@ function uniqueProjectPath(root: string, name: string, exists: (candidate: strin
   return candidate
 }
 
-/** `host` + `owner/repo.git` for the forms `validateCloneUrl` accepts, so a URL can change protocol. */
 export function parseCloneUrlParts(cloneUrl: string): { host: string; repoPath: string } | null {
   const scp = parseScpLikeCloneUrl(cloneUrl, true)
   if (scp) return { host: scp.host, repoPath: scp.repoPath }

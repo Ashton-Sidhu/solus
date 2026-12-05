@@ -14,7 +14,6 @@ import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 
-/** General's row that opens the language picker, showing the current choice. */
 export function LanguageSettingsSection() {
   const gt = useGT();
   const language = useLanguagePreference();

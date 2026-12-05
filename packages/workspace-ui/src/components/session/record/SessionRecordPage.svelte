@@ -15,16 +15,6 @@
   import { recordRunner, sessionRecordHeader } from "./lib/session-record-page";
   import RecordTranscript from "./RecordTranscript.svelte";
 
-  /**
-   * A session whose runner is away, read from the organization's workspace
-   * service (docs/plans/cloud-service-model.md §12, §18): the record's header
-   * and the transcript the cloud mirrors. The composer is present and inert:
-   * a prompt goes to the runner that holds the session, so it can be sent
-   * once that runner is back. The chip and the composer say so.
-   *
-   * `live` is whether the session's runner is online. A page that cannot tell
-   * leaves it out; null is a check still in flight, which shows no chip.
-   */
   let { params, paneId, composer, live }: RouteSurfaceProps<"sessionRecord"> & { composer?: Snippet; live?: boolean | null } = $props();
 
   const workspace = getSurfaceContext();
@@ -33,7 +23,6 @@
 
   let record = $state<SessionRecordStore | null>(null);
   $effect(() => {
-    // On the host that runs the session, watch it so each turn lands as it happens.
     const current = new SessionRecordStore(workspace, params.serverId, params.sessionId, { watch: live === true, viaParentId: params.viaParentId, linkedHostId: params.linkedHostId });
     record = current;
     return () => current.dispose();
@@ -44,11 +33,7 @@
   const loading = $derived(record?.loading ?? true);
   const loadError = $derived(record?.error ?? null);
   const transcriptError = $derived(record?.transcriptError ?? null);
-  // A member link opens the record by address on the workspace service. When this
-  // client reaches the runner the record names, now or once it connects, open the
-  // live conversation there in its place. While it dials, the page says so.
   const runnerHostId = $derived(record?.runnerHostId ?? null);
-  // A runner that answered but could not open the session leaves the record read only, not "Connecting".
   let revealFailed = $state(false);
   let isConnecting = $state(false);
   let connectionError = $state("");
@@ -63,7 +48,6 @@
     ),
   );
   const waitsForRunner = $derived(live === undefined && runner.waits && !revealFailed);
-  // No chip until the record says which runner it waits on: "Read only" before then would be a guess.
   const showsRecordState = $derived(live !== true && live !== null && !loading);
   const liveServerId = $derived(
     isLinkedRead || live !== undefined || !workspace.workspace ? null
@@ -120,7 +104,6 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col bg-(--background) text-workspace-chrome" data-testid="session-record-page">
-  <!-- The right padding keeps the chip clear of the pane's close and maximize controls. -->
   <header class="flex h-[2.875rem] shrink-0 items-center gap-2 border-b border-(--hairline) pr-[max(1rem,var(--solus-pane-chrome-inset,0px))] pl-4 pointer-coarse:h-14">
     <MessageSquareIcon size={14} class="shrink-0 text-muted-foreground" />
     {#if header}
@@ -196,7 +179,6 @@
         {:else if record}
           <div class="flex flex-col" data-testid="session-record-transcript">
             {#if record.olderCursor !== null}
-              <!-- Older turns load above, one page a click; the newest stay where they are. -->
               <div class="flex flex-col items-center gap-1 pb-2" data-testid="session-record-older">
                 {#if record.olderError}
                   <p class="text-[0.875em] text-(--solus-text-tertiary)" role="alert">Couldn’t read earlier turns: {record.olderError}</p>
@@ -219,8 +201,6 @@
   {#if composer}
     {@render composer()}
   {:else}
-  <!-- The composer, present and inert: the reverse state of a prompt is a bar
-       that says why it takes none, and when it will again. -->
   <div class="px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))]" data-testid="session-record-composer">
     <div class="mx-auto flex max-w-(--solus-reading-max) items-center gap-3 rounded-2xl border border-(--solus-container-border) bg-(--solus-container-bg) px-4 py-3 text-(--solus-text-tertiary)">
       {#if waitsForRunner}<CloudIcon size={14} class="shrink-0" />{:else}<CloudOffIcon size={14} class="shrink-0" />{/if}

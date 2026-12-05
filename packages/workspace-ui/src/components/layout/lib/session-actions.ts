@@ -1,22 +1,15 @@
 import type { Component } from "svelte";
 
-/** One thing the user can do to the session in a tab. The action row shows the
- *  available ones as icons; the action list (⌥⇧Q) shows the same list by name,
- *  so the two can never disagree about what is possible. */
 export type SessionAction = {
   id: string;
   label: string;
   icon: Component<{ size?: number }>;
-  /** Formatted default shortcut, or "" when the action has none. */
   shortcut: string;
   count?: number;
-  /** Set when the action cannot run now: why not, in words. It stays in the row and the list. */
   disabledReason?: string;
   run: () => void;
 };
 
-/** Keeps the actions whose label contains every word of the query, in their
- *  row order, with labels that start with the first word ahead of the rest. */
 export function filterSessionActions(
   actions: readonly SessionAction[],
   query: string,
@@ -36,7 +29,6 @@ export function filterSessionActions(
 }
 
 
-/** Where the continue picker opens: the action row's host icon, or the row itself when its actions are folded into their list. */
 export function continueOnHostAnchor(row: HTMLElement | null): HTMLElement | null {
   return row?.querySelector<HTMLElement>('[data-session-action="continue-on-host"]') ?? row
 }

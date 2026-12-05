@@ -20,9 +20,7 @@ import { eligibleCleanupHead, hasTaskFolderFiles, sameCleanupHead } from './work
 
 const log = createLogger('main', 'managed-worktrees')
 
-/** Git reads at one time. A list reads three or four for each worktree. */
 const GIT_READS = 6
-/** `du` runs at one time. Each one walks a whole checkout and its dependencies. */
 const SIZE_READS = 2
 const SIZE_TIMEOUT_MS = 120_000
 export const WORKTREE_CLEANUP_INTERVAL_MS = 15 * 60_000
@@ -30,20 +28,14 @@ export const WORKTREE_CLEANUP_GRACE_MS = 24 * 60 * 60_000
 
 type WorktreeSessions = ManagedWorktree['sessions']
 
-/** What the list and the removal need from the host, so a test can give its own. */
 export interface ManagedWorktreeHost {
-  /** The sessions bound to a checkout now, as `[sessionId, directory]`. */
   boundDirectories(): Iterable<[sessionId: string, directory: string]>
-  /** Mid-turn, or waiting for an answer: its folder must stay. */
   isSessionBusy(sessionId: string): boolean
   sessionTitles(sessionIds: string[]): Promise<Map<string, string>>
-  /** The task folders of this host that the caller sees. */
   taskFolders(): TaskFolderRecord[]
-  /** The name of a codebase that the caller sees, or null. */
   codebaseName(codebaseId: string): Promise<string | null>
 }
 
-/** A worktree inside `<project>/.git/solus/worktrees/`. */
 function isManaged(worktreePath: string): boolean {
   return worktreeProjectRoot(worktreePath) !== worktreePath
 }
@@ -62,7 +54,6 @@ async function realpathOrNull(directory: string): Promise<string | null> {
   return realpath(directory).catch(() => null)
 }
 
-/** The sessions bound to `folder` or to a folder inside it. */
 async function sessionsIn(folder: string, host: ManagedWorktreeHost): Promise<WorktreeSessions> {
   const real = await realpathOrNull(folder)
   if (!real) return []
@@ -81,7 +72,6 @@ interface UnsavedWork {
   hasUnmergedCommits: boolean
 }
 
-/** The default branch that a branch's work can be in: the local one, else the remote one. Null when neither exists. */
 async function defaultBaseRef(repositoryPath: string): Promise<string | null> {
   const branch = await getDefaultBranchLocal(repositoryPath)
   for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
@@ -90,11 +80,6 @@ async function defaultBaseRef(repositoryPath: string): Promise<string | null> {
   return null
 }
 
-/**
- * Whether HEAD of `worktreePath` has commits that are only here: not in the
- * default branch by content (`git cherry`, so a squash or a cherry-pick
- * counts as merged) and not on the remote branch of the same name.
- */
 async function hasUnmergedCommits(worktreePath: string, repositoryPath: string, branch: string | null): Promise<boolean> {
   const base = await defaultBaseRef(repositoryPath)
   if (base) {
@@ -146,7 +131,6 @@ async function listedWorktree(entry: ListedWorktree, host: ManagedWorktreeHost):
     branch: entry.branch,
     lastModified: await newestChange([entry.path]),
     ...await unsavedWorkOf({ repositoryPath: projectPath, worktreePath: entry.path }),
-    // No record names the session that made a worktree of one repository: a session there now is the best answer.
     sessionId: sessions[0]?.sessionId ?? null,
     sessions,
   }
@@ -172,11 +156,6 @@ async function listedTaskFolder(record: TaskFolderRecord, host: ManagedWorktreeH
   }
 }
 
-/**
- * The worktrees that Solus made in `projectPaths`, and the task folders of
- * the host, newest first. Two projects in one repository list its worktrees
- * once. A worktree or task folder whose folder is gone is not listed.
- */
 export async function listManagedWorktrees(projectPaths: readonly string[], host: ManagedWorktreeHost): Promise<ManagedWorktree[]> {
   const seen = new Set<string>()
   const listed = (await Promise.all(projectPaths.map(managedWorktreesOf))).flat()
@@ -192,11 +171,6 @@ export async function listManagedWorktrees(projectPaths: readonly string[], host
     .sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0))
 }
 
-/**
- * Remove a managed worktree or task folder and its branch. One where a
- * session is busy stays; an idle session there loses its working folder. One with unsaved work stays unless `force`. The
- * default branch of a project stays, also when the worktree has it.
- */
 export async function removeManagedWorktree(folder: string, options: { force: boolean }, host: ManagedWorktreeHost): Promise<ManagedWorktreeRemoveResult> {
   const target = path.resolve(folder)
   const taskFolder = taskFolderAt(target, host)
@@ -245,7 +219,6 @@ export interface ManagedWorktreeCleanup {
   isProtected(folder: string, ownerSessionId: string | null): boolean | Promise<boolean>
 }
 
-/** Use the same managed inventory as manual removal. Automatic removal keeps every branch. */
 export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = Date.now()): Promise<void> {
   if (!host.enabled()) return
   const olderThan = now - WORKTREE_CLEANUP_GRACE_MS
@@ -259,7 +232,6 @@ export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = 
     }
   }
   const records = host.taskFolders()
-  // A task folder may only be removed as a group, even if a record's path also matches the single-repo layout.
   const grouped = new Set(records.flatMap((record) => checkoutsOf(record).map((checkout) => path.resolve(checkout.worktreePath))))
   for (const repository of await host.projectPaths()) {
     if (!host.enabled()) return
@@ -326,7 +298,6 @@ async function removeTaskFolderOf(record: TaskFolderRecord, options: { force: bo
     const work = await unsavedWorkOfAll(checkoutsOf(record))
     if (managedWorktreeState({ sessions, ...work }) === 'unsaved') return { status: 'unsaved', ...work }
   }
-  // The unsaved work was read above, or the person confirmed its loss: the removal forces.
   const removal = await removeTaskFolder(record.root, { force: true, deleteBranch: true })
     .catch((error: Error) => ({ removed: [], kept: [{ path: record.root, reason: error.message }] }))
   if (removal.kept.length) return { status: 'failed', error: removal.kept.map((each) => `${each.path} ${each.reason}`).join('\n') }
@@ -334,12 +305,10 @@ async function removeTaskFolderOf(record: TaskFolderRecord, options: { force: bo
   return { status: 'removed' }
 }
 
-/** The size of each managed worktree or task folder in `folders`. A folder that is neither has no size. */
 export async function managedWorktreeSizes(folders: readonly string[], host: ManagedWorktreeHost): Promise<ManagedWorktreeSize[]> {
   return runBounded(folders.map((folder) => async (): Promise<ManagedWorktreeSize> => {
     const target = path.resolve(folder)
     if (!isManaged(target) && !taskFolderAt(target, host)) return { path: folder, bytes: null }
-    // `du` does not follow links, so the originals behind a task folder's links do not count.
     const output = await runAsync('du', ['-sk', target], path.dirname(target), { timeout: SIZE_TIMEOUT_MS }).catch(() => null)
     const kilobytes = output ? Number.parseInt(output, 10) : Number.NaN
     return { path: folder, bytes: Number.isFinite(kilobytes) ? kilobytes * 1024 : null }

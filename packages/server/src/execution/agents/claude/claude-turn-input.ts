@@ -1,15 +1,5 @@
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 
-/**
- * The user-input stream for one Claude turn, held open for the turn's duration
- * (streaming input mode). A message pushed while the turn is live lands in the
- * SDK's running agent loop, so the model picks it up at its next decision point
- * and keeps working in the *same* turn — that is what separates steering from
- * queueing, which can only start a fresh run once the turn is over.
- *
- * Closing the stream is what lets the SDK query drain and exit, so a turn that
- * is never closed never ends.
- */
 export class TurnInputChannel {
   private buffered: SDKUserMessage[] = []
   private waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null
@@ -25,12 +15,6 @@ export class TurnInputChannel {
     return this.isClosed
   }
 
-  /**
-   * Stop accepting steered messages, without ending the stream — the turn has
-   * produced its result and is settling, so anything pushed from here on would
-   * never be read. Separate from `close()`, which can lag the result by the
-   * length of a git snapshot and by any backgrounded sub-agent.
-   */
   seal(): void {
     this.isSealed = true
   }

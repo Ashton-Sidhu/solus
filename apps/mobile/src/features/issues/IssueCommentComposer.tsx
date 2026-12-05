@@ -45,15 +45,9 @@ import {
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 
-// The thread composer's editor starts after its attachment button; this keeps the same text inset.
 const EDITOR_LEADING_INSET = 14;
 
-/**
- * The comment box at the foot of an issue, in the thread composer's chrome: one row that grows
- * with the draft, dictation, and a round send button. `blocked` replaces the editor with the reason.
- */
 export function IssueCommentComposer(props: {
-  /** Names this draft to dictation, so a recording started here lands here. */
   readonly ownerKey: string;
   readonly environmentId: EnvironmentId;
   readonly issueId: string;
@@ -65,7 +59,6 @@ export function IssueCommentComposer(props: {
   readonly audiences: boolean;
   readonly bottomInset: number;
   readonly contentMaxWidth?: number;
-  /** Resolves true once the comment is posted, which clears the draft. */
   readonly onSubmit: (body: string, audience?: IssueCommentAudience) => Promise<boolean>;
   readonly onHeightChange: (height: number) => void;
   readonly onFocusChange: (focused: boolean) => void;
@@ -86,7 +79,6 @@ export function IssueCommentComposer(props: {
   const textStyle = useComposerTextStyle(bodyText);
   const chrome = useComposerChrome();
   const [focused, setFocused] = useState(false);
-  // Animate only while typing, as the thread composer does; a restored draft lands in place.
   const compactEditor = useCompactComposerEditor(bodyText, draft, Platform.OS === "ios" && focused);
   const voiceInput = useVoiceInputController({
     ownerKey: props.ownerKey,
@@ -135,7 +127,6 @@ export function IssueCommentComposer(props: {
   const send = () => {
     if (!canSend || sending.current) return Promise.resolve();
     sending.current = true;
-    // `finally` on the promise: the React Compiler does not compile a `try` without a `catch`.
     return flushAndSubmit().finally(() => {
       sending.current = false;
     });
@@ -309,11 +300,10 @@ export function IssueCommentComposer(props: {
                         compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
                       ]}
                     />
-                    {/* TalkBack orders siblings by position; outside this row the editor reads after Send. */}
+                    { }
                     <Animated.View
                       style={[
                         compactEditor.editorStyle,
-                        // iOS destroys a view under display: none; the editor would lose its focus and caret.
                         Platform.OS === "android" && dictating ? { display: "none" } : undefined,
                       ]}
                     >

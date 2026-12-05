@@ -3,7 +3,7 @@ import { loadSummonShortcut, saveSummonShortcut } from './summon-shortcut-file'
 import { ServerForwards, serverForwardRequestSchema } from './server-forwards'
 import { registerFileDrag } from './file-drag'
 import { registerLocalFileCopy } from './local-file-copy'
-import { attachContextMenu } from './context-menu'
+import { attachContextMenu, contextMenuItemsSchema } from './context-menu'
 import { initialWindowBounds } from './window-platform'
 import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
@@ -30,7 +30,7 @@ import { registerBrowserRecordingEncoderHost } from './browser/recording-encoder
 import { registerBrowserWebviewHost } from './browser/webview-driver'
 import { forwardGuestShortcuts, preserveApplicationReloadShortcut } from './browser/guest-shortcuts'
 import { guardBrowserPartition } from './browser/guard-browser-partition'
-import type { GuestShortcut } from '@solus/contracts/host-api'
+import type { GuestShortcut, NativeContextMenuItem } from '@solus/contracts/host-api'
 import { getInstallationId, issueSessionToken, refreshSessionToken, verifySessionToken } from '@solus/server/admission/auth'
 import { closeDb } from '@solus/server/db'
 import { closeDatabase } from '@solus/server/db/database'
@@ -60,8 +60,7 @@ import { openAppShortcutRecords } from '@solus/desktop-main/app-shortcuts/app-sh
 import { createAppWindowsRuntime, SOLUS_LOGIN_ARGUMENT } from '@solus/desktop-main/app-shortcuts/app-desktop-electron'
 import { startedByOwnLoginItem } from '@solus/desktop-main/app-shortcuts/app-desktop'
 
-// Every static import above has now evaluated, so this is the main bundle's
-// module-graph cost — the first item on the startup critical path.
+
 markStartup('main.evaluated')
 
 const isHeadless = process.argv.includes('--headless')
@@ -69,11 +68,9 @@ const skipOnboarding = process.argv.includes('--skip-onboarding') || process.env
 const isDevMode = Boolean(process.env.ELECTRON_RENDERER_URL)
 
 desktopPlatform.prepare(app)
-// A second launch would boot a second server against the same data folder.
 if (desktopPlatform.singleInstance && !isHeadless && process.env.SOLUS_TEST_MODE !== '1') {
   if (!app.requestSingleInstanceLock()) app.exit(0)
   app.on('second-instance', (_event, launchArguments) => {
-    // A second launch from an app shortcut, or from a link, opens that app, not the workspace.
     const appLink = appLinkActionIn(launchArguments)
     if (appLink) {
       openAppLink(appLink)
@@ -88,7 +85,6 @@ if (desktopPlatform.singleInstance && !isHeadless && process.env.SOLUS_TEST_MODE
 const log = createLogger('main', 'index.ts')
 const bootStartedAt = Date.now()
 
-// A headless app exists to be a host, so only the windowed app reads the setting.
 const localHostSettingPath = join(app.getPath('userData'), 'local-host.json')
 const isLocalHostEnabled = isHeadless || readLocalHostEnabled(localHostSettingPath)
 
@@ -105,8 +101,7 @@ configurePlatformServices({
   safeStorage: secureStorage(safeStorage),
 })
 
-// Privileged custom scheme the renderer fetches a video on this computer
-// through, to upload it to a remote host. Must be registered before app ready.
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'solus-local-video', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ])
@@ -114,13 +109,10 @@ protocol.registerSchemesAsPrivileged([
 let forceQuit = false
 
 let mainWindow: BrowserWindow | null = null
-/** Whether the app, not the user, made the main window fullscreen. */
 let mainWindowHtmlFullscreen = new HtmlFullscreen()
 let powerSaveBlockerId: number | null = null
 
-// Hold the app-suspension blocker only while an agent turn is active. Holding
-// it for the app's lifetime disables macOS App Nap entirely, which keeps the
-// machine warm at idle.
+
 function syncPowerSaveBlocker(): void {
   if (isHeadless || isTestMode || !core) return
   const shouldBlock = core.sessionRuntime.statuses.hasActiveWork()
@@ -137,43 +129,28 @@ function syncPowerSaveBlocker(): void {
 }
 
 let tray: Tray | null = null
-/** The version of a downloaded update, while one waits for a restart. */
 let readyUpdateVersion: string | null = null
 let screenshotCounter = 0
 let pasteCounter = 0
 let core: BootCore | null = null
-// Resolves with the booted core once bootCore finishes, or with null when the
-// local host is off; rejects if boot fails.
-// The renderer's first IPC (getLocalConnection) awaits this instead of racing
-// window creation against server boot — the window is now created before boot
-// so its bundle loads in parallel, and the connection resolves when ready.
+
+
 let resolveBoot!: (core: BootCore | null) => void
 let rejectBoot!: (error: Error) => void
 const bootPromise = new Promise<BootCore | null>((resolve, reject) => {
   resolveBoot = resolve
   rejectBoot = reject
 })
-// The tab whose conversation owns the renderer's current text selection. Pushed
-// on selectionchange so native context-menu actions keep their exact source.
+
 let quoteContextTabId: string | null = null
-/** The Solus shortcuts a focused browser page gives up; the renderer names them. */
+
+let contextMenuItems: NativeContextMenuItem[] = []
 let guestShortcuts: GuestShortcut[] = []
 let hiddenUntilTrayShow = false
-/**
- * An app shortcut started this launch (docs/app-shortcuts.md §4): its app
- * opens, and the workspace stays hidden, as after its window closes, until
- * the person asks for it.
- */
 let startedByAppShortcut = false
-/** App links that arrived before a window can open. */
 const pendingAppLinks: AppLinkAction[] = []
 let sessionIndexerStartTimer: ReturnType<typeof setTimeout> | null = null
 
-/**
- * Analytics is a quit-path concern in this process: one event on the way out,
- * and the flush that follows it. A static import loaded posthog-node before the
- * window existed — the last heavy dependency in this file that did.
- */
 let analytics: Promise<typeof import('@solus/server/analytics')> | null = null
 
 function captureQuitEvent(uptimeMs: number): void {
@@ -186,12 +163,7 @@ function captureQuitEvent(uptimeMs: number): void {
 const shutdownCoordinator = createShutdownCoordinator({
   shutdown: async () => {
     forceQuit = true
-    // Only flush a client that a capture actually created. Loading the module
-    // here to shut it down would be the import this file just stopped making.
     const flushAnalytics = analytics?.then((m) => m.shutdownAnalytics()) ?? Promise.resolve()
-    // Same reasoning, one module over: importing otel for its quit path pulled
-    // the tracer, its context manager and the resource detector in ahead of the
-    // window. By the time anything needs shutting down, boot has loaded it.
     const stopOtel = core ? import('@solus/server/otel').then((m) => m.shutdownOtel()) : undefined
     await Promise.all([core?.shutdown(), flushAnalytics, stopOtel])
   },
@@ -200,11 +172,8 @@ const shutdownCoordinator = createShutdownCoordinator({
   onError: (error) => log.error('shutdown_failed', { error: error instanceof Error ? error.message : String(error) }),
 })
 
-// Electron handles SIGINT, SIGTERM and SIGHUP itself and turns them into
-// app.quit(), so a `process.on` signal listener never runs in this process.
-// Those signals reach before-quit below like any other quit request. A dead
-// launcher sends no signal at all: `kill <pid>` on electron-vite leaves this
-// process orphaned, so the dev app watches for that and quits the same way.
+
+
 if (isDevMode) {
   watchLauncher({
     launcherPid: process.ppid,
@@ -218,11 +187,8 @@ if (isDevMode) {
 
 const LOCAL_CONNECTION_CHANNEL = 'solus:local-connection'
 
-// ─── OS summon shortcut (Alt+Space on macOS, Alt+Shift+Space elsewhere) ───
-//
-// Editable per-device. Main is the single source of truth (kept out of the
-// renderer's settings.keybindings) so they apply before the renderer loads and
-// can be re-registered live. Persisted as plain JSON in userData.
+
+
 
 const DEFAULT_APP_SHORTCUTS: AppGlobalShortcuts = {
   toggle: desktopPlatform.keys.summonCombo,
@@ -242,11 +208,6 @@ function saveAppShortcuts(shortcuts: AppGlobalShortcuts): void {
   }
 }
 
-/**
- * Unregister the previous summon accelerators and register the new ones.
- * Returns the accelerators that failed to register (caller offers a restart).
- * Only the summon accelerator is touched — no other globalShortcut state.
- */
 interface AppliedAppGlobalShortcuts {
   failed: string[]
 }
@@ -282,7 +243,6 @@ function applyAppGlobalShortcuts(shortcuts: AppGlobalShortcuts): AppliedAppGloba
 
 const isTestMode = process.env.SOLUS_TEST_MODE === '1'
 
-// ─── Window geometry ───
 
 function isLive(win: BrowserWindow | null): win is BrowserWindow {
   return !!win && !win.isDestroyed()
@@ -292,7 +252,6 @@ function sendNativeEvent(channel: string, ...payload: unknown[]): void {
   if (isLive(mainWindow)) mainWindow.webContents.send(channel, ...payload)
 }
 
-/** Rebuilt whenever a downloaded update starts or stops waiting for a restart. */
 function buildTrayMenu(restartToUpdate: () => void): Menu {
   const template: Electron.MenuItemConstructorOptions[] = [
     { label: 'Show Solus', click: () => showMainWindow({ fromTrayShow: true }) },
@@ -308,7 +267,6 @@ function buildTrayMenu(restartToUpdate: () => void): Menu {
   return Menu.buildFromTemplate(template)
 }
 
-/** The tray icon, kept for the app's lifetime. */
 function createTray(menu: Menu): Tray {
   const created = new Tray(desktopPlatform.trayIcon(app.getAppPath()))
   if (desktopPlatform.trayShowsOnClick) created.on('click', () => showMainWindow({ fromTrayShow: true }))
@@ -317,17 +275,14 @@ function createTray(menu: Menu): Tray {
   return created
 }
 
-/** The count of sessions that need attention, as the renderers last reported it. */
 let activityCount = 0
 
-/** The badge of Solus: the sessions that need attention, and where the apps share its icon, the counts of the apps (docs/plans/app-desktop-capabilities.md §6). */
 function setActivityBadge(count: number): void {
   activityCount = count
   const appCounts = desktopPlatform.appBadgesOnOwnWindow ? 0 : appRuntime?.desktop.badgeTotal() ?? 0
   desktopPlatform.setActivityBadge(app, workspaceWindow(), count + appCounts)
 }
 
-/** The live workspace window, when the desktop client has one. */
 function workspaceWindow(): BrowserWindow | null {
   return isLive(mainWindow) ? mainWindow : null
 }
@@ -344,9 +299,7 @@ function focusMainWindow(): void {
   sendNativeEvent('solus:window-shown')
 }
 
-// ─── Window Creation ───
 
-/** Loads the Solus renderer page. `search` makes it an app window's page (docs/app-shortcuts.md §2). */
 function loadRenderer(win: BrowserWindow, search = new URLSearchParams()): void {
   if (skipOnboarding) search.set('skip-onboarding', '')
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -358,8 +311,6 @@ function loadRenderer(win: BrowserWindow, search = new URLSearchParams()): void 
   }
 }
 
-/** Create the standard desktop window. Closing it hides it so reopening is
- * instant; a fresh launch starts at the default bounds. */
 function createMainWindow(): BrowserWindow {
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
     ...initialWindowBounds(screen),
@@ -372,16 +323,7 @@ function createMainWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      // The browser pane's native surface. `webviewTag` widens a window's
-      // attack surface, so it is enabled only in this desktop window.
-      // `WebContentsView` is Electron's preferred replacement but composites
-      // above the DOM, which would put every modal, palette, and toast behind
-      // the guest; `<webview>` stays in the page's own z-order.
       webviewTag: true,
-      // A browser page that asks for fullscreen fills its pane's surface. Without
-      // this, Electron also puts the whole Solus window into OS fullscreen. The
-      // app's own fullscreen elements reach OS fullscreen through
-      // `solus:html-fullscreen`.
       disableHtmlFullscreenWindowResize: true,
     },
     ...desktopPlatform.windowOptions,
@@ -390,12 +332,9 @@ function createMainWindow(): BrowserWindow {
   const mainContents = mainWindow.webContents
   mainContents.once('dom-ready', () => markStartup('renderer.domReady'))
   mainContents.once('did-finish-load', () => markStartup('renderer.didFinishLoad'))
-  // A renderer that dies or hangs leaves nothing in its own console, so the
-  // reason is written here, where it survives the restart.
   mainContents.on('render-process-gone', (_event, details) => {
     log.error('renderer_process_gone', { reason: details.reason, exitCode: details.exitCode })
   })
-  // The history swipe reads these as the fingers touching and lifting.
   mainContents.on('input-event', (_event, input) => {
     if (input.type === 'gestureScrollBegin') sendNativeEvent('solus:trackpad-scroll', 'begin')
     else if (input.type === 'gestureScrollEnd') sendNativeEvent('solus:trackpad-scroll', 'end')
@@ -409,21 +348,14 @@ function createMainWindow(): BrowserWindow {
     mainContents.reload()
   }
 
-  // Do not depend on Electron's default application menu for a development
-  // reload. It is not present in every menu shape.
   preserveApplicationReloadShortcut(mainContents, reloadMain)
 
-  // A link clicked in page content would otherwise load in this window and
-  // replace the workspace with a blank page.
   mainContents.on('will-navigate', (event) => {
     if (event.url.startsWith(new URL(mainContents.getURL()).origin)) return
     event.preventDefault()
     if (/^https?:\/\//i.test(event.url)) void shell.openExternal(event.url)
   })
 
-  // A browser guest is untrusted page content: it renders whatever the dev
-  // server serves. Strip any preload or Node access the tag asked for, whatever
-  // the renderer wrote on the element.
   mainContents.on('will-attach-webview', (_event, webPreferences, params) => {
     guardBrowserPartition(params.partition)
     delete webPreferences.preload
@@ -432,11 +364,7 @@ function createMainWindow(): BrowserWindow {
     webPreferences.disableHtmlFullscreenWindowResize = true
   })
   mainContents.on('did-attach-webview', (_event, browserContents) => {
-    // Electron applies menu shortcuts to the focused WebContents. A browser
-    // guest therefore steals Cmd/Ctrl+R from the workspace while it has focus.
     preserveApplicationReloadShortcut(browserContents, reloadMain)
-    // For the same reason, the renderer's keybinding listener never sees a key
-    // pressed in the guest.
     forwardGuestShortcuts(browserContents, () => guestShortcuts, (shortcut) => {
       sendNativeEvent('solus:guest-shortcut', shortcut)
     })
@@ -453,10 +381,13 @@ function createMainWindow(): BrowserWindow {
   })
   const htmlFullscreen = new HtmlFullscreen()
   mainWindowHtmlFullscreen = htmlFullscreen
-  // On macOS the window reports fullscreen until its exit animation ends.
   mainWindow.on('leave-full-screen', () => htmlFullscreen.windowLeftFullScreen())
 
-  attachContextMenu(mainWindow, () => quoteContextTabId)
+  attachContextMenu(mainWindow, () => quoteContextTabId, () => {
+    const items = contextMenuItems
+    contextMenuItems = []
+    return items
+  })
 
   mainWindow.once('ready-to-show', () => {
     if (!isTestMode && process.env.ELECTRON_RENDERER_URL) {
@@ -469,20 +400,6 @@ function createMainWindow(): BrowserWindow {
   return mainWindow
 }
 
-/**
- * A launch that mounts promptly shows its first real app frame and the static
- * boot shell is never surfaced — that is the intent, and it still holds.
- *
- * A launch that does not get there used to leave the user with a bouncing dock
- * icon and no window at all: a cold start on this hardware takes over four
- * seconds to mount. Past this deadline the branded shell is better than
- * nothing, so the window comes up and the app fills it in when it is ready.
- *
- * Measured from window creation because that is when the renderer starts
- * loading. The value sits above a warm relaunch (~1.2 s to first frame here)
- * and below a cold start (~4.3 s), so the shell appears on the launches that
- * are actually slow and on no others.
- */
 const BOOT_SHELL_DEADLINE_MS = 2_000
 let bootShellDeadline: ReturnType<typeof setTimeout> | null = null
 
@@ -526,7 +443,6 @@ function hideMainWindow(): void {
   desktopPlatform.hideApp(app)
 }
 
-/** Show, focus, or hide the desktop workspace. */
 function toggleMainWindow(): void {
   if (hiddenUntilTrayShow || isTestMode) return
   if (!isLive(mainWindow)) {
@@ -549,7 +465,6 @@ function hideUntilTrayShow(): void {
   hideMainWindow()
 }
 
-/** Restore + focus the workspace after a capture flow hid it. */
 function showAndFocusWorkspaceWindow(): void {
   if (isTestMode) return
   if (!isLive(mainWindow)) return
@@ -558,9 +473,7 @@ function showAndFocusWorkspaceWindow(): void {
   focusMainWindow()
 }
 
-// ─── Native-only IPC handlers (don't go through SolusServer) ───
 
-// The window's own credential for this host, kept with the keychain (local-owner-token.ts).
 let localOwnerToken: LocalOwnerToken | null = null
 
 function getLocalSessionToken(): string {
@@ -569,7 +482,6 @@ function getLocalSessionToken(): string {
     legacyFile: join(app.getPath('userData'), 'local-session-token.json'),
     cipher: safeStorage,
     issue: () => issueSessionToken(LOCAL_DEVICE_LABEL).token,
-    // The host renews a pairing token each time it admits it (plans/033 §4.4), so its last use stands in for its issue time.
     issuedAt: (token) => {
       const session = verifySessionToken(token)
       return session?.deviceLabel === LOCAL_DEVICE_LABEL ? session.lastSeenAt : null
@@ -580,8 +492,7 @@ function getLocalSessionToken(): string {
   return localOwnerToken.current()
 }
 
-// The Solus account lives in main: the session token is keychain-encrypted here and
-// the renderer receives only the account state. Re-verified on boot and on focus.
+
 let accountSession: AccountSession | null = null
 if (!isHeadless) {
   accountSession = registerAccountIpc(sendNativeEvent)
@@ -589,9 +500,6 @@ if (!isHeadless) {
 }
 
 ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
-  // The renderer window is created before the server finishes booting, so this
-  // first call may arrive early; await boot rather than throwing. A boot failure
-  // rejects the promise — the renderer renders its boot-error card in that case.
   const booted = await bootPromise
   if (!booted) return null
   return {
@@ -601,9 +509,7 @@ ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
   }
 })
 
-// Native, not RPC: with the local host off there is no server to ask
-// (docs/plans/desktop-remote-only.md). The relaunch takes the normal quit path,
-// so a running host shuts down cleanly first.
+
 ipcMain.handle('solus:set-local-host-enabled', (_event, rawEnabled) => {
   const enabled = z.boolean().parse(rawEnabled)
   if (enabled === isLocalHostEnabled) return
@@ -733,9 +639,6 @@ ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) =
 
 function scheduleSessionIndexer(): void {
   if (sessionIndexerStartTimer) return
-  // The renderer reports after its first real idle window. Keep a small cushion
-  // between renderer hydration and the disk-heavy transcript sweep. The core
-  // owns the sweep and starts it once; the renderer mounts only after it booted.
   sessionIndexerStartTimer = setTimeout(() => {
     sessionIndexerStartTimer = null
     core?.startSessionIndex()
@@ -771,6 +674,12 @@ ipcMain.on('solus:set-quote-context', (_event, tabId: string | null) => {
   quoteContextTabId = tabId || null
 })
 
+ipcMain.on('solus:set-context-menu-items', (event, rawItems) => {
+  if (!isLive(mainWindow) || mainWindow.webContents !== event.sender) return
+  const items = contextMenuItemsSchema.safeParse(rawItems)
+  contextMenuItems = items.success ? items.data : []
+})
+
 const guestShortcutsSchema = z.array(z.object({
   code: z.string(),
   alt: z.boolean(),
@@ -790,7 +699,6 @@ ipcMain.on('solus:set-zoom-factor', (event, rawFactor) => {
   event.sender.setZoomFactor(clampZoomFactor(factor.data))
 })
 
-// ─── App windows and app shortcuts (docs/app-shortcuts.md) ───
 
 const appShortcutRecords = openAppShortcutRecords(app.getPath('userData'))
 const solusInstall = {
@@ -803,7 +711,6 @@ const solusInstall = {
   env: process.env,
 }
 const appLaunchers = desktopPlatform.appLaunchers(solusInstall)
-// The app windows and the desktop capabilities of their apps (docs/plans/app-desktop-capabilities.md).
 const appRuntime = isHeadless ? null : createAppWindowsRuntime({
   records: appShortcutRecords,
   launchers: appLaunchers,
@@ -817,7 +724,6 @@ const appRuntime = isHeadless ? null : createAppWindowsRuntime({
   badgesChanged: () => setActivityBadge(activityCount),
 })
 const appWindows = appRuntime?.windows ?? null
-// The login item that an app asked for opens the apps, not the workspace.
 if (appWindows && startedByOwnLoginItem({
   os: desktopPlatform.id,
   argv: process.argv,
@@ -826,7 +732,6 @@ if (appWindows && startedByOwnLoginItem({
   loginItemForApps: appShortcutRecords.loginItemForApps,
 })) startedByAppShortcut = true
 
-/** Opens the app of an app link or a shortcut link. Before the app is ready, the link waits. */
 function openAppLink(action: AppLinkAction): void {
   if (!appWindows) return
   if (!app.isReady()) {
@@ -837,14 +742,12 @@ function openAppLink(action: AppLinkAction): void {
   appWindows.open(appWindowRequestFor(action, appShortcutRecords))
 }
 
-// Windows and Linux: the launcher, or the `solus` scheme, starts Solus with the link as an argument.
 const launchAppLink = appLinkActionIn(process.argv.slice(1))
 if (launchAppLink && !isHeadless) {
   startedByAppShortcut = true
   queueAppLink(pendingAppLinks, launchAppLink)
 }
 
-// macOS: the launcher or a browser opens the link, and macOS gives it to the Solus that runs or starts.
 app.on('open-url', (event, url) => {
   const action = parseAppLinkAction(url)
   if (!action) return
@@ -853,7 +756,6 @@ app.on('open-url', (event, url) => {
   openAppLink(action)
 })
 
-/** An app window whose host this computer does not know asks the workspace window for the Add host dialog or the account settings. */
 const workspaceRequestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('add-host'), address: z.string().nullable() }),
   z.object({ kind: z.literal('account') }),
@@ -868,22 +770,6 @@ ipcMain.on('solus:app-window-workspace-request', (_event, rawRequest) => {
   sendNativeEvent('solus:workspace-request', request)
 })
 
-/**
- * Loads the server graph and boots the local host. False when boot failed; the
- * renderer then shows its boot-error card.
- *
- * Loaded here rather than at module scope, and deliberately after the
- * window exists. `bootCore` reaches 279 of the main process's 342 eager
- * modules and nearly every heavy dependency it has — ws, hono,
- * Octokit, the Claude SDK — so a static import made
- * all of it evaluate before Electron was even ready, delaying the window
- * and therefore the renderer behind it. None of it is needed to open a
- * window, and the renderer's first IPC already awaits `bootPromise`, so
- * the server graph now loads beside the renderer instead of ahead of it.
- * Transcription comes with it: both of its exports are used only from here
- * down, and its model downloader reaches posthog-node — the one heavy
- * dependency still eager once the server graph moved.
- */
 async function bootLocalHost(
   windowDeps: WindowDeps | undefined,
   fileDeps: FileDeps | undefined,
@@ -904,8 +790,6 @@ async function bootLocalHost(
 
   let bootedCore: BootCore
   try {
-    // A machine policy this build cannot enforce stops the app before the
-    // host opens anything; the boot-error card names the source (plans/030 §5.1).
     await readMdmPolicy()
     bootedCore = await bootCore({
       windowDeps,
@@ -916,18 +800,14 @@ async function bootLocalHost(
       port: desktopServerPort(),
       staticDir: join(__dirname, '../client'),
       transcribeAudio,
-      // A window paints first; a headless app has none and sweeps at once.
       deferSessionIndex: !isHeadless,
     })
   } catch (err) {
-    // Unblock the renderer's getLocalConnection with the failure so it can show
-    // its boot-error card instead of hanging on the pending bootPromise.
     rejectBoot(err instanceof Error ? err : new Error(String(err)))
     log.error('core_boot_failed', { error: err instanceof Error ? err.message : String(err) })
     return false
   }
   core = bootedCore
-  // Main is the account client of its own host: it presents its token there (ADR 0001 §2.2 rule 10).
   if (accountSession) presentAccountToLocalHost(accountSession, bootedCore.booted.localClient)
   markStartup('core.booted')
   resolveBoot(bootedCore)
@@ -937,48 +817,29 @@ async function bootLocalHost(
   return true
 }
 
-/** A link from a browser or a launcher opens this Solus (docs/app-shortcuts.md §4). */
 function registerLinkScheme(): void {
   if (isHeadless || isTestMode) return
   void desktopPlatform.registerLinkScheme(app, solusInstall)
     .catch((err) => log.warn('link_scheme_register_failed', { error: err instanceof Error ? err.message : String(err) }))
 }
 
-/**
- * What the session gives a page that asks: the microphone of Solus's own
- * pages, and an app window's permissions and system audio
- * (docs/plans/app-desktop-capabilities.md §3). Every other display-media
- * request gets nothing.
- */
 function handleSessionRequests(): void {
   handlePermissionRequests(appRuntime?.permissionRequest ?? null)
   if (appRuntime) session.defaultSession.setDisplayMediaRequestHandler(appRuntime.displayMediaRequest)
 }
 
-// ─── App Lifecycle ───
 
 app.whenReady().then(async () => {
     markStartup('app.ready')
     protocol.handle('solus-local-video', handleLocalVideoRequest)
     if (isLocalHostEnabled) {
-      // Teach the server how to render a browser page — in a renderer's
-      // `<webview>` when a pane is showing it, and in a window that is never shown
-      // when nothing is. Must precede boot: a client can attach a surface, and an
-      // agent can drive a page, as soon as the browser domain answers.
       registerBrowserWebviewHost()
       registerBrowserHeadlessHost()
       registerBrowserRecordingEncoderHost()
 
-      // Resolve the login-shell PATH off the main thread now, so agent-binary
-      // lookup is warm. The Codex app-server itself remains lazy: starting it here
-      // costs a persistent child process even for Claude-only workspaces.
       void warmCliPath()
         .catch((err) => log.warn('cli_path_warmup_failed', { error: err instanceof Error ? err.message : String(err) }))
     }
-    // A Dock launch has none of the user's shell profile. Take the allowed
-    // variables (SOLUS_DATA_DIR, SSH_AUTH_SOCK, ...) from the login shell; the
-    // server graph is awaited on it below, because its modules read them as
-    // they evaluate. Tests keep the environment they were launched with.
     const loginShellEnv = isTestMode || !isLocalHostEnabled
       ? Promise.resolve()
       : importLoginShellEnv()
@@ -1011,10 +872,6 @@ app.whenReady().then(async () => {
       ensureScreenCaptureAccess: isTestMode ? async () => true : ensureScreenCaptureAccess,
     }
 
-    // Create the renderer window BEFORE booting the server so the renderer
-    // bundle — the longest single startup item — loads in parallel with server
-    // boot. The renderer's first IPC (getLocalConnection) awaits bootPromise, so
-    // it blocks only until the server is actually ready.
     if (!isHeadless) {
       createMainWindow()
       markStartup('window.created')
@@ -1028,7 +885,6 @@ app.whenReady().then(async () => {
       if (!await bootLocalHost(windowDeps, fileDeps)) return
     } else {
       try {
-        // No host runs here, but the update feed still follows a machine policy (plans/030 §6.8).
         const { readMdmPolicy } = await import('@solus/server/host/policy/mdm-policy')
         useHostPolicyStore(new HostPolicyStore({ mdm: await readMdmPolicy(), standing: () => null }))
       } catch (err) {
@@ -1054,7 +910,6 @@ app.whenReady().then(async () => {
 
       const updates = registerUpdateIpc({
         broadcast: sendNativeEvent,
-        // The embedded host runs in this process; its store holds the MDM and cloud host policies.
         policy: {
           current: () => hostPolicyStore().current(),
           onChanged: (listener) => hostPolicyStore().onChanged(listener),
@@ -1088,11 +943,8 @@ app.whenReady().then(async () => {
   })
 
 app.on('before-quit', (event) => {
-  // Auto-update sets forceQuit before calling quitAndInstall and must not be
-  // intercepted. All ordinary quit paths get one bounded cleanup attempt.
   if (forceQuit || shutdownCoordinator.isQuitting) return
   event.preventDefault()
-  // The quit event is the host's; with no host, the analytics graph stays unloaded.
   if (core) captureQuitEvent(Math.max(0, Date.now() - bootStartedAt))
   shutdownCoordinator.requestQuit()
 })

@@ -8,7 +8,6 @@ const COMPOSER_GAP = 8;
 
 type Frame = { readonly x: number; readonly y: number; readonly width: number };
 
-/** Android only delivers drags inside parent bounds; bottom-full popover lists cannot scroll. */
 export function ComposerPopoverAnchor(props: { readonly children: ReactNode }) {
   const host = useComposerPopoverHost();
   const anchorRef = useRef<ViewInstance>(null);
@@ -27,7 +26,6 @@ export function ComposerPopoverAnchor(props: { readonly children: ReactNode }) {
     });
   };
 
-  // Measure every render: composer padding or expansion can move the anchor without resizing it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the anchor view after every commit and hands its popover content to the composer popover host
   useEffect(() => {
     measure();

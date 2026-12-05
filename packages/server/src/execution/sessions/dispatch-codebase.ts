@@ -12,35 +12,20 @@ import type { CodebaseCopyRun, PrepareDispatchCheckout } from './dispatch-reposi
 
 const log = createLogger('SessionRuntime', 'dispatch-codebase.ts')
 
-/** The row of a member that stays on its host. */
 export const NO_REMOTE_DETAIL = 'No remote to copy from. It stays on its host.'
 
-/** The note of a member that this host has already. */
 export const ON_THIS_HOST_NOTE = 'on this host'
 
-/** The name of a repository from its clone URL: what `git clone` names its folder. */
 function repositoryNameOf(cloneUrl: string): string {
   return basename(cloneUrl.replace(/\/+$/, '')).replace(/\.git$/i, '') || cloneUrl
 }
 
-/**
- * The copy of a Run on send's codebase on this host (docs/plans/run-on-codebases.md):
- * the working repository, when the send copies it too, then each other member.
- * Each one is a sub-step of the setup card's `repository` step. The working
- * repository's copy is the run's own setup and fails it; a different member
- * that cannot be copied gets a warning, and the session starts without it.
- */
 export class DispatchCodebaseCopy {
-  /** The working repository first when the send copies it, then the members, in the order of the send. */
   readonly substeps: StatusCardSubstep[]
-  /** The folders on this host that the run's codebase gets as roots. */
   private readonly roots: { path: string; name: string }[] = []
-  /** The index of the first member's sub-step. */
   private readonly firstMember: number
-  /** The Git members that the codebase has on this host, read one time. */
   private present: Promise<CodebaseMember[]> | null = null
 
-  /** `workingCloneUrl`: the working repository that the send copies, or null when this host has it. */
   constructor(
     workingCloneUrl: string | null,
     private readonly members: readonly DispatchCodebaseMember[],
@@ -56,43 +41,28 @@ export class DispatchCodebaseCopy {
     ]
   }
 
-  /**
-   * True when a member needs a copy: it has a remote, and the codebase has no
-   * folder of its repository on this host. A send into a folder that this host
-   * has shows its setup step only then.
-   */
   async needsCopy(codebaseId: string | null, actor: Actor): Promise<boolean> {
     const present = await this.membersOnThisHost(codebaseId, actor)
     return this.members.some((member) => member.repository && !isPresent(present, member.repository.cloneUrl))
   }
 
-  /** The sub-steps for the card: copies, as a later change must not reach a card that was published. */
   snapshot(): StatusCardSubstep[] {
     return this.substeps.map((substep) => ({ ...substep }))
   }
 
-  /** The working repository's copy starts. */
   startWorking(): void {
     this.set(0, 'active')
   }
 
-  /** The working repository is ready at `path`. */
   finishWorking(path: string, status: 'done' | 'error', detail?: string): void {
     this.set(0, status, detail)
     if (status === 'done') this.roots.push({ path, name: this.substeps[0]?.label ?? '' })
   }
 
-  /** The run works in a repository that this host had: it is a folder of the codebase here too. */
   keepWorking(path: string): void {
     this.roots.push({ path, name: basename(path) })
   }
 
-  /**
-   * Copy each member that this host does not have, one at a time. A member
-   * that the codebase has on this host already is used as it is. `onChange`
-   * publishes the card after each change. A stop of the run ends the copy
-   * with its reason.
-   */
   async copyMembers(options: {
     sessionId: string
     codebaseId: string | null
@@ -140,13 +110,6 @@ export class DispatchCodebaseCopy {
     }
   }
 
-  /**
-   * Add each copy that this host made, and the repository that the run works
-   * in, as a root of the run's codebase, with the member's name. The copy gets
-   * a newer `updatedAt`, so each host and client takes it. A folder that is a
-   * root already, or that a root covers, is left as it is. Nothing is saved
-   * when this host has no copy of the codebase, or when the codebase is full.
-   */
   async addRoots(sessionId: string, codebaseId: string | null, actor: Actor): Promise<void> {
     if (!codebaseId || this.roots.length === 0) return
     try {
@@ -171,7 +134,6 @@ export class DispatchCodebaseCopy {
     }
   }
 
-  /** The Git members that the run's codebase has on this host, before this copy. */
   private membersOnThisHost(codebaseId: string | null, actor: Actor): Promise<CodebaseMember[]> {
     this.present ??= readMembersOnThisHost(codebaseId, actor)
     return this.present
@@ -182,7 +144,6 @@ export class DispatchCodebaseCopy {
     if (!substep) return
     const at = this.now()
     substep.status = status
-    // A member that did no work (no remote, on this host) has no times.
     if (status === 'active') substep.startedAt ??= at
     else if (status !== 'pending' && substep.startedAt !== undefined) substep.endedAt = at
     if (detail) substep.detail = detail
@@ -197,7 +158,6 @@ async function readMembersOnThisHost(codebaseId: string | null, actor: Actor): P
   return members.filter((member) => member.state === 'git' && member.repositoryKey)
 }
 
-/** The codebase has a folder of this repository on this host. */
 function isPresent(present: readonly CodebaseMember[], cloneUrl: string): boolean {
   const key = repositoryKeyFromRemoteUrl(cloneUrl)
   return !!key && present.some((member) => member.repositoryKey === key)

@@ -37,7 +37,6 @@ interface InstallationDiscovery {
   npmPrefix?: string
 }
 
-/** One agent's software on one host. Emits `changed` after its status changes. */
 export class AgentSoftware extends EventEmitter {
   readonly status: ProviderUpdateStatus
   private readonly executable: AgentExecutable
@@ -75,7 +74,6 @@ export class AgentSoftware extends EventEmitter {
     return this.checking
   }
 
-  /** No choice updates the current managed install; migration must be explicit. */
   install(selection?: 'native' | 'existing'): Promise<void> {
     if (this.installing) {
       if (selection === 'existing') return Promise.reject(new Error('Wait for the current agent update to finish, then change installations.'))
@@ -181,7 +179,6 @@ export class AgentSoftware extends EventEmitter {
       const select = async () => {
         this.npmReplacing = true
         try {
-          // A version probe also opens codex.exe on Windows.
           await this.checking
           this.assertInstallAllowed()
           const selected = this.discoverInstallation()
@@ -313,11 +310,6 @@ export class AgentSoftware extends EventEmitter {
     }
   }
 
-  /**
-   * Keeps the new release and the one it replaced, which a running turn may
-   * still use; the next install removes that one. Each install extracts a new
-   * folder, so without this every update left a full copy behind.
-   */
   private async removeReleasesExcept(keep: Array<string | undefined>): Promise<void> {
     const releases = join(this.executable.root, 'releases')
     for (const name of await readdir(releases).catch((): string[] => [])) {
@@ -415,8 +407,6 @@ async function extractPackage(archive: string, destination: string): Promise<voi
 function validateNativeArchive(fileList: string, entryList: string): void {
   const files = fileList.split('\n').filter(Boolean)
   if (!files.length || files.some((path) => isAbsolute(path) || /^[a-z]:/i.test(path) || path.replaceAll('\\', '/').split('/').includes('..'))) throw new Error('The native package has an invalid file path.')
-  // Published packages contain regular files and directories. Refuse links and
-  // special files before extraction, including links that could redirect a later entry.
   const entries = entryList.split('\n').filter(Boolean)
   if (entries.length !== files.length) throw new Error('The native package file list is incomplete.')
   if (entries.some((entry) => entry[0] !== '-' && entry[0] !== 'd')) throw new Error('The native package contains a link or special file.')

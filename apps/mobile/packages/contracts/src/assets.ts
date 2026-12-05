@@ -12,10 +12,6 @@ import { EnvironmentThemeId } from "./server.ts";
 
 const ASSET_PATH_MAX_LENGTH = 1024;
 
-/**
- * The wire tag of a source control host's credentialed media. It names GitHub because GitHub had
- * it first, and servers and clients of different releases must keep understanding each other.
- */
 export const SOURCE_CONTROL_MEDIA_ASSET = "github-media" as const;
 
 export const NativeAppIconReference = Schema.Union([
@@ -35,7 +31,6 @@ export const AssetResource = Schema.Union([
     threadId: ThreadId,
     path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
-    // Written relative to the thread's workspace, so only that host's file is meant.
     hostOnly: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("draft-workspace-file", {
@@ -47,7 +42,6 @@ export const AssetResource = Schema.Union([
     attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     fileName: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
     mimeType: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
-    /** Defaults to download; viewers may request inline after checking the type is safe. */
     disposition: Schema.optionalKey(Schema.Literals(["inline", "attachment"])),
     renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
   }),
@@ -58,16 +52,11 @@ export const AssetResource = Schema.Union([
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
-    // Cache-key hint only; the project projection supplies the authoritative path.
     path: Schema.optional(ProjectFaviconPath),
   }),
   Schema.TaggedStruct("native-app-icon", {
     app: NativeAppIconReference,
   }),
-  // Media a change request body points at on its host. A private repository serves these only
-  // to a request that carries a credential, which the client has none of, so the server fetches
-  // them with the credential the host's driver holds for the repository at `cwd`. `repository`
-  // names the change request's repository, which can differ from the checkout at `cwd`.
   Schema.TaggedStruct("environment-theme-background", {
     themeId: EnvironmentThemeId,
   }),
@@ -100,7 +89,6 @@ export const AssetCreateUrlResult = Schema.Struct({
     TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
   ),
   imageDimensions: Schema.optional(AssetImageDimensions),
-  /** Changes only when the file's contents or identity change, unlike `relativeUrl`, which is re-signed on every mint. */
   fileRevision: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
 });
 export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
@@ -237,7 +225,6 @@ export class AssetWorkspaceAssetNotFoundError extends Schema.TaggedError<AssetWo
   "AssetWorkspaceAssetNotFoundError",
   {
     resource: AssetResource,
-    // Absolute path after home/workspace resolution; absent on older servers.
     checkedPath: Schema.optionalKey(Schema.String),
   },
 ) {
@@ -320,7 +307,6 @@ export class AssetSigningKeyLoadError extends Schema.TaggedError<AssetSigningKey
   }
 }
 
-// The tag predates the rename and stays: clients on either side of an update decode it.
 export class AssetSourceControlMediaUrlValidationError extends Schema.TaggedError<AssetSourceControlMediaUrlValidationError>()(
   "AssetGitHubMediaUrlValidationError",
   {},

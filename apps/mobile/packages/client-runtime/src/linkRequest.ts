@@ -21,16 +21,11 @@ import type { MFunctionType } from "gt-i18n/types";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
-/** Whether an environment offers links: it supports them and its Linked environments beta is on. */
 export const offersLinkedEnvironments = (
   config: Pick<ServerConfig, "environment" | "settings"> | null | undefined,
 ): boolean =>
   config?.environment.capabilities.peerLinks === true && config.settings.linkedEnvironmentsEnabled;
 
-/**
- * The machines an environment's agents can work on, by name: its unexpired links (the server
- * leaves out expired ones), named as this client names them, else as the link does.
- */
 export function linkedEnvironmentNames(input: {
   readonly links: ReadonlyArray<PeerLinkName>;
   readonly environments: ReadonlyArray<{
@@ -48,7 +43,6 @@ export function linkedEnvironmentNames(input: {
   );
 }
 
-/** The access a request opens with: the agent's suggestion, else supervised. */
 export const linkRequestDefaultAccess = (
   item: Pick<LinkRequestItem, "requestedAccess">,
 ): AuthMcpClientAccess => item.requestedAccess ?? "approval-required";
@@ -61,57 +55,37 @@ const parsedUrl = (url: string) => {
   }
 };
 
-/** The http or https origin of an address: what the server links, and nothing else in it. */
 const originOf = (url: string) => {
   const parsed = parsedUrl(url);
   return parsed?.protocol === "http:" || parsed?.protocol === "https:" ? parsed.origin : undefined;
 };
 
-/** Where a link to `address` sends its pairing code, which a username or path in it can hide. */
 export const linkDestination = (address: string): string => originOf(address) ?? address.trim();
 
-/** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
 export const linkRequestTargetName = (
   item: Pick<LinkRequestItem, "url">,
   resolve: MFunctionType = mFallback,
 ): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
 
-/** A machine the user could link a thread's environment to. */
 export interface LinkableMachine {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly machine: EnvironmentMachineKind;
   readonly connected: boolean;
-  /** Found on the user's T3 Connect account rather than saved in this client. */
   readonly connectOnly: boolean;
-  /** Whether the thread's environment already has a link to it. */
   readonly linked: boolean;
-  /**
-   * Where the client knows it answers, most preferred first: the addresses it
-   * reports, then its saved routes, then its T3 Connect address. The server
-   * keeps only those that answer as this machine. Empty for a machine reached
-   * only over SSH or loopback, which name this client's device.
-   */
   readonly urls: ReadonlyArray<string>;
 }
 
-/** A loopback address names whichever machine opens it: the linking server, not this one. */
 const isLoopbackUrl = (url: string) => {
   const hostname = parsedUrl(url)?.hostname;
   return hostname !== undefined && isLocalLoopbackHost(hostname);
 };
 
-/**
- * The catalog's machines other than the thread's own, in catalog order, then those only T3
- * Connect knows. `links` are the thread environment's; an expired one no longer counts as
- * linked. `connect` is what relay discovery found, and a server reaches a machine there as a
- * browser does, so its Connect address is usable.
- */
 export function linkableMachines(input: {
   readonly environments: ReadonlyArray<
     EnvironmentPresentation & { readonly environmentId: EnvironmentId }
   >;
-  /** Null lists every machine, for a view that is not about one environment. */
   readonly threadEnvironmentId: EnvironmentId | null;
   readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">>;
   readonly connect: ReadonlyMap<string, RelayDiscoveredEnvironment>;
@@ -178,11 +152,6 @@ const words = (text: string) =>
     .trim()} `;
 const NO_MATCH = 4;
 
-/**
- * How well a machine's name matches the agent's hint, which is often the
- * user's own words ("my box"): exact, prefix, substring, then a hint that
- * names it among other words ("the box on hetzner").
- */
 const hintRank = (label: string, hint: string) => {
   const name = label.trim().toLowerCase();
   const wanted = hint
@@ -196,7 +165,6 @@ const hintRank = (label: string, hint: string) => {
   return NO_MATCH;
 };
 
-/** The machines best match for the agent's hint first, each rank in catalog order. */
 export function rankMachinesByHint<T extends { readonly label: string }>(
   machines: ReadonlyArray<T>,
   hint: string | undefined,
@@ -208,7 +176,6 @@ export function rankMachinesByHint<T extends { readonly label: string }>(
     .map(({ machine }) => machine);
 }
 
-/** The machine a card opens on: the one it names, else the hint's best match. */
 export function linkRequestInitialMachine(
   item: Pick<LinkRequestItem, "environmentId" | "hint">,
   machines: ReadonlyArray<LinkableMachine>,
@@ -221,14 +188,8 @@ export function linkRequestInitialMachine(
     : null;
 }
 
-/** The machine choice for linking by an address typed in. */
 export const ANOTHER_ADDRESS = "another-address";
 
-/**
- * What a link request links: a machine from the client's catalog, or an address.
- * `urls` is empty when the client knows no direct address for the machine,
- * so the user types one.
- */
 export type LinkRequestTarget =
   | { readonly kind: "none" }
   | {
@@ -240,11 +201,6 @@ export type LinkRequestTarget =
     }
   | { readonly kind: "address" };
 
-/**
- * Anything can answer at an address as any machine, so an address the agent
- * gave is a machine only where this client already reaches that machine. Its
- * pairing code is minted for, and sent to, the client's own addresses alone.
- */
 export function linkRequestTarget(
   item: Pick<LinkRequestItem, "environmentId" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
@@ -252,7 +208,6 @@ export function linkRequestTarget(
   resolve: MFunctionType = mFallback,
 ): LinkRequestTarget {
   const asked = item.url === undefined ? undefined : originOf(item.url);
-  // Two machines on separate networks can share a private address.
   const [reached, ...others] =
     asked === undefined
       ? []
@@ -275,7 +230,6 @@ export function linkRequestTarget(
   };
 }
 
-/** What a link request card shows: the actions while pending, otherwise a one-line outcome. */
 export type LinkRequestDisplay =
   | { readonly kind: "pending" }
   | { readonly kind: "pending-elsewhere"; readonly label: string }
@@ -285,11 +239,6 @@ export type LinkRequestDisplay =
       readonly label: string;
     };
 
-/**
- * `visibility` is the projected row's: a request inherited from another
- * thread (a fork) can only be answered where it was asked. `accessLabel`
- * names an access level the way the client's access picker does.
- */
 export function linkRequestDisplay(
   item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
@@ -337,16 +286,11 @@ export function linkRequestDisplay(
   }
 }
 
-/**
- * Builds the RPC payload for an answer. A link with a blank code returns null,
- * since the server rejects it; callers keep Link disabled instead.
- */
 export function linkRequestAnswerInput(
   item: Pick<LinkRequestItem, "id" | "threadId">,
   answer:
     | {
         readonly type: "link";
-        /** The machine picked, or an address typed in its place. */
         readonly target:
           | Pick<LinkableMachine, "environmentId" | "label" | "urls">
           | { readonly url: string };
@@ -381,18 +325,12 @@ export function linkRequestAnswerInput(
   };
 }
 
-/** Failures whose message is written for the user and never echoes the request payload. */
 const USER_FACING_FAILURE_TAGS = new Set([
   "PeerLinkRequestError",
   "EnvironmentAuthorizationError",
   "PeerPairingCodeError",
 ]);
 
-/**
- * Inline error copy for a failed answer. Only known errors pass their message
- * through: anything else (transport or encoding failures) gets the generic
- * copy, so the pairing code can never surface in the UI.
- */
 export function linkRequestFailureMessage(
   failure: unknown,
   resolve: MFunctionType = mFallback,

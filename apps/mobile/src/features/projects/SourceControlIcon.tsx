@@ -5,14 +5,12 @@ import { withUniwind } from "uniwind";
 
 const ThemedSvg = withUniwind(Svg);
 
-/** Draws a host's mark from its definition's artwork; `currentColor` follows `color`. */
 export function SourceControlIcon(props: {
   readonly icon: SourceControlIconArtwork | null;
   readonly size?: number;
   readonly color?: string;
   readonly colorClassName?: string;
 }) {
-  // Gradient ids must not collide when one screen shows the same mark more than once.
   const idPrefix = useId().replace(/[^\w-]/gu, "");
   const size = props.size ?? 18;
   const { icon } = props;
@@ -60,7 +58,6 @@ export function SourceControlIcon(props: {
       ) : null}
       {icon.paths.map((path, index) => (
         <Path
-          // Paths repeat with different paints, so their data is not a key.
           // oxlint-disable-next-line react/no-array-index-key
           key={index}
           d={path.d}

@@ -6,16 +6,7 @@ import type { CloudHost, CloudScenarioContext } from './cloud-mode'
 import { LabClient } from './client'
 import { accountCall, cookieOf, type CloudPersona, type LocalCloudStack } from './local-cloud'
 
-/**
- * Headless sign-in to the local cloud (cloud mode), with the real protocol and no
- * browser (docs/adr/0001-standard-authentication.md §2.2 rule 1). The person signs in
- * on the website with email and password over HTTP; the client is client-core's own
- * `OAuthSession` as `solus-desktop`. Its browser step is the only Lab part: it calls the
- * authorize endpoint with the website's cookie and takes the `code` from the redirect
- * to the loopback address, which nobody needs to listen on.
- */
 
-/** A store in memory: one Lab sign-in lives as long as its scenario. */
 function memoryStore(): TokenStore {
   let grant: StoredGrant | null = null
   return { load: () => grant, save: (next) => { grant = next }, clear: () => { grant = null } }
@@ -23,11 +14,9 @@ function memoryStore(): TokenStore {
 
 const authorizeAnswerSchema = z.object({ url: z.string().min(1) })
 
-/** Each client's registered callback (ADR 0001 §3.5). Desktop: any port, as the provider lets only a loopback port change (RFC 8252 §7.3). */
 const REDIRECT_URIS = { desktop: 'http://127.0.0.1:53999/callback', mobile: 'solus://auth/callback' } as const
 export type LabSignInClient = keyof typeof REDIRECT_URIS
 
-/** The browser step: the website session approves, and the redirect's address is the callback. */
 function cookieAuthorizer(origin: string, cookie: string, redirectUri: string): BrowserAuthorizer {
   return {
     async start() {
@@ -51,15 +40,11 @@ export interface SignedIn {
   persona: CloudPersona
   oauth: OAuthSession
   clientId: string
-  /** What the client keeps: its refresh token, which a scenario may present by hand. */
   store: TokenStore
-  /** The website session that approved the sign-in. */
   websiteCookie: string
-  /** The status of each revocation request the client sent (`signOut`). */
   revocations: number[]
 }
 
-/** Signs a persona in: a website session by password, then authorization code + PKCE as `solus-desktop` (or `solus-mobile`). */
 export async function signIn(stack: LocalCloudStack, persona: CloudPersona, client: LabSignInClient = 'desktop'): Promise<SignedIn> {
   const website = await accountCall(stack.origin, '/api/auth/sign-in/email', { body: { email: persona.email, password: persona.password } })
   if (!website.ok) throw new Error(`${persona.name}'s website sign-in answered ${website.status}: ${await website.text()}`)
@@ -83,13 +68,11 @@ export async function signIn(stack: LocalCloudStack, persona: CloudPersona, clie
   return { persona, oauth, clientId: SOLUS_CLIENT_IDS[client], store, websiteCookie, revocations }
 }
 
-/** Where a client reaches one host: its ordinary listener, and its proxied (tunnel) listener. */
 export interface HostAddress {
   localUrl: string
   tunnelUrl: string
 }
 
-/** A client on the host's ordinary listener: the trusted local owner, as the desktop's own window is. */
 export function localOwnerClient(host: HostAddress, persona: CloudPersona): LabClient {
   return new LabClient({
     persona: { id: persona.name.toLowerCase(), kind: 'host-owner', userId: persona.userId, displayName: persona.name },
@@ -100,7 +83,6 @@ export function localOwnerClient(host: HostAddress, persona: CloudPersona): LabC
   })
 }
 
-/** Register the desktop identity, or enroll an organization machine through the local RPC. */
 export async function registerHost(ctx: CloudScenarioContext, host: CloudHost, owner: SignedIn, cloudMachine?: { organizationId: string; address?: string }): Promise<UplinkStatus> {
   const { stack } = ctx
   const accountToken = await owner.oauth.accessToken({ kind: 'account' })
@@ -126,14 +108,6 @@ export async function registerHost(ctx: CloudScenarioContext, host: CloudHost, o
   }
 }
 
-/**
- * A client that dials the host with the person's access token for the host's audience
- * in the socket handshake, as a remote client does. The host makes the person's
- * delegation: `personal` for the owner of a personal host (and the organization an
- * owner names), else the organization named. On a cloud machine nobody is the owner:
- * every person dials it as a member (`asOwner: false`). The cloud's token says what
- * kind of machine it admits to; `hostKind` here is only for a grant the Lab issuer mints.
- */
 export function hostClient(host: HostAddress, signedIn: SignedIn, hostId: string, options: { asOwner: boolean; organizationId?: string; organizationRole?: 'owner' | 'member' }): LabClient {
   const persona = signedIn.persona
   return new LabClient({
@@ -143,7 +117,6 @@ export function hostClient(host: HostAddress, signedIn: SignedIn, hostId: string
     hostUrl: host.localUrl,
     hostId,
     hostKind: 'personal',
-    // An owner who names an organization works in it: the host makes that delegation too.
     organizationId: options.asOwner ? options.organizationId : undefined,
     accessToken: () => signedIn.oauth.accessToken({ kind: 'host', hostId }),
   })

@@ -19,7 +19,6 @@ export type SecretRequestItem = Extract<
   { readonly type: "secret_request" }
 >;
 
-/** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields">,
   resolve: MFunctionType = mFallback,
@@ -36,11 +35,9 @@ export const secretRequestPrivacyNote = (
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
-  /** Key in the card's values: the field name, or "" for a request without fields. */
   readonly key: string;
   readonly label: string;
   readonly placeholder: string;
-  /** Masked, with a toggle to show it. */
   readonly secret: boolean;
 }
 
@@ -66,11 +63,9 @@ export function secretRequestInputs(
   }));
 }
 
-// Backticks, <angle brackets> and markdown link targets (balanced parentheses allowed) keep their
-// exact text; a bare link drops trailing sentence punctuation.
+
 const REASON_LINK =
   /`(https?:\/\/[^`\s]+)`|<(https?:\/\/[^>\s]+)>|\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)|(https?:\/\/[^\s<>"'`[\]]+)/giu;
-/** Drops trailing sentence punctuation; a `)` stays when the link opened a matching `(`. */
 function trimPunctuation(link: string): string {
   let end = link.length;
   while (end > 0 && ".,;:!?)".includes(link[end - 1]!)) {
@@ -81,12 +76,10 @@ function trimPunctuation(link: string): string {
   return link.slice(0, end);
 }
 
-/** Drops a closing `*` or `_` run only when the same run opened emphasis before the link and is still open. */
 function trimEmphasis(link: string, before: string) {
   const run = /(\*{1,3}|_{1,3})$/u.exec(link)?.[1];
   if (run === undefined) return link;
   const escaped = run.replaceAll("*", "\\*");
-  // Nested emphasis (`**_url_**`) opens one run right after another.
   const opener = [...before.matchAll(new RegExp(`(?:^|[\\s(*_])${escaped}(?=\\S|$)`, "gu"))].at(-1);
   if (opener === undefined) return link;
   const closed = new RegExp(`\\S${escaped}(?:[\\s.,;:!?)]|$)`, "u").test(
@@ -95,7 +88,6 @@ function trimEmphasis(link: string, before: string) {
   return closed ? link : trimPunctuation(link.slice(0, -run.length));
 }
 
-/** The one distinct http(s) link in `reason`, for agents that put it there instead of in `url`. */
 function reasonLink(reason: string): string | undefined {
   const raw = Array.from(reason.matchAll(REASON_LINK), (match) => {
     const [, ticked, angled, target, bare] = match;
@@ -107,12 +99,10 @@ function reasonLink(reason: string): string | undefined {
     }
     return link;
   });
-  // Two spellings of one page (`https://a.dev` and `https://a.dev/`) count once.
   const links = new Set(raw.map((link) => secretRequestPageUrl(link)?.href ?? link));
   return links.size === 1 ? [...links][0] : undefined;
 }
 
-/** Only http(s), so an agent cannot make the card open another scheme. */
 export function secretRequestLink(item: Pick<SecretRequestItem, "url" | "reason">) {
   const raw = item.url ?? reasonLink(item.reason);
   const url = raw === undefined ? null : secretRequestPageUrl(raw);
@@ -130,10 +120,6 @@ export type SecretRequestDisplay =
 
 const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
 
-/**
- * `visibility` is the projected row's: a request inherited from another
- * thread (a fork) can only be answered where it was asked.
- */
 export function secretRequestDisplay(
   item: Pick<SecretRequestItem, "secretStatus">,
   visibility: "local" | "inherited" | "synthetic",
@@ -160,7 +146,6 @@ export function secretRequestDisplay(
   }
 }
 
-/** A configured secret provider a pending card can read its answer from. */
 export interface SecretRequestSource {
   readonly id: SecretProviderId;
   readonly label: string;
@@ -171,7 +156,6 @@ export interface SecretRequestSource {
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
-// Secret provider packages author this text in English; the same English, translatable here.
 const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string> = new Map([
   [
     "Use a 1Password reference like op://vault/item/field.",
@@ -179,7 +163,6 @@ const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
-/** A secret provider's `invalidReferenceMessage` in the UI language when it is a known one. */
 export function invalidSecretReferenceText(
   message: string,
   resolve: MFunctionType = mFallback,
@@ -194,7 +177,6 @@ const decodeConfigByKind = new Map(
   ]),
 );
 
-/** Empty unless the server accepts reference answers; providers this build cannot read are left out. */
 export function secretRequestSources(
   config: Pick<ServerConfig, "secretRequestReferences"> | null | undefined,
   providers: ServerSettings["secretProviders"],
@@ -236,7 +218,6 @@ export function configuredSecretSources(
 
 const decodeSecretReference = Schema.decodeUnknownOption(SecretReference);
 
-/** The reference `text` names, or undefined when it is not `source`'s syntax. */
 export function secretRequestReference(
   source: SecretRequestSource,
   text: string,
@@ -247,18 +228,14 @@ export function secretRequestReference(
     : undefined;
 }
 
-/** A card value by input key. Own keys only: a field may be named `constructor`. */
 export const secretRequestValue = (values: Readonly<Record<string, string>>, key: string) =>
   Object.hasOwn(values, key) ? (values[key] ?? "") : "";
 
 export type SecretRequestReply =
-  /** Keyed by `SecretRequestInput.key`. */
   | { readonly type: "save"; readonly values: Readonly<Record<string, string>> }
-  /** Single-value cards only: the server reads it through `source`. */
   | { readonly type: "reference"; readonly source: SecretRequestSource; readonly reference: string }
   | { readonly type: "decline" };
 
-/** Null until every input has a value, or while a reference is not `source`'s syntax. */
 export function secretRequestAnswerInput(
   item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields">,
   answer: SecretRequestReply,
@@ -285,10 +262,6 @@ export function secretRequestAnswerInput(
 
 const USER_FACING_FAILURE_TAGS = new Set(["SecretRequestError", "EnvironmentAuthorizationError"]);
 
-/**
- * Only known server errors pass their message through: anything else (transport or encoding
- * failures) gets the generic copy, so the typed value can never surface in the UI.
- */
 export function secretRequestFailureMessage(
   failure: unknown,
   resolve: MFunctionType = mFallback,

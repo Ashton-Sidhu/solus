@@ -6,7 +6,6 @@ export interface CheckoutRename {
   at: number
 }
 
-/** One host's current identity for a checkout. The path survives branch renames. */
 export interface CheckoutState {
   cwd: string
   checkout: GitCheckout | null

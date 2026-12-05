@@ -68,8 +68,6 @@ function prSearch(input: PullRequestListInput): string {
   return terms.filter(Boolean).join(" ");
 }
 
-/** Explicit checkout paths can come from a codebase's members, which the
- * project catalog does not have to contain. Resolve them on the same host. */
 async function prProjects(
   id: string,
   api: ReturnType<typeof sourceControlApi>,
@@ -243,7 +241,6 @@ const issueSnapshot = hostQuery(
     const readTasks = async () => {
       if (search && sources.length)
         return api.issuesSearch(sources, input.query ?? "", input.involvement);
-      // One call: naming the sources starts their reads, and the rows come with it.
       const { tasks } = await api.issuesList(
         sources.length ? { sources, refresh: input.refresh ? "force" : "stale" } : undefined,
       );
@@ -350,8 +347,6 @@ export const solusIssueDetail = hostQuery(
     providerTaskId?: string;
     linkedTaskId: string;
     timelineOnly?: true;
-    /** GitHub's detail read carries the newest page of history: the screen
-     *  shows it with no second read, and asks only for older pages. */
     firstActivity?: ReturnType<typeof issueProviderActivity>;
   }> => {
     const external = input.issueUrl
@@ -735,7 +730,6 @@ export const solusPrDiff = hostQuery(
 export const solusIssueCandidates = hostQuery(
   async (id, input: IssueScopeRef & { query?: string }): Promise<IssueCandidates> => {
     const api = sourceControlApi(id);
-    // A bound GitHub checkout can search the repository's labels, including unused ones.
     if (
       input.query !== undefined &&
       input.tracker === "github" &&
@@ -833,8 +827,6 @@ function issueMatches(input: IssueRef, row: IssueListEntry | null) {
     (!input.host || row.host === input.host)
   );
 }
-/** `cached` reads the host's copy with no provider call: enough to find the
- *  issue and check its reference before a write, which then reads it again. */
 export async function readIssueRecord(
   id: string,
   input: IssueRef & { taskId?: string },

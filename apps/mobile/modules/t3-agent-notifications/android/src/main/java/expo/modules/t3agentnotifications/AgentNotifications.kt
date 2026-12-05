@@ -40,7 +40,6 @@ class AgentActivityExpiryReceiver : BroadcastReceiver() {
   }
 }
 
-/** Handles data pushes natively so delivery does not depend on a running JS bridge. */
 object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
@@ -61,8 +60,6 @@ object AgentNotifications {
     ongoingEnabled: Boolean
   ) {
     val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    // JS identity is empty on a cold start. Compare the durable identity here
-    // so reopening preserves cards, dismissal and replay history for this user.
     if (prefs.getString("userId", null) != userId ||
       prefs.getString("deviceId", null) != deviceId
     ) {
@@ -112,7 +109,6 @@ object AgentNotifications {
       STORE,
       Context.MODE_PRIVATE
     ).getLong("expiresAt", 0)
-    // An already-dispatched alarm must not remove a newer run's card.
     if (expiresAt > 0 && expiresAt <= now) cancelActivity(context)
   }
 
@@ -138,13 +134,10 @@ object AgentNotifications {
     scheme: String,
     data: Map<String, String>
   ): Boolean {
-    // Queue retries carry the same alert id. Keep a bounded history even when
-    // notification A is retried after notification B has already arrived.
     val alertId = data["alert_id"]
     val seen = prefs.getString("seenAlertsOrdered", null)?.split('\n')
       ?: prefs.getStringSet("seenAlerts", emptySet()).orEmpty().toList()
     if (alertId != null && alertId !in seen) {
-      // Consume suppressed alerts so retries cannot resurface them later.
       val resumed = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
         Lifecycle.State.RESUMED
       )
@@ -157,7 +150,6 @@ object AgentNotifications {
         "seenAlertsOrdered",
         (seen.takeLast(63) + alertId).joinToString("\n")
       ).apply()
-      // Android drops posts to a blocked channel, so that alert shows nothing.
       return !onScreen && (
         Build.VERSION.SDK_INT < 26 ||
           manager(context).getNotificationChannel(ALERT_CHANNEL)?.importance !=
@@ -174,7 +166,6 @@ object AgentNotifications {
     alertId: String
   ) {
     val title = data["alert_title"].orEmpty().take(120)
-    // Grouped alerts list up to five 120-character thread titles.
     val body = data["alert_body"].orEmpty().take(608)
     val id = alertId.hashCode()
     val group = data["alert_group"]?.takeIf { it.isNotBlank() } ?: ALERT_TAG
@@ -208,10 +199,6 @@ object AgentNotifications {
     }
   }
 
-  /**
-   * Renders a relay-shaped payload without the registration, freshness and
-   * foreground checks, for the showcase capture's staged notifications.
-   */
   @Synchronized
   fun showcase(context: Context, scheme: String, data: Map<String, String>) {
     channels(context)
@@ -262,19 +249,14 @@ object AgentNotifications {
     ongoing: Boolean = prefs.getBoolean("ongoing", false)
   ) {
     val terminal = singleTerminal(data)
-    // Only a one-row card on the alert's own thread is known to show nothing more
-    // than the alert. Grouped alerts and cards with other rows stay visible.
     val covered = terminal?.takeIf { alerted && data["alert_path"] == data["activity_path"] }
     if (covered != null) coverTerminal(prefs, covered, updatedAt)
     if (updatedAt < prefs.getLong("lastUpdate", 0)) {
-      // A newer replay of this same finish may already show the card.
       if (isCovered(prefs, prefs.getString("lastTerminal", null))) cancelActivity(context)
       return
     }
     prefs.edit().putLong("lastUpdate", updatedAt).putString("lastTerminal", terminal).apply()
     val active = data["active"] == "true"
-    // Use absolute state expiry: a replay must not extend a finished card or
-    // make an abandoned host look active indefinitely. Older relays omit it.
     val expiresAt = data["activity_expires_at"]?.toLongOrNull()
       ?: if (active) updatedAt + RUNNING_LIFETIME_MS else 0L
     val remainingMs = (expiresAt - System.currentTimeMillis()).coerceAtMost(MAX_LIFETIME_MS)
@@ -285,8 +267,6 @@ object AgentNotifications {
       prefs.edit().putBoolean("dismissed", false).apply()
       return
     }
-    // Dismissing a run includes its finished card. A new run, or toggling
-    // activity off/on, arms it again; terminal replays stay dismissed.
     if (active && !wasActive) prefs.edit().putBoolean("dismissed", false).apply()
     if (prefs.getBoolean("dismissed", false) || isCovered(prefs, terminal)) {
       cancelActivity(context)
@@ -295,7 +275,6 @@ object AgentNotifications {
     }
   }
 
-  /** Identifies a finished one-thread card by its path, phase and absolute expiry. */
   private fun singleTerminal(data: Map<String, String>): String? {
     val phase = data["activity_phase"]
     val finished = phase == "completed" || phase == "failed"
@@ -331,12 +310,10 @@ object AgentNotifications {
     )
     val presentation = ActivityPresentation(data, active)
     val openThread = contentIntent(context, scheme, data["activity_path"], ACTIVITY_ID)
-    // Retained results still need Android's ongoing flag to remain promoted.
     val ongoing = active || Build.VERSION.SDK_INT >= 36
     val builder = base(context, ACTIVITY_CHANNEL)
       .setOngoing(ongoing).setOnlyAlertOnce(true).setSilent(true)
       .setTimeoutAfter(remainingMs)
-      // Live Updates must remain uncolorized to qualify for promotion.
       .setColorized(false)
       .setRequestPromotedOngoing(ongoing)
       .setShortCriticalText(if (ongoing) presentation.chip else null)
@@ -348,9 +325,6 @@ object AgentNotifications {
     if (ongoing) builder.addAction(0, "Dismiss", dismissIntent)
     manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, builder.build())
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-      // Notification timeouts were added in API 26. One inexact alarm also
-      // expires cards on Android 7, including when the app process has exited.
-      // No exact-alarm permission, foreground service or periodic work needed.
       val expiresAt = System.currentTimeMillis() + remainingMs
       context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
         .putLong("expiresAt", expiresAt).apply()

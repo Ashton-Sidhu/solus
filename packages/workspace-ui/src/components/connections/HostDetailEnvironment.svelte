@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** What the host actually has on it, probed rather than assumed — and the one
-   *  gap that stops it cloning anything, repaired here. */
   import { RefreshCw as ArrowsClockwiseIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Switch } from "../ui/switch";

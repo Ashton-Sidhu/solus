@@ -3,38 +3,29 @@
     ExternalLink as ArrowSquareOutIcon,
     LoaderCircle as CircleNotchIcon,
     Link as LinkIcon,
+    Link2 as SessionLinkIcon,
+    Unlink as UnlinkIcon,
     Maximize2 as ArrowsOutSimpleIcon,
     Trash2 as TrashIcon,
   } from "@lucide/svelte";
   import type { Issue } from "@solus/contracts/task-types";
   import { PAGE_PILL_ICON_BTN } from "../../../lib/page-chrome";
+  import type { TaskSessionLinkControl } from "./lib/task-page-commands";
   import { Button } from "../../ui/button";
   import { PROVIDER_NAMES, taskRef } from "../lib/tasks-api";
   import { SourceLogo, SubPageCrumbLine, SUB_PAGE_CHIP } from "../../ui/list-page";
 
-  /**
-   * The task page's head at every rung but the record one: the sub page band
-   * every record shares, with the task's own chips and verbs in its action
-   * slot. `TaskRecordBar` is the phone-width counterpart.
-   */
   interface Props {
     task: Issue;
-    /** A read of the task from its provider is on its way. */
     refreshing: boolean;
-    /** Read the task from its provider again. */
     onRefresh: () => void;
-    /** Neighbours in the Tasks page's own order, so "next" agrees with what the
-     *  user saw in the list. Null when the task isn't in the current view. */
     onPrevious?: (() => void) | null;
     onNext?: (() => void) | null;
-    /** Open the task on its provider. Null for a draft, which has no page there. */
     onOpenSource?: (() => void) | null;
-    /** Replace an embedded detail panel with this task's standalone route. */
     onOpenPage?: () => void;
-    /** Copy the task's address on its provider. Null for a draft. */
     onCopyLink?: (() => void) | null;
-    /** Delete the task. Null for an issue: only a draft can be deleted. */
     onDelete?: (() => void) | null;
+    sessionLink?: TaskSessionLinkControl | null;
     onOpenList: () => void;
     onClose: () => void;
   }
@@ -49,6 +40,7 @@
     onOpenPage,
     onCopyLink = null,
     onDelete = null,
+    sessionLink = null,
     onOpenList,
     onClose,
   }: Props = $props();
@@ -57,8 +49,6 @@
 </script>
 
 {#snippet actions()}
-  <!-- One pill says which provider owns the task and the reference it has
-       there. Pressing it reads the task from the provider again. -->
   <button
     type="button"
     class="{SUB_PAGE_CHIP} cursor-pointer transition-colors hover:bg-[var(--wash-1)] hover:text-foreground disabled:pointer-events-none @max-[42rem]:hidden"
@@ -75,9 +65,24 @@
     <span>{refreshing ? "Reading" : providerName}</span>
     <span class="text-xs opacity-70">{taskRef(task)}</span>
   </button>
+  {#if sessionLink}
+    <button
+      type="button"
+      class="{SUB_PAGE_CHIP} cursor-pointer transition-colors hover:bg-[var(--wash-1)] hover:text-foreground"
+      onclick={sessionLink.run}
+      title={sessionLink.label}
+      data-testid="task-session-link"
+    >
+      {#if sessionLink.kind === "unlink"}
+        <UnlinkIcon size={11} aria-hidden="true" />
+      {:else}
+        <SessionLinkIcon size={11} aria-hidden="true" />
+      {/if}
+      <span>{sessionLink.label}</span>
+    </button>
+  {/if}
 {/snippet}
 
-<!-- The task's icon verbs join the pane's ✕ in one pill. -->
 {#snippet tools()}
   {#if onCopyLink}
     <Button

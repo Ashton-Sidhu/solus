@@ -7,7 +7,6 @@ import { ORGANIZATION_ID, personaForHost } from '../src/personas'
 import { expectNotServed, expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi, createLabDatabase, type SolusApiEngine, type LabSolusApi } from '../src/solus-api'
 
-/** Host auth exit: the Solus API refuses seats; two cloud machines keep independent logins and disconnects. */
 
 const RUNNER_A = 'labrunnerauthaaaa'
 const RUNNER_B = 'labrunnerauthbbbb'
@@ -26,7 +25,6 @@ function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as the seats scenario relies on too.
   return { session, settings, statusBar } as IpcContext
 }
 
@@ -52,7 +50,6 @@ function cloudClient(proof: Proof, personaId: string): LabClient {
   return client
 }
 
-/** A member on a cloud machine, through its proxied listener with a member grant for it. Nobody owns the machine. */
 function memberOn(proof: Proof, runner: LabHost, personaId: string): LabClient {
   const client = new LabClient({ persona: personaForHost(personaId, 'cloud'), hostUrl: runner.tunnelUrl, issuer: proof.ctx.issuer, hostId: runner.hostId, hostKind: 'cloud' })
   proof.clients.push(client)

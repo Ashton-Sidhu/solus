@@ -3,7 +3,6 @@ import { searchTargetMatches } from '@solus/contracts/session-search'
 import type { Message } from '@solus/contracts/types'
 import type { SearchMessageRequest } from '@solus/client-core/session-search-navigation'
 
-/** Load bounded history pages until the requested message is available, then reveal it. */
 export async function openSearchMessage(request: SearchMessageRequest, options: {
   messages(): Message[]
   jump?(target: SearchMessageRequest['target']): Promise<'loaded' | 'missing' | 'unsupported' | 'stale'>

@@ -29,16 +29,6 @@
     prPrimaryMenu,
   } from "./lib/pr-primary-action";
 
-  /**
-   * The pull request's one action in the status card: the move the readiness
-   * model chose, coloured by the state it changes — merge, update the branch,
-   * resolve conflicts, auto-merge, mark ready, approve waiting workflows. With no move for this viewer it
-   * states where the pull request stands — merged, closed, auto-merge on,
-   * checks running.
-   *
-   * The caret beside it holds the other ways to land: the merge method, merge
-   * now in place of waiting, and auto-merge on or off.
-   */
   let {
     number,
     pullRequest,
@@ -47,20 +37,15 @@
     layout = "card",
   }: {
     number: number;
-    /** The indexed pull request; null until the host has described it. */
     pullRequest: PullRequest | null;
     readiness: MergeReadiness | null;
-    /** The moves that open a session rather than write to the host. */
     onAgentAction: (move: MergeAction) => Promise<void>;
-    /** A full-width button in Review Mode, or the middle segment of the
-     *  page's action capsule. */
     layout?: "card" | "capsule";
   } = $props();
 
   let menuOpen = $state(false);
   let triggerEl = $state<HTMLElement | null>(null);
   let running = $state<MergeAction["kind"] | "merge-now" | "disable-auto-merge" | null>(null);
-  // The reader's method for this pull request, once picked from the caret.
   let picked = $state<MergeMethod | null>(null);
   let confirmOpen = $state(false);
 
@@ -130,17 +115,6 @@
   }
 </script>
 
-<!-- The tone classes are the state, so they are the one choice made here: in
-     the card a move is a filled button and a state a quiet ringed one in its
-     own colour.
-
-     In the capsule a move is a tint of its colour and a state is the colour
-     on the text alone, so the segment says "you can act" only when you can.
-     The capsule sits on the page with the header's own pill surface, so the
-     tint is the one coloured thing at the foot. It is the one segment of the
-     capsule that is not `shrink-0`: its label is a readiness headline of any
-     length ("Conflicts with <base>"), so when the pane is tight the label
-     truncates rather than pushing Comment and the agent off the capsule. -->
 <div
   bind:this={triggerEl}
   data-testid="pr-primary-action"
@@ -200,8 +174,6 @@
           {#if running}
             <CircleNotchIcon strokeWidth={1.5} class="size-4 shrink-0 animate-spin [animation-duration:0.9s]" aria-hidden="true" />
           {:else if layout === "capsule" && action}
-            <!-- The glyph names the move, not the pull request, so it reads
-                 before the label does. -->
             {#if action.glyph === "merge" || action.glyph === "auto-merge"}
               <GitMergeIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "ready"}
@@ -224,8 +196,6 @@
           {/if}
           {#if action}
             {#if layout === "capsule"}
-              <!-- The capsule names the whole move while the page has room and
-                   the verb alone on a narrow page; both stay in the markup. -->
               <span class="min-w-0 truncate @max-[30rem]/capsule:hidden">{running ? runningLabel : action.label}</span>
               <span class="hidden min-w-0 truncate @max-[30rem]/capsule:inline">{running ? runningLabel : action.short}</span>
             {:else}
@@ -237,9 +207,6 @@
     </Tooltip.Trigger>
     <Tooltip.Content side={layout === "capsule" ? "top" : "bottom"} value={running ? runningLabel : action?.title} />
   </Tooltip.Root>
-  <!-- The caret is there only when its menu has a choice in it. In the card
-       a state with a menu opens it from the label itself; the capsule shows
-       the caret then too, so a menu always looks like one. -->
   {#if hasMenu && (action?.move || layout === "capsule")}
     <span class="my-1.5 w-px shrink-0 bg-current opacity-25" aria-hidden="true"></span>
     <Tooltip.Root disabled={menuOpen}>

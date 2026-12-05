@@ -7,7 +7,6 @@
   import { changeBreakdown, changeFilterOptions, filterChangedFiles, toggleChangeKind, isChangeKindSelected, type ChangeKind } from "@solus/client-core/change-breakdown";
   import type { ChangedFileSummary } from "./lib/review-header";
 
-  /** Class checkboxes filter the diff; file rows navigate to a file. */
   let {
     branchLabel,
     branchTitle,
@@ -25,9 +24,7 @@
     additions: number;
     deletions: number;
     files: ChangedFileSummary[];
-    /** The ref this change is read against. */
     baseLabel: string;
-    /** Which slice of the session the counts describe — "turn 3", "all turns". */
     scopeLabel: string;
     onOpenFile: (path: string) => void;
     selectedKinds?: ChangeKind[] | null;
@@ -35,8 +32,6 @@
   } = $props();
 
   let open = $state(false);
-  // Sorted only while the menu is open, so a streaming diff does not re-sort
-  // every file on each update.
   const breakdown = $derived(open ? (onSelectKinds ? changeFilterOptions(files) : changeBreakdown(files, { additions, deletions })) : []);
   const visibleFiles = $derived(onSelectKinds ? filterChangedFiles(files, selectedKinds, (file) => file.path) : files);
   let triggerEl = $state<HTMLButtonElement | null>(null);
@@ -56,11 +51,6 @@
         onclick={() => (open = !open)}
       >
         <GitBranchIcon class="size-4 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
-        <!-- A grid, not a flex row: the branch sits in a `minmax(0, auto)`
-             column, so the chip's floor is the glyph and the counts. The
-             branch gives way first and the counts are never cut. Below a
-             phone-width panel the branch hides; its cell stays, so the counts
-             keep their columns. -->
         <span class="flex min-w-0 overflow-hidden">
           <MiddleTruncate
             value={branchLabel}
@@ -87,7 +77,6 @@
     <DropdownMenu.Label>Changed files · {scopeLabel}</DropdownMenu.Label>
 
     {#if breakdown.length > 0}
-      <!-- The menu item owns selection and keyboard behavior; the box is decorative. -->
       {#each breakdown as part (part.kind)}
         {#if onSelectKinds}
           <DropdownMenu.CheckboxItem
@@ -129,9 +118,6 @@
       <div class="max-h-72 overflow-y-auto">
         {#each visibleFiles as file (file.path)}
           <DropdownMenu.Item onSelect={() => onOpenFile(file.path)}>
-            <!-- The filename leads and the directory trails it, so a path too
-                 long for the menu gives up its directory first. The filename
-                 is what identifies the row. -->
             <span class="min-w-0 flex-1 truncate" title={file.displayPath}>
               <span class="text-(--solus-text-primary)">{file.name}</span>
               <span class="ml-1.5 text-(--solus-text-tertiary)">{file.dir}</span>

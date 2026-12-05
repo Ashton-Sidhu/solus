@@ -1,8 +1,5 @@
-// Shaping for the rail's Agents card (T3 Code's Lineage panel): every agent the
-// session has dispatched, as one list — the sub-agents that run inside this
-// session and the Solus sessions it started. While any run, settled ones fold
-// under "Previous agents"; once none run, the settled ones are the list. Per the renderer rules the .svelte holds markup and
-// thin handlers; the reading of each row lives here.
+
+
 import type { AgentConversationRef, AgentId, Message, SessionMeta } from '@solus/contracts/types'
 import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { DigestWorkflow, SessionTree, SessionTreeNode, SessionTreeRelation } from '@solus/contracts/session-digest'
@@ -24,7 +21,6 @@ import {
   provenanceLine,
 } from '../../conversation/agent-conversation/lib/agent-conversation'
 
-/** Use the same title as an open session's sidebar row. */
 export function relatedSessionTitle(
   relation: SessionTreeRelation,
   serverId: string,
@@ -38,9 +34,6 @@ export function relatedSessionTitle(
   return opened ? sessionTitle(opened) : relation.title
 }
 
-/** The messages that carry an agent: a tool call with a nested transcript (a
- *  sub-agent — the same rule the conversation uses to draw one), or a card for
- *  a session this one started or messaged. */
 export function sessionAgentMessages(messages: Message[]): Message[] {
   return messages.filter(
     (message) => (message.role === 'tool' && !!message.subMessages) || !!message.agentConversationRef,
@@ -48,48 +41,32 @@ export function sessionAgentMessages(messages: Message[]): Message[] {
 }
 
 export interface RailAgentRow {
-  /** Unique across both kinds, for keyed rendering. */
   key: string
   kind: 'subagent' | 'session'
-  /** The sub-agent's message id, or the started session's id. */
   id: string
   title: string
-  /** Null for a session whose host keeps no record of it. */
   provider: AgentId | null
   standing: AgentStanding
-  /** The state mark: the same one the conversation's row shows for this agent. */
   mark: AgentStateMark | null
-  /** One or two words: `Running`, `Completed`, `Failed`. */
   status: string
   elapsedMs: number
-  /** What the agent is on or came back with, in one line. Empty when nothing is known yet. */
   detail: string
-  /** The hover: the title, then what the agent is on or came back with. */
   tooltip: string
-  /** The session card behind a `session` row: what Open and Stop act on. */
   ref: AgentConversationRef | null
-  /** Nothing to open or stop yet: the session's provider has not started. */
   pending: boolean
-  /** When the session dispatched it: a sub-agent's call, or the first card of a started session. */
   startedAt: number
 }
 
 export interface RailAgentList {
-  /** Every in-flight agent, newest first. */
   active: RailAgentRow[]
-  /** Settled agents, newest first: the report just landed is nearest the top. */
   previous: RailAgentRow[]
-  /** The header's reading: `2 running` while any run, else `3 done · 1 failed`. */
   detail: string
 }
 
 export interface RailAgentContext {
   fallback: SubagentModelFallback
-  /** The index's record of a started session: its slug title and provider. */
   metaFor: (sessionId: string) => SessionMeta | undefined
-  /** The host the sessions live on, when it is not this device. */
   hostLabel: string | null
-  /** The agent activity of a started session's running turn, from its host. */
   activityOf: (ref: AgentConversationRef) => AgentActivity | null
   executionOf: (ref: AgentConversationRef) => SessionExecution | undefined
   subagentExecutionOf: (toolId: string) => SessionExecution | undefined
@@ -105,7 +82,6 @@ export type TreeAgentRow = {
   title: string
   provider: AgentId
   standing: AgentStanding
-  /** The digest knows no live step, so a running agent shows Working. */
   mark: AgentStateMark | null
   status: string
   detail: string
@@ -148,7 +124,6 @@ function childAgentRow({ record, digest }: SessionTreeNode, serverId: string, re
   }
 }
 
-/** Direct delegates and the session's own provider sub-agents. A child lists its own agents when opened. */
 export function treeAgentRows(tree: SessionTree | null, sessionId: string, serverId: string, readExecution?: ReadExecution, readActivity?: ReadActivity): TreeAgentRow[] {
   const rows: TreeAgentRow[] = []
   for (const node of tree?.nodes ?? []) {
@@ -251,8 +226,6 @@ function sessionAgentRow(ref: AgentConversationRef, startedAt: number, now: numb
 }
 
 export function railAgentList(messages: Message[], now: number, context: RailAgentContext): RailAgentList {
-  // A session the conversation talks to across turns has one card per turn;
-  // the last one says where it stands now, the first one when it started.
   const sessions = new Map<string, { ref: AgentConversationRef; startedAt: number }>()
   const rows: RailAgentRow[] = []
   for (const message of messages) {
@@ -282,7 +255,6 @@ export function railAgentList(messages: Message[], now: number, context: RailAge
   }
 }
 
-/** Short form for a narrow row: `45s`, `12m`, `1.5h`, `14h`. Rounds down. */
 export function formatCompactElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -292,5 +264,4 @@ export function formatCompactElapsed(ms: number): string {
   return `${Math.floor(minutes / 6) / 10}h`
 }
 
-/** A long lineage shows a workable window; the rest waits behind Show more. */
 export const RAIL_AGENTS_PAGE_COUNT = 12

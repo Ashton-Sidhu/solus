@@ -16,15 +16,7 @@ import { readPersonalDocument, writePersonalDocument } from '../../data/personal
 
 const log = createLogger('seats', 'agent-profile-document.ts')
 
-/**
- * A signed-out person's agent profile list on this host (ADR 0007 decision 6,
- * docs/plans/personal-settings-source.md): the source of what their Agent
- * profile page shows while signed out, kept in `personal_documents`. Keeping it
- * applies nothing; a copy to a host's seats (`agentProfileApply`) sends it.
- * Signed in, the account is the source and a host pulls it (`agent-profile.ts`).
- */
 
-/** A host is the home of each person who uses it (docs/plans/person-state.md §3). */
 const SCOPE = LOCAL_ORGANIZATION_ID
 
 function actingPersonKey(): string {
@@ -33,17 +25,11 @@ function actingPersonKey(): string {
   return personKey
 }
 
-/** The entries a reader kept, and the keys of the ones it left out. */
 interface KnownEntries {
   entries: AgentProfile
   ignored: string[]
 }
 
-/**
- * The entries this host can read, one at a time: an entry whose key or kind
- * this version does not know, or a retired entry, is left out and named, so a
- * newer client never makes a call fail.
- */
 function knownEntries(sent: AgentProfile): KnownEntries {
   const entries: AgentProfile = {}
   const ignored: string[] = []
@@ -65,12 +51,10 @@ async function documentOf(personKey: string): Promise<HostAgentProfileDocument> 
   }
 }
 
-/** `agentProfileDocumentGet`: the copy of the person the current call acts for. */
 export function actingAgentProfileDocument(): Promise<HostAgentProfileDocument> {
   return documentOf(actingPersonKey())
 }
 
-/** `agentProfileDocumentPatch`: changes the copy of the person the current call acts for. */
 export async function patchActingAgentProfileDocument(change: AgentProfileDocumentPatch | undefined): Promise<HostAgentProfileDocument> {
   const personKey = actingPersonKey()
   const current = await documentOf(personKey)
@@ -79,7 +63,6 @@ export async function patchActingAgentProfileDocument(change: AgentProfileDocume
   for (const key of change?.reset ?? []) delete entries[key]
   Object.assign(entries, set)
   if (agentProfileByteLength(entries) > AGENT_PROFILE_MAX_TOTAL_BYTES) throw new Error('Your agent profile is larger than a host keeps. Remove an entry first.')
-  // Only keys are logged: the entries are the person's.
   if (ignored.length) log.info('agent_profile_document_entries_ignored', { keys: ignored.sort() })
   const updatedAt = Date.now()
   await writePersonalDocument(SCOPE, { personKey, kind: 'agent-profile', content: JSON.stringify(entries), accountRevision: null, updatedAt })

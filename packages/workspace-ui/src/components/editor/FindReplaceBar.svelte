@@ -42,8 +42,6 @@
       .setTextSelection({ from: match.from, to: match.to })
       .run();
 
-    // Every host scrolls the editor in its own container, so find it here
-    // rather than trusting each host to pass it in.
     const scrollContainer = scrollContainerOf(editor.view.dom);
     if (!scrollContainer) {
       editor.commands.scrollIntoView();
@@ -108,8 +106,6 @@
     editor.commands.focus();
   }
 
-  // Seed from the current selection and focus on open. Re-run search whenever
-  // the live document changes under us so the counter stays honest.
   $effect(() => {
     void tick().then(() => {
       void findBarRef?.focusInput();

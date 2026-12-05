@@ -8,7 +8,6 @@ import { SESSION_CODE_CHECKSUM_HEADER } from '@solus/contracts/session-repositor
 import { readSignedToken, signToken } from '../../admission/signed-token'
 import { encodeObjectKey, isSessionCodeKey, OBJECT_URL_TTL_SECONDS, type ObjectStore } from './object-store'
 
-/** The Solus API serves the objects of a local store under this path. */
 export const LOCAL_OBJECT_PATH = '/runner/session-code'
 
 const tokenSchema = z.strictObject({
@@ -23,12 +22,6 @@ type ObjectToken = z.infer<typeof tokenSchema>
 
 const refused = (status: 400 | 403 | 404, code: string) => Response.json({ code }, { status })
 
-/**
- * Objects in a folder on the Solus API machine, for `SOLUS_SESSION_STORAGE=local-git`.
- * It stands in for R2: the API signs a URL with its asset signing secret, and the
- * same API receives and serves the bytes at that URL. A write checks the length and
- * the SHA-256 that the URL names before the file gets its name.
- */
 export class LocalObjectStore implements ObjectStore {
   readonly storageScope: string
   constructor(private readonly root: string, private readonly secret: Buffer, private readonly now: () => number = Date.now) {
@@ -41,7 +34,6 @@ export class LocalObjectStore implements ObjectStore {
     return `${LOCAL_OBJECT_PATH}/${encodeObjectKey(key)}?${new URLSearchParams({ token: signToken(token, this.secret) })}`
   }
 
-  /** The token, when it is signed here, is not expired, and names this key and access. */
   private admit(key: string, token: string, access: 'read' | 'write'): ObjectToken | null {
     const payload = readSignedToken(token, this.secret, tokenSchema)
     if (!payload || payload.key !== key || payload.access !== access || payload.expiresAt <= this.now() || !isSessionCodeKey(key)) return null
@@ -52,7 +44,6 @@ export class LocalObjectStore implements ObjectStore {
     return join(this.root, ...key.split('/'))
   }
 
-  /** A PUT. A repeated upload of a key that is already there succeeds: the key names its bytes. */
   async receive(key: string, token: string, request: Request): Promise<Response> {
     const payload = this.admit(key, token, 'write')
     if (!payload) return refused(403, 'forbidden')
@@ -90,13 +81,11 @@ export class LocalObjectStore implements ObjectStore {
     }
   }
 
-  /** A GET streams the file. The reader checks its hash. */
   async serve(key: string, token: string): Promise<Response> {
     if (!this.admit(key, token, 'read')) return refused(403, 'forbidden')
     const path = this.path(key)
     const file = await stat(path).catch(() => null)
     if (!file?.isFile()) return refused(404, 'not_found')
-    // SAFETY: the Node web stream is the same ReadableStream that Response reads; only the two type declarations differ.
     return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
       headers: { 'content-type': 'application/octet-stream', 'content-length': String(file.size) },
     })

@@ -28,23 +28,10 @@ import { ensureSessionRow } from './session-identity'
 import { organizationOfSession } from './session-records'
 import { emitPullRequestWatchesChanged } from './pull-request-watches'
 
-/**
- * The pull requests a session works on (docs/plans/session-pull-requests.md):
- * the session→pr edges of `resource_links`, read with what PR sync last saw
- * of each (`pull_request_observations`).
- *
- * A session owns its links. A task has no copy: it reads the links of its
- * sessions (`readTaskPrLinks`), so a session that joins a task brings its pull
- * requests, and one that leaves takes them with it.
- */
 
 const SOURCES = ['branch', 'created', 'agent', 'manual'] as const
-/** A stored source, or `dismissed`: the tombstone of a link a person removed.
- *  PR sync finds the pull request on the session's branch again at every
- *  tick, and the row is what stops it from linking it again. */
 type StoredSource = (typeof SOURCES)[number] | 'dismissed'
 
-/** The session→pull-request edges. */
 const SESSION_PR = sql`resource_links.source_kind = 'session' AND resource_links.target_kind = 'pr' AND resource_links.relation = 'pull-request'`
 
 const rowSchema = z.object({
@@ -70,7 +57,6 @@ const sessionIdRowSchema = z.object({ session_id: z.string() })
 type ChangeListener = (sessionId: string) => void
 const listeners = new Set<ChangeListener>()
 
-/** Hear each session whose links, or whose links' observations, changed. */
 export function onSessionPullRequestsChanged(listener: ChangeListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -80,16 +66,6 @@ export function emitSessionPullRequestsChanged(sessionId: string): void {
   for (const listener of listeners) listener(sessionId)
 }
 
-/**
- * Whether a new link replaces the stored source.
- *
- * - A branch discovery never writes over a row: an explicit link keeps its
- *   source, and a dismissed one stays dismissed.
- * - An explicit link (created, agent, manual) revives a dismissed row and
- *   claims a branch row, because it says more about the link than "found".
- * - A successful create can record its source on the agent link that was
- *   just admitted. Other explicit links keep their source.
- */
 export function nextSessionPullRequestSource(
   stored: StoredSource | null,
   incoming: SessionPullRequestSource,
@@ -101,31 +77,16 @@ export function nextSessionPullRequestSource(
 }
 
 export interface SessionPullRequestInput {
-  /** The pull request's page. Its repository and number are read from it. */
   url: string
   title?: string
   source: SessionPullRequestSource
-  /** A metadata update can register a PR but cannot undo an unlink. */
   preserveDismissal?: boolean
-  /** Who linked it. PR sync links as Solus itself. */
   by: Attribution
 }
 
 const storedRowSchema = z.object({ source: z.enum(SOURCES), status: z.string() })
 const endedRowSchema = z.object({ repository: z.string(), number: z.number(), watch_id: z.string().nullable() })
 
-/**
- * Link a pull request to a session. Idempotent: linking a linked pull request
- * changes nothing and returns false.
- *
- * A session holds one `branch` row for each repository it works in, and the
- * row follows the branch: a new branch discovery replaces the session's branch
- * rows of that repository whose pull request has ended (merged, closed, or
- * gone), as a thread's detected pull request does in T3 Code. A branch row
- * that is still open stays; so does every explicit row, every tombstone, and
- * the branch row of a different repository (docs/plans/codebases.md §8). A
- * replaced row's watch goes with it, in the same transaction.
- */
 export async function linkSessionPullRequest(sessionId: string, input: SessionPullRequestInput): Promise<boolean> {
   const identity = pullRequestIdentityOf(input.url)
   if (!identity) throw new Error('A session pull request link needs the full URL of the pull request.')
@@ -142,7 +103,6 @@ export async function linkSessionPullRequest(sessionId: string, input: SessionPu
     if (stored?.status === 'dismissed' && input.preserveDismissal) return false
     const source = nextSessionPullRequestSource(stored ? (stored.status === 'dismissed' ? 'dismissed' : stored.source) : null, input.source)
     if (!source) return false
-    // The link reads the observation the organization already holds, if any.
     const observation = await latestObservation(db, organizationId, identity.repository, identity.number)
     const bit = keepsSession(observation?.state ?? null)
     if (stored) {
@@ -168,7 +128,6 @@ export async function linkSessionPullRequest(sessionId: string, input: SessionPu
         if (row.watch_id !== null) watchCleared = true
       }
     }
-    // The edge is the session's; a session nobody recorded yet gets its row, as this machine's own.
     await ensureSessionRow(sessionId, db)
     const createdBy = await creatorOf(input.by, () => sessionOwner(db, sessionId))
     await db.run(sql`
@@ -187,12 +146,6 @@ export async function linkSessionPullRequest(sessionId: string, input: SessionPu
   return changed
 }
 
-/**
- * Remove a pull request from a session. The row stays as a tombstone, so PR
- * sync does not link the pull request of the session's branch again; a
- * dismissed link keeps no session listed and is not watched. A session link
- * delete can also name a checkout PR that PR sync did not store.
- */
 export async function unlinkSessionPullRequest(
   sessionId: string, repository: string, number: number,
   checkout?: { url: string; by: Attribution; organizationId: string },
@@ -233,13 +186,10 @@ export async function unlinkSessionPullRequest(
   return true
 }
 
-/** The title a row shows: the observation's once PR sync answered, else the link's. */
 function titleOf(row: Pick<Row, 'title' | 'pr_title'>): string {
   return row.pr_title || row.title
 }
 
-/** The part of a pull request a row draws, as PR sync last saw it: display
- *  state, never a permission. */
 function snapshotOf(row: Row): IssuePrSnapshot | null {
   if (!row.pr_state || row.pr_state === 'missing' || row.pr_updated_at === null) return null
   const parsed = parseGitHubPullRequestUrl(row.url)
@@ -270,8 +220,6 @@ function linkFromRow(row: Row): SessionPullRequestLink {
   return link
 }
 
-/** The links of the named sessions, or of every session in scope, newest
- *  first. Dismissed links are not links. Ids are stable session ids. */
 export async function readSessionPullRequests(
   scope: RecordScope,
   sessionIds?: readonly string[],
@@ -280,7 +228,6 @@ export async function readSessionPullRequests(
   return Object.fromEntries([...states].map(([sessionId, state]) => [sessionId, state.items]))
 }
 
-/** Read links and dismissals together so an explicit relink cannot appear in both. */
 export async function readSessionPullRequestStates(
   scope: RecordScope,
   sessionIds: readonly string[] | undefined,
@@ -309,8 +256,6 @@ export async function readSessionPullRequestStates(
   return bySession
 }
 
-/** Whether the session has a row for this pull request, a dismissed one
- *  included: what PR sync asks before it links a branch's pull request. */
 export async function sessionKnowsPullRequest(sessionId: string, repository: string, number: number): Promise<boolean> {
   const row = await getDatabase().get(sql`
     SELECT 1 AS present FROM ${resourceLinks}
@@ -320,13 +265,6 @@ export async function sessionKnowsPullRequest(sessionId: string, repository: str
   return !!row
 }
 
-/**
- * Write what PR sync saw for one pull request to its observation, bind every
- * edge that names it, and return the sessions whose links changed. Null means
- * the code host says that the pull request does not exist. The pull request
- * watcher reads with the person the watch acts for; that scope is the
- * observation's authority.
- */
 export async function recordSessionPullRequestObservation(
   repository: string,
   number: number,
@@ -337,7 +275,6 @@ export async function recordSessionPullRequestObservation(
   return sessionIds
 }
 
-/** One session link, as PR sync's interest reads it. */
 export interface SessionPullRequestInterest {
   sessionId: string
   repository: string
@@ -354,7 +291,6 @@ const interestRowSchema = z.object({
   pr_updated_at: z.string().nullable(),
 })
 
-/** Every live session link with what PR sync last saw. */
 export async function readSessionPullRequestInterests(scope: RecordScope): Promise<SessionPullRequestInterest[]> {
   const rows = interestRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.source_id AS session_id, resource_links.repository, resource_links.number, o.state AS pr_state, o.updated_at AS pr_updated_at
@@ -370,10 +306,6 @@ export async function readSessionPullRequestInterests(scope: RecordScope): Promi
   }))
 }
 
-/**
- * The sessions a pull request is part of: those that link it. A dismissed link
- * is a person's removal, so that session no longer holds it.
- */
 export async function sessionsOfPullRequest(repository: string, number: number, scope?: RecordScope): Promise<string[]> {
   return sessionIdRowSchema.array().parse(await getDatabase().all(sql`
     SELECT DISTINCT resource_links.source_id AS session_id FROM ${resourceLinks}

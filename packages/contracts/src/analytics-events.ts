@@ -1,7 +1,3 @@
-/**
- * Analytics event contract. Event properties intentionally exclude prompt text,
- * file paths, and repository or branch names.
- */
 export type Via = 'keybinding' | 'palette' | 'click'
 
 export interface SolusEventMap {
@@ -36,11 +32,7 @@ export interface SolusEventMap {
   push_permission_result: { granted: boolean }
   pairing_completed: { method: 'token' | 'ssh' }
   pairing_failed: { method: 'token' | 'ssh' }
-  /** A row chosen in the session picker under a query. It holds no query
-   *  text and no ids: `repeat` says whether this device chose for the same
-   *  query before, and whether the same row (docs/plans/session-search-benchmark.md). */
   session_search_picked: {
-    /** 1 for the first row the keyboard reaches. */
     position: number
     section: 'top' | 'tasks' | 'sessions' | 'messages' | 'other' | 'none'
     kind: 'task' | 'session' | 'conversation' | 'work' | 'pull_request' | 'automation' | 'project' | 'action'
@@ -67,7 +59,6 @@ export interface ServerEventMap {
   permission_responded: { decision: string; tool_name?: string }
 }
 
-/** Remove dynamic command details such as branch names, paths, and session IDs. */
 export function sanitizeCommandId(id: string): string {
   return id.split(':', 1)[0]
 }

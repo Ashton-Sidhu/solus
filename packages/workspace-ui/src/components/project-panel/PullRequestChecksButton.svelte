@@ -7,12 +7,9 @@
   import * as Popover from "../ui/popover";
   import { checksButtonLabel, checksPopover } from "./lib/linked-pull-request-row";
 
-  // The checks of the session's pull request, on the second line of its row:
-  // the glyph and a count, and a popover that lists what needs a look first.
   interface Props {
     checks: ChecksPresentation;
     summary: PrChecksSummary | undefined;
-    /** Open the pull request pane where its checks are. */
     onOpenChecks: () => void;
   }
   let { checks, summary, onOpenChecks }: Props = $props();
@@ -50,7 +47,6 @@
                 : checks.state === 'pending'
                   ? 'text-(--solus-status-running)'
                   : 'text-(--solus-text-tertiary)'}"><Glyph size={14} /></span>
-          <!-- A narrow rail keeps the glyph and the count and drops the word. -->
           {#if label}<span
               class="min-w-0 truncate tabular-nums {label.count === null ? '@max-[19rem]/rail:hidden' : ''}"
               >{label.count ?? ""}{#if label.word}<span class="@max-[19rem]/rail:hidden"

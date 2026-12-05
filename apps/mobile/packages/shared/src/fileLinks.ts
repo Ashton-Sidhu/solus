@@ -1,6 +1,7 @@
 import {
   fileBasename,
   isAbsolutePath,
+  isPosixAbsolutePath,
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
 } from "./path.ts";
@@ -9,17 +10,10 @@ const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
 
 const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+)|-L?(\d+))?$/i;
 
-/**
- * Keeps paths percent-encoded to avoid double decoding. `localhost` and `localHostname` (the
- * machine the path lives on) are local authorities; any other becomes a UNC share.
- */
 export function parseFileUrlHref(
   href: string,
   localHostname?: string,
 ): { readonly path: string; readonly hash: string } | null {
-  // Chromium on Windows parses any one-letter scheme as a drive letter
-  // (`new URL("d:x")` is `file:///D:/x`), so the protocol check alone would turn
-  // such links into file links only on Windows.
   if (!href.trim().toLowerCase().startsWith("file:")) return null;
   try {
     const parsed = new URL(href);
@@ -31,7 +25,6 @@ export function parseFileUrlHref(
       try {
         localHost = new URL(`file://${encodeURIComponent(localHostname)}/`).hostname;
       } catch {
-        // System hostnames need not be valid URL authorities; they cannot match a file URI.
       }
     }
     const uncHostname = host === "localhost" || host === localHost ? "" : parsed.hostname;
@@ -49,7 +42,6 @@ export interface FilePathPosition {
   readonly path: string;
   readonly line?: number;
   readonly column?: number;
-  /** The last line of a range such as `:42-64`. Editors open at `line`. */
   readonly endLine?: number;
 }
 
@@ -124,9 +116,12 @@ export function resolvePathLinkTarget(rawPath: string, cwd: string): string {
   return formatFilePathPosition({ ...position, path: resolvedPath });
 }
 
-function pathParentSegments(path: string): string[] {
-  const normalized = path.replaceAll("\\", "/");
-  const segments = normalized.split("/").filter((segment) => segment.length > 0);
+function fileLinkPathKey(path: string): string {
+  return isPosixAbsolutePath(path) ? path : path.replaceAll("\\", "/");
+}
+
+function pathParentSegments(pathKey: string): string[] {
+  const segments = pathKey.split("/").filter((segment) => segment.length > 0);
   return segments.slice(0, -1);
 }
 
@@ -135,12 +130,12 @@ export function buildFileLinkParentSuffixByPath(
 ): Map<string, string> {
   const groups = new Map<string, Set<string>>();
   for (const filePath of filePaths) {
-    const normalizedPath = filePath.replaceAll("\\", "/");
-    const pathSegments = normalizedPath.split("/").filter((segment) => segment.length > 0);
-    const basename = pathSegments[pathSegments.length - 1];
+    const pathKey = fileLinkPathKey(filePath);
+    const pathSegments = pathKey.split("/").filter((segment) => segment.length > 0);
+    const basename = pathSegments[pathSegments.length - 1]?.normalize("NFC");
     if (!basename) continue;
     const group = groups.get(basename) ?? new Set<string>();
-    group.add(normalizedPath);
+    group.add(pathKey);
     groups.set(basename, group);
   }
 
@@ -150,7 +145,7 @@ export function buildFileLinkParentSuffixByPath(
     if (uniquePaths.length < 2) continue;
 
     const parentSegmentsByPath = new Map(
-      uniquePaths.map((filePath) => [filePath, pathParentSegments(filePath)]),
+      uniquePaths.map((filePath) => [filePath, pathParentSegments(filePath.normalize("NFC"))]),
     );
     const suffixCounts = new Map<string, number>();
     for (const segments of parentSegmentsByPath.values()) {
@@ -183,7 +178,7 @@ export function fileLinkLabel(
   file: FilePathPosition,
   parentSuffixByPath: ReadonlyMap<string, string>,
 ): string {
-  const suffix = parentSuffixByPath.get(file.path.replaceAll("\\", "/"));
+  const suffix = parentSuffixByPath.get(fileLinkPathKey(file.path));
   return (
     [
       fileBasename(file.path),
@@ -194,7 +189,6 @@ export function fileLinkLabel(
     ]
       .filter(Boolean)
       .join(" · ")
-      // macOS stores many names in NFD; compose them for display only.
       .normalize("NFC")
   );
 }

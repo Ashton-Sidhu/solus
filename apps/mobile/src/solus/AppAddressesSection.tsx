@@ -18,12 +18,6 @@ import { SettingsSection } from "../features/settings/components/SettingsSection
 import { OutsideAppConnectSheet } from "./OutsideAppConnectSheet";
 import { solus } from "./runtime";
 
-/**
- * Where outside apps reach this host's `/mcp` (plans/035 §0.8, docs/outside-apps.md):
- * one address with Copy, the internet one that cloud apps and your devices use,
- * else a tailnet one for your devices only. With no internet address, **Set up**
- * opens the ways to give the host one. It shows to each person who sees the apps.
- */
 export function AppAddressesSection(props: { readonly hostId: string; readonly hostName: string }) {
   const access = useListened(solus.hostAccess.changes, () => solus.hostAccess.stateOf(props.hostId));
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -33,7 +27,6 @@ export function AppAddressesSection(props: { readonly hostId: string; readonly h
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
   if (access.kind !== "loaded" || !showsOutsideApps(access.info)) return null;
   const reach = appReachOf(access.appEndpoint ? appAddressesOf(access.appEndpoint) : []);
-  // One address: the internet one, which your devices use too, else the tailnet one (docs/outside-apps.md).
   const shown = reach.anywhere ?? reach.devices;
   const copy = (url: string) =>
     void Clipboard.setStringAsync(url)
@@ -94,7 +87,6 @@ export function AppAddressesSection(props: { readonly hostId: string; readonly h
 }
 
 function AddressRow(props: {
-  /** How the host gets the address, and who it reaches when that is not everyone. */
   readonly line: string;
   readonly address: AppAddress;
   readonly isCopied: boolean;

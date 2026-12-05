@@ -5,7 +5,6 @@ import type { ESTree } from '@oxlint/plugins'
 
 type TypeAssertion = ESTree.TSAsExpression | ESTree.TSTypeAssertion
 
-// The modules that legitimately construct or adapt a host API handle.
 const allowedFiles = new Set([
   'packages/client-core/src/host-api.ts',
   'packages/client-core/src/native-api-overlay.ts',
@@ -14,8 +13,7 @@ const allowedFiles = new Set([
   'apps/client/src/main.ts',
 ])
 
-// Client-side code, where an ambient or counterfeit API defeats the host
-// boundary. The server has no renderer and no window.
+
 const checkedRoots = [
   'packages/workspace-ui/src/',
   'packages/client-core/src/',
@@ -28,7 +26,6 @@ function repositoryPath(cwd: string, filename: string): string {
 }
 
 function isAllowedFile(path: string): boolean {
-  // The preload bridge is where the ambient API is defined, so it may name it.
   return allowedFiles.has(path) || path.startsWith('apps/desktop/src/preload/')
 }
 
@@ -65,7 +62,6 @@ function isWindowSolusMember(node: ESTree.Expression): boolean {
     && node.property.name === 'solus'
 }
 
-/** Prevent call sites from escaping the host-addressed API boundary. */
 export const noHostApiEscapesRule = defineRule({
   meta: {
     type: 'problem',

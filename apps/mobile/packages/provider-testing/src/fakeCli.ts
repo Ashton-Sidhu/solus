@@ -12,11 +12,9 @@ export interface FakeCliOptions {
   readonly platform?: NodeJS.Platform;
 }
 
-/** Returns a POSIX shell launcher or Windows .cmd shim; shebang files are not executable on Windows. */
 export function writeFakeCli(options: FakeCliOptions): string {
   NodeFS.mkdirSync(options.directory, { recursive: true });
   const stubPath = NodePath.join(options.directory, `${options.name}-stub.mjs`);
-  // JSON sidecars avoid shell quoting failures for arbitrary environment values.
   const envPath = NodePath.join(options.directory, `${options.name}-env.json`);
   NodeFS.writeFileSync(envPath, JSON.stringify(options.env ?? {}), "utf8");
   NodeFS.writeFileSync(

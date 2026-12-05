@@ -1,30 +1,10 @@
-/**
- * One surface copy in flight per guest.
- *
- * Chromium below 157 crashes the whole app when a guest's renderer exits while
- * a screenshot copy is in flight (crbug.com/567321049). Overlapping copies make
- * that far likelier, and a capture its caller gave up on stays pending inside
- * Chromium, because a CDP command cannot be cancelled. So each guest gets one
- * copy at a time, and later ones wait for it.
- *
- * A timeout rejects its caller but keeps the slot until the copy itself
- * settles. A copy still pending when the guest commits a new document can stay
- * unanswered for good, so a new document, or the guest going away, frees the
- * slot too. A capture whose caller gave up while it waited is never sent.
- *
- * The slot belongs to the guest, not to a driver: a guest that is attached
- * again (DevTools, a pane that moved) can still hold a copy the old driver sent.
- */
 
-/** The guest events a slot listens to. */
 export interface ScreenshotGuest {
   isDestroyed(): boolean
   on(event: 'did-navigate' | 'destroyed', listener: () => void): void
 }
 
 interface ScreenshotSlot {
-  /** The copy that holds the slot. Compared by identity, so a copy that a new
-   *  document already passed over cannot free the slot of the next one. */
   holder: object | null
   readonly waiting: (() => void)[]
 }
@@ -40,7 +20,6 @@ function slotFor(guest: ScreenshotGuest): ScreenshotSlot {
   }
   guest.on('did-navigate', passOver)
   guest.on('destroyed', () => {
-    // Every waiting capture starts and fails at once on the destroyed guest.
     slot.holder = null
     for (const start of slot.waiting.splice(0)) start()
   })
@@ -53,7 +32,6 @@ function passTurn(slot: ScreenshotSlot): void {
   slot.waiting.shift()?.()
 }
 
-/** A paint request must not queue behind a screenshot or take its place in line. */
 export function nudgeIfIdle(
   guest: ScreenshotGuest,
   timeoutMs: number,
@@ -63,10 +41,6 @@ export function nudgeIfIdle(
   void captureInTurn(guest, 'capturePage', timeoutMs, copy).catch(() => {})
 }
 
-/**
- * Run `copy` when the guest has no other copy in flight. Rejects after
- * `timeoutMs`, counted from the call, whether the capture waited or ran.
- */
 export function captureInTurn<T>(
   guest: ScreenshotGuest,
   method: string,

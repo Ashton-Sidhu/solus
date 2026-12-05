@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The password field of a forward in `needs-auth` (docs/plans/ssh-forward-password.md).
-   *  The host keeps the password in memory; here it leaves the draft when it is sent. */
   import { serverConnections } from "@solus/client-core/server-connections";
   import { unencryptedPasswordMessage } from "@solus/client-core/ssh-password";
   import { Button } from "../ui/button";

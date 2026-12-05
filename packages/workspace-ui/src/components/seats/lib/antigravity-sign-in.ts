@@ -5,19 +5,13 @@ import {
   type AntigravityCredential,
 } from '@solus/contracts/seats'
 
-/**
- * The four ways an Antigravity seat signs in (docs/plans/antigravity-provider.md
- * §7), as the seat's sign-in form offers them. Pure, so the form stays markup.
- */
 export type AntigravityMethod = AntigravityBrowserSignIn['method'] | AntigravityCredential['method']
 
 export interface AntigravityMethodChoice {
   id: AntigravityMethod
   label: string
   detail: string
-  /** Signs in in the browser; else a pasted credential. */
   usesBrowser: boolean
-  /** Bills to a Google Cloud project in a location. */
   needsCloudProject: boolean
 }
 
@@ -40,7 +34,6 @@ export interface AntigravityForm {
   credential: string
 }
 
-/** What the form's button does now, or why it cannot. */
 export type AntigravityAction =
   | { kind: 'browser'; signIn: AntigravityBrowserSignIn }
   | { kind: 'credential'; token: string; credential: AntigravityCredential }
@@ -50,11 +43,9 @@ export function antigravityChoice(method: AntigravityMethod): AntigravityMethodC
   return ANTIGRAVITY_METHODS.find((choice) => choice.id === method)!
 }
 
-/** The request the form makes, checked by the host's own schemas so the form says what the host would refuse. */
 export function antigravityActionOf(form: AntigravityForm): AntigravityAction {
   const choice = antigravityChoice(form.method)
   if (choice.needsCloudProject && (!form.gcpProject.trim() || !form.gcpLocation.trim())) return { kind: 'incomplete', message: null }
-  // The schemas are strict: a method with no project takes no project fields.
   const fields = choice.needsCloudProject ? { method: form.method, gcpProject: form.gcpProject, gcpLocation: form.gcpLocation } : { method: form.method }
   if (choice.usesBrowser) {
     const signIn = antigravityBrowserSignInSchema.safeParse(fields)

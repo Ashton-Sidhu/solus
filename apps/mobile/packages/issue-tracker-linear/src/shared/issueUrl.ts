@@ -3,7 +3,6 @@ import { IssueTrackerKind } from "@t3tools/contracts";
 export const LINEAR_KIND = IssueTrackerKind.make("linear");
 export const LINEAR_HOST = "linear.app";
 
-/** `https://linear.app/<workspace>/issue/<TEAM>-<n>[/<slug>]`, keeping the workspace. */
 export function parseLinearIssueUrl(url: URL) {
   if (url.protocol !== "https:" || url.host.toLowerCase() !== LINEAR_HOST) return null;
   const [, workspace, resource, key] = url.pathname.split("/");

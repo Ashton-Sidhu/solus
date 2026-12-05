@@ -9,9 +9,6 @@
   let { kind }: Props = $props();
 </script>
 
-<!-- Finder is its Dock icon (`bun run generate:app-icons`). Explorer is
-     t3code's mark (MIT). Linux has no one file manager, so a folder stands
-     in for whichever the desktop uses. -->
 {#if kind === "finder"}
   <img src={finderIcon} alt="" class="size-4 shrink-0" />
 {:else if kind === "file-explorer"}

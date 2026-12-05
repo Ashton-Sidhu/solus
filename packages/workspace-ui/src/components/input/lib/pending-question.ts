@@ -5,11 +5,6 @@ export interface QuestionNoteAnswers {
   [questionKey: string]: string
 }
 
-/**
- * The normal composer becomes a free-text answer only while this session is
- * blocked on an agent question. MCP elicitations keep their structured card:
- * accepting one can have side effects beyond supplying an answer.
- */
 export function pendingQuestionForPrompt(
   session: Session | undefined,
 ): QuestionRequest | null {
@@ -20,7 +15,6 @@ export function pendingQuestionForPrompt(
   return request.questions.length > 0 ? request : null
 }
 
-/** Encode composer text exactly like a free-text remark in the question card. */
 export function answersForQuestionNote(
   request: QuestionRequest,
   note: string,
@@ -32,10 +26,6 @@ export function answersForQuestionNote(
   return answers
 }
 
-/**
- * An answer is text only. Files and references in the draft go to the agent
- * after the answer, in their own message, so they are not lost.
- */
 export function promptHasMoreThanText(prompt: Prompt): boolean {
   return prompt.attachments.length > 0
     || prompt.planRefs.length > 0

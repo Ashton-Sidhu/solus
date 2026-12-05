@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** One webhook in a card of rows on Settings → Webhooks: a state tile, the
-   *  name, where it lives and what it does in one muted line, then the last
-   *  delivery and the count of the last 24 hours at the right end. Both the
-   *  Hosts and the Organization views draw their webhooks with it. */
   import type { Snippet } from "svelte";
   import { ShieldAlert as ShieldAlertIcon, Webhook as WebhookIcon } from "@lucide/svelte";
   import { ListChip } from "../ui/list-page";
@@ -12,17 +8,12 @@
     name: string;
     state: "active" | "paused" | "admin-paused";
     stateLabel: string;
-    /** Where it lives and what it does, joined into one line. */
     details: string[];
-    /** A muted note under the details, such as what happens while the host is offline. */
     note?: string | null;
-    /** A warning under the details, such as a webhook that does not verify its sender. */
     warning?: string | null;
     lastDelivery: { label: string; isFailing: boolean; at: number } | null;
     deliveries24h: number;
-    /** Opens the webhook. A row without it cannot be opened. */
     onOpen?: () => void;
-    /** A control at the right end, such as Pause. */
     trailing?: Snippet;
   }
 
@@ -45,7 +36,6 @@
   <div class="flex min-w-0 flex-1 flex-col gap-0.5">
     <div class="flex min-w-0 items-center gap-2">
       {#if onOpen}
-        <!-- The name is the row's one button; its hit area covers the row. -->
         <button
           type="button"
           data-open

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** One value to copy in "Use Solus from your other apps": its label, the value, and a
-   *  copy button whose icon is a check for 1.5 s after a copy. */
   import { Check as CheckIcon, Copy as CopyIcon } from "@lucide/svelte";
   import { Button } from "../../ui/button";
   import type { CopiedValueKind } from "../lib/outside-apps-share";
@@ -9,9 +7,7 @@
   interface Props {
     label: string;
     value: string;
-    /** What the value is, for the dialog that shows it when the clipboard does not work. */
     kind: CopiedValueKind;
-    /** After a copy that landed: "Set up another way" marks its step done. */
     onCopied?: () => void;
   }
 

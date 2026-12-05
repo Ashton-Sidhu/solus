@@ -1,12 +1,6 @@
 import { z } from 'zod'
 import type { DiscoveredServer, HostOperatingSystem } from './types'
 
-/**
- * The LAN discovery wire protocol, shared by the server (which answers and
- * scans from desktop) and the mobile app (which scans from the phone). A
- * scanner sends a query to UDP port 34117; every Solus host that hears it
- * answers the sender with its HTTP port, name, and installation id.
- */
 export const DISCOVERY_PORT = 34117
 export const DISCOVERY_WINDOW_MS = 900
 const DISCOVERY_PROTOCOL = 'solus-discovery'
@@ -60,7 +54,6 @@ export function parseLanDiscoveryMessage(text: string): DiscoveryMessage | null 
   }
 }
 
-/** A new nonce: 12 random bytes as hex, which the schema requires. */
 export function discoveryNonce(randomByte: () => number = () => Math.floor(Math.random() * 256)): string {
   return Array.from({ length: 12 }, () => randomByte().toString(16).padStart(2, '0')).join('')
 }
@@ -76,10 +69,6 @@ export function discoveryResponse(
   return { protocol: DISCOVERY_PROTOCOL, version: DISCOVERY_VERSION, type: 'response', nonce, ...host }
 }
 
-/**
- * The hosts that answered one scan, from the raw datagrams: only responses to
- * this scan's nonce, never the scanner's own host, and each installation once.
- */
 export function discoveredServersFrom(
   packets: ReadonlyArray<{ address: string; text: string }>,
   nonce: string,
@@ -107,7 +96,6 @@ export interface Ipv4Interface {
   netmask: string
 }
 
-/** The limited broadcast and each interface's subnet broadcast. */
 export function lanBroadcastAddresses(interfaces: readonly Ipv4Interface[]): string[] {
   const addresses = new Set(['255.255.255.255'])
   for (const entry of interfaces) {
@@ -119,19 +107,12 @@ export function lanBroadcastAddresses(interfaces: readonly Ipv4Interface[]): str
   return [...addresses]
 }
 
-/**
- * Every other address in each interface's /24. iOS drops broadcast datagrams
- * unless Apple grants the multicast entitlement, but it sends unicast to the
- * local network, and a host answers a query from any sender. A wider subnet is
- * swept only in its own /24, which keeps a scan to a few hundred datagrams.
- */
 export function lanSweepAddresses(interfaces: readonly Ipv4Interface[]): string[] {
   const addresses = new Set<string>()
   for (const entry of interfaces) {
     const address = ipv4ToInt(entry.address)
     const netmask = ipv4ToInt(entry.netmask)
     if (address === null || netmask === null) continue
-    // A contiguous mask's prefix length is the count of its leading ones.
     const prefix = Math.max(24, Math.clz32(~netmask >>> 0))
     if (prefix > 30) continue
     const hostBits = 32 - prefix

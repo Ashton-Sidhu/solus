@@ -11,14 +11,11 @@ import { runHost } from './run-location'
 
 type QueueWorkspace = Pick<WorkspaceContext, 'apiFor' | 'ctxFor' | 'sessionFor'>
 
-/** Queue commands share the session's authoritative projection. Refreshes must
- * not replace a newer live event, and mutation replies never replay old state. */
 export class SessionQueueController {
   private readonly reads = new WeakMap<Session, { api: HostApi; promise: Promise<void> }>()
 
   constructor(private readonly workspace: QueueWorkspace) {}
 
-  /** Mounted views share the session read; reconnects and commands refresh it. */
   async ensure(tabId: string): Promise<void> {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return
@@ -54,7 +51,6 @@ export class SessionQueueController {
     const result: QueueAttachment[] = []
     for (const file of files) {
       const kind = attachmentKind({ name: file.name, mimeType: file.type })
-      // The data URL must carry the type the host is told about.
       const typed = file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType })
       const dataUrl = await readFileDataUrl(typed)
       const hostPath = await api.attachUpload(ctx, { name: file.name, mime: kind.mimeType, dataUrl })

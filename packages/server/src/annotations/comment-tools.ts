@@ -19,37 +19,19 @@ import { toolMayRead } from '../admission/workspace-tool-authority'
 
 const log = createLogger('annotations', 'comment-tools.ts')
 
-/**
- * Comment threads on plans and works, written by an agent instead of by the
- * user — the same threads the plan/work editor renders in its rail.
- *
- * Storage differs per target (plans key on `sessionId + planToolUseId`, works on
- * `workId`) but the `PlanComment` shape is identical, so one module with a small
- * target resolver beats two parallel copies. Provider-neutral throughout: works
- * and annotations have no provider dimension.
- */
 
-// ─── Target resolution ───
 
-/** A plan is addressed by the composite key `planKey()` already uses, a work by
- *  its id; only the plan key contains `__`, so one `target_id` covers both. */
 function isPlanTarget(targetId: string): boolean {
   return targetId.includes('__')
 }
 
 interface TargetThreads {
   label: string
-  /** An artifact is rendered HTML with no prose to quote: a comment on one is a
-   *  note on the whole render, or a pin the user dropped. */
   isArtifact: boolean
   comments: PlanComment[]
-  /** One command on the target's threads, by `by`: the agent's add, reply, or resolve. */
   apply: (command: WorkCommentCommand, by: Attribution) => Promise<void>
 }
 
-/** Resolves a target's threads AND the text a quote must anchor into. Both are
- *  loaded together because a plan needs its session's provider and cwd for
- *  either one, and that lookup should happen once. */
 async function resolveTarget(targetId: string): Promise<(TargetThreads & { content: string | null }) | null> {
   if (isPlanTarget(targetId)) return resolvePlanTarget(targetId)
 
@@ -61,7 +43,6 @@ async function resolveTarget(targetId: string): Promise<(TargetThreads & { conte
     isArtifact: work.type === 'artifact',
     content: work.content,
     comments: existing?.comments ?? [],
-    // An agent moderates nothing: it adds, replies, and resolves, which every author may.
     apply: async (command, by) => {
       await applyWorkComment(ANY_ORGANIZATION, targetId, command, { by, canModerate: false, now: Date.now() })
     },
@@ -78,8 +59,6 @@ async function resolvePlanTarget(targetId: string): Promise<(TargetThreads & { c
   if (!meta) return null
   const content = await controller.loadPlanContent(meta.provider, sessionId, meta.projectPath || meta.cwd, planToolUseId)
   const existing = await loadAnnotations(ANY_ORGANIZATION, sessionId, planToolUseId)
-  // A plan nobody has annotated yet has no row at all — the first comment on it
-  // creates one, exactly as the first comment from the user's rail does.
   if (!existing && content === null) return null
   const base: PlanAnnotations = existing ?? {
     version: 1,
@@ -107,7 +86,6 @@ async function resolvePlanTarget(targetId: string): Promise<(TargetThreads & { c
   }
 }
 
-// ─── Anchoring ───
 
 const INLINE_MARKUP: Array<[RegExp, string]> = [
   [/!\[([^\]]*)\]\([^)]*\)/g, '$1'],
@@ -118,13 +96,6 @@ const INLINE_MARKUP: Array<[RegExp, string]> = [
   [/`([^`]+)`/g, '$1'],
 ]
 
-/**
- * Approximates what the editor actually searches: ProseMirror's
- * `doc.textBetween(0, size, ' ')` over the parsed markdown — RENDERED text, with
- * blocks joined by a single space. A quote carrying `**`, `#` or a list marker
- * can therefore never anchor, which is why validation runs against this rather
- * than against the raw source.
- */
 export function renderedText(markdown: string): string {
   const lines: string[] = []
   for (const raw of markdown.split(/\r?\n/)) {
@@ -154,12 +125,7 @@ export function anchorQuote(content: string, quote: string): AnchorResult {
   return { ok: true, textOffset: first }
 }
 
-// ─── Thread rendering (shared with read_work) ───
 
-/** The open-threads block appended to a document an agent reads back, so
- *  `read_work` and `read_plan` render feedback identically. Resolved threads are
- *  left out — they have been dealt with, and re-serving them reads as a fresh
- *  request. */
 export function formatOpenThreads(comments: readonly PlanComment[]): string {
   const open = comments.filter((c) => !c.resolvedAt)
   if (!open.length) return ''
@@ -171,34 +137,22 @@ export function formatOpenThreads(comments: readonly PlanComment[]): string {
   return `\n\nOpen threads on this document (${lines.length}) — address them when revising, then resolve_comment each one:\n${lines.join('\n')}`
 }
 
-/** Where a thread sits, in words an agent can act on. A pin is a point over an
- *  artifact's render, given as percentages of its width and height. */
 export function threadAnchorLabel(c: Pick<PlanComment, 'selectedText' | 'pin'>): string {
   if (c.pin) return `At ${Math.round(c.pin.x * 100)}% across, ${Math.round(c.pin.y * 100)}% down the render ("${c.selectedText}")`
   return `On "${c.selectedText}"`
 }
 
-/** Who wrote a thread message: the person, the agent that signed it, or "Solus". */
 function threadAuthor(message: { author?: Attribution }): string {
   return message.author ? attributionLabel(message.author) : 'User'
 }
 
-/** Who a thread message written by a tool is attributed to: the agent's session,
- *  so several agents reviewing one document stay apart, and Solus itself for a
- *  call with no session. */
 export async function callerAgent(ctx: SessionToolCtx | undefined): Promise<Attribution> {
   if (!ctx?.sessionId) return { kind: 'system' }
   const meta = await findSession(ctx.sessionId)
-  // The slug only — never a first-message fallback. A session is usually still
-  // unnamed when its agent writes the first comment, and that fallback would
-  // sign the thread with the user's raw prompt. No slug, no session to name:
-  // the thread signs as plain "Solus". Codex has no CLI slug: an unnamed thread
-  // reports its own first message as its name, the same fallback under another field.
   const title = meta?.slug && meta.slug !== meta.firstMessage ? meta.slug : undefined
   return toolAgentAttribution(ctx, title)
 }
 
-// ─── Schemas ───
 
 const readPlanFields = {
   session_id: z.string().describe('The session that produced the plan.'),
@@ -238,7 +192,6 @@ const REPLY_COMMENT_DESC =
 const RESOLVE_COMMENT_DESC =
   'Resolve a comment thread on a plan or a work, once you have actually acted on it. A resolved thread stops being served back by read_work / read_plan.'
 
-// ─── Executor (shared by the Claude SDK tool + the Codex handler) ───
 
 export interface CommentToolResult {
   ok: boolean
@@ -283,15 +236,12 @@ export async function executeCommentTool(
 async function readPlan(args: CommentToolArgs, deps: CommentToolDeps = {}): Promise<CommentToolResult> {
   const sessionId = String(args.session_id ?? '').trim()
   if (!sessionId) return { ok: false, text: 'read_plan requires session_id.' }
-  // A member's or guest's turn reads only the plan of a session the person may open.
   if (!(await toolMayRead({ kind: 'session', id: sessionId }))) return { ok: false, text: `No session ${sessionId} that this turn may read.` }
   const requestedPlanId = args.plan_tool_use_id?.trim() || null
 
   const controller = getSessionController()
   const meta = controller ? await findSession(sessionId) : null
   if (!controller || !meta) {
-    // The plan's session is not on this host. A dispatched session may still
-    // hold a shipped copy of the task's linked plan — serve that, read-only.
     const foreign = foreignLinkedItemsFor(deps.ctx?.sessionId).find(
       (item) => item.kind === 'plan' && item.scope === sessionId
         && (requestedPlanId === null || item.key === requestedPlanId),
@@ -321,8 +271,6 @@ async function readPlan(args: CommentToolArgs, deps: CommentToolDeps = {}): Prom
   }
 }
 
-/** Whether a comment target the local stores cannot resolve names a shipped
- *  linked item — a work id, or a plan id shaped `<sessionId>__<planToolUseId>`. */
 function isForeignCommentTarget(sessionId: string | undefined, targetId: string): boolean {
   const items = foreignLinkedItemsFor(sessionId)
   if (!isPlanTarget(targetId)) return items.some((item) => item.kind === 'work' && item.key === targetId)
@@ -347,7 +295,6 @@ async function commentDocument(args: CommentToolArgs, deps: CommentToolDeps): Pr
   if (!targetId) return { ok: false, text: 'comment_document requires target_id.' }
   const requested = Array.isArray(args.comments) ? args.comments : []
   if (!requested.length) return { ok: false, text: 'comment_document requires at least one comment.' }
-  // A member's or guest's turn comments only on what the person may open: a work, or a plan's session.
   const resource = isPlanTarget(targetId) ? { kind: 'session' as const, id: targetId.split('__')[0] ?? targetId } : { kind: 'work' as const, id: targetId }
   if (!(await toolMayRead(resource))) return { ok: false, text: `No document ${targetId} that this turn may read.` }
 
@@ -370,8 +317,6 @@ async function commentDocument(args: CommentToolArgs, deps: CommentToolDeps): Pr
     if (!quote) return { ok: false, text: 'Every comment needs a `quote` naming what it is about.' }
     if (!comment) return { ok: false, text: `The comment on "${quote}" is empty.` }
 
-    // An artifact has no prose to quote: its note is on the whole render, so
-    // there is no text to find.
     let textOffset: number | undefined
     if (!target.isArtifact) {
       if (target.content === null) return { ok: false, text: `The content of "${targetId}" could not be read, so no quote can be anchored.` }
@@ -389,7 +334,6 @@ async function commentDocument(args: CommentToolArgs, deps: CommentToolDeps): Pr
     created.push({ kind: 'add', comment: createdComment })
   }
 
-  // Every quote anchored, so the review lands whole: one transaction, one thread per note.
   await getDatabase().transaction(async () => {
     for (const command of created) await target.apply(command, author)
   })
@@ -434,7 +378,6 @@ async function resolveComment(args: CommentToolArgs, deps: CommentToolDeps): Pro
   return { ok: true, text: `Resolved thread "${thread.selectedText}" on ${target.label}.` }
 }
 
-// ─── Tool definitions ───
 
 function commentAgentTool(name: string, description: string, inputFields: AgentTool['inputFields'], requiresApproval: boolean): AgentTool {
   return {

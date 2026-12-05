@@ -27,11 +27,6 @@ offline behavior. Publication transfers their history to Artifacts.
 ## Run
 
 ```sh
-# Current Solus behavior, without Cloudflare.
-bun test tests/unit/work-version.test.ts tests/unit/work-revisions.test.ts \
-  tests/unit/work-reviews.test.ts tests/unit/work-live.test.ts \
-  tests/unit/work-write-paths.test.ts
-
 # Work snapshots, pending receipts, concurrent writes, and Git recovery.
 ARTIFACTS_PROOF_RESULTS=.solus-local/artifacts-proof/results \
   bun test scripts/proof/artifacts/work-proof.test.ts
@@ -70,16 +65,6 @@ a revision through the Solus work API, then writes that restored snapshot back
 to Artifacts. It does not invoke the product's cloud upload handler.
 Git credentials pass through an askpass process; they are absent from Git
 configuration and remote URLs. Git tracing is disabled for this proof.
-
-The Postgres baseline uses the existing unit runner, which creates and drops a
-database for each file. `POSTGRES_ADMIN_URL` must name a disposable server:
-
-```sh
-POSTGRES_ADMIN_URL=<disposable-postgres-url> \
-  bun scripts/test-unit.ts --engine=postgres work-version.test.ts
-```
-
-Run the other four named files the same way. No production database is used.
 
 ## ArtifactFS
 

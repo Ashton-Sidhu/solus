@@ -20,10 +20,6 @@ export function providerInstallAction(status: ProviderUpdateStatus, isCloud: boo
   return { kind: 'update', label: `${verb} ${status.check.latestVersion}` }
 }
 
-/**
- * Update progress, failures, and instructions for a manual update.
- * A finished update is reflected by the new version.
- */
 export function providerUpdateDetail(status: ProviderUpdateStatus): string {
   const operation = providerOperationText(status.update)
   if (operation) return operation

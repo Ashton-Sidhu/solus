@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Settings → Solus Cloud lists cloud machines, organizations, and policies. Sub-tabs switch cleanly
-   *  between Cloud, Organization, and Policy while keeping deep links working. */
   import { onMount } from "svelte";
   import { Plus, X } from "@lucide/svelte";
   import { accountStore, getWorkspaceContext, managedHostsStore, serversStore } from "../../contexts";

@@ -20,18 +20,15 @@ export const threadOutboxShellStatusesAtom = Atom.make(
   },
 ).pipe(Atom.withLabel("mobile:thread-outbox:shell-statuses"));
 
-/** Do not deliver tasks still open in an editor or whose latest edits failed to save; their queued payloads are stale. */
 export const editingQueuedMessageIdsAtom = Atom.make<Readonly<Record<MessageId, true>>>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:thread-outbox:editing-message-ids"),
 );
 
-/** Messages being sent now: at most one per thread, the head of its queue. */
 export const dispatchingQueuedMessageIdsAtom = Atom.make<
   Readonly<Partial<Record<MessageId, true>>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:thread-outbox:dispatching-message-ids"));
 
-/** Messages waiting out a retry backoff, which can repeat for as long as the failure lasts. */
 export const retryingQueuedMessageIdsAtom = Atom.make<Readonly<Partial<Record<MessageId, true>>>>(
   {},
 ).pipe(Atom.keepAlive, Atom.withLabel("mobile:thread-outbox:retrying-message-ids"));

@@ -1,4 +1,3 @@
-/** The drawer's bottom edge sits at `edgeTop`, inside the visible viewport. */
 export function stashDrawerVerticalPosition(
   edgeTop: number,
   viewportTop: number,
@@ -7,16 +6,10 @@ export function stashDrawerVerticalPosition(
   const margin = Math.min(12, viewportHeight / 4)
   const top = viewportTop + margin
   const availableHeight = viewportHeight - margin * 2
-  // Keep room for at least the header and an entry when the composer is tall.
   const bottom = Math.min(top + availableHeight, Math.max(edgeTop, top + 96))
   return { bottom, maxHeight: bottom - top }
 }
 
-/** Put the drawer just before the composer card, inset from the card's
- *  shoulders, with its open bottom edge 1px over the card's top hairline. The
- *  drawer paints over that hairline, so the tray and the card read as one
- *  shape. The inset is wider than the card's corner radius, so the drawer
- *  meets the straight part of the card's top edge. */
 export function attachStashDrawer(drawer: HTMLElement, anchor: HTMLElement) {
   const card = anchor.closest<HTMLElement>('[data-slot="composer"]') ?? anchor
   card.parentElement?.insertBefore(drawer, card)

@@ -220,10 +220,6 @@ function extractPrimaryPath(data: Record<string, unknown> | undefined): string |
   return collectToolFilePaths(data)[0];
 }
 
-/**
- * A null field clears it (ACP v2) and a nonempty rawInput replaces the previous one.
- * An empty rawInput keeps the previous one; later ACP updates often resend an empty object.
- */
 export function mergeToolActivityData(
   previous: unknown,
   next: unknown,

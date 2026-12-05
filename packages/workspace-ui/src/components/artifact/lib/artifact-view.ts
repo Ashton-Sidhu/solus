@@ -1,18 +1,10 @@
 import { z } from "zod";
 
-/** The content height a sandboxed render reports for itself, so the host can
- *  grow the frame to fit. Posted by the reporter in `lib/artifactSandbox`. */
 export const artifactHeightMessageSchema = z.object({
   type: z.literal("solus-artifact-height"),
   h: z.number(),
 });
 
-/** The last height each render reported, filed under a hash of its markup. A
- *  transcript row unmounts off screen and remounts on the way back; a frame
- *  that restarted from a guess grew under the reader and made the scroll jump.
- *  Kept in localStorage, so the first paint after a restart also starts at the
- *  right height. Bounded so a long-lived client does not keep every render it
- *  ever showed. */
 const REPORTED_HEIGHTS_KEY = "solus.artifact-heights";
 const REPORTED_HEIGHT_LIMIT = 256;
 let reportedHeights: Map<string, number> | null = null;
@@ -31,12 +23,10 @@ function storedHeights(): Map<string, number> {
       }
     }
   } catch {
-    // Unreadable storage only costs the first paint its height.
   }
   return reportedHeights;
 }
 
-/** One write per burst: a render that resizes reports several heights in a row. */
 function saveHeightsSoon(): void {
   if (saveTimer !== undefined) return;
   saveTimer = setTimeout(() => {
@@ -44,17 +34,11 @@ function saveHeightsSoon(): void {
     try {
       globalThis.localStorage?.setItem(REPORTED_HEIGHTS_KEY, JSON.stringify([...storedHeights()]));
     } catch {
-      // Storage full or blocked: the heights still hold for this run.
     }
   }, 1000);
 }
 
-/** FNV-1a and the length: markup can be megabytes, and storage wants a short key.
- *  A collision only costs one render its first-paint height. The same key
- *  remembers the reader's width choice for a render in a conversation. */
 export function renderKeyOf(text: string): string {
-  // A frame asks again on every height it reports. The same string object
-  // hashes once: the map lookup reuses the hash the engine keeps on the string.
   const known = hashedKeys.get(text);
   if (known !== undefined) return known;
   let hash = 0x811c9dc5;
@@ -79,7 +63,6 @@ export function rememberReportedHeight(html: string, height: number): void {
   const heights = storedHeights();
   const key = renderKeyOf(html);
   const isUnchanged = heights.get(key) === height;
-  // Re-inserting marks the render recently shown, so eviction takes the oldest.
   heights.delete(key);
   heights.set(key, height);
   if (heights.size > REPORTED_HEIGHT_LIMIT) {
@@ -88,14 +71,8 @@ export function rememberReportedHeight(html: string, height: number): void {
   if (!isUnchanged) saveHeightsSoon();
 }
 
-/** Whether markup needs the sandbox frame to render faithfully. The rule is
- *  the document model's, because it also decides which ```html fence is a
- *  live block. */
 export { needsSandbox } from "@solus/document-model/fences";
 
-/** Uniform zoom that fits the inline render into the expand overlay, leaving a
- *  small margin. 1 when there is nothing measured yet — the iframe then renders
- *  at its inline size rather than collapsing. */
 export function expandScale(
   nativeWidth: number,
   contentHeight: number,
@@ -105,11 +82,8 @@ export function expandScale(
   return Math.min(avail.w / nativeWidth, avail.h / contentHeight) * 0.92;
 }
 
-/** Frames with no height yet: this browser remembered none for their markup,
- *  and they have not reported one. Such a frame grows when it reports. */
 const framesWithoutHeight = new Set<Element>();
 
-/** Count a frame as having no height until the returned release runs. */
 export function holdFrameHeight(frame: Element): () => void {
   framesWithoutHeight.add(frame);
   return () => framesWithoutHeight.delete(frame);
@@ -126,13 +100,8 @@ function hasFrameWithoutHeightIn(scroll: Element): boolean {
   return false;
 }
 
-/** The longest a reveal waits for the frames in view to report a height. A
- *  frame whose render never reports must not hold the conversation. */
 const FRAME_HEIGHT_WAIT_MS = 300;
 
-/** Wait until the frames in view of `scroll` have a height, so they do not
- *  grow and move the rows after the reader sees them. Answers whether it
- *  waited: the frames that reported moved what is in view. */
 export async function waitForFrameHeightsIn(scroll: Element, isCancelled: () => boolean): Promise<boolean> {
   if (!hasFrameWithoutHeightIn(scroll)) return false;
   const deadline = performance.now() + FRAME_HEIGHT_WAIT_MS;
@@ -142,19 +111,13 @@ export async function waitForFrameHeightsIn(scroll: Element, isCancelled: () => 
   return true;
 }
 
-/** Heights a host stored for one render, by frame width, and where to send a
- *  height this frame measured. */
 export interface StoredFrameSizes {
   heights: readonly (readonly [width: number, height: number])[];
   report?: (width: number, height: number) => void;
 }
 
-/** Two frame widths this close lay a render out the same way (the host keeps
- *  one height for them too). */
 const SAME_FRAME_WIDTH_PX = 4;
 
-/** The stored height of a render at this frame width. A height measured at
- *  another width belongs to another layout, so it is not used. */
 export function storedHeightAt(heights: StoredFrameSizes["heights"] | undefined, width: number): number | undefined {
   if (!heights || width <= 0) return undefined;
   let best: readonly [number, number] | undefined;
@@ -165,14 +128,8 @@ export function storedHeightAt(heights: StoredFrameSizes["heights"] | undefined,
   return best?.[1];
 }
 
-/** A render reports several heights while it lays out; the one it rests on is sent. */
 const FRAME_HEIGHT_SETTLE_MS = 1000;
 
-/**
- * Sends the height a frame rests on, at a width whose stored height differs,
- * once per width. Every later open, on any client, then sizes the frame before
- * it loads. A failed send is dropped: the frame still corrects itself.
- */
 export function frameHeightReporter(
   stored: StoredFrameSizes["heights"],
   send: (width: number, height: number) => Promise<void>,

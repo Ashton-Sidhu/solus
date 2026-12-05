@@ -1,9 +1,3 @@
-/**
- * `solus update` drives the same host-owned transactional update RPCs
- * (`hostCheckForUpdates`/`hostInstallUpdate`/`hostUpdateStatus`) that a
- * connected desktop, web, or mobile client uses for Update Solus — there is
- * one update path, not a CLI-only shortcut (`docs/plans/host-and-provider-updates.md`).
- */
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import { requireRunningServerUrl, withLocalRpc } from './local-rpc'
 import type { RuntimePaths } from './runtime'
@@ -40,7 +34,6 @@ async function pollUntilSettled(serverUrl: string, operationId: string, targetVe
     try {
       status = await withLocalRpc<HostUpdateStatus>(serverUrl, (call) => call('hostUpdateStatus'))
     } catch {
-      // The server is mid-restart while it swaps in the new version.
       continue
     }
     const operation = status.serverUpdate?.operation

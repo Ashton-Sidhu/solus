@@ -1,11 +1,8 @@
-// Adapted from T3 Code packages/shared/src/changedFileKind.ts (MIT, see apps/mobile/UPSTREAM.md).
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import { hostPathKey, hostPathSegments } from '@solus/contracts/host-path'
 
-/** What a changed file is, judged from its path alone. */
 export type ChangeKind = 'code' | 'tests' | 'mocks' | 'generated' | 'docs'
 
-/** One kind's share of a change. */
 export interface ChangeBreakdownPart {
   kind: ChangeKind
   label: string
@@ -13,7 +10,6 @@ export interface ChangeBreakdownPart {
   deletions: number
 }
 
-/** The kinds in display order, with their labels. */
 const KINDS = [
   { kind: 'code', label: 'Code' },
   { kind: 'tests', label: 'Tests' },
@@ -37,19 +33,12 @@ const MOCK_NAME = /(\.snap$|\.(mocks?|fixtures?|stubs?|fakes?)\.[^.]+$|^(mocks?|
 const MOCK_DIRS = new Set(['__fixtures__', '__mocks__', '__snapshots__', 'fakes', 'fixture', 'fixtures', 'mock', 'mocks', 'stubs', 'testdata'])
 
 const TEST_NAME = /(\.(test|spec|e2e|eval)\.[^.]+$|_(test|spec)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)/i
-// Case-sensitive: `FooTest.java` is a test class, `Latest.java` is not.
 const CLASS_TEST_NAME = /(Tests?|Spec)\.(java|kt|kts|scala|groovy|cs|php|swift|m)$/
 const TEST_DIRS = new Set(['__tests__', '__test__', 'cypress', 'e2e', 'evals', 'spec', 'specs', 'test', 'tests'])
 
 const DOCS_NAME = /\.(md|mdx|markdown|rst|adoc|txt)$/i
-// Plain-text files that tools read as config or input, not prose.
 const NOT_DOCS_NAME = /^(requirements.*|constraints.*|CMakeLists|robots|llms)\.txt$/i
 
-/**
- * Sorts a changed file by naming conventions. The first match wins. Lockfiles,
- * build output, and Drizzle migration files go under Generated. Mocks, fixtures,
- * and test snapshots go under Mocks. Prose goes under Docs.
- */
 export function changedFileKind(path: string): ChangeKind {
   const segments = hostPathSegments(path)
   const name = segments.pop() ?? ''
@@ -62,21 +51,11 @@ export function changedFileKind(path: string): ChangeKind {
   return 'code'
 }
 
-/** Added and deleted lines of a whole change. */
 export interface ChangeTotals {
   additions: number
   deletions: number
 }
 
-/**
- * A change's line counts split by kind, in display order, without the kinds
- * the change does not touch. Empty when every changed line is one kind: a
- * split with one part says nothing the total does not.
- *
- * `total` is the count shown beside the split. When the files do not add up
- * to it, the host gave only part of the files (GitHub stops at 3000), and a
- * split of part of the change would not match the total, so it is empty.
- */
 export function changeBreakdown(files: readonly Pick<ChangedFileStat, 'path' | 'additions' | 'deletions'>[], total?: ChangeTotals): ChangeBreakdownPart[] {
   const fileKinds = files.map((file) => changedFileKind(file.path))
   const parts: ChangeBreakdownPart[] = []
@@ -98,17 +77,14 @@ export function changeBreakdown(files: readonly Pick<ChangedFileStat, 'path' | '
   return touched.length > 1 ? touched : []
 }
 
-/** The split as one line, such as `Code +120 −30 · Tests +80 −5`. */
 export function changeBreakdownText(parts: readonly ChangeBreakdownPart[]): string {
   return parts.map((part) => `${part.label} +${part.additions.toLocaleString()} −${part.deletions.toLocaleString()}`).join(' · ')
 }
 
-/** Filter whole files without changing their contents or comment anchors. */
 export function filterChangedFiles<T>(files: T[], kinds: readonly ChangeKind[] | null, pathOf: (file: T) => string): T[] {
   return kinds === null ? files : files.filter((file) => kinds.includes(changedFileKind(pathOf(file))))
 }
 
-/** Null selects all classes; an empty list selects none. Accept old single-class choices. */
 export function parseChangeKinds(value: string | null): ChangeKind[] | null {
   if (KINDS.some(({ kind }) => kind === value)) return KINDS.filter(({ kind }) => kind === value).map(({ kind }) => kind)
   try {
@@ -129,7 +105,6 @@ export function isChangeKindSelected(selected: readonly ChangeKind[] | null, kin
   return selected === null || selected.includes(kind)
 }
 
-/** All classes remain available, including binary files and classes with no changes. */
 export function changeFilterOptions(files: readonly Pick<ChangedFileStat, 'path' | 'additions' | 'deletions'>[]): ChangeBreakdownPart[] {
   const parts = KINDS.map(({ kind, label }) => ({ kind, label, additions: 0, deletions: 0 }))
   for (const file of files) {

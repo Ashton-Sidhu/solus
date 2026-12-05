@@ -53,7 +53,6 @@ function argumentValue(value: JsonValue | undefined): JsonValue | undefined {
   return decoded === undefined ? value : decoded
 }
 
-/** agy records each argument as JSON text in the native transcript. */
 function decodeArgs(args: JsonValue | undefined): JsonValue | undefined {
   const fields = namedArgs.safeParse(args).data
   return fields
@@ -111,7 +110,6 @@ async function readFile(profile: string, segments: readonly string[], limit: num
       await handle.close()
     }
   } catch {
-    // agy can replace the file while updating a child transcript.
     return ''
   }
 }
@@ -126,8 +124,6 @@ interface Child {
   source?: string
 }
 
-/** Reads the native child files used by agy 1.5. ACP still owns matching calls
- * it sends itself. The file supplies replies and calls missing from ACP. */
 export class AntigravityChildTranscript {
   private readonly children = new Map<string, Child>()
   private readonly streamed = new Map<string, { signature?: string; toolId: string }>()
@@ -270,7 +266,6 @@ export class AntigravityChildTranscript {
     return ['brain', sessionId, '.system_generated', folder, file]
   }
 
-  /** Detached children name their parent and launch in a message record. */
   private async discover(): Promise<void> {
     const directory = managedPath(this.storage, this.brain(this.rootId, 'subagents', '').slice(0, -1), 'directory')
     if (!directory) return

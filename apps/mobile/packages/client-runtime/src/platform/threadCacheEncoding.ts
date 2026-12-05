@@ -13,13 +13,8 @@ import {
   StoredOrchestrationThreadSnapshot,
 } from "./orchestrationCache.ts";
 
-// Keep the full format for web/desktop; older clients discard compact records.
 export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 6 as const;
 
-/**
- * A thread followed live keeps every item it streams, so its projection can grow
- * to hundreds of MB. Larger ones are not cached; reopening loads the bounded window.
- */
 const THREAD_CACHE_MAX_JSON_LENGTH = 4 * 1024 * 1024;
 
 const ROWS_PER_CHUNK = 32;
@@ -29,7 +24,6 @@ const StoredCompactThreadSnapshot = StoredOrchestrationThreadSnapshot.mapFields(
   schemaVersion: Schema.Literal(COMPACT_THREAD_CACHE_SCHEMA_VERSION),
   snapshot: fields.snapshot.mapFields((snapshotFields) => ({
     ...snapshotFields,
-    // Required metadata prevents partial compact records from masquerading as full ones.
     turnItemsOmitLocalVisible: Schema.Boolean,
     turnItemCount: Schema.Int,
     visibleTurnItemCount: Schema.Int,
@@ -93,11 +87,6 @@ interface EncodedRow {
   readonly length: number;
 }
 
-/**
- * Thread saves yield while encoding, so they can finish after a later save, a
- * removal, or an environment clear. Each takes a ticket when it starts; a save
- * writes only while no newer ticket exists for its thread or environment.
- */
 export function makeThreadCacheWriteOrder() {
   let latest = 0;
   const tickets = new Map<string, number>();
@@ -119,12 +108,6 @@ export function makeThreadCacheWriteOrder() {
   };
 }
 
-/**
- * Turn items are immutable and the projection reducer keeps unchanged ones by
- * reference, so each encoder remembers the encoding of rows it has encoded and
- * runs the row codec only for new ones, yielding to the host between chunks.
- * Encodes to none once the rows exceed `maxJsonLength`, before the envelope.
- */
 export function makeStoredThreadSnapshotEncoder(options: {
   readonly format: "full" | "compact";
   readonly yieldToHost?: Effect.Effect<void>;
@@ -139,7 +122,6 @@ export function makeStoredThreadSnapshotEncoder(options: {
     let hasWorked = false;
     let length = 0;
     const encodeRows =
-      /* Runs once per thread save inside the traced store call; avoid a span per row list. */
       Effect.fnUntraced(function* <Row extends object>(
         rows: ReadonlyArray<Row>,
         cache: WeakMap<object, EncodedRow>,
@@ -171,7 +153,6 @@ export function makeStoredThreadSnapshotEncoder(options: {
         return rows.map((row) => cache.get(row)!.encoded);
       });
     const encodeProjectionRows =
-      /* Runs once per thread save inside the traced store call. */
       Effect.fnUntraced(function* (projection: Projection) {
         const turnItems = yield* encodeRows(
           projection.turnItems,
@@ -215,7 +196,6 @@ export function makeStoredThreadSnapshotEncoder(options: {
         },
       });
     }
-    // The rest of the projection is not budgeted row by row; a huge one still stays out.
     return payload.length > maxJsonLength ? Option.none<string>() : Option.some(payload);
   });
 }

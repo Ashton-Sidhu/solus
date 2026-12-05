@@ -25,10 +25,6 @@ import {
 import * as GitHubClient from "../shared/definition.ts";
 import { makeGhProcess } from "./gitHubCliProcess.ts";
 
-/**
- * Every gh run on the server shares this. A burst of them (a status poll across many checkouts)
- * otherwise starts enough at once to trip GitHub's secondary rate limit.
- */
 export const GH_PROCESS_CONCURRENCY = { key: "gh", limit: 4 } as const;
 
 const TOKEN_TTL = Duration.minutes(5);
@@ -105,7 +101,6 @@ export class GitHubCredentials extends Context.Service<
     readonly get: (
       host: string,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
-    /** The token saved in Settings for `host`, which outranks every other source. */
     readonly saved: (
       host: string,
     ) => Effect.Effect<
@@ -120,7 +115,6 @@ export class GitHubCredentials extends Context.Service<
 const HOSTNAME =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
 
-/** API URLs are built from the host text, so anything but a bare hostname could redirect a token. */
 export function isGitHubHost(host: string): boolean {
   return HOSTNAME.test(host);
 }
@@ -129,7 +123,6 @@ function isGitHubDotCom(host: string): boolean {
   return host === "github.com" || host.endsWith(".ghe.com");
 }
 
-/** Restrict GH_ENTERPRISE_TOKEN to GH_HOST to prevent remote URLs from leaking it. */
 export function environmentToken(
   host: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -147,7 +140,6 @@ export function environmentToken(
   return null;
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = yield* makeGhProcess;
@@ -174,8 +166,6 @@ export const make = Effect.gen(function* () {
           ...(account === undefined ? [] : ["--user", account]),
         ],
         cwd: workingDirectory,
-        // Never let gh print the token into a debug log. gh answers any host but github.com with
-        // the enterprise variables, which would undo the GH_HOST restriction above.
         env: {
           GH_DEBUG: "",
           GH_PROMPT_DISABLED: "1",
@@ -191,7 +181,7 @@ export const make = Effect.gen(function* () {
           error.cause instanceof PlatformError.PlatformError &&
           error.cause.reason._tag === "NotFound"
             ? new GitHubCliMissingError({ host })
-            : // gh exits non-zero with "no oauth token" when it has no login for the host.
+            :
               error._tag === "VcsProcessExitError"
               ? new GitHubNotSignedInError({ host, ...(account === undefined ? {} : { account }) })
               : error._tag === "VcsProcessTimeoutError"

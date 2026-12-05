@@ -28,40 +28,28 @@ import { beginTurnCheckpoint, endTurnCheckpoint, type CheckpointTarget } from '@
 const MOCK_SESSION_ID = 'mock-session-001'
 const MOCK_PLAN_TOOL_USE_ID = 'mock-plan-tool-001'
 
-/** The flat input a `__MOCK_TOOL__` prompt gives one host tool. */
 type MockToolInput = Record<string, string | number | boolean>
 const mockToolCallSchema = z.object({
   name: z.string().min(1),
   input: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
 })
 
-/** The tool call a `__MOCK_TOOL__ {json}` prompt names, or null. */
 function mockToolCall(prompt: string): { name: string; input: MockToolInput } | null {
   const at = prompt.indexOf('__MOCK_TOOL__')
   if (at === -1) return null
   return mockToolCallSchema.parse(JSON.parse(prompt.slice(at + '__MOCK_TOOL__'.length).trim()))
 }
-/**
- * Every run this backend is handed, one JSON line each, under the host's data
- * directory. The Lab runs the host in another process, so this file is how a
- * scenario proves what the provider would have been spawned with: the prompt, the
- * seat (Step 2 plan §5), and the names of the tools the run was handed (an MCP
- * server's tools join a run for its person only). Nothing else is recorded.
- */
 const MOCK_RUNS_FILE = join(solusDir(), 'lab', 'mock-runs.ndjson')
 
 export interface MockRunRecord {
   at: number
   prompt: string
   seat: AgentRunRequest['seat'] | null
-  /** What the provider CLI would have read: the seat's `.credentials.json`, or the env token; null for the host login. */
   credential: string | null
-  /** The names of the tools the run was handed. */
   tools: string[]
   conversation: AgentRunRequest['conversation']
 }
 
-/** The Lab's cloud proofs (docs/plans/cloud-service-model.md §5): the credential material a run saw. */
 function credentialSeenBy(request: AgentRunRequest): string | null {
   const seat = request.seat
   if (!seat || seat.seat.kind === 'host-login') return null
@@ -80,16 +68,8 @@ function recordRun(request: AgentRunRequest): void {
     mkdirSync(join(solusDir(), 'lab'), { recursive: true })
     appendFileSync(MOCK_RUNS_FILE, `${JSON.stringify(record)}\n`)
   } catch {
-    // A host with no writable data directory still runs; only the Lab reads this.
   }
 }
-/**
- * A transcript on disk for the cloud proofs (§4, §6): a real provider keeps its
- * history in a file the host reads back, and a runner mirrors that file to the
- * workspace service. The mock keeps one only for sessions whose first prompt
- * carried `__MOCK_CLOUD__`, so every other test still opens on an empty page
- * and sees the live stream alone.
- */
 function transcriptFile(sessionId: string): string {
   return join(solusDir(), 'lab', 'transcripts', `${sessionId}.json`)
 }
@@ -115,11 +95,6 @@ function appendTranscript(sessionId: string, message: SessionLoadMessage): void 
   writeFileSync(transcriptFile(sessionId), JSON.stringify(rows))
 }
 
-/**
- * `__MOCK_REFRESH__`: the provider CLI swapped its refresh token during the turn
- * and wrote the new credential set (§5). Bumps a counter in the seat's file so a
- * runner's write-back is observable.
- */
 function refreshCredentialFile(request: AgentRunRequest): void {
   const seat = request.seat
   if (!seat || seat.seat.kind === 'host-login') return
@@ -132,7 +107,6 @@ function refreshCredentialFile(request: AgentRunRequest): void {
     parsed.claudeAiOauth = { ...oauth, accessToken: `refreshed-${count}`, refreshCount: count, expiresAt: Date.now() + 60 * 60_000 }
     writeFileSync(file, JSON.stringify(parsed), { mode: 0o600 })
   } catch {
-    // A file the mock cannot read is not the proof's concern.
   }
 }
 
@@ -163,17 +137,12 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
   readonly id: AgentId = 'claude-code'
   readonly metadata: AgentMetadata = MOCK_METADATA
   readonly permissions: PermissionResponder
-  /** The checkpoint target of each session run, until its end checkpoint. */
   private readonly checkpoints = new WeakMap<RunHandle, CheckpointTarget>()
 
   private permissionSeq = 0
   private pendingPermissions = new Map<string, { handle: RunHandle; sessionId: string | null; workUpdate?: { workId: string; title: string; docType: 'doc' | 'slides'; content: string } }>()
 
-  /** Override per-test via mockResponses map: prompt substring → response text */
   static responses = new Map<string, string>([
-    // NOTE: trigger keyword avoids markdown-special chars (e.g. `_`) because the
-    // chat input is a markdown editor that escapes them on serialize, which would
-    // stop the typed prompt from matching this key.
     ['MOCKMARKDOWN', '**Bold text** and _italic_ text.\n\n## Heading\n\nA paragraph with `code` inside.'],
     ['', 'This is a mock response from the test agent.'],
   ])
@@ -205,7 +174,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     const handle: RunHandle & { request?: AgentRunRequest } = {
       request,
       agentSessionId: null,
-      // The Solus session id, as the real adapters keep it: a tool reads it to find its session's home.
       sessionId: sessionState?.sessionId,
       persistence: request.persistence,
       startedAt: Date.now(),
@@ -219,15 +187,11 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     }
     this.pendingRuns.push(handle)
 
-    // A session turn is checkpointed at each end, as the Claude and Codex
-    // adapters do (`claude-backend.ts`): the session repository and a
-    // continuation read the code from these checkpoints.
     const checkpoint: CheckpointTarget | null = request.persistence === 'session' && sessionState
       ? { sessionId: sessionState.sessionId, workTree: request.cwd }
       : null
     if (checkpoint) this.checkpoints.set(handle, checkpoint)
 
-    // Emit events asynchronously so the caller can register listeners first.
     setImmediate(() => {
       void (checkpoint ? beginTurnCheckpoint(checkpoint) : Promise.resolve())
         .catch(() => {})
@@ -240,9 +204,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
   private _emitConversation(handle: RunHandle, request: AgentRunRequest) {
     if (handle.abortController.signal.aborted) return
 
-    // The chat input is a markdown editor that backslash-escapes underscores on
-    // serialize (e.g. `__MOCK_DOCUMENT__` → `\__MOCK_DOCUMENT_\_`). Strip the
-    // escapes so the literal trigger strings below (and in specs) still match.
     const prompt = request.prompt.replace(/\\/g, '')
     const responseText = this._responseFor(prompt)
     if (prompt.includes('__MOCK_WRITE_FILE__')) writeFileSync(join(request.cwd, 'note.txt'), `${prompt}\n`)
@@ -262,35 +223,25 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     mkdirSync(join(solusDir(), 'lab', 'threads'), { recursive: true })
     appendFileSync(threadFile(threadId), `${JSON.stringify({ prompt, response: responseText })}\n`)
 
-    // A cloud session keeps a transcript on disk from its first prompt on.
     const keepsTranscript = prompt.includes('__MOCK_CLOUD__') || existsSync(transcriptFile(MOCK_SESSION_ID))
     if (keepsTranscript) appendTranscript(MOCK_SESSION_ID, { role: 'user', content: prompt, timestamp: Date.now() })
 
-    // `__MOCK_TOOL__ {"name": "<tool>", "input": {...}}`: run that one host tool
-    // with that input, as a provider adapter would, and answer with its result.
-    // First: the input may itself carry another trigger, such as a child's prompt.
     const toolCall = mockToolCall(prompt)
     if (toolCall) {
       void this._runToolCalls(handle, request, [[toolCall.name, toolCall.input]])
       return
     }
 
-    // A turn long enough to be killed in the middle: one assistant row per chunk
-    // lands in the transcript as it streams, as a provider's file would grow.
     if (prompt.includes('__MOCK_SLOW__')) {
       void this._streamSlowly(handle, request, keepsTranscript)
       return
     }
 
-    // Run the real create_work tool the host handed this run,
-    // exactly as a provider adapter would (the Lab's cloud-workspace proof:
-    // where an agent's writes land depends on the host, not on the backend).
     if (prompt.includes('__MOCK_AGENT_TOOLS__')) {
       void this._runAgentTools(handle, request)
       return
     }
 
-    // Emit a plan event for plan-triggering prompts.
     if (prompt.includes('__MOCK_PLAN__')) {
       this.emit('normalized', MOCK_SESSION_ID, {
         type: 'plan',
@@ -302,9 +253,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       } satisfies NormalizedEvent)
     }
 
-    // Drive a create_work tool call (skeleton card → persist → work_created)
-    // for document-triggering prompts. Fixed id so __MOCK_WORK_UPDATE__ targets it.
-    // The _SLOW_ variant paces chunks so the generating-skeleton phase is observable.
     if (prompt.includes('__MOCK_DOCUMENT__') || prompt.includes('__MOCK_DOCUMENT_SLOW__')) {
       void this._streamCreateWork(handle, {
         workId: 'mock-work-001',
@@ -329,8 +277,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       return
     }
 
-    // Drive a render_artifact call (skeleton → artifact_created). The HTML carries
-    // an <input> so the expand-without-reload test can prove state survives.
     if (prompt.includes('__MOCK_ARTIFACT_HTML__')) {
       void this._emitArtifact(handle, {
         kind: 'html',
@@ -343,8 +289,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     }
 
     if (prompt.includes('__MOCK_ARTIFACT_IMAGE__')) {
-      // A 1x1 transparent PNG written to a temp file so the host's signed asset
-      // URL has a real file to stream.
       const pngBytes = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+P+/HgAFhAJ/wlseKgAAAABJRU5ErkJggg==',
         'base64',
@@ -359,9 +303,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       return
     }
 
-    // Emit a work_updated event (agent revised an existing work in place).
-    // Persist as an agent write so a "previous version" snapshot exists for the
-    // revision-diff ("View changes"), mirroring the real update_work path.
     if (prompt.includes('__MOCK_WORK_UPDATE__')) {
       const content = '# Mock Test Document (updated)\n\nThe agent revised this document in place.'
       void Work.byId('local', 'mock-work-001')
@@ -381,7 +322,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       return
     }
 
-    // Emit an update_work permission request; on approve, emit work_updated.
     if (prompt.includes('__MOCK_WORK_TOOL_PERMISSION__')) {
       const questionId = `mock-permission-q-${++this.permissionSeq}`
       this.pendingPermissions.set(questionId, {
@@ -408,7 +348,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       return
     }
 
-    // Emit a rate limit event for rate-limit-triggering prompts.
     if (prompt.includes('__MOCK_RATE_LIMIT__')) {
       this.emit('normalized', MOCK_SESSION_ID, {
         type: 'rate_limit',
@@ -417,12 +356,10 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
         rateLimitType: 'output_tokens',
         isUsingOverage: false,
       } satisfies NormalizedEvent)
-      // Don't emit exit — the session stays rate_limited until the user acts.
       this.activeRuns.delete(MOCK_SESSION_ID)
       return
     }
 
-    // Emit a permission request for permission-triggering prompts.
     if (prompt.includes('__MOCK_PERMISSION__')) {
       const questionId = `mock-permission-q-${++this.permissionSeq}`
       this.pendingPermissions.set(questionId, { handle, sessionId: MOCK_SESSION_ID })
@@ -437,12 +374,9 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
           { id: 'deny', kind: 'deny', label: 'Deny' },
         ],
       } satisfies NormalizedEvent)
-      // Pause here — control-plane will set status to awaiting_input.
       return
     }
 
-    // Report token usage for the context meter. Real providers report window
-    // occupancy and run spend as separate figures; so does this.
     if (prompt.includes('__MOCK_USAGE__')) {
       this.emit('normalized', MOCK_SESSION_ID, {
         type: 'usage',
@@ -465,26 +399,17 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     this._completeRun(handle, responseText)
   }
 
-  /** `__MOCK_AGENT_TOOLS__`: one `create_work` through the host's own tool
-   *  executor, with the context a provider adapter builds. The completion text
-   *  carries the result, so a reader can see the id. There is no `create_task`
-   *  call: that tool creates a real task on GitHub or Jira, which a mock run
-   *  must never do. */
   private async _runAgentTools(handle: RunHandle, request: AgentRunRequest): Promise<void> {
     await this._runToolCalls(handle, request, [
       ['create_work', { title: 'Runner work from the mock agent', doc_type: 'doc', content: '# Runner work\n\nWritten by __MOCK_AGENT_TOOLS__.' }],
     ])
   }
 
-  /** Runs host tools in order with the context a provider adapter builds, then
-   *  completes the turn with each result. */
   private async _runToolCalls(handle: RunHandle, request: AgentRunRequest, calls: Array<[string, MockToolInput]>): Promise<void> {
-    // The run's own thread: a resumed thread is not the mock's first one, and an event under another id reaches no session.
     const thread = handle.agentSessionId ?? MOCK_SESSION_ID
     const context = {
       provider: this.id,
       cwd: request.cwd,
-      // The Solus session id, as the real adapters pass it.
       sessionId: () => handle.sessionId,
       abortSignal: handle.abortController.signal,
       parentToolUseId: () => undefined,
@@ -505,9 +430,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     this._completeRun(handle, results.join('\n'))
   }
 
-  /** Drive the full create_work path: a tool call whose input arrives in chunks
-   *  (pacing the generating-skeleton phase), then persistence, then work_created
-   *  to finalize. Mirrors the real Claude/Codex create flow. */
   private async _streamCreateWork(
     handle: RunHandle,
     opts: { workId: string; title: string; docType: 'doc' | 'slides'; content: string; completion: string; slow?: boolean },
@@ -523,8 +445,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       index: 0,
     } satisfies NormalizedEvent)
 
-    // Pace the running phase in a few steps so _SLOW_ keeps the skeleton up; the
-    // full tool input now lands on completion, mirroring the real Claude/Codex flow.
     const inputJson = JSON.stringify({ title: opts.title, doc_type: opts.docType, content: opts.content })
     for (let i = 0; i < 4; i++) {
       if (handle.abortController.signal.aborted) return
@@ -533,7 +453,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     this.emit('normalized', MOCK_SESSION_ID, { type: 'tool_call_complete', index: 0, toolId, toolInput: inputJson } satisfies NormalizedEvent)
     await pace()
 
-    // Persist under the fixed id so later update_work calls target the same work.
     await createWork(opts.title, opts.docType, opts.content, workPreview(opts.docType, opts.content), MOCK_SESSION_ID, 'claude-code', '~', opts.workId).catch(() => {})
 
     this.emit('normalized', MOCK_SESSION_ID, {
@@ -547,8 +466,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     this._completeRun(handle, opts.completion)
   }
 
-  /** Drive the render_artifact path: a tool call (provisional skeleton), then
-   *  artifact_created to finalize, mirroring the real Claude/Codex flow. */
   private async _emitArtifact(
     handle: RunHandle,
     opts: { kind: 'html' | 'image'; html?: string; path?: string; completion: string },
@@ -620,7 +537,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       this._emitCompletion(handle, responseText, permissionDenials, usage)
       return
     }
-    // The turn's end checkpoint comes before its result, as the real adapters' `onTurnComplete`.
     void endTurnCheckpoint(checkpoint, { userMessagePreview: handle.request?.prompt.slice(0, 200) })
       .catch(() => null)
       .then(() => this._emitCompletion(handle, responseText, permissionDenials, usage))
@@ -636,7 +552,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
 
     const sessionId = handle.agentSessionId ?? MOCK_SESSION_ID
 
-    // Stream the response in word-sized chunks to exercise the text_chunk path.
     const words = responseText.split(' ')
     for (let i = 0; i < words.length; i++) {
       if (handle.abortController.signal.aborted) break
@@ -667,7 +582,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     setTimeout(() => this.finishedRuns.delete(sessionId), 5000)
   }
 
-  /** `__MOCK_SLOW__`: eight chunks, four hundred milliseconds apart, each a transcript row of its own. */
   private async _streamSlowly(handle: RunHandle, request: AgentRunRequest, keepsTranscript: boolean): Promise<void> {
     for (let index = 1; index <= 8; index++) {
       await new Promise((r) => setTimeout(r, 400))
@@ -692,12 +606,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     return 'Mock error'
   }
 
-  /**
-   * Input into the running turn. A real provider takes it while it works; the
-   * mock takes only a prompt that asks for it (`__MOCK_STEER__`) and answers null
-   * to any other, the answer of a turn that just ended. A steered prompt is
-   * recorded like a run's, so the Lab reads what the provider received.
-   */
   async steerSession(threadId: string, options: { prompt: string }): Promise<RunHandle | null> {
     const handle: (RunHandle & { request?: AgentRunRequest }) | undefined = this.activeRuns.get(threadId)
     if (!handle?.request || !options.prompt.includes('__MOCK_STEER__')) return null
@@ -719,11 +627,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     return importThreadFiles(join(solusDir(), 'lab', 'threads'), request.files, request.signal, request.replaceConflicts)
   }
 
-  // The mock keeps no transcript on disk unless a prompt asked for one, so a
-  // session opens on an empty page and the live turn is what a client sees.
-  // Without this the control plane refuses the read outright, and a client
-  // cannot tell that from a failed one — a resumed session would show an error
-  // instead of the stream.
   async loadSessionPage(sessionId: string, _projectPath: string | undefined, limit: number, before?: string): Promise<ProviderHistoryPage> {
     const rows = readTranscript(sessionId)
     const end = before === undefined ? rows.length : Math.max(0, Math.min(rows.length, Number(before)))

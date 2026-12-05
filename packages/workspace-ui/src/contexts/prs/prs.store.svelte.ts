@@ -1,14 +1,8 @@
-// Pull requests, keyed by project.
-//
-// Shared records, and the interest that asks PR sync on the host to keep them
-// fresh. Nothing here polls. Every operation names a project first, because a
-// pull request only means anything inside one:
-//
-//   prsStore.get(api, serverId, ctx).loadMore()      // this project's next page
-//   prsStore.get(api, serverId, ctx).get(7).merge()  // one pull request in it
-//
-// How the user is *looking* at them — which project is on screen, how the list
-// was left — is not here; that is `PrView`.
+
+
+
+
+
 
 import type { HostApi } from '@solus/client-core/host-api'
 import { hostKey } from '@solus/client-core/host-key'
@@ -22,7 +16,6 @@ import { startupTranscript } from '../workspace/startup-transcript'
 import { linkedPrIdentity, latestPrObservation, repositoryContext, type LinkedPr, type PrLink } from './linked-pr'
 import { readPrListSnapshot, writePrListSnapshot } from '../../components/prs/lib/pr-list-memory'
 
-/** One project to read. Carries the handle needed to create its entry. */
 export interface PrProject {
   serverId: string
   projectRoot: string
@@ -31,24 +24,17 @@ export interface PrProject {
   ctx: IpcContext
 }
 
-/** Which projects a list read asks the host for. `force`: a person's refresh,
- *  so each project forgets its list here and on the host and reads again.
- *  `changed`: the host said the lists of these projects changed, so only they
- *  read again. With neither, a project whose list is fresh is not read. */
 export interface PrListRead {
   force?: boolean
   changed?: readonly ProjectPrs[]
 }
 
-/** What one project's surfaces want PR sync to keep fresh, by surface. */
 interface ProjectWants {
   project: ProjectPrs
   bySurface: Map<symbol, readonly PrInterest[]>
   sentInterests?: string
 }
 
-/** Heard for every `pr.changed` and every interest answer: the change, and
- *  the projects on that host that read its repository. */
 type PrChangeListener = (change: PrSyncChange, projects: ProjectPrs[]) => void
 
 export class PrsStore {
@@ -63,13 +49,6 @@ export class PrsStore {
     private readonly deferBackground: () => Promise<void> = () => startupTranscript.afterPaint(),
   ) {}
 
-  /**
-   * Ask PR sync on the host to keep something fresh while a surface shows it
-   * (docs/plans/pr-sync.md). Nothing here polls: the host answers what it
-   * knows now, and what changes later arrives as `pr.changed`. All surfaces of
-   * one project are sent as one set, and releasing the last one tells the host
-   * to stop.
-   */
   want(api: HostApi, serverId: string, ctx: IpcContext, interests: readonly PrInterest[]): () => void {
     const project = this.get(api, serverId, ctx)
     let wants = this.wants.get(project.key)
@@ -88,15 +67,11 @@ export class PrsStore {
     }
   }
 
-  /** Hear what PR sync reports. The checks and needs-review stores file their
-   *  parts of each change from here. */
   onChange(listener: PrChangeListener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
-  /** Hear when the lists of these projects must be read again: an agent turn
-   *  ended or a git action ran in their repository (docs/plans/pr-sync.md §3.4). */
   onListChanged(listener: (projects: ProjectPrs[]) => void): () => void {
     this.listen()
     return this.onChange((change, projects) => {
@@ -104,8 +79,6 @@ export class PrsStore {
     })
   }
 
-  /** Send a project's interest after the current task, so the surfaces that
-   *  mount together cost one request. */
   private send(wants: ProjectWants): void {
     this.unsent.add(wants)
     this.sending ??= this.deferBackground().then(async () => {
@@ -134,16 +107,12 @@ export class PrsStore {
       if (!byJson.size && !bySurface.size && this.wants.get(project.key) === wants) this.wants.delete(project.key)
     } catch {
       wants.sentInterests = undefined
-      // A project with no repository has nothing to keep fresh; a lost
-      // connection sends again when it returns.
     }
   }
 
-  /** One subscription for the whole workspace, taken with the first interest. */
   private listen(): void {
     if (this.stopListening) return
     const changed = subscribeAllHosts('pr.changed', (serverId, change) => this.applyChange(serverId, change))
-    // A host forgets a connection's interest when it drops, so say it again.
     const reconnected = serverConnections.onReadinessChange((serverId, status) => {
       if (status !== 'ready') return
       for (const wants of this.wants.values()) {
@@ -159,13 +128,11 @@ export class PrsStore {
     }
   }
 
-  /** The projects on this host that read this repository. */
   projectsReading(serverId: string | null | undefined, repositoryKey: string): ProjectPrs[] {
     return [...this.byProject.values()].filter((project) =>
       project.serverId === serverId && project.repositoryKey === repositoryKey)
   }
 
-  /** File a change in every project on that host that reads its repository. */
   private applyChange(serverId: string, change: PrSyncChange, origin?: ProjectPrs): void {
     if (origin) origin.repositoryKey ??= change.repo
     const projects = this.projectsReading(serverId, change.repo)
@@ -176,13 +143,6 @@ export class PrsStore {
     for (const listener of this.listeners) listener(change, projects)
   }
 
-  /**
-   * This project's pull requests, created on first mention.
-   *
-   * The caller's `api` and `ctx` are adopted on the way through: a review opened
-   * from the project switcher reads against a different project than the tab it
-   * sits in, and the caller is what knows which.
-   */
   get(api: HostApi, serverId: string, ctx: IpcContext): ProjectPrs {
     const key = projectPrsKey(serverId, ctx)
     const existing = this.byProject.get(key)
@@ -195,19 +155,11 @@ export class PrsStore {
     return created
   }
 
-  /**
-   * The project at this key, or null.
-   *
-   * For surfaces that hold identity but no host handle — the git rail, a task
-   * row — and so cannot create one. A null answer means "nothing has read this
-   * project yet", which those surfaces render as absence.
-   */
   at(serverId: string | null | undefined, projectScope: string | null | undefined): ProjectPrs | null {
     if (!serverId || !projectScope) return null
     return this.byProject.get(hostKey(serverId, worktreeProjectRoot(projectScope))) ?? null
   }
 
-  /** Read a link without choosing a repository or starting work during render. */
   linkedPr(serverId: string | null | undefined, link: PrLink, fallbackScope: string | null): LinkedPr | null {
     const identity = linkedPrIdentity(link, fallbackScope)
     if (!identity) return null
@@ -222,10 +174,6 @@ export class PrsStore {
     }
   }
 
-  /** The full record of a pull request a surface read, never a link's snapshot.
-   *  A URL names the repository, but a project files its pull requests under
-   *  its local path. When no surface watches the repository itself, any
-   *  project of that repository answers. */
   livePr(serverId: string | null | undefined, repository: string, number: number): PullRequest | null {
     return this.at(serverId, repository)?.prFor(number)
       ?? this.projectsReading(serverId, repository)
@@ -234,8 +182,6 @@ export class PrsStore {
       ?? null
   }
 
-  /** Keep the pull requests these links name fresh while a surface shows
-   *  them. Each link names its own repository; the caller supplies the host. */
   wantLinkedPrs(api: HostApi, serverId: string, ctx: IpcContext, links: readonly PrLink[]): () => void {
     const byScope = new Map<string, PrInterest[]>()
     for (const link of links) {
@@ -253,16 +199,6 @@ export class PrsStore {
     return [...this.byProject.values()]
   }
 
-  /**
-   * Read every named project's first page — the workspace-wide inbox.
-   *
-   * One request per host, not per project: the host reads its projects side by
-   * side and answers for all of them together, so each host's rows land in one
-   * update instead of reordering the list as every project arrives. Each answer
-   * is filed in that project's own entry. Projects not named here are dropped,
-   * except those a surface is watching. `read` chooses which named projects
-   * the host is asked for.
-   */
   async listProjects(targets: PrProject[], filter: PrFilter, read: PrListRead = {}): Promise<void> {
     const named = new Set(targets.map((target) => projectPrsKey(target.serverId, target.ctx)))
     for (const key of this.byProject.keys()) {
@@ -282,20 +218,10 @@ export class PrsStore {
   private needsListing(project: ProjectPrs, filter: PrFilter, read: PrListRead): boolean {
     if (read.force) return true
     if (read.changed) return read.changed.includes(project)
-    // A project the host has already said has no pull requests — a plain
-    // folder, a repository with no remote — has nothing to list, and asking
-    // again on every refresh only spends a host read. An explicit refresh
-    // still retries it, so `git remote add` is one click from showing up.
     if (project.error?.kind === 'unavailable') return false
-    // A page that mounts again within the mirror's lifetime shows what it
-    // read; what changed since then arrives as `pr.changed`.
     return !project.holdsFreshListing(filter)
   }
 
-  /** One `prListProjects` for projects that share a host. The host then pushes
-   *  each project's authored and review-requested pull requests that the first
-   *  page does not hold (`pr.changed`), so those sections are whole even when
-   *  that page is other people's work. */
   private async listHost(projects: ProjectPrs[], filter: PrFilter, force: boolean): Promise<void> {
     const reads = projects.map((project) => ({ project, token: project.beginListing(filter) }))
     try {
@@ -318,10 +244,6 @@ export class PrsStore {
     }
   }
 
-  /**
-   * The next page of each of these projects that has one, in one
-   * `prListProjects` per host: the host reads them all in one search.
-   */
   async loadMore(projects: ProjectPrs[]): Promise<void> {
     const byHost = new Map<string, Array<{ project: ProjectPrs; from: PrProjectCursor }>>()
     for (const project of projects) {
@@ -354,16 +276,6 @@ export class PrsStore {
     }))
   }
 
-  /**
-   * Read the list a page is showing: one project, or every project through
-   * `listProjects` when `targets` is given. `PrListRead` chooses which of
-   * them the host is asked for.
-   *
-   * An unsearched read first paints the list remembered from the last visit
-   * under `memoryKey` into any project that has nothing yet, and remembers its
-   * own answer when it lands. A search is neither painted from memory nor
-   * remembered — the next visit starts from the unsearched list.
-   */
   async readPage(
     scopes: ProjectPrs[],
     filter: PrFilter,

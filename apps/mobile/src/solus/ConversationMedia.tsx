@@ -10,6 +10,8 @@ import { FilePreviewModal } from "../components/ui/FilePreviewModal";
 import { AppText } from "../components/ui/AppText";
 import { solus } from "./runtime";
 
+const IMAGE_FRAME_STYLE = { width: "100%", height: 180 } as const;
+
 export function ConversationMedia({
   store,
   source,
@@ -31,15 +33,26 @@ export function ConversationMedia({
     return (
       <Pressable
         accessibilityRole="button"
+        className={file ? undefined : "items-center justify-center rounded-[10px] bg-md-code-bg"}
+        style={file ? undefined : IMAGE_FRAME_STYLE}
         onPress={() => {
           setFailed(false);
           void refresh();
         }}
       >
-        <AppText>{label} · Retry</AppText>
+        <AppText className={file ? "py-2 font-medium" : "px-3 text-center text-xs text-foreground-muted"}>
+          {label} · Retry
+        </AppText>
       </Pressable>
     );
-  if (!uri) return <AppText>{label} · Loading…</AppText>;
+  if (!uri)
+    return file ? (
+      <AppText className="py-2 text-foreground-muted">{label} · Loading…</AppText>
+    ) : (
+      <View style={IMAGE_FRAME_STYLE} className="items-center justify-center rounded-[10px] bg-md-code-bg">
+        <AppText className="px-3 text-center text-xs text-foreground-muted">{label} · Loading…</AppText>
+      </View>
+    );
   return (
     <View className="gap-1">
       <Pressable
@@ -54,7 +67,7 @@ export function ConversationMedia({
             accessibilityLabel={label}
             resizeMode="contain"
             source={{ uri }}
-            style={{ width: "100%", height: 180 }}
+            style={IMAGE_FRAME_STYLE}
             onError={() => setFailed(true)}
           />
         )}

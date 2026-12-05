@@ -5,11 +5,6 @@
   import type { WorkspaceAppItem } from "./lib/workspace-apps";
   import { workspaceRecentItems, type WorkspaceRecentItem } from "./lib/workspace-recent";
 
-  /**
-   * The Workspace page's "Recently viewed" row (docs/workspace-page.md): the
-   * works and apps the person opened last, from their history
-   * (docs/plans/person-state.md). It shows nothing until they opened one.
-   */
   interface Props {
     history: readonly PersonHistoryEntry[];
     works: readonly WorkspaceItem[];

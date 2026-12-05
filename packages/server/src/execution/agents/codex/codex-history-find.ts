@@ -26,8 +26,6 @@ function parseCursor(request: HistoryFindRequest) {
   return parsed.success ? parsed.data : undefined
 }
 
-/** Codex summaries carry conversation text. Load full item pages only for the
- * turns beside the match, or beside the gap the reader opens. */
 export async function readCodexHistoryFind(
   threadId: string, request: HistoryFindRequest, endTurnId: string,
   turns: CodexTurnHistory[], readItems: ReadItems,
@@ -83,8 +81,6 @@ async function readDetail(
     })))
     const rows = pages.flatMap(({ turnId, rows }) => rows.map((row, index) => ({ turnId, row, index })))
     if (rows.length || !direction) return { rows, from, until }
-    // An interrupted turn can be empty. Read the next group only if no row
-    // from this group can be placed beside the open gap.
     if (direction === 'older' && from > 0) {
       until = from
       from = Math.max(0, from - TURN_RADIUS - 1)
@@ -126,8 +122,6 @@ function detachedPage(
   }
   const older = continuation('older', result.window.older, detail.from - 1)
   const newer = continuation('newer', result.window.newer, detail.until)
-  // At a chunk boundary the next row may be outside the detailed slice.
-  // Its turn summary still supplies the activity window's upper time.
   const nextSummary = turns[detail.until]
   const nextTime = nextSummary?.startedAt == null ? Infinity : toEpochMs(nextSummary.startedAt)
   return {

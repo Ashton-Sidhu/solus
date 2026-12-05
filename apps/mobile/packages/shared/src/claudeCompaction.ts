@@ -1,4 +1,3 @@
-/** Adapter and client match these dialog strings; reword them only here. */
 export const CLAUDE_RESUME_COMPACTION_NEVER_ANSWER = "Don't ask again";
 export const CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER = "Compact and continue";
 
@@ -20,10 +19,6 @@ export function isClaudeResumeCompactionQuestion(question: string): boolean {
   return CLAUDE_RESUME_COMPACTION_QUESTION_PATTERN.test(question);
 }
 
-/**
- * The session age from an answered resume question whose answer was to compact, or null. Answers
- * are keyed by question id, and the id may itself be the question text.
- */
 export function claudeResumeCompactionAge(questionAnswer: {
   readonly questionTextById?: Readonly<Record<string, string>> | undefined;
   readonly answers: Readonly<Record<string, unknown>>;
@@ -38,9 +33,4 @@ export function claudeResumeCompactionAge(questionAnswer: {
   return null;
 }
 
-/**
- * Context size below which T3 does not suggest or run a Claude compaction:
- * the stale-thread Compact chip and idle compaction. Matches Claude Code's
- * idleCompaction default of 200K.
- */
 export const COMPACTION_SUGGESTION_MIN_TOKENS = 200_000;

@@ -50,11 +50,9 @@ export function usePullRequestFileFilter(
   const { viewed: viewedPaths, hidden } = viewedFilePaths(
     withoutTests,
     (path) => viewed.supported && viewed.isViewed(path),
-    // Files marked here stay until the screen closes, so marking one never pulls it out from under you.
     (path) => path === includePath || keptPaths.includes(path) || viewed.toggledHere(path),
   );
   const hiddenViewedPaths = hideViewedFiles ? hidden : [];
-  // A string key keeps the same diff object while the hidden set holds, so native rows aren't rebuilt.
   const hiddenViewedKey = hiddenViewedPaths.join(PATH_SEPARATOR);
   const visible = useMemo(
     () =>

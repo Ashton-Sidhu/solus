@@ -1,16 +1,3 @@
-/**
- * Performance micro-benchmarks for the 2026-08 CPU/RAM optimization pass.
- *
- * Run with: bun tests/benchmarks/run.ts
- *
- * Each benchmark compares a `legacy` variant (the pre-optimization code shape,
- * copied inline and frozen) against the `current` implementation imported from
- * the live source. Before the optimization lands the two match; after it lands
- * the delta is the measured win. Benchmarks marked "mirror" copy both shapes
- * inline because the real function is private or requires the Svelte runtime.
- *
- * No benchmark runs git, touches live Solus data, or starts the app.
- */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,9 +9,7 @@ import { turnDurationMs, type Turn } from '@solus/workspace-ui/components/conver
 import * as activitySummary from '@solus/workspace-ui/components/conversation/lib/activity-summary'
 import { scanCodexThreadActivityTimestamp } from '@solus/server/execution/agents/codex/codex-utils'
 
-// ---------------------------------------------------------------------------
-// harness
-// ---------------------------------------------------------------------------
+
 
 interface BenchResult {
   name: string
@@ -36,7 +21,6 @@ interface BenchResult {
 
 const results: BenchResult[] = []
 
-/** Median wall time of `runs` timed invocations, after `warmup` untimed ones. */
 function timeMs(fn: () => void, { runs = 15, warmup = 3 } = {}): number {
   for (let i = 0; i < warmup; i++) fn()
   const samples: number[] = []
@@ -53,9 +37,7 @@ function report(name: string, unit: string, legacy: number, current: number, not
   results.push({ name, unit, legacy, current, note })
 }
 
-// ---------------------------------------------------------------------------
-// fixtures
-// ---------------------------------------------------------------------------
+
 
 let idCounter = 0
 function toolMessage(overrides: Partial<Message> = {}): Message {
@@ -80,7 +62,6 @@ function textMessage(role: 'user' | 'assistant', content: string): Message {
   } as Message
 }
 
-/** A settled 5k-message transcript: many turns, none currently running. */
 function buildLongSession(messageCount: number): Session {
   const messages: Message[] = []
   while (messages.length < messageCount - 10) {
@@ -100,15 +81,12 @@ function buildLongSession(messageCount: number): Session {
   } as unknown as Session
 }
 
-// ---------------------------------------------------------------------------
-// 1. computeCurrentActivity — reverse scan bound (renderer/session.utils.ts)
-// ---------------------------------------------------------------------------
+
 
 function legacyComputeCurrentActivity(session: Session): string {
   if (session.permissionQueue.length > 0) return 'perm'
   if (session.questionQueue.length > 0) return 'question'
   if (session.isStreamingText) return 'Writing...'
-  // Pre-change shape: unbounded reverse scan to index 0 when no tool is running.
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const message = session.messages[i]
     if (message.role === 'tool' && message.toolStatus === 'running' && message.toolName) {
@@ -130,9 +108,7 @@ function legacyComputeCurrentActivity(session: Session): string {
   report('computeCurrentActivity idle scan (5k msgs × 2k calls)', 'ms', legacy, current)
 }
 
-// ---------------------------------------------------------------------------
-// 2. turnDurationMs — spread allocation (conversation/lib/turns.ts)
-// ---------------------------------------------------------------------------
+
 
 function buildBigTurn(): Turn {
   const tools = Array.from({ length: 120 }, () => toolMessage({ toolCompletedAt: Date.now() }))
@@ -155,7 +131,6 @@ function legacyTurnDurationMs(turn: Turn): number | null {
     if (tool.toolCompletedAt) end = Math.max(end, tool.toolCompletedAt)
     end = Math.max(end, tool.timestamp)
   }
-  // Pre-change shape: merged copy of the whole turn per call.
   for (const item of [...turn.body, ...turn.tail]) {
     if (item.kind === 'live-assistant') continue
     if (item.kind === 'tool-group' || item.kind === 'subagent-group' || item.kind === 'agent-conversation-group') continue
@@ -177,9 +152,7 @@ function legacyTurnDurationMs(turn: Turn): number | null {
   report('turnDurationMs (320-item turn × 20k calls)', 'ms', legacy, current)
 }
 
-// ---------------------------------------------------------------------------
-// 3. parseToolInput — shared memoization (conversation/lib/activity-summary.ts)
-// ---------------------------------------------------------------------------
+
 
 {
   const tools = Array.from({ length: 400 }, () => toolMessage())
@@ -189,8 +162,6 @@ function legacyTurnDurationMs(turn: Turn): number | null {
       for (const tool of tools) activitySummary.parseToolInput(tool.toolInput!)
     }
   })
-  // After the change this goes through the shared WeakMap cache; before it, the
-  // fallback is the same uncached parse, so legacy === current at baseline.
   const cachedParse: (message: Message) => unknown =
     (activitySummary as { parseToolInputForMessage?: (message: Message) => unknown }).parseToolInputForMessage ??
     ((message: Message) => activitySummary.parseToolInput(message.toolInput!))
@@ -202,9 +173,7 @@ function legacyTurnDurationMs(turn: Turn): number | null {
   report('tool-input parse, 400 tools re-read 50×', 'ms', legacy, current)
 }
 
-// ---------------------------------------------------------------------------
-// 4. agent-conversation messageFor — scan direction (mirror; private method)
-// ---------------------------------------------------------------------------
+
 
 {
   const session = buildLongSession(5000)
@@ -227,9 +196,7 @@ function legacyTurnDurationMs(turn: Turn): number | null {
   report('agent-conversation card lookup (5k msgs × 5k calls, mirror)', 'ms', legacy, current)
 }
 
-// ---------------------------------------------------------------------------
-// 5. Codex thread activity timestamp — full parse vs tail read
-// ---------------------------------------------------------------------------
+
 
 async function benchCodexScan(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'solus-bench-'))
@@ -244,7 +211,6 @@ async function benchCodexScan(): Promise<void> {
   }
   writeFileSync(path, lines.join('\n'))
 
-  // Pre-change shape: stream + JSON.parse every line of the transcript.
   async function legacyScan(): Promise<number | null> {
     const { createReadStream } = await import('node:fs')
     const { createInterface } = await import('node:readline')
@@ -276,7 +242,6 @@ async function benchCodexScan(): Promise<void> {
   for (let i = 0; i < 10; i++) await scanCodexThreadActivityTimestamp(thread)
   const current = (performance.now() - currentStart) / 10
 
-  // Sanity: both must agree on the answer.
   const expected = await legacyScan()
   const actual = await scanCodexThreadActivityTimestamp(thread)
   const note = expected === actual ? undefined : `MISMATCH legacy=${expected} current=${actual}`
@@ -286,9 +251,7 @@ async function benchCodexScan(): Promise<void> {
 }
 await benchCodexScan()
 
-// ---------------------------------------------------------------------------
-// 6. Session sidecar serialization — pretty vs compact (mirror; private fns)
-// ---------------------------------------------------------------------------
+
 
 {
   const sidecar = {
@@ -314,9 +277,7 @@ await benchCodexScan()
     `payload ${(prettyBytes / 1024).toFixed(0)} KB → ${(compactBytes / 1024).toFixed(0)} KB`)
 }
 
-// ---------------------------------------------------------------------------
-// 7. Git watcher change detection — stringify×3 vs hash + field compare (mirror)
-// ---------------------------------------------------------------------------
+
 
 {
   const status = {
@@ -337,8 +298,6 @@ await benchCodexScan()
   let legacyStore = ''
   const legacy = timeMs(() => {
     for (let i = 0; i < ITERATIONS; i++) {
-      // Pre-change shape: serialize status for compare+store, then two more
-      // stringifies for the context equality check.
       const serialized = JSON.stringify(status)
       if (legacyStore !== serialized) legacyStore = serialized
       if (JSON.stringify(gitContext) !== JSON.stringify({ ...gitContext })) throw new Error('unreachable')
@@ -348,7 +307,6 @@ await benchCodexScan()
   let currentStore = ''
   const current = timeMs(() => {
     for (let i = 0; i < ITERATIONS; i++) {
-      // Post-change shape: status compare unchanged, context compared per field.
       const serialized = JSON.stringify(status)
       if (currentStore !== serialized) currentStore = serialized
       const next = { ...gitContext }
@@ -363,9 +321,7 @@ await benchCodexScan()
     `retained/cwd ${(retainedLegacy / 1024).toFixed(0)} KB, evicted on deregister`)
 }
 
-// ---------------------------------------------------------------------------
-// 8. Diff find-bar short queries — unbounded walk vs min-length + cap (mirror)
-// ---------------------------------------------------------------------------
+
 
 {
   const lines: string[] = []
@@ -396,9 +352,7 @@ await benchCodexScan()
     `${legacyCount.toLocaleString()} match objects → 0`)
 }
 
-// ---------------------------------------------------------------------------
-// 9. Lowlight registry — full common bundle vs curated set
-// ---------------------------------------------------------------------------
+
 
 async function benchLowlight(): Promise<void> {
   const { createLowlight, common } = await import('lowlight')
@@ -418,9 +372,7 @@ async function benchLowlight(): Promise<void> {
 }
 await benchLowlight()
 
-// ---------------------------------------------------------------------------
-// 10. Login-shell PATH probe — the synchronous boot stall M5 removes
-// ---------------------------------------------------------------------------
+
 
 {
   const start = performance.now()
@@ -432,9 +384,7 @@ await benchLowlight()
     'after: resolved async off the boot path')
 }
 
-// ---------------------------------------------------------------------------
-// output
-// ---------------------------------------------------------------------------
+
 
 const rows = results.map((r) => {
   const reduction = r.legacy > 0 ? ((r.legacy - r.current) / r.legacy) * 100 : 0

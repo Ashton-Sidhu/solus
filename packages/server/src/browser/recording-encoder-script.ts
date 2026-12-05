@@ -2,36 +2,11 @@ import { z } from 'zod'
 import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import type { BrowserRecordingEncoder, BrowserRecordingSize } from './surface-driver'
 
-/**
- * The recording encoder, as a script for a blank Chromium page.
- *
- * Both hosts run the same page: the standalone server in a Playwright Chromium,
- * the desktop in a hidden window. Only `evaluate` differs between them, so the
- * encoder is written once here and each host supplies how to run an expression.
- *
- * The page draws each JPEG frame on a canvas, and `MediaRecorder` records the
- * canvas stream. Chromium sends a screencast frame only when the guest paints,
- * so the canvas holds the last picture between paints and the recorder's own
- * clock keeps the timeline true.
- */
 
-/** Recording caps the frame rate, not the frame count: a page that is idle
- *  paints nothing, and the canvas stream simply repeats the last picture. */
 const FRAME_RATE = 25
 
-/** H.264 MP4 is the shared recording format across clients. */
 const MIME_TYPES = ['video/mp4;codecs=avc1', 'video/mp4']
 
-/**
- * The bitrate the encoder aims for.
- *
- * A common rule scales `width × height × fps × 0.05` between 2.5 and 50 Mbit/s.
- * That floor alone is 94 MB for five minutes, twice the 50 MB a recording may be.
- * 50 MiB over the five-minute limit is 1.40 Mbit/s, so the ceiling is 1.2 Mbit/s:
- * the rest is room for the container and for rate control overshooting. Screen
- * content is mostly still, so real recordings come out far smaller, and the
- * recorder's size limit is the backstop for the ones that do not.
- */
 export const RECORDING_MAX_BITRATE = 1_200_000
 const RECORDING_MIN_BITRATE = 500_000
 
@@ -40,18 +15,12 @@ export function recordingBitrate(size: BrowserRecordingSize): number {
   return Math.round(Math.min(RECORDING_MAX_BITRATE, Math.max(RECORDING_MIN_BITRATE, scaled)))
 }
 
-/** `evaluate` returns what the page produced, and a reply that is too large
- *  fails. The finished MP4 comes back in slices of this many bytes. */
 const READ_CHUNK_BYTES = 4 * 1024 * 1024
 
-/** One global on the blank page. Nothing else runs there. */
 const GLOBAL = '__solusRecordingEncoder'
 
-/** What the encoder page's methods return: the open result, a byte count, or
- *  a base64 slice. Parsed on arrival like any other page output. */
 export type EncoderPageValue = { ok: boolean; mimeType?: string; message?: string } | { size: number; sizeLimited: boolean } | number | string
 
-/** Runs one expression in the encoder page and returns its value. */
 export type EncoderEvaluate = (expression: string) => Promise<EncoderPageValue>
 
 const openedSchema = z.discriminatedUnion('ok', [
@@ -59,13 +28,6 @@ const openedSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), message: z.string() }),
 ])
 
-/**
- * Start the encoder on a page that is already open, and return its handle.
- *
- * Throws when the page cannot record H.264: that Chromium has no H.264 encoder,
- * and every entry point must report that failure.
- * The caller still owns the page then; `close` is only the encoder's dispose.
- */
 export async function openScriptEncoder(
   evaluate: EncoderEvaluate,
   size: BrowserRecordingSize,
@@ -112,12 +74,6 @@ export async function openScriptEncoder(
   }
 }
 
-/**
- * The page side. Each method is called by `evaluate` and returns a plain value.
- *
- * Frames are drawn to fit the canvas and centred, so a viewport that changes
- * shape during a recording is letterboxed instead of stretched.
- */
 function installExpression(size: BrowserRecordingSize, maxBytes: number): string {
   return `(() => {
   const MAX_BYTES = ${maxBytes};
@@ -150,7 +106,6 @@ function installExpression(size: BrowserRecordingSize, maxBytes: number): string
     resolveFinish = resolve;
     rejectFinish = reject;
   });
-  // The recorder can stop before the next frame or finish call.
   finished.catch(() => {});
   function stop() {
     if (stopping) return;
@@ -170,8 +125,6 @@ function installExpression(size: BrowserRecordingSize, maxBytes: number): string
     chunks.push(event.data);
     recordedBytes += event.data.size;
   };
-  // Timeslices need not end on MP4 box boundaries. Keep the initialization
-  // segment and complete media fragments, ending after the last complete mdat.
   async function completePrefix(blob) {
     let offset = 0;
     let end = 0;

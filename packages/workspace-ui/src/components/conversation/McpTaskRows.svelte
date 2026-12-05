@@ -7,19 +7,12 @@
   import BackgroundItemRow from "./BackgroundItemRow.svelte";
   import QuestionCard from "./QuestionCard.svelte";
 
-  /**
-   * The session's MCP tasks (docs/plans/mcp-first-class.md §12.5), where its
-   * background work shows: one row each, with Cancel, and Answer while the
-   * server asks a question. Answer opens the question card that an MCP
-   * elicitation uses in a turn, under the row.
-   */
   interface Props {
     tabId: string;
     tasks: readonly McpTask[];
   }
   let { tabId, tasks }: Props = $props();
 
-  /** The MCP task whose question is open, by id. */
   let answeringId = $state<string | null>(null);
   const answering = $derived(tasks.find((task) => task.id === answeringId && task.input?.length) ?? null);
 

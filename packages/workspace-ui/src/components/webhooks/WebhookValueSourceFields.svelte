@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Where one value of a request comes from (docs/plans/webhooks.md §3.7): a
-   *  header, one `key=value` part of a header, or the bearer token. */
   import { Input } from "../ui/input";
   import SettingsSelect from "../settings/SettingsSelect.svelte";
   import type { ValueSourceDraft } from "./lib/webhook-draft";

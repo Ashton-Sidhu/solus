@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The notice above the composer for a session's continuation on another
-   *  host (docs/plans/continue-on-another-host.md decisions 6 and 9): a prose
-   *  callout with one line and its buttons. A `continued` one shows while the
-   *  tab is still on the source host; Open follows the session when this
-   *  device reaches the target. */
   import type { Session } from "@solus/contracts/types";
   import { getWorkspaceContext } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";

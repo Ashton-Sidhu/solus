@@ -5,7 +5,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'git-watcher')
 
-/** Coalesce bursts (a checkout touches HEAD + several refs + index in quick succession). */
 const DEBOUNCE_MS = 250
 
 interface WatchEntry {
@@ -28,9 +27,6 @@ export interface GitWatchTarget {
   names: Set<string> | null
 }
 
-/** Watch stable parent directories rather than HEAD/index themselves. Git replaces
- * both files atomically, which can strand a file-level fs.watch handle on the old
- * inode. Linked worktrees keep these files outside the common git directory. */
 export function buildGitWatchTargets(paths: GitWatchPaths): GitWatchTarget[] {
   const targets = new Map<string, GitWatchTarget>()
   const add = (directory: string, recursive: boolean, name?: string) => {
@@ -55,21 +51,10 @@ export function buildGitWatchTargets(paths: GitWatchPaths): GitWatchTarget[] {
   add(path.dirname(paths.indexPath), false, path.basename(paths.indexPath))
   add(paths.commonDir, false, 'packed-refs')
   add(path.join(paths.commonDir, 'refs', 'heads'), true)
-  // A push or fetch moves only the remote ref, and ahead and behind count from it.
   add(path.join(paths.commonDir, 'refs', 'remotes'), true)
   return [...targets.values()]
 }
 
-/**
- * Watches a git repo's HEAD / refs / index for external changes — branch
- * switch, commit, stage, push done in a terminal — and fires a debounced callback so
- * every mounted environment view can mirror reality instead of drifting.
- *
- * Keyed and ref-counted by checkout cwd so tabs on the same checkout share one
- * set of handles, while linked worktrees retain distinct HEAD/index watches.
- * Shared refs resolve through `--git-common-dir`; checkout identity resolves
- * through `--git-path`.
- */
 export class GitWatcher {
   private entries = new Map<string, WatchEntry>()
 
@@ -81,8 +66,6 @@ export class GitWatcher {
       existing.refCount++
       return
     }
-    // Insert the entry synchronously so concurrent register/deregister calls
-    // ref-count against the same slot while we await the git dir resolution.
     const entry: WatchEntry = { refCount: 1, watchers: [], debounce: null, retry: null, attachVersion: 0 }
     this.entries.set(checkoutCwd, entry)
     void this._attach(checkoutCwd, entry)
@@ -100,7 +83,6 @@ export class GitWatcher {
       try {
         w.close()
       } catch {
-        /* already closed */
       }
     }
   }
@@ -113,7 +95,6 @@ export class GitWatcher {
         try {
           w.close()
         } catch {
-          /* already closed */
         }
       }
     }
@@ -123,7 +104,6 @@ export class GitWatcher {
   private async _attach(checkoutCwd: string, entry: WatchEntry): Promise<void> {
     const attachVersion = ++entry.attachVersion
     const paths = await this._resolveGitPaths(checkoutCwd)
-    // Bail if the entry was released (all tabs closed) while we awaited.
     if (this.entries.get(checkoutCwd) !== entry || entry.attachVersion !== attachVersion) return
     if (!paths) {
       this._retryAttach(checkoutCwd, entry)
@@ -143,8 +123,6 @@ export class GitWatcher {
         })
         entry.watchers.push(w)
       } catch {
-        // A fresh repository may not have local refs yet. Stable parent targets
-        // still cover HEAD/index, and the retry repairs transient directory loss.
       }
     }
     log.info('git_checkout_watching', { checkoutCwd, targets: entry.watchers.length })
@@ -153,7 +131,7 @@ export class GitWatcher {
   private _retryAttach(checkoutCwd: string, entry: WatchEntry): void {
     if (this.entries.get(checkoutCwd) !== entry || entry.retry) return
     for (const watcher of entry.watchers) {
-      try { watcher.close() } catch { /* already closed */ }
+      try { watcher.close() } catch {  }
     }
     entry.watchers = []
     entry.retry = setTimeout(() => {

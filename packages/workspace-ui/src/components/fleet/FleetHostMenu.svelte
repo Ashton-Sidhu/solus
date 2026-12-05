@@ -4,18 +4,10 @@
   import type { FleetMachine } from "./lib/fleet-model";
   import { HOST_MENU_ACCESS_ITEMS, type HostMenuAccessAction } from "./lib/host-menu";
 
-  /**
-   * What a person can do with one host from the map: ask an agent about it, open
-   * it, start a session on it, connect an outside app to it, copy its MCP
-   * address, or open its Sharing & access page (plans/035 §10), introduce it to another of your hosts, and the one
-   * fix its state has. The menu key opens it on the focused host, so Introduce to
-   * is the keyboard's way to do what a drag of the host's handle does.
-   */
   interface Props {
     x: number;
     y: number;
     machine: FleetMachine;
-    /** The hosts it can be introduced to now; none when this device cannot introduce it. */
     candidates: FleetMachine[];
     onIntroduce: (targetId: string) => void;
     onAsk: () => void;

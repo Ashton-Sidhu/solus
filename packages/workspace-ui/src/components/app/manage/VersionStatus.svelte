@@ -7,12 +7,6 @@
   import StateIcon from "./StateIcon.svelte";
   import type { VersionActions } from "./lib/version-actions.svelte";
 
-  /**
-   * What stands between the live version and the history, plain above it: a
-   * build in progress, with the working mark and its log, and a rollback, as a
-   * note callout with the roll forward back to the newer build. With
-   * neither, it draws nothing.
-   */
   interface Props {
     serverId: string;
     appId: string;

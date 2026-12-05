@@ -15,7 +15,6 @@ export function fileFindPosition(bounds: FileFindPaneBounds) {
 export function isFileFindShortcut(
   event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
 ): boolean {
-  // ⇧ is excluded so ⌘⇧F still reaches the dispatcher as project search.
   return (
     event.code === "KeyF" &&
     (event.metaKey || event.ctrlKey) &&
@@ -31,7 +30,6 @@ export function shouldRestoreFileEditorFocus(
   return wasFindOpen && !isFindOpen;
 }
 
-/** Keep Pierre's find input focused until its arrow button receives the click. */
 export function preserveFileFindNavigationFocus(event: MouseEvent): boolean {
   const isNavigationControl = event
     .composedPath()

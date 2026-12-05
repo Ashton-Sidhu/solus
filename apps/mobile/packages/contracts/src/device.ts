@@ -20,7 +20,6 @@ const ConfiguredDeviceHostId = DeviceHostId.check(
 );
 
 export const SshDeviceHostConfig = Schema.Struct({
-  // Hosts saved before Expo hosts existed carry no kind.
   kind: Schema.Literal("ssh").pipe(Schema.withDecodingDefaultKey(Effect.succeed("ssh" as const))),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
@@ -30,26 +29,15 @@ export const SshDeviceHostConfig = Schema.Struct({
 });
 export type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
 
-/**
- * Cloud simulators from Expo Simulators. Sessions bill the Expo account until
- * they stop, so every one is bounded. The Expo credential is not stored here.
- */
 export const EasDeviceHostConfig = Schema.Struct({
   kind: Schema.Literal("eas"),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
-  /** Expo project that sessions run under, when the project's app config does not name one. */
   appId: Schema.optional(TrimmedNonEmptyString),
-  /**
-   * Expo access token, kept in the secret store, or the secret provider to read
-   * it from. When empty the server uses EXPO_TOKEN, then the `eas login` session.
-   * This is `secretSetting` from settings.ts, which imports this module.
-   */
   accessToken: SettingsSecretValue.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("")),
     Schema.annotateKey({ settingsSecret: true }),
   ),
-  /** Expo Simulators needs a paid Expo account, and allows sessions of at most 115 minutes. */
   maxSessionMinutes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 115 })).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(30)),
   ),
@@ -60,7 +48,6 @@ export const EasDeviceHostConfig = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed(2)),
   ),
 }).check(
-  // Expo requires the idle limit to be smaller than the session limit.
   Schema.makeFilter(
     (host: { readonly idleMinutes: number; readonly maxSessionMinutes: number }) =>
       host.idleMinutes < host.maxSessionMinutes ||
@@ -69,20 +56,11 @@ export const EasDeviceHostConfig = Schema.Struct({
 );
 export type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
 
-/**
- * Alpha: devices leased from a Simlock gateway (https://incubator.callstack.com/simlock).
- * T3 never installs Simlock; the gateway and its workers are the user's own.
- */
 export const SimlockDeviceHostConfig = Schema.Struct({
   kind: Schema.Literal("simlock"),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
-  /** The gateway's origin, such as https://gateway.example.ts.net:4700. */
   gatewayUrl: TrimmedNonEmptyString.check(Schema.isPattern(/^https?:\/\/[^\s/]+\/?$/)),
-  /**
-   * Leases, drives, watches, and takes input on its own leases. Kept in the secret store, or the
-   * secret provider to read it from.
-   */
   agentToken: SettingsSecretValue.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("")),
     Schema.annotateKey({ settingsSecret: true }),
@@ -90,7 +68,6 @@ export const SimlockDeviceHostConfig = Schema.Struct({
   maxLeases: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(2)),
   ),
-  /** A lease the Device panel keeps alive ends this long after it started. */
   maxLeaseMinutes: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 240 })).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(60)),
   ),
@@ -107,18 +84,11 @@ const uniqueHostIds = Schema.makeFilter(
 
 export const SshDeviceHostConfigs = Schema.Array(SshDeviceHostConfig).check(uniqueHostIds);
 
-/**
- * Kept apart from the SSH hosts in settings: servers and clients from before
- * Expo hosts decode `deviceHosts` as SSH hosts and would reject the whole file
- * or snapshot over one Expo entry.
- */
 export const EasDeviceHostConfigs = Schema.Array(EasDeviceHostConfig).check(uniqueHostIds);
 
-/** Kept apart from the other host lists for the same reason as Expo hosts. */
 export const SimlockDeviceHostConfigs = Schema.Array(SimlockDeviceHostConfig).check(uniqueHostIds);
 
 export const DeviceEasAccountInput = Schema.Struct({
-  /** A saved Expo host whose stored token is checked when no new token is given. */
   hostId: Schema.optional(DeviceHostId),
   accessToken: Schema.optional(SettingsSecretValue),
 });
@@ -132,9 +102,7 @@ export const DeviceEasAccount = Schema.Struct({
 export type DeviceEasAccount = typeof DeviceEasAccount.Type;
 
 export const DeviceSimlockIdentityInput = Schema.Struct({
-  /** Without one, the gateway this machine's agent-device points at. */
   gatewayUrl: Schema.optional(TrimmedString),
-  /** A saved Simlock host whose stored token is checked when no new token is given. */
   hostId: Schema.optional(DeviceHostId),
   agentToken: Schema.optional(SettingsSecretValue),
 });
@@ -142,9 +110,7 @@ export type DeviceSimlockIdentityInput = typeof DeviceSimlockIdentityInput.Type;
 
 export const DeviceSimlockIdentity = Schema.Struct({
   gatewayUrl: Schema.String,
-  /** The label the gateway gave the token. */
   signedInAs: Schema.String,
-  /** `env`: this machine's AGENT_DEVICE_DAEMON_AUTH_TOKEN, used because it targets this gateway. */
   tokenSource: Schema.Literals(["entered", "settings", "env"]),
 });
 export type DeviceSimlockIdentity = typeof DeviceSimlockIdentity.Type;
@@ -158,10 +124,8 @@ export class DeviceSimlockIdentityError extends Schema.TaggedError<DeviceSimlock
   }
 }
 
-/** Checking an Expo credential failed; no device host is involved yet. */
 export class DeviceEasAccountError extends Schema.TaggedError<DeviceEasAccountError>()(
   "DeviceEasAccountError",
-  // No cause: this error reaches the browser, and the reason already says what Expo answered.
   { reason: Schema.String },
 ) {
   override get message(): string {
@@ -264,9 +228,7 @@ const deviceServiceStateFields = {
   supportsHostRetry: Schema.optional(Schema.Boolean),
   supportsToolUpdate: Schema.optional(Schema.Boolean),
   supportsToolInspection: Schema.optional(Schema.Boolean),
-  /** Servers from before Expo hosts ignore `easDeviceHosts`, so clients offer them only when set. */
   supportsEasHosts: Schema.optional(Schema.Boolean),
-  /** Servers from before Simlock hosts ignore `simlockDeviceHosts`. */
   supportsSimlockHosts: Schema.optional(Schema.Boolean),
   hostStatus: DeviceHostStatus,
   hostStatusDetail: Schema.optional(Schema.String),
@@ -282,11 +244,6 @@ const deviceServiceStateFields = {
   revision: Schema.Int,
 };
 
-/**
- * Expo host summaries travel as `easHosts`: clients from before Expo hosts
- * decode `hosts` with a `local | ssh` kind and would reject the whole state.
- * Decoded, every host is in `hosts`.
- */
 const DeviceServiceStateWire = Schema.Struct({
   ...deviceServiceStateFields,
   hosts: Schema.Array(MachineDeviceHostSummary),
@@ -346,7 +303,6 @@ export const DeviceOpenInput = Schema.Struct({
   hostId: Schema.optional(DeviceHostId),
   deviceId: DeviceId,
   platform: DevicePlatform,
-  /** Boot the simulator or emulator when it is not running. Defaults to true. */
   boot: Schema.optional(Schema.Boolean),
 });
 export type DeviceOpenInput = typeof DeviceOpenInput.Type;
@@ -354,9 +310,7 @@ export type DeviceOpenInput = typeof DeviceOpenInput.Type;
 export const DeviceCloseInput = Schema.Struct({
   hostId: Schema.optional(DeviceHostId),
   threadId: ThreadId,
-  /** Omit to close every device session for the thread. */
   deviceId: Schema.optional(DeviceId),
-  /** Also shut the simulator or emulator down. Defaults to false. */
   shutdown: Schema.optional(Schema.Boolean),
 });
 export type DeviceCloseInput = typeof DeviceCloseInput.Type;
@@ -522,7 +476,6 @@ export class DeviceHostUnavailableError extends Schema.TaggedError<DeviceHostUna
   "DeviceHostUnavailableError",
   {
     hostId: DeviceHostId,
-    /** The host's name in Settings, which the message shows instead of its id. */
     hostLabel: Schema.optional(Schema.String),
     reason: Schema.String,
     cause: Schema.optional(Schema.Defect()),

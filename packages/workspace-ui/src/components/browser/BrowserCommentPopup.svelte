@@ -2,18 +2,9 @@
   import { Code2 } from "@lucide/svelte";
   import { CommentComposer } from "../ui/comment-composer";
 
-  /**
-   * The comment composer that appears on a placed mark.
-   *
-   * One card from the start: the mark's number and the field on top, the
-   * element it points at, the recorder, Skip, and Send on the line below. The
-   * caret is already in the field.
-   */
 
   interface Props {
-    /** The stable number shared by the popup, attachment, and prompt. */
     markNumber: number;
-    /** The element the mark points at, shown in the footer once typing starts. */
     context?: string | undefined;
     onCommit: (comment: string) => void;
     onSkip: () => void;
@@ -58,8 +49,6 @@
 </div>
 
 <style>
-  /* A composited entrance — transform and opacity only — matching the spec's
-     popIn. Nothing here reflows, so the composer never stutters as it appears. */
   .comment-pop {
     animation: comment-pop 160ms ease-out;
   }

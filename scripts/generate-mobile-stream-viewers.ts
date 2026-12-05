@@ -1,7 +1,6 @@
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 
-// The device and browser viewers run inside a WebView, so each is one script the app embeds as text.
 const viewers = [
   { entry: 'apps/mobile/src/solus/devices/device-stream.browser.ts', output: 'apps/mobile/src/solus/devices/device-stream-source.generated.ts', name: 'deviceStreamSource', globalName: 'SolusDeviceStream' },
   { entry: 'apps/mobile/src/solus/browser/preview-stream.browser.ts', output: 'apps/mobile/src/solus/browser/preview-stream-source.generated.ts', name: 'previewStreamSource', globalName: 'SolusPreviewStream' },

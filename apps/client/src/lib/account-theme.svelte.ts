@@ -3,7 +3,6 @@ import { accountSyncStore } from '@solus/workspace-ui/contexts/account/account-s
 import type { SettingsContext } from '@solus/workspace-ui/contexts/app/settings.context.svelte'
 import { cloudAccount } from '@solus/client-core/cloud-account'
 
-/** Account settings own the theme. The cookie lets Cloud paint its HTML before hydration. */
 export function followAccountTheme(settings: SettingsContext): void {
   $effect(() => {
     if (!cloudAccount()) return

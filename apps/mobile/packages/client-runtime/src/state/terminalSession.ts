@@ -26,7 +26,6 @@ export {
 } from "./terminalOutput.ts";
 export { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@t3tools/contracts";
 
-/** The PTY grid every renderer of a shared terminal draws. */
 export interface TerminalGrid {
   readonly cols: number;
   readonly rows: number;
@@ -35,7 +34,6 @@ export interface TerminalGrid {
 export interface TerminalSessionState {
   readonly summary: TerminalSummary | null;
   readonly output: TerminalOutputState;
-  /** Null when the server predates shared terminal geometry. */
   readonly grid: TerminalGrid | null;
   readonly status: TerminalSessionSnapshot["status"] | "closed";
   readonly error: string | null;
@@ -98,7 +96,6 @@ export const EMPTY_TERMINAL_SESSION_STATE = Object.freeze<TerminalSessionState>(
 
 let terminalAttachGeneration = 0;
 
-/** A reinstalled attach stream must not reuse an old renderer's output cursor. */
 export function nextTerminalAttachSeedState(): TerminalBufferState {
   return {
     ...EMPTY_TERMINAL_BUFFER_STATE,
@@ -168,8 +165,6 @@ export function applyTerminalAttachStreamEvent(
       if (current.version === 0) {
         return terminalBufferStateFromSnapshot(event.snapshot, maxBufferBytes, current);
       }
-      // A later snapshot is a new server attachment, as after a socket reconnect. It starts a
-      // new generation because viewers replay their measured grid once per generation.
       const reattached = {
         ...current,
         output: { ...current.output, generation: ++terminalAttachGeneration },

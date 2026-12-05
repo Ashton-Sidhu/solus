@@ -9,7 +9,6 @@ import type {
   WorkReviewStateEntry,
 } from '@solus/contracts/work-review'
 
-/** A host from before work review answers "Unknown method": it has no reviews. */
 function isUnsupported(message: string): boolean {
   return /Unknown method|Unknown RPC|not registered/i.test(message)
 }
@@ -18,22 +17,11 @@ function messageOf(error: Error | string): string {
   return error instanceof Error ? error.message : error
 }
 
-/**
- * Work review state for the renderer (docs/plans/work-review-and-live-editing.md,
- * phase 2): the full review of each work a pane has open, the review state of
- * every work for the gallery, and the works that wait for the reader on each
- * host. Every surface (header, gallery, palette, mobile) reads this one store.
- */
 export class WorkReviewsStore {
-  /** The full review of a work a surface asked for, by work id. */
   readonly reviews = new SvelteMap<string, WorkReview>()
-  /** The state and reviewers of every work with reviewers, by work id. */
   readonly summaries = new SvelteMap<string, WorkReviewStateEntry>()
-  /** The works that wait for the reader, by host. */
   readonly inboxByHost = new SvelteMap<string, (WorkReviewInboxItem & { serverId: string })[]>()
   readonly errors = new SvelteMap<string, string>()
-  /** A command outside the work (gallery menu, palette) asked its header to
-   *  open the Review popover; the header takes it once it is on screen. */
   pendingOpen = $state<string | null>(null)
   private readonly tokens = new Map<string, number>()
   private readonly hostTokens = new Map<string, number>()
@@ -44,7 +32,6 @@ export class WorkReviewsStore {
     private readonly hostOf: (workId: string) => string | null,
   ) {}
 
-  /** Every work that waits for the reader, newest request first. */
   get inbox(): (WorkReviewInboxItem & { serverId: string })[] {
     return [...this.inboxByHost.values()].flat().sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))
   }
@@ -61,7 +48,6 @@ export class WorkReviewsStore {
     this.pendingOpen = workId
   }
 
-  /** True once for the header of the work a command asked to review. */
   takePendingOpen(workId: string): boolean {
     if (this.pendingOpen !== workId) return false
     this.pendingOpen = null
@@ -84,7 +70,6 @@ export class WorkReviewsStore {
     }
   }
 
-  /** The reader's inbox and the review states of one host's works. */
   async loadHost(serverId: string): Promise<void> {
     const token = (this.hostTokens.get(serverId) ?? 0) + 1
     this.hostTokens.set(serverId, token)
@@ -98,7 +83,6 @@ export class WorkReviewsStore {
         if (!answered.has(workId) && this.hostOf(workId) === serverId) this.summaries.delete(workId)
       }
       for (const answer of states) {
-        // A host from before reviewer lists answers the state alone.
         const entry = { ...answer, reviewers: answer.reviewers ?? [] }
         if (!sameSummary(this.summaries.get(entry.workId), entry)) this.summaries.set(entry.workId, entry)
       }
@@ -128,17 +112,11 @@ export class WorkReviewsStore {
     return review
   }
 
-  /**
-   * A host said a work's reviewers changed. The review is read again when a
-   * surface holds it; the host's inbox and states always are. Answers the
-   * review as it is now, for the notice.
-   */
   async applyChange(serverId: string, change: WorkReviewsChanged): Promise<WorkReview | null> {
     const [review] = await Promise.all([this.load(change.workId), this.loadHost(serverId)])
     return review
   }
 
-  /** A work the window no longer knows. */
   forget(workId: string): void {
     this.reviews.delete(workId)
     this.summaries.delete(workId)
@@ -153,7 +131,6 @@ export class WorkReviewsStore {
   }
 }
 
-/** Unchanged entries keep their object, so a refresh repaints only the works that changed. */
 function sameSummary(current: WorkReviewStateEntry | undefined, next: WorkReviewStateEntry): boolean {
   return !!current && current.state === next.state && current.reviewers.length === next.reviewers.length
     && current.reviewers.every((reviewer, i) => {

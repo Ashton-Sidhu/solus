@@ -8,6 +8,8 @@ You can browse and preview files with paths up to 4,096 characters when the host
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.
 
+In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop, right-click the chip; the file actions are at the top of the menu, above **Copy** and **Quote in reply**. On web, right-click the chip to open its menu. On mobile, touch and hold a file link or a path in inline code.
+
 Solus puts the full path on the checkout host on your clipboard as plain text. If the checkout is remote, the path is on that remote host.
 
 ## Save a file

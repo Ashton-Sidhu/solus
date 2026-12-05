@@ -26,7 +26,6 @@
     providerLabel: string;
     displayMode: UsageDisplayMode;
     showHostNames: boolean;
-    /** True when the parent harness header already shows this account's name/plan/email. */
     hideSingleAccountMeta?: boolean;
   }
 
@@ -106,7 +105,6 @@
   <div
     class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7 {member.account.stale ? 'opacity-65' : ''}"
   >
-    <!-- Editorial metric column -->
     <div class="flex shrink-0 flex-col gap-0.5 @min-[36rem]/pane:w-37">
       <span class="text-xs font-medium text-muted-foreground">{subtitle}</span>
       <div class="flex items-baseline gap-1.5">
@@ -130,7 +128,6 @@
       {/if}
     </div>
 
-    <!-- LayerChart horizontal gauge + metadata -->
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       {#if !hideSingleAccountMeta}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -191,7 +188,6 @@
     </div>
   </div>
 {:else if isPooled}
-  <!-- Pooled multi-account row: left editorial total + right LayerChart segmented bar + unboxed INFO callout -->
   <div class="flex flex-col gap-3">
     <div class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7">
       <div class="flex shrink-0 flex-col gap-0.5 @min-[36rem]/pane:w-37">
@@ -222,7 +218,6 @@
           onSelectAccount={toggleAccount}
         />
 
-        <!-- Narrow-pane compact account rows so small containers always expose every account name and reset. -->
         <div class="flex flex-col divide-y divide-border/40 @min-[42rem]/pane:hidden">
           {#each window.members as member (member.account.key)}
             {@const display = formatUsagePercent(

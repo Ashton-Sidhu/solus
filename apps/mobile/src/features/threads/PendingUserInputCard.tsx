@@ -110,7 +110,6 @@ function QuestionText(props: {
       markdown={markdown}
       textStyle={styles.nativeTextStyle}
       writingDirection={markdownProseDirection(markdown)}
-      // Android's renderer aligns relative to each paragraph's direction.
       textAlign={
         Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
       }
@@ -141,8 +140,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const cardHeightRef = useRef(0);
   const cardHeight = useSharedValue(0);
   const notifyCoverage = () => {
-    // The card resizes with the keyboard every frame, so easing each sample would leave the
-    // feed inset and floating controls trailing it.
     cardCoverage.set(Math.max(0, cardHeightRef.current - barHeightRef.current));
   };
   const handleBarLayout = (event: LayoutChangeEvent) => {
@@ -166,7 +163,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       transform: [{ translateY: (1 - progress) * travel }],
     };
   });
-  // Android hit-tests inside the parent; its height is also the space the card takes below the feed.
   const androidBoundsStyle = useAnimatedStyle(() => ({
     paddingTop: cardCoverage.value * cardProgress.value,
   }));
@@ -303,7 +299,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
               <View className="gap-2">
                 {question.options.map((option) => {
                   const optionValue = option.value ?? option.label.trim();
-                  // Solus: a chosen option stays chosen while the answer field has words.
                   const selected = isQuestionOptionSelected(draft, optionValue);
                   const description =
                     option.description !== option.label ? option.description : undefined;

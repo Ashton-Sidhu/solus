@@ -3,12 +3,6 @@ import { z } from 'zod'
 import { MCP_TASK_STATUSES, type McpTaskStatus } from '@solus/contracts/integrations/mcp-task'
 import { firstRow, rows, runSql } from '../db/sql'
 
-/**
- * The host table `mcp_task` (docs/plans/mcp-first-class.md §12.2). A row is
- * open until `delivered_at` is set: the end went to the agent, or nothing is
- * to be sent (the person cancelled, the session is gone). A restart reads the
- * open rows again (§12.4).
- */
 export interface McpTaskRow {
   id: string
   organizationId: string
@@ -16,7 +10,6 @@ export interface McpTaskRow {
   integrationId: string
   personKey: string
   tool: string
-  /** The server's task id. It can act as a bearer token: it never leaves the host. */
   upstreamTaskId: string
   status: McpTaskStatus
   statusMessage: string | null
@@ -73,7 +66,6 @@ export class McpTaskStore {
     return firstRow(sql`SELECT * FROM mcp_task WHERE id = ${id}`, rowSchema)
   }
 
-  /** A session's rows that are open, or that changed at `since` or later, the oldest first. */
   listForSession(sessionId: string, since: number): McpTaskRow[] {
     return rows(sql`
       SELECT * FROM mcp_task WHERE session_id = ${sessionId} AND (delivered_at IS NULL OR updated_at >= ${since})
@@ -81,7 +73,6 @@ export class McpTaskStore {
     `, rowSchema)
   }
 
-  /** Every open row: the work of a restart (§12.4). */
   open(): McpTaskRow[] {
     return rows(sql`SELECT * FROM mcp_task WHERE delivered_at IS NULL ORDER BY created_at`, rowSchema)
   }
@@ -94,16 +85,10 @@ export class McpTaskStore {
     `)
   }
 
-  /**
-   * Claims the one delivery of a row: true for the first caller only. One
-   * statement, so a second claim, after a restart or from a second path, is
-   * refused by the database (§12.4).
-   */
   claimDelivery(id: string, at: number): boolean {
     return runSql(sql`UPDATE mcp_task SET delivered_at = ${at} WHERE id = ${id} AND delivered_at IS NULL`) > 0
   }
 
-  /** Rows that ended more than `before` ago are only history: the list stops showing them. */
   prune(before: number): void {
     runSql(sql`DELETE FROM mcp_task WHERE delivered_at IS NOT NULL AND updated_at < ${before}`)
   }

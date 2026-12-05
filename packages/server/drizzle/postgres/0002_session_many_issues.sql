@@ -1,0 +1,1 @@
+DROP INDEX "resource_links_working_owner";

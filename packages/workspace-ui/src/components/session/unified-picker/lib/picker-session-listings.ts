@@ -9,20 +9,12 @@ import type { SearchQuery } from '@solus/contracts/search-query'
 import type { PickerSort } from './picker-search'
 import type { ConversationHit } from './picker-rows'
 
-/**
- * The picker's session listings (docs/plans/unified-search.md): the sessions a
- * query names and the hosts found, merged into one listing per session with
- * its best evidence, and the sessions no task claims that an empty query lists.
- */
 
 export interface TaskSession {
   task: Issue
   session: SidebarSessionChild
 }
 
-/** One listing of the Sessions section, before it is given its row index. A
- *  name hit is the better claim on relevance — it is the session's title — so
- *  the listing keeps its tier even once a content hit takes the row. */
 export type SessionListing =
   | {
       kind: 'session'
@@ -33,13 +25,11 @@ export type SessionListing =
       hitServerId?: string
       ts: number
       relevance: Relevance
-      /** The host's rank for the session. Lower is better. */
       rank?: number
       reason?: SessionSearchHit['reason']
     }
   | { kind: 'conversation'; meta: SessionMeta; hit?: ConversationHit; additionalMatches?: ConversationHit[]; hitServerId?: string; ts: number; relevance: Relevance; rank?: number; reason?: SessionSearchHit['reason'] }
 
-/** A host's passage as a row's evidence. None for a session found by its name. */
 function conversationHit(result: SessionSearchHit): ConversationHit | undefined {
   if (!result.snippet) return undefined
   return {
@@ -51,8 +41,6 @@ function conversationHit(result: SessionSearchHit): ConversationHit | undefined 
   }
 }
 
-/** Name hits by how well the name answers, then words found by the index's
- *  score, then the date; or the date alone. */
 export function compareListings(sort: PickerSort) {
   return (a: SessionListing, b: SessionListing): number => {
     if (sort === 'relevance') {
@@ -68,22 +56,15 @@ export function compareListings(sort: PickerSort) {
   }
 }
 
-/** Provider session IDs survive host copies; a draft is local to its host. */
 export function sessionIdentity(session: { serverId?: string | null; sessionId?: string | null; tabId?: string | null }): string {
   return session.sessionId ? `session:${session.sessionId}` : JSON.stringify([session.serverId ?? '', `tab:${session.tabId}`])
 }
 
-/** The listings under a query, in two groups. The rows in `named` are found
- *  on this client by their names, so they are ranked again on each keystroke
- *  and a host's answer only adds evidence to them, never a new place. The rows
- *  in `inMessages` are the sessions only a host found; they come later, so they
- *  are listed below every row in `named` and do not move it. */
 export interface MatchedSessions {
   named: SessionListing[]
   inMessages: SessionListing[]
 }
 
-/** Merge all evidence without changing the session's title, its place, or listing it twice. */
 export function matchedSessions(
   nameHits: readonly TaskSession[],
   unclaimed: readonly SessionListing[],
@@ -100,9 +81,6 @@ export function matchedSessions(
     const score = nameScore(session.label, search) + activityScore(ts, now, isDone(task))
     if (!byKey.has(key)) byKey.set(key, { kind: 'session', task, session, ts: session.lastActivityAt, relevance: { tier: 'name', score } })
   }
-  // A session no task claims is still called something. When the words are in
-  // its title, it is a name hit. The opening message its row shows when it has
-  // no title is what was said, not a name.
   for (const listing of unclaimed) {
     if (listing.kind !== 'conversation') continue
     const title = listing.meta.customTitle ?? ''
@@ -110,7 +88,6 @@ export function matchedSessions(
     const key = sessionIdentity(listing.meta)
     if (!byKey.has(key)) byKey.set(key, { ...listing, relevance: { tier: 'name', score: nameScore(title, search) + activityScore(listing.ts, now) } })
   }
-  // Ranked before any host evidence is merged, so a passage cannot move a row.
   const named = [...byKey.values()].sort(compareListings(sort))
   const found = new Map<string, SessionListing>()
   for (const result of conversations) {
@@ -126,8 +103,6 @@ export function matchedSessions(
   return { named, inMessages: sort === 'recency' ? [...found.values()].sort(compareListings(sort)) : [...found.values()] }
 }
 
-/** A listing for a session only a host found: by its words, or by a title or
- *  metadata this client does not hold. */
 function foundListing(result: SessionSearchResult, owner: TaskSession | undefined, search: SearchQuery, now: number): SessionListing {
   if (owner) {
     const ts = owner.session.lastActivityAt
@@ -142,11 +117,8 @@ function foundListing(result: SessionSearchResult, owner: TaskSession | undefine
   return { kind: 'conversation', meta: result.session, hit: conversationHit(result), ts, relevance }
 }
 
-/** Keep only one host's message IDs, and choose the best bounded passages. */
 function mergeSessionPassages(listing: SessionListing, result: SessionSearchResult, preferredHost: string): void {
   const hitServerId = result.session.serverId ?? ''
-  // Message row IDs belong to one host's index. Prefer the linked host;
-  // otherwise choose a stable source and never mix copied message IDs.
   const changesSource = listing.hitServerId !== undefined && listing.hitServerId !== hitServerId
   if (changesSource) {
     if (listing.hitServerId === preferredHost) return
@@ -165,7 +137,6 @@ function mergeSessionPassages(listing: SessionListing, result: SessionSearchResu
   listing.additionalMatches = ordered.slice(1, 3)
 }
 
-/** The sessions no task claims that the filters keep, as listings dated by their last activity. */
 export function unclaimedSessions(
   recent: readonly SessionMeta[],
   ownerBySessionId: ReadonlyMap<string, TaskSession>,

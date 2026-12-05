@@ -5,26 +5,12 @@
   import { cn } from "../../../lib/tw";
   import { Button } from "../button";
 
-  /**
-   * A command's output as the terminal showed it, in the theme's own terminal
-   * (`--solus-terminal-*`): the code panel's fill, mono, every line as
-   * printed, the colours the tool chose, and an error or warning line in its
-   * tone when the tool printed no colour. Wrapped so a long line stays in the
-   * pane; the caller sets the height it may take before it scrolls. Shared
-   * by a background command's wake and a device build's raw log.
-   */
   interface Props {
     output: string;
-    /** The panel's name for assistive technology. */
     label: string;
-    /** Earlier output was dropped: say so above the first line. */
     truncated?: boolean;
-    /** The command still writes: a cursor after the last line, and a word
-     *  while nothing has arrived. */
     active?: boolean;
-    /** Copy on the panel's corner. Off where the surface has its own copy. */
     copyable?: boolean;
-    /** The scrolling element, for a caller that follows new output. */
     scroller?: HTMLElement | null;
     class?: string;
   }
@@ -72,8 +58,6 @@
     {/if}
   </div>
   {#if copyable && output}
-    <!-- On the panel's corner, shown when the pointer is over it or it has
-         focus; a touch screen sees it always. -->
     <Button
       size="icon-xs"
       variant="ghost"

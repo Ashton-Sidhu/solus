@@ -17,23 +17,9 @@ import { accountApi, deferVaultRemoval, localRpc, profileMcpServer, removeHost }
 import { hostClient, registerHost, type SignedIn } from '../../src/cloud-sign-in'
 import { cookieOf, LAB_PROVIDER_CLIENT } from '../../src/local-cloud'
 
-/**
- * Signed in means the account (docs/plans/cloud-vault.md §2.5). alice's laptop is not
- * linked: she keeps a TypeSafe key and the key of an MCP server of her profile on it.
- * When she signs in (registers the host to her account), the host moves both into her
- * account vault and keeps no copy of any login of hers. Her second host reads both
- * from the account. GitHub, connected on the website (the cloud's own sign-in, with the
- * cloud's provider fixture in place of GitHub), reaches her host's GitHub reads. When
- * the account removes the host, the host keeps nothing for her. A token that is not a
- * person's delegated token (the hosts token the host worker sends) reads no provider
- * and no TypeSafe ref. The vault takes no agent login: Claude Code, Codex, and
- * Antigravity sign in on each machine.
- */
 
 const GITHUB: CredentialRef = { kind: 'provider', provider: 'github' }
-const TYPESAFE: CredentialRef = { kind: 'typesafe' }
 
-/** The files in the host's secret store that hold a person's credential: provider logins, TypeSafe, MCP tokens. */
 function personSecrets(host: CloudHost): string[] {
   const dir = join(host.dataDir, 'secrets')
   let names: string[] = []
@@ -42,7 +28,7 @@ function personSecrets(host: CloudHost): string[] {
   } catch {
     return []
   }
-  return names.filter((name) => /^(github-oauth|google-oauth|atlassian-oauth|typesafe|integration-token-.+)\.json$/.test(name))
+  return names.filter((name) => /^(github-oauth|google-oauth|atlassian-oauth|integration-token-.+)\.json$/.test(name))
 }
 
 async function vaultOf(ctx: CloudScenarioContext, alice: SignedIn): Promise<VaultConnection[]> {
@@ -53,14 +39,11 @@ async function vaultOf(ctx: CloudScenarioContext, alice: SignedIn): Promise<Vaul
 const holds = (connections: VaultConnection[], match: (ref: CredentialRef) => boolean) =>
   connections.some((connection) => match(connection.ref) && connection.status === 'connected')
 
-/** The renderer's context for a provider call with no project: the host's GitHub provider. */
 function noProject(): IpcContext {
   const session: Partial<SessionCtx> = { projectPath: '', workingDirectory: '' }
-  // SAFETY: `providerStatus` reads only `session.projectPath` and `session.workingDirectory`.
   return { session } as IpcContext
 }
 
-/** alice registers the host to her account and dials it as its remote owner; the host holds her personal delegation. */
 async function signInOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHost): Promise<{ hostId: string; owner: LabClient }> {
   const status = await registerHost(ctx, host, alice)
   if (!status.registration.registered) throw new Error('The host did not register')
@@ -80,16 +63,14 @@ async function signInOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudH
 
 export default cloudModeScenario('vault: signed in means the account', async (ctx) => {
   const alice = await ctx.signIn('alice')
-  const typesafeKey = `ts-lab-${Date.now().toString(36)}`
 
   ctx.step('alice\'s MCP server is in her profile; no key for it is in her vault')
   const mcp = await profileMcpServer(ctx, alice)
   const mcpRef: CredentialRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
   deferVaultRemoval(ctx, alice, 'the MCP key leaves alice\'s vault', mcpRef)
-  deferVaultRemoval(ctx, alice, 'the TypeSafe key leaves alice\'s vault', TYPESAFE)
-  ctx.check('her vault holds no key for the server and no TypeSafe key before the link', !holds(await vaultOf(ctx, alice), (ref) => (ref.kind === 'mcp' && ref.serverUrl === mcp.url) || ref.kind === 'typesafe'))
+  ctx.check('her vault holds no key for the server before the link', !holds(await vaultOf(ctx, alice), (ref) => ref.kind === 'mcp' && ref.serverUrl === mcp.url))
 
-  ctx.step('host A is not linked: its local owner keeps a TypeSafe key and the server\'s key on it')
+  ctx.step('host A is not linked: its local owner keeps the server\'s key on it')
   const hostA = await ctx.bootHost()
   const persona = ctx.stack.personas.alice
   const copy: AgentProfileCopy = { profile: { [agentProfileKeyOf(mcp.entry)]: mcp.entry }, skipped: [] }
@@ -97,34 +78,25 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
   const record = (await localRpc(hostA, persona, 'integrationList')).find((row) => row.url === mcp.url)
   if (!record) throw new Error('The pushed profile made no integration on host A')
   await localRpc(hostA, persona, 'integrationConnectSubmit', { id: record.id, value: mcp.key })
-  await localRpc(hostA, persona, 'typeSafeKeySet', typesafeKey)
-  ctx.check('host A keeps the TypeSafe key itself', (await localRpc(hostA, persona, 'typeSafeKeyStatus')).location === 'host')
   const before = personSecrets(hostA)
-  ctx.check('host A\'s store holds the TypeSafe key and the MCP key', before.includes('typesafe.json') && before.some((name) => name.startsWith('integration-token-')), JSON.stringify(before))
+  ctx.check('host A\'s store holds the MCP key', before.some((name) => name.startsWith('integration-token-')), JSON.stringify(before))
 
   ctx.step('alice signs in on host A: the host is linked to her account')
   const { hostId: hostIdA, owner: ownerA } = await signInOn(ctx, alice, hostA)
   const linked = await ctx.until(() => hostA.log().some((entry) => entry.msg === 'host_user_linked'), (yes) => yes, 20_000)
   ctx.check('host A\'s user is now her account', linked)
-  // (a) What could be uploaded is in her account now.
-  const uploaded = await ctx.until(() => vaultOf(ctx, alice), (connections) => holds(connections, (ref) => ref.kind === 'typesafe') && holds(connections, (ref) => ref.kind === 'mcp' && ref.serverUrl === mcp.url), 30_000)
-  ctx.check('her vault holds the TypeSafe key from host A', holds(uploaded, (ref) => ref.kind === 'typesafe'), JSON.stringify(uploaded.map((each) => each.ref)))
+  const uploaded = await ctx.until(() => vaultOf(ctx, alice), (connections) => holds(connections, (ref) => ref.kind === 'mcp' && ref.serverUrl === mcp.url), 30_000)
   ctx.check('her vault holds the MCP key from host A', holds(uploaded, (ref) => ref.kind === 'mcp' && ref.serverUrl === mcp.url))
   ctx.check('the cloud proved the uploaded MCP key with the server', mcp.fake.mcpAuthorizations.includes(`Bearer ${mcp.key}`))
-  // (b) The host keeps no copy.
   const after = await ctx.until(async () => personSecrets(hostA), (names) => names.length === 0, 10_000)
-  ctx.check('host A keeps no copy of any of her logins (provider, TypeSafe, MCP)', after.length === 0, JSON.stringify(after))
-  const statusA = await ownerA.rpc('typeSafeKeyStatus')
-  ctx.check('host A reads her TypeSafe key from the account', statusA.location === 'account' && statusA.source === 'saved', JSON.stringify(statusA))
+  ctx.check('host A keeps no copy of any of her logins (provider, MCP)', after.length === 0, JSON.stringify(after))
   const rowA = (await ownerA.rpc('integrationConnectionList')).find((row) => row.integrationId === record.id)
   ctx.check('host A\'s connection row reads from the account', rowA?.source === 'cloud' && rowA.status === 'connected', JSON.stringify(rowA))
 
-  ctx.step('host B reads both from her account')
+  ctx.step('host B reads the server key from her account')
   const seen = mcp.fake.mcpAuthorizations.length
   const hostB = await ctx.bootHost()
   const { owner: ownerB } = await signInOn(ctx, alice, hostB)
-  const statusB = await ctx.until(() => ownerB.rpc('typeSafeKeyStatus'), (status) => status.location === 'account' && status.source === 'saved', 20_000)
-  ctx.check('host B reads her TypeSafe key from the account', statusB.location === 'account' && statusB.source === 'saved', JSON.stringify(statusB))
   await ctx.until(() => ownerB.rpc('agentProfilePull').then(() => true, () => false), (pulled) => pulled, 20_000)
   const recordB = (await ownerB.rpc('integrationList')).find((row) => row.url === mcp.url)
   ctx.check('host B has the server from her profile', recordB !== undefined)
@@ -152,8 +124,8 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
   ctx.check('her host reads GitHub from the account', github.connected && github.login === LAB_PROVIDER_CLIENT.githubLogin, JSON.stringify(github))
   ctx.check('host A still keeps no copy', personSecrets(hostA).length === 0, JSON.stringify(personSecrets(hostA)))
 
-  ctx.step('a token that is not her delegated token reads no provider and no TypeSafe ref')
-  for (const ref of [GITHUB, TYPESAFE]) {
+  ctx.step('a token that is not her delegated token reads no provider or MCP key')
+  for (const ref of [GITHUB, mcpRef]) {
     const response = await fetch(new URL(VAULT_PATH, ctx.stack.origin), {
       method: 'POST',
       headers: { authorization: 'Bearer lab-hosts-token', 'content-type': 'application/json' },
@@ -162,10 +134,8 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
     ctx.check(`the executor route refuses the hosts token for ${ref.kind}`, response.status === 401, String(response.status))
   }
 
-  // A provider subscription login stays on the machine where the person signed in
-  // (docs/plans/provider-terms-compliance.md §3.5): the vault takes no agent login.
   ctx.step('the vault keeps no agent login')
-  ctx.check('her vault has no agent login', (await vaultOf(ctx, alice)).every((connection) => ['provider', 'mcp', 'typesafe'].includes(connection.ref.kind)))
+  ctx.check('her vault has no agent login', (await vaultOf(ctx, alice)).every((connection) => ['provider', 'mcp'].includes(connection.ref.kind)))
   const seatSave = await accountApi(ctx.stack, alice, VAULT_PATH, { method: 'PUT', body: { ref: { kind: 'seat', provider: 'claude-code' }, key: '{}' } })
   ctx.check('the vault refuses a seat ref', seatSave.status >= 400 && seatSave.status < 500, String(seatSave.status))
   const seatRoute = await fetch(new URL('/v1/vault/seats', ctx.stack.origin), { headers: { authorization: 'Bearer lab-hosts-token' } })
@@ -179,8 +149,6 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
   const unlinked = await ctx.until(() => restarted.log().some((entry) => entry.msg === 'host_user_unlinked'), (yes) => yes, 30_000)
   ctx.check('host A\'s user is local again', unlinked)
   ctx.check('host A keeps no credential of hers', personSecrets(restarted).length === 0, JSON.stringify(personSecrets(restarted)))
-  const local = await localRpc(restarted, persona, 'typeSafeKeyStatus')
-  ctx.check('the local owner has no TypeSafe key on host A', local.location === 'host' && local.source === null, JSON.stringify(local))
   const rows = await localRpc(restarted, persona, 'integrationConnectionList')
   ctx.check('the local owner has no MCP connection on host A', rows.length === 0, JSON.stringify(rows))
   const githubAfter = await localRpc(restarted, persona, 'providerStatus', noProject())

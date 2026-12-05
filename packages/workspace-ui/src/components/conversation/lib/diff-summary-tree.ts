@@ -1,14 +1,7 @@
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import { repositoryOfSummaryFile, type SummaryRepository } from './change-repositories'
 
-/**
- * §9 — the diff summary folds by directory rather than growing, so a sweep
- * across 300 files is still a handful of rows. The fold is a real directory
- * tree: chains of single-child folders collapse into one row, so a change
- * buried under `src/renderer/components` costs one row rather than three.
- */
 
-/** Files shown inside one folder before it offers its own "show more". */
 export const NESTED_ROWS = 8
 
 export interface DiffFileNode {
@@ -22,11 +15,8 @@ export interface DiffFileNode {
 
 export interface DiffFolderNode {
   kind: 'folder'
-  /** Full directory path — the identity the expanded set is keyed on. */
   path: string
-  /** What the row shows: several segments once a single-child chain compresses. */
   label: string
-  /** Set on the folder that stands for one repository of the change: that repository's folder on the host. */
   repositoryPath?: string
   folders: DiffFolderNode[]
   files: DiffFileNode[]
@@ -61,16 +51,6 @@ function childFolder(folder: DiffFolderNode, path: string, label: string): DiffF
   return child
 }
 
-/**
- * Join known changed paths against git's counts. Turn summaries have no
- * transcript-owned path list, so their paths come directly from the stats.
- *
- * `repositories` are those of a session that works in more than one
- * (docs/plans/codebases.md §8). Each file then goes below a folder with its
- * repository's name, so the reader sees which repository a file is in, and
- * `../api/src/a.ts` reads `api/src/a.ts`. A file keeps its own path as its
- * identity: that is what opens its diff.
- */
 export function buildDiffSummaryTree(
   changedFiles: string[] | undefined,
   stats: ChangedFileStat[],
@@ -88,7 +68,6 @@ export function buildDiffSummaryTree(
     let folder = root
     let prefix = ''
     if (inRepository) {
-      // The working directory has no path in front of its files: `.` keeps its folder apart from the root.
       prefix = inRepository.repository.prefix || '.'
       folder = childFolder(root, prefix, inRepository.repository.name)
       folder.repositoryPath = inRepository.repository.path
@@ -120,8 +99,6 @@ export function buildDiffSummaryTree(
   }
 }
 
-/** A folder that only ever contains one folder tells the reader nothing on its
- *  own line, so it merges into its child: `src` + `renderer` → `src/renderer`. */
 function compress(folder: DiffFolderNode): void {
   for (const child of folder.folders) compress(child)
   if (folder.path === '' || folder.files.length > 0 || folder.folders.length !== 1) return
@@ -132,11 +109,6 @@ function compress(folder: DiffFolderNode): void {
   folder.files = only.files
 }
 
-/** The root can't merge into a child the way an inner folder does, so a change
- *  entirely under one branch would open on a row everything is under. Lift that
- *  branch's fork up instead: `src` holding only `main/git` and `renderer/lib`
- *  becomes those two rows, prefixed. A branch with files of its own is a real
- *  row and stays. */
 function lift(root: DiffFolderNode): void {
   while (root.folders.length === 1 && root.files.length === 0) {
     const only = root.folders[0]
@@ -162,11 +134,6 @@ function countFolders(folder: DiffFolderNode): number {
   return folder.folders.reduce((n, child) => n + 1 + countFolders(child), 0)
 }
 
-/**
- * The tree as the flat row list the card renders. Folders outside `expanded`
- * contribute one row; a folder holding more than `NESTED_ROWS` files keeps the
- * tail behind its own "more" row unless the user asked for all of it.
- */
 export function flattenDiffTree(
   tree: DiffTree,
   expanded: ReadonlySet<string>,
@@ -187,7 +154,6 @@ export function flattenDiffTree(
   return rows
 }
 
-/** Added/removed split of a folder's row bar, as percentages. */
 export interface ChangeRatio {
   added: number
   removed: number
@@ -200,20 +166,16 @@ export function changeRatio(folder: { additions: number; deletions: number }): C
   return { added, removed: 100 - added }
 }
 
-/** A turn's totals from its snapshot: what a closed card shows before it reads files. */
 export interface DiffTotals {
   files: number
   additions: number
   deletions: number
 }
 
-/** What the card's count line says. */
 export interface DiffCountLine extends DiffTotals {
-  /** Zero until the files are read: a snapshot does not name folders. */
   folders: number
 }
 
-/** The count line from the files read, else from the turn's snapshot totals. */
 export function diffCountLine(tree: DiffTree, totals: DiffTotals | null): DiffCountLine {
   if (tree.total > 0 || !totals) return { files: tree.total, folders: tree.folderCount, additions: tree.additions, deletions: tree.deletions }
   return { ...totals, folders: 0 }

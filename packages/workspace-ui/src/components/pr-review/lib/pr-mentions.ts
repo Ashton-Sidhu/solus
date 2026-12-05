@@ -9,12 +9,6 @@ export interface PrMentionSources {
   candidates: readonly PrReviewerCandidate[]
 }
 
-/**
- * The accounts `@` offers on a pull request, in GitHub's order: the people
- * already in it (the author, the reviewers, the thread authors, newest first),
- * then the repository's collaborators. Each login once; teams and bot accounts
- * are not offered.
- */
 export function prMentionAccounts(sources: PrMentionSources): CodeHostAccount[] {
   const threadAuthors = sources.threads
     .flatMap((thread) => thread.comments)
@@ -36,7 +30,6 @@ export function prMentionAccounts(sources: PrMentionSources): CodeHostAccount[] 
   })
 }
 
-/** The part of the pull request store the first `@` reads from. */
 export interface PrMentionStore {
   reviewers?: PrReviewer[]
   reviewerCandidates?: PrReviewerCandidate[]
@@ -45,11 +38,6 @@ export interface PrMentionStore {
   loadReviewerCandidates(): Promise<PrReviewerCandidate[]>
 }
 
-/**
- * Reads the reviewers and the candidates into the store only when no surface
- * has read them yet. The reviewer rail loads them into the same store, so
- * `@` never asks the host a second time.
- */
 export function warmPrMentions(pullRequest: PrMentionStore): void {
   if (!pullRequest.reviewers) void pullRequest.loadReviewers().catch(() => {})
   if (!pullRequest.reviewerCandidates && pullRequest.capabilities.reviewerCandidates) {

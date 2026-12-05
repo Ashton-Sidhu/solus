@@ -8,14 +8,8 @@ import { sessionListStore } from '../../../contexts/workspace/session-list.store
 import { runHost } from '../../../contexts/workspace/run-location'
 import { agentLabel } from '../../../lib/agentAvailability'
 
-/**
- * The names a session's sync card uses: the host the session comes from (the
- * one with its newest turn), the run host, and the agent. A host this client
- * cannot name is called by its role, never by an id.
- */
 export function sessionSyncNames(input: {
   runServerId: string
-  /** The host with the newest turn, as the session list store answers. */
   newestServerId: string | null
   labelOf(serverId: string): string | undefined
   provider: string
@@ -29,8 +23,6 @@ export function sessionSyncNames(input: {
   }
 }
 
-/** A host's name. The catalog names a host that is offline too, which is
- *  when a card needs it most. */
 export function knownHostLabel(serverId: string): string | undefined {
   serverId = serverConnections.resolveId(serverId)
   if (serverId === LOCAL_SERVER_ID) return serversStore.localHostName || undefined
@@ -38,8 +30,6 @@ export function knownHostLabel(serverId: string): string | undefined {
     ?? serverConnections.connectionFor(serverId)?.target.label
 }
 
-/** A status card as a session keeps it: a sync card names its hosts and agent
- *  when it arrives; every other card is kept as it came. */
 export function presentedStatusCard(session: Pick<Session, 'id' | 'run'>, card: StatusCardState): StatusCardState {
   const runServerId = serverConnections.resolveId(runHost(session.run))
   return sessionSyncCardView(card, sessionSyncNames({

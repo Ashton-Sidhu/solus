@@ -30,7 +30,6 @@ export type BasicAuthEventParams =
   | z.input<typeof authNavigationSchema>
   | z.input<typeof authRequiredSchema>
 
-/** Playwright's raw protocol and channel diagnostics can print command arguments. */
 export function playwrightLogsProtocol(debug: string): boolean {
   const patterns = debug.split(/[\s,]+/).filter(Boolean)
   return ['pw:protocol', 'pw:channel', 'pw:server:channel'].some((name) =>
@@ -38,7 +37,6 @@ export function playwrightLogsProtocol(debug: string): boolean {
     !patterns.some((pattern) => pattern.startsWith('-') && matchesGlob(name, pattern.slice(1))))
 }
 
-/** A Chromium request can wait for a person without holding the registry's driver queue. */
 export class BrowserBasicAuth {
   frameId: string | undefined
   listener: ((open: BrowserBasicAuthChallenge | null) => void) | undefined
@@ -147,7 +145,6 @@ export class BrowserBasicAuth {
       await this.send('Fetch.continueWithAuth', { requestId, authChallengeResponse })
       return true
     } catch {
-      // Protocol errors for this command must never cross into RPC errors or logs.
       return false
     }
   }

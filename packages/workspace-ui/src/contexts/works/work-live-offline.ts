@@ -2,13 +2,6 @@ import type * as Y from 'yjs'
 import { z } from 'zod'
 import type { LiveOfflineStore } from './work-live-doc.svelte'
 
-/**
- * The device copy of the works open live (docs/plans/work-review-and-live-editing.md,
- * phase 3c): one IndexedDB database per host and work, which every client —
- * desktop, web, and the phone — has. Edits stay there until the host confirms
- * them, across restarts. A small list in local storage names the works that
- * still hold unsent edits, so signing out or removing a host can ask first.
- */
 
 const UNSENT_KEY = 'solus.workLive.unsent'
 const storedValue = z.union([z.string(), z.number()]).optional()
@@ -17,10 +10,8 @@ export function liveDatabaseName(hostKey: string, workId: string): string {
   return `solus-work-live:${hostKey}:${workId}`
 }
 
-// y-indexeddb brings Yjs. Sign-out and host removal read this module, so it
-// loads y-indexeddb only when a device copy is opened or deleted.
 
-/** The device copy, where IndexedDB exists; null elsewhere (a test, a locked-down browser). */
+
 export async function indexedDbOffline(name: string): Promise<((doc: Y.Doc) => LiveOfflineStore) | null> {
   if (!('indexedDB' in globalThis)) return null
   const { IndexeddbPersistence } = await import('y-indexeddb')
@@ -35,7 +26,6 @@ export async function indexedDbOffline(name: string): Promise<((doc: Y.Doc) => L
   }
 }
 
-/** A work whose device copy holds edits the host has not confirmed. */
 export interface UnsentLiveWork {
   database: string
   serverId: string
@@ -70,7 +60,6 @@ export function recordUnsentLiveWork(work: UnsentLiveWork): void {
   localStorage.setItem(UNSENT_KEY, JSON.stringify(next))
 }
 
-/** Delete the device copies of one host's works (or every host's), unsent edits included. */
 export async function clearLiveWorks(serverId?: string): Promise<void> {
   const cleared = unsentLiveWorks(serverId)
   if (cleared.length === 0) return

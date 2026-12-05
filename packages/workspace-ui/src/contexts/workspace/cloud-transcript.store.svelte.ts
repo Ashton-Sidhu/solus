@@ -10,7 +10,9 @@ import { INITIAL_HISTORY_TURNS, sameHistoryPage, sessionHistoryReader } from '@s
 import {
   readSessionCloudPage,
   sessionCloudReadSource,
+  sessionCloudReadFailure,
   sessionCloudReadView,
+  type SessionCloudReadFailure,
   type SessionCloudReadProgress,
   type SessionCloudReadView,
   type SessionTurnDiffView,
@@ -25,28 +27,22 @@ import { runDirectoryName } from './run-location'
 import { loadSessionTranscript } from './session-transcript'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
-/** A turn of the cloud copy that has a diff: its index in the mirror, and when it ended. */
 export interface CloudTurn {
   index: number
   timestamp: number
 }
 
-/** The cloud copy of one session, as this client read it. */
 class CloudTranscript implements SessionCloudReadProgress {
   status = $state<SessionCloudReadProgress['status']>('loading')
-  error = $state<string | null>(null)
+  failure = $state<SessionCloudReadFailure | null>(null)
   hasNewerRows = $state(false)
-  /** The turns of the pages read that have a diff. */
   readonly turns = $state<CloudTurn[]>([])
   readonly diffs = new SvelteMap<number, SessionTurnDiffView>()
-  /** When the newest row of the copy was written: a row after it is a live turn. */
   newestRowAt = 0
-  /** Stops the watch for newer rows. */
   stopWatch: () => void = () => {}
   private readonly indexes = new Set<number>()
   constructor(readonly apiServerId: string) {}
 
-  /** Keep the turn diffs a page names. A page read twice changes nothing. */
   notePage(page: SessionHistoryPage): void {
     for (const diff of page.turnDiffs ?? []) {
       if (this.indexes.has(diff.turnIndex)) continue
@@ -56,72 +52,43 @@ class CloudTranscript implements SessionCloudReadProgress {
   }
 }
 
-/**
- * The Solus API connection that reads a session's copy. The mirror holds a
- * session whatever its session repository says, so no repository fact is
- * needed: the connection that gave facts for the session, else its record home
- * when that is a Solus API, else a Solus API connection of this client (a
- * personal session is in its owner's scope there). Null: this client has none.
- */
 export function copyApiServerFor(factsServerId: string | null, homeServerId: string | null, readyApiServerId: () => string | null): string | null {
   if (factsServerId) return factsServerId
   return homeServerId && isSolusApiId(homeServerId) ? homeServerId : readyApiServerId()
 }
 
-/** The page a materialized cloud page becomes in the tab. */
 export interface CloudTranscriptPage {
   messages: Message[]
   before?: string | null
   pendingMessages?: WireSessionLoadMessage[]
 }
 
-/** What the cloud copy reads and calls. Replaced in tests. */
 export interface CloudTranscriptDeps {
   sessionFor(tabId: string): Session | undefined
-  /** The Solus API connection to ask for a session's copy (`copyApiServerFor`); null when this client has none. */
   apiServerFor(session: Pick<Session, 'id' | 'organizationId'>): string | null
-  /** Where the session last ran, to decide whether an online run host holds it. */
   cloudHeadFor(sessionId: string): SessionCloudHead | null
   hostTurnsFor(sessionId: string): SessionHostTurns
-  /** Whether the control plane keeps session copies, when this client knows it and it decides whether the mirror has the session. */
   isCloudSyncOn(session: Session): boolean | undefined
-  /** False when the organization of the session keeps its sessions on their hosts: Solus Cloud has no copy of it, and the Solus API is not asked. */
   savesSessionsToCloud(session: Pick<Session, 'organizationId'>): boolean
   readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string; find?: HistoryFindRequest; replyLayout?: boolean }): Promise<SessionHistoryPage>
   cachedPage?(apiServerId: string, request: { sessionId: string; provider: AgentId }): SessionHistoryPage | null
   readDiff(apiServerId: string, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
-  /** Hear when the mirror gets rows or a turn diff of a session (`session.transcriptChanged`). Answers the stop. */
   watchRows(apiServerId: string, sessionId: string, onNewerRows: () => void): () => void
-  /** Build the tab's messages from a page, as a host's page is built. */
   materialize(tabId: string, session: Session, apiServerId: string, page: SessionHistoryPage): Promise<CloudTranscriptPage>
   rebuildAgentConversations(session: Session): void
 }
 
-/** The state a conversation draws, and whether it must read the cloud copy first. */
 export interface CloudTranscriptState {
   view: SessionCloudReadView | null
   shouldRead: boolean
 }
 
-/**
- * The cloud copy of each session that no host shows
- * (docs/plans/portable-sessions-cloud.md, Phase 5B, "The mirror for readers"). It
- * reads the copy from the Solus API, which answers it from the transcript
- * mirror, one page of turns at a time, newest first, into the tab's own
- * messages, so the usual conversation draws it. Older pages read through the
- * tab's history paging (`reader`). Each read checks that its copy and its tab
- * are still the ones it started for, so a host's rows that arrive first win,
- * and `release` drops every read in flight. Rows that arrive in the mirror
- * later make the copy stale; only the reader's action reads it again, because
- * a new read resets the scroll.
- */
 export class CloudTranscriptStore {
   private readonly copies = new SvelteMap<string, CloudTranscript>()
   private readonly prefetching = new Set<string>()
 
   constructor(private readonly deps: CloudTranscriptDeps) {}
 
-  /** Warm the first cloud page of a listed session into the history cache before its tab opens. */
   prefetchListed(listed: { sessionId: string; organizationId?: string; provider?: AgentId }): void {
     if (this.copies.has(listed.sessionId) || this.prefetching.has(listed.sessionId)) return
     const target = { id: listed.sessionId, organizationId: listed.organizationId ?? null }
@@ -135,12 +102,10 @@ export class CloudTranscriptStore {
       .finally(() => { this.prefetching.delete(listed.sessionId) })
   }
 
-  /** Whether the tab of this session shows (or reads) its cloud copy. */
   shows(sessionId: string): boolean {
     return this.copies.has(sessionId)
   }
 
-  /** The turns of the cloud copy on screen, for their diffs. */
   turnsFor(sessionId: string): readonly CloudTurn[] {
     return this.copies.get(sessionId)?.turns ?? []
   }
@@ -149,7 +114,6 @@ export class CloudTranscriptStore {
     return this.copies.get(sessionId)?.diffs.get(turnIndex)
   }
 
-  /** What the conversation of `session` shows, with its run host as named. */
   stateFor(session: Session, runServerId: string, isRunHostAway: boolean): CloudTranscriptState {
     const copy = this.copies.get(session.id)
     const hasStarted = hasSessionStarted(session)
@@ -157,30 +121,29 @@ export class CloudTranscriptStore {
     const source = sessionCloudReadSource({
       hasStarted,
       hasHostRows,
-      // The connection is looked for only when the rule reads it: a started session with no host rows.
       isSignedIn: !hasStarted || hasHostRows || this.deps.apiServerFor(session) !== null,
       runServerId,
       isRunHostAway,
-      // A host that is not the session's machine has no copy of an organization session.
       isHostReadUnavailable: session.readOnlyReason === RUNNER_NOT_HERE_READ_ONLY_REASON,
       runTurn: this.deps.hostTurnsFor(session.id).of(runServerId),
       cloud: this.deps.cloudHeadFor(session.id),
     })
-    // No host shows the session, and its organization keeps its sessions on their hosts: there is no copy to read.
     if (source !== null && !copy && !this.deps.savesSessionsToCloud(session)) return { view: { kind: 'sync-off' }, shouldRead: false }
     const isLive = session.status !== 'idle' && session.status !== 'completed'
     const hasLiveRows = isLive || (!!copy && (session.messages.at(-1)?.timestamp ?? 0) > copy.newestRowAt)
     return {
       view: sessionCloudReadView({
         source, read: copy ?? null, messageCount: session.messages.length, isTurnLive: hasLiveRows,
-        // While the machine the tab is on is away, the control plane's config says why the mirror has no row.
         isCloudSyncOn: isRunHostAway ? this.deps.isCloudSyncOn(session) : undefined,
       }),
       shouldRead: source === 'cloud' && !copy,
     }
   }
 
-  /** Read the newest turns of the copy into a tab that shows nothing yet. */
+  showsAwayHostCard(session: Session, runServerId: string): boolean {
+    return session.messages.length === 0 && this.stateFor(session, runServerId, true).view !== null
+  }
+
   async open(tabId: string): Promise<void> {
     const session = this.deps.sessionFor(tabId)
     if (!session || this.copies.has(session.id) || session.messages.length > 0) return
@@ -189,7 +152,6 @@ export class CloudTranscriptStore {
     if (!apiServerId) return
     const copy = new CloudTranscript(apiServerId)
     this.copies.set(session.id, copy)
-    // From before the read: a row that arrives while the page is read may not be in it.
     copy.stopWatch = this.deps.watchRows(apiServerId, session.id, () => { copy.hasNewerRows = true })
     const isStale = () => this.copies.get(session.id) !== copy || this.deps.sessionFor(tabId) !== session
     const cached = await this.seedCached(tabId, session, copy, apiServerId, isStale)
@@ -199,13 +161,12 @@ export class CloudTranscriptStore {
       if (isStale() || (cached && sameHistoryPage(cached, page))) return
       const transcript = await this.deps.materialize(tabId, session, apiServerId, page)
       if (isStale()) return
-      // A host's rows landed first: they are the conversation.
       if (!cached && session.messages.length > 0) { this.release(session.id); return }
       this.applyTranscript(session, copy, transcript)
     } catch (error) {
       if (isStale() || cached) return
-      // The state says so in plain words; the cause is for the console.
       console.warn('[Solus] The cloud copy of the session did not load.', error)
+      copy.failure = error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null }
       copy.status = 'error'
     }
   }
@@ -238,7 +199,6 @@ export class CloudTranscriptStore {
     copy.status = 'ready'
   }
 
-  /** Read the copy again from its newest turn: after an error, or when the mirror has newer rows. */
   async reload(tabId: string): Promise<void> {
     const session = this.deps.sessionFor(tabId)
     if (!session || !this.copies.has(session.id)) return
@@ -250,13 +210,11 @@ export class CloudTranscriptStore {
     await this.open(tabId)
   }
 
-  /** A host's conversation takes the copy's place, or its tab closed: every read in flight is dropped. */
   release(sessionId: string): void {
     this.copies.get(sessionId)?.stopWatch()
     this.copies.delete(sessionId)
   }
 
-  /** Where the tab's older pages come from while it shows the copy. */
   reader(session: Session) {
     const copy = this.copies.get(session.id)
     if (!copy) return null
@@ -273,7 +231,6 @@ export class CloudTranscriptStore {
     }
   }
 
-  /** Read the diff of one turn of the copy, once; a failed read can be tried again. */
   async loadDiff(sessionId: string, turnIndex: number): Promise<void> {
     const copy = this.copies.get(sessionId)
     const known = copy?.diffs.get(turnIndex)
@@ -288,14 +245,12 @@ export class CloudTranscriptStore {
   }
 
   private async readPage(session: Session, copy: CloudTranscript, before: string | undefined): Promise<SessionHistoryPage> {
-    // The Solus API reads the mirror, which needs no provider.
     const page = await this.deps.readPage(copy.apiServerId, { sessionId: session.id, provider: session.run.provider ?? 'claude-code', before })
     if (this.copies.get(session.id) === copy) copy.notePage(page)
     return page
   }
 }
 
-/** The cloud copy's reads, bound to this client's connections and one workspace. */
 export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): CloudTranscriptDeps {
   return {
     sessionFor: (tabId) => workspace.sessionFor(tabId),
@@ -306,7 +261,6 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
     ),
     cloudHeadFor: (sessionId) => sessionListStore.cloud.headFor(sessionId),
     hostTurnsFor: (sessionId) => sessionListStore.hostTurnsFor(sessionId),
-    // The organization's own answer (`savesSessionsToCloud`) covers an organization session.
     isCloudSyncOn: (session) => recordHomeOf(session) ? undefined : hostCatalog.cloudKeepsSessions(),
     savesSessionsToCloud: (session) => {
       const { organizationId } = session
@@ -337,7 +291,6 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
   }
 }
 
-/** A Solus API connection of this client that is ready: the one of the window's organization first. */
 function readySolusApiId(): string | null {
   const isReady = (serverId: string) => serversStore.readinessFor(serverId).readiness === 'ready'
   const active = serversStore.activeCloudServerId

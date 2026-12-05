@@ -66,7 +66,6 @@ const isPrivateIpv4Address = (parts: readonly number[]): boolean =>
 const isSpecialPurposeIpv4Address = (parts: readonly number[]): boolean =>
   isPrivateIpv4Address(parts) ||
   parts[0]! >= 224 ||
-  // Suppress the entire protocol-assignment block, including public .9/.10, to avoid disclosing special-purpose addresses.
   (parts[0] === 192 && parts[1] === 0 && parts[2] === 0) ||
   (parts[0] === 192 && parts[1] === 0 && parts[2] === 2) ||
   (parts[0] === 192 && parts[1] === 88 && parts[2] === 99) ||
@@ -79,7 +78,6 @@ export const isLocalLoopbackHost = (host: string): boolean => {
   return parseIpv4Address(normalized)?.[0] === 127;
 };
 
-/** MagicDNS or fd7a:115c:a1e0::/48 identifies Tailscale; shared 100.64.0.0/10 addresses alone do not. */
 export const isTailnetHost = (host: string): boolean => {
   const normalized = normalizeHostname(host);
   if (normalized.endsWith(".ts.net")) return true;
@@ -117,7 +115,6 @@ export const isPrivateNetworkHost = (host: string): boolean => {
   );
 };
 
-// Includes private TLDs from RFC 6762 Appendix G.
 const PRIVATE_FAVICON_TLDS = [
   ".alt",
   ".corp",
@@ -135,7 +132,6 @@ const PRIVATE_FAVICON_TLDS = [
 const INTERNAL_HOST_LABELS: ReadonlySet<string> = new Set(["corp", "internal", "intranet"]);
 
 export const isPublicFaviconHost = (host: string): boolean => {
-  // One trailing DNS dot is valid; repeated dots can conceal legacy numeric addresses.
   if (host.endsWith("..")) return false;
   const normalized = normalizeHostname(host);
   if (isPrivateNetworkHost(normalized)) return false;
@@ -146,7 +142,6 @@ export const isPublicFaviconHost = (host: string): boolean => {
   ) {
     return false;
   }
-  // Public domains can contain internal service labels; keep them off third-party requests.
   if (normalized.split(".").some((label) => INTERNAL_HOST_LABELS.has(label))) return false;
   const ipv4 = parseIpv4Address(normalized) ?? parseIpv4MappedIpv6Address(normalized);
   if (ipv4) return !isSpecialPurposeIpv4Address(ipv4);
@@ -179,7 +174,6 @@ export const isPublicFaviconHost = (host: string): boolean => {
 export const isWildcardHost = (host: string | undefined): boolean =>
   host === "0.0.0.0" || host === "::" || host === "[::]";
 
-/** An unset, loopback, or wildcard bind host shares the port that `localhost` clients reach. */
 export const listensOnLoopback = (host: string | undefined): boolean =>
   host === undefined || host === "" || isWildcardHost(host) || isLocalLoopbackHost(host);
 

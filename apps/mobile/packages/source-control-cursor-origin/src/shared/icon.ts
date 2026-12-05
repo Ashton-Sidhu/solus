@@ -1,6 +1,5 @@
 import type { SourceControlIcon } from "@t3tools/source-control-core/shared/definition";
 
-/** The Cursor mark, drawn in the text colour like GitHub's. */
 export const icon: SourceControlIcon = {
   viewBox: "0 0 466.73 532.09",
   paths: [

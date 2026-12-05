@@ -5,8 +5,6 @@ import { isOpenExchange, senderSessionOf, type Exchange } from './exchange'
 import type { ExchangeLedger } from './exchange-ledger'
 import type { ParentDelivery } from './parent-delivery'
 
-/** Restore queued dependencies and reports before accepting new work. Provider
- * runs with an uncertain outcome are interrupted, never automatically retried. */
 export function recoverExchanges(
   runtime: Pick<OrchestratedRuntime, 'queuedExchanges'>,
   ledger: ExchangeLedger,
@@ -32,7 +30,6 @@ export function recoverExchanges(
   }
   for (const exchange of ledger.exchanges.values()) {
     if (!ledger.restoredExchangeIds.has(exchange.exchangeId) || !isOpenExchange(exchange)) continue
-    // A session on another host did not stop with this host: that host says where its exchange stands.
     if (exchange.targetHostId) continue
     const queued = queues.find((queue) => queue.exchangeIds.includes(exchange.exchangeId) && !queue.started)
     if (queued) {

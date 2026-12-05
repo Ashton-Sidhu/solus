@@ -2,20 +2,11 @@ import { z } from 'zod'
 import { GoogleSolusServer } from './google'
 import { solusTool, vendorJson } from './solus-server'
 
-/**
- * Google Search Console as a Solus MCP server
- * (docs/plans/mcp-integrations.md §13.6). The tools are the ones agents use
- * most — sites, search performance, URL inspection, and sitemaps — over the
- * Search Console API, which serves the Webmasters v3 paths and the URL
- * Inspection v1 path from one host.
- */
 
 const API = 'https://searchconsole.googleapis.com'
 
-/** `webmasters` reads performance and inspects URLs, and submits and deletes sitemaps. */
 export const GOOGLE_SEARCH_CONSOLE_SCOPES = ['https://www.googleapis.com/auth/webmasters'] as const
 
-/** Search analytics rows stop here, below the API's 25,000, so an answer fits one tool result. */
 const ROW_LIMIT_MAX = 1000
 
 const siteUrl = z.string().min(1).describe('A property from list_sites: a URL-prefix property such as https://example.com/ (with the trailing slash), or a domain property such as sc-domain:example.com.')

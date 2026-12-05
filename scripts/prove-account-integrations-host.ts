@@ -1,4 +1,3 @@
-/** Used by solus-cloud's isolated OAuth browser proof. Synthetic accounts and an isolated mock host only. */
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,9 +10,7 @@ import { hostAudience, hostRegistrationSchema } from '@solus/contracts/uplink'
 
 interface ProofOptions {
   origin: string
-  /** The person's website session as a `cookie` header; it approves the desktop's sign-in. */
   sessionCookie: string
-  /** The ticket for the desktop owner's account identity. */
   ticket: string
   entry: string
 }
@@ -26,11 +23,6 @@ const statusSchema = z.object({ connected: z.boolean() })
 
 const DESKTOP_REDIRECT = 'http://127.0.0.1:53123/callback'
 
-/**
- * The person's access token for one host, as the desktop gets it
- * (docs/adr/0001-standard-authentication.md §2.2 rule 1): authorization code + PKCE
- * approved by the website session, then a refresh that names the host's resource.
- */
 async function personAccessToken(options: ProofOptions, hostId: string): Promise<string> {
   const token = async (form: Record<string, string>) => {
     const response = await fetch(`${options.origin}/api/auth/oauth2/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) })
@@ -59,9 +51,7 @@ export async function accountIntegrationHostProof(options: ProofOptions) {
   })
   let socket: DialedHostSocket | null = null
   try {
-    // The control plane named the host when it enrolled.
     const { hostId } = registrationRecordSchema.parse(JSON.parse(readFileSync(join(host.dataDir, 'host-registration.json'), 'utf8'))).registration
-    // The person's access token is the socket's one credential (plan §3 rule 4).
     const accessToken = await personAccessToken(options, hostId)
     const dialed = await dialHostSocket(host.localUrl, { credential: { kind: 'access-token', token: accessToken }, clientInstanceId: `account-proof-${crypto.randomUUID()}` })
     if (!dialed.ok) throw new Error(`The host refused the socket: ${dialed.code ?? dialed.message}`)

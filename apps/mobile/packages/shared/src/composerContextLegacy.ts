@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 
 import { formatComposerContextReference } from "./composerContextReferences.ts";
 
-/** Converts in memory on read; never rewrites event history. */
 
 export interface UpgradedLegacyContext {
   text: string;
@@ -154,7 +153,6 @@ function elementRecord(entry: ParsedEntry, index: number): ElementContextRecord 
 
 function previewRecord(body: string, index: number): PreviewAnnotationContextRecord | null {
   const lines = body.split("\n");
-  // Preserve multiline comments, including blank lines and markup, until the next field or context block.
   const FIELD_PREFIXES = ["Preview annotation:", "Id: ", "Page: ", "Comment: ", "Targets: "];
   const BLOCK_DELIMITER =
     /^<\/?(?:terminal_context|element_context|preview_annotation|review_comment)\b/;
@@ -266,7 +264,6 @@ function stripTrailing(
   return { text: text.slice(0, match.index).replace(/\n+$/, ""), match };
 }
 
-/** Review source can contain literal closing tags inside its dynamically sized code fence. */
 function replaceReviewBlocks(
   text: string,
   replace: (whole: string, attributes: string, body: string) => string,
@@ -275,7 +272,6 @@ function replaceReviewBlocks(
   const openings = new RegExp(REVIEW_OR_CONTEXT_BLOCK);
   let consumed = 0;
   for (let opening = openings.exec(text); opening; opening = openings.exec(text)) {
-    // Other context blocks own their payload, including any review-shaped source text.
     if (opening[2]) continue;
     const bodyStart = openings.lastIndex;
     const boundaries = /^(`{3,})([^\n]*)$|<\/review_comment>/gm;
@@ -313,7 +309,6 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
   const previewBodies: string[] = [];
   const reviews: ReviewCommentContextRecord[] = [];
 
-  // A literal private-use token in the message must never be mistaken for our placeholder.
   let reviewToken = REVIEW_TOKEN;
   while (text.includes(reviewToken)) reviewToken += reviewToken;
   const reviewTokenPattern = new RegExp(`${reviewToken}(\\d+)${reviewToken}`, "g");
@@ -326,7 +321,6 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     return `${reviewToken}${reviews.length - 1}${reviewToken}`;
   });
 
-  // Peel appended blocks in reverse send order. Peel reviews only to expose context blocks, preserving inline prose spacing.
   const trailingReviewTokens: number[] = [];
   const tokens = trailingReviewTokenPattern.exec(rest);
   if (tokens && tokens[0].length > 0) {
@@ -400,9 +394,6 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
     if (placedTerminals.has(record)) continue;
     const label = inlineTerminalLabel(record);
     let at = body.indexOf(label);
-    // Alternation instead of a character class: on Electron 44's V8 (15.2) a class
-    // directly before `$` with the `u` flag never matches a code point outside the
-    // BMP, so `𐐀@build:7` would become a chip.
     while (
       at !== -1 &&
       (/(?:\p{L}|\p{N}|\p{M}|[_@.-])$/u.test(body.slice(0, at)) ||
@@ -430,7 +421,6 @@ export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext
         : appended.join(" ");
 
   const records = [...terminals, ...elements, ...previews, ...reviews];
-  // Conversion is atomic: keep the source if any record would be dropped on the wire.
   if (!isLegacyContextRecords(records)) return { text, records: [] };
   return {
     text: upgradedText,

@@ -14,7 +14,6 @@ export function useApp(): SolusApp {
   return app
 }
 
-/** Re-renders when `listeners` fire and `read` answers a different value. */
 export function useListened<T>(listeners: Listeners, read: () => T): T {
   return useSyncExternalStore(listeners.subscribe, read, read)
 }

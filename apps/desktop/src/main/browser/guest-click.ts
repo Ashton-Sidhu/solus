@@ -20,8 +20,6 @@ type Point = { x: number; y: number }
 type ClickPoint = Point & { frame?: FrameSession }
 type FrameSession = { sessionId: string; parentSessionId?: string; detached: AbortController }
 
-/** A parked webview has no compositor hit test for out-of-process frames.
- * Find the owning iframe in the page and send input to its own CDP session. */
 export class GuestClick {
   private readonly frames = new Map<string, FrameSession>()
 
@@ -111,7 +109,6 @@ export class GuestClick {
       const ys = model.content.filter((_, index) => index % 2 !== 0)
       const left = Math.min(...xs)
       const top = Math.min(...ys)
-      // The border and padding belong to the parent document.
       if (x < left || x >= Math.max(...xs) || y < top || y >= Math.max(...ys)) break
       x -= left
       y -= top
@@ -122,8 +119,6 @@ export class GuestClick {
   }
 }
 
-/** Save the workspace focus before Chromium's native press can move it.
- * Both scripts run in the embedder. Guest scripts cannot read that state. */
 export function beforeGuestClick(host: WebContents, guestId: number): Promise<boolean> {
   return host.executeJavaScript(`(() => {
     const guest = [...document.querySelectorAll('webview')].find(view => {

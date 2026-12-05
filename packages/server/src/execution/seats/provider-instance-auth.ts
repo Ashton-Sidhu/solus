@@ -13,7 +13,6 @@ import type { SeatStore } from './seat-manager'
 const claudeAccountSchema = z.object({ loggedIn: z.boolean(), email: z.string().nullish(), subscriptionType: z.string().nullish() })
 interface AuthState { phase: ProviderInstanceStatus['phase']; error: string | null }
 
-/** Instance sign-ins use the existing relayed CLI flow, scoped to the caller and instance. */
 export class ProviderInstanceAuth {
   private readonly pending = new Map<string, Promise<ProviderInstanceStatus>>()
   private readonly states = new Map<string, AuthState>()
@@ -22,14 +21,10 @@ export class ProviderInstanceAuth {
   private target(seat: Seat, instanceId: string) {
     const personKey = requirePersonKey()
     const stored = privateProviderInstances().lookup(personKey, instanceId)
-    // agy keeps one sign-in for the host in the keychain: it is the seat's, in Settings → Seats.
     if (stored.provider === 'antigravity') throw new Error('Sign in to Google Antigravity in Settings → Seats.')
     const provider = stored.provider
     const instance = { ...stored, provider }
     const home = this.deps.seats.homeFor(seat, instance.provider)
-    // The host login lives where the CLI looks by default, as its runs do. Naming
-    // that directory changes where the CLI reads its login: on macOS, Claude Code
-    // keys its keychain entry by CLAUDE_CONFIG_DIR, so the login looks absent.
     const configured = instance.homePath || seat.kind === 'host-login' ? instance : { ...instance, homePath: home }
     return { personKey, instance, home, runtime: instanceRuntime(configured, undefined, 0, home), key: `${personKey}\n${instanceId}` }
   }

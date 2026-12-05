@@ -13,7 +13,6 @@
     serverId: string;
     hostName: string;
     reach: AppAddressReach;
-    /** The address in use now, from "Change": its way says In use instead of offering itself again. */
     currentSource?: AppAddressSource | null;
   }
 
@@ -23,7 +22,6 @@
   const isOwnCurrent = $derived(currentSource === "custom");
 
   let isAddingAddress = $state(false);
-  /** Remove was pressed once: the card asks before the address goes. */
   let isConfirmingRemove = $state(false);
 
   const host = $derived(hosts.get(serverId));
@@ -47,8 +45,6 @@
 
 </script>
 
-<!-- The ways as a list (docs/outside-apps.md): one row each, what the way is, and its one action, which is
-     the only control. No radio: a way cannot be switched in one click. The row in use sits on a soft fill. -->
 {#snippet way(title: string, isCurrent: boolean, summary: import("svelte").Snippet, action: import("svelte").Snippet, below?: import("svelte").Snippet)}
   <div class={["flex flex-col gap-3 rounded-[0.625rem] px-3 py-3", isCurrent && "bg-muted"]}>
     <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
@@ -87,7 +83,6 @@
 
 {#snippet tailscaleAction()}
   {#if isTailscaleCurrent && !isTailscaleBusy}
-    <!-- In use: the address card already checks the address and offers Check again when it fails. -->
   {:else if isTailscaleBusy || tailscale.action === "turn-on"}
     <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={connectionsStore.appTailscaleBusyServerId !== null} onclick={() => void outsideApps.turnOnTailscale(serverId, reach)}>
       {#if isTailscaleBusy}<SpinnerIcon class="motion-safe:animate-spin" />Turning on {tailscaleFeature}…{:else}Turn on {tailscaleFeature}{/if}
@@ -99,7 +94,6 @@
 
 {#snippet ownAction()}
   {#if !mayChangeSettings}
-    <!-- Only someone who may change the host's settings adds or removes its address. -->
   {:else if isConfirmingRemove}
     <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" disabled={isRemoving} onclick={() => (isConfirmingRemove = false)}>Keep</Button>
     <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={isRemoving} onclick={() => void removeOwnAddress()}>{isRemoving ? "Removing…" : "Remove"}</Button>

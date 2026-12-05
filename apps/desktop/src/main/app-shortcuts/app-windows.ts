@@ -16,68 +16,43 @@ export interface AppWindowsOptions {
   records: AppShortcutRecords
   launchers: AppLaunchers
   preloadPath: string
-  /** Loads the Solus renderer page with these search parameters. */
   loadRenderer(window: BrowserWindow, search: URLSearchParams): void
-  /** Lets the app take the foreground before the window takes focus. */
   bringToFront(window: BrowserWindow): void
-  /** Solus quits: a window closes even when its app keeps running hidden. */
   isQuitting(): boolean
-  /** What the desktop capabilities of the app need to know (docs/plans/app-desktop-capabilities.md §4). */
   lifecycle: AppWindowLifecycle
 }
 
 export interface AppWindowLifecycle {
   opened(target: AppShortcutTarget): void
-  /** The window's page loaded again. */
   reloaded(target: AppShortcutTarget): void
-  /** The page's title, the app's name, changed. */
   renamed(target: AppShortcutTarget): void
   focusChanged(target: AppShortcutTarget, type: 'focus' | 'blur'): void
-  /** A close hides the window instead: the app has a menu-bar item. */
   keepsRunning(target: AppShortcutTarget): boolean
   ended(target: AppShortcutTarget): void
 }
 
-/** The channel of an event to the page of an app window. */
 export const APP_DESKTOP_EVENT_CHANNEL = 'solus:app-desktop-event'
 
-/**
- * The app windows of the desktop app (docs/app-shortcuts.md §2): one window
- * for each open app, with the Solus renderer page in its app window form. The
- * page connects to the app's host as the workspace does, so the window holds
- * no state of its own but where the person left it.
- */
 export class AppWindows {
   private readonly windows = new Map<string, BrowserWindow>()
-  /** The app of each window's page, by its web contents id: a desktop call names its app from its sender only. */
   private readonly targets = new Map<number, AppShortcutTarget>()
-  /** The popover of each app's menu-bar page, kept hidden between clicks so it opens at once. */
   private readonly popovers = new Map<string, BrowserWindow>()
 
   constructor(private readonly options: AppWindowsOptions) {}
 
-  /** The open window of one app. */
   windowOf(target: AppShortcutTarget): BrowserWindow | null {
     const window = this.windows.get(appShortcutId(target))
     return window && !window.isDestroyed() ? window : null
   }
 
-  /** The app whose window `contents` is, or null for any other page. */
   targetOf(contents: WebContents): AppShortcutTarget | null {
     return this.targets.get(contents.id) ?? null
   }
 
-  /** Whether `contents` is the page of a popover, not of an app window. */
   isPopover(contents: WebContents): boolean {
     return [...this.popovers.values()].some((popover) => !popover.isDestroyed() && popover.webContents.id === contents.id)
   }
 
-  /**
-   * Shows the popover of the app's menu-bar page under its item, or hides the
-   * one that shows (Executor's `togglePopover`). It closes when it loses the
-   * focus, as a menu does. `anchor` is the item's place; null where the
-   * system gives none (Linux), and the pointer is the place then.
-   */
   togglePopover(request: AppWindowRequest, page: AppMenuBarPage, anchor: Rectangle | null): void {
     const key = appShortcutId(request)
     const existing = this.popovers.get(key)
@@ -147,7 +122,6 @@ export class AppWindows {
     return popover
   }
 
-  /** The page is the Solus renderer; a link in it must not replace it. A web link opens in the browser. */
   private guardNavigation(contents: WebContents): void {
     contents.on('will-navigate', (event) => {
       if (event.url.startsWith(new URL(contents.getURL()).origin)) return
@@ -160,7 +134,6 @@ export class AppWindows {
     })
   }
 
-  /** Each open app window. */
   all(): BrowserWindow[] {
     return [...this.windows.values()].filter((window) => !window.isDestroyed())
   }
@@ -169,21 +142,14 @@ export class AppWindows {
     this.windowOf(target)?.webContents.send(APP_DESKTOP_EVENT_CHANNEL, event)
   }
 
-  /** Closes the window of an app, even when its app would keep it running hidden. */
   close(target: AppShortcutTarget): void {
     this.windowOf(target)?.destroy()
   }
 
-  /**
-   * Opens the window of one app, or brings the one it has to the front.
-   * `isHidden` opens it with no window shown, for an app that starts at login:
-   * its page runs, so its menu-bar item and its shortcuts work.
-   */
   open(request: AppWindowRequest, { isHidden = false }: { isHidden?: boolean } = {}): void {
     const key = appShortcutId(request)
     const existing = this.windows.get(key)
     if (existing && !existing.isDestroyed()) {
-      // A shortcut link for an app whose window is open asks in that window.
       if (request.offer) existing.webContents.send('solus:app-shortcut-offer', request.offer)
       if (!isHidden || request.offer) this.reveal(existing)
       return
@@ -236,7 +202,6 @@ export class AppWindows {
     log.info('app_window_opened', { appId: request.appId, host: request.host, isHidden })
   }
 
-  /** Gives the open window of an app the icon of its shortcut, after the launcher was written again. */
   showIdentity(target: AppShortcutTarget, name: string): void {
     const window = this.windows.get(appShortcutId(target))
     if (window && !window.isDestroyed()) this.applyIdentity(window, target, name)
@@ -248,7 +213,6 @@ export class AppWindows {
     if (identity.taskbar) window.setAppDetails(identity.taskbar)
   }
 
-  /** Shows the window and brings it in front of every other app's windows. */
   reveal(window: BrowserWindow): void {
     if (window.isMinimized()) window.restore()
     window.show()

@@ -1,9 +1,3 @@
-/**
- * Forgejo's issue shapes, beside the pull request ones they share users, labels and comments
- * with. Gitea answers the same API, so a Gitea server reads through this too.
- *
- * @module source-control-forgejo/server/forgejoIssueJson
- */
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,7 +26,6 @@ export const ForgejoIssue = Schema.Struct({
   labels: Schema.optional(Schema.NullOr(Schema.Array(ForgejoLabel))),
   comments: Schema.optional(Schema.Int),
   is_locked: Schema.optional(Schema.Boolean),
-  /** Present on a row that is really a pull request, which the issue listing also returns. */
   pull_request: Schema.optional(Schema.NullOr(Schema.Struct({ merged: Schema.Boolean }))),
 });
 
@@ -41,7 +34,6 @@ export const ForgejoIssueRepository = Schema.Struct({
   has_issues: Schema.optional(Schema.Boolean),
 });
 
-/** One row of `/issues/{index}/timeline`, which is a comment with a type and a subject. */
 export const ForgejoTimelineEntry = Schema.Struct({
   id: Schema.Int,
   type: Schema.String,
@@ -58,7 +50,6 @@ export const ForgejoTimelineEntry = Schema.Struct({
       Schema.Struct({
         number: Schema.Int,
         html_url: Schema.String,
-        /** Where the citing issue or pull request lives, which need not be this repository. */
         repository: Schema.optional(Schema.NullOr(Schema.Struct({ full_name: Schema.String }))),
         pull_request: Schema.optional(Schema.NullOr(Schema.Struct({ merged: Schema.Boolean }))),
       }),
@@ -87,7 +78,6 @@ function toIsoUtc(value: string): string {
 const OPEN: IssueState = { category: "open", name: "Open" };
 const CLOSED: IssueState = { category: "closed", name: "Closed" };
 
-/** Forgejo has exactly the two states and records no reason for a close. */
 export const ISSUE_STATES: ReadonlyArray<IssueState> = [OPEN, CLOSED];
 
 export function forgejoIssue(issue: typeof ForgejoIssue.Type): TrackerIssueSummary {
@@ -117,7 +107,6 @@ export function forgejoIssueComment(comment: typeof ForgejoComment.Type): IssueC
   };
 }
 
-/** Null for a timeline entry with no kind in the shared vocabulary, which is dropped. */
 export function forgejoIssueEvent(entry: typeof ForgejoTimelineEntry.Type): IssueEvent | null {
   const event = (kind: IssueEvent["kind"], detail: string | null = null): IssueEvent => ({
     id: String(entry.id),
@@ -139,7 +128,6 @@ export function forgejoIssueEvent(entry: typeof ForgejoTimelineEntry.Type): Issu
     case "change_title":
       return event("renamed", entry.new_title || null);
     case "label":
-      // Forgejo writes `1` into the body of a labelling and nothing into a removal.
       return event(entry.body === "1" ? "labeled" : "unlabeled", entry.label?.name || null);
     case "issue_ref":
     case "commit_ref":
@@ -151,7 +139,6 @@ export function forgejoIssueEvent(entry: typeof ForgejoTimelineEntry.Type): Issu
   }
 }
 
-/** Only markdown templates carry a body; a YAML form is a questionnaire this cannot flatten. */
 export function forgejoIssueTemplate(
   template: typeof ForgejoIssueTemplate.Type,
 ): IssueTemplate | null {

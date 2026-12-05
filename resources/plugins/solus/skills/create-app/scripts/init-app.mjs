@@ -5,10 +5,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { initArtifact } from '../../visual-artifacts/scripts/init-artifact.mjs'
 
-// An app project is the artifact project of the visual-artifacts skill (its
-// build, its `@solus/app` modules, its tsconfig) with this skill's starter app
-// on top. Both skills ship in the same plugin, so there is one bundler and one
-// copy of the modules: the host builds every app with that bundler.
+
+
 export async function initApp(directory, { install = true } = {}) {
   const projectDirectory = await initArtifact(directory, { install: false })
   const skillDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -19,8 +17,7 @@ export async function initApp(directory, { install = true } = {}) {
   return projectDirectory
 }
 
-// Compare real paths: the skill is often reached through a symlink (~/.solus/plugins),
-// and a mismatch would skip the command without a word.
+
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2)
   if (args.length < 1 || args.length > 2 || (args[1] && args[1] !== '--no-install') || args[0].startsWith('--')) {

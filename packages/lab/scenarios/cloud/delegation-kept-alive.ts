@@ -4,18 +4,6 @@ import { cloudModeScenario } from '../../src/cloud-mode'
 import { accountMcpServer, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
 import { localOwnerClient } from '../../src/cloud-sign-in'
 
-/**
- * Delegations kept alive (docs/adr/0001-standard-authentication.md §5 "Delegations kept
- * alive", §6 item 5): while a signed-in client of a person is connected to the host by
- * any route, the host holds a delegation for them. alice's desktop dials the host with
- * its token; her mobile client reaches the host by its trusted local route (no account
- * token at the door) and presents its host token with `accountPresent`. The desktop
- * signs out; the host learns it from the refused refresh and forgets the desktop's
- * delegation. The mobile client's next presentation makes a new one from its own grant,
- * and an account read (an MCP key from her account vault) works again. When mobile
- * signs out too, a presented token from its ended grant makes nothing, and account
- * reads fail.
- */
 
 const accessClaimsSchema = z.object({ iat: z.number(), exp: z.number() })
 
@@ -56,7 +44,6 @@ export default cloudModeScenario('delegation kept alive: a second client on a tr
 
   ctx.step('the host learns of it from the refused refresh and forgets the desktop\'s delegation')
   const revoked = await ctx.until(async () => {
-    // Each read asks for a delegated token; in its last minute that is a refresh.
     await trusted.rpc('agentProfilePull').catch(() => undefined)
     return host.log().find((entry) => entry.msg === 'delegation_revoked' && entry.userId === persona.userId)
   }, (entry) => entry !== undefined, tokenLifeMs + 30_000)
@@ -70,7 +57,6 @@ export default cloudModeScenario('delegation kept alive: a second client on a tr
   ctx.step('the mobile client presents again; the host makes a new delegation from the mobile grant')
   const again = await present()
   ctx.check('accountPresent answers delegated', again.delegated, JSON.stringify({ delegated: again.delegated }))
-  // The log line follows the delegation a moment after the answer.
   const grants = await ctx.until(() => heldBy(), (held) => held.length >= 2, 5_000)
   ctx.check('the host holds a new delegation, not the desktop\'s', grants.length === 2 && desktopGrant !== undefined && grants[1] !== desktopGrant, JSON.stringify(grants))
   const after = await pullAndRead(ctx, trusted, mcp)
@@ -90,7 +76,6 @@ export default cloudModeScenario('delegation kept alive: a second client on a tr
   ctx.check('the host forgets the mobile delegation at its refused refresh', revokedAgain >= 2, String(revokedAgain))
   ctx.check('within one access-token life of the sign-out', Date.now() - mobileSignedOutAt <= tokenLifeMs, `${Math.round((Date.now() - mobileSignedOutAt) / 1000)} s`)
   if (lastToken) {
-    // The host token is a JWT that verifies until it ends; its grant has ended, so the exchange is refused.
     const stale = await trusted.rpc('accountPresent', { accessToken: lastToken })
     ctx.check('a token from the ended grant makes no delegation', !stale.delegated, JSON.stringify(stale))
   }

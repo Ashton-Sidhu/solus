@@ -21,18 +21,11 @@ record creation for this step. Admission consolidation is not part of this plan.
 Paths below are under `packages/server/src/`: `data/sessions/schema.ts`,
 `lead-sessions.ts`, `session-records.ts`, `session-states.ts` (the latter three in
 `data/sessions/`). Include `db/schema/sqlite.ts` and `db/schema/postgres.ts`,
-whose named exports must stop referencing the removed declaration. Include
-generated `packages/server/drizzle/{sqlite,postgres}/`
-SQL, snapshots and journals; `tests/unit/lead-sessions.test.ts`,
-`session-record-repository.test.ts`, `session-states.test.ts`,
-`data-model-consolidation.test.ts`; and `docs/database-schema.md`.
-Keep run-launcher and orchestrator public helper signatures unchanged.
+whose named exports must stop referencing the removed declaration. Keep run-launcher and orchestrator public helper signatures unchanged.
 
 ## Steps and gates
 
-1. Check HEAD and working-tree drift against `c4c64aff2` for scoped paths. Read
-   `tests/unit/lead-sessions.test.ts`: repeated marking preserves the first mark,
-   including a later different organization argument. Preserve this behavior.
+1. Check HEAD and working-tree drift against `c4c64aff2` for scoped paths. Preserve this behavior.
 2. Add `lead_started_at` via `bigint()` in the existing `defineTable` declaration.
    Remove `sessionLeads` from the active schema export/registry. Use the existing
    `sessionStates` declaration as the portable schema exemplar.
@@ -51,8 +44,6 @@ Keep run-launcher and orchestrator public helper signatures unchanged.
    record disappearance does not erase the surviving state mark. Keep organization
    immutable on conflicting repeated marks. Update schema docs.
 
-After schema generation and steps 4–5 run:
-`bun scripts/test-unit.ts lead-sessions.test.ts session-record-repository.test.ts session-states.test.ts data-model-consolidation.test.ts`.
 Expected: all pass. Run `bun run --cwd packages/server check` and scoped oxlint;
 no new errors in edited paths. Inspect generated SQL for both engines; SQLite
 tests alone do not prove PostgreSQL races.

@@ -6,31 +6,19 @@ import type { HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 
 export interface SettingsSyncDeps {
-  /** Every host this phone keeps, ready or not. */
   hostIds(): string[]
-  /** The hosts this phone is connected to now. */
   readyConnections(): HostConnection[]
-  /** Changes when a host connects or leaves. */
   connectionChanges: Listeners
-  /** The person may change this host's config (`host.admin`). */
   mayWriteHostConfig(hostId: string): boolean
   isSignedIn(): boolean
-  /** The phone's home host, its first host: what a new host copies from. */
   homeHostId(): string | null
   storage: DocumentSyncStorage
 }
 
-/**
- * Sync settings on the phone (docs/plans/settings-sync-hosts.md), as
- * `settingsSyncStore` does it on desktop and web: the one owner of the
- * `SettingsSyncHosts` engine and of the switch of each host that the environment
- * page shows. Signed in, nothing shows and nothing moves host to host.
- */
 export class SettingsSync {
   readonly changes = new Listeners()
   private readonly engine: SettingsSyncHosts
   private readonly saving = new Set<string>()
-  /** One `personalDocument.changed` subscription per ready connection. */
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void }>()
   private readonly stopConnections: () => void
 
@@ -50,17 +38,14 @@ export class SettingsSync {
     this.refresh()
   }
 
-  /** Signed in, the checkbox and the switch do not show. */
   get isShown(): boolean {
     return !this.deps.isSignedIn()
   }
 
-  /** On, or null while the phone has not read the host's switch. */
   switchOf = (hostId: string): boolean | null => this.engine.switchOf(hostId)
 
   isSaving = (hostId: string): boolean => this.saving.has(hostId)
 
-  /** A host connected or left, or the person signed in or out. */
   refresh(): void {
     this.watchConnections()
     this.engine.refresh()
@@ -79,7 +64,6 @@ export class SettingsSync {
     }
   }
 
-  /** The person added or paired a host on this phone, with the Sync settings checkbox as they left it. */
   hostAdded(hostId: string, syncSettings: boolean): void {
     this.engine.hostAdded(hostId, { syncSettings })
   }
@@ -104,7 +88,6 @@ export class SettingsSync {
     this.watches.clear()
   }
 
-  /** Another client of the person turned a switch: the host says so. */
   private watchConnections(): void {
     const ready = this.deps.readyConnections()
     for (const [hostId, watch] of this.watches) {

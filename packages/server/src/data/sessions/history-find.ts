@@ -79,11 +79,6 @@ export function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMes
   return hits
 }
 
-/**
- * The normal paging cursor identifies the boundary of the mounted recent
- * history. Resolve it once using the last row of the page below that boundary.
- * Detached cursors retain the boundary and validate both ends on every read.
- */
 export async function readHistoryFind<T extends SessionLoadMessage>(
   sessionId: string,
   request: HistoryFindRequest,
@@ -112,7 +107,6 @@ export async function readHistoryFind<T extends SessionLoadMessage>(
   return historyFindWindow(sessionId, hit, end, cursor, index => rows[index], rows[end - 1])
 }
 
-/** The reader supplies a slice around the anchor, including its adjacent cursors. */
 export function historyFindWindow<T extends SessionLoadMessage>(
   sessionId: string, hit: number, end: number, cursor: HistoryFindCursor | null,
   rowAt: (index: number) => T | undefined, endRow: T | undefined,
@@ -149,8 +143,6 @@ export function historyFindWindow<T extends SessionLoadMessage>(
     grow(cursor.direction, HISTORY_FIND_WINDOW_ROWS, WINDOW_BYTES)
   }
 
-  // Prefer a turn boundary where there is one in the selected range. When a
-  // single long turn fills a page, its row boundary is still resumable.
   if (cursor?.direction !== 'newer') {
     for (let index = start; index <= hit; index++) {
       if (startsHistoryTurn(rowAt(index)!)) { start = index; break }

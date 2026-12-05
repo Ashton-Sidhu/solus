@@ -5,11 +5,6 @@ import { ConversationPage } from '../helpers/conversation.page'
 const ACTIVE_SHELL = '.workspace-shell'
 const ACTIVE_TAB = `${ACTIVE_SHELL} .tab-slot:not(.tab-hidden)`
 
-/**
- * Phase 5 — document comments generalize the plan comment system. A selection
- * in an open document yields a floating "Comment" button → inline form → a rail
- * entry that persists across reopen and can be sent to the agent.
- */
 test.describe('Document comments', () => {
   async function openDocument(page: import('@playwright/test').Page) {
     const conversation = new ConversationPage(page)
@@ -23,8 +18,6 @@ test.describe('Document comments', () => {
   }
 
   async function addComment(page: import('@playwright/test').Page, modal: import('@playwright/test').Locator, text: string) {
-    // Select a paragraph in the editor. Formatting has no permanent bar any
-    // more — Comment lives on the selection bubble, beside the text it is about.
     const para = modal.locator('.ProseMirror p').first()
     await para.click({ clickCount: 3 })
     await page.locator('[data-testid="bubble-comment"]').click()
@@ -40,12 +33,8 @@ test.describe('Document comments', () => {
     await addComment(page, modal, 'Tighten this section')
     const rail = page.locator('.plan-comments-rail')
     await expect(rail).toContainText('Tighten this section', { timeout: 5_000 })
-    // Visible, not merely present: a card whose anchor has not been measured is
-    // rendered in the margin but hidden, so matching text does not prove the
-    // thread reached the reader. It must land on its line without a scroll.
     await expect(rail.locator('[data-testid="comment-thread"]').first()).toBeVisible()
 
-    // Close and reopen — the comment persists via the annotation sidecar.
     await page.getByTestId('document-modal-close').click()
     await expect(modal).toBeHidden({ timeout: 3_000 })
 
@@ -68,8 +57,6 @@ test.describe('Document comments', () => {
     await rail.locator('[data-testid="comment-thread"]').first().hover()
     await rail.locator('[data-testid="resolve-comment"]').first().click()
 
-    // Resolved keeps a trace: one sage row that says who settled it, and a
-    // "Show" that opens it again. It never disappears silently.
     await expect(rail).toContainText('Resolved', { timeout: 3_000 })
     await expect(rail).not.toContainText('Tighten this section')
     await rail.getByRole('button', { name: 'Show' }).click()
@@ -84,7 +71,6 @@ test.describe('Document comments', () => {
     await addComment(page, modal, 'Clarify the goals')
     await page.locator('[data-testid="send-comments"]').click()
 
-    // The composed message reaches a conversation as a user message.
     await expect(async () => {
       const msgs = await page.locator(`${ACTIVE_TAB} [data-testid="user-message"]`).allTextContents()
       expect(msgs.join('\n')).toContain('Clarify the goals')
@@ -102,8 +88,6 @@ test.describe('Document comments', () => {
     await modal.locator('td').first().click()
     await expect(modal.locator('.ProseMirror')).toBeFocused()
 
-    // A final unrelated action proves Chromium returned from the structured
-    // block click handlers instead of spinning inside mutation/layout work.
     await page.getByTestId('document-modal-close').click()
     await expect(modal).toBeHidden({ timeout: 3_000 })
   })

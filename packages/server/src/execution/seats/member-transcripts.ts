@@ -4,15 +4,6 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'member-transcripts')
 
-/**
- * After a member's turn, where each member is their own Linux user
- * (docs/plans/member-isolation.md §5.1). Sessions are the organization's, so a
- * host keeps one transcript folder that every member's `~/.claude/projects` and
- * `~/.codex/sessions` link to. The CLIs write each transcript `0600`; run as the
- * member, this gives the project group read and write to the transcripts they
- * wrote in this turn, so the server indexes them and the next member resumes
- * them. The server's watch sees the change; nothing else is asked of it.
- */
 export async function shareTurnTranscripts(launch: LaunchOptions, since: number): Promise<void> {
   const run = launchedProcess({ ...launch, env: { ...launch.env, ELECTRON_RUN_AS_NODE: '1' } }, process.execPath, ['-e', SHARE_SCRIPT, String(since)])
   await new Promise<void>((resolve) => {
@@ -23,11 +14,6 @@ export async function shareTurnTranscripts(launch: LaunchOptions, since: number)
   })
 }
 
-/**
- * Runs as the member: `node -e SHARE_SCRIPT <since ms>`. Only the owner can change
- * a mode, so it changes only what this member made: their folders, and their
- * transcripts written since the turn started.
- */
 const SHARE_SCRIPT = String.raw`
 const fs = require('node:fs');
 const path = require('node:path');

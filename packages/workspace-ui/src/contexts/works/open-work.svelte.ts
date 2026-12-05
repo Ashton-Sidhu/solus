@@ -5,15 +5,9 @@ import type { HostReadiness, LinkReadiness } from '@solus/client-core/host-readi
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
 
-/**
- * `loading` until the first read answers; `ready` once a saved record is held;
- * `error` when the first read failed and nothing is held; `unavailable` when
- * the host says the work is gone or the reader can no longer open it.
- */
 export type OpenWorkStatus = 'loading' | 'ready' | 'error' | 'unavailable'
 export type UnavailableReason = 'deleted' | 'no-access'
 
-/** One host as an open work uses it. The store binds it to a server id. */
 export interface OpenWorkHost {
   readonly serverId: string
   readonly api: Pick<HostApi, 'loadWork'>
@@ -22,28 +16,16 @@ export interface OpenWorkHost {
   readiness(): HostReadiness
 }
 
-/** The store's side: its one saved record per work, and the guarded way in. */
 export interface OpenWorkRecords {
-  /** The held record, when it was read from `serverId`. */
   saved(workId: string, serverId: string): Work | undefined
-  /** Apply a host answer in place when it is newer than the held record. */
   accept(work: Work, serverId: string): void
 }
 
-/** A listener sees every accepted change to the saved record. */
 export type SavedListener = (work: Work, serverId: string) => void
 
-/**
- * The live state of one work that at least one pane has open: bound to the
- * host that owns it, subscribed to that host's `works.changed` before its
- * first read, and re-read on each newer change, on a share change that can
- * remove access, and on reconnect. Reads never overlap: a change during a read
- * asks for one more read after it. The saved record itself is the store's.
- */
 export class OpenWork {
   status = $state<OpenWorkStatus>('loading')
   unavailableReason = $state<UnavailableReason | null>(null)
-  /** Why the last read failed. With a held record, the reader sees that copy is not current. */
   error = $state<string | null>(null)
   reconnecting = $state(false)
   refreshing = $state(false)
@@ -62,14 +44,12 @@ export class OpenWork {
     return this.host?.serverId ?? null
   }
 
-  /** Subscribe on `host`, then read. A previous host is released first. */
   bind(host: OpenWorkHost): void {
     this.stop()
     this.host = host
     this.status = this.records.saved(this.workId, host.serverId) ? 'ready' : 'loading'
     this.unavailableReason = null
     this.error = null
-    // A first connect is not a reconnect: only a host that was ready, or is past its grace, says so.
     this.reconnecting = host.readiness() !== 'ready' && host.readiness() !== 'checking'
     this.stops.push(
       host.subscribe('works.changed', (change) => {
@@ -93,7 +73,6 @@ export class OpenWork {
     void this.refresh()
   }
 
-  /** Stop listening and drop any read in flight. The saved record stays. */
   stop(): void {
     this.generation++
     for (const stop of this.stops.splice(0)) stop()
@@ -102,7 +81,6 @@ export class OpenWork {
     this.refreshing = false
   }
 
-  /** Re-read the saved record. A call during a read queues exactly one more. */
   refresh(): Promise<void> {
     if (!this.host || this.status === 'unavailable') return Promise.resolve()
     if (this.reading) {
@@ -120,7 +98,6 @@ export class OpenWork {
     return reading
   }
 
-  /** The reader asked again after the work became unavailable, or a read failed. */
   retry(): void {
     if (this.host && this.status === 'unavailable') this.bind(this.host)
     else void this.refresh()
@@ -131,12 +108,10 @@ export class OpenWork {
     return () => this.listeners.delete(listener)
   }
 
-  /** The store accepted a newer saved record for this work. */
   notify(work: Work, serverId: string): void {
     for (const listener of this.listeners) listener(work, serverId)
   }
 
-  /** A write was refused because the host no longer has the work. */
   markUnavailable(reason: UnavailableReason): void {
     this.stop()
     this.status = 'unavailable'
@@ -181,14 +156,11 @@ export class OpenWork {
   }
 }
 
-/** Why the host refused the reader, or null for a failed transport: a 404 is a
- *  work that is gone, a 403 one the reader can no longer open. */
 export function unavailableReasonOf(error: Parameters<typeof String>[0]): UnavailableReason | null {
   if (error instanceof WorkspaceRequestError) return error.status === 404 ? 'deleted' : error.status === 403 ? 'no-access' : null
   return error instanceof Error && rpcErrorCode(error) === 'FORBIDDEN' ? 'no-access' : null
 }
 
-/** A write refused because the saved body moved past the one it was based on. */
 export function isStaleWrite(error: Parameters<typeof String>[0]): boolean {
   return error instanceof WorkspaceRequestError && error.status === 412
 }

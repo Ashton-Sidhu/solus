@@ -19,7 +19,6 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../hosts/hosts.svelte'
 import { GONE_MACHINE_READ_ONLY_REASON, LOCAL_HOST_OFF_READ_ONLY_REASON, RUNNER_NOT_HERE_READ_ONLY_REASON, knownHostsAreAuthoritative } from './machine-references'
 import { z } from 'zod'
-import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
 import { checkoutGit, checkoutPlace, folderLocation, homeHost, runDirectoryName, isNewChat, remapHosts, runHost, savedLocation } from './run-location'
 
 const permissionModeSchema = z.enum(PERMISSION_MODES).catch('full-access')
@@ -30,10 +29,6 @@ interface RestoredHydrationState {
   hasStartedMetadataReads: boolean
 }
 
-/**
- * Owns tab restoration, cold-tab hydration, and reconnect resync state for one
- * workspace (sibling to `SessionOpening`).
- */
 export class SessionBootstrap {
   private materialized = false
   private snapshot: PersistedTabs | null = null
@@ -60,19 +55,11 @@ export class SessionBootstrap {
     return hydration
   }
 
-  /** Hydrate an inactive persisted tab when the user selects it (or it is live). */
   prioritizeTabHydration(tabId: string): void {
     if (!this.hydration?.pending.has(tabId)) return
-    // A connection failure leaves the tab pending. Selection, startup retry, or
-    // reconnect will call the same operation again; no separate retry path exists.
     void this.hydrateRestoredTab(tabId).catch(() => null)
   }
 
-  /**
-   * Synchronous first step: read persisted tabs and drafts from localStorage
-   * and materialize tabs into the workspace context so the tab strip paints on
-   * the first mounted frame.
-   */
   materializeTabs(): void {
     if (this.materialized) return
     this.materialized = true
@@ -190,7 +177,6 @@ export class SessionBootstrap {
         attachRuntime: true,
       }).catch(() => null)
       if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
-      // A continuation can change while the host was away; the reply says where it is now.
       if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
 
       void ctx.queue.refresh(tabId).catch(() => null)
@@ -213,10 +199,6 @@ export class SessionBootstrap {
   }
 }
 
-/** History hydration replaces the provider transcript wholesale. Preserve an
- * activity row (an agent switch, a decision) that arrived live while a restored
- * tab was still loading: it is newer than the transcript request and would
- * otherwise disappear until the next reload. */
 export function replaceHydratedMessages(session: Pick<Session, 'messages'>, hydrated: Message[]): void {
   const hydratedIds = new Set(hydrated.map((message) => message.id))
   const newestHydrated = hydrated.at(-1)?.timestamp ?? -Infinity
@@ -225,38 +207,23 @@ export function replaceHydratedMessages(session: Pick<Session, 'messages'>, hydr
   session.messages.splice(0, session.messages.length, ...hydrated, ...liveActivity)
 }
 
-/**
- * A workspace with nothing restored opens onto a draft — the prompt the user was
- * going to write anyway. Nothing is created but the draft itself: no session, no
- * tab, nothing persisted, so an app opened and closed without typing leaves no
- * trace.
- */
 function seedSessionDraft(ctx: WorkspaceContext): void {
   if (ctx.hasOpenTabs()) return
-  // A restored draft is already the thing the seed would have created.
   if (ctx.drafts.sessionDrafts.size > 0) return
   ctx.drafts.openSessionDraft({ reveal: false })
 }
 
-/** Snapshots written before tabs carried a window have `contextWindow: null`,
- *  which would keep those tabs on the provider default forever. Backfill from
- *  the model's profile; an explicit choice already in the snapshot wins. */
 function restoredModelConfig(snapTab: PersistedTab): ModelConfig {
   const modelConfig = { ...snapTab.modelConfig }
   modelConfig.contextWindow ??= defaultContextWindowFor(snapTab.provider, modelConfig.modelId)
   return modelConfig
 }
 
-/** Apply the lightweight host record that every restored tab reads on startup.
- * This path updates sidebar-visible state only; transcript hydration remains a
- * separate active-first operation and cannot gate these fields on selection. */
 export function applyRestoredSessionMeta(session: Session, meta: SessionMeta): void {
   if (meta.status) session.status = meta.status
-  // The host's provider owns the thread. An open pick keeps the composer's
-  // provider and model; the next send hands over (plans/021).
   followThreadProvider(session, meta.provider)
   const followsThread = session.run.provider === meta.provider
-  if (followsThread && meta.model && session.run.modelConfig.modelId !== AUTO_MODEL_ID) {
+  if (followsThread && meta.model && meta.model !== 'auto') {
     session.run.modelConfig.modelId = meta.model
   }
   if (followsThread && meta.reasoningEffort) session.run.modelConfig.reasoningEffort = meta.reasoningEffort
@@ -268,8 +235,6 @@ export function applyRestoredSessionMeta(session: Session, meta: SessionMeta): v
     : null
 }
 
-/** Synchronous builder: create tabs/sessions from the snapshot and restore order +
- *  active tab. Pure client-state mutation, no RPC — safe to run before first paint. */
 function _materializeTabs(
   ctx: WorkspaceContext,
   persistedTabs: PersistedTab[],
@@ -284,8 +249,6 @@ function _materializeTabs(
     const draftText = drafts?.tabs[snapTab.tabId] ?? ''
 
     if (!tab || !session) {
-      // A host's registry id can change when it is paired again; its
-      // installation id does not.
       const reidentify = (serverId: string, installationId: string | undefined): string =>
         installationId
           ? knownHosts.find((server) => server.installationId === installationId)?.id ?? serverId
@@ -303,10 +266,8 @@ function _materializeTabs(
         provider: snapTab.provider,
         permissionMode: permissionModeSchema.parse(snapTab.permissionMode),
       }
-      if (snapTab.modelConfig) run.modelConfig = restoredModelConfig(snapTab)
+      if (snapTab.modelConfig && snapTab.modelConfig.modelId !== 'auto') run.modelConfig = restoredModelConfig(snapTab)
       const overrides: NonNullable<Parameters<typeof makeSession>[1]> = {
-        // Keep the id the snapshot carried: the persisted location names chats
-        // by session, so a restored split pane has to find the same one back.
         agentSessionId: snapTab.agentSessionId,
         forked: !!snapTab.pendingFork,
         forkSourceSessionId: snapTab.pendingFork?.sourceSessionId ?? null,
@@ -319,32 +280,20 @@ function _materializeTabs(
         startedAt: snapTab.startedAt ?? null,
         lastSentAt: snapTab.lastSentAt ?? null,
         run,
-        // Only a composer carries these; a started session's task comes from its
-        // session link. Restoring them is what keeps a composer under the task
-        // it was opened in when the client refreshes out from under it.
         task: taskTargetFrom(snapTab),
         terminalFailure: snapTab.terminalFailure
           ? { ...snapTab.terminalFailure }
           : null,
         contextUsage: snapTab.contextUsage ? { ...snapTab.contextUsage } : null,
         organizationId: snapTab.organizationId,
-        // The active transcript is attached after the first paint. Mark it now
-        // so the renderer shows a finite loading state instead of inferring one
-        // forever from agentSessionId + an empty transcript.
         loadingHistory: !snapTab.pendingFork && snapTab.tabId === activeTabId && !!(snapTab.agentSessionId || snapTab.handoffFrom),
       }
       if (snapTab.sessionId) overrides.id = snapTab.sessionId
       session = makeSession(ctx.settings, overrides)
-      // The name is the session's; the snapshot still carries it per tab
-      // because that is the record it was written from.
       session.title = snapTab.title || 'New Tab'
       session.titleCustom = snapTab.titleCustom ?? false
-      // A name typed before the host knew the session is saved on its first init.
       if (session.titleCustom && (!snapTab.agentSessionId || snapTab.pendingFork)) ctx.metadata.unsavedTitleSessionIds.add(session.id)
       tab = makeTab(session.id, { id: snapTab.tabId })
-      // The unsent prompt is the session's, so a restored draft lands there —
-      // the persisted map is still keyed by tab because that is the id the
-      // snapshot carries.
       session.prompt = makePrompt({ text: draftText })
       tab.hasUnread = snapTab.hasUnread ?? false
       ctx.sessions.byId[session.id] = session
@@ -354,11 +303,9 @@ function _materializeTabs(
     }
   }
 
-  // Restore order and active tab from snapshot.
   for (const tabId of tabOrder) {
     if (ctx.tabs[tabId] && !ctx.tabOrder.includes(tabId)) ctx.tabOrder.push(tabId)
   }
-  // Any tabs that weren't in the persisted order get appended.
   for (const tabId of Object.keys(ctx.tabs)) {
     if (!ctx.tabOrder.includes(tabId)) ctx.tabOrder.push(tabId)
   }
@@ -366,8 +313,6 @@ function _materializeTabs(
   if (ctx.tabs[activeTabId]) ctx.activeTabId = activeTabId
 }
 
-/** Start side-effect-free status reads once. They can promote a busy inactive
- * tab, but all transcript and runtime work still goes through hydrateRestoredTab. */
 function startRestoredMetadataReads(
   ctx: WorkspaceContext,
   persistedTabs: PersistedTab[],
@@ -376,10 +321,6 @@ function startRestoredMetadataReads(
   if (state.hasStartedMetadataReads) return
   state.hasStartedMetadataReads = true
 
-  // Transcript hydration for inactive tabs is intentionally deferred, but their
-  // tab-strip status must still reflect live work immediately after refresh.
-  // getSessionInfo is side-effect free, unlike bindRuntimeSession, which may
-  // replay in-flight events before the persisted transcript has loaded.
   for (const snapTab of persistedTabs) {
     if (!snapTab.agentSessionId || snapTab.pendingFork) continue
     const sourceServerId = runHost(ctx.sessionFor(snapTab.tabId)?.run) ?? runHost(snapTab)
@@ -396,30 +337,16 @@ function startRestoredMetadataReads(
   }
 }
 
-/**
- * Hydrate a single tab: load its (windowed) transcript, then bind any live
- * runtime session. The order is fixed: durable history, watch, then bind. Git
- * and task state are independent and run alongside that sequence.
- */
-/**
- * A restored tab whose machine is gone (docs/plans/workspace-and-machines.md §6):
- * nothing on that machine can be asked, so the tab is read-only. It reads no
- * rows here: the conversation shows the session's copy in Solus Cloud, or says
- * that there is none (`CloudTranscriptStore`), as for any session with no host
- * online. Left pending until the saved hosts are authoritative, since a host
- * missing before the directory answers may still be listed.
- */
+
+
 export function hydrateTabOnGoneMachine(session: Session): boolean {
   const isTurnedOff = serverConnections.isLocalHostOff(runHost(session.run))
   if (!isTurnedOff && !knownHostsAreAuthoritative()) return false
   session.readOnlyReason = isTurnedOff ? LOCAL_HOST_OFF_READ_ONLY_REASON : GONE_MACHINE_READ_ONLY_REASON
-  // No host reads its history, so nothing else ends the loading state. The copy is read after it ends.
   session.loadingHistory = false
   return true
 }
 
-/** The project path of the tab's own host, read or cached. Restore runs before
- *  most hosts answer, so the last cached answer stands in until they do. */
 function machineProjectPath(serverId: string | undefined): string | undefined {
   if (!serverId) return undefined
   return hosts.get(serverId)?.machineInfo?.projectPath ?? loadCachedStart(serverId)?.projectPath
@@ -430,8 +357,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   const session = tab ? ctx.sessions.byId[tab.sessionId] : undefined
   if (!tab || !session || session.forked || snapTab.pendingFork) return true
   if (serverConnections.presenceOf(runHost(session.run)) === 'gone') return hydrateTabOnGoneMachine(session)
-  // An organization session on a host that is not its machine: this host has no
-  // copy of it, so no history is read here. The conversation reads the copy in Solus Cloud.
   if (snapTab.runnerNotHere) {
     session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
     session.loadingHistory = false
@@ -441,9 +366,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   const api = ctx.apiFor(snapTab.tabId)
   const snapshotProvider = snapTab.provider ?? ctx.settings.activeAgent
   const displayCwd = runDirectoryName(snapTab) || machineProjectPath(runHost(session.run)) || NEW_CHAT_DIRECTORY
-  // The host reads the session's whole lineage from its session id. Read the
-  // bytes alongside the lineage, but build cards using the lineage below. A
-  // worktree transcript lives under its checkout, not the repo root.
   const loadPath = checkoutGit(snapTab)?.worktreePath || displayCwd
   const hostId = runHost(session.run)
   const pageRequest: SessionHistoryPageRequest = {
@@ -468,11 +390,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
           })
         : sessionHistoryReader.consumeOrLoad(api, hostId, pageRequest))
     : undefined
-  // Observe an early rejection while lineage is pending; awaiting history below
-  // still propagates it so selection/reconnect can retry the hydration.
   void history?.catch(() => null)
-  // Paint a resting restored tab from L1 or L2 IndexedDB cache immediately while
-  // waiting for the host (especially remote hosts connecting at boot).
   const seeded = snapTab.agentSessionId && session.messages.length === 0 && !isSessionBusyStatus(session.status)
     ? seedCachedSessionTranscript({
         workspace: ctx,
@@ -486,8 +404,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       })
     : { page: null }
   if (!usesCombinedOpen && session.agentSessionId) {
-    // When startup already prefetched the history page, start the watch in
-    // parallel with describeSession instead of waiting an extra round trip.
     ctx.eventReducer.holdEvents(session.id)
     watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
     void watching.then((watched) => {
@@ -529,7 +445,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     followThreadProvider(session, activeMember.provider)
     session.agentSessionId = activeMember.providerSessionId
   }
-  // A pending-handoff tab learns its agentSessionId from describeSession above.
   if (!watching && session.agentSessionId) {
     ctx.eventReducer.holdEvents(session.id)
     watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
@@ -549,8 +464,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
         const t = ctx.tabs[tabId]
         if (!t) return false
         const s = ctx.sessions.byId[t.sessionId]
-        // Provider ids are replaceable handoff bindings. Only replacing this
-        // stable Solus session makes the disk result stale.
         return s === session
       }
       const transcript = sessionId
@@ -578,7 +491,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       }
       const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage ?? null, pageTurn)
       if (s && transcript.messages.length > 0 && !alreadyPaintedSame) {
-        // The host's rows take the place of a cloud copy shown while it was away.
         ctx.cloudTranscripts.release(s.id)
         replaceHydratedMessages(s, transcript.messages)
         startupTranscript.markApplied(tabId)
@@ -610,7 +522,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
         })
       }
     } finally {
-      // A page that never came holds nothing back: the session's events apply as they are.
       if (!isPageRead) ctx.eventReducer.releaseEvents(session.id)
       const t = ctx.tabs[tabId]
       const s = t ? ctx.sessions.byId[t.sessionId] : undefined
@@ -618,7 +529,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     }
   }
 
-  // Secondary reads run after the transcript can paint and never gate live attachment.
   void afterPaint().then(async () => {
     if (ctx.sessionFor(snapTab.tabId) !== session) return
     const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: snapTab.tabId, level: 'details', force: false }).catch(() => null)
@@ -627,7 +537,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   })
 
   if (watching) {
-    // A page and a watch that name different running turns are read again in one opening read.
     let watched: WatchSessionResult
     try {
       watched = await watching
@@ -652,14 +561,9 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       if (info.handoffFrom) session.handoffFrom = info.handoffFrom
       ctx.lifecycle.reconcileQueuedPrompts(snapTab.tabId, info.queuedPrompts)
     } else if (info === null && (isSessionBusyStatus(session.status) || session.status === 'background')) {
-      // An optimistic status probe may race the session settling before its
-      // deferred bind. Reconcile that stale busy state when no runtime remains.
-      // 'background' needs the live query too: after a host restart its tasks
-      // are gone, and a kept status offers a stop that can never succeed.
       session.status = 'idle'
       session.rateLimitInfo = null
     }
-    // With no run on the host, no background work is left.
     if (info === null) {
       session.backgroundWorkRunning = false
       session.backgroundTasks = undefined

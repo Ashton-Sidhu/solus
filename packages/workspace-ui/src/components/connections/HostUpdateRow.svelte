@@ -19,7 +19,6 @@
   const updating = $derived(isServerUpdateActive(operation) || hostUpdater.isUpdating(host.id, 'solus'));
   const desktop = $derived(host.local && updatesStore.isAvailable);
   const command = $derived(desktop ? updateCommandFor(updatesStore.state) : null);
-  // A policy with `updates.mode: "off"` on this host: its organization installs updates (plans/030 §6.8).
   const updatesManaged = $derived(updatesLock(host.id));
   const skew = $derived(serversStore.versionSkewNoticeFor(host.id));
   async function checkHost() {

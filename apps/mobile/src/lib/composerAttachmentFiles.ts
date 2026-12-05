@@ -75,7 +75,6 @@ export function isComposerAttachmentFileRetained(uri: string): boolean {
   return retainedFiles.has(composerAttachmentFileReferenceKey(uri));
 }
 
-/** iOS updates can change the Documents container UUID. Bypass source URIs from pickers or other apps. */
 export function resolveOwnedComposerAttachmentFileUri(
   uri: string,
   documentDirectoryUri: string,

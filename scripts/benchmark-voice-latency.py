@@ -90,8 +90,6 @@ for chunk_ms, right_ms in configs:
                 _, warm_ms = request(0)
                 reference, offline_ms = request(5, audio)
             for repeat in range(options.repeats):
-                # Alternate packet order so later packets do not always benefit
-                # from warmer caches. Model configs still run serial blocks.
                 for packet_ms in packets[::1 if repeat % 2 == 0 else -1]:
                     started = time.perf_counter()
                     _, begin_ms = request(1)

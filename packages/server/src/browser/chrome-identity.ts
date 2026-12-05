@@ -1,4 +1,3 @@
-/** The client hints Chromium sends with a user agent (CDP's `UserAgentMetadata`). */
 interface UserAgentMetadata {
   brands: { brand: string; version: string }[]
   fullVersionList: { brand: string; version: string }[]
@@ -16,7 +15,6 @@ export interface ChromeIdentity {
   userAgentMetadata: UserAgentMetadata
 }
 
-/** The platform name Chrome reports in `Sec-CH-UA-Platform`. */
 function clientHintPlatform(platform: NodeJS.Platform): string {
   if (platform === 'darwin') return 'macOS'
   if (platform === 'linux') return 'Linux'
@@ -24,14 +22,6 @@ function clientHintPlatform(platform: NodeJS.Platform): string {
   return 'Unknown'
 }
 
-/**
- * The headless shell as the Chrome it is built from: its user agent without
- * `HeadlessChrome`, and client hints whose brands, platform, and architecture
- * agree with that user agent. Changing the string alone is not enough — sites
- * compare it with `Sec-CH-UA` and block a page whose two answers disagree.
- * Null when the user agent names no HeadlessChrome version: there is nothing to
- * correct then.
- */
 export function chromeIdentity(
   headlessUserAgent: string,
   host: { platform: NodeJS.Platform; arch: string; release: string },
@@ -46,7 +36,6 @@ export function chromeIdentity(
     { brand: 'Not A(Brand', version: versionOf('99') },
   ]
   return {
-    // Chrome reduces the version in its user agent to the major number.
     userAgent: headlessUserAgent.replace(version[0], `Chrome/${major}.0.0.0`),
     userAgentMetadata: {
       brands: brands((value) => value),

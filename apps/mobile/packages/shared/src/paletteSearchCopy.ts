@@ -11,7 +11,6 @@ const MATCH_HINT_LABELS: Readonly<Record<SearchMatchHintField, string>> = {
   reference: msg("ID or link"),
 };
 
-/** @public */
 export function searchMatchHintLabel(
   field: SearchMatchHintField,
   resolve: MFunctionType = mFallback,

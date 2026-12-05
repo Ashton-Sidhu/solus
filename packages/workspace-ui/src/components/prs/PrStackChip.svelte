@@ -7,20 +7,13 @@
   import PrStackLayerItems from "../pr-review/PrStackLayerItems.svelte";
   import { stackPosition } from "../pr-review/lib/pr-stack";
 
-  /**
-   * A list row's place in its GitHub stack, as `2/3`, and the menu that steps
-   * to another layer without opening this one first. The whole stack is read
-   * only when the menu opens, so a page of rows costs no stack reads.
-   */
   let {
     membership,
     pullRequest,
     onOpen,
   }: {
     membership: PrStackMembership;
-    /** The row's pull request in the store, which reads its stack. */
     pullRequest: PullRequest | null;
-    /** Show another layer in the page's detail panel. */
     onOpen: (number: number) => void;
   } = $props();
 

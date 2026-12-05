@@ -22,18 +22,12 @@
     class: className = "",
   }: {
     files: FileDiffMetadata[];
-    /** Display path of a changed file cell the user clicked, to open in the diff. */
     onOpenFile: (displayPath: string) => void;
-    /** Repo root to list unchanged files from; null keeps a changed-only map. */
     repoRoot?: string | null;
     loadRepoFiles?: (repoRoot: string) => Promise<readonly string[] | null>;
-    /** The map's inset and type size. A pane uses the defaults; a card that
-     *  pads its own body, or sets its own type, passes them here. */
     class?: string;
   } = $props();
 
-  /** The hue a changed cell is tinted with — the same colours the map prints
-   *  its `+N` and `−N` in, so the tint and the numbers agree. */
   const TONE_COLORS = {
     added: "var(--solus-art-3)",
     removed: "var(--solus-stop-bg)",
@@ -46,13 +40,8 @@
     ["removed", "Removed"],
   ];
 
-  /** The gap between cells, taken out of each cell rather than painted as a
-   *  border, so the map sits on any surface without a seam colour to match. */
   const CELL_GAP_PX = 3;
 
-  // Unchanged repo structure, fetched once per root so the map shows the whole
-  // repository, not just the changed slice. `loadedRoot` guards both re-entry
-  // and a stale response landing after the root changed.
   let repoFiles = $state<readonly string[] | null>(null);
   let loadedRoot: string | null = null;
   $effect(() => {
@@ -70,8 +59,6 @@
 
   const root = $derived(buildHeatMapTree(files, repoFiles ?? undefined));
   let drillPath = $state("");
-  // A refresh can drop the drilled folder from the diff; fall back to the root
-  // rather than rendering a dead level.
   const current = $derived(heatNodeAtPath(root, drillPath) ?? root);
   const trail = $derived(heatBreadcrumb(root, current.path));
   const maxChanges = $derived(
@@ -172,8 +159,6 @@
           >−{current.deletions}</span
         >
       </span>
-      <!-- The legend names the hues; the strength of a tint is the heat, and
-           the tooltip on any cell gives its numbers. -->
       <span class="flex flex-wrap items-center gap-x-3 gap-y-1 text-(--solus-text-tertiary)" aria-hidden="true">
         {#each LEGEND as [tone, label] (tone)}
           <span class="flex items-center gap-1.5">

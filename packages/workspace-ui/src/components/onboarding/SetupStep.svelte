@@ -1,10 +1,6 @@
 <script lang="ts">
-  /**
-   * Desktop step 1, where the setup lives (docs/plans/one-page-onboarding.md
-   * decision 3). The account is preselected; while the browser sign-in runs the
-   * step offers the page again and the way out to This Mac only.
-   */
-  import { ArrowUpRight as ExternalIcon } from "@lucide/svelte";
+  import { ArrowUpRight as ExternalIcon, Laptop as ComputerIcon } from "@lucide/svelte";
+  import WorkspaceMark from "../ui/WorkspaceMark.svelte";
   import { Button } from "../ui/button";
   import ChoiceRow from "./ChoiceRow.svelte";
   import { onboardingStore as store } from "./onboarding.store.svelte";
@@ -34,12 +30,14 @@
   <div bind:this={group} role="radiogroup" aria-label="Where your setup lives" tabindex="-1" onkeydown={(event) => void handleRadioGroupKeydown(event, CHOICES, store.choice, (next) => store.chooseSetup(next), group)}>
     <ChoiceRow
       title="Your Solus Cloud account"
+      icon={WorkspaceMark}
       detail="Your settings and connections sync to every machine, the web and your phone. Agent sign-ins stay on each machine."
       isChosen={store.choice === "account"}
       onchoose={() => store.chooseSetup("account")}
     />
     <ChoiceRow
       title="This {machineNoun} only"
+      icon={ComputerIcon}
       detail="Nothing leaves this {machineNoun} and no account is needed. You can sign in later and move it to an account."
       isChosen={store.choice === "local"}
       onchoose={() => store.chooseSetup("local")}

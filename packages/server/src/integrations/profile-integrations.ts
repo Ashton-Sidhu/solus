@@ -7,13 +7,6 @@ import type { IntegrationConnections } from './connections'
 import type { IntegrationGateway } from './gateway'
 import type { IntegrationStore } from './integration-store'
 
-/**
- * The integration records as the agent profile writes them
- * (plans/020-agent-profile.md §2): a person's MCP servers become their own
- * records on every host (docs/plans/access-model.md, D3).
- * Every write tells the gateway and the clients, as the handlers do, so a
- * profile copy and a Settings edit leave the host in one state.
- */
 export function profileIntegrations(deps: {
   store: IntegrationStore
   gateway: Pick<IntegrationGateway, 'invalidate'>
@@ -26,7 +19,6 @@ export function profileIntegrations(deps: {
     findBySlug: (owner, slug) => store.getBySlug(slug, owner.organizationId, owner.ownerKey),
     create: (owner, entry: AgentProfileIntegrationEntry): Integration => {
       const created = store.create({ name: entry.name, url: entry.url, slug: entry.slug, auth: entry.auth }, owner.organizationId, owner.ownerKey)
-      // The tools the person turned off on another host stay off here (§6.1).
       const integration = entry.disabledTools.length ? store.update(created.id, { disabledTools: entry.disabledTools }, owner.organizationId) ?? created : created
       void events.broadcast('integration.changed', { integrationId: integration.id, change: 'created' })
       return integration
@@ -48,7 +40,6 @@ export function profileIntegrations(deps: {
   }
 }
 
-/** The organization a record is in, so a write names its scope; `ANY_ORGANIZATION` is not a write scope. */
 function organizationOf(id: string, store: Pick<IntegrationStore, 'get'>): string {
   const record = store.get(id, ANY_ORGANIZATION)
   if (!record) throw new Error('That integration is no longer on this host.')

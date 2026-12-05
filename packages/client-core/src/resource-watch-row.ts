@@ -1,9 +1,7 @@
 import { resourceWatchIsLive, type ResourceWatch } from '@solus/contracts/integrations/resource-watch'
 import type { BackgroundItem, BackgroundItemAction, BackgroundKind } from './background-item'
 
-// A resource watch as a background work row (docs/plans/mcp-first-class.md §11.5).
-// A watch can stay for a day, so its row shows no running clock, and it spins
-// only while it opens or while a change is about to start the agent.
+
 
 export const RESOURCE_WATCH_STOP: BackgroundItemAction = { id: 'stop', label: 'Stop', busyLabel: 'Stopping…', stops: true }
 

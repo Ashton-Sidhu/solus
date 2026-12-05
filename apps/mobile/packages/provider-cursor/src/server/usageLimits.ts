@@ -27,7 +27,6 @@ const CursorUsageResponse = Schema.Struct({
   ),
 });
 
-/** Cursor's dashboard percentages include bonus usage; spend / limit does not. */
 export function cursorUsageResponseToLimits(
   response: typeof CursorUsageResponse.Type,
   checkedAt: string,

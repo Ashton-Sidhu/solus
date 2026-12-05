@@ -18,7 +18,6 @@ export async function uploadNativeAttachment(
     ...(mimeType && { headers: { "Content-Type": mimeType } }),
     ...(onProgress && {
       onProgress: ({ bytesSent, totalBytes }) => {
-        // Expo can bridge native Int64 counts as BigInt.
         const total = Number(totalBytes);
         if (total > 0) onProgress(Number(bytesSent) / total);
       },

@@ -1,34 +1,23 @@
 import { z } from 'zod'
 import type { AppJsonSchema, AppOperation, AppOperationAgentSetting } from '@solus/contracts/apps'
 
-/**
- * How the Operations section of an app's Manage page names an operation, on
- * desktop, web, and mobile (docs/plans/apps.md §9.2): what it does to the
- * app's data, what it takes, what it answers, and how long it may take. The
- * schemas become fields a person reads; the raw JSON Schema stays one tap away.
- */
 
-/** The three things agents may do with an operation, in the order a picker lists them, with what each means. */
 export const OPERATION_AGENT_SETTINGS: readonly { setting: AppOperationAgentSetting; label: string; detail: string }[] = [
   { setting: 'ask', label: 'Ask first', detail: 'An agent asks you before each call. An app outside Solus needs full access.' },
   { setting: 'run', label: 'Run', detail: 'An agent calls it as a tool.' },
   { setting: 'off', label: 'Off', detail: 'No agent can call it. Its UI, schedules, and webhooks still can.' },
 ]
 
-/** "Ask first", "Run", or "Off". */
 export function operationAgentSettingLabel(setting: AppOperationAgentSetting): string {
   return OPERATION_AGENT_SETTINGS.find((entry) => entry.setting === setting)?.label ?? setting
 }
 
-/** "Reads" for a query, which gets a read-only database; "Writes" for a mutation. */
 export function operationKindLabel(kind: AppOperation['kind']): string {
   return kind === 'query' ? 'Reads' : 'Writes'
 }
 
-/** One property of an object schema, as a person reads it. */
 export interface OperationField {
   name: string
-  /** "text", "number", "list of text", "one of a, b". */
   type: string
   required: boolean
   description: string | null
@@ -36,7 +25,6 @@ export interface OperationField {
 
 type SchemaValue = string | number | boolean | null
 
-/** The parts of a JSON Schema the page reads. A part of another shape reads as absent. */
 export interface OperationSchemaNode {
   type?: string[]
   enum?: SchemaValue[]
@@ -66,17 +54,10 @@ const schemaNodeSchema: z.ZodType<OperationSchemaNode> = z.lazy(() =>
   }),
 )
 
-/** A schema as the parts the page reads: the editor completes and checks an input with it. */
 export function operationSchemaNode(schema: AppJsonSchema): OperationSchemaNode {
   return schemaNodeSchema.catch({}).parse(schema)
 }
 
-/**
- * The fields of an object schema, in the order the schema declares them. An
- * empty list is an object with no property: the operation takes nothing, or
- * answers an empty object. Null is a schema that is not an object of named
- * properties; the page shows its JSON instead.
- */
 export function operationFields(schema: AppJsonSchema | undefined): OperationField[] | null {
   if (!schema || Object.keys(schema).length === 0) return []
   const node = operationSchemaNode(schema)
@@ -90,7 +71,6 @@ export function operationFields(schema: AppJsonSchema | undefined): OperationFie
   }))
 }
 
-/** The input a form starts from: each field the operation takes, with a schema-valid starter value. */
 export function operationInputTemplate(schema: AppJsonSchema): string {
   const root = operationSchemaNode(schema)
   const required = new Set(root.required ?? [])
@@ -100,7 +80,6 @@ export function operationInputTemplate(schema: AppJsonSchema): string {
   return entries.length === 0 ? '{}' : JSON.stringify(Object.fromEntries(entries), null, 2)
 }
 
-/** "60 s", "15 min": how long one call may take. The host stops a call at 60 seconds when the operation declares no limit. */
 export function operationTimeLimitText(timeoutSeconds: number | undefined): string {
   const seconds = timeoutSeconds ?? 60
   return seconds >= 120 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`
@@ -179,7 +158,6 @@ function emptyValue(node: OperationSchemaNode, depth: number): EmptyValue {
   return null
 }
 
-/** What calls an app's operations, for the line under the section's name. */
 export interface OperationCallers {
   hasUi: boolean
   schedules: number
@@ -188,7 +166,6 @@ export interface OperationCallers {
   agentAccess: boolean
 }
 
-/** "Its UI, 2 schedules and agents on this host call them." The page says what the operations are for by naming who uses them. */
 export function operationCallersText(callers: OperationCallers): string {
   const counted = (count: number, noun: string) => (count === 1 ? `1 ${noun}` : `${count} ${noun}s`)
   const names = [
@@ -200,7 +177,6 @@ export function operationCallersText(callers: OperationCallers): string {
   ]
   if (names.length === 0) return 'Nothing calls them yet.'
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-  // One caller that is one thing takes "calls": "Its UI calls them", "1 schedule calls them".
   const isOneThing = names.length === 1 && (callers.hasUi || list.startsWith('1 '))
   return `${list.charAt(0).toUpperCase()}${list.slice(1)} ${isOneThing ? 'calls' : 'call'} them.`
 }

@@ -20,26 +20,20 @@ export type { LocalConnectionInfo, SolusAPI } from '@solus/contracts/host-api'
 import type { LocalConnectionInfo } from '@solus/contracts/host-api'
 
 export type { NativeSolusAPI } from '@solus/contracts/host-api'
-import type { GuestShortcut, NativeSolusAPI } from '@solus/contracts/host-api'
+import type { GuestShortcut, NativeContextMenuItem, NativeSolusAPI } from '@solus/contracts/host-api'
 import type { NativeServerForwardRequest } from '@solus/contracts/running-servers'
 import type { AppShortcutOffer, AppShortcutRequest, AppShortcutTarget, AppWindowRequest, AppWindowWorkspaceRequest } from '@solus/contracts/app-shortcuts'
 import type { AppDesktopEvent, AppDesktopValue, AppPermissionChange } from '@solus/contracts/app-desktop'
 
-// Main has finished booting the local server before it creates either renderer
-// window. Start this immutable bootstrap lookup while the preload itself is
-// evaluating so HTML parsing and renderer startup do not sit behind a fresh IPC
-// round trip. Null when the local host is off.
+
+
 const localConnectionPromise: Promise<LocalConnectionInfo | null> = ipcRenderer.invoke(LOCAL_CONNECTION_CHANNEL)
 
-// One IPC listener per channel, fanned out to however many callers subscribe.
-// A listener per caller crossed Node's ten-listener warning threshold on
-// `solus:window-shown`: the renderer keeps every tab mounted, so each tab
-// holding a composer added its own.
+
+
 function channelFanOut<Args extends unknown[]>(channel: string): (cb: (...args: Args) => void) => () => void {
   const callbacks = new Set<(...args: Args) => void>()
   ipcRenderer.on(channel, (_event: IpcRendererEvent, ...args: unknown[]) => {
-    // SAFETY: main sends exactly `Args` on this channel — the channel name and
-    // the payload type are fixed together at each `channelFanOut` call below.
     const payload = args as Args
     for (const cb of callbacks) cb(...payload)
   })
@@ -53,6 +47,7 @@ const subscribeQuoteSelection = channelFanOut<[text: string, sourceTabId: string
 const subscribeAskSelectionInNewSession
   = channelFanOut<[text: string, sourceTabId: string]>('solus:ask-selection-in-new-session')
 const subscribeOpenSelectedLink = channelFanOut<[url: string, sourceTabId: string]>('solus:open-selected-link')
+const subscribeContextMenuItem = channelFanOut<[id: string]>('solus:context-menu-item')
 const subscribeOpenRoute = channelFanOut<[route: string]>('solus:open-route')
 const subscribeThemeChange = channelFanOut<[isDark: boolean]>('solus:theme-changed')
 const subscribeWindowShown = channelFanOut<[]>('solus:window-shown')
@@ -98,8 +93,9 @@ const nativeApi: NativeSolusAPI = {
   onQuoteSelection: subscribeQuoteSelection,
   onAskSelectionInNewSession: subscribeAskSelectionInNewSession,
   onOpenSelectedLink: subscribeOpenSelectedLink,
-  /** A location the app was asked to open from outside the renderer — today a
-   *  notification click; the payload is a serialized route. */
+  setContextMenuItems: (items: NativeContextMenuItem[]) =>
+    ipcRenderer.send('solus:set-context-menu-items', items),
+  onContextMenuItem: subscribeContextMenuItem,
   onOpenRoute: subscribeOpenRoute,
   onThemeChange: subscribeThemeChange,
   onWindowShown: subscribeWindowShown,
@@ -185,10 +181,8 @@ const nativeApi: NativeSolusAPI = {
 
 contextBridge.exposeInMainWorld('solusNative', nativeApi)
 
-// The main window keeps HTML fullscreen inside itself for the browser pane, so
-// main makes the window fullscreen for the app's own elements, such as a chat
-// video. A reload or a renderer crash never reports the old document's exit,
-// so each document starts out reported as not fullscreen.
+
+
 let isAppFullscreen = false
 ipcRenderer.send('solus:html-fullscreen', false)
 document.addEventListener('fullscreenchange', () => {

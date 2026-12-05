@@ -5,10 +5,6 @@
   import { canDriveSession } from "../../../contexts/sharing/resource-roles";
   import { runHost } from "../../../contexts/workspace/run-location";
 
-  /**
-   * A person's decision on a plan that holds another session's turn open, taken
-   * from the conversation that sent it the work. The decision is recorded on the plan.
-   */
   interface Props {
     tabId: string;
     targetSessionId: string;
@@ -18,7 +14,6 @@
   const session = getWorkspaceContext();
   const api = $derived(session.apiFor(tabId));
   const sess = $derived(session.sessionFor(tabId));
-  // The decision is an editor's; a member who may only read sees the plan alone.
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
 
   let revising = $state(false);

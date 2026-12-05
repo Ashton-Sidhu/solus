@@ -55,7 +55,6 @@ export function ThreadGuestShareSheet({
   };
 
   const share = (url: string) => {
-    // Android ignores `url`; iOS turns a `message` URL into plain text instead of a link preview.
     Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch((cause: unknown) => {
       console.error("Failed to share guest link.", cause);
       Dialog.alert(gt("Could not share the link"), gt("Copy it instead."));

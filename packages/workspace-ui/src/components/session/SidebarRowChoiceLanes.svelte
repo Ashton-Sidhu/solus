@@ -11,15 +11,7 @@
     type SidebarRowChoices,
   } from "./lib/sidebar-row-hover";
 
-  /**
-   * The hover actions or the tooltip lines of the Session rows dialog: a lane
-   * of the items that show, in order, and one of the hidden items. A chip moves
-   * by drag, or by the arrow keys while it has focus; a click (or Enter) moves
-   * it to the other lane, and Delete hides it. Every change saves at once.
-   */
-  // Inline, not an interface: a generic component cannot export a private name.
   let { id: sectionId, title, hint, choices, labelOf, iconOf, onChange, note }: {
-    /** The section's id, for its heading and lanes. */
     id: string;
     title: string;
     hint: string;
@@ -27,12 +19,10 @@
     labelOf: (id: Id) => string;
     iconOf: (id: Id) => Component<{ size?: number; class?: string }>;
     onChange: (next: SidebarRowChoices<Id>) => void;
-    /** Under the lanes: what the choice does not change. */
     note?: string;
   } = $props();
 
   const LANES = ["shown", "hidden"] as const satisfies readonly SidebarRowChoiceLane[];
-  // The drag names a lane as the layout editor does: a line's index, or hidden.
   const dragLane = (lane: SidebarRowChoiceLane) => (lane === "shown" ? 0 : "hidden");
   const laneLabel = (lane: SidebarRowChoiceLane) => (lane === "shown" ? "Shown" : "Hidden");
 
@@ -55,7 +45,6 @@
     onChange(next);
     const lane = laneOfSidebarRowChoice(next, item);
     announcement = lane ? `${labelOf(item)} moved to ${laneLabel(lane).toLowerCase()}` : "";
-    // The chip may now render in the other lane: give it its focus back.
     await tick();
     lanesEl?.querySelector<HTMLElement>(`[data-row-chip="${item}"] [data-row-chip-handle]`)?.focus();
   }

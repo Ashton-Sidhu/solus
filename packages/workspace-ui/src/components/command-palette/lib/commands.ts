@@ -2,32 +2,17 @@ import { SearchQuery } from '@solus/contracts/search-query'
 import type { Component } from 'svelte'
 
 export interface Command {
-  /** Stable identifier (used as the Svelte keyed-each key). */
   id: string
   label: string
-  /** Context below the label, such as the passage a session matched. */
   detail?: string
-  /** Section heading the command is grouped under. */
   group: string
-  /** Optional extra terms that should match the search query. */
   keywords?: string[]
-  /** Optional leading icon (@lucide/svelte component). */
   icon?: Component
-  /** An image address that takes the place of `icon`, such as an app's own icon. */
   image?: string
-  /** Optional trailing hint, e.g. a formatted shortcut like "⌘B". */
   hint?: string
-  /**
-   * If present, selecting this command drills into a sub-page listing these
-   * commands instead of running an action. Lets a single root entry (e.g.
-   * "Open worktree…") stand in for a long list without polluting the root view.
-   */
   children?: Command[]
-  /** Include this short list of children in root searches. */
   searchChildren?: boolean
-  /** Hide this command from the root list until the user types a query. */
   searchOnly?: boolean
-  /** Invoked when the command is selected. Optional for pure parent commands. */
   run?: () => void
 }
 
@@ -54,7 +39,6 @@ function commandScore(command: Command, query: SearchQuery): number {
   if (query.exactPhrase) {
     return fields.some((field) => query.holdsEveryWord(field)) ? 1 : 0
   }
-  // Keep literal matches for filenames, branches, and symbols as well as word matches.
   if (labelText.includes(needle)) return 100
   return query.matchName(fields.join(' '))?.score ??
     (fields.some((field) => field.toLowerCase().includes(needle)) ? 1 : 0)
@@ -71,13 +55,8 @@ export function filterCommands(commands: Command[], query: string): Command[] {
     .map(({ command }) => command)
 }
 
-/** A sub-page can hold a command per branch, which is thousands in a large
- *  repository. The palette mounts at most this many of its rows; a search
- *  reaches the rest. */
 export const SUB_PAGE_ROWS_SHOWN = 100
 
-/** The commands a page shows for a search, and how many matches it leaves
- *  out. The root page is a fixed set of commands, so only a sub-page is cut. */
 export function commandsShown(commands: Command[], query: string, isSubPage: boolean) {
   const q = isSubPage ? query.trim() : query.trim().replace(/^>\s*/, '')
   const candidates = !isSubPage && q
@@ -89,7 +68,6 @@ export function commandsShown(commands: Command[], query: string, isSubPage: boo
   return { shown, hiddenCount: matched.length - shown.length }
 }
 
-/** Group commands by their `group`, preserving first-seen order. */
 export function groupCommands(commands: Command[]): CommandGroup[] {
   const map = new Map<string, Command[]>()
   for (const c of commands) {
@@ -103,10 +81,6 @@ export function groupCommands(commands: Command[]): CommandGroup[] {
   return Array.from(map.entries()).map(([title, items]) => ({ title, items }))
 }
 
-/**
- * Keeps the user's selected command across live list updates. Falls back to the
- * first visible command only when the previous selection is no longer present.
- */
 export function retainCommandSelection(
   commands: Command[],
   selectedCommandId: string,
@@ -116,10 +90,6 @@ export function retainCommandSelection(
     : commands[0]?.id ?? ''
 }
 
-/**
- * Resolves keyboard navigation from a stable command id, so inserting commands
- * into a live list does not turn the current selection into a stale index.
- */
 export function moveCommandSelection(
   commands: Command[],
   selectedCommandId: string,

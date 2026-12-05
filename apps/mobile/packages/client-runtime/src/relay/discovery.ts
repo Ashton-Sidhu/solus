@@ -36,7 +36,6 @@ export interface RelayDiscoveredEnvironment {
 
 export interface RelayEnvironmentDiscoveryState {
   readonly environments: ReadonlyMap<string, RelayDiscoveredEnvironment>;
-  // Only a loaded account list distinguishes a missing registration from an unknown one.
   readonly listed: boolean;
   readonly refreshing: boolean;
   readonly offline: boolean;
@@ -115,7 +114,6 @@ const relayAccountId = Effect.fn("clientRuntime.discovery.relayAccountId")(funct
   return typeof sub === "string" && sub.length > 0 ? Option.some(sub) : Option.none<string>();
 });
 
-/** @public */
 export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
   const relay = yield* ManagedRelay.ManagedRelayClient;
   const session = yield* ClientCapabilities.CloudSession;
@@ -239,8 +237,6 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
         error: Option.none(),
       });
 
-      // Sign-out triggers credentials-changed refreshes and must settle to an empty list.
-      // Only session-level missing credentials are benign; relay-side auth failures must surface.
       const tokenResult = yield* Effect.result(session.clerkToken);
       if (tokenResult._tag === "Failure") {
         const failure = tokenResult.failure;
@@ -324,7 +320,6 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
     ),
   );
 
-  // Refreshes only when the account's registrations changed, so foregrounding keeps unchanged rows.
   const checkRegistrations = Effect.fn("RelayEnvironmentDiscovery.checkRegistrations")(
     function* () {
       if (
@@ -357,7 +352,6 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
       Effect.logDebug("Relay foreground registration check failed", { error }),
     ),
   );
-  // A wakeup during a running check is answered by one more check once that one finishes.
   const requestRegistrationCheck = Ref.set(registrationCheckRequested, true).pipe(
     Effect.andThen(
       foregroundCheckLock.withPermitsIfAvailable(1)(

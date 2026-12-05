@@ -21,11 +21,9 @@ export interface CodeIntelReferencePage {
 }
 
 interface DocumentEntry {
-  /** Sorted by start position so a lookup can stop early. */
   occurrences: ScipOccurrence[]
 }
 
-/** SCIP `SymbolInformation.Kind` values, mapped to the kinds the card shows. */
 const SCIP_KINDS: ReadonlyMap<number, CodeIntelSymbolKind> = new Map([
   [7, 'class'],
   [8, 'constant'],
@@ -57,7 +55,6 @@ const SCIP_KINDS: ReadonlyMap<number, CodeIntelSymbolKind> = new Map([
   [80, 'method'],
 ])
 
-/** Producers often leave `kind` unset; the descriptor suffix still tells the shape. */
 function kindFromDescriptor(symbol: string): CodeIntelSymbolKind {
   if (isLocalSymbol(symbol)) return 'variable'
   if (symbol.endsWith('().')) {
@@ -76,15 +73,6 @@ function kindFromDescriptor(symbol: string): CodeIntelSymbolKind {
   return 'symbol'
 }
 
-/**
- * SCIP `local N` ids are numbered per document, so the same id names a
- * different binding in every file. Keyed on the id alone, every local in the
- * project collapses into a handful of buckets: in this repo's own index, 68,079
- * local occurrences fall into 1,540 ids, and `local 2` claims 1,584 references
- * across 554 unrelated files. Qualifying the key with the document keeps a
- * local's answer inside the file it lives in. The result is opaque to callers,
- * which pass it back verbatim to ask for a later reference page.
- */
 function symbolKey(path: string, symbol: string): string {
   return isLocalSymbol(symbol) ? `${path} ${symbol}` : symbol
 }
@@ -106,7 +94,6 @@ function span(occurrence: ScipOccurrence): number {
   return (endLine - startLine) * 10_000 + (endCharacter - startCharacter)
 }
 
-/** Indexers disagree on whether `relative_path` is relative; make it so. */
 function normalizeDocumentPath(relativePath: string, projectRoot: string): string {
   let path = relativePath.replaceAll('\\', '/')
   const root = projectRoot.startsWith('file://') ? decodeURIComponent(projectRoot.slice('file://'.length)) : projectRoot
@@ -114,10 +101,6 @@ function normalizeDocumentPath(relativePath: string, projectRoot: string): strin
   return path.replace(/^\/+/, '')
 }
 
-/**
- * One decoded language index, shaped into position → symbol and symbol →
- * locations maps for fast queries.
- */
 export class CodeIntelIndex {
   private readonly language: CodeIntelLanguage
   private readonly documents = new Map<string, DocumentEntry>()
@@ -157,14 +140,10 @@ export class CodeIntelIndex {
     }
   }
 
-  /** `path` is the document the record came from, or null for an external
-   *  symbol, which is never local. */
   private rememberSymbol(info: ScipSymbolInformation, path: string | null): void {
     if (!info.symbol) return
     const key = path === null ? info.symbol : symbolKey(path, info.symbol)
     const existing = this.symbols.get(key)
-    // A document that references a symbol may carry a thinner record than the
-    // one that defines it; keep whichever has documentation.
     if (!existing || (existing.documentation.length === 0 && info.documentation.length > 0)) {
       this.symbols.set(key, info)
     }
@@ -182,7 +161,6 @@ export class CodeIntelIndex {
     return this.documents.size
   }
 
-  /** The narrowest occurrence covering the position, or null. */
   occurrenceAt(path: string, line: number, character: number): ScipOccurrence | null {
     const document = this.documents.get(path)
     if (!document) return null
@@ -199,7 +177,6 @@ export class CodeIntelIndex {
     const document = this.documents.get(path)
     const occurrence = this.occurrenceAt(path, line, character)
     if (!document || !occurrence) return null
-    // Naming and classification read the SCIP id itself; storage reads the key.
     const key = symbolKey(path, occurrence.symbol)
     const info = this.symbols.get(key)
     const references = this.references.get(key) ?? []
@@ -216,14 +193,12 @@ export class CodeIntelIndex {
       documentation,
       externalDocumentation,
       definition: this.definitions.get(key) ?? null,
-      // Previews are read from disk by the manager, which knows the root.
       references: references.slice(0, CODE_INTEL_REFERENCE_PAGE_SIZE).map((location) => ({ ...location, preview: null })),
       referenceCount: references.length,
       referenceFileCount: new Set(references.map((location) => location.path)).size,
     }
   }
 
-  /** A bounded slice for a card that asked to continue beyond its first page. */
   referencesFor(symbol: string, offset: number): CodeIntelReferencePage {
     const all = this.references.get(symbol) ?? []
     const start = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0

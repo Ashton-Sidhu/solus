@@ -8,23 +8,15 @@ import { ownerKeyOf, type Actor } from '../../admission/actor'
 import type { PersonalAnswer } from '../../execution/agents/tools/config-tools'
 import type { PersonConnections } from './person-connections'
 
-/** A client answers from its own store at once; a longer wait is a socket that is gone. */
 const REQUEST_TIMEOUT_MS = 10_000
 
-/** What the runtime knows about a session's turn. */
 export interface TurnSessions {
-  /** The client that submitted the session's running turn, if one did. */
   sourceClientIdOf(sessionId: string): string | undefined
   actorOf(sessionId: string): Actor | undefined
 }
 
-/** Sends one request down a client's socket and resolves with its answer; rejects when the client has no socket or does not answer. */
 export type ClientRequest = (clientId: string, event: string, payload: AgentPersonalRequest, answer: typeof agentPersonalReplySchema, timeoutMs: number) => Promise<AgentPersonalReply>
 
-/**
- * An agent's requests for the settings, agent profile, and device of the person
- * its session works for, through that person's connected clients.
- */
 export class PersonalRequests {
   constructor(
     private readonly connections: PersonConnections,
@@ -32,11 +24,6 @@ export class PersonalRequests {
     private readonly request: ClientRequest,
   ) {}
 
-  /**
-   * The clients that may answer for the person a session works for: the one that
-   * started the turn first, then that person's other connections. None for the
-   * host's own work.
-   */
   clientsFor(sessionId: string): string[] {
     const actor = this.sessions.actorOf(sessionId)
     const personKey = actor ? ownerKeyOf(actor) : null
@@ -46,12 +33,6 @@ export class PersonalRequests {
     return source && this.connections.includes(source, personKey) ? [source, ...others] : others
   }
 
-  /**
-   * Reads the person's settings, agent profile, and device, and changes what the
-   * request names, through the first of their clients that answers. A device change
-   * goes only to the client that started the turn: another of the person's clients
-   * is another machine.
-   */
   async send(sessionId: string | undefined, request: AgentPersonalRequest): Promise<PersonalAnswer> {
     const clients = sessionId ? this.clientsFor(sessionId) : []
     const turnClientId = sessionId ? this.sessions.sourceClientIdOf(sessionId) : undefined
@@ -61,7 +42,6 @@ export class PersonalRequests {
         const reply = await this.request(clientId, AGENT_PERSONAL_REQUEST, request, agentPersonalReplySchema, REQUEST_TIMEOUT_MS)
         return { reply, fromTurnClient: clientId === turnClientId }
       } catch {
-        // The socket went away or did not answer: ask the person's next client.
       }
     }
     const error = request.device

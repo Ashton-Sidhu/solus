@@ -22,8 +22,6 @@ export const linuxPlatform: DesktopPlatform = {
 
   prepare(app) {
     app.setDesktopName('com.solus.app.desktop')
-    // One switch: a second enable-features replaces the first. The PulseAudio loopback gives an app's
-    // `desktop.audio.system()` the monitor of the default sink, which PipeWire's pulse server has too.
     app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal,PulseaudioLoopbackForScreenShare')
   },
   ready() {},
@@ -42,7 +40,6 @@ export const linuxPlatform: DesktopPlatform = {
   },
   appBadgesOnOwnWindow: false,
   async setOpenAtLogin(_app, isOn, install) {
-    // Electron has no login item on Linux: a desktop reads `~/.config/autostart` (XDG Autostart).
     const entry = linuxAutostartPath(install)
     if (!isOn) {
       await rm(entry, { force: true })
@@ -59,7 +56,6 @@ export const linuxPlatform: DesktopPlatform = {
     async detect(cliPath) {
       const terminals: DetectedTerminal[] = []
       for (const app of TERMINAL_APPS) {
-        // The system terminal is a role: it is offered when any terminal can fill it.
         if (app.id === 'default-terminal') {
           if (await linuxTerminalApps.available(app.id)) terminals.push({ id: app.id, name: linuxTerminalApps.displayName(app) })
         } else if (findOnPath(app.linuxBin, cliPath)) terminals.push({ id: app.id, name: app.name })
@@ -91,7 +87,6 @@ export const linuxPlatform: DesktopPlatform = {
   async registerLinkScheme(_app, install) {
     if (!install.isPackaged) return
     const entryName = await writeLinuxLinkHandler(install)
-    // xdg-mime writes the choice to the person's `mimeapps.list`; a desktop without it keeps the entry, which names the scheme.
     await new Promise<void>((resolve) => {
       execFile('xdg-mime', ['default', entryName, LINUX_LINK_MIME_TYPE], { timeout: 5_000 }, (error) => {
         if (error) log.warn('link_scheme_register_failed', { error: error.message })
@@ -101,7 +96,6 @@ export const linuxPlatform: DesktopPlatform = {
   },
 
   async captureScreen(path, signal) {
-    // The desktop's Screenshot portal asks the user for a region and writes a file.
     const source = await requestLinuxScreenshot(signal)
     if (!source) return false
     await copyFile(source, path)

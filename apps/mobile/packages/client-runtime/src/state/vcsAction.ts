@@ -260,11 +260,6 @@ function hookRunningText(hookName: string): string {
   return msg("Running {hook}...", { hook: hookName });
 }
 
-/**
- * The action's progress label in the active language. Labels this module wrote translate;
- * phase labels from the server stay as they are.
- * @public
- */
 export function vcsActionLabelText(
   state: Pick<VcsActionState, "currentLabel" | "hookName">,
   resolve: MFunctionType = mFallback,
@@ -277,7 +272,6 @@ export function vcsActionLabelText(
   return label;
 }
 
-/** @public The action's error in the active language; messages from the server stay as they are. */
 export function vcsActionErrorText(
   state: Pick<VcsActionState, "error">,
   resolve: MFunctionType = mFallback,

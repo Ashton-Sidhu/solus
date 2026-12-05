@@ -69,7 +69,6 @@ export function createTerminalEnvironmentAtoms<R, E>(
             snapshotId: event.type === "snapshot" ? (event.managerId ?? Symbol()) : feed.snapshotId,
           }),
         ),
-        // The scan seed is not an authoritative empty server snapshot.
         Stream.drop(1),
       ),
   });
@@ -88,10 +87,8 @@ export function createTerminalEnvironmentAtoms<R, E>(
     }),
     attach: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:terminal:attach",
-      // The server sizes the PTY to every attached viewer, so a closed view must detach now.
       idleTtlMs: 0,
       subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>) => {
-        // Retry an unanswered first attach unchanged so it can still open the shell.
         let replied = false;
         return subscribeDynamic(WS_METHODS.terminalAttach, () =>
           Effect.sync(() => ({
@@ -149,7 +146,6 @@ export function createTerminalEnvironmentAtoms<R, E>(
 
 export interface TerminalLifecycleState {
   readonly wasRunning: boolean;
-  /** The user has seen this terminal without operate permission. */
   readonly observed: boolean;
   readonly reopened: boolean;
 }
@@ -161,7 +157,6 @@ export const INITIAL_TERMINAL_LIFECYCLE: TerminalLifecycleState = {
 };
 
 export type TerminalLifecycleEvent =
-  /** A viewer without operate permission is following this terminal. */
   | { readonly type: "observed" }
   | { readonly type: "detached"; readonly canOperate: boolean }
   | {
@@ -184,7 +179,6 @@ export function transitionTerminalLifecycle(
       return {
         state: {
           ...state,
-          // Losing operate while the shell runs leaves the viewer reading its history.
           observed: state.observed || (!event.canOperate && state.wasRunning),
           wasRunning: false,
         },
@@ -201,8 +195,6 @@ export function transitionTerminalLifecycle(
       if (state.wasRunning) {
         return { state: { ...state, wasRunning: false, reopened: true }, command: "exit" };
       }
-      // An explicit visit can reopen a cached ended session. Granting a viewer
-      // operate permission must leave the history they were reading intact.
       if (state.observed || state.reopened) return { state, command: null };
       return { state: { ...state, reopened: true }, command: "reopen" };
     }
@@ -246,34 +238,18 @@ export interface TerminalSessionOptions {
     readonly terminalId: string;
   };
   readonly gridSize: TerminalGridSize;
-  /** Written once, after the first attachment snapshot lands and the shell has the measured grid. */
   readonly initialInput?: string | undefined;
-  /** Read right before every command, so revoking operate stops them at once. */
   readonly canOperate: () => boolean;
-  /** The shell ended while attached; the store has already closed it. */
   readonly onExit: () => void;
-  /** Fires when the shell starts or stops accepting input, and on every restart. */
   readonly onLiveChange?: (live: boolean) => void;
   readonly debugLog?: (message: string, data: Record<string, unknown>) => void;
 }
 
 export interface TerminalSession {
-  /**
-   * Mount while the session follows a terminal: attached to operate it, or
-   * observing it read-only. `null` follows nothing. A session keeps the first
-   * attach input it is given; a different input needs a new session.
-   */
   readonly driver: (mode: TerminalSessionMode | null) => Atom.Atom<void>;
-  /** The surface measured a new grid; the shell is resized while it runs. */
   readonly reportGridSize: (size: TerminalGridSize) => void;
 }
 
-/**
- * Owns one shown terminal's lifecycle: it reopens an ended shell on an explicit
- * visit, closes and reports a shell that exits while attached, replays the
- * measured grid whenever the server starts a new output generation, and writes
- * the launch's initial input once that grid has reached the shell.
- */
 export function createTerminalSession(
   atoms: TerminalSessionAtoms,
   options: TerminalSessionOptions,
@@ -281,7 +257,6 @@ export function createTerminalSession(
   const { environmentId, threadId, terminalId } = options.target;
   let lifecycle = INITIAL_TERMINAL_LIFECYCLE;
   let gridSize = options.gridSize;
-  // The seeded grid is a cache or default guess; launch input waits for the surface's own measurement.
   let gridMeasured = false;
   let generation: number | null = null;
   let liveLifecycleVersion: number | null = null;
@@ -289,7 +264,6 @@ export function createTerminalSession(
   let lastStatus: TerminalBufferState["status"] | null = null;
   let loggedFirstOutput = false;
   let commandRegistry: AtomRegistry.AtomRegistry | null = null;
-  // Only a successful resize of the current measured grid may release initial input.
   let shellResized: ReturnType<typeof runAtomCommand> | null = null;
 
   const sendResize = (retry = false) => {
@@ -301,8 +275,6 @@ export function createTerminalSession(
     });
     shellResized = resized;
     void resized.then((result) => {
-      // Only a new grid or generation sends again, so retry a failure once, unless a newer
-      // resize already replaced this one.
       if (
         !retry &&
         resized === shellResized &&
@@ -407,7 +379,6 @@ export function createTerminalSession(
 
     setLive(status === "running" || status === "starting" ? buffer.lifecycleVersion : null);
 
-    // Resize before the initial input so a launched command starts at the measured grid.
     const nextGeneration =
       buffer.version > 0 && status === "running" ? buffer.output.generation : null;
     if (nextGeneration !== generation) {
@@ -421,10 +392,7 @@ export function createTerminalSession(
 
   const label = `terminal-session:${environmentId}:${threadId}:${terminalId}`;
   const idle = Atom.make<void>(undefined);
-  // Viewing read-only counts as observed before the first snapshot lands, so a
-  // grant that arrives early still leaves the ended shell's history alone.
   const observing = Atom.make((get) => {
-    // `subscribe`, not `get`: a rebuild would resubscribe on every output chunk.
     get.subscribe(
       atoms.observe({ environmentId, input: { threadId, terminalId } }),
       () => {

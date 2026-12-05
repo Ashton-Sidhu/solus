@@ -60,7 +60,6 @@ function isSameLineOverIndentedCode(
 }
 
 function parseRecoveredMarkdown(value: string, parser: MarkdownParser): RecoveredMarkdown {
-  // Prefix block-looking input to parse inline extensions; retain later block children after blank lines.
   const source = `${INLINE_PARSE_PREFIX}${value}`;
   const document = parser.parse(source) as MarkdownAstNode;
   const blocks = document.children;
@@ -98,7 +97,6 @@ function blocksFromIndentedCode(node: MarkdownAstNode, parser: MarkdownParser): 
     for (const block of recovered.blocks) keepOrderedListNumbers(block, recovered.source);
   }
   if (keepsLeadingWhitespace(parser)) {
-    // The trimmed first line sets where the item's content starts.
     const indent = /^[\t ]*/.exec(String(node.value))![0];
     const columns = [...indent].reduce(
       (column, character) => (character === "\t" ? (Math.floor(column / 4) + 1) * 4 : column + 1),
@@ -116,7 +114,6 @@ function blocksFromIndentedCode(node: MarkdownAstNode, parser: MarkdownParser): 
   };
 }
 
-// CommonMark treats four or more spaces after a list marker as code.
 function attachListItemIndentationNormalizer(this: MarkdownParser) {
   return (tree: MarkdownAstNode, file: MarkdownFile) => {
     if (typeof file.value !== "string") {

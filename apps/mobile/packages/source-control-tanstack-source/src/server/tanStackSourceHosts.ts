@@ -10,7 +10,6 @@ export function tanStackSourceHost(host: string): TanStackSourceHost | null {
 
 const SEGMENT = /^[A-Za-z0-9_.-]+$/u;
 
-/** `owner/name` from the API spelling or either web spelling of the owner, `.git` dropped. */
 export function tanStackSourceRepositoryPath(path: string): string | null {
   const [owner, name, ...rest] = withoutOwnerMark(
     path
@@ -26,7 +25,6 @@ export function tanStackSourceRepositoryPath(path: string): string | null {
     : null;
 }
 
-/** Source serves git over HTTPS only, at `https://<host>/@<owner>/<repo>.git`. */
 export function parseTanStackSourceRemote(
   url: string,
 ): { readonly host: TanStackSourceHost; readonly repository: string } | null {

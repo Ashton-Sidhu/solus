@@ -18,11 +18,6 @@
 
   let { files, onClose, onSelect }: Props = $props();
 
-  // The desktop Changed files card, kept whole: uppercase label, split
-  // add/delete bar, per-file counts in tabular mono. Mobile changes only what
-  // it must — the row grows so the filename can lead on its own line and never
-  // truncate to make room for its folder. A name too long for the line loses
-  // its middle, so the extension stays.
   const totals = $derived(
     files.reduce(
       (sum, file) => {
@@ -40,8 +35,6 @@
     totalChanged === 0 ? 0 : Math.round((totals.additions / totalChanged) * 100),
   );
 
-  /** `panels/MenuRow.svelte` → `MenuRow.svelte` over `…/panels`. The folder
-   *  elides from the head because its tail is the part that locates the file. */
   function splitPath(path: string) {
     const display = toTreeDisplayPath(path);
     const cut = display.lastIndexOf("/");
@@ -220,8 +213,6 @@
     flex-shrink: 0;
   }
 
-  /* One bar, split: the share added against the share removed, so the size and
-     the direction of a turn read at a glance without the numbers. */
   .mobile-tree-bar {
     display: flex;
     flex: 1;
@@ -271,8 +262,6 @@
     white-space: nowrap;
   }
 
-  /* The folder elides from the head: its tail is the part that locates a file,
-     so `…/renderer/panels` beats `panels/Menu…`. */
   .mobile-tree-folder {
     font-family: var(--solus-code-font-family);
     font-size: var(--text-xs);

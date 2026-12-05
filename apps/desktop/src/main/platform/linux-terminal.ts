@@ -6,13 +6,9 @@ import { probeOutput, type TerminalApps } from '@solus/desktop-main/terminal-lau
 
 const log = createLogger('terminal-launcher', 'linux-terminal.ts')
 
-/** Terminal apps on Linux: found on PATH, started as a detached process. */
 export const linuxTerminalApps: TerminalApps = {
-  // A Linux process tree names no app bundle, so an attached client is shown
-  // where it is and named generically.
   attachedApp: async () => null,
 
-  /** Resolve the default role from installed terminals; explicit choices stay explicit. */
   async available(id) {
     const candidates = id === 'default-terminal' ? TERMINAL_APPS : [terminalApp(id)].filter((app): app is TerminalApp => !!app)
     for (const app of candidates) {
@@ -21,7 +17,6 @@ export const linuxTerminalApps: TerminalApps = {
     return undefined
   },
 
-  /** Answers when the terminal starts; it keeps running after Solus is done with it. */
   start(app, command) {
     return new Promise<boolean>((resolve) => {
       const child = spawn(app.linuxBin, app.linuxArgs(command), { detached: true, stdio: 'ignore', env: hostCliEnv() })

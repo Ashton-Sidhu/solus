@@ -1,8 +1,6 @@
 import type { DiffComment, DiffCommentDraft, Session } from '@solus/contracts/types'
 
-// Queued review feedback belongs to a session, not to the tab or pane showing
-// it: every surface reviewing one conversation edits one list. A surface names
-// the session it shows; `undefined` (the tab closed underneath it) is a no-op.
+
 
 export function addDiffComment(session: Session | undefined, comment: DiffComment): void {
   session?.diffComments.push(comment)

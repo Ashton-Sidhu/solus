@@ -8,14 +8,7 @@ import { SPAN_KINDS, SPAN_SERVICES, type SpanDimensions, type SpanStatus } from 
 import { startSolusSpan, w3cTraceparent } from '../execution/observability/tracer'
 import type { ActiveCall, ToolArguments } from './upstream-session'
 
-/**
- * The parts of one `tools/call` that do not need the gateway's sessions
- * (docs/plans/mcp-first-class.md §5, §13): the request with its trace
- * context, the call's span, and the question a server asks during the call.
- * `IntegrationGateway.callAs` runs the call.
- */
 
-/** Where a turn's span hangs: `SessionEmitter.turnContextOf`. */
 export type TurnContextOf = (sessionId: string, toolUseId?: string) => { context: Context; dimensions: SpanDimensions } | undefined
 
 export interface CallSpan {
@@ -23,10 +16,6 @@ export interface CallSpan {
   traceparent: string
 }
 
-/**
- * The `integration_call` span of a call that a turn made (§13), under the
- * tool call's span. A call outside a turn has none and sends no trace context.
- */
 export function startCallSpan(turnContextOf: TurnContextOf | null, integration: Pick<Integration, 'slug'>, tool: string, context: AgentToolContext): CallSpan | null {
   const sessionId = context.sessionId()
   const turn = sessionId ? turnContextOf?.(sessionId, context.parentToolUseId()) : undefined
@@ -44,14 +33,12 @@ export function startCallSpan(turnContextOf: TurnContextOf | null, integration: 
   return { span, traceparent: w3cTraceparent(span) }
 }
 
-/** A `tools/call` request. A call of a turn carries only `traceparent` (§13); never `tracestate` or `baggage`. */
 export function callRequest(tool: string, input: ToolArguments, trace: { traceparent: string } | null): CallToolRequest['params'] {
   const request: CallToolRequest['params'] = { name: tool, arguments: input }
   if (trace) request._meta = { traceparent: trace.traceparent }
   return request
 }
 
-/** How an `integration_call` span ends: the result's outcome, a stop, or a failure with no result. */
 export function callSpanStatus(ended: AgentToolResult | null, context: AgentToolContext): SpanStatus {
   if (ended) return ended.ok ? 'ok' : 'error'
   return context.abortSignal.aborted ? 'interrupted' : 'error'
@@ -59,7 +46,6 @@ export function callSpanStatus(ended: AgentToolResult | null, context: AgentTool
 
 type ElicitationAnswers = Parameters<typeof mcpElicitationResponse>[1]
 
-/** Asks the person behind the newest call, as Codex's elicitation does (codex-permissions.ts). */
 export async function elicitFromCall(call: ActiveCall | undefined, request: ElicitRequest): Promise<ElicitResult> {
   if (!call) return { action: 'decline' }
   const params = { ...request.params, mode: request.params.mode ?? 'form', serverName: call.integrationName }

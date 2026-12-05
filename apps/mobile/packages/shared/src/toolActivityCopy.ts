@@ -3,7 +3,6 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import { describeDynamicToolTitle, searchToolLabelParts } from "./toolActivity.ts";
 
-/** @public */
 export function dynamicToolTitle(
   toolName: string | null | undefined,
   input: unknown,
@@ -25,7 +24,6 @@ export function dynamicToolTitle(
   }
 }
 
-/** @public */
 export function formatSearchToolLabel(
   data: Record<string, unknown> | undefined,
   resolve: MFunctionType = mFallback,
@@ -39,7 +37,6 @@ export function formatSearchToolLabel(
   return undefined;
 }
 
-/** @public */
 export function formatReadToolLabel(
   path: string,
   extraCount = 0,

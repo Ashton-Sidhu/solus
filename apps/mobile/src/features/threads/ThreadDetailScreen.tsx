@@ -245,10 +245,8 @@ export interface ThreadDetailScreenProps {
   readonly composerCards?: React.ReactNode;
   readonly privateInputActive?: boolean;
   readonly mayAnswerRequests?: boolean;
-  /** Solus: the composer's text in place of "Ask anything", such as while another person's turn runs. */
   readonly composerPlaceholder?: string | null;
   readonly draftMode?: {
-    /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
       headerInset: number,
       bottomInsetStyle: AnimatedStyle<Pick<ViewStyle, "bottom">>,
@@ -263,7 +261,6 @@ export interface ThreadDetailScreenProps {
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly canOperateThread: boolean;
   readonly selectedThread: EnvironmentThreadShell;
-  /** Use this for detail reads; it stays null until queued creation reaches the server. */
   readonly selectedThreadDetailRef: ScopedThreadRef | null;
   readonly contentPresentation: ThreadContentPresentation;
   readonly screenTone: StatusTone;
@@ -283,7 +280,6 @@ export interface ThreadDetailScreenProps {
   readonly providerSubagentStatus?: ProviderSubagentStatus | null;
   readonly extensionStatuses?: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]>;
   readonly isCompacting: boolean;
-  /** Set while the next send compacts the thread first. */
   readonly compactBeforeSend?: ThreadComposerProps["compactBeforeSend"];
   readonly creationState:
     | {
@@ -297,7 +293,6 @@ export interface ThreadDetailScreenProps {
   readonly activePendingApprovals: ReadonlyArray<PendingApproval>;
   readonly respondingApprovalId: RuntimeRequestId | null;
   readonly approvalExpiryReason?: string | undefined;
-  /** Some hosts accept typed feedback but require an explicit button for other approvals. */
   readonly approvalFeedbackOnly?: boolean;
   readonly activePendingUserInput: PendingUserInput | null;
   readonly questionAttachmentAccess?: { accountScope: string; canUpload: boolean } | undefined;
@@ -340,10 +335,8 @@ export interface ThreadDetailScreenProps {
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopBackgroundWork?: () => void;
   readonly onStopThread: () => void;
-  /** Present while the thread's queue is held. */
   readonly onResumeQueue: (() => Promise<void>) | null;
   readonly offersSideChat: boolean;
-  /** Solus: the session's agent is not connected for this person; Send connects it. */
   readonly connectToSend?: ThreadComposerProps["connectToSend"];
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
@@ -353,7 +346,6 @@ export interface ThreadDetailScreenProps {
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: (messageId: MessageId) => void,
   ) => Promise<MessageId | null>;
-  /** Queues a standalone text command, such as `/goal clear`, without touching the draft. */
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
   readonly onReconnectEnvironment: () => void;
   readonly canSwitchThreadProvider: boolean;
@@ -373,13 +365,8 @@ export interface ThreadDetailScreenProps {
   readonly showContent?: boolean;
 }
 
-// iOS questions overlay the controls; Android questions stack with child approvals.
 const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animated.View;
 
-/**
- * Hands the feed the screen width measured for a native column; elsewhere keeps the inherited one.
- * Always the same element, so the feed below is not remounted when the width arrives.
- */
 function ColumnWidth(props: { readonly width: number | null; readonly children: React.ReactNode }) {
   const inherited = useWorkspaceSettledContentWidth();
   return (
@@ -400,9 +387,7 @@ const USER_INPUT_TOGGLE_TIMING = {
   easing: Easing.out(Easing.cubic),
 };
 
-// A scheduled wake can happen without a newer server update, so the tracker
-// is told when one takes effect. The shell's updatedAt ticks while a run
-// streams; the tracker follows it outside React.
+
 const wakeAwareVisitShell = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) => {
@@ -428,7 +413,6 @@ const threadVisitTracker = createThreadVisitTracker({
   visit: threadEnvironment.visit,
 });
 
-// Past the composer's 180 ms height animation.
 const COMPOSER_HEIGHT_SETTLE_MS = 220;
 const COMPOSER_INSET_SHRINK_TIMING = { duration: 200, reduceMotion: ReduceMotion.System };
 const NO_RUN_STOP_ATOM = Atom.make<RunStopPresentation | null>(null).pipe(
@@ -438,7 +422,6 @@ const EMPTY_FEED_SNAPSHOT_ATOM = Atom.make<{ readonly feed: ReadonlyArray<Thread
   feed: [],
 }).pipe(Atom.withLabel("mobile-thread-feed:empty"));
 
-/** Mounted only while a palette message jump waits for earlier history to load. */
 function ThreadJumpHistoryLoader(props: {
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   readonly feedAtom?: Atom.Atom<{ readonly feed: ReadonlyArray<ThreadFeedEntry> }>;
@@ -481,8 +464,7 @@ function ThreadJumpHistoryLoader(props: {
   return null;
 }
 
-// Anchors, the submitted message, follow state and pending scrolls belong to
-// one thread, so the body remounts when the thread changes.
+
 export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
   const [statusRequests, setStatusRequests] = useState<
     Record<string, BackgroundWorkStopRequest | undefined>
@@ -514,8 +496,6 @@ function ThreadDetailBody(
   const sidebarSearchActive =
     deviceType === "duo-unfolded" &&
     workspace?.state.tabs[workspace.state.selectedTab].searchMode === "active";
-  // Keep the last input owner through keyboard dismissal, so closing sidebar
-  // search cannot briefly lift the composer into the keyboard's closing frame.
   const [composerOwnsKeyboard, setComposerOwnsKeyboard] = useState(false);
   if (sidebarSearchActive && composerOwnsKeyboard) setComposerOwnsKeyboard(false);
   const navigation = useNavigation();
@@ -571,7 +551,6 @@ function ThreadDetailBody(
   };
   const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
   const liveKeyboardHeight = useKeyboardState((state) => state.height);
-  // Android can lose IME hide callbacks on backgrounding. Quarantine translation on resume unless focused input retained its keyboard.
   const [keyboardStateSuspect, setKeyboardStateSuspect] = useState(false);
   const ownedInputFocusedRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState on Android to mark keyboard state suspect when the app resumes
@@ -633,15 +612,8 @@ function ThreadDetailBody(
   }, [editingRunId, composerEditorRef]);
   const listRef = useRef<LegendListRef>(null);
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
-  // Aborted when this thread's body unmounts, so async work started for it
-  // stops touching a list or composer that now shows another thread.
-  // Aborted when the screen hides or unmounts; a hidden Activity pane keeps its state but re-runs
-  // effects when shown, so each show arms a fresh scope.
   const threadScope = useRef(new AbortController());
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
-  // The composer animates its height and reports a layout every frame. The feed follows those
-  // frames on the UI thread through onComposerLayout; this is only an estimate, so committing
-  // each frame would re-render the whole screen for the length of the animation.
   const composerHeightSettle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleComposerHeightChange = (height: number) => {
     const rounded = Math.round(height);
@@ -672,7 +644,6 @@ function ThreadDetailBody(
       ? NO_RUN_STOP_ATOM
       : environmentThreadDetails.runStopAtom(props.selectedThreadDetailRef),
   );
-  // A background Stop matters only while that work is still pending.
   const runStop =
     anyRunStop?.background && props.selectedThread.pendingBackgroundTasks.length === 0
       ? null
@@ -684,7 +655,6 @@ function ThreadDetailBody(
     useAtomValue(orchestrationEnvironment.forceStopThread.permissionAtom(props.environmentId)) &&
     props.serverConfig?.environment.capabilities.threadForceStop === true;
   const [forceStoppingKey, setForceStoppingKey] = useState<string | null>(null);
-  // The run that ignored Stop, so a confirmation left open cannot hit a newer run.
   const forceStop = async (runId: RunId | undefined) => {
     const threadKey = selectedThreadKey;
     setForceStoppingKey(threadKey);
@@ -742,7 +712,6 @@ function ThreadDetailBody(
     return () => clearTimeout(timer);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Re-arm if timer clamping fires before the wake time.
   }, [snoozed, snoozedUntil, lifecycleNow]);
-  // The usage-limit recovery card shows this snooze and its Wake now.
   const lifecycleSnoozed =
     snoozed &&
     !limitRecoveryOwnsSnooze({
@@ -830,7 +799,6 @@ function ThreadDetailBody(
   const runGoalCommand = async (command: string) => {
     if (goalCommandPending || !props.canOperateThread) return;
     setGoalCommandPending(true);
-    // No `finally`: React Compiler cannot lower it.
     try {
       await props.onSendCommand(command);
     } catch (error) {
@@ -925,11 +893,9 @@ function ThreadDetailBody(
       },
       messages,
     );
-    // The away-host card names the host and its action: the status does not name it again.
     if (connectionStatus !== null && !props.draftMode && contentPresentationKind !== "away-host") {
       return connectionStatus;
     }
-    // Before the request check: an agent stuck on an approval may also ignore Stop.
     if (runStop !== null && contentPresentationKind === "ready") {
       const unresponsive = runStop.state === "unresponsive";
       return {
@@ -963,7 +929,6 @@ function ThreadDetailBody(
       return null;
     }
     if (props.creationState?.kind === "preparing") {
-      // The feed shows worktree setup in place, so only a plain start needs the pill.
       if (props.worktreeSetup || props.creationState.preparingWorktree) return null;
       return { kind: "preparing", label: gt("Starting…") };
     }
@@ -1012,8 +977,6 @@ function ThreadDetailBody(
         disabled: !props.canOperateThread || goalCommandPending,
         onPress: () => void runGoalCommand(command),
       });
-      // The server rejects Antigravity goal controls and Claude resume. Resume would stop
-      // unrelated work, so it waits for the thread to go idle.
       const goalActions =
         goalDriver === "antigravity"
           ? []
@@ -1043,13 +1006,10 @@ function ThreadDetailBody(
     devicePreviews.length > 0 ||
     browserTabs.length > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
-  // A palette message result opens the thread at that message: earlier
-  // history loads until the message is in the feed, which then scrolls to it.
   const requestedJumpId = useSyncExternalStore(subscribeThreadMessageJump, () =>
     pendingThreadMessageJump(selectedThreadKey),
   );
   const jumpMessageId = requestedJumpId && (props.resolveHistoryJump?.(requestedJumpId) ?? requestedJumpId);
-  // A queued-run edit, question or approval owns the composer, and its send carries no fresh session.
   const freshSessionAvailable =
     !props.draftMode &&
     props.canOperateThread &&
@@ -1075,7 +1035,6 @@ function ThreadDetailBody(
       (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   const composerOverlapHeight = composerHeight ?? collapsedComposerHeight;
-  // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
     readonly requestId: RuntimeRequestId;
     readonly collapsed: boolean;
@@ -1096,7 +1055,6 @@ function ThreadDetailBody(
     readonly threadKey: string;
     readonly now: number;
   } | null>(null);
-  // Approval/question identity invalidates quota: answering on any client resumes spending.
   const usageLimitsKey = [
     selectedThreadKey,
     props.selectedThread.modelSelection.instanceId,
@@ -1127,7 +1085,6 @@ function ThreadDetailBody(
           },
     );
   const dismissUsageLimits = () => setUsageLimitsPanel(null);
-  // Late sends clear only their originating thread's limits panel.
   const clearUsageLimitsFor = (threadKey: string) =>
     setUsageLimitsPanel((current) =>
       current !== null && current.threadKey === threadKey ? null : current,
@@ -1135,15 +1092,12 @@ function ThreadDetailBody(
   const userInputToggled =
     userInputToggle !== null && userInputToggle.requestId === activeUserInputRequestId;
   const userInputCollapsed = userInputToggled && userInputToggle.collapsed;
-  // A height React sets from keyboard state lags the sticky translation by a Yoga pass and
-  // flashes over the nav header on the way up, so the usage panel reserves the keyboard instead.
   const [lastKnownKeyboardHeight, setLastKnownKeyboardHeight] = useState(0);
   if (liveKeyboardHeight > 0 && liveKeyboardHeight !== lastKnownKeyboardHeight) {
     setLastKnownKeyboardHeight(liveKeyboardHeight);
   }
   const reservedKeyboardHeight =
     lastKnownKeyboardHeight > 0 ? lastKnownKeyboardHeight : ESTIMATED_KEYBOARD_HEIGHT;
-  // Waiting for a visibility render misses the first keyboard frames.
   const keyboardStickyEnabled =
     Platform.OS === "ios"
       ? deviceType !== "duo-unfolded" || (composerOwnsKeyboard && !sidebarSearchActive)
@@ -1152,13 +1106,10 @@ function ThreadDetailBody(
   const contentInsetEndAdjustment = useSharedValue(estimatedOverlayHeight);
   const onComposerLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      // The composer already animates its measured height on each layout.
       contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
     },
     [contentInsetEndAdjustment],
   );
-  // Android lays the screen out below its opaque header and reports a zero
-  // header height, so the window height overstates the room by the header.
   const [screenHeight, setScreenHeight] = useState<number | null>(null);
   const [screenWidth, setScreenWidth] = useState<number | null>(null);
   const handleScreenLayout = (event: LayoutChangeEvent) => {
@@ -1180,33 +1131,25 @@ function ThreadDetailBody(
   );
   const draftBottomInsetStyle = useAnimatedStyle(() => {
     if (!hasDraft) return {};
-    // Match KeyboardStickyView's translation so the scroll area ends at
-    // the measured composer, even while the keyboard or attachments move.
     return {
       bottom: contentInsetEndAdjustment.value + composerControlBottomInset - composerKeyboardTranslation.value,
     };
   });
-  // The question card reads the keyboard frame on the UI thread, in the same frame the sticky
-  // view translates, so it gets the full height while the keyboard is closed and never crosses
-  // the header while the keyboard moves.
   const pendingUserInputMaxHeight = useDerivedValue(() =>
     derivePendingUserInputMaxHeight({
       windowHeight: screenAreaHeight,
       keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
       navigationHeaderHeight,
-      // An in-flow question shares the room above it with the floating control.
       composerOverlapHeight:
         composerBottomInset +
         (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
     }),
   );
-  // A question pads itself clear of the bottom inset, below the card's own height limit.
   const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
   const composerPanelsHeightStyle = useAnimatedStyle(() => ({
     maxHeight: pendingUserInputMaxHeight.value + questionBottomInset,
     flexGrow: 0,
   }));
-  // Questions overlay the composer on iOS; an approval sits above it, so it gives up its height.
   const approvalHeightStyle = useAnimatedStyle(() => ({
     maxHeight: derivePendingUserInputMaxHeight({
       windowHeight: screenAreaHeight,
@@ -1216,9 +1159,6 @@ function ThreadDetailBody(
     }),
     flexGrow: 0,
   }));
-  // The usage panel stacks with the composer and any approval card, so it gets
-  // whatever room they leave below the header. Measured only while it is open
-  // so typing in the composer does not re-render the screen.
   const usageLimitsOpen = usageLimitsReport !== null && activeUserInputRequestId === null;
   const [usageLimitsLayout, setUsageLimitsLayout] = useState({ overlay: 0, panel: 0 });
   const handleComposerOverlayLayout = (event: LayoutChangeEvent) => {
@@ -1237,7 +1177,6 @@ function ThreadDetailBody(
     usageLimitsLayout.overlay > 0
       ? usageLimitsLayout.overlay - usageLimitsLayout.panel
       : composerOverlapHeight;
-  // The floor keeps the close row on screen when the stack below leaves no room at all.
   const usageLimitsMaxHeight = Math.max(
     USAGE_LIMITS_PANEL_MIN_HEIGHT,
     Math.min(
@@ -1249,7 +1188,6 @@ function ThreadDetailBody(
         USAGE_LIMITS_PANEL_GAP * 2,
     ),
   );
-  // A toggle animates the card; a new request starts expanded at once.
   const userInputMotion = !userInputToggled
     ? "fresh"
     : userInputCollapsed
@@ -1262,15 +1200,11 @@ function ThreadDetailBody(
         : withTiming(userInputMotion === "collapsed" ? 0 : 1, USER_INPUT_TOGGLE_TIMING),
     [userInputMotion],
   );
-  // Collapsing the inset is instant: the sinking card still covers the strip
-  // being revealed, and animating the inset downward drifted the short-content
-  // end anchor.
   const userInputInsetProgress = useDerivedValue<number>(() => {
     if (userInputMotion === "collapsed") return 0;
     return userInputMotion === "fresh" ? 1 : withTiming(1, USER_INPUT_TOGGLE_TIMING);
   }, [userInputMotion]);
   const userInputCardCoverage = useSharedValue(0);
-  // The control already sits above every panel row, so it lifts only by how far the iOS card rises past the top of the panels.
   const userInputPanelsTop = useSharedValue(0);
   const userInputCardTop = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
@@ -1283,9 +1217,6 @@ function ThreadDetailBody(
   );
   const userInputCoverageApplies = Platform.OS === "ios" && activeUserInputRequestId !== null;
   const questionStatusSpace = useAnimatedStyle(() => ({ height: floatingControlCoverage.value }));
-  // The composer reports its height through JS layout events. After a send it collapses while
-  // JS is busy, so its smaller height arrives late in one step; easing a drop lets the list glide
-  // down instead of snapping. A taller composer applies at once so it never covers a row.
   const composerInset = useSharedValue(estimatedOverlayHeight);
   useAnimatedReaction(
     () => contentInsetEndAdjustment.value,
@@ -1302,7 +1233,6 @@ function ThreadDetailBody(
       questionInFlow
         ? 0
         : composerInset.value +
-          // The feed's last row keeps a gap above the composer; the status row grows from it.
           Math.max(FEED_END_GAP, floatingControlCoverage.value) +
           (userInputCoverageApplies
             ? userInputInsetProgress.value * userInputCardCoverage.value
@@ -1330,7 +1260,6 @@ function ThreadDetailBody(
       ),
     [userInputCoverageApplies],
   );
-  // A jump this thread never reached lets go when it closes.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the thread scope, clears its timers and ends a pending message jump when the thread changes
   useEffect(() => {
     if (threadScope.current.signal.aborted) threadScope.current = new AbortController();
@@ -1353,7 +1282,6 @@ function ThreadDetailBody(
     }
   };
   const showContent = props.showContent ?? true;
-  // Showing the thread counts as viewing it, before its live shell arrives too.
   useAtomMount(
     threadVisitTracker(
       showContent && !props.draftMode
@@ -1383,7 +1311,6 @@ function ThreadDetailBody(
     (model) => model.slug === providerSubagentModelSlug,
   );
   const workspaceContentWidth = useWorkspaceContentWidth();
-  // Clearing animated width can retain the unfolded width after Android resumes folded.
   const composerWidthStyle = useAnimatedStyle(() =>
     isSplitLayout && workspaceContentWidth !== null
       ? {
@@ -1395,8 +1322,6 @@ function ThreadDetailBody(
         }
       : { width: "auto", right: controlInsets.right },
   );
-  // A native column resizes the screen before JS hears of it. The feed and the composer take the
-  // measured width in one render, so they change size together rather than the composer first.
   const columnWidth = usesNativeWorkspaceColumns && isSplitLayout ? screenWidth : null;
   const columnComposerWidthStyle =
     columnWidth === null
@@ -1434,8 +1359,6 @@ function ThreadDetailBody(
     const hasUserMessage =
       props.hasUserMessage ??
       selectedThreadFeed.some((entry) => entry.type === "message" && entry.message.role === "user");
-    // Runs only once the send path has validated the draft and is about to deliver it, so an
-    // empty submit, a queued-message edit, or `/feedback` leaves approvals alone.
     const approvalsToDecline = props.activePendingApprovals;
     const declineBeforeDispatch =
       redirectsApproval
@@ -1459,10 +1382,7 @@ function ThreadDetailBody(
               props.respondingApprovalId === null &&
               (await declinePendingApprovals(approvalsToDecline, props.onRespondToApproval)) &&
               !scope.aborted &&
-              // A draft edited or pasted into during the decline isn't what the user sent.
               stillSendable?.() !== false &&
-              // An approval that arrived during the decline would block the redirect; the draft
-              // stays so the next send declines it too.
               !currentPendingApprovals().some(
                 (approval) =>
                   !approvalsToDecline.some((declined) => declined.requestId === approval.requestId),
@@ -1482,8 +1402,6 @@ function ThreadDetailBody(
     };
     const messageId = await props.onSendMessage(followUp, declineBeforeDispatch, (submittedMessageId) => {
       if (scope.aborted) return;
-      // On iOS a new session's first prompt opens like T3's fresh thread screen: at the end of
-      // the list. An anchor taken before its row exists hides that row until the host's row arrives.
       if (anchorMessageId === null && !(wasDraft && Platform.OS === "ios")) {
         firstPromptAnchor = resolveThreadFeedSubmissionAnchor({
           currentAnchorMessageId: null,
@@ -1520,7 +1438,6 @@ function ThreadDetailBody(
       (dismissingKeyboard || (Platform.OS !== "ios" && firstPromptAnchor === messageId));
     if (dismissingKeyboard || followSubmission) {
       const contentBaseline = contentBeforeSend ?? 0;
-      // Lay out the optimistic row before UIKit chooses the closing scroll offset.
       afterSubmittedRowLands({
         isLaidOut: () => {
           const contentLength = listRef.current?.getState().contentLength;
@@ -1529,19 +1446,14 @@ function ThreadDetailBody(
         nextFrame: requestAnimationFrame,
         isCurrent: () => !scope.aborted,
         run: () => {
-          // Away from the end, glide while the keyboard closes. The list holds the closed end
-          // inset for the close, so the glide does not wait for the keyboard to finish closing.
           if (dismissingKeyboard && followSubmission && !wasAtEnd) {
             void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: true }).catch(() => {
               if (!scope.aborted) freeze.set(false);
             });
             return;
           }
-          // Scrolling freezes the keyboard inset, so wait until dismissal has removed it.
           void KeyboardController.dismiss()
             .then(() => {
-              // At the end, the list already followed the closing keyboard down on the UI
-              // thread, so only a list that was scrolled away from the end glides here.
               if (!followSubmission || scope.aborted || (dismissingKeyboard && wasAtEnd)) return;
               return scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false });
             })
@@ -1609,7 +1521,6 @@ function ThreadDetailBody(
       return;
     }
     insertComposerDraftText(props.composerDraftKey, value, target);
-    // Only a saved thread shows the feed. Keep the quote action independent of native handle changes.
     defaultComposerEditorRef.current?.focus();
   };
 
@@ -1729,8 +1640,6 @@ function ThreadDetailBody(
                   }
                   queuedMessages={props.queuedMessages}
                   dispatchingMessageId={props.dispatchingMessageId}
-                  // A native subagent has no composer to edit a pending message in;
-                  // Cancel on the edit banner would discard it.
                   onEditPendingMessage={
                     isProviderSubagent || pendingMessageEditBlocked || props.editHostQueuedMessage === null
                       ? null
@@ -1813,9 +1722,8 @@ function ThreadDetailBody(
             popoverHeight={composerPopoverHeight}
             inFlow={questionInFlow}
           >
-            {/* The fixed sticky host gives this bottom-anchored child a stable
-              coordinate space. Its top and height can then animate together
-              instead of the auto-sized host jumping to Yoga's destination. */}
+            {
+}
             <Animated.View
               pointerEvents="box-none"
               style={
@@ -1843,14 +1751,13 @@ function ThreadDetailBody(
                       ]
               }
             >
-              {/* Android clips accessibility bounds to the parent, so the floating control's
-                space stays inside this host, or TalkBack cannot reach the pill. */}
+              {
+}
               {questionInFlow ? (
                 <Animated.View pointerEvents="none" style={questionStatusSpace} />
               ) : null}
-              {/* No paddingTop here: the overlay's measured height becomes the
-                list's bottom inset, so any padding above the pill/composer
-                pushes the resting content floor up by the same amount. */}
+              {
+}
               <View onLayout={handleComposerOverlayLayout} className="w-full">
                 <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
                   <FloatingWorkingControl
@@ -2163,7 +2070,6 @@ function ThreadDetailBody(
                         canStopThread={props.canStopThread}
                         environmentId={props.environmentId}
                         projectCwd={props.threadCwd ?? props.projectWorkspaceRoot}
-                        // Keep follow-ups in the draft until server creation succeeds, or rejection strands them in the outbox.
                         sendBlockedReason={
                           props.draftMode
                             ? props.draftMode.sendBlockedReason

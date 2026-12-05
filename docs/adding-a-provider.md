@@ -123,7 +123,7 @@ The host serves each run's Solus tools on its `/mcp` endpoint (`execution/agents
 - A backend of its own calls `bindRunTools` for each run and gives the agent the URL and the `Authorization` header (see the Codex and Claude backends).
 - Map the agent's title for a Solus tool to `mcp__solus__<tool>` in its tool namer, so the call shows the same card as in a Claude session.
 - When the provider can call Solus tools, add it to `SOLUS_TOOL_AGENT_IDS` (§2).
-- Run `tests/unit/agent-tool-schema-size.test.ts`. A new value in a provider enum makes the tool list larger. Raise `tests/unit/agent-context-budget.json` on purpose only.
+- Check the tool schema size when you add a provider enum value.
 
 ## 7. Clients
 
@@ -140,9 +140,9 @@ Every client must show the provider. Desktop and web share the Svelte workspace 
 - Write the user doc, `docs/<provider>.md`: setup, sign-in, what works in a session, and the limits. Copy `docs/antigravity.md`.
 - Keep the plan current: update it when a decision changes.
 - Test at the lowest layer:
-  - Protocol rules (`<provider>-agent.test.ts`): tool names, questions, the sign-in error, the steering rule.
-  - The backend with a fake agent (`tests/unit/acp-backend.test.ts`; the fake agent is `tests/unit/helpers/acp-fake-agent.ts`). Build the fake agent's messages from the real agent's output: record it with a small probe and a temporary profile, never the live one.
-  - Sign-in and seats (`antigravity-seats.test.ts`).
+  - Protocol rules: tool names, questions, the sign-in error, the steering rule.
+  - The backend with a fake agent. Build the fake agent's messages from the real agent's output: record it with a small probe and a temporary profile, never the live one.
+  - Sign-in and seats.
 - Run `bun run api:generate` when a contract that the API describes changes, then `bun run api:check`.
 - Use a temporary `SOLUS_DATA_DIR` for every test. Never use the live data folder.
 

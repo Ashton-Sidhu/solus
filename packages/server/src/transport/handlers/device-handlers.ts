@@ -30,14 +30,6 @@ import { resolveHomePath } from '../../platform/paths'
 import { isAbsolute } from 'node:path'
 import { stat } from 'node:fs/promises'
 
-/**
- * The device domain's RPC surface (docs/plans/native-devices.md). Handlers
- * validate wire input and pass typed requests to the device manager.
- *
- * Admission (D3): setup methods are host-admin; viewing and control are
- * host-wide; opening and closing a preview also need the named session. A
- * guest admitted through a session share has no host device access.
- */
 export function registerDeviceHandlers(
   server: SolusServer,
   deps: {
@@ -47,7 +39,6 @@ export function registerDeviceHandlers(
 ): void {
   const { manager } = deps.domain
 
-  /** Wire input: the typed argument is still parsed, because a client may send anything. */
   function parse<T, Input>(schema: z.ZodType<T, Input>, value: Input): T {
     const parsed = schema.safeParse(value)
     if (!parsed.success) throw new DeviceDomainError('invalid_request', parsed.error.issues[0]?.message ?? 'The device request is invalid.')
@@ -129,7 +120,6 @@ export function registerDeviceHandlers(
   })
   server.register('deviceShutdown', async (args, ctx) => {
     const request = parse(deviceShutdownRequestSchema, args[0])
-    // Powering off is a mutation: it needs the caller's live control lease.
     manager.control.authorize(request, userHolder(ctx))
     await manager.shutdown(request)
   })
@@ -167,7 +157,6 @@ export function registerDeviceHandlers(
   server.register('deviceProjectDetect', async (args, ctx) => {
     requirePerson(ctx)
     const raw = parse(z.string().trim().min(1).max(4096), args[0])
-    // A client path is not a real path until it is resolved on this host.
     const root = raw === '~' ? null : resolveHomePath(raw)
     if (!root || !isAbsolute(root) || !(await stat(root).catch(() => null))?.isDirectory()) {
       return { isMobileApp: false, platforms: [], markers: [] }

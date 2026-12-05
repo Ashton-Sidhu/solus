@@ -5,72 +5,40 @@ import { launchedProcess, type LaunchOptions } from '../cli-env'
 import { withBareRepositoryGuard } from './bare-repository-guard'
 import { recordGitCommand } from './git-metrics'
 
-/**
- * The one runner of Git processes (docs/adr/0005-one-git-process-runner.md).
- * A policy says who runs Git on a repository and with which configuration.
- * The runner owns what each policy needs: the launch, the bare repository
- * guard, the metric, the time limit, the stop signal, the input and the output,
- * the output limit, and the error.
- */
 
-/** Who runs Git on a repository, and with which configuration. */
 export interface GitPolicy {
-  /** Names the policy in the metric of each command. */
   readonly name: 'project' | 'storage'
-  /** The arguments before those of each command: the repository and the configuration that the policy sets. */
   readonly args: readonly string[]
-  /** False: an error keeps no output, and only a caller that gives `onDiagnosticLine` reads the diagnostics, because they can contain a credential. */
   readonly keepsOutput: boolean
-  /** The identity that runs a command, with the policy's environment and then `env` from the caller. `args` are the caller's. */
   launchOptions(args: readonly string[], env?: NodeJS.ProcessEnv): LaunchOptions | Promise<LaunchOptions>
-  /** The words of a failure. `commandLine` is the full command; a policy whose errors a person can see leaves it out. */
   failureMessage(failure: GitFailure, args: readonly string[], commandLine: string): string
 }
 
-/** A policy that can also start a command for a caller that cannot wait. */
 export interface SyncGitPolicy extends GitPolicy {
   launchOptionsSync(args: readonly string[], env?: NodeJS.ProcessEnv): LaunchOptions
 }
 
-/** One Git command: where it runs, what stops it, and what it reads and writes. */
 export interface GitRun {
-  /** The folder that the process starts in. */
   cwd?: string
-  /** Added to the environment of the policy. */
   env?: NodeJS.ProcessEnv
-  /** Stops the process. The failure then has the reason `stopped`. */
   signal?: AbortSignal
-  /** The time limit in ms. Absent or 0: no limit. */
   timeout?: number
-  /** The limit of the answer in bytes. More output gives the reason `output-limit`. */
   outputLimit: number
-  /** What the process reads. Absent: the end of input. */
   input?: string | Buffer | Readable
-  /** Gets the output as it arrives. The answer is then empty and has no limit. */
   output?: Writable
-  /** Gets each line of the diagnostics as it arrives. Git ends a progress line that it writes again with `\r`, so `\r` and `\n` both end a line. */
   onDiagnosticLine?: (line: string) => void
 }
 
-/**
- * Why a Git process gave no answer. `failed`: Git ended with a failure.
- * `stopped`: the caller's signal. `timeout`: the time limit. `output-limit`:
- * more output than the limit. `not-started`: the process did not start.
- */
 export type GitFailureReason = 'failed' | 'stopped' | 'timeout' | 'output-limit' | 'not-started'
 
 export interface GitFailure {
   reason: GitFailureReason
-  /** The exit code of Git when it failed by itself, as on the error of Node's `execFile`. Null for each other reason, so the code 1 of a Git answer ("no such ref") is never the code of a process that Solus stopped. */
   code: number | null
-  /** The signal that ended the process, or null. */
   signal: string | null
-  /** What the process wrote before it failed. Empty for a policy that keeps no output. */
   stdout: string
   stderr: string
 }
 
-/** The error of each failed Git process. */
 export class GitProcessError extends Error implements GitFailure {
   readonly reason: GitFailureReason
   readonly code: number | null
@@ -89,10 +57,8 @@ export class GitProcessError extends Error implements GitFailure {
   }
 }
 
-/** With a line reader the diagnostics are progress lines, and an error keeps only their end. */
 const DIAGNOSTIC_TAIL_CHARS = 8_192
 
-/** Run one Git command and answer its output. */
 export async function runGit(policy: GitPolicy, args: readonly string[], run: GitRun): Promise<Buffer> {
   const launched = launchedProcess(await policy.launchOptions(args, run.env), 'git', withBareRepositoryGuard('git', [...policy.args, ...args]))
   const startedAt = performance.now()
@@ -109,7 +75,6 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
 
     const stop = (why: GitFailureReason) => {
       reason ??= why
-      // A hook or a helper that outlives Git can hold these open; without this the process would not close until it ends.
       child?.stdout?.destroy()
       child?.stderr?.destroy()
       child?.kill()
@@ -126,12 +91,10 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
       const failure: GitFailure = {
         reason: why, code: why === 'failed' ? code : null, signal,
         stdout: policy.keepsOutput ? Buffer.concat(stdout).toString('utf8') : '',
-        // A process that did not start wrote nothing; the reason is in the error of the launch.
         stderr: !policy.keepsOutput ? '' : why === 'not-started' && cause instanceof Error ? cause.message : stderr,
       }
       reject(new GitProcessError(policy.failureMessage(failure, args, [launched.file, ...launched.args].join(' ')), failure, cause))
     }
-    // The caller gets its answer at once, as it did from Node's `execFile`; the process ends after.
     const stopForCaller = () => {
       stop('stopped')
       fail('stopped', null, null)
@@ -139,7 +102,6 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
 
     if (run.signal?.aborted) return stopForCaller()
     try {
-      // Git diagnostics can contain a credential, so a policy that keeps no output reads them only for a caller that asks for each line.
       child = spawn(launched.file, launched.args, { cwd: run.cwd, env: launched.env, stdio: ['pipe', 'pipe', policy.keepsOutput || run.onDiagnosticLine ? 'pipe' : 'ignore'] })
     } catch (cause) {
       return fail('not-started', null, null, cause)
@@ -166,18 +128,15 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
       if (stderrBytes > run.outputLimit) stop('output-limit')
       else stderr += text
     })
-    // A process can end before it reads all its input.
     child.stdin?.on('error', () => {})
     if (run.input instanceof Readable) {
       run.input.once('error', () => stop('failed'))
       if (child.stdin) run.input.pipe(child.stdin)
     } else child.stdin?.end(run.input)
 
-    // A stop that could not reach the process keeps its reason.
     child.once('error', (cause) => fail(reason ?? 'not-started', null, null, cause))
     child.once('close', (code, signal) => {
       if (partialLine) run.onDiagnosticLine?.(partialLine)
-      // A process that ended well as its time limit arrived has a complete answer. Output over the limit, or a stop, has none.
       if (code !== 0 || (reason !== null && reason !== 'timeout')) return fail(reason ?? 'failed', code, signal)
       if (isSettled) return
       settle()
@@ -187,7 +146,6 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
   })
 }
 
-/** What Node adds to the Error that `execFileSync` throws: the result of the process, and the `code` of a system error. */
 const syncResultSchema = z.object({
   status: z.number().nullable().catch(null),
   signal: z.string().nullable().catch(null),
@@ -196,7 +154,6 @@ const syncResultSchema = z.object({
   stderr: z.string().catch(''),
 })
 
-/** `runGit` for a caller that cannot wait: it answers the output as text, and has no stop signal and no streams. */
 export function runGitSync(policy: SyncGitPolicy, args: readonly string[], run: Pick<GitRun, 'cwd' | 'env' | 'timeout' | 'outputLimit'>): string {
   const launched = launchedProcess(policy.launchOptionsSync(args, run.env), 'git', withBareRepositoryGuard('git', [...policy.args, ...args]))
   const startedAt = performance.now()

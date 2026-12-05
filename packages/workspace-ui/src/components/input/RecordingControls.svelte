@@ -13,7 +13,6 @@
   import { comboHint } from '../../lib/keybindings/manifest'
 
   interface Props {
-    /** 'bar' = 30px composer controls (InputBar, prompt composer); 'field' = 24px in-field overlay (Input). */
     variant: 'bar' | 'field'
     state: VoiceState
     rmsRef: { current: number }
@@ -21,16 +20,11 @@
     onConfirm: () => void
     onToggle: () => void
     disabled?: boolean
-    /** bar: render the idle mic with the "voice mode waiting" accent treatment. */
     waiting?: boolean
-    /** bar: tooltip for the idle mic. */
     idleTooltip?: string
-    /** Whether to render the idle mic. Active recording state always renders. */
     showMic?: boolean
-    /** field: align the mic on the textarea's first line rather than on the whole box. */
     micTextarea?: boolean
     progressPct?: number | null
-    /** Live text for the field overlay; bar composers own their preview area. */
     partial?: VoicePartial | null
   }
 
@@ -62,8 +56,6 @@
 
 {#if variant === 'bar'}
   {#if state === 'recording'}
-    <!-- Cancel and Finish sit at the two ends of the meter, so the pointer that
-         started the recording, still over the mic's place, is on neither. -->
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -230,8 +222,6 @@
     }
   }
 
-  /* field variant: absolute overlay row shown while recording, positioned
-     against the host's relative .inp-mic-wrap. */
   .rc-row {
     position: absolute;
     inset: 0;
@@ -239,7 +229,6 @@
     align-items: center;
     gap: 0.375rem;
     width: 100%;
-    /* The waveform stops 6px short of the mic's strip. */
     padding: 0 calc(var(--rc-mic-right, 0.25rem) + 2.125rem) 0 0.5rem;
     border-radius: inherit;
     color: var(--solus-text-secondary);
@@ -253,10 +242,6 @@
     align-items: center;
   }
 
-  /* The stop takes the idle mic's place and shape, so starting a recording
-     neither moves the mic nor clips it: the row can be shorter than the mic
-     (a one-line textarea is 24px), and the mic may sit in the host's gutter
-     past the row's edge (`--rc-mic-right`). */
   .recording-stop--field {
     position: absolute;
     right: var(--rc-mic-right, 0.25rem);
@@ -267,7 +252,6 @@
     border-radius: 50%;
   }
 
-  /* field idle / transcribing mic button */
   .rc-mic {
     position: absolute;
     right: var(--rc-mic-right, 0.25rem);
@@ -286,14 +270,6 @@
       background var(--duration-base) var(--ease-premium),
       color var(--duration-base) var(--ease-premium);
   }
-  /* A textarea grows as you type, so centring on the box drags the mic down the
-     field. `--rc-mic-top` is the mic's centre line, measured from the field's
-     top edge, and any ancestor may set it:
-       - a length pins the mic to the first line (the default matches the stock
-         textarea's `py-2` + `leading-4`), which is right when the field's own
-         actions sit in a row below it;
-       - `50%` tracks the box centre, which is right when the mic shares a
-         flex row with an `items-center` control it must stay level with. */
   .rc-mic--textarea {
     top: var(--rc-mic-top, 1rem);
   }
@@ -304,7 +280,6 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
-  /* Level with the send button beside it, which also steps up for a finger. */
   @media (pointer: coarse) {
     .rc-bar-mic {
       width: 2.25rem;

@@ -3,7 +3,6 @@ import { formatResourceBytes } from '@solus/client-core/host-resource-watch'
 import { idleSessions } from '@solus/client-core/managed-worktrees'
 import { relativeTime } from '../../../lib/relative-time'
 
-/** A status filter: every worktree, or one state. */
 export type WorktreeStatusFilter = 'all' | ManagedWorktreeState
 
 export const WORKTREE_STATUS_FILTERS: ReadonlyArray<{ value: WorktreeStatusFilter; label: string }> = [
@@ -13,24 +12,17 @@ export const WORKTREE_STATUS_FILTERS: ReadonlyArray<{ value: WorktreeStatusFilte
   { value: 'in_use', label: 'In use' },
 ]
 
-/** In a group: what can go first, then what loses work, then what a session uses. */
 const STATE_ORDER = { safe: 0, unsaved: 1, in_use: 2 } satisfies Record<ManagedWorktreeState, number>
 
 export interface WorktreeGroupView {
   group: ManagedWorktreeGroup
-  /** Every worktree of the group, for its count and size. */
   all: ManagedWorktree[]
-  /** The worktrees that the status filter shows. */
   shown: ManagedWorktree[]
 }
 
 const matchesStatus = (worktree: ManagedWorktree, status: WorktreeStatusFilter) =>
   status === 'all' || managedWorktreeState(worktree) === status
 
-/**
- * The groups that the filters show, in the order of their newest worktree.
- * With a status filter, a group with no match is left out.
- */
 export function worktreeGroups(worktrees: readonly ManagedWorktree[], groupKey: string, status: WorktreeStatusFilter): WorktreeGroupView[] {
   const groups = new Map<string, WorktreeGroupView>()
   for (const worktree of worktrees) {
@@ -46,7 +38,6 @@ export function worktreeGroups(worktrees: readonly ManagedWorktree[], groupKey: 
   return [...groups.values()].filter((view) => status === 'all' || view.shown.length > 0)
 }
 
-/** The choices of the project filter, with their counts. */
 export function worktreeGroupOptions(worktrees: readonly ManagedWorktree[]): Array<ManagedWorktreeGroup & { count: number }> {
   const options = new Map<string, ManagedWorktreeGroup & { count: number }>()
   for (const worktree of worktrees) {
@@ -57,19 +48,16 @@ export function worktreeGroupOptions(worktrees: readonly ManagedWorktree[]): Arr
   return [...options.values()]
 }
 
-/** How many worktrees of the project filter each status filter shows. */
 export function statusCount(worktrees: readonly ManagedWorktree[], groupKey: string, status: WorktreeStatusFilter): number {
   return worktrees.filter((worktree) => (groupKey === 'all' || worktree.group.key === groupKey) && matchesStatus(worktree, status)).length
 }
 
-/** One choice of a group in the Filters menu (`ListFilterGroup`). */
 export interface WorktreeFilterOption<T extends string> {
   value: T
   label: string
   count: number
 }
 
-/** The Project group of the Filters menu: all projects, then each project or codebase. */
 export function projectFilterOptions(worktrees: readonly ManagedWorktree[]): WorktreeFilterOption<string>[] {
   return [
     { value: 'all', label: 'All projects', count: worktrees.length },
@@ -77,7 +65,6 @@ export function projectFilterOptions(worktrees: readonly ManagedWorktree[]): Wor
   ]
 }
 
-/** The Status group of the Filters menu, counted in the chosen project. */
 export function statusFilterOptions(worktrees: readonly ManagedWorktree[], groupKey: string): WorktreeFilterOption<WorktreeStatusFilter>[] {
   return WORKTREE_STATUS_FILTERS.map((filter) => ({ ...filter, count: statusCount(worktrees, groupKey, filter.value) }))
 }
@@ -86,7 +73,6 @@ export function lastUsedText(worktree: ManagedWorktree, now = Date.now()): strin
   return worktree.lastModified ? `last used ${relativeTime(worktree.lastModified, now)}` : ''
 }
 
-/** The sizes of `worktrees` that are known, added. Null until one is known. */
 export function totalSize(worktrees: readonly ManagedWorktree[], sizes: ReadonlyMap<string, number | null>): number | null {
   let total: number | null = null
   for (const worktree of worktrees) {
@@ -96,7 +82,6 @@ export function totalSize(worktrees: readonly ManagedWorktree[], sizes: Readonly
   return total
 }
 
-/** The one paragraph over the list in the Delete dialog: what is lost, what stays, and the space it frees. */
 export function deleteSummaryText(worktrees: readonly ManagedWorktree[], sizes: ReadonlyMap<string, number | null>): string {
   const one = worktrees.length === 1
   const unsaved = worktrees.filter((worktree) => managedWorktreeState(worktree) === 'unsaved').length

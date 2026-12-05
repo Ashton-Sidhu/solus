@@ -10,7 +10,6 @@ import {
   import type { Component } from 'svelte'
 import type { AgentActivityKind } from '@solus/contracts/agent-activity'
 
-/** One glyph per kind, stacked in the order the kinds first happened. */
 export const KIND_ICONS = {
   think: BrainIcon,
   ask: MessageCircleIcon,

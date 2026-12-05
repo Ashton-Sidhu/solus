@@ -31,8 +31,6 @@ function hostQueueAttachments(entry: QueuedPromptSnapshot): readonly QueueAttach
   );
 }
 
-/** A queued suggestion as T3's guest message: the queue names the guest, and
- *  offers Remove but no Edit (docs/plans/turn-request.md §4). */
 function hostQueueContext(entry: QueuedPromptSnapshot): OrchestrationMessageContext | undefined {
   if (!entry.suggestedBy) return undefined;
   return {
@@ -100,7 +98,6 @@ export function beginHostQueuedRunEdit(
   const meta = store.metaSnapshotOf();
   if (meta.questions.some((question) => !question.expired)) return false;
   const entry = meta.queue.entries.find((item) => item.queueId === queueId);
-  // A guest's suggestion keeps the guest's words; the host refuses its edit too.
   if (!entry || entry.suggestedBy) return false;
   const threadKey = scopedThreadKey(environmentId, threadId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;
@@ -135,7 +132,6 @@ export function beginHostQueuedRunEdit(
   return true;
 }
 
-/** Solus keeps the original host files and sends the revision that the composer opened. */
 export function hostQueuedEditMutation(
   edit: QueuedRunEdit,
   entry: QueuedPromptSnapshot,

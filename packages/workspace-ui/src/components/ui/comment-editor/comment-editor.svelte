@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  /** A comment reads `@name` and `/word` as prose: only a mention is a chip. */
   const PERSON_CHIPS: ReadonlySet<"person"> = new Set(["person"]);
 </script>
 
@@ -63,19 +62,12 @@
     mic = true,
     maxHeight = 160,
     class: klass = "",
-    // Comment inputs use the compact content rung. The submitted prose can be
-    // larger, but the placeholder and typed text should not outweigh the
-    // adjacent avatar and send control.
     style = "--plain-editor-font-size:var(--text-caption);--plain-editor-line-height:1.25rem",
   }: Props = $props();
 
   let editor: ReturnType<typeof PlainTextEditor> | null = $state(null);
   const imageContext = getMarkdownImageContext();
 
-  // `@` names a member of the record's organization. The comment stores the
-  // person token; a surface with no organization record sets no scope, and
-  // then `@` stays plain text. On a code-host surface (a pull request) `@`
-  // names an account on that host instead and writes `@login`.
   const mentionContext = getMentionContext();
   const codeHostMentions = getCodeHostMentions();
   const mentionPicker = new MentionPicker({
@@ -178,7 +170,6 @@
     editor?.focus();
   }
 
-  /** For a host that renders the recorder itself rather than in the field. */
   export function insertTranscript(transcript: string) {
     editor?.insertTranscript(transcript);
   }

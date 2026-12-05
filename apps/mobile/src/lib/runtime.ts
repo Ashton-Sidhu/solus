@@ -37,8 +37,6 @@ const layerRuntime = Layer.merge(
   Layer.provideMerge(layerHttpClient),
   Layer.provideMerge(Tracing.layer.pipe(Layer.provide(layerHttpClient))),
   Layer.provideMerge(Persistence.layer),
-  // These layers read the keychain and the database while they build, and a
-  // failed build is kept for the life of the process.
   Layer.provide(Layer.effectDiscard(Effect.promise(whenProtectedDataAvailable))),
 );
 

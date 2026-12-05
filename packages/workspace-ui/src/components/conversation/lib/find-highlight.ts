@@ -51,8 +51,6 @@ function searchableTextNodes(root: HTMLElement): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      // A file chip is a button, but its label is text the reader sees. The
-      // folders it hides are copy-only and are not.
       if (
         !node.data ||
         parent?.closest(
@@ -136,7 +134,6 @@ export class ConversationFindHighlighter {
   private root: HTMLElement | null = null;
   private query = "";
   private active: ConversationFindMatch | null = null;
-  /** Matches on screen per mounted message, from the last paint. */
   readonly visibleCounts = new Map<string, number>();
 
   constructor() {

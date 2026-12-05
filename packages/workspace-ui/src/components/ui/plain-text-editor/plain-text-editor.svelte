@@ -69,18 +69,13 @@
     ariaLabel?: string;
     hidePlaceholderOnFocus?: boolean;
     disabled?: boolean;
-    /** Live dictation, drawn at the caret until the transcript lands there. */
     voicePartial?: VoicePartial | null;
-    /** Show the shared push-to-talk recorder beside this prose editor. */
     mic?: boolean;
-    /** Enable the voice shortcut even when the idle mic is hidden. */
     dictation?: boolean;
-    /** Keep the recorder over the field, or give it its own place beside it. */
     micPlacement?: "inside" | "beside";
     maxHeight?: number;
     enterInsertsNewline?: boolean;
     referenceChips?: boolean;
-    /** Only these kinds become chips; unset, every kind does. */
     referenceKinds?: ReadonlySet<ReferenceToken["kind"]>;
     slashCommands?: string[];
     class?: string;
@@ -121,15 +116,10 @@
   }: Props = $props();
 
   const dictationOn = $derived(dictation ?? mic);
-  // A session dragged from the sidebar lands as its chip, in any editor that
-  // draws session chips.
   const acceptsSessionDrops = $derived(
     referenceChips && !disabled && (!referenceKinds || referenceKinds.has("session")),
   );
   let isSessionDropTarget = $state(false);
-  // The element a session drop lands on: the composer card around this editor
-  // (`data-session-drop-area`) when there is one, so the whole card takes the
-  // drop and draws the outline; otherwise the editor itself.
   let sessionDropArea: HTMLElement | null = $state(null);
 
   let wrapper: HTMLDivElement | null = $state(null);
@@ -137,9 +127,6 @@
   let view: EditorView | null = $state.raw(null);
   let lastLocalValue: string | null = null;
   let isApplyingValue = false;
-  // CodeMirror can synchronously blur while Svelte is reconciling a template.
-  // Reconfigure the placeholder synchronously, but defer the reactive focus
-  // notification until Svelte has finished that reconciliation.
   let isFocused = $state(false);
   const editableCompartment = new Compartment();
   const placeholderCompartment = new Compartment();
@@ -158,9 +145,6 @@
   });
   const references = createReferenceDecorations(() => referenceConfig);
 
-  // The composer is prose, not a code editor. Keep Markdown's typographic
-  // emphasis without defaultHighlightStyle's syntax palette — in particular,
-  // that palette paints URL tokens purple (#219).
   const composerHighlightStyle = HighlightStyle.define([
     { tag: tags.emphasis, fontStyle: "italic" },
     { tag: tags.strong, fontWeight: "500" },
@@ -176,16 +160,10 @@
       fontSize:
         "var(--plain-editor-font-size, var(--text-body))",
       fontWeight: "var(--solus-font-weight-body, 400)",
-      // The selection colour, solid. The selection layer is measured from text
-      // and covers a chip only in part, so a selected chip paints this colour
-      // too. A translucent `Highlight` would paint twice where both meet; this
-      // is the same colour mixed solid on the page background.
       "--plain-editor-selection":
         "color-mix(in srgb, rgb(from Highlight r g b / 1) 60%, var(--background))",
     },
     "&.cm-focused": { outline: "none" },
-    // Composer lines can start at the scroll area's left edge. CodeMirror's
-    // negative cursor margin clips the caret there, so draw it inside the edge.
     ".cm-cursor": {
       borderLeftColor: "var(--solus-text-primary)",
       marginLeft: "0",
@@ -198,29 +176,16 @@
       overflowX: "hidden",
       overflowY: "auto",
       fontFamily: "inherit",
-      // Most compact editors use the font's own leading. Reading surfaces can
-      // opt into a looser measure without changing the shared editor geometry.
       lineHeight: "var(--plain-editor-line-height, normal)",
       scrollbarWidth: "auto",
     },
-    // index.css draws the thumb (and reveals it only while the composer is
-    // scrolling); the track margin is the one thing local to this surface — it
-    // holds the pill well inside the composer's padded well, so it never runs
-    // to the card's rounded corners.
     ".cm-scroller::-webkit-scrollbar-track": {
       background: "transparent",
       margin: "0.625rem 0",
     },
     ".cm-content": {
-      // The floor for an empty editor. A host that wants a taller resting well
-      // raises it; the composers instead size their well from symmetric
-      // padding, so the first line sits centred in it.
       minHeight: "var(--plain-editor-min-height, 1.25rem)",
-      // The room the tightened leading gives up comes back here, so a one-line
-      // composer stands the height it always has.
       padding: "var(--plain-editor-padding, 0.9375rem 0 0.9375rem 0.25rem)",
-      // The theme is a CodeMirror extension built once at mount, so this reads
-      // the placement this composer opened with rather than tracking it.
       paddingRight: untrack(() => (mic && micPlacement === "inside"))
         ? "4.25rem"
         : undefined,
@@ -228,15 +193,6 @@
       whiteSpace: "pre-wrap",
     },
     ".cm-line": { padding: "0" },
-    // Colour only: inheriting the line's own metrics is what lands the
-    // placeholder's first character exactly where the first typed one goes.
-    //
-    // `inline` overrides CodeMirror's own `inline-block`, which is load-bearing
-    // for the caret. An inline-block that wraps is one box as tall as all its
-    // lines, and the caret on an empty document takes the whole line box — so a
-    // placeholder long enough to wrap drew a caret spanning every wrapped line
-    // and read as several stacked cursors. Inline text wraps into one line box
-    // per line, so the caret stands exactly one line tall wherever the hint runs.
     ".cm-placeholder": { color: "var(--solus-placeholder)", display: "inline" },
   });
 
@@ -267,8 +223,6 @@
     };
   }
 
-  /** Write the sessions' chips at `position`, then return the caret to the
-   *  editor just after them. */
   function insertSessionsAt(
     position: number,
     sessions: readonly SessionReference[],
@@ -312,14 +266,8 @@
   function editorExtensions(): Extension[] {
     return [
       history(),
-      // Native carets can use the empty placeholder's line box, then shrink
-      // to the glyph height on the first keystroke. Measure both through
-      // CodeMirror so typing and clearing the field keep the same caret.
       drawSelection({ drawRangeCursor: false }),
       EditorView.lineWrapping,
-      // The Markdown language itself, not `markdown()`: that wrapper parses inline
-      // HTML with lang-html, which brings the HTML, CSS and JavaScript grammars
-      // (about 170 KB) into startup. The composer highlights none of them.
       new LanguageSupport(markdownLanguage, pasteURLAsLink),
       syntaxHighlighting(composerHighlightStyle),
       editorTheme,
@@ -399,12 +347,6 @@
     ];
   }
 
-  // The view is built for its host element and depends on nothing else — every
-  // prop below reaches the live editor through a compartment. Untracking each
-  // argument is not enough: `EditorState.create` runs the reference state field,
-  // which reads `referenceConfig`, so the view became a dependent of the
-  // slash-command list. A draft loads its commands after mounting, and that
-  // arrival rebuilt the editor under the user's caret.
   $effect(() => {
     const host = editorHost;
     if (!host) return;
@@ -512,9 +454,6 @@
         referenceChips ? references.extension : [],
       ),
     });
-    // The compartment holds the same extension when only the config behind it
-    // changed, so reconfiguring alone leaves the chips drawn from the old slash
-    // commands. Ask the field to rebuild them.
     if (referenceChips) references.refresh(view);
   });
 
@@ -524,26 +463,16 @@
 
   export function focus() {
     if (!view) return;
-    // Already where focus would put it. Focusing again still dispatched a
-    // selection and a scroll, and each made the editor measure the page.
     if (view.hasFocus && view.state.selection.main.head === view.state.doc.length) return;
     view.focus();
     const end = view.state.doc.length;
     view.dispatch({ selection: { anchor: end }, scrollIntoView: true });
   }
 
-  /** Restore DOM focus without changing the selection established by an
-   * editor transaction, such as an autocomplete insertion in mid-sentence. */
   export function focusAtSelection() {
     view?.focus();
   }
 
-  /** Commit the phone keyboard's pending input before changing the document.
-   *  Tapping Send does not blur the field on iOS, so the keyboard still holds
-   *  the last word when the composer clears, and it puts that word back
-   *  afterwards. Blurring is what makes it let go. Return whether focus was
-   *  taken so the caller can restore it after the write has landed; the
-   *  refocus happens inside the same tap, so the keyboard stays up. */
   function endComposition(): boolean {
     if (!view) return false;
     const settle = needsInputSettle({
@@ -585,9 +514,6 @@
     if (autoFocus || shouldRestoreFocus) view.focus();
   }
 
-  /** `setValueAndCursor` suppresses the update listener while it writes, so the
-   *  owner is told separately — otherwise the sent text stays in the caller's
-   *  state and the next value sync types it straight back in. */
   export function clearEditor() {
     setValueAndCursor("", false);
     lastLocalValue = "";
@@ -634,7 +560,6 @@
     return view?.state.selection.main.head === 0;
   }
 
-  /** Draw (or clear) the grey completion the autocomplete menu is offering. */
   export function setGhostCompletion(text: string) {
     if (view) showGhost(view, text);
   }
@@ -683,7 +608,6 @@
     return view ? insertReferenceAtCursor(view, token, pattern) : false;
   }
 
-  /** Insert the session chips at the editor's current caret. */
   export function insertSessionReferences(
     sessions: readonly SessionReference[],
   ): boolean {

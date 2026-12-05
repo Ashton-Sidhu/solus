@@ -19,21 +19,9 @@
     TurnStatusFilter,
   } from "./lib/turn-rows";
 
-  /** The rail's narrowing row, built as the pull request list's is: one
-   *  search field, then Sort and Filters. It drives the same search, sort,
-   *  and status the full-width turn list holds, so closing the panel lands on
-   *  the list the rail was showing.
-   *
-   *  ── The ladder ──
-   *  Measured on the list (`listpage`). Between 32rem and 40rem the menus keep
-   *  their glyphs and drop their labels, so the search keeps a usable measure
-   *  in the 380px rail. Nothing unmounts. */
   interface Props {
     search: string;
-    /** The field itself, so the folded crumb's search button can focus it. */
     searchEl?: HTMLInputElement | null;
-    /** Whether the field holds focus — the rail keeps this row unfolded while
-     *  someone is typing in it. */
     onSearchFocusChange?: (focused: boolean) => void;
     onSearchChange: (search: string) => void;
     sort: TurnSort;
@@ -41,7 +29,6 @@
     statusFilter: TurnStatusFilter | null;
     onStatusFilterChange: (status: TurnStatusFilter | null) => void;
     counts: TurnStatusCounts;
-    /** The Host filter's choices; shown only when turns ran on more than one host. */
     hostChoices?: TurnHostChoice[];
     hostFilter?: string | null;
     onHostFilterChange?: (hostId: string | null | undefined) => void;
@@ -143,7 +130,6 @@
           <ListFilterIcon size={16} class="shrink-0 text-muted-foreground" />
           <span class="@max-[40rem]/listpage:@min-[32rem]/listpage:hidden">Filters</span>
           {#if activeFilters > 0}
-            <!-- The count is the only sign of a narrowed rail, so it shows at every width. -->
             <span class="text-xs text-muted-foreground tabular-nums">{activeFilters}</span>
           {/if}
         </button>

@@ -34,7 +34,6 @@ const HUB_RESTART_MAX_DELAY_MS = 30_000
 const PLATFORM_CACHE_MS = 30_000
 
 export interface LocalDeviceHostDeps {
-  /** Host-owned directory for helper state (hub.json, agent-device daemon state). */
   stateDir: string
   toolchain: DeviceToolchain
   run: DeviceCommandRunner
@@ -43,10 +42,8 @@ export interface LocalDeviceHostDeps {
   hostPlatform?: NodeJS.Platform
   fetch?: typeof fetch
   reservePort?: () => Promise<number>
-  /** Is a recorded PID still the helper Solus started? Reads its command line. */
   processCommandLine?: (pid: number) => Promise<string | null>
   now?: () => number
-  /** Finds Node for the helpers. Defaults to the PATH search. */
   resolveNode?: () => Promise<{ nodePath: string } | { error: string }>
 }
 
@@ -58,10 +55,8 @@ interface RunningHub {
   helpers: DeviceHostReady['helpers']
 }
 
-/** What a hub left on disk: its PID and the entry path on its command line. */
 const hubStateSchema = z.object({ pid: z.number().int().positive(), entryPath: z.string().min(1) })
 
-/** agent-device's daemon.json in HTTP mode. */
 const daemonFileSchema = z.object({
   httpPort: z.number().int().positive(),
   token: z.string().min(1),
@@ -70,13 +65,6 @@ const daemonFileSchema = z.object({
 })
 type DaemonFile = z.infer<typeof daemonFileSchema>
 
-/**
- * The device host that is this machine. Runs expo-device-hub as a supervised
- * child on a loopback port, never as an in-process import: serve-sim loads
- * private CoreSimulator frameworks through a native addon, and a crash there
- * must not take Solus down. Adapted from T3 Code (MIT,
- * pingdotgg/t3code@43bd667, apps/server/src/device/LocalDeviceHost.ts).
- */
 export class LocalDeviceHost implements DeviceHost {
   readonly deviceHostId = LOCAL_DEVICE_HOST_ID
   readonly kind = 'local' as const
@@ -237,11 +225,6 @@ export class LocalDeviceHost implements DeviceHost {
     return hub
   }
 
-  /**
-   * A hub left by a Solus process that died without cleanup is identified by
-   * its recorded PID plus our entry path on its command line, so a recycled
-   * PID that belongs to something else is never signalled.
-   */
   private async reapStaleHub(): Promise<void> {
     const raw = await readFile(this.hubStatePath(), 'utf8').catch(() => null)
     if (!raw) return
@@ -255,7 +238,6 @@ export class LocalDeviceHost implements DeviceHost {
         }
       }
     } catch {
-      // A corrupt state file names nothing to stop.
     }
     await rm(this.hubStatePath(), { force: true }).catch(() => {})
   }
@@ -291,7 +273,6 @@ export class LocalDeviceHost implements DeviceHost {
     }
   }
 
-  /** Restart a hub that dies under us, with doubling backoff so a crash on boot cannot spin. */
   private async supervise(hub: RunningHub, hubTool: DeviceToolPaths): Promise<void> {
     await hub.process.exited
     if (this.hub !== hub || this.stopped) return
@@ -329,10 +310,6 @@ export class LocalDeviceHost implements DeviceHost {
       .then((response) => response.ok).catch(() => false)
   }
 
-  /**
-   * agent-device starts its daemon on any command; there is no `daemon start`.
-   * A `devices` call in HTTP mode brings it up and writes daemon.json.
-   */
   private async startAgent(hub: RunningHub, onPhase: DeviceHostPhaseListener): Promise<AgentDeviceEndpoint> {
     const agentTool = await this.install('agent', onPhase)
     onPhase('starting')
@@ -341,14 +318,12 @@ export class LocalDeviceHost implements DeviceHost {
     if (existing?.version === AGENT_DEVICE_VERSION && await this.daemonHealthy(existing.httpPort)) {
       return { baseUrl: `http://127.0.0.1:${existing.httpPort}`, token: existing.token }
     }
-    // The CLI uses daemon.json to verify and retire an older daemon.
     const result = await this.run(hub.nodePath, [agentTool.entryPath, 'devices', '--json'], {
       timeoutMs: DAEMON_READY_TIMEOUT_MS,
       env: {
         ...this.env,
         AGENT_DEVICE_STATE_DIR: this.agentStateDir(),
         AGENT_DEVICE_DAEMON_SERVER_MODE: 'http',
-        // Solus owns the daemon lifetime and stops it explicitly.
         AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: '0',
         AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1',
         FORCE_COLOR: '0',
@@ -368,7 +343,6 @@ export class LocalDeviceHost implements DeviceHost {
   }
 }
 
-/** `ps` for one PID's command line; null when it is gone. */
 export async function processCommandLine(pid: number, run: DeviceCommandRunner): Promise<string | null> {
   const result = await run('ps', ['-o', 'command=', '-p', String(pid)], { timeoutMs: 5_000 })
   return result.code === 0 ? result.stdout.trim() || null : null

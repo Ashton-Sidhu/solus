@@ -1,10 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  // Each placeholder occupies the exact height and inset of a real task row, so
-  // the list arrives in place instead of pushing itself down a line. Widths are
-  // fixed rather than random: a skeleton that reshuffles on every render reads
-  // as motion, and motion asks to be watched.
   const ROWS = [
     { width: "72%", delay: 0 },
     { width: "54%", delay: 80 },
@@ -15,8 +11,6 @@
   ];
 </script>
 
-<!-- The column fades out down the list rather than ending on a hard edge: the
-     placeholder says "tasks are coming", not "there are exactly six". -->
 <div class="flex flex-col gap-0.5" role="status" aria-label="Loading sessions">
   {#each ROWS as row, i (i)}
     <div

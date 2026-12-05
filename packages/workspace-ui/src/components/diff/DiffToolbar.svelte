@@ -74,24 +74,11 @@
     onStepTurn: (dir: 1 | -1) => void;
     turnRunning?: boolean;
     mode?: "session" | "working-tree";
-    /** Which face of the change is showing. Controls that only style the diff
-     *  stream hide on the other two. */
     view: ReviewView;
-    /** The host's Map · Guide · Diff row. The toolbar reserves the lead
-     *  position for it because it decides which face of the change is showing,
-     *  ahead of every control that only styles the stream. */
     viewTabs?: Snippet;
-    /** The surface above already draws the chrome row and names the change (the
-     *  PR review header states `#47 head → base`). The strip then reads as a
-     *  second, quieter row: no branch identity, no chrome-row height, and no
-     *  gutter reserved for floating pane controls that live in that header. */
     hasHostHeaderRow?: boolean;
-    /** Commit identity for a pull-request diff scoped to one commit. */
     commitSha?: string | null;
-    /** Return to the full pull-request diff. */
     onClearCommitScope?: () => void;
-    /** "3 of 12 viewed" when the code host keeps the viewer's viewed marks,
-     *  or why the last change to them failed. */
     viewedStatus?: ViewedFilesStatus | null;
   }
 
@@ -136,8 +123,6 @@
   }: Props = $props();
 
   const showTurns = $derived(mode === "session" && turns.length > 0);
-  // Past ~8 turns the inline pill strip overflows with no affordance — collapse
-  // to a compact stepper + dropdown instead.
   const COMPACT_TURN_THRESHOLD = 8;
   const compactTurns = $derived(turns.length > COMPACT_TURN_THRESHOLD);
   const lastTurnIndex = $derived(
@@ -178,9 +163,6 @@
   data-testid="diff-toolbar"
 >
   <div class="toolbar-section toolbar-left">
-    <!-- The commit and the change summary share one pill, the same shape as
-         the actions pill on the right. It may shrink, so the summary
-         truncates first. -->
     <div
       role="group"
       aria-label="Diff scope"
@@ -398,19 +380,9 @@
       </button>
     {/if}
 
-    <!-- Layout choice leads the control cluster: it is the one setting that
-         changes how the whole stream reads, so it sits ahead of the icon
-         actions. Desktop gets a segmented control of two icons so the active
-         layout is legible without hovering. Below 768px the pair doesn't fit
-         beside the rest of the strip, so the single icon toggle stands in. -->
-    <!-- The view row leads: it decides whether the panel reads as a heat map
-         of where the change landed, the guided walkthrough, or the line-level
-         stream, so it sits ahead of the stream-only controls it hides. -->
+
     {@render viewTabs?.()}
 
-    <!-- The stream's controls share one pill, as on the review band. A plain
-         group, not ButtonGroup: that primitive squares the inner corners and
-         joins borders, and a pill wants neither. -->
     <div role="group" aria-label="Diff actions" class={PAGE_PILL_GROUP}>
     {#if view === "diff"}
     <span class="desktop-only">
@@ -520,8 +492,6 @@
             <span {...tooltipProps}
         class="inline-flex"
       >
-        <!-- Pending comments are the one piece of unsent work in this pane, so the
-             accent wash is persistent rather than hover/open-only. -->
         <button
           bind:this={commentsBtn}
           type="button"
@@ -549,24 +519,13 @@
 </div>
 
 <style>
-  /* A control strip sitting on the diff surface. Left padding clears the macOS
-     traffic lights when the strip is the leftmost chrome (maximized diff pane).
-     The trailing controls use the base gutter because pane chrome occupies its
-     own row above. The hairline underneath separates the strip from the now-flat
-     code surface, which no longer has washes of its own to divide the two. */
-  /* Height is the workspace chrome row, not intrinsic content — the diff pane
-     sits beside the tab strip and the two top rows have to share a baseline.
-     Same token SidePanel.svelte uses. */
+
   .diff-toolbar {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     min-height: var(--solus-chrome-row-h, 2.5rem);
     padding-block: 0;
-    /* The pane's floating chrome cluster (maximize / close) hovers over this
-       same row at the top-right, so the trailing controls reserve its width —
-       a flat gutter slid them underneath it. No-op where no pane publishes the
-       inset (embedded diffs, mobile). */
     padding-right: max(0.75rem, var(--solus-pane-chrome-inset, 0px));
     padding-left: max(0.75rem, var(--solus-chrome-lead-inset, 0px));
     border-bottom: 0.0625rem solid
@@ -574,17 +533,10 @@
     flex-shrink: 0;
   }
 
-  /* Second row under a host header (the PR review panel and page). Nothing here
-     touches the window edge or the pane's floating chrome, so both safe-area
-     gutters go, and the row sits below the chrome-row height it no longer has to
-     share a baseline with. */
   .diff-toolbar.is-subrow {
     min-height: 2.25rem;
     padding-left: 0.75rem;
     padding-right: 0.75rem;
-    /* No seam of its own: the host header above already rules off the chrome,
-       and a second hairline a row below it reads as a stack of bands rather
-       than one header over the change. */
     border-bottom: 0;
   }
 
@@ -648,10 +600,7 @@
     flex-shrink: 0;
   }
 
-  /* Segmented unified/split control. Sized to the icon actions beside it (1.625rem)
-     so the whole right-hand cluster sits on one optical line. */
-  /* The layout control reads as its own control, not the head of the icon
-     run beside it. */
+
   .refresh-spin {
     animation: diff-refresh-spin 0.8s linear infinite;
   }
@@ -698,7 +647,6 @@
       background-color 120ms ease,
       transform 120ms ease;
   }
-  /* Mobile tap-target expansion without changing visual size. */
   @media (pointer: coarse) {
     .turn-btn::before {
       content: "";

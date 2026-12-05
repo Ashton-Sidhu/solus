@@ -2,61 +2,39 @@ import { z } from 'zod'
 import { appConfigValueProblem, type AppConfigField, type AppConfigState, type AppConfigValue } from '@solus/contracts/apps'
 import type { CodeLineMark, CodeProblem } from '../../../code-editor/lib/code-marks'
 
-/**
- * The Config section's editor (docs/plans/apps.md §4.4, §9.2) in plain terms:
- * the app's config as one JSON document, and what the owner's edit of it says
- * — which fields change, and each problem with where it is and its quick fix.
- * The active version's fields are the only rules. Pure, so the rules are
- * tested without a host.
- *
- * The document is one flat object: each key is a field's name, each value
- * that field's value. A key the owner removes goes back to its default.
- */
 
-/** The document of the config: each field with its saved value, or with its default. */
 export function configDocumentText(fields: readonly AppConfigState[], pick: 'value' | 'default' = 'value'): string {
   if (fields.length === 0) return '{}'
   const lines = fields.map((field, index) => `  ${JSON.stringify(field.name)}: ${JSON.stringify(pick === 'value' ? field.value : field.default)}${index < fields.length - 1 ? ',' : ''}`)
   return `{\n${lines.join('\n')}\n}`
 }
 
-/** One way to fix a problem: the value text that replaces the one in the document. */
 export interface ConfigFix {
-  /** The words of the fix, "Use 90". */
   label: string
-  /** The JSON text that replaces the value. */
   text: string
 }
 
 export interface ConfigProblem {
-  /** The first words, "Out of range." */
   title: string
-  /** One sentence: what the field takes. */
   message: string
-  /** The line, from 1, and the span of the document the problem is about. */
   line: number
   from: number
   to: number
   fix: ConfigFix | null
 }
 
-/** What one line of the document stands for, against what is saved. */
 export type ConfigEntryState = 'changed' | 'default' | 'saved'
 
-/** One key of the document. */
 export interface ConfigEntry {
   name: string
-  /** The declared field; null for a key the app does not declare. */
   field: AppConfigState | null
   line: number
   valueFrom: number
   valueTo: number
-  /** The value the document gives the field; null when it is not a value the field takes. */
   value: AppConfigValue | null
   state: ConfigEntryState
 }
 
-/** What a change sends: the field's new value, or null to give it its default again. */
 export interface ConfigChange {
   field: AppConfigState
   value: AppConfigValue | null
@@ -65,11 +43,9 @@ export interface ConfigChange {
 export interface ConfigAnalysis {
   entries: ConfigEntry[]
   problems: ConfigProblem[]
-  /** One for each field whose value the document changes. Save sends them when there is no problem. */
   changes: ConfigChange[]
 }
 
-/** The editor bar's count: "2 changes · 1 problem". */
 export function configEditSummary(analysis: Pick<ConfigAnalysis, 'changes' | 'problems'>): string {
   const changes = analysis.changes.length
   const problems = analysis.problems.length
@@ -78,16 +54,10 @@ export function configEditSummary(analysis: Pick<ConfigAnalysis, 'changes' | 'pr
   return parts.join(' · ')
 }
 
-/** The field a line of the document is about: the entry on that line, if any. */
 export function configEntryAtLine(analysis: ConfigAnalysis, line: number): ConfigEntry | null {
   return analysis.entries.find((entry) => entry.line === line) ?? null
 }
 
-/**
- * What the code editor draws for an analysis: each problem with its quick
- * fix, a changed line with what it was ("was 14"), and a line at its
- * default ("default").
- */
 export interface ConfigCodeMarks {
   problems: CodeProblem[]
   lines: CodeLineMark[]
@@ -107,7 +77,6 @@ export function configCodeMarks(analysis: ConfigAnalysis): ConfigCodeMarks {
   return { problems, lines }
 }
 
-/** Reads the owner's document against the fields of the active version. */
 export function analyzeConfigDocument(text: string, fields: readonly AppConfigState[]): ConfigAnalysis {
   const lineOf = lineFinder(text)
   const scan = scanFlatObject(text)
@@ -146,7 +115,6 @@ export function analyzeConfigDocument(text: string, fields: readonly AppConfigSt
   const changes: ConfigChange[] = []
   for (const field of fields) {
     if (!seen.has(field.name)) {
-      // A removed key gives the field its default again.
       if (!field.isDefault) changes.push({ field, value: null })
       continue
     }
@@ -157,7 +125,6 @@ export function analyzeConfigDocument(text: string, fields: readonly AppConfigSt
   return { entries, problems, changes }
 }
 
-/** The words of a field's type, for the inspector. */
 export function configTypeText(field: AppConfigField): string {
   switch (field.type) {
     case 'text':
@@ -173,7 +140,6 @@ export function configTypeText(field: AppConfigField): string {
   }
 }
 
-/** What a number field takes, "1 to 90", or null when it has no limit. */
 export function configRangeText(field: AppConfigField): string | null {
   if (field.type !== 'number') return null
   if (field.min !== undefined && field.max !== undefined) return `${field.min} to ${field.max}`
@@ -182,7 +148,6 @@ export function configRangeText(field: AppConfigField): string | null {
   return null
 }
 
-/** The document with one field's value replaced by `valueText`, or with the field added before the closing brace. Null when the document is not an object. */
 export function replaceConfigValue(text: string, analysis: ConfigAnalysis, name: string, valueText: string): { from: number; to: number; insert: string } | null {
   const entry = analysis.entries.find((candidate) => candidate.name === name)
   if (entry) return { from: entry.valueFrom, to: entry.valueTo, insert: valueText }
@@ -194,7 +159,6 @@ export function replaceConfigValue(text: string, analysis: ConfigAnalysis, name:
   return { from, to: close, insert: `${needsComma ? ',' : ''}\n  ${JSON.stringify(name)}: ${valueText}\n` }
 }
 
-// ─── The value rules ───
 
 function describeTakes(field: AppConfigField): string {
   switch (field.type) {
@@ -215,7 +179,6 @@ function describeTakes(field: AppConfigField): string {
 }
 
 type ProblemWords = Omit<ConfigProblem, 'line' | 'from' | 'to'>
-/** A value the field takes, or why it is not one, with a quick fix when one is plain. */
 type CheckedValue = { value: AppConfigValue } | { problem: ProblemWords }
 
 const wrongType = (field: AppConfigField, fix: ConfigFix | null = null): CheckedValue => ({ problem: { title: 'Wrong type.', message: takesText(field), fix } })
@@ -225,7 +188,6 @@ function takesText(field: AppConfigField): string {
   return `${field.name} takes ${describeTakes(field)}.`
 }
 
-/** Checks one JSON value of the document against its field. */
 function checkValue(field: AppConfigField, scanned: ScannedValue): CheckedValue {
   switch (field.type) {
     case 'number':
@@ -242,7 +204,6 @@ function checkValue(field: AppConfigField, scanned: ScannedValue): CheckedValue 
   }
 }
 
-/** A number: of the right kind, whole when the field says so, and in its range. The fix is the nearest value it takes. */
 function checkNumber(field: Extract<AppConfigField, { type: 'number' }>, scanned: ScannedValue): CheckedValue {
   const given = scanned.kind === 'number' ? scanned.number : scanned.kind === 'text' && scanned.text.trim() !== '' && Number.isFinite(Number(scanned.text)) ? Number(scanned.text) : null
   if (given === null) return wrongType(field)
@@ -255,7 +216,6 @@ function checkNumber(field: Extract<AppConfigField, { type: 'number' }>, scanned
   return checkedByContract(field, given)
 }
 
-/** A choice: one of the option values. A label, or a value in another case, is fixed to its value. */
 function checkChoice(field: Extract<AppConfigField, { type: 'choice' }>, scanned: ScannedValue): CheckedValue {
   if (scanned.kind !== 'text') return wrongType(field)
   if (field.options.some((option) => option.value === scanned.text)) return checkedByContract(field, scanned.text)
@@ -264,15 +224,12 @@ function checkChoice(field: Extract<AppConfigField, { type: 'choice' }>, scanned
   return { problem: { title: 'Not an option.', message: takesText(field), fix: match ? useFix(match.value) : null } }
 }
 
-/** The contract's own rule is the last word, as the host checks it. */
 function checkedByContract(field: AppConfigField, value: AppConfigValue): CheckedValue {
   const problem = appConfigValueProblem(field, value)
   return problem ? { problem: { title: 'Not a value of this setting.', message: problem, fix: null } } : { value }
 }
 
-// ─── The scanner of one flat JSON object ───
 
-/** One JSON value of the document, as the scanner read it. A nested object or array is one value that no field takes. */
 type ScannedValue =
   | { kind: 'text'; text: string }
   | { kind: 'number'; number: number }
@@ -291,10 +248,6 @@ interface ScannedPair {
 
 type Scan = { pairs: ScannedPair[] } | { error: { message: string; at: number } }
 
-/**
- * Reads `{ "key": value, ... }` and where each key and value is. A nested
- * object or array is read whole as one value, which no field takes.
- */
 function scanFlatObject(text: string): Scan {
   let at = 0
   const fail = (message: string, where = at): Scan => ({ error: { message, at: Math.min(where, Math.max(0, text.length - 1)) } })
@@ -322,7 +275,6 @@ function scanFlatObject(text: string): Scan {
       return read ? { value: { kind: 'text', text: read.value }, from, to: read.to } : null
     }
     if (char === '{' || char === '[') {
-      // A nested value: read to its matching close, strings and all.
       let depth = 0
       while (at < text.length) {
         const current = text[at]!
@@ -383,7 +335,6 @@ function scanFlatObject(text: string): Scan {
 
 const jsonStringSchema = z.string()
 
-/** Whether `text` is one JSON value. */
 function isJson(text: string): boolean {
   try {
     JSON.parse(text)
@@ -393,14 +344,12 @@ function isJson(text: string): boolean {
   }
 }
 
-/** The string a JSON string literal stands for, or null when `text` is not one. */
 function jsonString(text: string): string | null {
   if (!isJson(text)) return null
   const decoded = jsonStringSchema.safeParse(JSON.parse(text))
   return decoded.success ? decoded.data : null
 }
 
-/** The line, from 1, of each offset. */
 function lineFinder(text: string): (offset: number) => number {
   const starts = [0]
   for (let index = 0; index < text.length; index++) if (text[index] === '\n') starts.push(index + 1)

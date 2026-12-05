@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Run from the Solus repository root. All SQLite databases are in memory.
 python3 - <<'PY'
 import sqlite3, json, platform
 j = lambda x: json.dumps(x, separators=(',', ':'), ensure_ascii=False)

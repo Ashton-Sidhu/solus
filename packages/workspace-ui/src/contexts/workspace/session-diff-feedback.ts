@@ -3,8 +3,6 @@ import type { WorkspaceContext } from './workspace.context.svelte'
 import { formatDiffInlineComments } from './session.utils'
 import { checkoutGit, checkoutPlace, folderLocation, runDirectoryName, projectHome, runHost } from './run-location'
 
-/** The conversation a diff surface is reviewing. Callers name the tab they are
- *  looking at; the queued feedback belongs to the session behind it. */
 function targetSession(ctx: WorkspaceContext, tabId?: string) {
   return ctx.sessionFor(tabId ?? ctx.activeTabId)
 }
@@ -37,20 +35,14 @@ export async function submitDiffFeedbackToNewSession(ctx: WorkspaceContext, opts
   filePath: string | null
   diffText: string
   branchContext?: string
-  /** Composer picks, applied to the fresh session before it dispatches. */
   provider?: AgentId
   modelConfig?: { modelId: string | null; reasoningEffort: ReasoningEffort; fastMode: boolean }
-  /** Run the fresh session in an isolated worktree off the source branch. */
   useWorktree?: boolean
-  /** Override the source conversation's checkout for a detached review, such
-   *  as a pull request prepared on another host or in another repository. */
   sessionTarget?: {
     workingDirectory: string
     gitContext: GitCheckout | null
     serverId?: string
   }
-  /** The tab the reviewer is looking at; its session's queued comments and run
-   *  context are what get handed off. */
   sourceTabId?: string
 }): Promise<boolean> {
   const { generalComment, filePath, diffText, branchContext } = opts
@@ -75,7 +67,6 @@ export async function submitDiffFeedbackToNewSession(ctx: WorkspaceContext, opts
       { serverId: runHost(newSession.run), path: workingDirectory ?? runDirectoryName(newSession.run) },
       {
         git: gitContext ? { ...gitContext } : null,
-        // Feedback on a dispatched session keeps its project, and its tasks, home.
         project: session && !opts.sessionTarget ? projectHome(session.run) ?? undefined : undefined,
         newWorktree: opts.useWorktree ? { baseBranch: checkoutGit(session?.run)?.targetBranch ?? null } : null,
       },

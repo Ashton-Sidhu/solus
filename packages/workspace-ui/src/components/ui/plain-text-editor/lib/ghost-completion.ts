@@ -1,12 +1,3 @@
-/*
- * The grey completion the selected match draws ahead of the caret, with the → badge
- * that says how to take it. The text is supplied by the autocomplete controller
- * and always equals what pressing → produces, so the preview is the outcome.
- *
- * It is a widget rather than real document text: nothing about it is editable,
- * it never enters the value the composer emits, and deleting the trigger simply
- * stops it being drawn.
- */
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 
@@ -52,8 +43,6 @@ export const ghostCompletion = StateField.define<{
     for (const effect of transaction.effects) {
       if (effect.is(setGhost)) text = effect.value;
     }
-    // Any edit invalidates the completion until the controller recomputes it,
-    // so a stale suggestion never trails a caret that has moved on.
     if (transaction.docChanged && text === value.text) text = "";
     if (text === value.text && !transaction.docChanged && !transaction.selection)
       return value;

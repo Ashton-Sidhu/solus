@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** A host setting whose servers in scope have different values
-   *  (docs/plans/settings-scope.md). A change sets every one of them. */
 </script>
 
 <span

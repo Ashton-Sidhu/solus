@@ -117,8 +117,6 @@ const productionScopes = new Set(
 module.exports = {
   packagerConfig: {
     name: 'Solus',
-    // fff ships its search library as a dylib/so/dll rather than a .node file,
-    // so Forge's auto-unpack-natives plugin does not catch it.
     asar: {
       unpack: 'node_modules/@ff-labs/fff-bin-*/**/*',
     },
@@ -142,14 +140,12 @@ module.exports = {
     },
     icon: 'resources/icon',
     appBundleId: 'com.solus.app',
-    // macOS gives an app link or a shortcut link (docs/app-shortcuts.md §4) to the app that names its scheme.
     protocols: [{ name: 'Solus app link', schemes: ['solus'] }],
     extendInfo: {
       NSMicrophoneUsageDescription: 'Solus uses your microphone for local voice input, and for the browser sites and apps you allow.',
       NSCameraUsageDescription: 'Solus uses your camera for the browser sites and apps you allow.',
       NSAudioCaptureUsageDescription: 'Solus records the audio that this computer plays for the apps you allow.',
     },
-    // Code signing — requires "Developer ID Application" cert in Keychain
     osxSign: {
       identity: 'Developer ID Application',
       'hardened-runtime': true,
@@ -157,11 +153,6 @@ module.exports = {
       'entitlements-inherit': 'resources/entitlements.mac.plist',
       'signature-flags': 'library',
     },
-    // Notarization — reads credentials from env vars (see .env or export before running)
-    // Required env vars:
-    //   APPLE_ID                    — your Apple ID email
-    //   APPLE_APP_SPECIFIC_PASSWORD — app-specific password from appleid.apple.com
-    //   APPLE_TEAM_ID               — your 10-char Team ID from developer.apple.com/account
     osxNotarize: {
       appleId: process.env.APPLE_ID,
       appleIdPassword: process.env.APPLE_APP_SPECIFIC_PASSWORD,
@@ -174,7 +165,6 @@ module.exports = {
       name: '@electron-forge/maker-squirrel',
       config: {},
     },
-    // Produces a signed & notarized .dmg for macOS distribution
     {
       name: '@electron-forge/maker-dmg',
       config: {
@@ -200,8 +190,6 @@ module.exports = {
       name: '@electron-forge/plugin-auto-unpack-natives',
       config: {},
     },
-    // Fuses are used to enable/disable various Electron functionality
-    // at package time, before code signing the application
     new FusesPlugin({
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,

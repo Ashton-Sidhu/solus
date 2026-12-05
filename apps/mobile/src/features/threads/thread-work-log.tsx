@@ -287,7 +287,6 @@ export function ShimmeringWorkContent(props: {
   const appIsActive = useAppActive();
   const reducedMotion = useReduceMotionEnabled();
   const screenIsFocused = useIsFocused();
-  // Native from creation, so each setValue updates the view without a React render.
   const progress = useAnimatedValue(0, { useNativeDriver: true });
   const gradientId = `work-shimmer-${useId().replaceAll(":", "")}`;
   const contentWidth = Math.min(
@@ -295,9 +294,6 @@ export function ShimmeringWorkContent(props: {
     (props.showIcon ? SHIMMER_ICON_AND_GAP_WIDTH : 0) + Math.ceil(textWidth),
   );
 
-  // Uses a native Animated value instead of Reanimated, whose per-frame commits
-  // starve React's while commit pausing is disabled (package.json). See
-  // docs/internals/16_performance-regressions.md.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- steps the native shimmer value on timers while visible and active, and stops them on cleanup
   useEffect(() => {
     progress.setValue(0);
@@ -305,8 +301,6 @@ export function ShimmeringWorkContent(props: {
     return startShimmerSteps(progress);
   }, [appIsActive, contentWidth, progress, reducedMotion, screenIsFocused]);
 
-  // The React Compiler memoizes these, so re-renders don't rebuild the native
-  // animation nodes.
   const sweepTranslateX = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [-SHIMMER_WIDTH, contentWidth],
@@ -435,14 +429,12 @@ function workRowSymbolName(icon: ThreadFeedActivity["icon"]): WorkContentIcon {
   }
 }
 
-// Animate only fresh rows; virtualization remounts old rows during scrolling.
 const FRESH_ROW_WINDOW_MS = 3_000;
 function isFreshRow(createdAt: string): boolean {
   const timestamp = Date.parse(createdAt);
   return Number.isFinite(timestamp) && Date.now() - timestamp < FRESH_ROW_WINDOW_MS;
 }
 
-// Match min-h-8; disable exact sizing when native accessibility scaling can exceed it.
 const WORK_ROW_HEIGHT = THREAD_WORK_ROW_MIN_HEIGHT;
 const WORK_ROW_GAP = 1;
 const WORK_LOG_BOTTOM_MARGIN = 3.5;
@@ -490,7 +482,6 @@ interface ThreadWorkLogProps {
   readonly edgeFadeColor: string;
   readonly themeAppearance: "light" | "dark";
   readonly onCopyRow: (rowId: string, value: string) => void;
-  /** `groupId` is the group a lone call stands in for; it opens and closes with the row. */
   readonly onToggleRow: (rowId: string, anchorKey: string, groupId?: string) => void;
   readonly renderImage: MarkdownImageRenderer;
   readonly renderReasoning: (text: string) => ReactNode;
@@ -656,8 +647,6 @@ function ThreadWorkGroupList(props: {
   const scrollOffset = useSharedValue(initialPosition?.scrollOffset ?? 0);
   const sharedValues = { scrollOffset };
 
-  // Each edge fades only while content continues past it. Scroll offset stays
-  // on the UI thread; only content-size changes update React state.
   const topFadeStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, Math.max(0, scrollOffset.value) / WORK_GROUP_EDGE_FADE_HEIGHT),
   }));
@@ -758,7 +747,6 @@ function ThreadWorkGroupList(props: {
   );
 }
 
-/** A screen-colored gradient painted over the list edge that still has content past it. */
 function EdgeFade(props: { readonly color: string; readonly direction: "up" | "down" }) {
   const gradientId = `work-group-fade-${useId().replaceAll(":", "")}`;
   return (
@@ -867,7 +855,6 @@ function HighlightedCodeText({
       ...line.map((token) => {
         const start = offset;
         offset += token.content.length;
-        // Plain RN Text inherits the mono font; AppText would reset it to sans.
         return (
           <RNText key={start} style={token.color ? { color: token.color } : undefined}>
             {token.content}
@@ -883,7 +870,6 @@ function HighlightedCodeText({
   );
 }
 
-// Rows that aren't sign-in notices read this, so every row reads an atom.
 const NOT_SIGNED_IN = Atom.make(false);
 
 const ThreadWorkLogRow = function ThreadWorkLogRow(
@@ -959,7 +945,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     const warning = failureItem.failure.class === "usage_limit";
     const timestamp = new Date(row.createdAt);
     const resetAt = failureItem.failure.resetAt;
-    // The reset time is the viewer's local time; naming the zone keeps it unambiguous.
     const resetTime = resetAt
       ? `${new Date(resetAt).toLocaleString(undefined, {
           month: "short",
@@ -1004,22 +989,29 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             >
               {label}
             </Text>
-            {props.copied ? (
-              <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
-                <T>Copied</T>
+            <View className="relative shrink-0 justify-center">
+              <Text
+                accessibilityLabel={timestamp.toLocaleString()}
+                className="text-xs text-foreground-muted"
+              >
+                {timestamp.toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
               </Text>
-            ) : null}
-            <Text
-              accessibilityLabel={timestamp.toLocaleString()}
-              className="shrink-0 text-xs text-foreground-muted"
-            >
-              {timestamp.toLocaleString(undefined, {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </Text>
+              {props.copied ? (
+                <View
+                  pointerEvents="none"
+                  className="absolute bottom-0 right-0 top-0 justify-center bg-screen pl-2"
+                >
+                  <Text className="font-t3-medium text-3xs text-adaptive-emerald-600-400">
+                    <T>Copied</T>
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           </View>
           {!warning ? (
             <Text selectable className="ml-7 text-sm text-foreground">
@@ -1054,9 +1046,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           server: notice.mcpSignIn.server,
         }
       : null;
-  // Signed in, the notice is an ordinary row again.
   const opensMcpSignIn = mcpSignInTarget !== null && !mcpSignedIn;
-  // A sign-in notice opens its sheet instead; a nested button would be out of VoiceOver's reach.
   const canExpand = row.canExpand && notifiedSubagentThreadId === undefined && !opensMcpSignIn;
   const reasoning = row.projectedItem.item.type === "reasoning" ? row.projectedItem.item : null;
   const fetchedItem = hostAnswer?.item ?? fetchedDetail.data?.item ?? null;
@@ -1242,12 +1232,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           </>
         )}
 
-        <View className="shrink-0 flex-row items-center gap-px">
-          {props.copied ? (
-            <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
-              <T>Copied</T>
-            </Text>
-          ) : mcpSignInTarget !== null ? (
+        <View className="relative shrink-0 flex-row items-center gap-px">
+          {mcpSignInTarget !== null ? (
             <Text
               className={cn(
                 "pr-1 font-t3-medium text-sm",
@@ -1281,6 +1267,16 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               />
             ) : null}
           </View>
+          {props.copied ? (
+            <View
+              pointerEvents="none"
+              className="absolute bottom-0 right-4 top-0 justify-center bg-screen pl-2 pr-1"
+            >
+              <Text className="font-t3-medium text-3xs text-adaptive-emerald-600-400">
+                <T>Copied</T>
+              </Text>
+            </View>
+          ) : null}
         </View>
       </WorkLogPressable>
       {mcpSignInOpen && mcpSignInTarget !== null ? (
@@ -1563,7 +1559,6 @@ export function ThreadThinkingRow(props: {
   readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
   readonly iconSubtleColor: ColorValue;
   readonly label?: string;
-  /** Replaces "Thinking" while the provider has not started a turn. */
   readonly providerStartingLabel?: string | undefined;
   readonly providerStartingDriver?: string | undefined;
   readonly providerStartup?: ProviderStartup | null;

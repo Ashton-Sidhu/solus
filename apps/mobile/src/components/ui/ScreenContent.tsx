@@ -10,10 +10,6 @@ const SURFACE_CLASS_NAMES = {
   drawer: "bg-drawer",
 } as const;
 
-/**
- * The body below a screen's AppBar. On Android it is the rounded card every pane and sheet
- * draws under its bar; a screen picks only the card's surface.
- */
 export function ScreenContent({
   children,
   surface = "sheet",
@@ -23,7 +19,6 @@ export function ScreenContent({
 }: {
   readonly children: ReactNode;
   readonly surface?: keyof typeof SURFACE_CLASS_NAMES;
-  /** Keeps the card off the window edge. Defaults to on wherever the workspace is split. */
   readonly insetHorizontal?: boolean;
   readonly fitToContents?: boolean;
   readonly onLayout?: (event: LayoutChangeEvent) => void;

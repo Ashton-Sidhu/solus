@@ -16,29 +16,16 @@ import { preparePty, startInPty, type PtyStart } from './pty'
 
 const log = createLogger('integrations', 'atlassian-cli/atlassian-cli-setup.ts')
 
-/**
- * The setup of the Atlassian CLI server on this host
- * (docs/plans/atlassian-cli-server.md §13): the install of the binary, each
- * person's sign-in, and each person's site. The host owns it, so a download
- * continues when a dialog closes and each client shows the same step. It also
- * gives the tools their calls, because it is the one place that knows a
- * person's CLI home, credential, and site.
- */
 
-/** What Solus keeps for a person who completed the setup. The credential part is a secret. */
 export interface CliConnectionRecord {
   method: AtlassianCliSignInMethod
-  /** The account at Atlassian, for the connection's label. */
   account: string
   credential: CliCredential
-  /** The site the person's calls use. Null until they have chosen one of several. */
   site: AtlassianCliSite | null
   sites: AtlassianCliSite[]
-  /** The person turned on the commands that use Rovo credits. */
   rovoCommands: boolean
 }
 
-/** Where the records are kept: the vault on this host. A test gives a map. */
 export interface CliConnectionStore {
   read(personKey: string): CliConnectionRecord | null
   save(personKey: string, record: CliConnectionRecord): void
@@ -48,7 +35,6 @@ export interface CliConnectionStore {
 export interface ApiTokenInput {
   email: string
   token: string
-  /** The site as the person typed it: a host name or a URL. */
   site: string
 }
 
@@ -59,13 +45,9 @@ export interface AtlassianCliSetupsDeps {
   fetch: typeof fetch
   host: HostEnvironment
   connections: CliConnectionStore
-  /** A person's setup changed: each of their clients gets the whole record. */
   publish(personKey: string, setup: AtlassianCliSetup): void
-  /** The person's connection was refused after the setup (their connection row says so). Absent: never. */
   needsSignIn?(personKey: string): boolean
-  /** The version of this Solus: a published CLI version is used only by a Solus that is new enough for it (§16). */
   solusVersion: string
-  /** The seams a test replaces: the pseudo-terminal, a call, and a raw process. */
   startPty?: (start: PtyStart) => PtySession
   run?: (call: CliCall) => Promise<CliAnswer>
   runProcess?: (call: CliCall) => Promise<CliOutput>
@@ -79,7 +61,6 @@ interface PersonSetup {
 }
 
 const siteSchema = z.object({ name: z.string().min(1), url: z.string().min(1), cloudId: z.string().min(1) })
-/** `twg access -o json`: the sites of the account, as a list of their own or under each product. */
 const accessSchema = z.object({
   data: z.object({
     sites: z.array(siteSchema).optional(),
@@ -91,13 +72,11 @@ const whoamiSchema = z.object({ data: z.object({ email: z.string().optional(), n
 const JSON_OUTPUT = ['-o', 'json', '--output-summary', 'none']
 const REFUSED_SIGN_IN: AtlassianCliSignInStep = { state: 'failed', reason: 'refused', message: 'Atlassian did not accept the saved sign-in. Sign in again.' }
 
-/** The site step of a kept record: its site with the account's sites, or the choice the person still has to make. */
 function siteStepOf(record: Pick<CliConnectionRecord, 'site' | 'sites'>): AtlassianCliSiteStep {
   return record.site ? { state: 'done', site: record.site, sites: record.sites } : { state: 'choosing', sites: record.sites }
 }
 const SIGN_IN_FIRST = 'Install the Atlassian CLI first.'
 
-/** `acme.atlassian.net` for a site given as a host name or a URL. */
 function hostNameOf(site: string): string {
   return site.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
 }
@@ -111,7 +90,6 @@ function sitesOf(answer: CliAnswer): AtlassianCliSite[] {
   return [...byCloudId.values()]
 }
 
-/** The CLI's words when Atlassian's update policy refuses a version that is too old. */
 const TOO_OLD = /below the minimum supported version/i
 const TOO_OLD_ANSWER: CliAnswer = {
   kind: 'usage-error',
@@ -137,20 +115,12 @@ export class AtlassianCliSetups {
       arch: deps.arch,
       fetch: deps.fetch,
       version: deps.version,
-      // The install is the host's: each person with a setup in progress sees the same step.
       onChange: () => { for (const personKey of this.people.keys()) this.changed(personKey) },
     })
     this.releases = new CliReleases({ fetch: deps.fetch, solusVersion: deps.solusVersion })
   }
 
-  // ── Updates ──
 
-  /**
-   * Brings the installed CLI to the version this host must have (§16). It asks
-   * which version at most once each day, and does nothing on a host that never
-   * installed the CLI. `force` asks now, for a CLI that Atlassian just refused.
-   * A failure changes nothing: the installed version stays in use.
-   */
   async checkForUpdate(force = false): Promise<void> {
     if (!this.runtime.installedVersion()) return
     const target = await this.releases.target(force)
@@ -162,9 +132,7 @@ export class AtlassianCliSetups {
     return join(this.deps.dataDirectory, 'atlassian-cli')
   }
 
-  // ── The record ──
 
-  /** The person's setup now. A person who completed it has the done steps of their connection. */
   read(personKey: string): AtlassianCliSetup {
     const install = this.runtime.status()
     const person = this.people.get(personKey)
@@ -172,7 +140,6 @@ export class AtlassianCliSetups {
     const rovoCommands = record?.rovoCommands ?? false
     const signIn: AtlassianCliSignInStep = person?.signIn ?? (record ? { state: 'done', method: record.method, account: record.account } : { state: 'waiting' })
     const site: AtlassianCliSiteStep = person?.site ?? (record ? siteStepOf(record) : { state: 'waiting' })
-    // A sign-in that the CLI refused after the setup reads as refused, in an answer and in an event alike.
     const refused = signIn.state === 'done' && this.deps.needsSignIn?.(personKey) === true
     return { install, signIn: refused ? REFUSED_SIGN_IN : signIn, site, rovoCommands, revision: this.revision }
   }
@@ -202,17 +169,13 @@ export class AtlassianCliSetups {
     this.changed(personKey)
   }
 
-  // ── Install ──
 
-  /** Starts the install for this person's dialog. It is one install for the host. */
   async install(personKey: string): Promise<AtlassianCliInstallStep> {
     this.person(personKey)
     return this.runtime.install()
   }
 
-  // ── Sign-in ──
 
-  /** Starts the OAuth sign-in. A sign-in in progress is stopped first: "New code" is this call. */
   async signIn(personKey: string): Promise<void> {
     const binary = this.runtime.binaryPath()
     if (!binary) throw new Error(SIGN_IN_FIRST)
@@ -223,7 +186,6 @@ export class AtlassianCliSetups {
     this.setSignIn(personKey, { state: 'starting' })
 
     const home = cliHomeFor(this.deps.dataDirectory, personKey)
-    // A new sign-in starts from an empty home: an older encrypted store cannot be read with a new key.
     await removeCliHome(home)
     await prepareCliHome(home)
     const credential: CliCredential = { kind: 'oauth', storageKey: randomBytes(32).toString('base64url') }
@@ -239,7 +201,6 @@ export class AtlassianCliSetups {
     })
     person.login = login
     void login.result.then(async (result) => {
-      // A newer sign-in replaced this one: its end changes nothing.
       if (person.login !== login) return
       person.login = null
       if (result.kind === 'failed') {
@@ -250,7 +211,6 @@ export class AtlassianCliSetups {
     })
   }
 
-  /** Signs in with an API token: kept only after Atlassian accepted it. Throws a plain message that names no value. */
   async submitApiToken(personKey: string, input: ApiTokenInput): Promise<void> {
     if (!this.runtime.binaryPath()) throw new Error(SIGN_IN_FIRST)
     const person = this.person(personKey)
@@ -271,7 +231,6 @@ export class AtlassianCliSetups {
     await this.signedIn(personKey, home, { method: 'apiToken', credential, account: input.email.trim(), givenSite: hostNameOf(input.site) })
   }
 
-  /** The CLI has a working sign-in: the account's label and its sites are read, then the record is kept. */
   private async signedIn(
     personKey: string,
     home: CliHome,
@@ -283,7 +242,6 @@ export class AtlassianCliSetups {
     const who = whoamiSchema.safeParse((await this.call(home, credential, givenSite, false, ['whoami'], [], signal).then((answer) => answer.kind === 'data' ? answer.json : null)))
     const account = (who.success ? who.data.data.email ?? who.data.data.name : undefined) ?? signedIn.account ?? 'Atlassian'
     let sites = sitesOf(await this.call(home, credential, givenSite, false, ['access'], [], signal))
-    // An API token names its site; the list can be empty when the token cannot read it.
     if (givenSite && !sites.some((site) => hostNameOf(site.url) === givenSite)) {
       sites = [{ name: givenSite.split('.')[0] ?? givenSite, url: `https://${givenSite}`, cloudId: givenSite }, ...sites]
     }
@@ -295,9 +253,7 @@ export class AtlassianCliSetups {
     log.info('atlassian_cli_signed_in', { personKey, method, sites: sites.length })
   }
 
-  // ── Site ──
 
-  /** The person picked one of their sites. Also the way to change it later. */
   chooseSite(personKey: string, cloudId: string): void {
     const record = this.deps.connections.read(personKey)
     const site = record?.sites.find((candidate) => candidate.cloudId === cloudId)
@@ -307,7 +263,6 @@ export class AtlassianCliSetups {
     this.setSite(personKey, siteStepOf({ site, sites: record.sites }))
   }
 
-  /** Reads the account's sites again, for a list that did not load or that changed at Atlassian. */
   async reloadSites(personKey: string): Promise<void> {
     const record = this.deps.connections.read(personKey)
     if (!record) throw new Error('Sign in to Atlassian first.')
@@ -320,23 +275,19 @@ export class AtlassianCliSetups {
     this.setSite(personKey, siteStepOf({ site, sites }))
   }
 
-  // ── Ways out ──
 
-  /** Stops what is in progress for this person: their sign-in, else the download. */
   cancel(personKey: string): void {
     const person = this.people.get(personKey)
     if (person?.login) return person.login.cancel()
     if (this.runtime.status().state === 'downloading') this.runtime.cancel()
   }
 
-  /** Ends the person's connection: the CLI revokes an OAuth token, then the home and the record go. */
   async signOut(personKey: string): Promise<void> {
     const person = this.people.get(personKey)
     person?.login?.cancel()
     const record = this.deps.connections.read(personKey)
     const home = cliHomeFor(this.deps.dataDirectory, personKey)
     if (record?.method === 'oauth' && this.runtime.binaryPath()) {
-      // `twg logout` revokes the token at Atlassian. When it fails, the local sign-in still goes.
       const answer = await this.call(home, record.credential, null, false, ['logout'], [], new AbortController().signal)
       if (answer.kind !== 'data') log.warn('atlassian_cli_logout_failed', { personKey, outcome: answer.kind })
     }
@@ -347,7 +298,6 @@ export class AtlassianCliSetups {
     log.info('atlassian_cli_signed_out', { personKey })
   }
 
-  /** Turns the commands that use Rovo credits on or off for the person. */
   setRovoCommands(personKey: string, rovoCommands: boolean): void {
     const record = this.deps.connections.read(personKey)
     if (!record) throw new Error('Sign in to Atlassian first.')
@@ -355,9 +305,7 @@ export class AtlassianCliSetups {
     this.changed(personKey)
   }
 
-  // ── The tools' calls ──
 
-  /** One JSON call of the CLI for a person. */
   private call(home: CliHome, credential: CliCredential, site: string | null, rovoCommands: boolean, path: readonly string[], args: readonly string[], signal: AbortSignal): Promise<CliAnswer> {
     const binary = this.runtime.binaryPath()
     if (!binary) return Promise.resolve({ kind: 'failed', reason: 'not-started' })
@@ -365,7 +313,6 @@ export class AtlassianCliSetups {
     return (this.deps.run ?? runCli)({ binary, args: [...path, ...args, ...JSON_OUTPUT], env, cwd: home.root, signal, command: path.join(' ') })
   }
 
-  /** The commands of the installed CLI, read once for each version and for Rovo commands on or off. It needs no sign-in. */
   private catalog(binary: string, home: CliHome, credential: CliCredential, rovoCommands: boolean): Promise<CommandCatalog> {
     const key = `${binary}\u0000${rovoCommands}`
     let catalog = this.catalogs.get(key)
@@ -377,19 +324,15 @@ export class AtlassianCliSetups {
           return parseCommandCatalog(output.stdout)
         })
       this.catalogs.set(key, catalog)
-      // A failed read is not kept: the next call tries again.
       catalog.catch(() => this.catalogs.delete(key))
     }
     return catalog
   }
 
-  /** What the three tools use for this person, or null when they have no connection or the CLI is not installed. */
   callsFor(personKey: string): AtlassianCliCalls | null {
     if (!this.runtime.binaryPath() || !this.deps.connections.read(personKey)) return null
-    // A session that opens is the moment the daily check is made.
     void this.checkForUpdate()
     const home = cliHomeFor(this.deps.dataDirectory, personKey)
-    // Each call reads the record again: the person can change their site or sign out between two calls.
     const record = () => {
       const current = this.deps.connections.read(personKey)
       if (!current) throw new Error('The Atlassian connection is gone. The person sets it up in Settings → MCP.')
@@ -398,7 +341,6 @@ export class AtlassianCliSetups {
     return {
       catalog: () => {
         const { credential, rovoCommands } = record()
-        // The binary is read at each use: an update can change it between two calls of one session.
         const binary = this.runtime.binaryPath()
         if (!binary) return Promise.reject(new Error('The Atlassian CLI is not installed on this host.'))
         return this.catalog(binary, home, credential, rovoCommands)
@@ -407,7 +349,6 @@ export class AtlassianCliSetups {
         const { credential, rovoCommands, site: own } = record()
         const answer = await this.call(home, credential, site ?? (own ? hostNameOf(own.url) : null), rovoCommands, path, args, signal)
         if (!saysTooOld(answer)) return answer
-        // Atlassian refused this version: the host updates now, not at its next daily check.
         void this.checkForUpdate(true)
         return TOO_OLD_ANSWER
       },

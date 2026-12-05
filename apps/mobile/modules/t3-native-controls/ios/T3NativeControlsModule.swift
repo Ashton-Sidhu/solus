@@ -11,7 +11,6 @@ public final class T3NativeControlsModule: Module {
   private var videoPresentation: T3NativeVideoPresentation?
   private var filePresentation: T3NativeFilePresentation?
   private var imageViewer: T3NativeImageViewer?
-  /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
 
@@ -82,14 +81,12 @@ public final class T3NativeControlsModule: Module {
                            identifier: identifier, promise: promise)
     }.runOnQueue(.main)
 
-    // A nil URL is still resolving in JS and arrives later through updateFile.
     AsyncFunction("presentFiles") { (urls: [URL?], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, promise: Promise) in
       guard !urls.isEmpty, urls.count == titles.count, urls.count == sourceIdentifiers.count,
         urls.indices.contains(selectedIndex)
       else {
         throw URLError(.badURL)
       }
-      // A viewer still animating closed must not block the next one, as Quick Look's error alert did.
       self.imageViewer?.finishImmediately()
       guard self.filePresentation == nil, self.videoPresentation == nil,
         let presenter = self.appContext?.utilities?.currentViewController()
@@ -106,13 +103,10 @@ public final class T3NativeControlsModule: Module {
       viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
 
-    // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
-    // A presentation main has not started yet reads as still open.
     Function("isFilePreviewFinished") { (identifier: String) -> Bool in
       self.filePreviewActivity.withLock { self.finishedFilePreview == identifier }
     }
 
-    // A nil URL marks the item as one that could not be resolved.
     AsyncFunction("updateFile") { (identifier: String, index: Int, url: URL?) in
       if self.imageViewer?.identifier == identifier { self.imageViewer?.update(index: index, url: url) }
     }.runOnQueue(.main)
@@ -156,26 +150,20 @@ public final class T3NativeControlsModule: Module {
       try self.shareFile(url: url, title: title, sourceIdentifier: identifier, promise: promise)
     }.runOnQueue(.main)
 
-    // Photos names the asset itself, so iOS ignores the Android display name.
     AsyncFunction("saveImageToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveImageToLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
     }
   }
 
-  // UIKit presenters are main-actor isolated rather than run on the JS thread
-  // the macro would otherwise pick.
   @JS
   @MainActor
   func dismissVideo(identifier: String) async {
     dismissVideoPresentation(identifier: identifier)
   }
 
-  // expo-video activates the session for inline playback but never deactivates
-  // it. Any other category or mode means another feature (recording) owns it.
   @JS
   @MainActor
   func releaseVideoAudioSession() async {
-    // The fullscreen presentation releases the session in its own teardown.
     guard videoPresentation == nil else { return }
     let session = AVAudioSession.sharedInstance()
     guard session.category == .playback, session.mode == .moviePlayback else { return }
@@ -188,8 +176,6 @@ public final class T3NativeControlsModule: Module {
     dismissFilePresentation(identifier: identifier)
   }
 
-  // Rotates the interface without Simulator menu UI scripting, which CI
-  // runners cannot perform (osascript is denied Accessibility access there).
   @JS
   @MainActor
   func applyShowcaseOrientation(orientation: String) async {
@@ -204,8 +190,6 @@ public final class T3NativeControlsModule: Module {
     }
   }
 
-  // Geometry requests can fail before foreground activation; callers retry until bounds match.
-  // Use screen bounds because iPadOS floating-window orientation can differ from the captured framebuffer.
   @JS
   @MainActor
   func getInterfaceOrientation() async -> String {
@@ -252,8 +236,6 @@ public final class T3NativeControlsModule: Module {
     return launchArgument("--showcaseScene")
   }
 
-  // The palette is fixed for the whole capture, so it only ever arrives as a
-  // launch argument — unlike the scene, which the runner rewrites in place.
   @JS
   func getShowcaseTheme() -> String? {
     launchArgument("--showcaseTheme")

@@ -75,9 +75,6 @@
   } = createDesktopAttachments(core);
   const projectPicker = createProjectPicker(session);
   const { startOpenProject } = projectPicker;
-  // The palette's commands load with the palette, after the first paint: their
-  // modules reach SSH, WSL, device, Git, and settings code the first screen does
-  // not use. A shortcut before then opens the palette with its search only.
   let palette = $state.raw<ReturnType<typeof createDesktopPalette> | null>(null);
   void afterPaint()
     .then(() => import("./shell/desktop-palette.svelte"))
@@ -86,7 +83,6 @@
       if (ui.commandPaletteOpen) palette.load();
     });
 
-  /** Opens the palette, optionally drilled into one sub-page, and refreshes what its sub-pages list. */
   function openCommandPalette(
     initialPage: DesktopDialogs["paletteInitialPage"] = null,
     gitTarget: DesktopDialogs["paletteGitTarget"] = null,
@@ -116,7 +112,6 @@
     if (sharesStore.dialog) ui.hasMountedShareDialog = true;
   });
 
-  /** The share dialog's module; a failed load is logged, then shown by the `{:catch}` below. */
   function loadShareDialog() {
     return import("@solus/workspace-ui/components/sharing/ShareDialog.svelte").catch((error) => {
       logShareDialog("share_dialog_import_failed", sharesStore.dialog, error instanceof Error ? error.stack ?? error.message : String(error));
@@ -124,11 +119,6 @@
     });
   }
 
-  // Warm the dialogs a keystroke can summon (go to file, find in files, open
-  // project), so their first open only shows them. Mounting is what pulls the
-  // lazy chunk in; doing it on the keystroke meant paying a fetch-and-parse
-  // behind a skeleton every first time. Their data stays deferred until they
-  // open. Home hands straight off to the folder picker, so it is warmed too.
   $effect(() => {
     if (ui.hasWarmedDialogs) return;
     const warm = () => (ui.hasWarmedDialogs = true);
@@ -140,8 +130,6 @@
     return () => globalThis.clearTimeout(timeoutId);
   });
 
-  // A bare host has no commit identity; this machine's is the obvious prefill,
-  // so read it once from the local host rather than from the one being set up.
   $effect(() => {
     if (!openProjectStore.isOpen || ui.localGitIdentity) return;
     void serverConnections
@@ -156,7 +144,6 @@
     (hosts.device?.hasDesktopHandlers ?? false),
   );
   const captureSupport = desktopCaptureSupport(localApi.getPlatform());
-  // Mount global scope and the single dispatcher listener (shared with web).
   installGlobalDispatcher(keybindings, () => settings.keybindings);
   installDesktopKeybindings(core, ui, {
     startOpenProject,
@@ -166,8 +153,6 @@
   });
 
   $effect(() => {
-    // The git "Review a PR" action reuses the palette's PR list: open the
-    // command palette drilled straight into the "Review PR…" sub-page.
     const reviewPrHandler = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const detail:
@@ -279,9 +264,6 @@
   });
 </script>
 
-<!-- Mouse back/forward drive the same history the keybindings do. The
-     pointer's 3rd/4th buttons have no default action here, so nothing is lost
-     by claiming them. -->
 <svelte:window
   onmouseup={(e) => {
     if (e.button === 3) session.router.back();
@@ -289,11 +271,6 @@
   }}
 />
 
-<!--
-  Without this, a thrown render leaves an empty window with nothing to act on.
-  The boundary keeps the failure inside the app, where the user still has a way
-  back to a working host.
--->
 <svelte:boundary onerror={(error) => console.error("renderer crashed", error)}>
   <Tooltip.Provider
     delayDuration={700}
@@ -311,7 +288,6 @@
       hotkey={TOAST_HOTKEY}
     />
 
-    <!-- Popover overlay layer: sits above everything, ignores events except where portals opt in. -->
     <div
       bind:this={overlayEl}
       data-solus-ui
@@ -409,8 +385,6 @@
       {/snippet}
     </LazyDialog>
 
-    <!-- The command palette is keyboard-critical and cheap while hidden. It mounts
-         with the app, after first paint, so the first shortcut only opens it. -->
     <LazyDialog
       open={ui.commandPaletteOpen}
       warm
@@ -447,13 +421,8 @@
       {/snippet}
     </LazyDialog>
 
-    <!-- First run only. Mounted over everything, and never lazily pre-warmed: a
-     client that has already been through it must not pay for the chunk. -->
     {#if !skipOnboarding && !settings.onboardingCompleted}
       {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-        <!-- The loading screen from the first frame: the workspace is not
-         visible while the lazy chunk arrives, and the intro goes on from the
-         same mark. -->
         <LoadingCover />
       {:then onboardingModule}
         {@const OnboardingSurface = onboardingModule.default}
@@ -482,7 +451,6 @@
       {/snippet}
     </LazyDialog>
 
-    <!-- Warmed when the window is idle: a drop on the host map opens it at once, with no skeleton first. -->
     <LazyDialog
       warm={ui.hasWarmedDialogs}
       open={hostOnboardingStore.isOpen}
@@ -522,12 +490,8 @@
       {/await}
     {/if}
 
-    <!-- Every native browser surface in the app, mounted once and positioned over
-     whichever pane asks for it. It cannot live inside a pane: reparenting a
-     `<webview>` reloads its guest and `display: none` stops it rendering. -->
     <BrowserWebviewLayer />
 
-    <!-- Two-finger trackpad swipes drive the same history as the buttons. -->
     {#if window.solusNative?.onTrackpadScroll}
       <HistorySwipeIndicator onTrackpadScroll={window.solusNative.onTrackpadScroll} />
     {/if}
@@ -540,8 +504,6 @@
         </div>
       </div>
     {/if}
-    <!-- Keep this native no-drag rectangle outside Sonner's transformed cards.
-         Their overflowing close buttons do not exclude the titlebar beneath. -->
     <div class="toast-close-drag-guard" aria-hidden="true"></div>
   </Tooltip.Provider>
 

@@ -88,19 +88,11 @@ export function parseStatus(raw: string): ParsedGitStatus {
 const statusInflight = new Map<string, Promise<GitState | null>>()
 const checkoutInflight = new Map<string, Promise<CheckoutRead | null>>()
 
-/** A summary status with the top level of the checkout it was read in. The
- *  identity read answers both, so a checkout refresh needs no extra spawn. */
 export interface CheckoutRead {
   status: GitState
   checkoutRoot: string | null
 }
 
-/**
- * Compute live branch, file, and conflict state for a working tree. The default
- * path deliberately avoids line statistics and PR discovery because it runs on
- * every watcher fire and completed edit. Visible Git UI opts into those details.
- * Concurrent callers for the same cwd/detail level share one process pipeline.
- */
 export function computeGitState(
   cwd: string,
   options: GitStateOptions | null = {},
@@ -120,7 +112,6 @@ export function computeGitState(
   return pending
 }
 
-/** The summary status of `computeGitState`, with its checkout's top level. */
 export function readCheckout(cwd: string): Promise<CheckoutRead | null> {
   if (!cwd || cwd === '~') return Promise.resolve(null)
   const existing = checkoutInflight.get(cwd)
@@ -138,8 +129,6 @@ async function computeGitStateDetails(
   cwd: string,
   options: GitStateOptions,
 ): Promise<GitState | null> {
-  // Reuse an in-flight summary from the watcher/renderer instead of starting
-  // a second status pipeline when the visible panel asks for details.
   const status = await computeGitState(cwd)
   if (!status) return null
   const [changeTotals, prUrl, targetAheadCount] = await Promise.all([
@@ -163,17 +152,11 @@ async function computeGitStateDetails(
 }
 
 async function readCheckoutUncached(cwd: string): Promise<CheckoutRead | null> {
-  // Identity is the same work `computeGitIdentity` does, so run it alongside the
-  // working-tree scan rather than duplicating it — the sidebar's earlier
-  // identity call is usually still in flight and gets shared.
   const [identityRead, statusRaw, mergeInProgress] = await Promise.all([
     readGitIdentity(cwd),
-    // Raw: trimming the output would drop a trailing space from the last path.
     runAsync('git', ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'], cwd, { raw: true }).catch(() => null),
     isGitOperationInProgress(cwd),
   ])
-  // A null identity is the ordinary "not a repository" answer, so stay quiet;
-  // a repo whose status scan failed is worth a warning.
   if (!identityRead) return null
   if (statusRaw === null) {
     log.warn('git_status_failed', { cwd })
@@ -183,8 +166,6 @@ async function readCheckoutUncached(cwd: string): Promise<CheckoutRead | null> {
   const status = parseStatus(statusRaw)
   return { checkoutRoot: identityRead.checkoutRoot, status: {
     ...identityRead.identity,
-    // `--branch` reports the branch as of this scan; prefer it over identity's
-    // separate read so branch and files always describe the same instant.
     branch: status.branch,
     upstreamRef: status.upstreamRef,
     aheadCount: status.aheadCount,
@@ -198,7 +179,6 @@ async function readCheckoutUncached(cwd: string): Promise<CheckoutRead | null> {
   } }
 }
 
-/** Count Changes and Uncommitted over the same temporary index. */
 async function getChangeTotals(cwd: string, status: GitState): Promise<{ branch: BranchChanges; uncommitted: BranchChanges }> {
   const base = status.headSha ? getCheckoutComparisonBase(cwd, status) : 'HEAD'
   const [branchFiles, uncommittedFiles] = await getEpisodeNumstats(
@@ -221,17 +201,11 @@ function totalOf(files: Array<{ additions: number; deletions: number }>): Branch
 
 interface IdentityRead {
   identity: GitIdentity
-  /** The top level of the checkout `cwd` is in; null when git has none (a bare repository). */
   checkoutRoot: string | null
 }
 
 const identityInflight = new Map<string, Promise<IdentityRead | null>>()
 
-/**
- * Repo/branch identity only — no working-tree scan. Surfaces that just need to
- * place a session in its project and branch (the session sidebar) use this so
- * they don't sit behind a cold `git status` over a large worktree.
- */
 export function computeGitIdentity(cwd: string): Promise<GitIdentity | null> {
   return readGitIdentity(cwd).then((read) => read?.identity ?? null)
 }
@@ -251,14 +225,10 @@ function readGitIdentity(cwd: string): Promise<IdentityRead | null> {
 }
 
 async function readGitIdentityUncached(cwd: string): Promise<IdentityRead | null> {
-  // One spawn answers the repository, the checkout's top level, and HEAD. It
-  // fails outside a repository, in a bare one, and before the first commit;
-  // those take the separate reads below.
   const [revParse, targetBranch] = await Promise.all([
     runAsync('git', ['rev-parse', '--git-common-dir', '--show-toplevel', 'HEAD', '--abbrev-ref', 'HEAD'], cwd).catch(() => null),
     getDefaultBranchLocal(cwd),
   ])
-  // Git before 2.25 prints no top level for a bare repository rather than failing.
   const lines = revParse?.split('\n').map((line) => line.trim())
   if (lines?.length === 4) {
     const [commonDir, topLevel, headSha, headRef] = lines
@@ -268,7 +238,6 @@ async function readGitIdentityUncached(cwd: string): Promise<IdentityRead | null
     }
   }
 
-  // No repo here is the ordinary null answer; `resolveRepoRoot` already logs it.
   const repoRoot = await resolveRepoRoot(cwd)
   if (!repoRoot) return null
   const [headRaw, topLevel] = await Promise.all([
@@ -277,9 +246,6 @@ async function readGitIdentityUncached(cwd: string): Promise<IdentityRead | null
   ])
   const checkoutRoot = topLevel ? gitOutputPath(cwd, topLevel) : null
   if (headRaw === null) {
-    // A repository before its first commit: HEAD names a branch that has no
-    // commit yet. Git works on that branch, so it is a checkout like any other,
-    // and it is its own target — the default-branch probe needs a commit.
     const unbornBranch = await runAsync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], cwd).catch(() => null)
     return unbornBranch ? { identity: { repoRoot, headSha: null, branch: unbornBranch, targetBranch: unbornBranch }, checkoutRoot } : null
   }
@@ -289,19 +255,15 @@ async function readGitIdentityUncached(cwd: string): Promise<IdentityRead | null
   return { identity: { repoRoot, headSha, branch: branchOfHeadRef(headRef), targetBranch }, checkoutRoot }
 }
 
-/** `--abbrev-ref HEAD` prints the literal "HEAD" when detached, matching
- *  `parseStatus`'s `branch: null` convention for the same state. */
 function branchOfHeadRef(headRef: string): string | null {
   return headRef === 'HEAD' ? null : headRef
 }
 
-/** Resolve the parent repo root from a worktree path (handles linked + main worktrees). */
 export async function resolveRepoRoot(workTree: string): Promise<string | null> {
   try {
     const commonDir = await runAsync('git', ['rev-parse', '--git-common-dir'], workTree)
     return path.dirname(gitOutputPath(workTree, commonDir))
   } catch (err: any) {
-    // A host without git has no repositories. That is its normal state, not a failure.
     if (err instanceof GitUnavailableError) return null
     const parsedError = gitCommandErrorSchema.safeParse(err)
     const commandError = parsedError.success ? parsedError.data : {}
@@ -316,12 +278,6 @@ export async function resolveRepoRoot(workTree: string): Promise<string | null> 
   }
 }
 
-/**
- * Parse a git remote URL into `{ host, owner, repo }`. Handles the two forms git
- * emits: SCP-style (`git@github.com:owner/repo.git`, `github.com:owner/repo.git`)
- * and URL-style (`https://github.com/owner/repo.git`, `ssh://git@host/owner/repo`). Returns
- * null for shapes we can't confidently parse (so the caller disables provider UI).
- */
 export function parseRemoteUrl(remote: string): RepoRef | null {
   const url = remote.trim()
   if (!url) return null
@@ -345,7 +301,6 @@ export function parseRemoteUrl(remote: string): RepoRef | null {
 
   const segments = pathname.replace(/^\/+/, '').replace(/\.git$/, '').split('/').filter(Boolean)
   if (segments.length < 2) return null
-  // owner/repo are the last two segments (handles GHE subgroup-free paths).
   const repo = segments[segments.length - 1]
   const owner = segments[segments.length - 2]
   if (!host || !owner || !repo) return null
@@ -354,15 +309,6 @@ export function parseRemoteUrl(remote: string): RepoRef | null {
 
 const repositoryKeyCache = new Map<string, Promise<string | null>>()
 
-/**
- * The repository key of `cwd`'s project (docs/plans/project-model.md §1): its
- * primary remote — `upstream`, then `origin`, then the first by name — reduced
- * to `host/path`. Null for a folder with no hosted remote. The URLs are read
- * from git config, not `git remote -v`, whose lines carry a partial clone's
- * filter. `safe.directory` admits a checkout another user owns, as on a shared
- * host: reading config runs no hook. Only a key is cached, so a folder that
- * gains a remote, such as a clone in progress, is read again.
- */
 export function resolveRepositoryKey(cwd: string): Promise<string | null> {
   const cached = repositoryKeyCache.get(cwd)
   if (cached) return cached
@@ -376,7 +322,6 @@ export function resolveRepositoryKey(cwd: string): Promise<string | null> {
   return pending
 }
 
-/** Whether `cwd` is a fork's checkout (`isForkCheckoutRemotes`). */
 export async function isForkCheckout(cwd: string): Promise<boolean> {
   return isForkCheckoutRemotes(await remoteUrlsOf(cwd))
 }
@@ -386,7 +331,6 @@ async function remoteUrlsOf(cwd: string): Promise<Map<string, string>> {
     const output = await runAsync('git', ['-c', 'safe.directory=*', 'config', '--get-regexp', '^remote\\..*\\.url$'], cwd)
     return parseRemoteUrls(output)
   } catch {
-    // Exit 1: no remote, or not a repository.
     return new Map()
   }
 }
@@ -395,23 +339,8 @@ export async function primaryRemoteUrlOf(cwd: string): Promise<string | null> {
   return primaryRemoteUrl(await remoteUrlsOf(cwd))
 }
 
-/**
- * Where `branch` of the checkout at `cwd` is pushed: the head a pull request
- * from it names (`PullRequestHead`). Git answers with `<branch>@{push}`, which
- * follows `pushRemote`, `push.default`, and a branch that pushes under another
- * name. A branch that was never pushed, or has no upstream under
- * `push.default=simple`, goes where `git push` would send it: its push remote,
- * the default push remote, its remote, then `origin`, under its own name.
- * Null when no remote is known.
- */
-/**
- * Whether `branch` was never published from this checkout, so no pull request
- * can come from it: it has no upstream, the repository tracks some remote
- * branch, and no remote has a branch of this name. A repository that tracks
- * no remote branch at all cannot tell, and is not called unpublished. This is
- * t3code's rule (`GitManager.isUnpublishedBranch`): a local check that saves
- * a code host lookup for every worktree branch an agent has not pushed.
- */
+
+
 export async function isUnpublishedBranch(cwd: string, branch: string): Promise<boolean> {
   if (!branch) return false
   const git = (args: string[]) => runAsync('git', ['-c', 'safe.directory=*', ...args], cwd).then((out) => out.trim(), () => null)
@@ -434,7 +363,6 @@ export async function resolvePushDestination(cwd: string, branch: string): Promi
   const git = (args: string[]) => runAsync('git', ['-c', 'safe.directory=*', ...args], cwd).then((out) => out.trim() || null, () => null)
   const pushRef = await git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch}@{push}`])
   if (pushRef) {
-    // `origin/fix`. A remote name may hold a slash, so the longest remote that starts it wins.
     const remote = [...remotes.keys()]
       .filter((name) => pushRef.startsWith(`${name}/`))
       .sort((a, b) => b.length - a.length)[0]
@@ -451,14 +379,6 @@ export async function resolvePushDestination(cwd: string, branch: string): Promi
 
 const primaryRepoRefCache = new Map<string, Promise<RepoRef | null>>()
 
-/**
- * The `{ host, owner, repo }` of `cwd`'s project: the remote the repository
- * key names — `upstream`, then `origin`, then the first by name. Pull requests
- * are read through this, so the project a page lists and the repository its
- * pull requests come from cannot disagree. Unlike the key, it keeps the
- * remote's case, which persisted review targets compare against. Only an
- * answer is cached, so a folder that gains a remote is read again.
- */
 export function resolvePrimaryRepoRef(cwd: string): Promise<RepoRef | null> {
   const cached = primaryRepoRefCache.get(cwd)
   if (cached) return cached
@@ -472,14 +392,10 @@ export function resolvePrimaryRepoRef(cwd: string): Promise<RepoRef | null> {
   return pending
 }
 
-// A cwd's `origin` remote is effectively fixed for the process lifetime, yet
-// every PR-review handler resolves it independently — so a single Activity load
-// used to spawn `git remote get-url` 4-5× concurrently. Cache the in-flight
-// promise per cwd so concurrent callers share one spawn (and later loads skip it
-// entirely). Keyed on the resolved promise, so a transient failure isn't cached.
+
+
 const repoRefCache = new Map<string, Promise<RepoRef | null>>()
 
-/** Derive the `{ host, owner, repo }` for `cwd` from its `origin` remote. */
 export function resolveRepoRef(cwd: string): Promise<RepoRef | null> {
   const cached = repoRefCache.get(cwd)
   if (cached) return cached
@@ -488,7 +404,6 @@ export function resolveRepoRef(cwd: string): Promise<RepoRef | null> {
       const remote = await runAsync('git', ['remote', 'get-url', 'origin'], cwd)
       return parseRemoteUrl(remote)
     } catch {
-      // Don't poison the cache with a transient failure (e.g. git not ready).
       repoRefCache.delete(cwd)
       return null
     }

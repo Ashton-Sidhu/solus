@@ -1,12 +1,8 @@
-// The Solus Cloud drawing, in two zones on one floor. On the left, your own
-// network: a fleet of your machines that a laptop on the same network reaches
-// directly, offline and with no account. On the right, everything else: each
-// device links up to Solus Cloud, and Solus Cloud links out to every host.
-// The laptop in your network links to Solus Cloud too, so it reaches both.
-// Far rows draw smaller and fainter, which gives the floor its depth.
+
+
+
 
 export interface Place {
-	/** A mark from `tool-marks.ts`, or "Solus" for a host Solus runs. */
 	mark: string;
 	label: string;
 	detail: string;
@@ -14,12 +10,9 @@ export interface Place {
 
 export interface Row {
 	kind: "device" | "host";
-	/** "local" rows sit in your network and link directly; "cloud" rows link through Solus Cloud. */
 	via: "local" | "cloud";
 	y: number;
-	/** 0 for the farthest row, 1 for the nearest. */
 	nearness: number;
-	/** The x of the first and last node; one node sits at their middle. */
 	from: number;
 	to: number;
 	places: Place[];
@@ -36,7 +29,6 @@ export interface Stage {
 	width: number;
 	height: number;
 	cloud: { x: number; y: number; r: number };
-	/** Your network, drawn as a dashed region of the floor. */
 	zone: Zone;
 	rows: Row[];
 }
@@ -105,7 +97,6 @@ export const narrowStage: Stage = {
 	],
 };
 
-/** Every node on a stage, row by row in the order the stage lists them. */
 export function stageNodes(stage: Stage): Node[] {
 	return stage.rows.flatMap((row) =>
 		row.places.map((place, index) => {
@@ -123,20 +114,14 @@ export function stageNodes(stage: Stage): Node[] {
 	);
 }
 
-/** How far above a node's centre its top edge sits: half a chip, or half a disc. */
 function topEdge(node: Node, wide: boolean) {
 	return (wide ? 23 : 21) * node.scale;
 }
 
-/** How far below a node's centre its bottom edge sits; a disc's name sits under it. */
 function bottomEdge(node: Node, wide: boolean) {
 	return (wide ? 23 : 44) * node.scale;
 }
 
-/**
- * A link through Solus Cloud: from the top of a device up into the cloud, or
- * from the cloud out to the bottom of a host.
- */
 export function cloudPath(stage: Stage, node: Node, wide: boolean) {
 	const { x, y, r } = stage.cloud;
 	if (node.kind === "device") {
@@ -149,7 +134,6 @@ export function cloudPath(stage: Stage, node: Node, wide: boolean) {
 	return `M${x} ${y - r} C ${x} ${y - r - bend}, ${node.x} ${toY + bend}, ${node.x} ${toY}`;
 }
 
-/** A direct link inside your network: from the top of the laptop to the bottom of a host. */
 export function localPath(device: Node, host: Node, wide: boolean) {
 	const fromY = device.y - topEdge(device, wide);
 	const toY = host.y + bottomEdge(host, wide);
@@ -157,7 +141,6 @@ export function localPath(device: Node, host: Node, wide: boolean) {
 	return `M${device.x} ${fromY} C ${device.x} ${fromY - bend}, ${host.x} ${toY + bend}, ${host.x} ${toY}`;
 }
 
-/** The floor: lines that run to a vanishing point far behind the hosts. */
 export function floorLines(stage: Stage) {
 	const vanish = { x: stage.width / 2, y: -stage.height * 0.9 };
 	const count = 14;
@@ -165,7 +148,6 @@ export function floorLines(stage: Stage) {
 		const x = (stage.width * 1.5 * index) / count - stage.width * 0.25;
 		return `M${vanish.x} ${vanish.y} L${x} ${stage.height}`;
 	});
-	// Rows of the floor get closer together toward the back.
 	const rungs = Array.from({ length: 9 }, (_, index) => {
 		const depth = (index + 1) / 9;
 		const y = stage.height * depth * depth;
@@ -174,7 +156,6 @@ export function floorLines(stage: Stage) {
 	return [...rays, ...rungs];
 }
 
-/** A chip's width: its mark, then the longer of its two lines of text. */
 export function chipWidth(node: Place) {
 	return 44 + Math.max(node.label.length * 7.3, node.detail.length * 6.3) + 14;
 }

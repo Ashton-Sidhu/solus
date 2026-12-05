@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-/** Files, automations, and apps retain the host that owns them. Works retain their existing session membership. */
 export const sessionLinkInputSchema = z.strictObject({
   target: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('work'), targetId: z.string().min(1).max(256) }),

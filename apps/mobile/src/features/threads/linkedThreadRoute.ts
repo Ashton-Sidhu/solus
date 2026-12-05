@@ -9,7 +9,6 @@ export type LinkedThreadRouteParams = {
   readonly parentSessionId?: string;
 };
 
-/** The route params that open a linked environment's thread read-only. */
 export const linkedThreadRouteParams = (
   thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
   linked: { readonly viaEnvironmentId: EnvironmentId; readonly label: string; readonly parentSessionId?: string },

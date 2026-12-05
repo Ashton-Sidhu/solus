@@ -57,8 +57,6 @@ const CAPABILITIES: PullRequestCapabilities = {
   stackActions: true,
   stackAutoMerge: true,
   labels: true,
-  // Statuses and check runs land on the head commit itself and are read whole, so an empty list
-  // after a push is CI that never started rather than a read that saw nothing.
   checksAlwaysReport: true,
   withheldFileDiff: true,
 };
@@ -70,11 +68,6 @@ const UNAVAILABLE_REQUIREMENT = {
     "GitHub has no working credential for this host. Run `gh auth login`, or check the account and hosts in Settings → Source control & issues.",
 };
 
-/**
- * Asking somebody else for a review needs write access, which is the one thing here an author
- * cannot do on their own pull request: GitHub shows an outside contributor the reviewer control
- * and refuses the request behind it.
- */
 export function gitHubViewerPermissions(
   access: GitHubViewerAccess & Pick<GitHubRepositoryAccess, "autoMergeAllowed">,
 ): PullRequestViewerPermissions {
@@ -82,7 +75,6 @@ export function gitHubViewerPermissions(
     ...(access.canWrite ? { stackRebase: true } : {}),
     actions: [
       ...(access.canDeleteBranch === true ? (["delete-branch"] as const) : []),
-      // Keep disabling available if the repository has since turned auto-merge off.
       ...(access.canWrite
         ? ([
             "merge",
@@ -99,7 +91,6 @@ export function gitHubViewerPermissions(
     ],
     comment: true,
     resolve: access.canWrite || access.didAuthor,
-    // Authors may comment on their own PRs, but GitHub rejects their approvals and change requests.
     verdicts: access.didAuthor ? (["comment"] as const) : CAPABILITIES.review.verdicts,
     requestReviewers: access.canWrite,
     ...(access.canUpdateBranch === true ? { updateMethods: CAPABILITIES.updateMethods } : {}),
@@ -202,7 +193,6 @@ function withWorkflowApprovals(
   ];
 }
 
-// GitHub adds a run's check runs only as its jobs start, so a queued run can have none yet.
 function withUnfinishedWorkflowRuns(
   checks: ReadonlyArray<PullRequestCheck>,
   runs: ReadonlyArray<GitHubWorkflowRunApproval>,
@@ -226,20 +216,14 @@ function withUnfinishedWorkflowRuns(
   ];
 }
 
-/** App logins have no profile page; guessed avatar URLs 404. */
 export function loginAvatarUrl(login: string, host: string): string | null {
   return /^[a-z0-9][a-z0-9-]{0,38}$/iu.test(login) ? `https://${host}/${login}.png?size=80` : null;
 }
 
-// Whether search covers a repository changes only when the repository is renamed or moved.
 const SEARCH_COVERAGE_TTL = Duration.hours(1);
 const SEARCH_COVERAGE_CAPACITY = 4096;
 const SEARCH_COVERAGE_CONCURRENCY = 4;
 
-/**
- * Whether GitHub search covers a repository. `cwd` only says where to ask, so equality ignores
- * it and `lookup`, and every checkout of a repository shares one answer.
- */
 class SearchCoverage {
   readonly key: string;
   readonly lookup: Effect.Effect<boolean, GitHubPullRequestApi.GitHubPullRequestApiError>;
@@ -267,10 +251,6 @@ const rendersEmpty = (body: string): boolean =>
 export const make = Effect.gen(function* () {
   const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
 
-  // GitHub does not index every repository for search: a renamed one answers for its old name
-  // with silence rather than with an error. Where search has any pull request for a repository it
-  // covers it, so its silence on a page is a real empty answer; any other the caller reads on its
-  // own. A failed check is not kept.
   const searchCoverage = yield* Cache.makeWith((request: SearchCoverage) => request.lookup, {
     capacity: SEARCH_COVERAGE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? SEARCH_COVERAGE_TTL : Duration.zero),
@@ -298,7 +278,6 @@ export const make = Effect.gen(function* () {
     input: Parameters<NonNullable<PullRequestProviderApi["listChangeRequestsAcross"]>>[0],
     batch: GitHubPullRequestApi.GitHubPullRequestSearchBatch,
   ) {
-    // A repository a page has rows for is covered without asking.
     yield* Effect.forEach(
       batch.items,
       (item) => Cache.set(searchCoverage, coverageOf(input, item.repository), true),
@@ -308,9 +287,6 @@ export const make = Effect.gen(function* () {
     const silent = input.repositories.filter(
       (repository) => !answered.has(repository.trim().toLowerCase()),
     );
-    // A truncated first slice can be silent about a covered repository whose rows are just
-    // older than the cut, so it vouches for none. Past the first slice silence from a covered
-    // repository means its rows are older rather than absent.
     if (input.cursor === undefined && batch.truncated) return silent;
     return yield* Effect.filter(
       silent,
@@ -605,7 +581,6 @@ export const make = Effect.gen(function* () {
             comments: [...pullRequest.comments, ...reviewThreads.comments]
               .map((comment) => ({
                 ...comment,
-                // Dismissal reasons live on timeline events; HTML-only bot reviews need that fallback too.
                 body:
                   comment.kind === "review" &&
                   comment.reviewState?.toUpperCase() === "DISMISSED" &&

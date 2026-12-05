@@ -8,10 +8,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 
-/**
- * The generated expo-widgets provider re-runs the stored JS layout on ACTION_APPWIDGET_UPDATE,
- * so an expiry broadcast works even while the app is closed.
- */
 class WidgetExpiryReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
@@ -73,7 +69,6 @@ class WidgetExpiryReceiver : BroadcastReceiver() {
       alarms.set(AlarmManager.RTC, next, operation)
     }
 
-    // Mirrors expo-widgets' widgetProviderComponentName for the generated provider class.
     private fun providerComponent(context: Context, name: String) =
       ComponentName(context.packageName, "${context.packageName}.${name}Provider")
   }

@@ -3,12 +3,6 @@
   import type { HTMLButtonAttributes } from "svelte/elements";
   import { cn } from "../../lib/tw";
 
-  /**
-   * The one pill of the Insights page: the scope, the filters, Group by session,
-   * and Columns. A menu trigger passes its own props through (`{...props}`), so
-   * the open state lights the pill as hover does. `pressed` is a toggle that is
-   * on. `class` only adds a width limit or a narrow-pane rung, never a look.
-   */
   interface Props extends HTMLButtonAttributes {
     pressed?: boolean;
     children: Snippet;

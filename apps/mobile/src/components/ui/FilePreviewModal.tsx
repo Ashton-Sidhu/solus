@@ -36,13 +36,11 @@ const NativeControls = requireNativeModule<{
   isFilePreviewFinished(identifier: string): boolean;
 }>("T3NativeControls");
 
-// Null tells the viewer an image failed; undefined means its URL has not arrived yet.
 const nativeUri = (image: FilePreviewImage) => (image.failed ? null : image.uri);
 
 function NativeFilePreview(props: FilePreviewViewerProps) {
   const gt = useGT();
   const identifier = useId();
-  // Later URLs reach the native presentation through updateFile instead of presenting again.
   const [presented] = useState(props.source);
   const delivered = useRef<(string | null | undefined)[]>([]);
   const onRequestClose = useEffectEvent(props.onRequestClose);
@@ -60,7 +58,6 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   useEffect(() => {
     let canceled = false;
     let presentation: Promise<void>;
-    // Images hand over before every URL resolves; other files must download first so Quick Look can refuse them.
     if (presented.kind === "image") {
       const { images, selectedIndex } = presented;
       delivered.current = images.map((image) => image.uri);
@@ -110,7 +107,6 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   return null;
 }
 
-/** Shows images, PDFs and documents full screen in the native viewer (Android: FilePreviewModal.android.tsx). */
 export function FilePreviewModal(props: FilePreviewModalProps) {
   return <FilePreviewSession {...props} progressiveGallery Viewer={NativeFilePreview} />;
 }

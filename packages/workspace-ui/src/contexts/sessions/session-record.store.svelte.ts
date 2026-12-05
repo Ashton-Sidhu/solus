@@ -6,32 +6,18 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { SurfaceContext } from '../app/surface-context.svelte'
 import { readSessionRecordPage, type SessionRecordPage } from './session-record-transcript'
 
-/** One older page, oldest first. Its messages never change after they load. */
 export interface SessionRecordOlderPage {
   key: number
   messages: Message[]
 }
 
-/** Turns a refresh may add to the newest page to meet the older pages again. */
 const MAX_WIDEN_TURNS = 8
 
-/** The newest page, and the older pages the reader asked for. Coalesce
- * mirror batches, keep unchanged rows, and ignore reads after navigation.
- * Reconnect reloads the authoritative copy. With `watch`, the store also
- * watches the session on its host, so a live run's events reach it and a
- * guest on the host that runs the session sees each turn as it lands
- * (docs/plans/host-sharing.md §4.1); without it, only a mirror write or a
- * reconnect refreshes the page. */
 export class SessionRecordStore {
   meta = $state<SessionMeta | null>(null)
-  /** The account host id of the runner that holds the transcript, as the workspace
-   *  service's record names it; null on a host, or when the record names none. */
   runnerHostId = $state<string | null>(null)
-  /** The newest page. A refresh reconciles it in place. */
   messages = $state<Message[] | null>(null)
-  /** Older pages above `messages`, oldest first. Each one is prepended once. */
   olderPages = $state<SessionRecordOlderPage[]>([])
-  /** The cursor to the next older page; null when the session starts on screen. */
   olderCursor = $state<string | null>(null)
   loadingOlder = $state(false)
   olderError = $state<string | null>(null)
@@ -42,13 +28,11 @@ export class SessionRecordStore {
   private loadingNow = false
   private wanted = false
   private timer: ReturnType<typeof setTimeout> | null = null
-  /** Where the newest page starts once older pages hang above it. */
   private boundary: string | null = null
   private newestTurns = INITIAL_HISTORY_TURNS
   private pendingMessages: WireSessionLoadMessage[] | undefined
   private nextPageKey = 0
   private readGeneration = 0
-  /** A refresh and an older read never interleave: each reads the cursors the other sets. */
   private queue: Promise<void> = Promise.resolve()
   private readonly unsubscribe: () => void
   private readonly unsubscribeLive: (() => void) | null = null
@@ -66,8 +50,6 @@ export class SessionRecordStore {
     })
     if (options.linkedHostId) this.unsubscribeLinks = events.subscribe('host.listChanged', () => this.loadSoon(250))
     if (options.watch) {
-      // A watched session streams every provider event; the page re-reads the
-      // transcript once they pause, so a turn's tokens cost one read, not one each.
       this.unsubscribeLive = events.subscribe('session.eventReceived', (event) => {
         if (event.sessionId === sessionId) this.loadSoon(400)
       })
@@ -95,7 +77,6 @@ export class SessionRecordStore {
     try {
       await serverConnections.apiFor(this.serverId).watchSession({ sessionId: this.sessionId })
     } catch {
-      // Not on this host, or not ours to watch: the page still reads on reconnect.
     }
   }
   async load(): Promise<void> {
@@ -119,7 +100,6 @@ export class SessionRecordStore {
       }
     }
   }
-  /** Read the next older page and put it above what is on screen. */
   async loadOlder(): Promise<void> {
     if (this.disposed || this.loadingOlder || this.olderCursor === null) return
     this.loadingOlder = true
@@ -194,12 +174,6 @@ export class SessionRecordStore {
     this.pendingMessages = undefined
   }
 
-  /**
-   * The newest page. With older pages above it, new turns would push its start
-   * past them and leave a gap, so it widens one turn at a time until it starts
-   * where they end again. When it cannot, the older pages are let go: a
-   * shorter history is honest, a gap is not.
-   */
   private async readNewest(meta: SessionMeta, initialPage?: SessionHistoryPage): Promise<SessionRecordPage> {
     const read = (page?: SessionHistoryPage) => readSessionRecordPage(this.workspace, this.serverId, meta, { ...this.options, turnLimit: this.newestTurns }, page)
     let page = await read(initialPage)

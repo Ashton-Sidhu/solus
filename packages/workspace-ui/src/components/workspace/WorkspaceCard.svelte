@@ -33,12 +33,6 @@
   import { comboHint } from "../../lib/keybindings/manifest";
   import { formatComboText } from "../../lib/keybindings/match";
 
-  /**
-   * One work as a card: its kind, its title, the session it came from, and at
-   * the foot who is in it and when it last moved. The same facts the ledger row
-   * carried, stacked instead of columned, so three fit across a wide pane and
-   * one fills a stacked one.
-   */
   interface Props {
     item: WorkspaceItem;
     selected: boolean;
@@ -46,7 +40,6 @@
     homeLabel?: string | null;
     query: string;
     sessionLabel: string | null;
-    /** Who shared it, when the work is another person's; null when unknown. */
     sharedBy?: string | null;
     onOpen: () => void;
     onTogglePin: () => void;
@@ -81,14 +74,9 @@
   const status = $derived(rowStatus(item));
   const titleRuns = $derived(highlightRuns(item.title, query));
   const shared = $derived(isSharedWithMe(item.role));
-  /** Who else may open the reader's own work; null when its host did not say. */
   const shareState = $derived(shared ? null : shareStateLabel(item.share));
 
   const KIND_LABEL = { doc: "Doc", slides: "Slides", artifact: "Artifact" } as const;
-  // Works take two Solus hues that carry no lifecycle meaning: teal for written
-  // artifacts, purple for drawn ones, as a session card's chips draw them. Amber
-  // and sage are spoken for elsewhere — they read as "needs you" and "done" on
-  // every other surface, so a document must not wear them.
   const GLYPH_COLOR = {
     doc: "text-[color-mix(in_oklch,var(--chart-4)_66%,var(--foreground))]",
     slides: "text-[color-mix(in_oklch,var(--chart-4)_66%,var(--foreground))]",
@@ -96,9 +84,6 @@
   } as const;
 </script>
 
-<!-- A soft card: a hairline edge and a faint drop at rest, a deeper shadow
-     under the pointer, and the 45% primary ring a focused field takes when
-     selected. Shadow only — no transform — so a hover never moves the grid. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -119,8 +104,6 @@
     if (e.pointerType === "mouse") onPeekLeave?.();
   }}
 >
-  <!-- Line 1: what kind of thing it is, and the card's own two actions at the
-       far edge. Pin stays visible once set; delete only ever under the pointer. -->
   <span class="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground">
     <span class="flex shrink-0 items-center {GLYPH_COLOR[item.glyph]}" aria-hidden="true">
       {#if item.glyph === "artifact"}
@@ -185,9 +168,6 @@
     {#each titleRuns as run, i (i)}{#if run.hit}<mark class="rounded-[0.1875rem] bg-[color-mix(in_oklch,var(--foreground)_12%,transparent)] px-px text-inherit">{run.text}</mark>{:else}{run.text}{/if}{/each}
   </span>
 
-  <!-- Where it came from: the session that generated it, with the two ways
-       back in under the pointer. A hand-made work keeps the line's height so
-       the feet of a row of cards align. -->
   <span class="flex h-[18px] min-w-0 items-center gap-[5px] text-muted-foreground">
     {#if item.sessionId}
       <ChatCircleIcon size={13} class="shrink-0 opacity-70" />
@@ -227,9 +207,6 @@
     {/if}
   </span>
 
-  <!-- The foot: who, then when. A shared work names the person it came from
-       and how far the reader may go; the reader's own says who else may open
-       it, so what they have let out is visible at a glance. -->
   <span class="flex min-h-[18px] min-w-0 items-center gap-1.5 text-muted-foreground">
     {#if shared && item.role}
       <SharedIcon size={13} class="shrink-0 opacity-70" />

@@ -3,16 +3,9 @@ import type { DeviceSummary } from '@solus/contracts/device-types'
 import { boundedDetail, type DeviceCommandRunner } from './device-process'
 import { DeviceDomainError } from './device-errors'
 
-/**
- * iPhones, iPads and Android phones connected to a device host by cable or
- * Wi-Fi. They take app installs but have no preview: nothing streams their
- * screen. The hub lists simulators and emulators only, so Solus asks
- * `devicectl` and `adb` itself.
- */
 
 const MAX_PHYSICAL_DEVICES = 50
 
-/** devicectl writes JSON only to a file. The script is constant; nothing is interpolated. */
 const DEVICECTL_LIST_SCRIPT = 'f=$(mktemp) || exit 1; xcrun devicectl list devices --quiet --json-output "$f" >/dev/null 2>&1; code=$?; cat "$f"; rm -f "$f"; exit $code'
 
 const devicectlDeviceSchema = z.object({
@@ -39,7 +32,6 @@ const devicectlListSchema = z.object({
   result: z.object({ devices: z.array(z.unknown()).catch([]) }),
 })
 
-/** Why an iPhone or iPad cannot take an install, the first thing to fix first. */
 function iosUnavailableReason(name: string, connected: boolean, needsPairing: boolean, developerModeOff: boolean): string | undefined {
   if (!connected) return `${name} is not connected. Connect it with a cable, or put it on the same network as this Mac.`
   if (needsPairing) return `${name} is not paired with this Mac. Unlock it and select Pair, then tap Trust on ${name}.`
@@ -47,7 +39,6 @@ function iosUnavailableReason(name: string, connected: boolean, needsPairing: bo
   return undefined
 }
 
-/** iPhones and iPads from `devicectl list devices` JSON. Watches, TVs and Macs are left out. */
 export function parseDevicectlDevices(stdout: string, deviceHostId: string): DeviceSummary[] {
   let list: z.ZodSafeParseResult<z.infer<typeof devicectlListSchema>>
   try {
@@ -67,7 +58,6 @@ export function parseDevicectlDevices(stdout: string, deviceHostId: string): Dev
     const connected = connection.tunnelState !== 'unavailable'
     const device: DeviceSummary = {
       deviceHostId,
-      // agent-device and devicectl both accept the UDID.
       deviceId: hardware.udid ?? identifier,
       platform: 'ios',
       name,
@@ -84,7 +74,6 @@ export function parseDevicectlDevices(stdout: string, deviceHostId: string): Dev
   return devices
 }
 
-/** Phones and tablets from `adb devices -l`. Emulators come from the hub. */
 export function parseAdbDevices(stdout: string, deviceHostId: string): DeviceSummary[] {
   const devices: DeviceSummary[] = []
   for (const line of stdout.split(/\r?\n/).slice(1)) {
@@ -100,14 +89,8 @@ export function parseAdbDevices(stdout: string, deviceHostId: string): DeviceSum
   return devices
 }
 
-/** The person has this long to unlock the device and accept the prompt. */
 const PAIR_TIMEOUT_MS = 120_000
 
-/**
- * Pair an iPhone or iPad with the device host. Since iOS 17, tapping Trust on
- * the USB prompt is not enough: CoreDevice pairs only when the Mac asks, and
- * the device then shows its own prompt. Throws an error a person can act on.
- */
 export async function pairPhysicalDevice(run: DeviceCommandRunner, device: DeviceSummary): Promise<void> {
   if (!device.physical || device.platform !== 'ios') throw new DeviceDomainError('action_unsupported', `${device.name} does not pair with this Mac.`)
   const paired = await run('xcrun', ['devicectl', 'manage', 'pair', '--device', device.deviceId], { timeoutMs: PAIR_TIMEOUT_MS })
@@ -119,7 +102,6 @@ export async function pairPhysicalDevice(run: DeviceCommandRunner, device: Devic
   throw new DeviceDomainError('command_failed', `Could not pair with ${device.name}: ${boundedDetail(output, 200) || 'no output'}`)
 }
 
-/** Connected devices of each available platform, with adb failures reported separately. */
 export async function discoverPhysicalDevices(run: DeviceCommandRunner, deviceHostId: string, platforms: { ios: boolean; android: boolean }): Promise<{ devices: DeviceSummary[]; androidDiscoveryFailed: boolean }> {
   const [ios, android] = await Promise.all([
     platforms.ios ? run('sh', ['-c', DEVICECTL_LIST_SCRIPT], { timeoutMs: 15_000 }) : null,

@@ -17,7 +17,6 @@ function approvalListText(approvals: PairApprovalRequest[], now = Date.now()): s
   return approvals.map((request) => `${request.checkCode}  ${request.deviceLabel}  from ${request.fromAddress}  expires in ${Math.max(0, Math.ceil((request.expiresAt - now) / 60_000))} min`).join('\n') || 'No approval requests.'
 }
 
-/** `solus host approvals`, `approve`, and `deny`: the open approval requests of the running server. */
 async function runApprovalCommand(serverUrl: string, command: 'approvals' | 'approve' | 'deny', positional: string[], json: boolean): Promise<string> {
   if (command === 'approvals') {
     if (positional.length) throw new Error('Usage: solus host approvals [--json]')
@@ -28,7 +27,6 @@ async function runApprovalCommand(serverUrl: string, command: 'approvals' | 'app
   return decideByCheckCode(serverUrl, positional[0]!, command)
 }
 
-/** Approves or denies the one open request with this check code. */
 async function decideByCheckCode(serverUrl: string, typed: string, decision: PairApprovalDecision): Promise<string> {
   const checkCode = normalizeCheckCode(typed)
   if (!checkCode) throw new Error(`"${typed}" is not a check code. A check code has 8 letters and digits, as XXXX-XXXX.`)
@@ -42,17 +40,14 @@ async function decideByCheckCode(serverUrl: string, typed: string, decision: Pai
   })
 }
 
-/** A pairing code or link when one is given; with none, an approval request with a new check code, printed. */
 function pairRequestOf(url: string, options: { code: string; codeFile: string; label: string }, log: (line: string) => void): HostPairRequest {
   let request: HostPairRequest
   if (options.code || options.codeFile) {
     const value = options.codeFile ? readFileSync(options.codeFile, 'utf8').trim() : options.code
     const link = parsePairLink(value)
     if (link && link.url !== url) throw new Error('The pairing link names a different server.')
-    // The whole value goes: the host checks its shape (6 digits or a pair link) before it sends anything.
     request = { url, code: value }
   } else {
-    // The owner of that host approves the request when its check code matches this one.
     request = { url, checkCode: formatCheckCode(randomInt) }
     log(`Asked ${url} to approve this host. Check code: ${request.checkCode}`)
     log(`On that host, approve the request with this check code, or run \`solus host approve ${request.checkCode}\` there. It expires in ${PAIR_APPROVAL_TTL_MS / 60_000} minutes.`)
@@ -61,10 +56,8 @@ function pairRequestOf(url: string, options: { code: string; codeFile: string; l
   return request
 }
 
-/** An install over SSH can take minutes: Solus downloads and starts there. */
 const SSH_ADD_TIMEOUT_MS = 20 * 60 * 1000
 
-/** What one SSH add means for the person at the terminal, and whether it added the machine. */
 export interface SshAddReport {
   text: string
   isAdded: boolean
@@ -80,7 +73,6 @@ export function sshAddText(result: SshAddResult): SshAddReport {
   }
 }
 
-/** Adds a machine over SSH from this host; with `fixKey`, the host first lets only its owner read the key. */
 async function runSshAdd(serverUrl: string, sshTarget: string, options: { identityFile: string; fixKey: boolean; json: boolean }, log: (line: string) => void): Promise<void> {
   const request: SshAddRequest = { sshTarget, requestId: `cli-${randomInt(1e9)}`, deviceLabel: 'Solus CLI' }
   if (options.identityFile) request.identityFile = options.identityFile
@@ -91,7 +83,6 @@ async function runSshAdd(serverUrl: string, sshTarget: string, options: { identi
   if (!isAdded) process.exitCode = 1
 }
 
-/** The options of `solus host`, from its arguments after the command and its one positional value. */
 function hostCommandOptions(rest: string[]) {
   const options = { dataDir: defaultDataDir(), code: '', codeFile: '', label: '', json: false, identityFile: '', fixKey: false }
   parseFlags(rest, {
@@ -106,7 +97,6 @@ function hostCommandOptions(rest: string[]) {
   return options
 }
 
-/** Same host-owned pairing path as the chat tools. The CLI never opens the live database. */
 export async function runHostCommand(argv: string[], log: (line: string) => void): Promise<void> {
   const [command, ...rest] = argv
   const positional = rest[0] && !rest[0].startsWith('-') ? [rest.shift()!] : []
@@ -142,7 +132,6 @@ async function runPair(serverUrl: string, positional: string[], options: ReturnT
     throw new Error('Usage: solus host pair <url> [--code CODE | --code-file PATH] [--label NAME]')
   }
   const request = pairRequestOf(normalizeServerUrl(positional[0]!), options, log)
-  // An approval request waits for a person, so the call may take until the request expires.
   const timeoutMs = request.checkCode ? PAIR_APPROVAL_TTL_MS + 30_000 : undefined
   const host = await withLocalRpc<HostListing>(serverUrl, (call) => call('hostsPair', [request], timeoutMs))
   log(options.json ? JSON.stringify(host) : `Paired with ${host.label} (${host.installationId}).`)

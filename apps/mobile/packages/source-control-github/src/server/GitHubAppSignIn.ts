@@ -25,12 +25,10 @@ import * as GitHubClient from "../shared/definition.ts";
 
 const KIND = SourceControlProviderKind.make("github");
 const REQUEST_TIMEOUT = Duration.seconds(15);
-// Refresh ahead of expiry so a token never lapses between the check and a long request.
 const REFRESH_MARGIN_MS = Duration.toMillis(Duration.minutes(5));
 
 const GitHubAppSession = Schema.Struct({
   accessToken: Schema.String,
-  /** Null when the app hands out tokens that do not expire. */
   accessTokenExpiresAt: Schema.NullOr(Schema.Number),
   refreshToken: Schema.NullOr(Schema.String),
   refreshTokenExpiresAt: Schema.NullOr(Schema.Number),
@@ -41,7 +39,6 @@ const GitHubAppSessionJson = Schema.fromJsonString(GitHubAppSession);
 const decodeSession = Schema.decodeUnknownOption(GitHubAppSessionJson);
 const encodeSession = Schema.encodeSync(GitHubAppSessionJson);
 
-// GitHub answers both token grants with HTTP 200 and puts refusals in `error`.
 const TokenResponse = Schema.Struct({
   access_token: Schema.optional(Schema.String),
   expires_in: Schema.optional(Schema.Number),
@@ -74,16 +71,12 @@ export class GitHubAppSessionError extends Schema.TaggedError<GitHubAppSessionEr
 export class GitHubAppSignIn extends Context.Service<
   GitHubAppSignIn,
   {
-    /** Whether the server is configured with the app's client ID. */
     readonly enabled: boolean;
-    /** The signed-in access token for `host`, refreshed when due; none when not signed in. */
     readonly token: (host: string) => Effect.Effect<Option.Option<string>, GitHubAppSessionError>;
-    /** Refreshes on the next `token` when `rejected` is the token GitHub just refused. */
     readonly invalidate: (host: string, rejected: string) => Effect.Effect<void>;
     readonly start: (
       host: string,
     ) => Effect.Effect<SourceControlSignInPrompt, SourceControlSignInError>;
-    /** Resolves once the sign-in `start` began has saved a session. */
     readonly wait: (host: string) => Effect.Effect<void, SourceControlSignInError>;
     readonly cancel: (host: string) => Effect.Effect<void>;
   }
@@ -97,11 +90,9 @@ interface PendingSignIn {
 const signInError = (host: string, reason: SourceControlSignInFailure, detail: string) =>
   new SourceControlSignInError({ provider: KIND, host, reason, detail });
 
-/** @public */
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const httpClient = yield* HttpClient.HttpClient;
-  // Unset turns the app sign-in off: no app tokens, no sign-in, nothing for clients to show.
   const clientId = Option.getOrElse((yield* FeatureFlags.FeatureFlags).githubAppClientId, () => "");
   const enabled = clientId !== "";
   const scope = yield* Effect.scope;
@@ -138,10 +129,6 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  /**
-   * Writes `next` only while the stored session is still the one a refresh started from, so a
-   * sign-out or a newer sign-in during the request is not undone.
-   */
   const replaceSession = Effect.fn("GitHubAppSignIn.replaceSession")(function* (
     host: string,
     from: GitHubAppSession,
@@ -212,7 +199,6 @@ export const make = Effect.gen(function* () {
       response.error === "bad_refresh_token" ||
       response.error === "incorrect_client_credentials"
     ) {
-      // Final: the user revoked the app, the session lapsed, or this server's client cannot refresh it.
       yield* Effect.logWarning("GitHub refused the app sign-in refresh; signing out.", {
         host,
         error: response.error,
@@ -230,7 +216,6 @@ export const make = Effect.gen(function* () {
       ...response,
       access_token: response.access_token,
     });
-    // GitHub has retired the old pair, so an unsaved new one is still the only usable token.
     const saved = yield* replaceSession(host, session, next).pipe(
       Effect.retry({ times: 2, schedule: Schedule.spaced(Duration.millis(250)) }),
       Effect.catch((cause) =>
@@ -241,7 +226,6 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (saved) return Option.some(next.accessToken);
-    // Signed out or signed in again meanwhile: serve whatever is stored now.
     return Option.map(yield* readSession(host), (current) => current.accessToken);
   });
 
@@ -263,7 +247,6 @@ export const make = Effect.gen(function* () {
       }
       return yield* refreshLock.withPermits(1)(
         Effect.gen(function* () {
-          // Another request may have refreshed while this one queued.
           const current = yield* readSession(host);
           if (Option.isNone(current)) return Option.none<string>();
           const refusedTokens = yield* Ref.get(refused);
@@ -279,7 +262,6 @@ export const make = Effect.gen(function* () {
                   now < current.value.accessTokenExpiresAt),
             ),
           );
-          // A refresh ahead of expiry that fails leaves the still-valid token in use.
           return yield* refresh(host, current.value).pipe(
             Effect.catchTags({
               GitHubAppSessionError: (error) =>
@@ -295,7 +277,6 @@ export const make = Effect.gen(function* () {
     "GitHubAppSignIn.invalidate",
   )(function* (rawHost, rejected) {
     const session = yield* readSession(rawHost.trim().toLowerCase());
-    // A refused fallback token says nothing about the app session.
     if (Option.isNone(session) || session.value.accessToken !== rejected) return;
     yield* Ref.update(refused, (current) => new Set([...current, rejected]));
   });
@@ -323,7 +304,6 @@ export const make = Effect.gen(function* () {
         },
         TokenResponse,
       ).pipe(Effect.option);
-      // A dropped poll is retried on the next tick; the code stays valid until it expires.
       if (Option.isNone(answer)) continue;
       const response = answer.value;
       if (response.access_token !== undefined) {

@@ -24,7 +24,6 @@
     onClose: () => void;
     clearCommitScope: () => void;
     diffPanelRef?: DiffPanel | null;
-    /** The code host's "Viewed" marks, when it keeps them. */
     viewedFiles?: DiffViewedFiles | null;
   } = $props();
   const diffViewLoading = $derived(review.commitScope

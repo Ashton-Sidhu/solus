@@ -16,15 +16,11 @@
   } from "./lib/panel-items";
   import { usageProviderChoices } from "./lib/usage-meters";
 
-  /** The choice of what the project panel shows: the panel's own menu and the
-   *  Settings row open this one. A change applies at once. */
   interface Props {
     open: boolean;
-    /** An element, or a point (a right-click) the menu opens at. */
     anchor: PanelMenuAnchor | null;
     side?: "left" | "bottom";
     align?: "start" | "end";
-    /** Where focus goes on close: the prompt from the panel, the trigger from Settings. */
     focusOnClose?: "input" | "anchor";
     onConfigureServerUrls?: () => void;
     onShowOtherServers?: () => void;
@@ -72,8 +68,6 @@
     }}
     class="w-[min(16rem,calc(100vw-2rem))]"
   >
-    <!-- One submenu per section: the section itself, then each kind of row
-         in it. The rows of a hidden section cannot show, so they wait. -->
     {#each sections as section (section.id)}
       {#if section.rows.length === 0}
         {@render checkbox(section.id, section.label, false)}
@@ -91,7 +85,6 @@
             <DropdownMenu.Separator />
             {#each section.rows as row (row.id)}
               {#if row.id === "environment.usage" && usageProviders.length > 0}
-                <!-- Usage shows one meter per provider; each can hide on its own. -->
                 {@const usageShown = sectionShown && isPanelItemShown(hidden, row.id)}
                 <DropdownMenu.Sub>
                   <DropdownMenu.SubTrigger disabled={!sectionShown}>

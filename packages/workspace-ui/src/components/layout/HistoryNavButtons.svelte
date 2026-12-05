@@ -6,15 +6,12 @@
   import { Button } from "../ui/button";
   import * as TooltipUI from "../ui/tooltip";
 
-  // Back and forward through the workspace's route history: the same history
-  // the shortcuts, the mouse side buttons, and the trackpad swipe drive.
   const router = getWorkspaceContext().router;
 </script>
 
 <TooltipUI.Root>
   <TooltipUI.Trigger>
     {#snippet child({ props })}
-      <!-- The span stays hoverable while the button is disabled. -->
       <span {...props} class="inline-flex shrink-0">
         <Button
           variant="ghost"

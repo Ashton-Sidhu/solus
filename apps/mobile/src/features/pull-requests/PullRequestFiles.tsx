@@ -46,7 +46,6 @@ const BREAKDOWN_LABELS = {
 
 function useChangedFiles(params: PullRequestDiffParams) {
   const detail = useEnvironmentQuery(composerPullRequests.detail(pullRequestTarget(params)));
-  // A commit's diff is part of the pull request, so the PR's file counts and viewed state don't apply.
   const pr = params.commit ? null : detail.data;
   const terminology = sourceControlClients.get(
     (detail.data ?? params.initialSummary)?.provider,
@@ -122,11 +121,9 @@ function describeFiles(
     .join(" · ");
 }
 
-// Memoized: a pull request's rows rebuild as its detail, diff and viewed reads land.
 const FileRow = memo(function FileRow(props: {
   readonly file: ReviewRenderableFile;
   readonly viewed: boolean;
-  /** Shown under the file name where files aren't grouped by directory. */
   readonly directory?: string;
   readonly onPress: (path: string) => void;
 }) {
@@ -324,10 +321,6 @@ function ChangeBreakdownLine(props: {
   );
 }
 
-/**
- * The changed-files section of the pull request overview. The overview tab is a single list,
- * so the section supplies its header, rows, and footer instead of rendering a list of its own.
- */
 export function usePullRequestFilesSection(params: PullRequestParams) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -449,7 +442,6 @@ function DirectoryRow(props: {
   );
 }
 
-/** The `PullRequestFiles` sheet: a changed-file picker presented over a file diff. */
 export function PullRequestFilesSheet({ route }: StaticScreenProps<PullRequestDiffParams>) {
   const params = route.params;
   const navigation = useNavigation();

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Under an agent session that failed (`AgentConversationCard`): the agent it
-   * ran may have no seat of this member's on its host. A composer needs none of
-   * this: its Send connects first (`ConnectToSendButton`). The connect flow is
-   * the one Settings and the refusal card use.
-   */
   import type { AgentId } from "@solus/contracts/types";
   import { seatProviderOf, seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -12,9 +6,7 @@
   import { providerMark } from "../insights/lib/provider";
 
   interface Props {
-    /** The host the session ran on. */
     serverId: string;
-    /** The agent the session ran. */
     provider: AgentId | null | undefined;
   }
 
@@ -23,15 +15,11 @@
   const seatProvider = $derived(seatProviderOf(provider));
   const needed = $derived(!!seatProvider && seatsStore.needsSeat(serverId, seatProvider));
 
-  // Every seat is on its host, a cloud machine too: the host says which are connected.
   $effect(() => {
     if (!seatProvider) return;
     void seatsStore.refreshFor(serverId);
   });
 
-  // Connected: the notice goes, and with it the control that held focus.
-  // Typing is the next step, so a caret left on nothing goes to the composer.
-  // Keyed on the seat, not on a turn starting: that is no action of the reader's.
   let wasNeeded = false;
   $effect(() => {
     const now = needed;
@@ -53,7 +41,6 @@
         Connect to start chatting.
       </span>
     </div>
-    <!-- The connect flow loads only when a seat is needed. -->
     {#await import("./SeatConnectPanel.svelte") then { default: SeatConnectPanel }}
       <SeatConnectPanel {serverId} provider={seatProvider} compact />
     {/await}

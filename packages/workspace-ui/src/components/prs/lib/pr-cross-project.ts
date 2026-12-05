@@ -1,10 +1,3 @@
-/**
- * Cross-project PR identity for the "All projects" scope. The list is the same
- * `prGroups` list either way; this file only supplies what it needs to stay
- * collision-safe once rows can come from more than one repository: every item,
- * action, and lookup keyed by `(serverId, projectRoot, number)` rather than a
- * bare number, since two repos can hand out the same PR number.
- */
 import type { PullRequest } from '@solus/contracts/providers'
 import type { IpcContext } from '@solus/contracts/types'
 import type { HostApi } from '@solus/client-core/host-api'
@@ -19,8 +12,6 @@ export interface QualifiedProject {
   items: PullRequest[]
 }
 
-/** One PR plus which project it came from — what an aggregate row's action
- *  (open, review, select) needs to route to the right host. */
 export interface QualifiedPr {
   serverId: string
   projectRoot: string
@@ -34,23 +25,18 @@ export function qualifiedPrKey(serverId: string, projectRoot: string, number: nu
   return `${hostKey(serverId, projectRoot)}::${number}`
 }
 
-/** The `(api, serverId, ctx)` a row's action routes through. */
 export interface PrTarget {
   api: HostApi
   serverId: string
   ctx: IpcContext
 }
 
-/** The union index `flattenQualifiedProjects` builds — one flat item list
- *  plus lookups from a row key, and from the `pr` object itself (what
- *  `prGroups` hands back to `keyFor`), to the project a PR belongs to. */
 export interface QualifiedProjectIndex {
   items: PullRequest[]
   byKey: Map<string, QualifiedPr>
   byPr: Map<PullRequest, QualifiedPr>
 }
 
-/** Flattens every project's items into one list, alongside the lookups above. */
 export function flattenQualifiedProjects(projects: QualifiedProject[]): QualifiedProjectIndex {
   const items: PullRequest[] = []
   const byKey = new Map<string, QualifiedPr>()
@@ -82,21 +68,12 @@ export function qualifiedKeyOf(byPr: Map<PullRequest, QualifiedPr>): (pr: PullRe
   }
 }
 
-/** How the page reaches a project: through a checkout whose host is online.
- *  The Solus API is never a host to read through (docs/plans/workspace-and-machines.md). */
 export interface PrProjectReach {
   isOnlineCheckout: (serverId: string) => boolean
   apiFor: (serverId: string) => HostApi
   ctxFor: (projectRoot: string) => IpcContext
 }
 
-/**
- * The projects the every-project list reads, one per project. Only projects
- * reachable right now: a saved host that has never dialed keeps its request
- * queued in the transport with nothing to age it out, and one of those inside
- * the bounded worker pool blocks every project behind it. A project whose
- * checkouts are all off is left out until one of its hosts connects.
- */
 export function prProjectTargets(
   options: readonly { key: string; projectKey: string; serverId: string; label: string }[],
   reach: PrProjectReach,

@@ -5,14 +5,8 @@
   import { firstThoughtPreview } from "../../lib/thought-preview";
   import ThoughtText from "./ThoughtText.svelte";
 
-  /**
-   * One step in an open tool group: what the agent thought before the tool
-   * call below it. Collapsed to its first line; opening it shows the full text.
-   */
   let { messageId, thoughts }: { messageId: string; thoughts: string[] } = $props();
 
-  // The open state belongs to the conversation, so it survives the virtual
-  // row being recycled.
   const disclosure = getTranscriptDisclosure();
   const view = $derived(disclosure.forKey(`thought:${messageId}`));
   const preview = $derived(firstThoughtPreview(thoughts));
@@ -32,7 +26,6 @@
     <span class="inline-flex h-4.5 w-5.5 shrink-0 items-center justify-center text-(--muted-foreground) opacity-50">
       <BrainIcon class="size-(--text-tool-step)" />
     </span>
-    <!-- Same face, size, and tone as the tool steps around it. -->
     <span class="truncate text-tool-step font-mono opacity-80">
       {view.expanded || !preview ? "Thought" : preview}
     </span>

@@ -6,16 +6,11 @@
     message: string;
     retryLabel?: string;
     onRetry: () => void;
-    /** See DiffEmptyState: the panel measures the pane and says whether it is
-     *  too narrow for a centred card. */
     stacked?: boolean;
   }
 
   let { title, message, retryLabel = "Retry", onRetry, stacked = false }: Props = $props();
 
-  // Same rule as the empty state: in a narrow pane the card sits at the top and
-  // states what happened in a full line, rather than floating in the middle of a
-  // column with nothing else in it.
   const isPhone = $derived(stacked);
 </script>
 

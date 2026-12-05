@@ -15,23 +15,14 @@
   import type { AppShortcutChange } from "../../contexts/apps/app-shortcuts.store.svelte";
   import { shortcutCommandLabel } from "../../contexts/apps/app-shortcut-messages";
 
-  /**
-   * The app menu (docs/plans/apps.md §9.1): Stop or Start, Pin to sidebar or
-   * Unpin, on desktop the app's own window and its shortcut
-   * (docs/app-shortcuts.md), then Delete. What else an owner does to an app
-   * is on its Manage page.
-   */
   interface Props {
     stopped: boolean;
-    /** The app is pinned in the sidebar's places column. */
     pinned: boolean;
     disabled: boolean;
     onToggleStopped: () => void;
     onTogglePinned: () => void;
     onDelete: () => void;
-    /** The app window and the shortcut of an app with a UI. Absent on a client that has neither (web). */
     desktop?: { hasShortcut: boolean; shortcutChange: AppShortcutChange | null; onOpenWindow: () => void; onToggleShortcut: () => void };
-    /** On web: Add app shortcut opens the dialog with the link that Solus for desktop takes. */
     onAddShortcutLink?: () => void;
   }
   let { stopped, pinned, disabled, onToggleStopped, onTogglePinned, onDelete, desktop, onAddShortcutLink }: Props = $props();

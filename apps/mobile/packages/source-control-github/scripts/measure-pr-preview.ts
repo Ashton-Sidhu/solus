@@ -1,10 +1,6 @@
-// Run with: node packages/source-control-github/scripts/measure-pr-preview.ts owner/repo 123 456 [--repeats=N]
-// With --repeats, `elapsedMs` is the median, rows add `minMs` (fastest sample) and `repeats`, and
-// request counts and `points` are totals across all samples.
 
-// Real GitHub reads share repository-permission caches, excluding browser and service caches.
-// HTTP client request counts are exact; GraphQL cost uses changes in `x-ratelimit-used`,
-// which are approximate when other clients spend the same token's quota.
+
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -54,7 +50,6 @@ const decodeRateLimit = Schema.decodeUnknownSync(
   ),
 );
 
-// Count only increases in `used` so out-of-order answers do not double-count quota.
 function graphqlCost(headers: Readonly<Record<string, string | undefined>>): number {
   const used = Number(headers["x-ratelimit-used"]);
   const reset = headers["x-ratelimit-reset"] ?? "";
@@ -81,8 +76,7 @@ const measuredHttp = Layer.effect(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-// Default settings, so `gh` picks the account and no saved token applies. Only the credential
-// lookup runs a process, and it needs no more than its output.
+
 const sourceControlHost = Layer.unwrap(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -130,7 +124,6 @@ for (const mode of ["detail", "preview"] as const) {
     Effect.scoped(
       Effect.gen(function* () {
         const provider = yield* GitHubPullRequestProvider.make;
-        // `rate_limit` reads do not spend GraphQL quota.
         const api = yield* GitHubRest.GitHubRest;
         const limits = decodeRateLimit(
           (yield* api.rest({ host: "github.com", operation: "rateLimit", path: "rate_limit" }))

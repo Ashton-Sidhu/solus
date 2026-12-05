@@ -61,10 +61,6 @@ export async function tryOpenExternalUrl(
   }
 }
 
-/**
- * For a link in rendered text, such as a pull request body: opens web, mail and phone links
- * only.
- */
 export async function tryOpenWebLink(
   url: string,
   target: ExternalUrlTarget = "external-link",

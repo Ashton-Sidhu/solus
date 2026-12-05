@@ -68,8 +68,7 @@ function ContextField(props: {
   );
 }
 
-// FilePreviewSession reads a new source for the same file after its viewer closed as a re-tap and
-// presents it again, so a source rebuilt on each render must stay the one the preview opened with.
+
 function OpenedFilePreview(props: {
   readonly source: FilePreviewSource;
   readonly onRequestClose: () => void;

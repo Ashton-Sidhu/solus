@@ -42,7 +42,6 @@ final class T3SegmentedControlView: ExpoView {
 
   private func updateSelection() {
     let index = labels.indices.contains(selectedIndex) ? selectedIndex : UISegmentedControl.noSegment
-    // React echoes native selections while UIKit is still settling the glass lens.
     guard control.selectedSegmentIndex != index else { return }
     UIView.performWithoutAnimation {
       control.selectedSegmentIndex = index

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** The private card of `request_secret` (docs/plans/webhooks.md §3.6): one
-   *  field per secret; the user saves or declines each one. A `file` secret is
-   *  saved where the agent's commands can read it, and the card says so. The values live only
-   *  in this card's local state: they are never echoed, never kept in a draft or
-   *  in the transcript, and they go to the host once through
-   *  `secretRequestAnswer`. The host closes the card with `permission_resolved`. */
   import { ArrowUpRight as ArrowUpRightIcon, Eye as ShowIcon, Globe as GlobeIcon, EyeOff as HideIcon, LockKeyhole as LockIcon, SquareTerminal as TerminalIcon } from "@lucide/svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
@@ -24,7 +18,6 @@
   interface Props {
     tabId: string;
     request: QuestionRequest;
-    /** Answers for another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, values: (string | null)[]) => Promise<boolean>;
   }
   let { tabId, request, answer }: Props = $props();
@@ -35,11 +28,8 @@
   const prompts = $derived(secretRequestPrompts(request));
   const isGroup = $derived(prompts.length > 1);
 
-  // One field per secret. Callers key the card by request, so it is set once.
   let fields = $state<SecretField[]>(untrack(() => prompts.map(() => ({ value: "", isDeclined: false }))));
-  // Shows a field's value so the user can check what they entered. Local to the card.
   let revealed = $state<boolean[]>(untrack(() => prompts.map(() => false)));
-  // A site without a favicon shows the globe.
   const failedFavicons = new SvelteSet<string>();
   let isSending = $state(false);
   let responded = $state(false);
@@ -62,7 +52,6 @@
     } catch (error) {
       toasts.error("Could not send the answer", { description: error instanceof Error ? error.message : String(error) });
     } finally {
-      // No value is kept after a send, also after a failed send.
       for (const field of fields) field.value = "";
       revealed.fill(false);
       isSending = false;
@@ -76,7 +65,6 @@
 
   function toggleDeclined(field: SecretField, index: number) {
     field.isDeclined = !field.isDeclined;
-    // A declined secret keeps no value.
     field.value = "";
     revealed[index] = false;
   }
@@ -150,7 +138,6 @@
               </button>
             </div>
           {:else}
-            <!-- The question card's own-words bar: the field, Show, and the save inside one hairline. -->
             <div class="interrupt-bar">
               <div class="min-w-0 flex-1">
                 <Input

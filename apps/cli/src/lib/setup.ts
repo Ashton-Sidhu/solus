@@ -8,8 +8,6 @@ export function serviceEnvFor(paths: RuntimePaths, binDir = defaultBinDir()): Se
   return { dataDir: paths.dataDir, runtimeDir: defaultRuntimeDir(), host: process.env.SOLUS_HOST, port: process.env.SOLUS_PORT, home: homedir(), binDir, logFile: paths.logFile, platform: process.platform, exec: defaultServiceExec }
 }
 
-/** Installs and starts the native service, then waits for the server it
- *  starts to answer `/health` before handing control back. */
 export async function runSetup(paths: RuntimePaths, log: (line: string) => void): Promise<void> {
   if (!isManagedVersion(paths.installDir)) {
     throw new Error(`No Solus installation was found at ${paths.installDir}. Run the installer first.`)

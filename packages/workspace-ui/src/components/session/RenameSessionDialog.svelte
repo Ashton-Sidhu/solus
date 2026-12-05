@@ -8,7 +8,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
 
   interface Props {
-    /** Tab whose session is being named. */
     tabId: string;
     onClose: () => void;
   }
@@ -20,8 +19,6 @@
   const tab = $derived(session.tabs[tabId]);
   const sess = $derived(session.sessionFor(tabId));
 
-  // Seeded from what the tab currently shows, so clearing the field is an
-  // explicit "go back to the prompt-derived name" rather than the default.
   let value = $state(untrack(() => (sess ? sessionTitle(sess) : "")));
 
   function close(): void {
@@ -34,7 +31,6 @@
     close();
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 

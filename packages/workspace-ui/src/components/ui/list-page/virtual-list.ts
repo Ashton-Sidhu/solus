@@ -1,10 +1,3 @@
-/**
- * The offset a list mounts at: the one it was left at, but no deeper than the
- * rows can now scroll. A list that came back shorter (a narrower search, a
- * refresh that dropped rows) would otherwise ask for an offset the browser
- * clamps without telling anyone, and the rows drawn would sit below an empty
- * viewport.
- */
 export function startOffset(
   remembered: number,
   count: number,

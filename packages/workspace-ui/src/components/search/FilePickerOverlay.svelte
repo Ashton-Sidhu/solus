@@ -16,8 +16,6 @@
 
   interface Props {
     open: boolean;
-    /** The chat whose environment scopes the search — its worktree when the
-     *  session runs in one, the project root otherwise. */
     tabId: string | null;
   }
 
@@ -44,8 +42,6 @@
   const targetSession = $derived(session.sessionFor(targetTabId));
   const environment = $derived(environmentStore.environmentFor(targetSession?.run));
   const searchCwd = $derived(environment.cwd);
-  // The working directory first, then the session's other folders on its host. A
-  // string key, so a new array of the same folders does not search again.
   const searchRootsKey = $derived(
     searchFolders(searchCwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
   );
@@ -81,8 +77,6 @@
     }
     if (generation !== searchGeneration) return;
     searchedRoots = roots;
-    // Directories are ranked first by the shared file handler because the
-    // composer's `@` menu navigates into them. This picker only opens files.
     files = result.files.filter((file) => !file.isDir);
     loadError = null;
     selectedIndex = 0;
@@ -98,8 +92,6 @@
       isPending = false;
       return;
     }
-    // Pending from the keystroke, not from the debounced call: an empty list
-    // must not read "No files match" before the first search has even run.
     isPending = true;
     debounceTimer = setTimeout(() => void runSearch(text, rootsKey.split("\0")), DEBOUNCE_MS);
     return () => {
@@ -121,7 +113,6 @@
     });
   });
 
-  /** A file of another folder opens the Files pane on that folder. */
   function openFile(file: FileMatch) {
     open = false;
     const folder = folderOfPath(searchedRoots, file.path);
@@ -251,11 +242,7 @@
 </div>
 
 <style>
-  /* Keyframes can't be expressed as Tailwind utilities; referenced via the
-     class on the panel above. */
   .file-picker-enter {
-    /* `backwards`, not `both`: a retained end transform keeps the panel on its
-       own compositing layer and blurs its text. */
     animation: file-picker-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 

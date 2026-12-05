@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The Add machine card of `add_host` (docs/plans/add-machine-card.md). The
-   *  person picks a machine and clicks Add once; the card does the work on the
-   *  session's host (an SSH add, an approval request, or a pairing code), then
-   *  answers the card with the outcome only. A typed code or password lives
-   *  only in this card's state and goes to the host once, in that call. */
   import { tick } from "svelte";
   import { ArrowUpRight as ArrowUpRightIcon, KeyRound as KeyIcon, Plus as PlusIcon, Terminal as TerminalIcon } from "@lucide/svelte";
   import { rankAddMachineCandidates, userOfHome } from "@solus/client-core/add-machine-candidates";
@@ -39,7 +34,6 @@
   interface Props {
     tabId: string;
     request: QuestionRequest;
-    /** Answers another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, answers: Record<string, string>) => Promise<boolean>;
   }
   let { tabId, request, answer }: Props = $props();
@@ -53,7 +47,6 @@
   const idBase = $derived(`add-machine-${request.questionId}`);
   const sessionHostName = $derived(serversStore.hostFor(sessionHostId)?.label || "the session's host");
 
-  // The session host's SSH targets: read once, an empty list when it cannot say.
   let sshTargets = $state<SshTargetCandidate[]>([]);
   $effect(() => {
     let isCurrent = true;
@@ -104,12 +97,10 @@
         : unencryptedPasswordMessage(sessionHostName),
     sessionHostUser: () => userOfHome(hosts.get(sessionHostId)?.machineInfo?.homePath),
     afterSshAdd: async (result) => {
-      // A forward held by this computer is one this client can dial too.
       if (result.status === "forwarded" && sessionHostId === hosts.device?.id) await serversStore.savePairedServer(serverFromSshAdd(result, null));
     },
     deviceLabel: defaultDeviceLabel,
     noticeAdded: (label, hostId) => {
-      // Signed out, the new host takes the person's server settings when the card's Sync settings is on.
       settingsSyncStore.hostAdded(hostId, sessionHostId);
       toasts.success(`${label} is added`);
     },
@@ -117,11 +108,9 @@
 
   const closed = $derived(!!request.expired || card.phase === "closed" || !canDrive);
   const isBusy = $derived(card.phase !== "choose");
-  // While an add runs, and once it is done, the card is the setup card a run's setup draws.
   const isAdding = $derived(!request.expired && card.phase !== "choose" && card.phase !== "closed" && !!card.statusCard);
   const selected = $derived(card.selected);
   const name = $derived(card.machineName);
-  // A code is the way back from an approval request, the way past a code this device makes, and the fallback from SSH.
   const canEnterCode = $derived(!card.showsCodeField && (card.useApproval || !!selected?.minted || card.canUseCode));
   const failureAt = $derived(card.failure?.field);
 
@@ -145,7 +134,6 @@
   let listElement: HTMLDivElement | null = $state(null);
   let sshUserInput: HTMLInputElement | null = $state(null);
 
-  // Add on an SSH row opens its details, where typing comes next.
   async function submit() {
     const wasOpen = card.isSshDetailsOpen;
     await card.add();
@@ -162,13 +150,11 @@
     void tick().then(() => listElement?.focus());
   }
 
-  // The key is a file on the session's host, which runs SSH, so the picker browses that host.
   let identityInput: HTMLInputElement | null = $state(null);
   let isKeyPickerOpen = $state(false);
 
   let otherMachineInput: HTMLInputElement | null = $state(null);
 
-  // A click on "Other machine…" means typing comes next; arrow keys keep focus on the list.
   function chooseOtherMachine() {
     card.select(OTHER_MACHINE_KEY);
     void tick().then(() => otherMachineInput?.focus());
@@ -198,9 +184,7 @@
   }
 </script>
 
-<!-- A line of steps: a command in backticks shows as code. -->
-<!-- One line, so no space comes between a command and the stop after it. -->
-<!-- A callout of the card, on one line: the whole text is its tooltip. -->
+
 {#snippet callout(kind: "info" | "note" | "warning" | "error", text: string)}
   <div class="min-w-0 text-transcript-meta" role={kind === "warning" || kind === "error" ? "alert" : undefined}>
     <MarkdownAlert alertType={kind}>{#snippet content()}<span class="block truncate" title={text}>{text}</span>{/snippet}</MarkdownAlert>
@@ -209,10 +193,8 @@
 
 {#snippet stepText(text: string)}{#each stepTextParts(text) as part, index (index)}{#if part.isCode}<code class="rounded-sm bg-(--solus-surface-hover) px-1 font-mono text-[0.95em] text-(--solus-text-secondary)">{part.text}</code>{:else}{part.text}{/if}{/each}{/snippet}
 
-<!-- The approval request waits on the target's owner: the check code is what they compare. -->
 {#snippet approvalCode(step: StatusCardStep)}
   {#if step.id === "approve" && step.status === "active" && card.approval}
-    <!-- On the step itself, under its title: the code to compare, then what to do. -->
     <div class="mt-1 flex flex-col gap-0.5">
       <code class="font-mono text-[1.125rem] leading-7 font-medium tracking-[0.08em] whitespace-nowrap text-(--solus-text-primary) tabular-nums">{card.approval.checkCode}</code>
       <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">
@@ -238,7 +220,6 @@
       {#if request.expired}
         <p class="m-0 text-transcript-meta text-(--muted-foreground)">This request is closed.</p>
       {:else if card.isSshDetailsOpen}
-        <!-- The SSH details of the one chosen machine. Back returns to the list. -->
         <div class="-mx-1.5 flex min-w-0 items-center gap-2.5 rounded-lg bg-(--solus-surface-hover) px-2 py-1.5 shadow-[inset_0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_14%,transparent)]">
           <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--solus-tx-card-bg) text-(--solus-text-primary) shadow-(--solus-tx-hairline)" aria-hidden="true">
             {#if selected?.os}<HostOperatingSystemIcon os={selected.os} size={15} />{:else}<TerminalIcon size={15} />{/if}
@@ -314,7 +295,6 @@
           {@render callout("warning", card.keyPermissions.message)}
           <Button size="sm" variant="outline" class="w-fit" disabled={closed || isBusy} onclick={() => void card.fixKeyPermissions()}>Fix permissions</Button>
         {:else if failureAt === "password"}
-          <!-- SSH refused the keys, or a password must not go over this connection. -->
           {@render callout("warning", card.failure?.message ?? "")}
           {#if card.isPasswordAsked}{@render callout("note", "The password goes to the session's host once and is not saved.")}{/if}
         {:else if failureAt === "general" || failureAt === "identity"}
@@ -323,7 +303,6 @@
           {@render callout("info", `Leave password and identity file empty if ${sessionHostName} already has SSH access: its keys, ~/.ssh/config, or known_hosts.`)}
         {/if}
       {:else}
-        <!-- One list, one selection: arrows move it, Enter adds. -->
         <div
           bind:this={listElement}
           class="-mx-1.5 flex flex-col gap-0.5 rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-tx-focus-ring)"
@@ -345,14 +324,11 @@
               onclick={() => card.select(candidate.key)}
               onkeydown={onListKey}
             >
-              <!-- The machine's mark: its operating system, or a terminal for an SSH target. -->
               <span class={["flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--solus-tx-card-bg) shadow-(--solus-tx-hairline)", isSelected ? "text-(--solus-text-primary)" : "text-(--muted-foreground)"]} aria-hidden="true">
                 {#if candidate.way === "ssh" && !candidate.os}<TerminalIcon size={15} />{:else}<HostOperatingSystemIcon os={candidate.os} size={15} />{/if}
               </span>
               <span class="flex min-w-0 flex-1 flex-col">
-                <!-- Weight marks the selection: the selected machine is medium, the others regular. -->
                 <span class={["truncate text-[0.8125rem]", isSelected ? "font-medium text-(--solus-text-primary)" : "text-(--solus-text-secondary) group-hover:text-(--solus-text-primary)"]}>{candidate.label}</span>
-                <!-- The way sits beside the address, so a row reads as one unit at any card width. -->
                 <span class="flex min-w-0 items-baseline gap-1.5 text-[0.6875rem] text-(--muted-foreground)">
                   <span class="truncate font-mono">{candidate.detail}</span>
                   {#if wayLabel(candidate)}
@@ -380,7 +356,6 @@
         </div>
 
         {#if card.isOtherRow}
-          <!-- One field: an SSH target, or a Solus address or pair link. The way it is read shows at its end. -->
           <div class="flex min-w-0 flex-col gap-1">
             <div class="relative min-w-0">
               <Input
@@ -424,7 +399,6 @@
               class="h-8 font-mono text-sm tracking-[0.2em] placeholder:tracking-normal"
             />
             {#if failureAt === "code"}<p role="alert" class="m-0 text-transcript-meta text-(--solus-status-error)">{card.failure?.message}</p>{/if}
-            <!-- One line: the whole text is its tooltip. -->
             <p id="{idBase}-code-steps" class="m-0 truncate text-transcript-meta text-(--muted-foreground)" title="{pairCodeSteps(name).replaceAll('`', '')} With no code, Add first tries to join without one.">{@render stepText(pairCodeSteps(name))}{#if failureAt !== "code"}{" With no code, Add first tries to join without one."}{/if}</p>
             {#if selected?.serverId}
               <button type="button" class="interrupt-link inline-flex w-fit items-center gap-1" onclick={showCodeOnTarget}>
@@ -446,7 +420,6 @@
           <button type="button" class="interrupt-link w-fit" disabled={closed || isBusy} onclick={() => card.enterCode()}>Enter a code instead</button>
         {/if}
         {#if card.canAskApproval && card.showsCodeField}
-          <!-- The one way that needs somebody at the target: offered, never chosen alone. -->
           <button type="button" class="interrupt-link w-fit" disabled={closed || isBusy} onclick={() => card.askApproval()}>Ask {name} to approve instead</button>
         {/if}
       {/if}
@@ -455,7 +428,6 @@
       {#if !request.expired}
         <div class="flex min-w-0 items-center justify-end gap-1">
           <div class="mr-auto flex min-w-0 items-center gap-3">
-            <!-- SSH first; a code is the way back on a machine with a Solus address, and SSH the way back from it. -->
             {#if card.canUseCode && !closed && !isBusy}
               <button type="button" class="interrupt-link min-w-0 truncate" onclick={() => card.enterCode()}>Use a code instead</button>
             {:else if card.canUseSsh && !closed && !isBusy}
@@ -463,7 +435,6 @@
             {/if}
             <span class="interrupt-key truncate" aria-hidden="true">{card.isSshDetailsOpen ? "↵ add" : "↑↓ pick · ↵ add"}</span>
           </div>
-          <!-- Signed out, the new host takes this person's settings (docs/plans/settings-sync-hosts.md). Signed in, the account keeps every host the same. -->
           {#if !settingsSyncStore.isSignedIn && !closed && !isBusy}
             <label
               class="mr-1.5 flex shrink-0 cursor-pointer items-center gap-1.5 text-transcript-meta text-(--muted-foreground)"

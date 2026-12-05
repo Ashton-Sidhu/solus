@@ -1,8 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import os from 'os'
 
-// Local: use half the cores (Electron is heavy and we don't want to starve the machine).
-// CI: cap at 4 to avoid flakes on shared runners.
+
 const LOCAL_WORKERS = Math.max(2, Math.floor(os.cpus().length / 2))
 const CI_WORKERS = 4
 

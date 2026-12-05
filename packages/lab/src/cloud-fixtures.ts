@@ -8,20 +8,13 @@ import type { RpcInvokeMethod } from '@solus/contracts/rpc'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import { uplinkStatusSchema, type UplinkStatus } from '@solus/contracts/uplink'
 import { clientCredential, privateJwkSchema, type PrivateJwk } from '@solus/server/host/host-credential'
-import { startFakeServers, type FakeServers } from '../../../tests/unit/integrations/fake-servers'
+import { startFakeServers, type FakeServers } from './fake-servers'
 import type { LabClient } from './client'
 import { hostClient, localOwnerClient, registerHost, signIn, type HostAddress, type SignedIn } from './cloud-sign-in'
 import type { CloudHost, CloudScenarioContext } from './cloud-mode'
 import type { CloudPersona, LocalCloudStack } from './local-cloud'
 
-/**
- * The common parts of the cloud scenarios: account API calls with a person's own
- * account token, the directory, a host the owner registered, and an MCP server in
- * the owner's account. Each part that changes the account undoes it at the
- * scenario's end (`ctx.defer`).
- */
 
-/** A call to the account plane with the person's account access token, as a signed-in client makes it. */
 export async function accountApi(stack: LocalCloudStack, signedIn: SignedIn, path: string, init: { method?: string; body?: object } = {}): Promise<Response> {
   const token = await signedIn.oauth.accessToken({ kind: 'account' })
   if (!token) throw new Error(`${signedIn.persona.name} got no account token`)
@@ -44,21 +37,18 @@ const directorySchema = z.object({
 })
 export type DirectoryEntry = z.infer<typeof directorySchema>['hosts'][number]
 
-/** Whether the local cloud keeps session copies (`SESSION_CLOUD_SYNC`), as the person's directory says. */
 export async function cloudKeepsSessions(stack: LocalCloudStack, signedIn: SignedIn): Promise<boolean> {
   const response = await accountApi(stack, signedIn, '/v1/hosts')
   if (!response.ok) throw new Error(`The directory answered ${response.status}`)
   return directorySchema.parse(await response.json()).sessionCloudSync !== false
 }
 
-/** The person's host directory (`GET /v1/hosts`). */
 export async function directory(stack: LocalCloudStack, signedIn: SignedIn): Promise<DirectoryEntry[]> {
   const response = await accountApi(stack, signedIn, '/v1/hosts')
   if (!response.ok) throw new Error(`The directory answered ${response.status}`)
   return directorySchema.parse(await response.json()).hosts
 }
 
-/** The website's "Remove host": ends the registration (`DELETE /v1/hosts/:id`). The status. */
 export async function removeHost(stack: LocalCloudStack, signedIn: SignedIn, hostId: string): Promise<number> {
   return (await accountApi(stack, signedIn, `/v1/hosts/${hostId}`, { method: 'DELETE' })).status
 }
@@ -66,7 +56,6 @@ export async function removeHost(stack: LocalCloudStack, signedIn: SignedIn, hos
 type RpcArgs<M extends RpcInvokeMethod> = Parameters<SolusAPI[M]>
 type RpcResult<M extends RpcInvokeMethod> = Awaited<ReturnType<SolusAPI[M]>>
 
-/** One call as the host's trusted local owner, on a connection made for it. */
 export async function localRpc<M extends RpcInvokeMethod>(host: HostAddress, persona: CloudPersona, method: M, ...args: RpcArgs<M>): Promise<RpcResult<M>> {
   const client = localOwnerClient(host, persona)
   const dialed = await client.connect()
@@ -82,7 +71,6 @@ export async function uplinkStatus(host: HostAddress, persona: CloudPersona): Pr
   return uplinkStatusSchema.parse(await localRpc(host, persona, 'uplinkStatus'))
 }
 
-/** The key the host keeps in its secret store (`host-credential`), or null when it has none. */
 export function hostKeyOf(host: CloudHost): { clientId: string; privateJwk: PrivateJwk } | null {
   const file = join(host.dataDir, 'secrets', 'host-credential.json')
   if (!existsSync(file)) return null
@@ -90,7 +78,6 @@ export function hostKeyOf(host: CloudHost): { clientId: string; privateJwk: Priv
   return parsed.success ? parsed.data : null
 }
 
-/** A client credentials request signed with a given key, as the host makes it (`private_key_jwt`). Status and body. */
 export async function controlTokenWith(stack: LocalCloudStack, key: { clientId: string; privateJwk: PrivateJwk }): Promise<{ status: number; error: string | null }> {
   const tokenEndpoint = `${stack.origin}/api/auth/oauth2/token`
   const credential = clientCredential({ clientId: key.clientId, privateJwk: key.privateJwk, tokenEndpoint })
@@ -110,10 +97,6 @@ export async function controlTokenWith(stack: LocalCloudStack, key: { clientId: 
   return { status: response.status, error: body.success ? body.data.error ?? null : null }
 }
 
-/**
- * Clean-up work as the person: with this sign-in while it lasts, else with a new one
- * that ends after the work (a scenario may have signed the client out).
- */
 async function asSignedIn(ctx: CloudScenarioContext, signedIn: SignedIn, work: (current: SignedIn) => Promise<void>): Promise<void> {
   if (await signedIn.oauth.accessToken({ kind: 'account' })) return work(signedIn)
   const fresh = await signIn(ctx.stack, signedIn.persona)
@@ -128,15 +111,9 @@ export interface OwnedHost {
   alice: SignedIn
   host: CloudHost
   hostId: string
-  /** alice on the host's ticket door with her host token: its remote owner. */
   owner: LabClient
 }
 
-/**
- * alice signs in, a new host boots, she registers its account identity, and dials it with her
- * host token, so the host holds her personal delegation. At the end the owner removes
- * the host from her account.
- */
 export async function ownedRegisteredHost(ctx: CloudScenarioContext, options: { environment?: NodeJS.ProcessEnv } = {}): Promise<OwnedHost> {
   const alice = await ctx.signIn('alice')
   const host = await ctx.bootHost({ environment: options.environment })
@@ -158,20 +135,12 @@ export async function ownedRegisteredHost(ctx: CloudScenarioContext, options: { 
 
 export interface AccountMcp {
   fake: FakeServers
-  /** The key the fake server accepts as `Bearer <key>`. */
   key: string
   slug: string
   url: string
-  /** The server's entry, as alice's agent profile holds it. */
   entry: AgentProfileIntegrationEntry
 }
 
-/**
- * A local MCP server that needs a bearer key, put in alice's agent profile through the
- * account's own route (`PATCH /v1/agent-profile`). The server is in her
- * profile, so the cloud takes its loopback address (`mcpServerOf` reads the profile
- * first). No key is in her vault yet. Removed from the profile at the end.
- */
 export async function profileMcpServer(ctx: CloudScenarioContext, alice: SignedIn): Promise<AccountMcp> {
   const fake = await startFakeServers()
   ctx.defer('the fake MCP server stops', () => fake.close())
@@ -198,7 +167,6 @@ export async function profileMcpServer(ctx: CloudScenarioContext, alice: SignedI
   return { fake, key, slug, url: fake.mcpUrl, entry }
 }
 
-/** A credential ref leaves alice's vault at the end; one already gone is fine. */
 export function deferVaultRemoval(ctx: CloudScenarioContext, alice: SignedIn, label: string, ref: CredentialRef): void {
   ctx.defer(label, () => asSignedIn(ctx, alice, async (as) => {
     const disconnect: VaultDisconnectRequest = { ref }
@@ -207,11 +175,6 @@ export function deferVaultRemoval(ctx: CloudScenarioContext, alice: SignedIn, la
   }))
 }
 
-/**
- * `profileMcpServer`, and its key in alice's account vault through the account's own
- * route (`PUT /v1/vault`, docs/plans/cloud-vault.md §2.3), as the website saves
- * a pasted key. Removed from the vault at the end.
- */
 export async function accountMcpServer(ctx: CloudScenarioContext, alice: SignedIn): Promise<AccountMcp> {
   const mcp = await profileMcpServer(ctx, alice)
   const ref: McpRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
@@ -222,21 +185,17 @@ export async function accountMcpServer(ctx: CloudScenarioContext, alice: SignedI
   return mcp
 }
 
-/** What the host shows of the account's MCP server after a pull: its record, its connection, and its tools. */
 export interface HostIntegrationView {
   integrationId: string | null
   connection: { status: string; source: string } | null
   tools: string[]
 }
 
-/** The owner pulls her profile on the host, then reads the integration, its connection, and its tools. */
 export async function pullAndRead(ctx: CloudScenarioContext, owner: LabClient, mcp: AccountMcp): Promise<HostIntegrationView> {
-  // The host learns its owner from the cloud after registration; a pull before that is refused.
   await ctx.until(() => owner.rpc('agentProfilePull').then(() => true, () => false), (pulled) => pulled, 20_000)
   const integrations = await owner.rpc('integrationList')
   const integration = integrations.find((row) => row.slug === mcp.slug && row.url === mcp.url)
   if (!integration) return { integrationId: null, connection: null, tools: [] }
-  // Tools first: listing them reads the credential, which also brings a `cloud` row back to connected.
   const tools = await owner.rpc('integrationTools', { id: integration.id }).catch(() => [])
   const connections = await owner.rpc('integrationConnectionList')
   const connection = connections.find((row) => row.integrationId === integration.id) ?? null

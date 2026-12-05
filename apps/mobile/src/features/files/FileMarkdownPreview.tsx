@@ -108,7 +108,6 @@ export function FileMarkdownPreview(props: {
       return;
     }
     setIsPullRefreshing(true);
-    // RefreshControl only needs the spinner cleared; the caller surfaces its own errors.
     await settlePromise(async () => props.onRefresh?.());
     setIsPullRefreshing(false);
   };
@@ -270,7 +269,6 @@ export function FileMarkdownPreview(props: {
   );
   const markdown = maskMarkdownFrontmatter(props.markdown);
 
-  // Only chunks near the viewport mount, so only they pay for the JS rewrites and native parse.
   const { chunks, definitions } = splitMarkdown(markdown);
   if (chunks.some((chunk) => chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)) {
     return (

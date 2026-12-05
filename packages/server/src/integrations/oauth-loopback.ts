@@ -2,7 +2,6 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { INTEGRATION_OAUTH_LOOPBACK_PATH, INTEGRATION_OAUTH_LOOPBACK_PORT } from '@solus/contracts/integrations/oauth-callback'
 
-/** The page a callback answers with. */
 export interface LoopbackCallbackPage {
   status: number
   html: string
@@ -15,17 +14,6 @@ export class IntegrationCallbackPortBusyError extends Error {
   }
 }
 
-/**
- * The loopback listener of MCP sign-ins (docs/plans/mcp-oauth-callback.md):
- * `GET /callback` on 127.0.0.1, apart from the Solus server, so it never
- * takes a route of the web client and is never reachable from the network.
- * The owner of the flows opens it for a sign-in and closes it when no
- * sign-in waits on it.
- *
- * When the fixed port is in use it binds a port the system picks. A server
- * that registers Solus dynamically accepts that; an exact-match client (the
- * metadata document, an owner's OAuth app) does not, and its caller refuses.
- */
 export class LoopbackCallbackListener {
   private server: Server | null = null
   private opening: Promise<string> | null = null
@@ -35,7 +23,6 @@ export class LoopbackCallbackListener {
     private readonly answer: (params: URLSearchParams) => Promise<LoopbackCallbackPage>,
   ) {}
 
-  /** The redirect URI it answers on, once it listens. */
   open(): Promise<string> {
     if (this.server) return Promise.resolve(redirectUriOf(this.server))
     this.opening ??= this.bind(this.port)
@@ -58,7 +45,6 @@ export class LoopbackCallbackListener {
     return new Promise((resolve, reject) => {
       const server = createServer((request, response) => {
         const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-        // No kept-alive socket may outlive the listener: the port is free once it closes.
         if (request.method !== 'GET' || url.pathname !== INTEGRATION_OAUTH_LOOPBACK_PATH) {
           response.writeHead(404, { connection: 'close' }).end('Not found')
           return
@@ -69,7 +55,6 @@ export class LoopbackCallbackListener {
         })
       })
       server.once('error', reject)
-      // Loopback only: this port must never be reachable from the network.
       server.listen(port, '127.0.0.1', () => {
         server.off('error', reject)
         resolve(server)
@@ -79,6 +64,5 @@ export class LoopbackCallbackListener {
 }
 
 function redirectUriOf(server: Server): string {
-  // SAFETY: a server listening on a TCP port reports an AddressInfo, never a pipe name or null.
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}${INTEGRATION_OAUTH_LOOPBACK_PATH}`
 }

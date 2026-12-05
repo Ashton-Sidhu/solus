@@ -3,22 +3,14 @@ import { isPermissionModeAbove } from '@solus/contracts/policy'
 import type { PermissionMode } from '@solus/contracts/types'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 
-/** What the refused person can do next. */
 export type TurnRefusalAction = 'choose-organization' | 'sign-in' | 'lower-mode' | 'none'
 
 export interface TurnRefusalCopy {
   title: string
-  /** What to do, after the host's own reason. */
   hint: string
   action: TurnRefusalAction
 }
 
-/**
- * The organization refusal card's words (plan 004 step 11). The host's message
- * says why and names the organization when it knew it; this says what the
- * reader can do, and which one control does it. `activeOrganization` is the
- * organization this window works in, the one a new turn asks for.
- */
 export function turnRefusalCopy(code: TurnRefusal, input: { signedIn: boolean; activeOrganization: string | null }): TurnRefusalCopy {
   const organization = input.activeOrganization ?? 'your organization'
   switch (code) {
@@ -38,7 +30,6 @@ export function turnRefusalCopy(code: TurnRefusal, input: { signedIn: boolean; a
       return { title: 'This machine cannot act for you yet', hint: 'Sign in to Solus again so this machine can act for you, then send again.', action: 'sign-in' }
     case 'WORKSPACE_PREPARING':
       return { title: 'Setting up your workspace for the first time', hint: 'Send again in a moment.', action: 'none' }
-    // A policy refusal (plans/030 §6.1): the host's message names the policy and its rule.
     case 'PERMISSION_MODE_ABOVE_LIMIT':
       return { title: 'This permission mode is not allowed', hint: 'Lower the mode, then send again.', action: 'lower-mode' }
     case 'PROVIDER_NOT_ALLOWED':
@@ -62,11 +53,6 @@ export function turnRefusalCopy(code: TurnRefusal, input: { signedIn: boolean; a
   }
 }
 
-/**
- * The mode "Lower the mode" sets after a PERMISSION_MODE_ABOVE_LIMIT refusal:
- * the ceiling, the highest mode the policy allows. Null when the client does
- * not know a ceiling that `current` is above, so the card offers no action.
- */
 export function loweredPermissionMode(policy: WorkPolicy, current: PermissionMode): PermissionMode | null {
   const ceiling = policy.ceiling()
   return ceiling && isPermissionModeAbove(current, ceiling.value) ? ceiling.value : null

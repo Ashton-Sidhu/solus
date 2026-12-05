@@ -1,9 +1,5 @@
 import type { DesktopUpdateRelease, DesktopUpdateState } from '@solus/contracts/desktop-update-types'
 
-/**
- * The update state machine, kept pure so the transitions can be tested without
- * Electron. `docs/plans/desktop-updates.md` draws the graph these encode.
- */
 export type UpdateEvent =
   | { type: 'checking' }
   | { type: 'not-available'; at: number }
@@ -19,9 +15,6 @@ function releaseOf(state: DesktopUpdateState): DesktopUpdateRelease | null {
 }
 
 export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent): DesktopUpdateState {
-  // The update is on disk. Nothing but a restart moves the app past it, so a
-  // later check, progress tick, or error never demotes the state.
-  // A policy that manages updates holds the state until the policy changes.
   if (state.kind === 'ready' || state.kind === 'manual' || state.kind === 'managed') return state
 
   switch (event.type) {
@@ -49,7 +42,6 @@ export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent)
   }
 }
 
-/** The subset of electron-updater's `UpdateInfo` the renderer is allowed to see. */
 export function releaseFromUpdateInfo(info: {
   version: string
   releaseNotes?: string | Array<{ version: string; note: string | null }> | null

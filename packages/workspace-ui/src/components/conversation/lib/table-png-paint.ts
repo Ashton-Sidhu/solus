@@ -1,4 +1,3 @@
-// Adapted from T3 Code. See table-png.ts for the license.
 
 export interface Box {
   readonly x: number;
@@ -25,7 +24,6 @@ export type DrawOp =
   | { kind: "clip"; box: Box }
   | { kind: "unclip" };
 
-/** Replays draw ops; `images[i]` is the decoded source for an image op at index `i`. */
 export function paintOps(
   context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   scale: number,
@@ -34,7 +32,6 @@ export function paintOps(
 ): void {
   context.textBaseline = "alphabetic";
   context.textAlign = "left";
-  // Snaps hard edges to device pixels so 1px rules stay crisp at any scale.
   const snap = (value: number) => Math.round(value * scale) / scale;
   let font = "";
   for (const [index, op] of ops.entries()) {
@@ -76,7 +73,6 @@ export function paintOps(
       }
       case "text": {
         context.globalAlpha = op.alpha;
-        // Parsing a font string is the costly part of a text draw; most runs share one.
         if (op.font !== font) {
           font = op.font;
           context.font = op.font;
@@ -103,7 +99,6 @@ export function paintOps(
       }
       case "unclip": {
         context.restore();
-        // A restore puts the saved font back too.
         font = "";
         break;
       }

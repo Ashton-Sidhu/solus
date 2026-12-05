@@ -14,10 +14,6 @@
   import * as Tooltip from "../ui/tooltip";
   import CloudMachineFields from "./CloudMachineFields.svelte";
 
-  /** "Create a cloud machine": a name and a size from the account's catalog.
-   *  It opens the new host's page when the directory lists it. A cloud machine
-   *  belongs to an organization, so a person who is signed out signs in here, and
-   *  a person with several organizations chooses one here. */
   interface Props {
     autofocusName?: boolean;
     onCreated?: (serverId: string) => void;
@@ -56,7 +52,6 @@
   async function signIn() {
     signInFailed = false;
     const ended = await accountStore.signIn();
-    // The organizations come with the account: read them again so the form opens.
     if (ended === "approved") await Promise.all([managedHostsStore.loadCatalog(), serversStore.refreshDirectory()]);
     else if (ended === "error") signInFailed = true;
   }

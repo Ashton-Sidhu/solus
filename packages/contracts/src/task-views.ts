@@ -24,7 +24,6 @@ export const taskSavedViewSchema = z
   .strict()
 export type TaskSavedView = z.infer<typeof taskSavedViewSchema>
 
-/** A saved view is a bounded personal preference, never a copy of tasks. */
 export const issueSavedViewsSchema = z
   .array(taskSavedViewSchema)
   .max(50)

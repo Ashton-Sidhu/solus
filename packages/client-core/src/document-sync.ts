@@ -1,70 +1,33 @@
 import { z } from 'zod'
 
-/**
- * Sync of one keyed account document (plans/018 §5, plans/020 §3, ADR 0007).
- * Signed in, the account document is the source and the client's copy is its
- * cache; signed out, the source is the person's home host, which this engine
- * does not reach. This engine moves changes between them and nothing else:
- * the local store applies what it emits and reports what the person changes.
- * It renders nothing and owns no document.
- *
- * The engine is one for every synced document — the personal settings and the
- * agent profile — and a `SyncedDocumentContract` names what differs: the keys a
- * document may hold, its schema and size bound, and where its record is kept.
- *
- * One engine per client and shape (one per browser tab, which share one
- * storage record and a broadcast port), constructed with injected ports so
- * desktop, web, and native share the same conflict rules. Signed in is synced
- * (plans/018 decision 9): the engine starts by itself when an account is set.
- * It reads the account first; a document with content there replaces this
- * device's copy, and an absent or empty one is created from this device's copy
- * (`ports.localCopy`). A generation another device advanced, by clearing, is
- * the same start again, never a stop.
- *
- * The conflict unit is one top-level key. Local edits wait in a bounded, durable
- * pending patch beside the last confirmed document (the base) and its revision,
- * so a 409 merges three ways: unrelated keys retry against the new revision, and
- * a key both sides changed becomes a visible conflict until the person picks.
- */
 
-// ─── Identity ───
 
-/** The account a client syncs for. Each cloud origin is its own account space. */
 export interface SyncAccount {
   origin: string
   userId: string
 }
 
-/** The storage key segment of one account; `anonymous` when signed out. Profiles and sync records use it. */
 export function syncAccountKey(account: SyncAccount | null): string {
   return account ? `${account.origin}|${account.userId}` : 'anonymous'
 }
 
-// ─── The contract of one synced document ───
 
-/** A document is an object of optional keys; an absent key reads as the default. Its keys are the conflict units. */
 export type DocumentKey<D extends object> = Extract<keyof D, string>
 
 export interface SyncedDocumentContract<D extends object, K extends DocumentKey<D>> {
-  /** Where this shape's record for an account is kept. */
   storageKey(accountKey: string): string
   keySchema: z.ZodType<K>
   documentSchema: z.ZodType<D>
-  /** The keys these documents hold, or every key the shape allows when the key set is fixed. */
   keysOf(...documents: D[]): K[]
   empty(): D
   byteLength(document: D): number
   maxBytes: number
-  /** What a person reads when a patch kept losing the revision race. */
   retriesExhaustedMessage: string
 }
 
-// ─── Requests ───
 
-/** The account's copy, as the cloud answered. */
 export interface SyncedDocument<D> {
   generation: number
-  /** Null before the first write of a generation. */
   revision: number | null
   document: D
   updatedAt: number | null
@@ -79,7 +42,6 @@ export interface DocumentPatchRequest<D, K extends string> {
 
 export type DocumentSyncResult<D> =
   | { kind: 'ok'; document: SyncedDocument<D> }
-  /** A stale revision, or a generation another client advanced. `code` is the server's own word for it. */
   | { kind: 'conflict'; reason: 'revision' | 'generation'; code: string; current: SyncedDocument<D> }
   | { kind: 'signed-out' }
   | { kind: 'offline' }
@@ -91,9 +53,7 @@ export interface DocumentSyncRequests<D, K extends string> {
   delete(): Promise<DocumentSyncResult<D>>
 }
 
-// ─── Ports ───
 
-/** Synchronous key/value storage that survives restart: `localStorage`, or the native `KeyValueStore`. */
 export interface DocumentSyncStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -102,7 +62,6 @@ export interface DocumentSyncStorage {
 
 export type DocumentSyncSignal = 'online' | 'offline' | 'foreground' | 'background'
 
-/** Network and visibility, as the client sees them. */
 export interface DocumentSyncEnvironment {
   isOnline(): boolean
   isForeground(): boolean
@@ -111,11 +70,9 @@ export interface DocumentSyncEnvironment {
 
 export interface DocumentSyncClock {
   now(): number
-  /** Calls `callback` once after `ms`; the returned function cancels it. */
   setTimer(callback: () => void, ms: number): () => void
 }
 
-/** Tells other tabs of this browser profile that an account's sync record changed. */
 export interface DocumentSyncMessage {
   accountKey: string
 }
@@ -130,25 +87,13 @@ export interface DocumentSyncPorts<D, K extends string> {
   storage: DocumentSyncStorage
   environment: DocumentSyncEnvironment
   clock: DocumentSyncClock
-  /** Absent where one process is the whole client (native). */
   broadcast?: DocumentSyncBroadcast
-  /**
-   * This device's copy. For `seed`, the account's first copy when the account
-   * has none: on the desktop, this computer's profile. For `replace`, what the
-   * account's copy replaces key by key: this client's own copy.
-   */
   localCopy(purpose: 'seed' | 'replace'): Promise<D> | D
 }
 
-// ─── Public shapes ───
 
-/** `loading` until the account has been read for this device and account; the rest while it has. */
 export type DocumentSyncState = 'signed-out' | 'loading' | 'synced' | 'pending' | 'offline' | 'conflict' | 'error'
 
-/**
- * A key both sides changed. Each side is a document holding that one key, or
- * none when that side reset it to the default.
- */
 export interface DocumentConflict<D, K extends string> {
   key: K
   mine: D
@@ -158,18 +103,13 @@ export interface DocumentConflict<D, K extends string> {
 export interface DocumentSyncStatus<D, K extends string> {
   state: DocumentSyncState
   account: SyncAccount | null
-  /** The account document's generation this device is on; null until the account was read. A clear moves it. */
   generation: number | null
-  /** The last time the cloud confirmed this client's view. Never an optimistic edit. */
   lastSyncedAt: number | null
-  /** Local edits the cloud has not confirmed. */
   pendingKeys: K[]
   conflicts: DocumentConflict<D, K>[]
-  /** The last refusal, while `state` is `error`. */
   error: { code: string; message: string | null } | null
 }
 
-/** A change for the local copy: keys to set, and keys to return to their default. */
 export interface DocumentChange<D, K extends string> {
   set: D
   reset: K[]
@@ -181,33 +121,20 @@ export type LocalChangeOutcome = 'queued' | 'ignored' | 'invalid' | 'too-large'
 
 export type ClearOutcome<K extends string> =
   | { kind: 'cleared'; generation: number }
-  /** Unsent edits would be lost. Explain them, then call again with `discardUnsent`. */
   | { kind: 'has-unsent'; keys: K[] }
   | { kind: 'cancelled' }
   | DocumentSyncUnavailable
 
-// ─── Timing ───
 
-/** How long after the last local edit the patch is sent. */
 export const DOCUMENT_SYNC_DEBOUNCE_MS = 1_500
-/**
- * Refresh period while foreground, online, and on. A change from another device is
- * rare and not urgent, and coming to the front reads it at once; the period only
- * catches a tab that stays in front.
- */
 export const DOCUMENT_SYNC_POLL_MS = 300_000
-/** Patches tried against a moving revision before the engine stops and waits for the next trigger. */
 export const DOCUMENT_SYNC_MAX_ATTEMPTS = 4
-/** Starts tried while another device keeps writing the first copy. */
 const START_MAX_ATTEMPTS = 3
 
-// ─── Durable record ───
 
 interface SyncRecord<D, K extends string> {
-  /** Null until the account was read for this device: nothing is sent before that. */
   generation: number | null
   revision: number | null
-  /** The last document the cloud confirmed. */
   base: D
   pendingSet: D
   pendingReset: K[]
@@ -225,22 +152,17 @@ function recordSchema<D extends object, K extends DocumentKey<D>>(contract: Sync
     conflicts: z.array(z.object({ key: contract.keySchema, mine: contract.documentSchema, theirs: contract.documentSchema })),
     lastSyncedAt: z.number().nullable(),
   })
-  // SAFETY: each field is parsed by the contract's own schemas, so a parsed record is a `SyncRecord` of that contract's document and keys.
   return record as z.ZodType<SyncRecord<D, K>>
 }
 
-// ─── Document helpers ───
 
-/** JSON with object keys sorted, so two equal values from different writers compare equal. */
 function canonical<V>(value: V): string | undefined {
-  // The replacer sees each nested value of `value` as JSON.stringify walks it.
   return JSON.stringify(value, (_key, entry) =>
     entry instanceof Object && !Array.isArray(entry)
       ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : entry)
 }
 
-/** Value equality: key order does not matter, absent equals absent. */
 function sameValue<V>(left: V, right: V): boolean {
   return canonical(left) === canonical(right)
 }
@@ -253,7 +175,6 @@ function valueOf<D extends object>(document: D, key: DocumentKey<D>): D[Document
   return document[key]
 }
 
-/** Copies one key (or its absence) from `source` into `target`. */
 function copyKey<D extends object>(target: D, source: D, key: DocumentKey<D>): void {
   if (hasKey(source, key)) Object.assign(target, { [key]: structuredClone(source[key]) })
   else delete target[key]
@@ -263,7 +184,6 @@ function union<K extends string>(...lists: K[][]): K[] {
   return [...new Set(lists.flat())]
 }
 
-// ─── Engine ───
 
 type Failure = { kind: 'offline' } | { kind: 'error'; code: string; message: string | null } | null
 
@@ -271,9 +191,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
   private account: SyncAccount | null = null
   private accountKey: string | null = null
   private record: SyncRecord<D, K>
-  /** Grows on account switch, sign-out, and dispose: every older answer is dropped. */
   private accountEpoch = 0
-  /** Grows when the document starts again (a clear, a generation another device advanced): an older answer is reported, never resumed. */
   private startEpoch = 0
   private isAuthLost = false
   private failure: Failure = null
@@ -307,7 +225,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }
   }
 
-  // ── Reading ──
 
   get current(): DocumentSyncStatus<D, K> {
     return this.status
@@ -318,21 +235,12 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     return () => { this.statusListeners.delete(listener) }
   }
 
-  /** Cloud changes for the local copy to apply. Never an echo of this client's own edit. */
   onRemoteChange(listener: (change: DocumentChange<D, K>) => void): () => void {
     this.changeListeners.add(listener)
     return () => { this.changeListeners.delete(listener) }
   }
 
-  // ── Account lifecycle ──
 
-  /**
-   * The account owner names who is signed in (null when nobody is). A different
-   * account cancels all work first: no answer for the previous account reaches the
-   * next one, and its queue is never sent for the next one. The same account again
-   * (after a 401 and a fresh sign-in) resumes. Signed in, sync starts now: the
-   * account is read, and adopted or seeded from this device.
-   */
   setAccount(account: SyncAccount | null): void {
     const accountKey = account ? syncAccountKey(account) : null
     if (accountKey === this.accountKey) {
@@ -349,16 +257,11 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.isAuthLost = false
     this.failure = null
     this.record = this.freshRecord()
-    // The record this device kept for the account: its confirmed copy goes to the local copy, pending edits stay pending.
     if (accountKey) this.adoptStored(this.load(accountKey))
     this.afterChange()
     if (accountKey) void this.schedule(true)
   }
 
-  /**
-   * Sign-out: sync stops, and this account's pending edits and confirmed copy
-   * leave this client. Ask about `current.pendingKeys` before calling.
-   */
   signOut(): void {
     const accountKey = this.accountKey
     this.setAccount(null)
@@ -375,13 +278,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.changeListeners.clear()
   }
 
-  // ── Clearing ──
 
-  /**
-   * "Clear synced": deletes the cloud document and advances its generation, so
-   * every client still holding the old one starts again and cannot restore it.
-   * Online only. This device starts the document again from its own copy.
-   */
   async clearCloud(options: { discardUnsent?: boolean } = {}): Promise<ClearOutcome<K>> {
     if (!this.accountKey) return { kind: 'signed-out' }
     if (!this.ports.environment.isOnline()) return { kind: 'offline' }
@@ -390,20 +287,13 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const accountEpoch = this.accountEpoch
     const result = await this.busy(() => this.ports.requests.delete())
     if (accountEpoch !== this.accountEpoch) return { kind: 'cancelled' }
-    // A clear answers 409 only if another client cleared first; its generation is the new one either way.
     if (result.kind !== 'ok' && result.kind !== 'conflict') return this.unavailable(result)
     const cleared = result.kind === 'ok' ? result.document : result.current
     await this.startFrom(cleared)
     return { kind: 'cleared', generation: cleared.generation }
   }
 
-  // ── Changes ──
 
-  /**
-   * A change the person made to the local copy. Queued once the account has been
-   * read for this device; before that it stays local, and the seed reads it from
-   * the local copy. Sent after the person stops editing.
-   */
   recordLocalChange(change: Partial<DocumentChange<D, K>>): LocalChangeOutcome {
     if (!this.accountKey || this.record.generation === null) return 'ignored'
     const parsed = this.contract.documentSchema.safeParse(change.set ?? this.contract.empty())
@@ -415,7 +305,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       const apply = (key: K, desired: D) => {
         const conflict = draft.conflicts.find((candidate) => candidate.key === key)
         if (!conflict) return this.setPending(draft, key, desired)
-        // Still a conflict: the person has not picked a side yet, only changed theirs.
         conflict.mine = desired
         if (sameValue(valueOf(desired, key), valueOf(conflict.theirs, key))) {
           draft.conflicts = draft.conflicts.filter((candidate) => candidate !== conflict)
@@ -448,19 +337,15 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     if (choice === 'keep-mine') void this.schedule(false)
   }
 
-  /** Reads the cloud now (Settings opened, a manual refresh), then sends what is pending. A start that failed is tried again. */
   refresh(): Promise<void> {
     return this.schedule(true)
   }
 
-  /** Settles when the queued syncs have run. */
   idle(): Promise<void> {
     return this.chain
   }
 
-  // ── The sync loop ──
 
-  /** Queues one sync. A sync already queued absorbs this one. */
   private schedule(read: boolean): Promise<void> {
     if (this.queued) {
       this.queued.read ||= read
@@ -485,7 +370,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const startEpoch = this.startEpoch
     const isCurrent = () => accountEpoch === this.accountEpoch && startEpoch === this.startEpoch
     if (this.record.generation === null) {
-      // The first sync for this device and account: read, then adopt or seed.
       const result = await this.busy(() => this.ports.requests.get())
       if (!isCurrent()) return
       if (result.kind !== 'ok') return this.noteFailure(result)
@@ -497,7 +381,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       if (!isCurrent()) return
       if (result.kind !== 'ok') return this.noteFailure(result)
       if (result.document.generation !== this.record.generation) {
-        // Another device cleared the synced document: this one starts again on the new copy.
         await this.startFrom(result.document)
         return
       }
@@ -511,7 +394,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     return this.send()
   }
 
-  /** Sends what is pending, merging three ways against a moving revision. */
   private async send(): Promise<void> {
     const accountEpoch = this.accountEpoch
     const startEpoch = this.startEpoch
@@ -523,13 +405,11 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       const result = await this.ports.requests.patch({ generation: sent.generation, expectedRevision: sent.revision, set, reset })
       if (accountEpoch !== this.accountEpoch) return
       if (startEpoch !== this.startEpoch) {
-        // Started again while this write was in flight: record a commit, resume nothing.
         if (result.kind === 'ok') this.mutate((record) => { record.lastSyncedAt = this.ports.clock.now() })
         return
       }
       if (result.kind === 'ok') {
         this.mutate((record) => {
-          // What was sent is now confirmed: fold it into the base so it is not echoed back.
           for (const key of union(this.contract.keysOf(set), reset)) {
             copyKey(record.base, set, key)
             if (sameValue(valueOf(this.pendingDocument(record, key), key), valueOf(set, key)) && this.isPending(record, key)) this.dropPending(record, key)
@@ -555,12 +435,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }
   }
 
-  /**
-   * The start, on the account's copy as last read: every old-generation edit and
-   * conflict is dropped. A copy with content replaces this device's copy; an
-   * absent or empty one is created from it. False when it did not finish: the
-   * account changed, the cloud refused, or the seed could not be written.
-   */
   private async startFrom(remote: SyncedDocument<D>, attempt = 0): Promise<boolean> {
     this.startEpoch += 1
     const accountEpoch = this.accountEpoch
@@ -576,7 +450,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const local = await this.busy(() => Promise.resolve(this.ports.localCopy(hasRemote ? 'replace' : 'seed')))
     if (!isCurrent()) return false
     if (hasRemote) {
-      // The account wins: its copy replaces this device's, key by key.
       this.mutate((record) => {
         const change = this.adoptRemote(record, remote)
         for (const key of this.contract.keysOf(local)) {
@@ -595,7 +468,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }
     const seed = parsed.data
     if (!this.hasContent(seed)) {
-      // Nothing on either side: synced, with nothing to write until an edit.
       this.mutate((record) => { record.revision = remote.revision; record.lastSyncedAt = this.ports.clock.now() })
       this.setFailure(null)
       return true
@@ -603,7 +475,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const result = await this.busy(() => this.ports.requests.patch({ generation: remote.generation, expectedRevision: remote.revision, set: seed, reset: [] }))
     if (!isCurrent()) return false
     if (result.kind === 'conflict') {
-      // Another device wrote the first copy between the read and this write: take that copy instead.
       if (attempt + 1 >= START_MAX_ATTEMPTS) {
         this.setFailure({ kind: 'error', code: 'conflict_retries_exhausted', message: this.contract.retriesExhaustedMessage })
         return false
@@ -615,7 +486,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       return false
     }
     this.mutate((record) => {
-      // The confirmed copy is applied whole: the local copy may not hold what `localCopy` read (a computer's profile).
       record.lastSyncedAt = this.ports.clock.now()
       return this.adoptRemote(record, result.document)
     })
@@ -637,7 +507,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.setFailure(result.kind === 'offline' ? { kind: 'offline' } : { kind: 'error', code: result.code, message: result.message })
   }
 
-  // ── Record helpers ──
 
   private freshRecord(): SyncRecord<D, K> {
     return { generation: null, revision: null, base: this.contract.empty(), pendingSet: this.contract.empty(), pendingReset: [], conflicts: [], lastSyncedAt: null }
@@ -657,7 +526,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     return hasKey(record.pendingSet, key) || record.pendingReset.includes(key)
   }
 
-  /** The pending value of a key as a one-key document; empty for a pending reset. */
   private pendingDocument(record: SyncRecord<D, K>, key: K): D {
     return this.onlyKey(record.pendingSet, key)
   }
@@ -667,7 +535,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     record.pendingReset = record.pendingReset.filter((candidate) => candidate !== key)
   }
 
-  /** Records `desired` (a one-key document, or empty for default) as the local value of `key`. */
   private setPending(record: SyncRecord<D, K>, key: K, desired: D): void {
     this.dropPending(record, key)
     if (sameValue(valueOf(desired, key), valueOf(record.base, key))) return
@@ -688,12 +555,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     else change.reset.push(key)
   }
 
-  /**
-   * Adopts a newer cloud document into the record: the three-way merge. Keys only
-   * the cloud changed go into the returned change for the local copy. A pending
-   * key the cloud left alone stays pending; one the cloud changed to the same value
-   * is confirmed; one changed to something else becomes a conflict.
-   */
   private adoptRemote(record: SyncRecord<D, K>, remote: SyncedDocument<D>): DocumentChange<D, K> {
     const change = this.emptyChange()
     const before = record.base
@@ -724,19 +585,16 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     return change
   }
 
-  /** The edits of a record that would leave the size bound. */
   private exceedsBound(record: SyncRecord<D, K>): boolean {
     const merged: D = { ...record.base, ...record.pendingSet }
     for (const key of record.pendingReset) delete merged[key]
     return this.contract.byteLength(merged) > this.contract.maxBytes
   }
 
-  // ── Timers and signals ──
 
   private onSignal(signal: DocumentSyncSignal): void {
     this.updateTimers()
     this.afterChange()
-    // Back online or in front: catch up now, or start again after a failed start.
     if ((signal === 'online' || signal === 'foreground') && this.isSignedIn()) void this.schedule(true)
   }
 
@@ -763,13 +621,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }, DOCUMENT_SYNC_POLL_MS)
   }
 
-  /**
-   * Whether a tab of this browser confirmed the account's copy within the last half
-   * period: its answer is in the shared record already, so this tab's poll reads
-   * nothing and the browser reads about once a period however many tabs are open.
-   * Half, so a lone tab's own last read, which ends just after its timer started, is
-   * never fresh enough to skip.
-   */
   private syncedByAnotherTabLately(): boolean {
     if (!this.accountKey) return false
     const { lastSyncedAt } = this.load(this.accountKey)
@@ -789,11 +640,9 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.cancelTimers()
     this.queued = null
     this.busyCount = 0
-    // An unanswered request of the previous account must not hold up the next one.
     this.chain = Promise.resolve()
   }
 
-  // ── State ──
 
   private isSignedIn(): boolean {
     return this.accountKey !== null && !this.isAuthLost
@@ -834,10 +683,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     return parsed.success ? parsed.data : this.freshRecord()
   }
 
-  /**
-   * Re-reads the record another tab wrote. Cloud values it confirmed that this tab
-   * has not applied yet are emitted here.
-   */
   private reload(): void {
     if (!this.accountKey) return
     this.adoptStored(this.load(this.accountKey))
@@ -851,7 +696,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       if (this.isPending(next, key) || next.conflicts.some((conflict) => conflict.key === key)) continue
       if (!sameValue(valueOf(previous.base, key), valueOf(next.base, key))) this.addToChange(change, next.base, key)
     }
-    // Another tab started the document again (a clear, or it signed out): this tab's in-flight answers are dropped.
     if (next.generation !== previous.generation) {
       this.startEpoch += 1
       this.queued = null
@@ -861,10 +705,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.updateTimers()
   }
 
-  /**
-   * Every write to the record: read what storage holds now (another tab may have
-   * written), change it, store it, tell the other tabs.
-   */
   private mutate(change: (record: SyncRecord<D, K>) => DocumentChange<D, K> | void): void {
     const accountKey = this.accountKey
     if (!accountKey) return
@@ -876,7 +716,6 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.ports.broadcast?.post({ accountKey })
     this.updateTimers()
     this.afterChange()
-    // Applied after the record is stored, so a listener that writes back sees it.
     if (remote) this.emit(remote)
   }
 

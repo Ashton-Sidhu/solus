@@ -11,25 +11,16 @@
   import { ListBulkAction, ListBulkBar, type ListSelection } from "../ui/list-page";
   import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
 
-  /**
-   * The actions of the Tasks page over a held selection, in the shared
-   * `ListBulkBar`. The move buttons are this page's rung: more labels than the
-   * narrow bar has room for collapse into one Move menu.
-   */
   interface Props {
     selection: ListSelection;
-    /** The columns of the view on screen that a task can be moved to. */
     moveOptions: { id: string; label: string; category: IssueStatusCategory }[];
     onComplete: () => void;
-    /** Absent where the surface has no read marks. */
     onMarkUnread?: () => void;
     onMove: (columnId: string) => void;
-    /** Absent when no selected task is a draft: only a draft can be deleted. */
     onDelete?: () => void;
   }
   let { selection, moveOptions, onComplete, onMarkUnread, onMove, onDelete }: Props = $props();
 
-  // More columns than a pill has room for go to the menu at every width.
   const inlineMoves = $derived(moveOptions.length <= 4);
 </script>
 
@@ -56,8 +47,6 @@
       </button>
     {/each}
   {/if}
-  <!-- The columns as one menu: at the record rung, and whenever a source has
-       more columns than the pill has room for. -->
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}

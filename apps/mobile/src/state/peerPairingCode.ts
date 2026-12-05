@@ -8,11 +8,6 @@ import { appAtomRegistry } from "./atom-registry";
 
 const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
 
-/**
- * A fresh pairing code minted on `environmentId` with this client's session
- * there, for linking with `access`. Fails with `PeerPairingCodeError` when the
- * session may not create one.
- */
 export async function mintPairingCodeOn(
   environmentId: EnvironmentId,
   access: AuthMcpClientAccess,

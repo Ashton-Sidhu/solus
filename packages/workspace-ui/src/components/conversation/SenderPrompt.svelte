@@ -12,18 +12,10 @@
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
   import { promptSenderLabel, promptSummary } from "./lib/user-message";
 
-  /**
-   * A prompt another agent or an automation sent, folded to one line: the
-   * sender, the prompt's first line, and a chevron. The person's own prompts
-   * stay easy to find among a coordinator's many messages. Open, it shows the
-   * whole prompt and the way to its sender (docs/plans/prompt-sender.md).
-   */
   interface Props {
     sender: PromptSender;
-    /** Names the open state, so it survives a tab switch. */
     messageId: string;
     text: string;
-    /** The conversation this prompt belongs to: its host holds the sender. */
     tabId?: string;
     body: Snippet;
   }
@@ -33,8 +25,6 @@
   const view = $derived(getTranscriptDisclosure().forKey(`sender:${messageId}`));
   const serverId = $derived(session && tabId ? runHost(session.sessionFor(tabId)?.run) : undefined);
 
-  // The sender session's name as it reads now; it runs on this session's host.
-  // An automation keeps the name it had when it sent.
   $effect(() => {
     if (sender.kind !== "agent" || !session || !tabId) return;
     return agentConversationMeta.retain(sender.sessionId, session.apiFor(tabId), serverId);
@@ -55,7 +45,6 @@
   }
 </script>
 
-<!-- The fold is the bubble's own first row, so open or shut it is one shape. -->
 <button
   type="button"
   aria-expanded={view.expanded}

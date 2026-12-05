@@ -38,11 +38,6 @@ function nativeColor(value: string) {
   return typeof color === "number" ? color : 0;
 }
 
-/**
- * Android's React Native TextInput cannot opt out of credential autofill, so password managers
- * offer logins above the keyboard. This field is a native EditText that reports no autofill type.
- * The frame matches AppTextInput's.
- */
 export function SecretTextInput({ onMount, secret = true, ...props }: SecretTextInputProps) {
   const theme = useUniwindTheme();
   const surface = theme["--color-input"];

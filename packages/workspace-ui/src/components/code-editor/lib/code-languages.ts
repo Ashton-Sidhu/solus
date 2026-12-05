@@ -2,16 +2,9 @@ import { HighlightStyle, StreamLanguage, syntaxHighlighting, type StringStream }
 import type { Extension } from '@codemirror/state'
 import { tags } from '@lezer/highlight'
 
-/**
- * The languages of the shared code editor, and their colors. A stream
- * tokenizer for each is enough: the editor colors the text and does not
- * parse it. The colors are the transcript's code colors, from Solus tokens,
- * so light and dark both read and code reads the same anywhere in Solus.
- */
 
 export type CodeLanguage = 'json' | 'typescript' | 'css' | 'shell' | 'text'
 
-/** A key is a string that a colon follows. */
 function jsonToken(stream: StringStream): string | null {
   if (stream.eatSpace()) return null
   if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return stream.match(/^\s*:/, false) ? 'propertyName' : 'string'
@@ -25,9 +18,7 @@ const TS_KEYWORDS = /^(?:async|await|break|case|catch|class|const|continue|defau
 const TS_ATOMS = /^(?:true|false|null|undefined|this)\b/
 
 interface ScriptState {
-  /** In a block comment that goes on to the next line. */
   inComment: boolean
-  /** In a template string that goes on to the next line. */
   inTemplate: boolean
 }
 
@@ -66,7 +57,6 @@ function scriptToken(stream: StringStream, state: ScriptState): string | null {
   return 'punctuation'
 }
 
-/** Reads a template string to its closing backtick; false when the line ends first. */
 function readTemplate(stream: StringStream): boolean {
   while (!stream.eol()) {
     const char = stream.next()
@@ -78,7 +68,6 @@ function readTemplate(stream: StringStream): boolean {
 
 interface CssState {
   inComment: boolean
-  /** How many blocks the text is in: a name before a colon in a block is a property, outside one it is a selector. */
   depth: number
 }
 
@@ -112,7 +101,6 @@ function cssToken(stream: StringStream, state: CssState): string | null {
 const SHELL_KEYWORDS = /^(?:if|then|elif|else|fi|for|while|until|do|done|case|esac|in|function|return|export|local)\b/
 
 interface ShellState {
-  /** The next word is a command: at the start of a line, and after `|`, `&&`, `;`, or a keyword such as `then`. */
   commandNext: boolean
 }
 
@@ -132,7 +120,6 @@ function shellToken(stream: StringStream, state: ShellState): string | null {
     state.commandNext = true
     return 'keyword'
   }
-  // An assignment before a command leaves the command still to come.
   if (state.commandNext && stream.match(/^[A-Za-z_]\w*=[^\s|&;]*/)) return 'variable'
   if (stream.match(/^-{1,2}[\w-]+/)) return 'atom'
   if (stream.match(/^\d+\b/)) return 'number'
@@ -178,7 +165,6 @@ const highlight = HighlightStyle.define([
   { tag: tags.punctuation, color: 'var(--solus-text-tertiary)' },
 ])
 
-/** The language and its colors; plain text has neither. */
 export function codeLanguage(language: CodeLanguage): Extension[] {
   switch (language) {
     case 'json':
@@ -194,7 +180,6 @@ export function codeLanguage(language: CodeLanguage): Extension[] {
   }
 }
 
-/** The language of a source file, from its name. */
 export function codeLanguageOfPath(path: string): CodeLanguage {
   if (/\.json$/i.test(path)) return 'json'
   if (/\.[cm]?[jt]sx?$/i.test(path)) return 'typescript'

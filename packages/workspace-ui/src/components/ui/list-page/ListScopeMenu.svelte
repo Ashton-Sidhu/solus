@@ -12,18 +12,8 @@
     FILTER_CHIP_UNROUNDED,
   } from "./filter-styles";
 
-  /** The cross-project inbox's project narrowing, at the head of the narrowing
-   *  row.
-   *
-   *  Wanting "just these two repos" narrows what the page shows without moving
-   *  the page, so it is a filter and reads as one — the crumb keeps saying
-   *  `All projects` because the scope of the page has not changed. Empty
-   *  selection means every project, which is the resting state; once it is
-   *  narrowing it takes the active tint and carries an ✕ that clears it, like
-   *  every other filter on the row. */
   interface Props {
     options: ListScopeOption[];
-    /** The projects shown, by `ListScopeOption.value`. Empty means all of them. */
     selected: string[];
     onChange: (next: string[]) => void;
     compactText?: boolean;
@@ -94,8 +84,6 @@
   </DropdownMenu.Root>
 
   {#if narrowed}
-    <!-- Clearing is one click from the row rather than a trip back into the
-         menu, so a narrowed inbox can always be widened where it is stated. -->
     <button
       type="button"
       class="flex h-7 shrink-0 cursor-pointer items-center rounded-r-lg border-0 bg-[color-mix(in_oklch,var(--primary)_13%,transparent)] pr-2 pl-0.5 text-[color-mix(in_oklch,var(--primary)_82%,var(--foreground))] transition-colors duration-150 hover:text-[color-mix(in_oklch,var(--destructive)_70%,var(--foreground))] @max-[30rem]/pane:h-8 @max-[30rem]/pane:rounded-r-full @max-[30rem]/pane:pr-3"

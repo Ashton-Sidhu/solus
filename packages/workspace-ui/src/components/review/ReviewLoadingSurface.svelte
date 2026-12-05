@@ -8,10 +8,6 @@
   let { view }: { view: ReviewView } = $props();
 </script>
 
-<!-- This is the review route's complete loading geometry. It deliberately
-     matches DiffPanel: one toolbar-height chrome row over one container-colour
-     body. Keeping this in one component prevents each async boundary from
-     inventing a slightly different background or vertical offset. -->
 <div
   class="flex h-full min-h-0 w-full flex-col bg-(--solus-container-bg)"
   role="status"

@@ -94,7 +94,6 @@ export function ApprovalCardView(props: {
   mayApprove: boolean;
   disabled: boolean;
   expiredReason?: string;
-  /** Solus: another person must answer, so this shows in place of the answer controls. */
   waiting?: React.ReactNode;
   options: ReadonlyArray<{
     id: string;

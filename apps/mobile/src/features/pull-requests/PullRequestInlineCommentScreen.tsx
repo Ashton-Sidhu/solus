@@ -34,7 +34,6 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
   const m = useMessages();
   const store = usePullRequestReviewDraft(params);
   const saved = store.draft.comments.find((draft) => draft.id === params.draftId);
-  // A retry after a failed write must replace the comment the first try added.
   const [commentId] = useState(() => params.draftId ?? uuidv4());
   const [editedBody, setBody] = useState<string | null>(null);
   const body = editedBody ?? saved?.body ?? "";
@@ -80,7 +79,6 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
         },
       ],
     }));
-    // flush resolves false when the write fails; the draft store's error field says why.
     const result = await settlePromise(() => store.flush());
     pending.current = false;
     setBusy(false);

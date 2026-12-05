@@ -7,15 +7,8 @@ import {
   type AppSignInLinkTarget,
 } from '../lib/app-sign-in'
 
-/** The two calls that approve a sign-in, on the dialog's host. */
 export type AppSignInApi = Pick<SolusAPI, 'connectionsReadAppSignIn' | 'connectionsDecideAppSignIn'>
 
-/**
- * One "Approve a sign-in" view: the code the person typed, the sign-in it
- * names, and the decision. It lives as long as the view (a modal draft), so it
- * is not a store. A pasted `solus://approve-app` link for another known host
- * moves the view to that host (`onOtherHost`).
- */
 export type AppSignInPhase =
   | { kind: 'enter' }
   | { kind: 'reading' }
@@ -26,9 +19,7 @@ export type AppSignInPhase =
 export interface AppSignInApprovalDeps {
   serverId: string
   api: AppSignInApi
-  /** The client's host for a link's installation id, or null when this client has no connection to it. */
   serverIdFor(hostId: string): string | null
-  /** Opens the view again for a link to another host. */
   onOtherHost(serverId: string, requestId: string): void
 }
 
@@ -37,14 +28,12 @@ export class AppSignInApproval {
   phase = $state<AppSignInPhase>({ kind: 'enter' })
   error = $state<string | null>(null)
   readonly #deps: AppSignInApprovalDeps
-  /** Each read takes a number; an older answer does not replace a newer one. */
   #readCount = 0
 
   constructor(deps: AppSignInApprovalDeps) {
     this.#deps = deps
   }
 
-  /** Reads the sign-in that the code field names: a check code, or a pasted link. */
   async submitCode(): Promise<void> {
     if (this.phase.kind === 'reading' || this.phase.kind === 'deciding') return
     const input = appSignInInput(this.code)
@@ -60,7 +49,6 @@ export class AppSignInApproval {
     await this.#read({ checkCode: input.checkCode })
   }
 
-  /** Shows the sign-in that a link names at once; a link to another host goes to that host. */
   async openLink(target: AppSignInLinkTarget): Promise<void> {
     const serverId = this.#deps.serverIdFor(target.hostId)
     if (serverId === null) {
@@ -89,7 +77,6 @@ export class AppSignInApproval {
     }
   }
 
-  /** Back to the code field, for another sign-in. */
   reset(): void {
     this.#readCount++
     this.code = ''

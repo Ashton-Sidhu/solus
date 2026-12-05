@@ -11,7 +11,6 @@ export interface SessionRepositoryRow {
   repository_key: string | null; branch: string | null; last_activity_at: number
 }
 
-/** The name of a session repository in cloud storage. A host names its local copy with `sessionRepositoryName` (`sync/sessions/session-repository.ts`); the two names differ. */
 export function cloudSessionRepositoryName(scope: SessionCloudScope, sessionId: string): string {
   return storageRepositoryName('session', scope, sessionId)
 }

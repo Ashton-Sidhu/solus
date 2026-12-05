@@ -1,16 +1,3 @@
-/**
- * What the "All projects" scope must say when a project fails to load.
- *
- * The inbox keeps every project's last-safe rows, so a failure never blanks
- * the list — which also means a failure is invisible unless it is stated. A
- * partial failure gets a toast; when nothing loaded, the error takes the page.
- * A GitHub authorization failure outranks a generic one; it is the cause a
- * person can act on.
- *
- * A project with no pull requests to read — not a repository, no remote — is
- * not one of these. It has nothing to fail at, so announcing it would be noise
- * on every refresh.
- */
 import type { PrSurfaceError } from './pr-surface-error'
 
 export interface InboxProjectFailure {

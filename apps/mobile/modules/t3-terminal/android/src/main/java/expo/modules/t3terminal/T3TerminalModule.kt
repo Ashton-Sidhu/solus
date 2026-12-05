@@ -7,8 +7,6 @@ class T3TerminalModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3TerminalSurface")
 
-    // Bumped when native hardware-keyboard handling changes; surfaced in the JS debug
-    // logs so a stale native binary is distinguishable from a broken key pipeline.
     Constants(
       "hardwareKeyRevision" to 2,
       "outputRevision" to 1,
@@ -19,7 +17,6 @@ class T3TerminalModule : Module() {
         view.writeOutput(data, reset)
       }
 
-      // The Android input field already clears after every change.
       AsyncFunction("resetInput") { _: T3TerminalView -> }
 
       Prop("terminalKey") { view: T3TerminalView, terminalKey: String ->

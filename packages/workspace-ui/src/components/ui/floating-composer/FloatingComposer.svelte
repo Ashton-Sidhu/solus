@@ -29,16 +29,9 @@
     onExpand?: () => void;
     onFold?: () => void;
     onOpened?: () => void;
-    /** The glyph's icon; the chat bubble when absent. */
     icon?: Snippet;
-    /** Two orbs on one page need their own ids: `<testId>` for the open
-     *  composer, `open-<testId>` for the glyph. */
     testId?: string;
-    /** Placement of the open panel, when it is not the corner's: a second
-     *  orb's panel stops short of the first orb. */
     panelClass?: string;
-    /** False when the page draws its own control that opens the panel (the
-     *  pull request's action capsule), so no glyph docks in the corner. */
     glyph?: boolean;
     children: Snippet;
     class?: string;
@@ -55,7 +48,6 @@
     onOpened?.();
   }
 
-  /** Open the panel from a control the page draws in place of the glyph. */
   export function open() {
     if (!expanded) void expand();
   }
@@ -67,8 +59,6 @@
     if (restoreFocus) trigger?.focus();
   }
 
-  // Menus can open outside the page. Only a click within the page folds an
-  // empty composer; a written draft stays open.
   $effect(() => {
     const host = expanded ? composerEl?.parentElement : null;
     if (!host) return;

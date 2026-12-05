@@ -1,26 +1,16 @@
 import { HOST_LOAD_KINDS, HOST_LOAD_SEVERE, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
 import { z } from 'zod'
 
-/**
- * Machine load warnings and how a person puts them away on this device
- * (docs/host-load-warnings.md). Adapted from T3 Code `hostPressureDismissals.ts`
- * (MIT, see resources/licenses/t3code-resource-monitor.txt). Desktop, web, and
- * mobile share these rules; each keeps the dismissals in its own device storage.
- */
 
-/** One host's warning of one cause, hidden on this device. */
 export interface HostLoadDismissal {
   hostId: string
   kind: HostLoadKind
-  /** The episode's `severeSince` when it was hidden. */
   since: number
-  /** When it may show again, in ms since the epoch on this device; null hides it until the episode ends. */
   until: number | null
 }
 
 export type HostLoadHide = 'untilClear' | 'hour' | 'tomorrow'
 
-/** A host's severe load with the causes its notice shows. */
 export interface ShownHostLoad {
   hostId: string
   load: HostLoad
@@ -36,8 +26,6 @@ const dismissalSchema = z.object({
   until: z.number().nullable(),
 })
 
-/** The dismissals saved on this device. Storage is an I/O boundary: an entry
- *  this client cannot read is dropped, never the whole list. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters
 export function readHostLoadDismissals(value: unknown): HostLoadDismissal[] {
   if (!Array.isArray(value)) return []
@@ -47,16 +35,10 @@ export function readHostLoadDismissals(value: unknown): HostLoadDismissal[] {
   })
 }
 
-/** Severe causes, most actionable first. */
 export function severeHostLoadKinds(load: HostLoad): HostLoadKind[] {
   return HOST_LOAD_KINDS.filter((kind) => load.severeSince[kind] !== undefined)
 }
 
-/**
- * Severe causes this device has not hidden. A timed hide lasts until its time,
- * since the person chose it. "Until it clears" covers one episode, so the
- * problem returning, or a span no client watched, shows it again.
- */
 export function shownHostLoadKinds(
   dismissals: readonly HostLoadDismissal[],
   hostId: string,
@@ -69,7 +51,6 @@ export function shownHostLoadKinds(
     && (dismissal.until === null ? dismissal.since === load.severeSince[kind] : now < dismissal.until)))
 }
 
-/** 9:00 the next local day. */
 export function tomorrowMorning(now: number): number {
   const date = new Date(now)
   date.setDate(date.getDate() + 1)
@@ -77,11 +58,6 @@ export function tomorrowMorning(now: number): number {
   return date.getTime()
 }
 
-/**
- * Hides the causes the notice showed and drops hides that expired. The shown
- * causes are not computed again here: a hide that expires between render and
- * press would hide a cause the person never saw.
- */
 export function hideHostLoad(
   dismissals: readonly HostLoadDismissal[],
   shown: readonly ShownHostLoad[],
@@ -102,7 +78,6 @@ export function hideHostLoad(
   ]
 }
 
-/** When the next timed hide ends, so a notice can show again on time; null when none is pending. */
 export function nextHostLoadDismissalExpiry(dismissals: readonly HostLoadDismissal[], now: number): number | null {
   let next: number | null = null
   for (const { until } of dismissals) {
@@ -114,22 +89,16 @@ export function nextHostLoadDismissalExpiry(dismissals: readonly HostLoadDismiss
 export interface HostLoadNotice {
   title: string
   description: string
-  /** The main number of the first cause, short enough to sit beside the title. Null when the host has no reading for it. */
   headline: string | null
-  /** The readings behind the causes, in the order of the causes. */
   metrics: HostLoadMetric[]
 }
 
-/** One reading in a notice. */
 export interface HostLoadMetric {
   kind: HostLoadKind
   label: string
   value: string
-  /** How full the bar is, 0 to 1; null shows no bar. */
   fill: number | null
-  /** Where the bar becomes severe, 0 to 1; null when the bar has no limit. */
   limit: number | null
-  /** What the limit is and where the reading comes from. */
   detail: string | null
 }
 
@@ -160,7 +129,6 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
     case 'memory':
       return 'Agents keep waiting while the system frees memory, so they may stop responding. Stopping an agent helps the rest.'
     case 'disk':
-      // The disk reading shows the free space, so the text does not repeat it.
       return load.diskAvailableBytes === null || load.readings.disk
         ? 'Agents fail once the disk is full. Remove worktrees you no longer need.'
         : `${formatBytes(load.diskAvailableBytes)} left where Solus keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`
@@ -234,7 +202,6 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
           detail: `Warns at ${HOST_LOAD_SEVERE.cpuWaitingPercent}% · Linux CPU pressure`,
         })
       } else if (cpu.loadPerCpu !== null) {
-        // The bar ends at twice the limit, so the limit is at its middle.
         add({
           label: 'Load per CPU',
           value: `${cpu.loadPerCpu}`,
@@ -258,7 +225,6 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
   return metrics
 }
 
-/** The number a person reads first: memory in use, free disk, CPU in use. */
 function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
   switch (kind) {
     case 'memory': {
@@ -284,7 +250,6 @@ function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
   }
 }
 
-/** The text and readings of one named host's notice. */
 export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], hostLabel: string): HostLoadNotice | null {
   const [first] = kinds
   if (first === undefined) return null

@@ -3,7 +3,6 @@ import type { SessionSearchTarget } from '@solus/contracts/session-search'
 
 const SEARCH_TARGET_PREFIX = 'solus-search:'
 
-/** T3 navigation carries a message id. A legacy Solus match carries its portable target in that slot. */
 export function historySearchMessageId(target: SessionSearchTarget): string {
   return target.messageId ?? SEARCH_TARGET_PREFIX + JSON.stringify(target)
 }

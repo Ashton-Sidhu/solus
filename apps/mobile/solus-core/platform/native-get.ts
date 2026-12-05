@@ -7,12 +7,6 @@ interface GetRequest {
   abort(): void
 }
 
-/**
- * A GET that keeps the system's error text. React Native's fetch turns every
- * failure into "Network request failed"; its XMLHttpRequest puts the native
- * error (for example the iOS App Transport Security refusal) in `responseText`.
- * Enough for a `/health` read; use `fetch` for everything else.
- */
 export function nativeGet(
   input: string | URL | Request,
   init?: RequestInit,
@@ -29,7 +23,6 @@ export function nativeGet(
     const settle = () => signal?.removeEventListener('abort', abort)
     request.addEventListener('load', () => {
       settle()
-      // A Response cannot carry status 0, which a request that got no HTTP answer reports.
       if (request.status === 0) reject(new TypeError(request.responseText || 'Network request failed'))
       else resolve(new Response(request.responseText, { status: request.status }))
     })
@@ -39,7 +32,6 @@ export function nativeGet(
     })
     request.addEventListener('timeout', () => {
       settle()
-      // Hermes has no DOMException; the name is what callers read.
       const timeout = new Error('The request timed out')
       timeout.name = 'TimeoutError'
       reject(timeout)

@@ -11,13 +11,6 @@ function assertUploadSize(size: number): void {
   }
 }
 
-/**
- * How one file reaches the host. `rpc` sends base64 through `attachUpload`,
- * which is limited to 10 MB. `stream` sends the raw bytes over HTTP with a
- * token from `attachUploadToken`; every video takes it, so a phone does not
- * hold a base64 copy of a recording in memory. A host that cannot take a
- * stream keeps the old limit, and the error says what to do about it.
- */
 export function attachmentUploadRoute(
   file: { name: string; mimeType?: string | null; size: number },
   capabilities: Pick<HostCapabilities, 'attachStreamUpload'>,
@@ -26,7 +19,6 @@ export function attachmentUploadRoute(
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
     throw new Error(`Videos can be up to ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB.`)
   }
-  // Only videos may exceed 10 MB; the host refuses any other large file.
   if (!isVideo && file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
     throw new Error('Files other than videos can be up to 10 MB.')
   }
@@ -38,8 +30,6 @@ export function attachmentUploadRoute(
   return 'rpc'
 }
 
-/** Send one file's bytes to a streamed-upload URL. XHR, not fetch: only XHR
- *  reports upload progress. The token in the URL is the only credential. */
 export function postAttachmentBytes(request: {
   url: string
   body: Blob
@@ -85,36 +75,18 @@ export function readFileDataUrl(file: Blob): Promise<string> {
   })
 }
 
-/**
- * Text at or above this many bytes is filed rather than typed into the
- * composer. A paste this large stalls the editor while it parses, and it
- * enters the window as context whether or not the agent needs all of it —
- * as a file the agent reads only the part it asks for.
- */
 export const LARGE_PASTE_MIN_BYTES = 32 * 1024
 
-/**
- * Cheap lower bound before measuring: one UTF-16 code unit encodes to at most
- * three UTF-8 bytes, so anything shorter than this cannot reach the threshold
- * and never pays for the encode.
- */
 const LARGE_PASTE_MIN_CHARS = Math.ceil(LARGE_PASTE_MIN_BYTES / 3)
 
-/**
- * Text with at least this many line breaks is filed too, whatever its size.
- * A few hundred lines of short prose stay under the byte threshold but are
- * already too long to read or edit in the composer.
- */
 export const LARGE_PASTE_MIN_LINE_BREAKS = 100
 
-/** Whether a pasted string is big enough to file instead of type. */
 export function isLargePaste(text: string): boolean {
   if (hasLineBreaks(text, LARGE_PASTE_MIN_LINE_BREAKS)) return true
   if (text.length < LARGE_PASTE_MIN_CHARS) return false
   return new TextEncoder().encode(text).length >= LARGE_PASTE_MIN_BYTES
 }
 
-/** Whether `text` has at least `count` line breaks; stops at the count. */
 function hasLineBreaks(text: string, count: number): boolean {
   let found = 0
   for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) {
@@ -123,10 +95,6 @@ function hasLineBreaks(text: string, count: number): boolean {
   return false
 }
 
-/**
- * The pasted text as a file the agent can open. Named for what it is, because
- * the name is all the composer chip and the agent's directory listing show.
- */
 export function pastedTextFile(text: string, now = new Date()): File {
   const stamp = [
     now.getFullYear(),
@@ -141,26 +109,16 @@ export function pastedTextFile(text: string, now = new Date()): File {
   return new File([text], `pasted text ${stamp} ${time}.txt`, { type: 'text/plain' })
 }
 
-/** The part of a clipboard entry the composer reads. */
 export interface ClipboardImageItem {
   type: string
   getAsFile(): File | null
 }
 
-/** The part of a paste's `clipboardData` the composer reads. */
 export interface ComposerClipboard {
   items?: Iterable<ClipboardImageItem> | null
   files?: Iterable<File> | null
 }
 
-/** Every image, video, and DNG on the clipboard, in order. A paste can carry more
- *  than one.
- *  Both lists are read because neither is complete on its own: iOS Safari hands
- *  a screenshot or a photo over in `files` while leaving `items` empty, so a
- *  phone paste attaches nothing when only `items` is consulted. A desktop
- *  browser reports the same image in both, and the repeat is dropped.
- *  `getAsFile` only answers while the event is live, so the blobs are taken
- *  before the first upload awaits. */
 export function clipboardMedia(clipboard: ComposerClipboard): File[] {
   const images = Array.from(clipboard.items ?? [])
     .filter((item) => isImageMime(item.type) || videoMimeType({ name: '', mimeType: item.type }) !== null)
@@ -196,8 +154,6 @@ export async function uploadPastedImage(
   return { ...attachment, path: hostPath, hostPath }
 }
 
-/** Images can still travel as prompt content when an older host cannot mint a
- * host-side attachment path. File attachments cannot use this fallback. */
 export function pastedImageAttachment(dataUrl: string, serverId: string): Attachment {
   const match = dataUrl.match(/^data:(image\/([a-z0-9.+-]+));base64,/i)
   if (!match) throw new Error('The pasted image is invalid.')
@@ -218,8 +174,6 @@ export function pastedImageAttachment(dataUrl: string, serverId: string): Attach
   }
 }
 
-/** Whole percent sent, for the chip. Never 100 before the host has answered:
- *  the last byte leaving the client is not the file being on the host. */
 export function uploadProgressPercent(loadedBytes: number, totalBytes: number): number {
   if (totalBytes <= 0) return 0
   return Math.min(99, Math.floor((loadedBytes / totalBytes) * 100))

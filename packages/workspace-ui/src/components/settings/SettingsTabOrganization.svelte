@@ -1,11 +1,4 @@
 <script lang="ts">
-  /** Organization: what an organization is and where its members run work, for a
-   *  signed-in person. Every member reads the same page; an owner also renames the
-   *  organization and changes its host rules, and finds the owner pages of the
-   *  Solus console here. Solus Cloud checks the role again on each write.
-   *  What work may do — Insights, limits, locked settings — is the organization's
-   *  policy, on Settings → Policy (plans/030 §7). Invitations, roles, and removal
-   *  stay in the console. */
   import { untrack } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
@@ -46,13 +39,11 @@
 
   const matches = $derived(!searchQuery || searchWords.some((word) => word.includes(searchQuery.toLowerCase())));
 
-  // Read each organization when it is shown; a later visit reads it again.
   $effect(() => {
     if (!origin || !organizationId) return;
     untrack(() => void store.load(origin, organizationId));
   });
 
-  // Drafts of the typed fields. Each starts from what Solus Cloud holds and saves on leave or Enter.
   let nameDraft = $state<string | null>(null);
 
   function openConsole(page: OrganizationConsolePage) {

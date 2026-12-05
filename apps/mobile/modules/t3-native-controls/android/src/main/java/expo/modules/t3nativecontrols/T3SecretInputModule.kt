@@ -31,7 +31,6 @@ class T3SecretInputModule : Module() {
       Prop("placeholder") { view: T3SecretInputView, value: String ->
         view.input.hint = value
       }
-      // Not "accessibilityLabel": React Native applies that to the outer view, not the EditText.
       Prop("inputLabel") { view: T3SecretInputView, value: String ->
         view.input.contentDescription = value
       }
@@ -56,17 +55,9 @@ class T3SecretInputModule : Module() {
   }
 }
 
-/**
- * Masked single-line input for secret requests. React Native's own TextInput cannot opt out of
- * credential autofill, so password managers offer logins above the keyboard; this view owns the
- * EditText so it can.
- */
 class T3SecretInputView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
-  // Yoga sizes this view; the EditText inside is laid out by Android.
   override val shouldUseAndroidLayout = true
 
-  // Newer Android can request autofill even with importantForAutofill=no.
-  // Reporting no autofill type keeps this input out of credential autofill.
   val input = object : EditText(context) {
     override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
   }
@@ -74,26 +65,20 @@ class T3SecretInputView(context: Context, appContext: AppContext) : ExpoView(con
   private val onSubmit by EventDispatcher()
   private var applyingValue = false
 
-  // Values sent to JS that its state has not echoed back yet. An echo of an older value would
-  // otherwise overwrite characters typed in the meantime.
   private val unechoed = ArrayDeque<String>()
 
   init {
     input.background = null
     input.setPadding(0, 0, 0, 0)
     input.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-    // The autofill APIs arrive with API 26; minSdk is 24.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       input.importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
     }
     input.imeOptions = EditorInfo.IME_ACTION_DONE
-    // Not setSingleLine(): that swaps out the password transformation. The password variation is
-    // already single line, and the keyboard keeps typed text out of suggestions.
     input.inputType =
       InputType.TYPE_CLASS_TEXT or
       InputType.TYPE_TEXT_VARIATION_PASSWORD or
       InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    // The password variation switches the typeface to monospace.
     input.typeface = Typeface.DEFAULT
     input.setTextColor(Color.BLACK)
     input.setHintTextColor(Color.GRAY)
@@ -110,13 +95,11 @@ class T3SecretInputView(context: Context, appContext: AppContext) : ExpoView(con
       }
     )
     input.setOnEditorActionListener { _, actionId, event ->
-      // Next is submitted too: JS moves focus to the following field.
       if (
         actionId == EditorInfo.IME_ACTION_DONE ||
         actionId == EditorInfo.IME_ACTION_NEXT ||
         event?.keyCode == KeyEvent.KEYCODE_ENTER
       ) {
-        // Hardware Enter reports IME_NULL on Android 13 and earlier, and both key down and key up.
         if (event == null || event.action == KeyEvent.ACTION_DOWN) {
           onSubmit(mapOf("value" to input.text.toString()))
         }
@@ -131,14 +114,12 @@ class T3SecretInputView(context: Context, appContext: AppContext) : ExpoView(con
     )
   }
 
-  /** Applies JS state without echoing it back, and without moving the caret on equal values. */
   fun setValue(value: String) {
     val echoed = unechoed.indexOf(value)
     if (echoed >= 0) {
       repeat(echoed + 1) { unechoed.removeFirst() }
       return
     }
-    // A value JS chose itself, such as clearing after a save.
     unechoed.clear()
     if (input.text.toString() == value) return
     applyingValue = true
@@ -147,7 +128,6 @@ class T3SecretInputView(context: Context, appContext: AppContext) : ExpoView(con
     applyingValue = false
   }
 
-  /** Swapping the transformation re-sets the text, so it neither echoes to JS nor moves the caret. */
   fun setRevealed(revealed: Boolean) {
     val method = if (revealed) null else PasswordTransformationMethod.getInstance()
     if (input.transformationMethod == method) return

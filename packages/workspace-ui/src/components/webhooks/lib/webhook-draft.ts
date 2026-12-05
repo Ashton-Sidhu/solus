@@ -17,13 +17,6 @@ import {
 } from '@solus/contracts/webhooks'
 import type { AppDescriptor } from '@solus/contracts/apps'
 
-/**
- * The webhook editor's draft (docs/plans/webhooks.md §3.6, §3.7): plain text
- * fields with no defaults. An empty choice stays empty until the user picks one,
- * so a save never sends a value the user did not choose. Secrets are never read
- * back: an empty secret field on an update keeps the stored secret when the
- * scheme stays the same.
- */
 
 export type FilterOp = WebhookFilter['op']
 export type ReasoningEffort = Extract<WebhookAction, { type: 'start_session' }>['reasoningEffort']
@@ -39,7 +32,6 @@ export interface ValueSourceDraft {
 export interface VerificationDraft {
   scheme: '' | WebhookVerificationScheme
   algorithm: string
-  /** Typed by the user in this edit only; never filled from the host. */
   secret: string
   secretEncoding: '' | 'text' | 'base64'
   publicKey: string
@@ -51,7 +43,6 @@ export interface VerificationDraft {
   hasTimestamp: boolean
   timestampSource: ValueSourceDraft
   timestampTolerance: string
-  /** The value source of the `token` and `jwt` schemes. */
   source: ValueSourceDraft
   issuer: string
   audience: string
@@ -62,7 +53,6 @@ export interface VerificationDraft {
 export interface FilterDraft {
   path: string
   op: '' | FilterOp
-  /** One value, or for `in` several values separated by commas. */
   value: string
 }
 
@@ -79,7 +69,6 @@ export interface ActionDraft {
   useWorktree: boolean
   sessionId: string
   automationId: string
-  /** The app a `call_app` action calls, and the mutation it runs. */
   appId: string
   operation: string
 }
@@ -215,7 +204,6 @@ export function emptyActionDraft(id: string): ActionDraft {
   }
 }
 
-/** The operations a `call_app` action can run: the mutations of the app's active version. A query writes nothing, so a delivery has no use for it. */
 export function appMutationNames(descriptor: AppDescriptor | null | undefined): string[] {
   return descriptor?.operations.filter((operation) => operation.kind === 'mutation').map((operation) => operation.name) ?? []
 }
@@ -271,7 +259,6 @@ export function draftFromWebhook(webhook: Webhook): WebhookDraft {
   }
 }
 
-// ─── Draft to input ───
 
 function sourceFromDraft(draft: ValueSourceDraft, what: string): DraftResult<WebhookValueSource> {
   if (draft.kind === 'bearer') return { ok: true, value: { kind: 'bearer' } }
@@ -347,11 +334,6 @@ function verificationError(scheme: WebhookVerificationScheme): string {
   }
 }
 
-/**
- * The verification to send. `storedScheme` is the saved scheme on an update, or
- * null on a create: a secret scheme needs a typed secret unless the saved one
- * has the same scheme.
- */
 export function verificationFromDraft(draft: VerificationDraft, storedScheme: WebhookVerificationScheme | null): DraftResult<WebhookVerificationInput> {
   const candidate = verificationCandidate(draft)
   if (!candidate.ok) return candidate
@@ -394,7 +376,6 @@ function actionCandidate(draft: ActionDraft, filters: WebhookFilter[]): WebhookA
       }
     case 'send_to_session': return { ...base, type: 'send_to_session', sessionId: draft.sessionId.trim() }
     case 'run_automation': return { ...base, type: 'run_automation', automationId: draft.automationId }
-    // A call has no prompt: the mutation gets the request itself, so the template is saved empty.
     case 'call_app': return { ...base, template: '', type: 'call_app', appId: draft.appId, operation: draft.operation }
   }
 }
@@ -459,7 +440,6 @@ export function updateInputFromDraft(draft: WebhookDraft, storedScheme: WebhookV
   }
 }
 
-/** Header lines as `Name: value`, one for each line, for the dry run sample. */
 export function parseHeaderLines(text: string): [string, string][] {
   const headers: [string, string][] = []
   for (const line of text.split('\n')) {
@@ -471,7 +451,6 @@ export function parseHeaderLines(text: string): [string, string][] {
   return headers
 }
 
-/** Which steps of the editor are complete, for their check marks: each is what a save needs from it. */
 export interface CompletedEditorSteps {
   name: boolean
   sender: boolean

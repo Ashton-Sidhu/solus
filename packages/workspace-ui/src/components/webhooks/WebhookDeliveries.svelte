@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The deliveries of one webhook, newest first, with an outcome filter, and
-   *  the detail of one delivery: its request and one row for each action
-   *  (docs/plans/webhooks.md §3.3). Replay runs a stored delivery again. */
   import { untrack } from "svelte";
   import { RotateCcw as ReplayIcon } from "@lucide/svelte";
   import type { Webhook, WebhookDelivery } from "@solus/contracts/webhooks";

@@ -8,16 +8,9 @@ import { appendActivity, newActivity } from './activity'
 import { recordNotification } from '../notifications/store'
 import { hostKeyOf } from '../../host/host-user'
 
-/**
- * A mention is recorded once, when it is first saved (plans/012 §5, plan 004
- * item 13): each person `text` mentions that `previous` did not. An edit that
- * keeps a mention records nothing. Only an organization record has members to
- * mention; the notifications hub reads these rows by the mentioned person.
- */
 export async function recordNewMentions(
   db: Db,
   organizationId: string,
-  /** `title` names the record in the mentioned person's notification. */
   subject: ActivitySubject & { title?: string },
   by: Attribution,
   previous: string,
@@ -28,11 +21,9 @@ export async function recordNewMentions(
   const before = new Set(mentionedPeople(previous).map((mention) => mention.userId))
   for (const { userId: namedId } of mentionedPeople(text)) {
     if (before.has(namedId)) continue
-    // The host's owner, named by their account, is mentioned by their key here (plans/031 D4).
     const mention = { userId: hostKeyOf(namedId) }
     const activity = newActivity({ kind: subject.kind, id: subject.id }, by, threadId ? { kind: 'mentioned', userId: parseUserKey(mention.userId), threadId } : { kind: 'mentioned', userId: parseUserKey(mention.userId) })
     await appendActivity(organizationId, activity, db)
-    // The hub projects the mention for the person it names (plans/015 §5), with the activity's id.
     if (subject.kind === 'session') continue
     await recordNotification(db, {
       organizationId, eventId: `mention:${activity.id}`, activityId: activity.id, recipients: [mention.userId],
@@ -43,11 +34,6 @@ export async function recordNewMentions(
   }
 }
 
-/**
- * The mentions a change to a work's threads first saved: each thread and reply
- * compared with the same message before, by id. A new message is compared with
- * nothing. `by` saved the change, so the mention is theirs.
- */
 export async function recordThreadMentions(
   db: Db,
   organizationId: string,

@@ -60,10 +60,6 @@ export class PullRequestProviderError extends Schema.TaggedError<PullRequestProv
     ]),
     detail: Schema.String,
     retryAt: Schema.optional(Schema.Number),
-    /**
-     * Why the host would not return a repository and what to change, in the reader's terms.
-     * Shown beside that repository in the list; `detail` is about the failed call instead.
-     */
     accessHint: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -76,7 +72,6 @@ export class PullRequestProviderError extends Schema.TaggedError<PullRequestProv
 export interface ProviderChangeRequestWatchFingerprint {
   readonly status: string;
   readonly remarks: string;
-  /** True when `status` changes with every check and mergeability change, so pending work needs no detail read. */
   readonly coversDetail?: boolean;
 }
 
@@ -109,7 +104,6 @@ export interface ProviderChangeRequest {
   readonly labels: ReadonlyArray<PullRequestLabel>;
   readonly reviewDecision?: PullRequestReviewDecision | null | undefined;
   readonly checksState?: PullRequestChecksState | null | undefined;
-  /** Absent where the host has no private change requests or names no visibility. */
   readonly visibility?: PullRequestVisibility;
 }
 
@@ -132,10 +126,8 @@ export interface ProviderChangeRequestSummary {
   readonly checksState?: PullRequestChecksState | null | undefined;
   readonly mergeability?: PullRequestMergeability | undefined;
   readonly rebaseRequired?: boolean | undefined;
-  /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null | undefined;
   readonly headSha?: string | undefined;
-  /** Absent means the read did not report auto-merge state, not that it is off. */
   readonly autoMergeEnabled?: boolean | undefined;
   readonly autoMergeMethod?: PullRequestMergeMethod | undefined;
 }
@@ -160,30 +152,18 @@ export interface ProviderChangeRequestStack {
 export interface ProviderChangeRequestPage {
   readonly items: ReadonlyArray<ProviderChangeRequest>;
   readonly truncated: boolean;
-  /** Offset-paged hosts must include malformed raw rows in their advance count. */
   readonly cursorAdvance?: number;
-  /**
-   * Where a host that can only page from the top carries on: an opaque position past the last
-   * row delivered, handed back as the cursor's `resumeAfter`. Unlike a count of rows it survives
-   * rows above it closing between reads.
-   */
   readonly resumeAfter?: string;
   readonly continues: boolean;
 }
 
 export interface ProviderListCursor {
-  /** Inclusive boundary: equal-time rows can span pages and must not be skipped. */
   readonly updatedBefore: string;
   readonly delivered: number;
-  /**
-   * Rows already handed over at `updatedBefore`. Timestamp-paged hosts can exclude these before
-   * applying their limit so a full page of tied updates does not repeat the same prefix.
-   */
   readonly seenAt?: ReadonlyArray<number> | undefined;
   readonly resumeAfter?: string | undefined;
 }
 
-/** One search spans several repositories, so the rows seen at the boundary name theirs. */
 export interface ProviderAcrossListCursor extends Omit<ProviderListCursor, "seenAt"> {
   readonly seenAt?: ReadonlyArray<ProviderRepositoryNumber> | undefined;
 }
@@ -200,14 +180,9 @@ export interface ProviderBatchedChangeRequest extends ProviderChangeRequest {
 export interface ProviderBatchedChangeRequestPage {
   readonly items: ReadonlyArray<ProviderBatchedChangeRequest>;
   readonly truncated: boolean;
-  /**
-   * Repositories asked about that the page cannot vouch for: its silence about them may be an
-   * omission rather than an empty answer, so the caller reads each on its own.
-   */
   readonly unresolved?: ReadonlyArray<string>;
 }
 
-/** A check as the change request's checks name it; the host finds its log or run from the URL. */
 export interface ProviderCheckReference {
   readonly name: string;
   readonly url: string | null;
@@ -216,7 +191,6 @@ export interface ProviderCheckReference {
 export interface ProviderCheckLog {
   readonly name: string;
   readonly url: string | null;
-  /** Null when the host holds no log for this check; `detail` says why. */
   readonly log: string | null;
   readonly truncated: boolean;
   readonly detail: string | null;
@@ -228,7 +202,6 @@ export interface ProviderCheckRerun {
   readonly detail: string | null;
 }
 
-/** The job id of a GitHub Actions check run, from its run link or its job link. */
 export function gitHubActionsJobId(url: string | null): string | null {
   if (url === null) return null;
   return (
@@ -238,10 +211,8 @@ export function gitHubActionsJobId(url: string | null): string | null {
   );
 }
 
-/** Keeps one minified or progress-bar line from filling the agent's context. */
 const LOG_TAIL_MAX_CHARS = 32_000;
 
-/** The last `lines` lines of a log, where a failure usually is. */
 export function tailLogLines(
   text: string,
   lines: number,
@@ -296,7 +267,6 @@ export interface ProviderChangeRequestActivity {
 
 export interface ProviderDiffSlice {
   readonly patch: string;
-  /** Content was omitted within this slice. */
   readonly truncated: boolean;
   readonly nextCursor: string | null;
   readonly omittedFileStats?: ReadonlyArray<PullRequestOmittedFileStat>;
@@ -315,7 +285,6 @@ export interface ProviderDiffFilePaths {
 
 export interface ProviderFilesViewed {
   readonly files: ReadonlyArray<PullRequestFileViewed>;
-  /** More files exist; missing entries are unknown, not "unviewed". */
   readonly truncated: boolean;
 }
 
@@ -325,18 +294,11 @@ export interface ProviderFileStats {
     readonly additions: number;
     readonly deletions: number;
   }>;
-  /** The host has more files than were read. */
   readonly truncated: boolean;
 }
 
-/**
- * Opaque strings, compared only against one another, where the empty string is the answer for a
- * file the change request deletes rather than a gap. A path is absent only where the read could
- * not say, so a provider converts its host's own absences on the way here.
- */
 export interface ProviderFileRevisions {
   readonly revisions: ReadonlyMap<string, string>;
-  /** All revisions were read and can be reused for other paths. */
   readonly complete?: boolean;
 }
 
@@ -353,7 +315,6 @@ export interface ProviderRepositoryRef {
 
 export interface PullRequestProviderApi {
   readonly withVerifiedCredential?: <A, E, R>(
-    /** `repository` lets a host pick the credential that can reach it. */
     input: { readonly cwd: string; readonly host: string; readonly repository?: string },
     use: (identity: {
       readonly accountId: string;
@@ -370,28 +331,14 @@ export interface PullRequestProviderApi {
   >;
   readonly kind: SourceControlProviderKind;
   readonly capabilities: PullRequestCapabilities;
-  /**
-   * What a reader is told when this host cannot be read on the server: `missing` for no tool or
-   * credential, `unauthenticated` for one the host refused. Absent means a generic sentence.
-   */
   readonly unavailableRequirement?: {
     readonly missing: string;
     readonly unauthenticated: string;
   };
   readonly mergeMessageRewrite?: (message: string) => string;
-  /** Use matching checkout keys instead of `owner/name`. */
   readonly repositoryKey?: (input: { readonly canonicalKey: string }) => string;
-  /**
-   * Names the repository in every request and authenticates by host, so a change request on the
-   * definition's `publicHost` can be read from a project with no checkout of its repository.
-   */
   readonly readsPublicHostWithoutCheckout?: boolean;
-  /** Concurrent summary reads share requests, so callers may keep many in flight. */
   readonly batchesReads?: boolean;
-  /**
-   * Absent means every host detected as this kind is read. A host it refuses is listed as one that
-   * cannot be browsed here, and nothing is sent for it.
-   */
   readonly servesHost?: (host: string) => boolean;
 
   readonly getViewer: (input: {
@@ -405,15 +352,12 @@ export interface PullRequestProviderApi {
       readonly involvement: PullRequestInvolvement;
       readonly viewer: string;
       readonly limit: number;
-      /** Hosts may ignore unsupported search; the caller filters returned rows. */
       readonly query?: string | undefined;
       readonly cursor?: ProviderListCursor | undefined;
-      /** The caller applies any filters the host ignores. */
       readonly filters?: PullRequestListFilters | undefined;
     },
   ) => Effect.Effect<ProviderChangeRequestPage, PullRequestProviderError>;
 
-  /** Newest `limit` rows total across repositories, under one cursor boundary. */
   readonly listChangeRequestsAcross?: (input: {
     readonly cwd: string;
     readonly host: string;
@@ -444,11 +388,6 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<ProviderChangeRequestDetail, PullRequestProviderError>;
 
-  /**
-   * For a provider that holds change request reads of its own: called when the service drops its
-   * reads, so a refresh or a finished turn reaches the host. No scope forgets everything; a scope
-   * without a number forgets the repository's change requests.
-   */
   readonly forgetChangeRequestReads?: (scope?: {
     readonly repository: string;
     readonly number?: number;
@@ -465,15 +404,10 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<ProviderChangeRequestSummary, PullRequestProviderError>;
 
-  /** Null means unknown; an absent method requires full watch reads. */
   readonly getChangeRequestWatchFingerprint?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<ProviderChangeRequestWatchFingerprint | null, PullRequestProviderError>;
 
-  /**
-   * Emits whenever the host says the change request may have changed, and once on connecting.
-   * Ends where the host or account offers no such feed; readers then rely on polling alone.
-   */
   readonly changeRequestEvents?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Stream.Stream<void>;
@@ -494,7 +428,6 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<PullRequestThreadCommentsResult, PullRequestProviderError>;
 
-  /** Read fresh before writes; client permissions may be stale or bypassed. */
   readonly getViewerPermissions: (
     input: ProviderRepositoryRef & {
       readonly number: number;
@@ -511,7 +444,6 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ProviderDiffSlice, PullRequestProviderError>;
 
-  /** Exact changed path pairs, including renames, without fetching patch contents. */
   readonly getDiffFilePaths?: (
     input: ProviderRepositoryRef & {
       readonly number: number;
@@ -534,15 +466,10 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<ProviderFilesViewed, PullRequestProviderError>;
 
-  /** Line counts for every changed file. Optional: a host without one shows no breakdown. */
   readonly getFileStats?: (
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<ProviderFileStats, PullRequestProviderError>;
 
-  /**
-   * A host with no bulk form is still owed one round trip for the batch rather than one per
-   * file, since the point of gathering presses is that the host is asked once.
-   */
   readonly setFilesViewed?: (
     input: ProviderRepositoryRef & {
       readonly number: number;
@@ -550,7 +477,6 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<void, PullRequestProviderError>;
 
-  /** Required for `environment` viewed marks to invalidate them after changes. */
   readonly getFileRevisions?: (
     input: ProviderRepositoryRef & {
       readonly number: number;
@@ -558,14 +484,12 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ProviderFileRevisions, PullRequestProviderError>;
 
-  /** Returns the change request as the host's reply left it, or void when the reply lacks it. */
   readonly runAction: (
     input: ProviderRepositoryRef & {
       readonly number: number;
       readonly action: PullRequestAction;
       readonly stackNumber?: number;
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
-      /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
@@ -573,7 +497,6 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ProviderChangeRequestSummary | void, PullRequestProviderError>;
 
-  /** Tails of the named checks' logs. A check the host holds no log for gets a `detail`. */
   readonly getCheckLogs?: (
     input: ProviderRepositoryRef & {
       readonly checks: ReadonlyArray<ProviderCheckReference>;
@@ -581,12 +504,10 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ReadonlyArray<ProviderCheckLog>, PullRequestProviderError>;
 
-  /** Re-runs the named checks' jobs. A check the host cannot re-run gets a `detail`. */
   readonly rerunChecks?: (
     input: ProviderRepositoryRef & { readonly checks: ReadonlyArray<ProviderCheckReference> },
   ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestProviderError>;
 
-  /** Requires edit capability and at least one field. */
   readonly updateChangeRequest?: (
     input: ProviderRepositoryRef & {
       readonly maintainerCanModify?: boolean | undefined;
@@ -615,16 +536,13 @@ export interface PullRequestProviderApi {
       readonly verdict: PullRequestReviewVerdict;
       readonly body: string;
       readonly comments: ReadonlyArray<PullRequestReviewCommentDraft>;
-      /** Hosts that can pin a review to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
     },
   ) => Effect.Effect<void, PullRequestProviderError>;
 
-  /** Exclude the author using host-specific account identities. */
   readonly listReviewerCandidates: (
     input: ProviderRepositoryRef & {
       readonly number: number;
-      /** Asks the host to search past its first page of candidates. */
       readonly query?: string | undefined;
     },
   ) => Effect.Effect<PullRequestReviewerCandidateList, PullRequestProviderError>;
@@ -644,26 +562,14 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & { readonly number: number },
   ) => Effect.Effect<PullRequestLabelCandidateList, PullRequestProviderError>;
 
-  /**
-   * The labels a repository offers, for narrowing a listing by. `query` narrows by name as far as
-   * the host can; the caller still matches the answer against it.
-   */
   readonly listRepositoryLabels?: (
     input: ProviderRepositoryRef & { readonly query?: string | undefined },
   ) => Effect.Effect<ProviderFilterOptionPage<PullRequestLabel>, PullRequestProviderError>;
 
-  /**
-   * People who could have opened a change request in the repository, for narrowing a listing by
-   * author. A host that can only search its whole user base answers from that.
-   */
   readonly searchRepositoryAuthors?: (
     input: ProviderRepositoryRef & { readonly query?: string | undefined },
   ) => Effect.Effect<ProviderFilterOptionPage<PullRequestActor>, PullRequestProviderError>;
 
-  /**
-   * Issues and change requests a composer can reference, recently updated first. A numeric
-   * `query` also finds that number exactly; other text matches titles as far as the host can.
-   */
   readonly searchRepositoryReferences?: (
     input: ProviderRepositoryRef & {
       readonly query?: string | undefined;
@@ -690,7 +596,6 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<void, PullRequestProviderError>;
 
-  /** `subjectId` is the conversation's remark ID; absent targets the change request description. */
   readonly setReaction: (
     input: ProviderRepositoryRef & {
       readonly number: number;

@@ -1,12 +1,3 @@
-/*
- * One popover, one row grammar. Categories and items differ only by their
- * leading glyph and trailing slot; the trailing slot carries exactly one thing
- * per row kind — a count on a category, freshness or state on an item.
- *
- * Building rows is pure: the controller collects the indexes, this decides what
- * the menu shows. Every zero-result state still produces a row, so no query,
- * however typed, can produce an empty popover.
- */
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import type { ProjectEntry } from "@solus/contracts/types";
 import type { User } from "@solus/contracts/user";
@@ -20,38 +11,22 @@ import { rank, highlightParts, type Ranked, type TitlePart } from "./rank";
 import type { Trigger } from "./trigger";
 
 export interface MenuItem {
-  /** Stable row identity for keying. */
   id: string;
   title: string;
-  /** Ellipsised secondary text — status, path, trigger summary. */
   meta: string;
-  /** Trailing slot: freshness or state. Never set alongside a count. */
   when: string;
   icon: string;
-  /** A person row: their avatar stands in the glyph's place. */
   user?: User;
-  /** A code-host account row: its avatar stands in the glyph's place. */
   account?: CodeHostAccount;
-  /** Names you can type are mono; prose titles are not. */
   mono: boolean;
   monoMeta: boolean;
-  /** What accepting this row puts in the composer. */
   token: ReferenceToken;
-  /** Absolute directory used only to browse deeper with Tab. */
   directoryPath?: string;
-  /** Set on `/` rows the host may need to execute rather than insert. */
   command?: SlashCommand;
-  /** Set on the `/` menu's MCP rows: accepting starts the prompt or its server's sign-in. */
   mcpPrompt?: McpPromptChoice;
-  /** Present for `#` rows so the metadata pass can match the noun. */
   kindNoun?: string;
   refKind?: RefKind;
-  /** An MCP resource row: accepting it attaches the resource, or opens the
-   *  argument form of a template, so `token` is never inserted
-   *  (docs/plans/mcp-first-class.md §11.3). */
   resource?: { entry: IntegrationResource | IntegrationResourceTemplate; serverSlug: string };
-  /** Extra context shown only for the selected row. Kept out of the compact
-   *  result geometry so large indexes remain quick to scan. */
   preview?: string;
 }
 
@@ -72,7 +47,6 @@ export type MenuRow =
       key: string;
       item: MenuItem;
       parts: TitlePart[];
-      /** Show the kind noun ahead of the metadata, in cross-kind bands. */
       showKind: boolean;
     }
   | {
@@ -81,11 +55,9 @@ export type MenuRow =
       title: string;
       meta: string;
       icon: string;
-      /** What ⏎ does here: widen the search, or leave the scope. */
       action: "clear" | "back";
     };
 
-/** Rows the caret can land on. Labels and the header row are skipped. */
 export type SelectableRow = Extract<
   MenuRow,
   { type: "category" | "item" | "deadEnd" }
@@ -95,35 +67,23 @@ export function isSelectable(row: MenuRow): row is SelectableRow {
   return row.type === "category" || row.type === "item" || row.type === "deadEnd";
 }
 
-/** Slash commands read as one typed token (`/clear`), not an icon and label. */
 export function inlineTitlePrefix(row: SelectableRow): string {
   return row.type === "item" && row.item.token.kind === "slash" ? "/" : "";
 }
 
 export interface RowInput {
   trigger: Trigger;
-  /** `/` channel. Already filtered to what this provider offers. */
   commands: MenuItem[];
-  /** The `/` channel's MCP band: prompts, then the servers that need a sign-in. */
   mcpPrompts?: MenuItem[];
-  /** `@` channel, split into the two bands. */
   openFiles: MenuItem[];
   projects?: MenuItem[];
   worktreeFiles: MenuItem[];
-  /** Total files searchable, for the band's count hint. */
   worktreeFileCount: number | null;
-  /** The caller's MCP resources, matched here; no request runs for a keystroke. */
   mcpResources?: MenuItem[];
-  /** `#` channel, per category, each already in recency order. */
   byKind: Record<RefKind, MenuItem[]>;
-  /** What the current conversation's task is linked to, newest link first. */
   linked: MenuItem[];
-  /** That task's short name, shown as the band's hint. */
   linkedLabel: string;
-  /** Workspace totals shown in the trailing slot of a category row. */
   counts: Record<RefKind, number>;
-  /** Categories whose host is still reading them into its index for the first
-   *  time: their count is not a total yet, so it must not read as one. */
   indexingKinds?: ReadonlySet<RefKind>;
 }
 
@@ -144,7 +104,6 @@ function formatCount(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-/** "5" when everything fits, "5 of 23" when the band is capped. */
 function bandHint(total: number, cap: number): string {
   return total > cap ? `${cap} of ${total}` : String(total);
 }
@@ -182,7 +141,6 @@ export function buildRows(input: RowInput): MenuRow[] {
 
 function commandRows(input: RowInput): MenuRow[] {
   const matches = rank(uniqueItemsById(input.commands), input.trigger.query);
-  // MCP prompts come from servers, so they sit under their own label, after the commands.
   const mcp = rank(input.mcpPrompts ?? [], input.trigger.query);
   if (matches.length === 0 && mcp.length === 0)
     return [
@@ -204,10 +162,6 @@ function commandRows(input: RowInput): MenuRow[] {
   ];
 }
 
-/** A file row shows its name as the title and its folder as the meta. A
- *  Windows host sends `\` separators, so the split accepts both. `label` is
- *  what the row shows when it differs from the path the mention writes:
- *  `<folder>/<path in it>` for a file in another folder of the session. */
 export function fileMenuItem(path: string, isDir: boolean, directoryPath?: string, label?: string): MenuItem {
   const trimmed = (label ?? path).replace(/[\\/]$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
@@ -225,7 +179,6 @@ export function fileMenuItem(path: string, isDir: boolean, directoryPath?: strin
   };
 }
 
-/** A project row inserts a folder link and leaves the file search roots alone. */
 export function projectMenuItem({ folderName, path }: Pick<ProjectEntry, "folderName" | "path">): MenuItem {
   return {
     id: `project:${path}`,
@@ -244,7 +197,6 @@ function fileRankQuery(query: string): string {
   return slash >= 0 ? query.slice(slash + 1) : query;
 }
 
-/** An MCP resource as an `@` row: its name, and its server and URI to match on. */
 export function resourceMenuItem(entry: IntegrationResource, server: { name: string; slug: string }): MenuItem {
   const title = entry.title ?? entry.name;
   return {
@@ -260,7 +212,6 @@ export function resourceMenuItem(entry: IntegrationResource, server: { name: str
   };
 }
 
-/** An MCP resource template as an `@` row: accepting it opens the argument form, then attaches what the values name. */
 export function resourceTemplateMenuItem(entry: IntegrationResourceTemplate, server: { name: string; slug: string }): MenuItem {
   const title = entry.title ?? entry.name;
   return {
@@ -276,7 +227,6 @@ export function resourceTemplateMenuItem(entry: IntegrationResourceTemplate, ser
   };
 }
 
-/** `@<slug>:<query>` names one server: only its resources show. */
 function resourceScope(query: string, resources: MenuItem[]): { slug: string; query: string } | null {
   const match = /^([a-z0-9][a-z0-9-]*):(.*)$/.exec(query);
   if (!match || !resources.some((item) => item.resource?.serverSlug === match[1])) return null;
@@ -310,9 +260,6 @@ function fileRows(input: RowInput): MenuRow[] {
   }
   const rankQuery = fileRankQuery(query);
   const open = rank(input.openFiles, rankQuery);
-  // searchFiles already returns the complete page in match-score order. Keep
-  // that page intact: a second client-side fuzzy pass both capped the old full
-  // list and discarded path matches that fff had deliberately returned.
   const worktree = rank(input.worktreeFiles, "");
   const rows: MenuRow[] = [];
 
@@ -374,8 +321,6 @@ function drilledRows(input: RowInput, kindKey: RefKind): MenuRow[] {
       icon: kind.icon,
     },
   ];
-  // An empty drill preserves the index's recency order, so do not allocate and
-  // rank thousands of results that cannot enter the first visible page.
   const candidates = query
     ? input.byKind[kind.key]
     : input.byKind[kind.key].slice(0, MAX_DRILLED);
@@ -391,10 +336,6 @@ function drilledRows(input: RowInput, kindKey: RefKind): MenuRow[] {
     });
     return rows;
   }
-  // The full category stays in the ranking input, but only a viewport-sized
-  // page becomes DOM. Rendering thousands of session buttons made opening an
-  // empty drill block the composer even though all but a handful were hidden
-  // below the scroll fold. A narrower query can still reach every item.
   rows.push(
     ...matches
       .slice(0, MAX_DRILLED)
@@ -433,8 +374,6 @@ function referenceRootRows(input: RowInput): MenuRow[] {
   const matchedKinds = categories.map((kind) => kind.key);
   let matches = rank(allReferences(input), query);
 
-  // Naming a category is also a way to ask for everything in it, so its members
-  // join the results even when the query matches none of their own text.
   if (matchedKinds.length > 0) {
     const seen = new Set(matches.map((match) => match.item.id));
     allReferences(input).forEach((item, index) => {
@@ -501,9 +440,6 @@ function referenceRootRows(input: RowInput): MenuRow[] {
   return rows;
 }
 
-/** No query: the six categories, then what this conversation's task is linked
- *  to, then what you last touched across all of them. The categories keep the
- *  top of the menu because they are the fixed shape a user navigates by. */
 function referenceBrowseRows(input: RowInput): MenuRow[] {
   const rows: MenuRow[] = KINDS.map((kind) => ({
     type: "category",
@@ -520,7 +456,6 @@ function referenceBrowseRows(input: RowInput): MenuRow[] {
       type: "label",
       key: "linked",
       label: "Linked",
-      // The task's name, and the cap when there is more than the band shows.
       hint:
         input.linked.length > MAX_LINKED
           ? `${input.linkedLabel} · ${bandHint(input.linked.length, MAX_LINKED)}`
@@ -557,12 +492,6 @@ function referenceBrowseRows(input: RowInput): MenuRow[] {
   return rows;
 }
 
-/*
- * The grey completion drawn ahead of the caret. Offered only when the selected
- * row's title — or, for a category, its slug — starts with the query, so it
- * always equals the text pressing → produces. Category ghosts carry the
- * trailing `/` for the same reason.
- */
 export function ghostFor(row: SelectableRow | null, query: string): string {
   if (!row) return "";
   if (row.type === "category") {
@@ -579,14 +508,6 @@ export function ghostFor(row: SelectableRow | null, query: string): string {
     : "";
 }
 
-/**
- * The opening prompt drawn under the list for the selected session.
- *
- * Offered only inside the sessions category, where every row is a session and
- * the block is plainly about the highlighted one. In a mixed band — browse,
- * Recent, best matches — it sits rows away from its subject and reads as a
- * stray paragraph of someone else's conversation.
- */
 export function sessionPreviewFor(
   trigger: Trigger,
   row: SelectableRow | null,
@@ -596,7 +517,6 @@ export function sessionPreviewFor(
   return row.item.preview ?? "";
 }
 
-/** Metadata shown on a row, prefixed with its noun in cross-kind bands. */
 export function rowMeta(item: MenuItem, showKind: boolean): string {
   if (!showKind || !item.refKind) return item.meta;
   const noun = KIND_NOUN[item.refKind];

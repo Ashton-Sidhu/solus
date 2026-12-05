@@ -8,12 +8,12 @@
 - **Surfaces read stores and shell facts, never the tab strip.** The board surfaces (`tasks/`, `work/`, `workspace/`, `document-shell/`, `diagram/`, `session/record/`, `insights/`) are mounted by desktop, web, and phone. To reach a session they use a context command — `revealSession`, `sessionForHostSession`, `activeSession` — not `tabs`, `tabOrder`, `activeTabId`, `selectTab`, or `tabIdForHostSession`. The record surfaces (the task, pull request, and works boards; a task, a work, a session record; and the transcript and markdown they render) read `getSurfaceContext()` and ask its `workspace` before a workspace-only command, so a record renders when the only connection is the organization's Solus API (`docs/plans/cloud-console-native-pages.md` §4 and §9; `cloud-service-model.md` §15 "One door"). `bun run lint:surfaces` enforces both. Leaves (rows, chips, cards, renderers) take props alone.
 - `lib/` is colocated per-feature. Only cross-feature utils go in `src/renderer/lib/`.
 - Flag any file > 600 lines in review. Hard-split > 1000 lines.
-- **A list menu filters its own rows.** Every `Command.Root` sets `shouldFilter={false}` and filters with `matchesSearch` (`lib/search-match.ts`). The command's own filter sorts rows by moving their DOM nodes, and a keyed `{#each}` then leaves stale rows on screen. `tests/unit/menu-search-filter.test.ts` enforces it.
+- **A list menu filters its own rows.** Every `Command.Root` sets `shouldFilter={false}` and filters with `matchesSearch` (`lib/search-match.ts`). The command's own filter sorts rows by moving their DOM nodes, and a keyed `{#each}` then leaves stale rows on screen.
 - `SvelteMap` / `SvelteSet` for reactive maps/sets. Use `$effect` only when `$derived` genuinely can't — no exceptions.
 
 ## When a token "looks wrong", check whether it ever applied
 
-A class can be defined correctly and still never reach the DOM — no build error, no warning, nothing in the markup. Read the compiled class list before re-tuning a value. `bun run test:unit` guards these; `lib/utils.test.ts` explains each.
+A class can be defined correctly and still never reach the DOM — no build error, no warning, nothing in the markup. Read the compiled class list before re-tuning a value.
 
 - **Custom `@theme` keys are invisible to tailwind-merge.** It guesses the property group of anything outside Tailwind's stock scales — usually colour — and deletes the class against a same-prefix neighbour. `text-menu` was dropped by the `text-(--solus-text-secondary)` beside it on every menu row. Register the key in `twMergeConfig` in `lib/tw.ts`, and import `cn`/`tv` from there — never from `tailwind-merge`/`tailwind-variants`, which shadcn-svelte generates on every `add`.
 - **A breakpoint- or `!`-prefixed class is its own merge group.** A primitive's `md:text-sm` or `text-xs!` survives a call site's `text-[…]` and then wins the cascade, so the call site's size never applies. Write primitive *defaults* unprefixed and un-`!`; where a primitive legitimately re-sizes at a breakpoint (`Popover.Content` has `lg:text-base`), the call site must restate its own size at that breakpoint too.
@@ -59,7 +59,7 @@ Two traps when you declare a container:
 1. **Compute the floor.** What must survive at the narrowest legal width? For the composer that is text well + mic + send ≈ 9rem. Below the floor the surface is absent, not degraded.
 2. **Declare a ladder upward from the floor** — an ordered list of what drops at which container width, widest rung first. Declared, not arbitrated: flexbox decides who shrinks, and it decides badly.
 3. **Hide, never unmount.** `@max-[30rem]/composer:hidden`, per the mount-once rule below. A control that unmounts loses its state and re-mounts on every drag frame.
-4. **Check for `zoom`.** `zoom` puts an element in a different coordinate space from the container querying it, so a ladder written against the container fires at the wrong widths. Prefer the `text-workspace-chrome` rung (ADR-0013) over scaling a row with `zoom`.
+4. **Check for `zoom`.** `zoom` puts an element in a different coordinate space from the container querying it, so a ladder written against the container fires at the wrong widths. Prefer the `text-workspace-chrome` rung over scaling a row with `zoom`.
 5. **Check the portalled menu too.** A `w-[452px]` dropdown anchored in a 356px pane is the same bug one layer out. Use `w-[min(<n>rem,calc(100vw-2rem))]`.
 6. **Assert the intent.** A layout test that only pins class strings cannot fail when the rule changes. Assert the thing that matters — e.g. that no ancestor of the send button carries a hide rule at any rung.
 

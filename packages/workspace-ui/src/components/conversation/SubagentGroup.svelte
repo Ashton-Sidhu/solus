@@ -14,11 +14,6 @@
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
 
-  /**
-   * §18 — the sub-agents one turn launches, as T3 Code shows them. A lone agent
-   * is one flat row. Several fold behind one header: their avatars stacked, the
-   * count, a status line, and the time. Opening it lists one row per agent.
-   */
   interface Props {
     messages: Message[];
     tabId: string;
@@ -26,7 +21,6 @@
   }
   let { messages, tabId, skipMotion = false }: Props = $props();
 
-  /** Avatars the header stacks before it counts the rest. */
   const STACKED_AVATARS = 3;
 
   const session = getWorkspaceContext();
@@ -62,7 +56,6 @@
     return { row, link: links[index], elapsed: elapsedMs !== null && elapsedMs > 0 ? formatActivityDuration(elapsedMs) : "" };
   }));
 
-  // Folded until the reader opens it, the same as T3 Code.
   const disclosure = getTranscriptDisclosure();
   const view = $derived(disclosure.forKey(`subagents:${messages[0]?.id}`));
   const expanded = $derived(view.openedByUser === true);
@@ -70,7 +63,6 @@
 
 {#if !isBatch}
   <div class="py-1 {skipMotion ? '' : 'animate-msg-in-side'}">
-    <!-- The transcript card's surface: its fill, radius, and quiet ring. -->
     <div
       class="rounded-(--tx-card-radius) bg-(--solus-tx-card-bg) p-1 shadow-[shadow:var(--solus-tx-quiet-shadow)]"
     >
@@ -78,8 +70,6 @@
     </div>
   </div>
 {:else}
-  <!-- The shared card shell, so the header, caret, and rail match every other
-       transcript card. Opening it lists one row per agent. -->
   <TranscriptCard
     {title}
     {expanded}

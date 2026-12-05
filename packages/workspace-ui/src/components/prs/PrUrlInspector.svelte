@@ -4,8 +4,6 @@
   import * as Popover from '../ui/popover';
   import { Button } from '../ui/button';
   import { Input } from '../ui/input';
-  /** Opens one pull request by its URL in the page's panel. `onOpen` rejects
-   *  with the message to show under the field. */
   let { onOpen }: { onOpen: (url: string) => Promise<void> } = $props();
   let url = $state('');
   let pending = $state(false);
@@ -43,7 +41,6 @@
 }}>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <!-- Match the Refresh chip's height. Hide the label in a narrow pane. -->
       <button
         {...props}
         type="button"

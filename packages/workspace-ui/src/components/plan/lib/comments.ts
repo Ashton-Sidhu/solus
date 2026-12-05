@@ -7,8 +7,6 @@ export function prosePosToTextOffset(
   editor: Editor,
   prosePos: number,
 ): number {
-  // Offset into the same flattened text model a highlight's quote is found in
-  // (blocks joined by a single space). PM's `textBetween` already produces it.
   return editor.state.doc.textBetween(0, prosePos, " ").length;
 }
 
@@ -46,11 +44,6 @@ export function textBetweenIdxToPos(
   return result;
 }
 
-/**
- * Every element of a thread's highlight. Local and external highlights are
- * both decorations, split at every node boundary they cross, so a thread can
- * own several.
- */
 export function findMarkElements(
   scrollContainer: HTMLDivElement | null,
   commentId: string,
@@ -63,7 +56,6 @@ export function findMarkElements(
   ];
 }
 
-/** The opening element of a thread's highlight — the line its card sits on. */
 export function findMarkElement(
   scrollContainer: HTMLDivElement | null,
   commentId: string,
@@ -71,7 +63,6 @@ export function findMarkElement(
   return findMarkElements(scrollContainer, commentId)[0] ?? null;
 }
 
-/** Briefly pulse a comment mark to draw the eye to it. */
 export function flashMark(mark: HTMLElement): void {
   mark.classList.remove("plan-comment-flash");
   void mark.offsetWidth;
@@ -79,9 +70,6 @@ export function flashMark(mark: HTMLElement): void {
   setTimeout(() => mark.classList.remove("plan-comment-flash"), 800);
 }
 
-/** The document's own scroll curve: 240ms of ease-out, short enough to read as
- *  a jump and long enough to say which way the page went. `behavior: "smooth"`
- *  is the browser's duration, which is neither. */
 const SCROLL_MS = 240;
 
 function animateScrollBy(el: HTMLElement, delta: number): void {
@@ -100,10 +88,6 @@ function animateScrollBy(el: HTMLElement, delta: number): void {
   requestAnimationFrame(step);
 }
 
-/**
- * Bring a mark to a third of the reading viewport — not to the top, where the
- * line you were sent to has nothing above it to read it in context.
- */
 export function scrollAndFlashMark(
   scrollContainer: HTMLDivElement,
   mark: HTMLElement,

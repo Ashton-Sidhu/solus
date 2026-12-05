@@ -22,8 +22,6 @@
 
   const binaryPreview = $derived(file.kind === "binary" ? protectedPreviewKind(file.path) : null);
 
-  // Media loads from a URL the host signs, on every client alike. Previewable
-  // binary files (ZIP, Office, OpenDocument, EPUB) use a signed checkout download URL.
   const request = $derived<HostMediaRequest | null>(
     file.kind === "media"
       ? { serverId, path: file.path }

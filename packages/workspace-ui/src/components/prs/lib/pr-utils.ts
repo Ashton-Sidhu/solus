@@ -32,7 +32,6 @@ interface PrFacetContext {
   checksState: (pr: PullRequest) => 'passing' | 'pending' | 'failing' | null
 }
 
-/** Applies only filters backed by facts present on every loaded list row. */
 export function filterPrFacets(
   items: PullRequest[],
   selection: PrFacetSelection,
@@ -81,18 +80,14 @@ export interface PrStatusBadge {
   tone: string
 }
 
-/** An open pull request a failing required check holds back. It reads as
- *  merge conflicts do: it cannot merge until someone acts. */
 export const REQUIRED_CHECKS_FAILING_BADGE: PrStatusBadge = {
   label: 'Required checks failing',
   Icon: WarningCircleIcon,
   tone: 'var(--solus-art-negative)',
 }
 
-/** Status chip facts for a PR — shared by the PRs page sidebar and the PR
- *  review activity rail. */
-/** A linked pull request the code host says does not exist. The link stays
- *  until someone removes it. */
+
+
 export const PR_NOT_FOUND_BADGE: PrStatusBadge = {
   label: 'Not found',
   Icon: WarningCircleIcon,
@@ -129,8 +124,6 @@ export function filterPrs(
   stateFilter: PrStateFilter,
 ): PullRequest[] {
   return items.filter((pr) => {
-    // "Closed" includes merged: the server's closed fetch returns merged PRs
-    // (remapped to state 'merged'), and the tab counts group them as closed.
     if (stateFilter === 'open' && pr.state !== 'open') return false
     if (stateFilter === 'closed' && pr.state === 'open') return false
     return matchesPrText(pr, query)
@@ -142,15 +135,10 @@ export function sortPrs(items: PullRequest[], mode: PrSortMode): PullRequest[] {
 }
 
 export interface PrInboxFacts {
-  /** Open PRs in the loaded page. Counted from `items` rather than the tab
-   *  filter so switching to Closed/All doesn't restate them as "open". */
   openCount: number
-  /** Null until the first list fetch lands, so the header never claims a sync
-   *  that hasn't happened. */
   syncedLabel: string | null
 }
 
-/** The facts under the inbox title: how much is open and how fresh the data is. */
 export function prInboxFacts({
   items,
   listLoadedAt,

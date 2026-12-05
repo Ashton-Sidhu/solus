@@ -1,11 +1,6 @@
 import { existsSync, statSync } from 'fs'
 import { join } from 'path'
 
-/**
- * Playwright globalSetup: fail fast if the Electron main bundle hasn't been
- * built. Tests would otherwise hang waiting for `electronApp.firstWindow()`
- * with a cryptic timeout.
- */
 export default async function globalSetup() {
   const mainBundle = join(__dirname, '../../dist/main/index.js')
   const preloadBundle = join(__dirname, '../../dist/preload/index.js')

@@ -10,14 +10,8 @@
   import { openSshAdd } from "./add-machine";
   import type { FoundMachine } from "./lib/discover";
 
-  /** One found machine and the one action that adds it, the same one a drop on
-   *  its map card takes. A host that runs Solus opens its stage, which pairs with
-   *  no code where it can (a host that trusts this network, then SSH) and asks for
-   *  a code last. It also joins the machines added together (`selection`); a WSL
-   *  distro installs Solus; an SSH config machine opens the SSH form, filled in. */
   interface Props {
     machine: FoundMachine;
-    /** Present when the row can be added with others: its box, and how its add went. */
     selection?: { isChosen: boolean; outcome: AddOutcome | undefined; isLocked: boolean; onToggle: (isChosen: boolean) => void };
   }
 

@@ -1,5 +1,4 @@
 import type { Icon } from "@tabler/icons-react-native/types";
-/* Package-root imports eagerly register the entire Tabler icon set in Metro. */
 import IconActivity from "@tabler/icons-react-native/IconActivity";
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
 import IconAlarm from "@tabler/icons-react-native/IconAlarm";
@@ -385,8 +384,6 @@ function AppSymbolView(props: AppSymbolViewProps) {
     return props.fallback ?? null;
   }
 
-  // react-native-svg applies style.transform to its inner path around (0,0), so a
-  // rotated icon draws outside its box. Transform a wrapping View instead.
   const transformed = StyleSheet.flatten(props.style)?.transform !== undefined;
   const icon = (
     <AndroidIcon

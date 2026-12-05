@@ -4,7 +4,6 @@ import { serverConnections, type ServerConnections } from '@solus/client-core/se
 
 export class ProviderInstancesStore {
   constructor(private readonly connections: Pick<ServerConnections, 'apiFor' | 'eventsFor' | 'onReadinessChange'> = serverConnections) {}
-  // Entries are a stable cache. Only client views notify the renderer.
   private readonly clients = new Map<string, ProviderInstancesClient>()
   private readonly subscriptions = new Map<string, () => void>()
   client(serverId: string): ProviderInstancesClient {

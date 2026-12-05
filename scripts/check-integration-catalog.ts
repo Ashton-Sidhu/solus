@@ -1,10 +1,3 @@
-/**
- * The scheduled check of the Solus catalog (docs/plans/mcp-integrations.md
- * §13.5). For every entry it probes the server, as a host does when a person
- * adds it, and asks whether the integrations.sh feed now lists the same URL,
- * so the copy can be deleted. It prints one line per entry and exits non-zero
- * when an entry stopped answering. Run: `bun scripts/check-integration-catalog.ts`.
- */
 import { z } from 'zod'
 import { BUNDLED_SOLUS_CATALOG } from '@solus/contracts/integration-catalog'
 import { probeMcpServer } from '@solus/server/integrations/probe'

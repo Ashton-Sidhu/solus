@@ -19,29 +19,18 @@
   import { adjacentManageSection, manageSectionCounts, manageSectionGroups, manageSectionLabel } from "../lib/app-manage";
   import type { AppProblem } from "../lib/app-view";
 
-  /**
-   * The Manage page of one app (docs/plans/apps.md §9.2): where its owner
-   * operates it. The sections are a plain list under four headings beside the
-   * page in a wide pane, and a dock of icons above it in a narrow one. The
-   * pane decides, never the window.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     state: AppState | undefined;
     problems: AppProblem[];
     section: AppManageSection;
-    /** The page was opened with the keyboard, so it takes the keyboard. */
     takesFocus: boolean;
-    /** A command of the surface runs: Stop, Start, and Delete wait. */
     busy: boolean;
-    /** The app is pinned in the sidebar's places column. */
     pinned: boolean;
     onSelectSection: (section: AppManageSection) => void;
     onToggleStopped: () => void;
     onTogglePinned: () => void;
-    /** Absent for an app with no UI. */
     onOpenApp?: () => void;
     onDelete: () => void;
   }
@@ -49,7 +38,6 @@
 
   const groups = manageSectionGroups();
   const counts = $derived(manageSectionCounts(app, appState, problems));
-  /** The run the Workflows section shows open. The Activity section opens the run of a step's call. */
   let openRunId = $state<string | null>(null);
 
   function openRun(runId: string) {
@@ -57,7 +45,6 @@
     onSelectSection("workflows");
   }
 
-  /** The arrow keys move through the sections, down the list or along the dock. */
   async function handleNavKeydown(event: KeyboardEvent & { currentTarget: HTMLElement }, forward: string, back: string) {
     const delta = event.key === forward ? 1 : event.key === back ? -1 : 0;
     if (delta === 0) return;
@@ -66,13 +53,11 @@
     event.preventDefault();
     const nav = event.currentTarget;
     onSelectSection(next);
-    // The dock's button grows to show the name of the section on screen: focus it once it has.
     await tick();
     nav.querySelector<HTMLElement>(`[data-section="${next}"]`)?.focus();
   }
 </script>
 
-<!-- The figure at the edge of a row: a plain count is quiet, a problem count is in the colour of its tone. -->
 {#snippet countMark(sectionId: AppManageSection)}
   {@const mark = counts[sectionId]}
   {#if mark}
@@ -84,8 +69,6 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 w-full min-w-0 flex-col text-workspace-chrome" data-testid="app-manage">
-  <!-- The dock replaces the section list, not adds to it: it shows at exactly the pane width where the list goes.
-       The section on screen shows its icon and name; every other one is its icon, named by a tooltip. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <nav
     class="flex shrink-0 items-center gap-0.5 overflow-x-auto px-3 pt-3 pb-1 [scrollbar-width:none] @min-[72rem]/pane:hidden [&::-webkit-scrollbar]:h-0"
@@ -135,7 +118,6 @@
   </nav>
 
   <div class="flex min-h-0 flex-1 gap-7 pl-5 @max-[72rem]/pane:pl-0">
-    <!-- The section list. Below 72rem of pane width the dock above replaces it. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <nav
       class="flex w-42 shrink-0 flex-col gap-4.5 overflow-y-auto pt-7 pb-6 @max-[72rem]/pane:hidden"

@@ -38,10 +38,6 @@ export const compareMuseVersions = (current: string, latest: string) =>
     ? compareSemverVersions(comparableMuseVersion(current), comparableMuseVersion(latest))
     : compareSemverVersions(current.replace(MUSE_REVISION, ""), latest.replace(MUSE_REVISION, ""));
 
-/**
- * Mise upgrades a binary it installed. Otherwise only the official launcher owns
- * an update channel; a standalone binary cannot update itself.
- */
 export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
   resolve: Effect.fn("MuseMaintenance.resolve")(function* (context) {
     const manual = {
@@ -63,8 +59,6 @@ export const museMaintenance: ProviderMaintenanceCapabilitiesResolver = {
       return source.includes("muse-code/launcher-") && source.includes("MUSE_SYNC_UPDATE");
     }).pipe(Effect.orElseSucceed(() => false));
     if (!isLauncher) return manual;
-    // The launcher has no `update` subcommand. Its documented launch environment
-    // forces a synchronous refresh of this executable's own installation.
     const updateEnv = {
       ...(context.env.MUSE_CHANNEL ? { MUSE_CHANNEL: context.env.MUSE_CHANNEL } : {}),
       MUSE_NO_AUTO_UPDATE: "0",
@@ -130,7 +124,6 @@ export const enrichMuseSnapshot = Effect.fn("enrichMuseSnapshot")(function* (inp
 }) {
   const { snapshot } = input;
   const options = { enableProviderUpdateChecks: input.enableProviderUpdateChecks };
-  // Mise names the version it would install, so its answer alone counts.
   if (input.maintenanceCapabilities.lookupLatestVersion) {
     return yield* enrichProviderSnapshotWithVersionAdvisory(
       snapshot,

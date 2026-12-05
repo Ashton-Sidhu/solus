@@ -1,16 +1,6 @@
 <script lang="ts">
   import { taskTabs, type TaskTabCounts, type TaskTabId } from "./lib/task-tabs";
 
-  /**
-   * The task page's four sections as a strip, for a pane too narrow to scroll
-   * them past each other without losing the composer at its foot.
-   *
-   * Underlined text tabs, not pills. The strip is the only navigation on the
-   * page at this rung, so it has to read as the page's own spine: four labels
-   * on one 44px band with the current one carrying a 2px seam of brand under
-   * it. A row of filled pills would read as four filters instead, next to the
-   * filter chips the sections below it actually use.
-   */
   interface Props {
     tab: TaskTabId;
     counts: TaskTabCounts;
@@ -39,8 +29,6 @@
       onclick={() => onSelect(spec.id)}
     >
       {spec.label}
-      <!-- Zero is not drawn: an empty section is worth knowing about once, by
-           opening it, not on every glance at the strip. -->
       {#if spec.count}
         <span class="font-mono text-xs tabular-nums opacity-70"
           >{spec.count}</span

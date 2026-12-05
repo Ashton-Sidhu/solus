@@ -7,17 +7,11 @@ import type { DiffFileContentsRequest, DiffScope, IpcContext } from '@solus/cont
 
 type DiffFileApi = Pick<SolusAPI, 'diffFileContents'>
 
-/**
- * Adapt Solus's scope-aware blob loader to @pierre/diffs' lazy hydration
- * contract. Pure renames intentionally omit the old side as required by the
- * library; changed and rename-changed files require both exact patch endpoints.
- */
 export async function loadDiffFiles(
   api: DiffFileApi,
   ctx: IpcContext,
   scope: DiffScope,
   fileDiff: FileDiffMetadata,
-  /** The session folder whose repository holds the file. Absent is the working directory. */
   repositoryPath?: string,
 ): Promise<FileDiffLoadedFiles> {
   const request: DiffFileContentsRequest = {

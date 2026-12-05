@@ -7,9 +7,7 @@ import { resolveFileIcon } from '@solus/client-core/file-icons'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 
 export interface FileRefAttrs {
-  /** Full path as it should be sent to the agent (e.g. `src/foo.ts`, `~/bar`). */
   path: string
-  /** Basename shown inside the token. */
   name: string
 }
 
@@ -42,8 +40,6 @@ export const FileRefExtension = Node.create({
 
   renderHTML({ node, HTMLAttributes }) {
     const name = node.attrs.name || hostPathBaseName(node.attrs.path)
-    // The chip shows the name; a copy reads as the whole path, as a file chip
-    // in a message does, so the rest of the path is copy-only text.
     const parts = fileChipParts(node.attrs.path)
     const isNameInPath = parts.label === name
     const icon = document.createElement('span')
@@ -68,9 +64,6 @@ export const FileRefExtension = Node.create({
     return serializeReferenceToken(fileToken(node.attrs))
   },
 
-  // An atom contributes nothing to a plain-text copy unless it says otherwise,
-  // so a highlighted chip used to vanish from the pasted text. A copied file
-  // reads as its path.
   renderText({ node }) {
     return fileToken(node.attrs).path
   },

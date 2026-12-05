@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
-// The producing tool call restricts each app to its source server.
 const McpAppTarget = {
   threadId: ThreadId,
   itemId: TurnItemId,
@@ -48,7 +47,6 @@ export const McpAppReadResourceResult = Schema.Struct({
 });
 export type McpAppReadResourceResult = typeof McpAppReadResourceResult.Type;
 
-/** Replaces prior context; no content clears it. */
 export const McpAppUpdateModelContextInput = Schema.Struct({
   ...McpAppTarget,
   conversationThreadId: ThreadId,

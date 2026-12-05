@@ -1,14 +1,3 @@
-/**
- * The pre-Svelte boot surface: everything the user can see between the static
- * shell in index.html and App mounting. index.css has not loaded here, so every
- * value is a literal — kept in sync with the `--solus-edge-bg` / accent tokens
- * by hand.
- *
- * The boot splash (`@solus/workspace-ui/lib/boot-splash`) paints a centred mark
- * on the edge background. This module re-renders that same mark, at the same
- * size and centre, and hangs detail beneath it — so a boot failure reads as the
- * splash gaining information rather than a second screen replacing the first.
- */
 
 import { describeConnectionFailure } from '@solus/client-core/connection-display'
 import { BOOT_SPLASH_MARK, BOOT_SPLASH_MARK_SIZE } from '@solus/workspace-ui/lib/boot-splash'
@@ -157,11 +146,6 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#039;')
 }
 
-/**
- * `navigator.clipboard` is unavailable on non-secure origins — which includes
- * the web client served over plain http on a LAN, exactly where a connection
- * failure is most likely. Mirrors the fallback in `ui/CopyButton.svelte`.
- */
 async function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text)
@@ -183,8 +167,6 @@ function copyTraceButton(raw: string): HTMLButtonElement {
   button.className = 'solus-boot-copy'
   button.textContent = 'Copy'
   button.addEventListener('click', (event) => {
-    // The button lives inside <summary>, where a click would otherwise toggle
-    // the disclosure shut on the way to the clipboard.
     event.preventDefault()
     event.stopPropagation()
     void copyText(raw).then(() => {
@@ -199,14 +181,8 @@ function copyTraceButton(raw: string): HTMLButtonElement {
   return button
 }
 
-/** Gap between the mark and its detail, matching `.solus-boot-detail`'s top. */
 const DETAIL_GAP_PX = 28
 
-/**
- * Builds the scene once and refills it thereafter. Re-creating the whole tree on
- * every status change would replay the entrance and snap the anchor back to the
- * shell's centre mid-transition.
- */
 function mountScene(root: HTMLElement, content: string): HTMLElement {
   ensureBootStyles()
   if (!root.querySelector('.solus-boot-anchor')) {
@@ -224,9 +200,6 @@ function mountScene(root: HTMLElement, content: string): HTMLElement {
   const detail = anchor.querySelector<HTMLElement>('.solus-boot-detail')!
   detail.innerHTML = content
 
-  // Lift the anchor by half the detail block so mark + detail read as one
-  // centred group. Measured after paint, because the height depends on how many
-  // lines the copy wrapped to.
   requestAnimationFrame(() => {
     anchor.style.setProperty('--solus-boot-lift', `${(DETAIL_GAP_PX + detail.offsetHeight) / 2}px`)
     detail.dataset.shown = 'true'
@@ -234,11 +207,6 @@ function mountScene(root: HTMLElement, content: string): HTMLElement {
   return detail
 }
 
-/**
- * The terminal state. Deliberately still: a spinner here would animate exactly
- * like a connection that is still working, which is what the old boot error
- * did.
- */
 export function renderFatal(
   root: HTMLElement,
   options: { hostLabel: string; error: unknown },

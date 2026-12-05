@@ -16,12 +16,6 @@ import { sessionDetailAtom } from "../../solus/session-detail";
 import { useSessionContinuation } from "../../solus/session-continuation";
 import { MobileCallout } from "../../solus/UsageSettingsViews";
 
-/**
- * The session's continuation on another host, above the composer (port of T3
- * `ThreadHandoffCard`, #44775), as a prose callout with one line: pending until
- * this turn ends (Keep here), under way, or failed (Try again, Dismiss). A
- * finished one takes the screen to the conversation on the target host.
- */
 export function ContinueOnHostNotice({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   return threadRef ? <ThreadContinuation threadRef={threadRef} /> : null;
 }
@@ -33,7 +27,6 @@ function ThreadContinuation({ threadRef }: { readonly threadRef: ScopedThreadRef
   const navigation = useNavigation();
   const focused = useIsFocused();
   const follow = useEffectEvent(() => {
-    // Another screen the person opened on top is theirs to keep; coming back follows then.
     if (!store || !focused) return;
     const moved = solus.followContinuation(store);
     if (moved) navigation.dispatch(StackActions.replace("Thread", { environmentId: moved.controller.hostId, threadId }));
@@ -44,7 +37,6 @@ function ThreadContinuation({ threadRef }: { readonly threadRef: ScopedThreadRef
     if (continuedAt !== null) follow();
   }, [continuedAt, focused]);
   if (!store || !continuation) return null;
-  // Open on the target: the first time it moves the conversation; after that it opens the one there.
   const targetHostId =
     continuation.state === "continued" ? solus.hostIdForInstallation(continuation.targetHostId) : null;
   const open = targetHostId
@@ -60,7 +52,6 @@ function ContinuationNotice(props: {
   readonly threadRef: ScopedThreadRef;
   readonly continuation: SessionContinuation;
   readonly store: NonNullable<ReturnType<typeof solus.openConversation>>;
-  /** Null when this phone does not reach the target host: then there is no Open. */
   readonly onOpen: (() => void) | null;
 }) {
   const gt = useGT();
@@ -78,7 +69,6 @@ function ContinuationNotice(props: {
     if (failure !== null) Dialog.alert(failureTitle, failure);
   };
 
-  // One line, the same words as desktop and web (`continuationNotice`).
   const kind = continuation.state === "failed" ? "caution" : continuation.state === "continued" ? "note" : "info";
   const failureReason =
     continuation.state === "failed"

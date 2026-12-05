@@ -30,7 +30,6 @@ function samePath(first: string | null, second: string): boolean {
   return first !== null && win32.normalize(first).toLowerCase() === win32.normalize(second).toLowerCase()
 }
 
-/** A Windows global npm prefix has the launcher shim beside node_modules. */
 export function windowsCodexNpmPrefix(realPath: string, files: CodexNpmInstallationFiles = diskFiles): string | undefined {
   const binary = win32.normalize(realPath)
   const root = win32.parse(binary).root

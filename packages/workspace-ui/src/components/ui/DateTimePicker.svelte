@@ -8,22 +8,10 @@
   import { Separator } from "./separator";
   import { TimeField } from "./time-field";
 
-  // Reusable date + time picker. Value is a local "YYYY-MM-DDTHH:MM" string
-  // (the datetime-local format); emits the same on any change.
-  //
-  // shadcn-svelte has no date-picker to install: it documents a composition of
-  // Popover + Calendar + a Button trigger, which is what this is. Two departures
-  // from that recipe, both deliberate. The halves share one border and one focus
-  // ring, split by an inset rule, because they carry one value — the control
-  // says "an instant", not "two settings that happen to sit together". And the
-  // time half is our segmented TimeField rather than the recipe's
-  // `<input type="time">`, whose inner chrome the browser draws and no class of
-  // ours can reach.
   interface Props {
     value: string;
     onChange: (value: string) => void;
     class?: string;
-    /** Show the calendar and time together, without a nested popover. */
     expanded?: boolean;
   }
 
@@ -52,16 +40,6 @@
 </script>
 
 {#snippet calendar()}
-  <!-- The stock calendar is sized for a page form, not for a popover hung
-       off a 28px field. `--cell-size` is only half of it: the head cells,
-       the day cells and the month/year chips each hardcode their own
-       `text-sm`, so a font-size on the root never reaches them and the grid
-       stays page-scale however small the cells get. These are the smallest
-       set of call-site overrides that scale the whole thing — the stock
-       files stay untouched. Horizontal padding runs wider than vertical:
-       shrinking a calendar to fit makes it read as cramped long before it
-       reads as small. On a coarse pointer the cells grow back to a 36px
-       tap target and the day numbers step back up. -->
   <Calendar
     type="single"
     value={calValue}
@@ -122,10 +100,6 @@
       </Popover.Content>
     </Popover.Root>
 
-    <!-- The stock vertical rule is full-height; inside the shell it reads as a
-         seam between two fields rather than one control, so it is inset. A
-         variant-prefixed class is its own merge group, so the override has to
-         restate the orientation selector to displace it. -->
     <Separator orientation="vertical" class="data-[orientation=vertical]:h-4" />
 
     <TimeField

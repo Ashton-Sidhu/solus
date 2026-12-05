@@ -71,7 +71,6 @@ const olderSettledBeforeAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.withLabel(`mobile:older-settled-before:${environmentId}`),
   ),
 );
-// Whether any of these environments leaves older settled threads out, so short queries matter.
 const anyOlderSettledAtom = Atom.family((environmentIdsKey: string) =>
   Atom.make((get) =>
     (JSON.parse(environmentIdsKey) as ReadonlyArray<EnvironmentId>).some(
@@ -91,9 +90,7 @@ const threadSearch = createThreadSearchResultsAtomFamily({
 export interface ComposerPathSearchTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
-  /** The session or draft whose other folders on its host the search includes besides `cwd`. */
   readonly threadId?: string | null;
-  /** A draft reads the roots of its codebase; a started session reads its granted folders. */
   readonly isDraft?: boolean;
   readonly query: string | null;
 }
@@ -159,7 +156,6 @@ export function useComposerPullRequestSearch(input: {
         })
       : null,
   );
-  // Only the host: the URL's full repository path would not match the project's selector.
   const exactEntry = exact.data
     ? { ...exact.data, host: legacyThreadPullRequestKey(exact.data).host }
     : null;
@@ -216,28 +212,19 @@ export function useComposerPullRequestSearch(input: {
   };
 }
 
-/**
- * Server matches for a thread search: message hits, and on environments that leave older settled
- * threads out of the shell, the rows of the best older matches, mounted into the thread list while
- * they show so the caller's own ranking finds them.
- */
 export function useThreadSearch(
   environmentIds: ReadonlyArray<EnvironmentId>,
   query: string,
   scope: ThreadSearchScope = {},
 ): {
   readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
-  /** The query `matches` are for, which lags the typed one while a search runs. */
   readonly query: string;
   readonly isPending: boolean;
-  /** No environment could run the search for the current query, so an empty result is not "no matches". */
   readonly failed: boolean;
 } {
-  // A pasted wall of text searches by its start rather than failing the request.
   const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
   const debouncedQuery = useDebouncedValue(normalizedQuery, THREAD_SEARCH_DEBOUNCE_MS);
   const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(environmentIds)));
-  // Messages need a word of three or more letters; older settled titles match from two.
   const canSearch =
     environmentIds.length > 0 &&
     ((scope.titlesOnly !== true && messageSearchTokens(normalizedQuery).long.length > 0) ||
@@ -251,20 +238,16 @@ export function useThreadSearch(
   );
   const isPending = canSearch && (normalizedQuery !== debouncedQuery || result.isLoading);
   const failed = settledQuery !== null && !result.isLoading && result.failed;
-  // What fast environments returned shows without waiting for a slow one;
-  // callers keep shown rows in place with `nextShownOrder`.
   const ready =
     settledQuery !== null &&
     (!result.isLoading || result.matches.length > 0 || result.rows.length > 0)
       ? { query: settledQuery, matches: result.matches }
       : null;
-  // Kept from earlier renders: React's pattern for information from previous renders.
   const [previous, setPrevious] = useState<SettledThreadSearch | null>(null);
   if (ready !== null && previous?.matches !== ready.matches) setPrevious(ready);
   const visible = canSearch
     ? visibleThreadSearch(normalizedQuery, ready, previous)
     : { query: "", matches: EMPTY_THREAD_SEARCH_MATCHES };
-  // The shown results' rows stay mounted until newer results replace them.
   const shownKey = visible.query === "" ? null : searchKeyOf(visible.query);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the shown search results' rows into the shared thread registry until newer results replace them
   useEffect(() => {
@@ -428,8 +411,6 @@ export function usePaginatedBranches(target: VcsRefTarget) {
 export function useComposerPathSearch(target: ComposerPathSearchTarget) {
   const resolve = useMessages();
   const query = normalizeComposerPathSearchQuery(target.query);
-  // The working directory first, then each other folder on its host, once.
-  // A string key keeps the debounce stable when the folder list is a new array.
   const otherFolders = useSearchFolders({
     environmentId: target.environmentId,
     threadId: target.threadId ?? null,
@@ -488,7 +469,6 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
       : result.data;
 
   return {
-    // Entries from another checkout or folder set must not be offered while the new one is debounced.
     entries: sourceKey !== null ? (shownData?.entries ?? []) : [],
     error:
       !hasTarget || fileAccess.isPending

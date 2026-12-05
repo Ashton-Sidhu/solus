@@ -11,8 +11,6 @@
   const StateIcon = $derived(badge?.Icon ?? GitPullRequestIcon);
 </script>
 
-<!-- One line per pull request keeps a list of several short. The icon's color
-     carries the state; screen readers get it as text. -->
 <span class="flex size-4 shrink-0 items-center justify-center" style:color={badge?.tone ?? "var(--muted-foreground)"} aria-hidden="true">
   <StateIcon size={14} />
 </span>

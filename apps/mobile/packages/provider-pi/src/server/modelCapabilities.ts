@@ -6,7 +6,6 @@ import {
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Predicate from "effect/Predicate";
 
-// xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 export type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number];
@@ -29,7 +28,6 @@ export const EMPTY_PI_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabil
   optionDescriptors: [],
 });
 
-/** Selecting Standard sends no `service_tier`, leaving the endpoint's default. */
 export const PI_STANDARD_SERVICE_TIER = "default";
 
 export function piModelCapabilities(
@@ -64,8 +62,7 @@ function thinkingDescriptor(
   };
 }
 
-// Pi has no service tier concept; provider extensions advertise `serviceTiers` on a model,
-// and T3's injected extension sends the chosen id as the request's `service_tier`.
+
 function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undefined {
   const tiers = recordField(model, "serviceTiers");
   if (!Array.isArray(tiers)) return undefined;

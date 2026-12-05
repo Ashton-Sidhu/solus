@@ -8,17 +8,11 @@
   import HostStateIcon from "./HostStateIcon.svelte";
   import { isZoneFull, routeInUseLabel, machineMatches, machinesByZone, rollup, tileFill, toneOf, ZONES, type FleetMachine, type FleetZoneId, type TileColorMode, type ZoneAnswers } from "./lib/fleet-model";
 
-  /** The map in a narrow pane: the same routes as a tree, with this device
-   *  at the top. A full zone is one row of small tiles that opens the zone. The
-   *  found machines are one row at the end, which opens the Add page. A
-   *  machine known only through a link is a dashed row under your machines
-   *  that connects this device. */
   interface Props {
     machines: FleetMachine[];
     colorMode: TileColorMode;
     query: string;
     foundCount: number;
-    /** Whether each zone's hosts are read yet: a zone not read says so, with Retry when its read failed. */
     answers: ZoneAnswers;
     onRetry: (zone: FleetZoneId) => void;
     onPoint: (serverId: string | null) => void;

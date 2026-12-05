@@ -1,11 +1,3 @@
-<!-- DIVERGED FROM STOCK: the base size inherits instead of pinning `text-sm`.
-     Stock shadcn pins 14px on every primitive, which overrides whatever a
-     surface declares — so a page could set its chrome rung and every button
-     inside it would ignore the instruction. Buttons now take their surface's
-     size, and `#root` in index.css guarantees there is always one to take.
-     The `xs` and `sm` size variants still name a size explicitly: those are
-     deliberate compact affordances, not defaults. Keep this unprefixed and
-     un-`!` so a call site's own size still wins the tailwind-merge group. -->
 <script lang="ts" module>
 	import { cn, type WithElementRef } from "@solus/workspace-ui/lib/utils.js";
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";

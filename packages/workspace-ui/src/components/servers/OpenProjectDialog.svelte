@@ -32,13 +32,9 @@
   const hostKey = formatComboText({ alt: true, code: "KeyH" });
 
   interface Props {
-    /** Runs with the host-absolute path the flow committed to. */
     onOpenProject: (path: string) => void;
-    /** Opens the host-scoped folder browser for the secondary action. */
     onBrowse: () => void;
-    /** A clone that failed after the dialog was dismissed reports here. */
     onBackgroundCloneFailure: (failure: CloneFailure) => void;
-    /** This client's git identity, offered as the prefill for a bare host. */
     localIdentity?: { name: string; email: string } | null;
   }
 
@@ -55,13 +51,9 @@
   let showOutput = $state(false);
   let hostMenuOpen = $state(false);
 
-  // A project lives on a machine: the workspace service is never a destination.
   const machines = $derived(serversStore.executionServers);
   const multiHost = $derived(machines.length > 1);
   const selectedHost = $derived(machines.find((host) => host.id === store.serverId));
-  // GitHub credentials are per-machine, but the question home asks is about
-  // *you* — so the row is gated on this client's sign-in, and a chosen host
-  // that lacks its own token gets a connect panel rather than a dead end.
   const githubAvailable = $derived(
     hosts.runOn?.capabilityRecord?.gitAuth?.github === true,
   );
@@ -74,7 +66,6 @@
     }),
   );
 
-  /** How many rows ↑↓ walk on the current step. */
   const rowCount = $derived.by(() => {
     if (store.step === "home") return rows.length;
     if (store.step === "destination" && store.source === "github") {
@@ -88,7 +79,6 @@
 
   const isGithub = $derived(store.step === "destination" && store.source === "github");
   const isNewProject = $derived(store.source === "new");
-  // The new project step draws its own title, machine, and actions.
   const isNewProjectForm = $derived(store.step === "destination" && isNewProject);
   const rootLabel = $derived(truncateMiddle(abbreviateHome(store.projectsRoot), 22));
   const destination = $derived(store.destinationPreview);
@@ -98,8 +88,6 @@
     if (isNewProject) return "New project";
     return isGithub ? "Get a project from GitHub" : "Clone from a URL";
   });
-  // Each view is sized to its content: the repo list needs room the clone form
-  // does not, and home sits between them.
   const panelWidth = $derived.by(() => {
     if (store.step === "home") return "42rem";
     if (isNewProject) return "35rem";
@@ -112,22 +100,16 @@
     const step = store.step;
     blurActiveTextInputOnMobile();
     if (runtime.shouldSuppressFocus) return;
-    // Home and the destination both have a field; the cloning view has none, so
-    // focus stays on the dialog for Escape to reach it.
     requestAnimationFrame(() =>
       (step === "cloning" ? dialogEl : (inputEl ?? dialogEl))?.focus(),
     );
   });
 
-  // The stream is only useful pinned to its tail; a growing pane that stays at
-  // the top just hides the line you're waiting for.
   $effect(() => {
     void store.logLines.length;
     if (logPaneEl) logPaneEl.scrollTop = logPaneEl.scrollHeight;
   });
 
-  // A failed clone lands back on the form with its output already open, because
-  // the reason is in those lines and nothing else on screen carries it.
   $effect(() => {
     if (store.cloneStatus === "running") showOutput = true;
   });
@@ -165,8 +147,6 @@
         highlightedIndex = 0;
         store.chooseCloneUrl(row.seed);
       } else if (row.kind === "recent") {
-        // A recent is a folder that already exists, so the open reads as one
-        // rather than as a clone that never ran.
         store.openRecent();
         onOpenProject(row.project.path);
       } else if (row.action === "new") {
@@ -193,22 +173,18 @@
   async function submit() {
     if (isNewProject) {
       const path = await store.createProject();
-      // A create that failed keeps the dialog, with the reason in the footer.
       if (path && store.isOpen) onOpenProject(path);
       return;
     }
     if (!store.canSubmit) return;
     const path = await store.clone();
     if (!path) {
-      // A clone that failed after the dialog was dismissed has no form to land
-      // its error on — say so, or the failure is silent.
       if (!store.isOpen && store.cloneFailure) onBackgroundCloneFailure(store.cloneFailure);
       return;
     }
     onOpenProject(path);
   }
 
-  /** "Use it" on an occupied destination: register the checkout the host already has. */
   async function adoptExistingFolder() {
     const path = await store.adoptOccupiedDestination();
     if (!path) return;
@@ -246,23 +222,13 @@
     }
   }
 
-  /**
-   * Bound to the window rather than the dialog: every step swaps the element
-   * that had focus, and a dialog-scoped handler goes deaf the moment focus
-   * lands on the body between them. Capture phase so the global dispatcher
-   * never sees a key this flow has already answered.
-   */
   function handleKeyDown(e: KeyboardEvent) {
-    // The machine menu is a portal of its own; while it is open it owns the keys.
     if (hostMenuOpen) return;
     if (e.key === "Tab") {
       trapFocus(e);
       return;
     }
     if (e.altKey && handleOptionKey(e)) return;
-    // Escape steps back through the flow before it dismisses it, the same way
-    // the command palette leaves a sub-page first. A clone in flight is not
-    // stepped back into — it keeps running, and the tab opens when it lands.
     if (e.key === "Escape") {
       claim(e);
       if (store.step === "home" || store.step === "cloning") close();
@@ -270,9 +236,6 @@
       return;
     }
     if (e.key === "Enter") {
-      // A real button under focus keeps its native Enter — otherwise tabbing to
-      // Cancel and pressing Enter would clone. Option rows stay with the flow:
-      // ↑↓ owns which one Enter means.
       const focused = document.activeElement;
       if (
         focused instanceof HTMLButtonElement &&
@@ -303,15 +266,12 @@
       browseFolder();
       return;
     }
-    // Backspace at an empty field steps back out, the way it walks up a folder
-    // in the picker.
     if (e.key === "Backspace" && !store.stepField && store.step === "destination") {
       claim(e);
       goBack();
     }
   }
 
-  /** ⌥H picks the machine; ⌥F picks the folder a new project goes in. */
   function handleOptionKey(e: KeyboardEvent): boolean {
     if (e.code === "KeyH" && multiHost && store.step !== "cloning" && !store.creatingProject) {
       claim(e);
@@ -326,7 +286,6 @@
     return false;
   }
 
-  /** Only keys the flow acts on are taken; everything else still reaches the field. */
   function claim(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -339,7 +298,6 @@
     return () => window.removeEventListener("keydown", onKeyDown, true);
   });
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => store.isOpen && store.step !== "browse" });
 </script>
 
@@ -388,9 +346,6 @@
           {title}
         </h2>
 
-        <!-- Which machine is never a step, so it is a control that stays
-             reachable from every screen instead. One machine is not a choice,
-             so the chip only appears once there is something to switch to. -->
         {#if multiHost && store.step !== "cloning"}
           <HostMenu
             {machines}
@@ -428,8 +383,6 @@
       </header>
       {/if}
 
-      <!-- One panel that grows into each step rather than four dialogs of
-           different sizes flashing past each other. -->
       <div
         class="min-h-0 overflow-y-auto overscroll-contain
           {hasMeasured
@@ -458,8 +411,6 @@
                   {destination ? abbreviateHome(destination) : rootLabel}
                 </span>
               </div>
-              <!-- A clone reports lines, not percentages, so the bar says "still
-                   going" rather than pretending to know how far along it is. -->
               <div class="relative h-[0.1875rem] overflow-hidden rounded-full bg-muted">
                 <div class="clone-bar absolute inset-y-0 left-0 w-[32%] rounded-full bg-primary"></div>
               </div>
@@ -512,8 +463,6 @@
       {#if store.step === "destination" && !isNewProject}
         <footer class="flex h-14 shrink-0 items-center gap-3 border-t border-border px-4
           max-md:h-auto max-md:flex-wrap max-md:py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom,0))]">
-          <!-- Where the primary button commits, spelled out — the clone lands
-               under the host's projects root unless a folder was chosen. -->
           {#if store.cloneFailure}
             {@const failure = store.cloneFailure}
             <span class="min-w-0 flex-1">
@@ -525,8 +474,6 @@
               </span>
             </span>
             {#if failure.kind === "occupied"}
-              <!-- The folder is probably the very checkout being asked for, so
-                   using it is one click rather than a manual clean-up. -->
               <Button
                 class="shrink-0 px-3.5 text-sm"
                 disabled={store.adoptingProject}

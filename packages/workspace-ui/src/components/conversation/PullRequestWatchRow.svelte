@@ -19,9 +19,6 @@
   } from "@solus/client-core/pull-request-watch-wake";
   import HostNoticeRow from "./HostNoticeRow.svelte";
 
-  /** A pull request watch's wake as a host notice: an eye, the pull request,
-   *  and its news as icons with counts — "#42 ⊗ 2 💬 1". A hover or keyboard
-   *  focus shows the news as one line of words, and a screen reader hears it. */
   let { message, skipMotion = false }: { message: Message; skipMotion?: boolean } = $props();
 
   const wake = $derived(pullRequestWatchWake(message.content));

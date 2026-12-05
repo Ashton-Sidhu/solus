@@ -27,10 +27,6 @@ export function resolveProviderInstanceDisplayName(
 }
 
 export function providerInstanceInitials(label: string): string {
-  // Punctuation separates words so "Codex (hub)" reads CH, not C(. An apostrophe
-  // inside a word stays ("Theo's Codex" is TC); a quoting one does not
-  // ("Codex 'hub'" is CH). A single camel-case word splits at its humps, so
-  // "ClaudeProx" is CP, but "ClaudeProx Work" keeps its own words and is CW.
   const toWords = (text: string) =>
     text
       .split(/\s+/u)
@@ -81,7 +77,6 @@ export function shouldShowInstanceBadge(
   let sharedProviderCount = 0;
   for (const candidate of entries) {
     if (candidate.driverKind !== entry.driverKind) continue;
-    // Historical threads still need to distinguish accounts that are all disabled.
     if (entry.enabled && !candidate.enabled) continue;
     if (
       entry.driverKind === "acpRegistry" &&

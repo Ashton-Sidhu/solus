@@ -12,7 +12,6 @@ import type { MdmPolicy } from './mdm-policy'
 
 const log = createLogger('main', 'host-policy-store')
 
-/** A policy refused work. The transport sends its code like a turn refusal's, so clients keep the draft and say why. */
 export class PolicyRefusedError extends Error {
   constructor(readonly code: PolicyRefusalCode, message: string) {
     super(message)
@@ -20,30 +19,21 @@ export class PolicyRefusedError extends Error {
   }
 }
 
-/** Refuse what a policy refuses: the host's one way to turn a `PolicyRefusal` into the error the transport sends. */
 export function enforce(refusal: PolicyRefusal | null): void {
   if (refusal) throw new PolicyRefusedError(refusal.code, refusal.message)
 }
 
 export interface HostPolicyStoreDeps {
-  /** The MDM policy this host read at start; null when none is installed. */
   mdm: MdmPolicy | null
-  /** The control plane's last answer, fresh or cached. */
   standing: () => HostStanding | null
 }
 
-/**
- * The host's current policies (plans/030 §6.1): built from the MDM policy and
- * the standing, rebuilt when the standing changes. Every enforcement point asks
- * `hostPolicies()` for the rules; no other module decodes a policy document.
- */
 export class HostPolicyStore {
   private cached: { standing: HostStanding | null; policies: HostPolicies } | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(private readonly deps: HostPolicyStoreDeps) {}
 
-  /** The MDM policy this host loaded at start; null when none. */
   mdm(): MdmPolicy | null {
     return this.deps.mdm
   }
@@ -56,7 +46,6 @@ export class HostPolicyStore {
     return policies
   }
 
-  /** The control plane keeps session copies. One that has not answered, or an older one that does not say, does. */
   cloudKeepsSessions(): boolean {
     return this.deps.standing()?.sessionCloudSync !== false
   }
@@ -66,7 +55,6 @@ export class HostPolicyStore {
     return !!standing && (standing.hostOwnerOrganizationId !== null || standing.organizations.some((organization) => organization.shared))
   }
 
-  /** The standing changed: forget the built policies and tell the listeners. */
   standingChanged(): void {
     this.cached = null
     for (const listener of this.listeners) {
@@ -82,7 +70,6 @@ export class HostPolicyStore {
   }
 }
 
-/** Decode each organization's documents; one that does not decode makes that organization unenforceable, not the host. */
 export function buildPolicySet(mdm: MdmPolicy | null, standing: HostStanding | null): PolicySet {
   const set: PolicySet = {
     mdm: mdm ? { kind: 'mdm', organizationId: null, document: mdm.document } : null,
@@ -115,7 +102,6 @@ function decodeOrganization(organizationId: string, name: string, policy: unknow
 
 let installed = new HostPolicyStore({ mdm: null, standing: () => null })
 
-/** The boot installs the host's store; tests install their own. Until then, nothing is managed. */
 export function useHostPolicyStore(store: HostPolicyStore): void {
   installed = store
 }
@@ -124,7 +110,6 @@ export function hostPolicyStore(): HostPolicyStore {
   return installed
 }
 
-/** The policies that govern work on this host now. */
 export function hostPolicies(): HostPolicies {
   return installed.current()
 }
@@ -132,14 +117,6 @@ export function hostPolicies(): HostPolicies {
 export type SessionCloudSyncRefusal = 'person-not-signed-in' | 'cloud-off' | 'policy-forbids' | 'policy-not-available'
 export type SessionCloudSyncDecision = { allowed: true } | { allowed: false; reason: SessionCloudSyncRefusal }
 
-/**
- * Why no conversation of this organization's work leaves this host, or null
- * when it may: the control plane's deployment config `SESSION_CLOUD_SYNC`, then
- * the policy. A host that has not received the policy cannot infer that the
- * organization allows it. This one answer governs the transcript rows, the turn
- * diffs, the Insights texts, and the session repository of a session
- * (docs/session-cloud-copy.md).
- */
 export function sessionCloudCopyRefusal(organizationId: string): Exclude<SessionCloudSyncRefusal, 'person-not-signed-in'> | null {
   if (!installed.cloudKeepsSessions()) return 'cloud-off'
   const policy = hostPolicies().forWork(organizationId)
@@ -147,7 +124,6 @@ export function sessionCloudCopyRefusal(organizationId: string): Exclude<Session
   return policy.sessionCloudSync()?.value === false ? 'policy-forbids' : null
 }
 
-/** Answer at push or fetch time, for the person whose token carries the copy. */
 export function sessionCloudSyncDecision(organizationId: string, actingPerson: { accountId: string } | null): SessionCloudSyncDecision {
   if (!actingPerson) return { allowed: false, reason: 'person-not-signed-in' }
   const reason = sessionCloudCopyRefusal(organizationId)

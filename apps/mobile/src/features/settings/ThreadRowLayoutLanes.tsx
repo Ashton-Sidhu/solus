@@ -19,7 +19,6 @@ import { cn } from "../../lib/cn";
 import { threadRowItemNode, type ThreadRowItemContent } from "../threads/thread-list-v2-items";
 
 const LINES = ["top", "middle", "bottom", "hidden"] as const;
-// How far past the first or last line a drop still lands on it.
 const DROP_SLOP = 48;
 
 type ViewRef = ComponentRef<typeof View>;
@@ -33,7 +32,6 @@ interface Rect {
 
 interface DropTarget {
   readonly line: SidebarRowLine;
-  /** The item the dragged one goes before, or null for the end of the line. */
   readonly beforeKey: string | null;
   readonly index: number;
 }
@@ -45,18 +43,12 @@ function measure(view: ViewRef | undefined) {
   });
 }
 
-/**
- * The thread row lines as lanes of chips. Touch and hold a chip to drag it to another line or
- * position; screen readers get the same moves as actions on each chip.
- */
 export function ThreadRowLayoutLanes(props: {
   readonly layout: SidebarRowLayout;
   readonly disabled: boolean;
   readonly edit: (change: (current: SidebarRowLayout) => SidebarRowLayout) => void;
-  /** The sample thread each chip shows its item from. */
   readonly sample: ThreadRowItemContent;
   readonly onDragActiveChange: (active: boolean) => void;
-  /** Opens the Icon only or Icon and name choice for an item that has one. */
   readonly onChooseForm: (token: SidebarRowToken) => void;
 }) {
   const gt = useGT();
@@ -70,13 +62,11 @@ export function ThreadRowLayoutLanes(props: {
   };
   const itemLabel = (token: SidebarRowToken) =>
     m(SIDEBAR_ROW_ITEMS.find((item) => item.id === token.id)?.label ?? SIDEBAR_ROW_ITEMS[0].label);
-  // The thread list does not track terminals.
   const shown = (line: SidebarRowLine) => layout[line].filter((token) => token.id !== "terminals");
 
   const container = useRef<ViewRef>(null);
   const lanes = useRef(new Map<SidebarRowLine, ViewRef>());
   const chips = useRef(new Map<string, ViewRef>());
-  // Measured once when a drag starts; the lanes keep their places until it ends.
   const [rects, setRects] = useState<{
     readonly container: Rect;
     readonly lanes: ReadonlyArray<readonly [SidebarRowLine, Rect]>;
@@ -162,7 +152,6 @@ export function ThreadRowLayoutLanes(props: {
     });
   };
   const endDrag = (key: string, dx: number, dy: number, cancelled: boolean) => {
-    // A touch that never became a drag still finalizes.
     if (drag?.key !== key) return;
     const target = cancelled ? null : dropTarget(key, dx, dy);
     setDrag(null);
@@ -181,8 +170,6 @@ export function ThreadRowLayoutLanes(props: {
 
   const dragged = drag ? findSidebarRowToken(layout, drag.key)?.token : undefined;
   const draggedRect = drag ? rects?.chips.get(drag.key) : undefined;
-  // Drawn over the lanes rather than inside them: an extra child could wrap a full lane and move
-  // the lanes below away from the rectangles the drop is hit-tested against.
   const insertion = (() => {
     const target = drag?.target;
     if (!target || !rects) return null;
@@ -191,7 +178,6 @@ export function ThreadRowLayoutLanes(props: {
     const lastKey = others.at(-1)?.key;
     const after = before || lastKey === undefined ? undefined : rects.chips.get(lastKey);
     const rect = before ?? after;
-    // An empty lane shows its highlight alone.
     if (!rect) return null;
     return {
       left: (before ? rect.x - 5 : rect.x + rect.width + 3) - rects.container.x,
@@ -371,8 +357,6 @@ function LaneChip(props: {
   const onEnd = useEffectEvent((dx: number, dy: number, cancelled: boolean) =>
     props.onDragEnd(dx, dy, cancelled),
   );
-  // The worklets plugin copies the values these callbacks close over when the gesture is built,
-  // so the drop reads its translation from the final event rather than a tracked variable.
   const [gesture] = useState(() =>
     Gesture.Exclusive(
       Gesture.Pan()
@@ -408,7 +392,6 @@ function LaneChip(props: {
   );
 }
 
-/** A small copy of what the item shows in the sample row. */
 function LayoutChip(props: {
   readonly token: SidebarRowToken;
   readonly content: ThreadRowItemContent;

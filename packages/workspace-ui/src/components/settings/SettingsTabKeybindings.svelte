@@ -42,7 +42,6 @@
   const settings = getSettingsContext();
   const shell = getClientShellContext();
 
-  // ─── In-app bindings ───
 
   const conflicts = $derived(conflictLabels(settings.keybindings));
 
@@ -75,12 +74,7 @@
     requestInputFocus();
   }
 
-  // ─── OS summon shortcuts (desktop-only) ───
 
-  // Seed with the built-in defaults (mirrors main's DEFAULT_APP_SHORTCUTS) so the
-  // section always renders on desktop; the live values from main overwrite these
-  // once the RPC resolves. Without the seed a slow/failed fetch would hide the
-  // whole section and the summon shortcut would look uneditable.
   const DEFAULT_APP_SHORTCUTS: AppGlobalShortcuts = {
     toggle: CURRENT_KEYS.summonCombo,
   };
@@ -92,7 +86,6 @@
 
   $effect(() => {
     if (!shell.supportsNativeSettings) return;
-    // OS summon shortcuts belong to this machine's own app instance.
     let alive = true;
     serverConnections.localHostApi()
       ?.getAppGlobalShortcuts()
@@ -102,16 +95,12 @@
   });
 
   async function commitAppShortcut(combo: AppShortcutCombo): Promise<void> {
-    // The OS shortcuts are this machine's; a web client has no local app to set.
     const localHostApi = serverConnections.localHostApi();
     if (!localHostApi) return;
     const next: AppGlobalShortcuts = { toggle: combo };
     appShortcuts = next;
     try {
-      // Snapshot before IPC because a Svelte $state proxy cannot be cloned by
-      // the native transport.
       const result = await localHostApi.setAppGlobalShortcuts($state.snapshot(next));
-      // The slot failed if its accelerator is in the returned failure list.
       const accel = comboToAccelerator(combo);
       const failed = !!accel && result.failed.includes(accel);
       appFailed = failed;
@@ -136,13 +125,9 @@
     });
   }
 
-  // ─── Two-pane structure ───
 
-  // The category currently selected in the left rail (a category key, or "system").
   let selectedCategory = $state<string>(KEYBINDING_CATEGORIES[0].key);
 
-  // Left-rail entries: one per category, plus System on desktop. Counts switch
-  // to live match counts while searching so the rail doubles as a result map.
   const railItems = $derived.by(() => {
     const overrides = settings.keybindings;
     const items = KEYBINDING_CATEGORIES.map(({ key, label, scopes }) => {
@@ -158,9 +143,6 @@
     return items;
   });
 
-  // Selected category's bindings, split into sub-headers (in order). A
-  // single-scope category splits by each binding's `group`; a merged category
-  // uses one section per scope (its label) so areas stay visually distinct.
   const selectedSections = $derived.by(() => {
     if (selectedCategory === "system") return [];
     const category = KEYBINDING_CATEGORIES.find((c) => c.key === selectedCategory);
@@ -179,7 +161,6 @@
     return groupsForScope(category.scopes[0]).map((g) => ({ key: g.group, label: g.group, rows: g.rows }));
   });
 
-  // While searching, the right pane shows matches across every scope at once.
   const searchSections = $derived.by(() => {
     if (!searchQuery) return [];
     const overrides = settings.keybindings;
@@ -202,20 +183,15 @@
       : `${overrideCount} shortcut${overrideCount === 1 ? "" : "s"} differ${overrideCount === 1 ? "s" : ""} from the defaults on this device.`,
   );
 
-  // A capture holds a window-level keydown listener that swallows every press,
-  // so it must not outlive the surface that opened it.
   $effect(() => () => bindingCapture.cancel());
 
   function selectCategory(key: string): void {
-    // Scope is a filter, never a mode: switching it cancels an in-flight
-    // capture and changes nothing else.
     bindingCapture.cancel();
     selectedCategory = key;
     requestInputFocus();
   }
 </script>
 
-<!-- ── Snippets: one row renderer reused by the category view and search view ── -->
 {#snippet captureChip()}
   <button
     type="button"
@@ -227,8 +203,6 @@
   </button>
 {/snippet}
 
-<!-- A group name with a hairline running to the card's far edge, so a long
-     list of shortcuts reads as ruled sections rather than one tall column. -->
 {#snippet ruledSection(label: string)}
   <div class="-mb-3 flex items-center gap-3 px-0.5">
     <h2 class="shrink-0 text-micro font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</h2>
@@ -250,8 +224,6 @@
       {#if recording}
         {@render captureChip()}
       {:else}
-        <!-- Conflicts are reported, not blocked: the last binding wins and both
-             rows say so. -->
         {#if conflict}
           <span class="min-w-0 truncate text-[color:color-mix(in_oklch,var(--destructive)_62%,var(--foreground))]">conflicts with {conflict}</span>
         {/if}
@@ -280,8 +252,6 @@
           {/if}
         </button>
       {/if}
-      <!-- Two fixed slots keep the keycaps aligned down the list whichever
-           controls a row shows. -->
       <span class="flex size-6 shrink-0 items-center justify-center">
         {#if combo && !recording}
           <Button
@@ -375,17 +345,11 @@
           aria-current={active ? "true" : undefined}
           onclick={() => selectCategory(item.key)}
         >
-          <!-- One weight for every scope row: selection is carried by the fill
-               and the accent count, never by a heavier label. -->
           <span class="min-w-0 truncate text-sm tracking-[-0.005em]">{item.label}</span>
           <span class="shrink-0 font-mono text-micro tabular-nums {active ? 'text-(--solus-accent)' : 'text-(--solus-text-tertiary)'}">{searchQuery ? item.matchCount : item.total}</span>
         </button>
       {/each}
 
-      <!-- Keybindings are device config: the desktop app claims global shortcuts
-           the web client cannot, and a browser reserves combinations the desktop
-           app is free to take. Syncing them would ship a shortcut that cannot
-           fire, so they stay with the client that set them. -->
       <p class="px-3 pt-4 leading-relaxed text-(--solus-text-tertiary) text-pretty">
         {changedNote} Your other Solus clients keep their own.
       </p>
@@ -428,8 +392,6 @@
 </div>
 
 <style>
-  /* The capture caret is the only signal that the row is listening; it stops as
-     soon as the combo commits or Escape cancels. */
   .kb-caret {
     animation: kb-caret-blink 1.1s step-end infinite;
   }

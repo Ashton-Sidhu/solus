@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * "Where it runs", a submenu of an installed MCP server's menu
-   * (docs/plans/project-mcp-servers.md): a check for each project and codebase
-   * of the host, and "All projects" above them. `mcpCheckChange` turns a check
-   * into the switch or the move it needs. The menu stays open, so a person
-   * checks several places in one visit.
-   */
   import { FolderGit2, Layers, MapPin } from "@lucide/svelte";
   import type { Integration } from "@solus/contracts/integration-types";
   import { COMMAND_ADMIN_ONLY } from "@solus/contracts/integrations/command-server";
@@ -17,10 +10,8 @@
   interface Props {
     serverId: string;
     integration: Integration;
-    /** The projects and codebases of the host, each with the server's switch there. */
     choices: McpPlaceChoice[];
     isDisabled: boolean;
-    /** The person is `host.admin`: only they widen where a command runs. */
     mayRunCommands: boolean;
   }
 
@@ -40,8 +31,6 @@
     <span class="min-w-0 flex-1 truncate pl-3 text-right text-(--solus-text-tertiary)">{label}</span>
   </DropdownMenu.SubTrigger>
   <DropdownMenu.SubContent collisionPadding={8} class="max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height,24rem))] w-[min(16rem,calc(100vw-2rem))] overflow-y-auto">
-    <!-- "All projects" checks every place, new projects too. -->
-    <!-- The getter is the host's answer: a check shows once the change is saved, and a failed one never shows. -->
     <DropdownMenu.CheckboxItem bind:checked={() => isAllChecked, () => { void applyCheckChange(serverId, integration, allChange); }}
       indeterminate={isForAll && !isAllChecked} closeOnSelect={false}
       disabled={isDisabled || !mayCheckAll} title={!isAllChecked && !mayCheckAll ? COMMAND_ADMIN_ONLY : undefined}>

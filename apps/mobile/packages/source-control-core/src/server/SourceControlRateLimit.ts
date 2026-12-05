@@ -20,7 +20,6 @@ export const CredentialScope = Context.Reference<string>(
   },
 );
 
-/** Interactive requests may use reserved quota and bypass pauses caused by background reads. */
 export const Interactive = Context.Reference<boolean>(
   "@t3tools/source-control-core/server/SourceControlRateLimit/Interactive",
   { defaultValue: () => false },
@@ -95,7 +94,6 @@ export function retryAtFromHeader(value: string | undefined, now: number): numbe
   return Number.isFinite(retryAt) && retryAt > now ? retryAt : undefined;
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const entries = yield* Ref.make<ReadonlyMap<string, RateLimitEntry>>(new Map());
 

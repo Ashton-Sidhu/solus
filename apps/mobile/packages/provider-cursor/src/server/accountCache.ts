@@ -1,4 +1,3 @@
-// Occurrence indices are fetch-local; replace entire refetched ranges to prevent key collisions.
 import { cursorRateModel } from "./accountUsage.ts";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 
@@ -6,7 +5,6 @@ export type CursorCredentialSource = { readonly kind: "apiKey"; readonly apiKey:
 
 export const CURSOR_ACCOUNT_TTL_MS = 60 * 1000;
 
-/** Dashboard events can be finalized after they were first read. */
 const REFETCH_OVERLAP_MS = 60 * 60 * 1000;
 
 export interface CursorAccountCache {
@@ -34,13 +32,8 @@ export function isCursorCacheFresh(
   );
 }
 
-/** Narrowest read a refresh falls back to after failed reads of wider ranges. */
 export const CURSOR_MIN_FETCH_SPAN_MS = 60 * 1000;
 
-/**
- * The next range to read, at most `maxSpanMs` wide unless it only tops up a complete cache:
- * the newest history first, then older history down to the retention start.
- */
 export function cursorFetchRange(
   cache: CursorAccountCache | undefined,
   retentionStartMs: number,
@@ -51,7 +44,6 @@ export function cursorFetchRange(
     return { sinceMs: Math.max(retentionStartMs, nowMs - maxSpanMs), untilMs: nowMs };
   }
   if (cache.untilMs < nowMs || cache.sinceMs <= retentionStartMs) {
-    // Overlap at most half the span so a narrow read still moves forward.
     const sinceMs = cache.untilMs - Math.min(REFETCH_OVERLAP_MS, maxSpanMs / 2);
     return { sinceMs, untilMs: Math.min(nowMs, sinceMs + maxSpanMs) };
   }
@@ -109,7 +101,6 @@ export function mergeCursorFetch(
   };
 }
 
-/** Versioned files isolate caches for different server versions sharing a state directory. */
 export const CURSOR_ACCOUNT_CACHE_FILE_NAME = "usage-cursor-account-cache-v2.json";
 const CURSOR_ACCOUNT_CACHE_VERSION = 2;
 
@@ -171,7 +162,6 @@ export function encodeCursorAccountCaches(caches: ReadonlyMap<string, CursorAcco
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-/** Drop a malformed account whole; surviving records would leave gaps in a range marked complete. */
 export function decodeCursorAccountCaches(document: unknown): Map<string, CursorAccountCache> {
   const caches = new Map<string, CursorAccountCache>();
   if (typeof document !== "object" || document === null) return caches;

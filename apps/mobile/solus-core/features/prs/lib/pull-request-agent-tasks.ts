@@ -1,14 +1,6 @@
-// Adapted from T3 Code apps/mobile/src/features/pull-requests/pullRequestAgentTasks.ts (MIT, see UPSTREAM.md).
 import type { PullRequest } from '@solus/contracts/providers'
 import { hasMergeConflicts } from './pull-request-permissions'
 
-/**
- * Agent work started from a pull request. Each task runs in a new session in
- * the pull request's own checkout on the host. The first prompt names the
- * pull request, because a mobile session carries no pull request context.
- * The conflict prompt follows the web client's
- * (`workspace-ui/src/lib/pr-conflict-resolution.ts`).
- */
 
 export type PullRequestAgentTask = 'ask' | 'explain' | 'feedback' | 'conflicts'
 
@@ -18,8 +10,6 @@ export interface PullRequestAgentAction {
   disabled: boolean
 }
 
-/** The tasks a pull request offers. A task that changes the branch needs a
- *  head the person may push to (`canUpdateHead`). */
 export function pullRequestAgentActions(pr: PullRequest, canUpdateHead: boolean): PullRequestAgentAction[] {
   const open = pr.state === 'open'
   return [
@@ -34,10 +24,6 @@ function pullRequestLine(pr: Pick<PullRequest, 'number' | 'title' | 'url' | 'hea
   return `Pull request #${pr.number} ("${pr.title}", ${pr.url}): branch ${pr.headRef} into ${pr.baseRef}. This session runs in a checkout of its head.`
 }
 
-/**
- * The first prompt of the session. `question` is the person's own words: it
- * is the whole request for `ask`, and an addition for the other tasks.
- */
 export function pullRequestAgentPrompt(
   task: Exclude<PullRequestAgentTask, 'conflicts'>,
   pr: Pick<PullRequest, 'number' | 'title' | 'url' | 'headRef' | 'baseRef'>,
@@ -51,7 +37,6 @@ export function pullRequestAgentPrompt(
   return [pullRequestLine(pr), request, question.trim()].filter(Boolean).join('\n\n')
 }
 
-/** The prompt for a session in the conflict worktree the host prepared. */
 export function conflictResolutionPrompt(input: { number: number; title: string; baseRef?: string; headRef?: string; conflictFiles?: string[] }): string {
   const files = input.conflictFiles ?? []
   const base = input.baseRef ? `origin/${input.baseRef}` : 'the base branch'

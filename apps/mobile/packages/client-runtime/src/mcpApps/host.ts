@@ -19,11 +19,6 @@ export interface McpAppHostContext {
   readonly styles: { readonly variables: Readonly<Record<string, string>> };
   readonly displayMode: McpAppDisplayMode;
   readonly availableDisplayModes: ReadonlyArray<McpAppDisplayMode>;
-  /**
-   * `maxHeight` when the host sizes the frame to the app's reported height,
-   * `height` when the frame is a fixed box the app must fit (spec
-   * "Container Dimensions").
-   */
   readonly containerDimensions:
     | { readonly width: number; readonly maxHeight: number }
     | { readonly width: number; readonly height: number };
@@ -92,7 +87,6 @@ export interface McpAppHostOptions {
   readonly readResource: (input: { readonly uri: string }) => Promise<unknown>;
   readonly openLink: (url: string) => Promise<void>;
   readonly sendMessage: (text: string) => Promise<void>;
-  /** Replaces what this app tells the agent on its next turn; undefined content clears it. */
   readonly updateModelContext: (context: {
     readonly content?: ReadonlyArray<unknown>;
     readonly structuredContent?: Record<string, unknown>;
@@ -104,17 +98,12 @@ export interface McpAppHostOptions {
 }
 
 export interface McpAppHost {
-  /** Handles one message the app posted; the caller has already checked its source. */
   readonly receive: (data: unknown) => void;
   readonly setToolCall: (call: {
     readonly arguments: unknown;
     readonly result: McpAppCallToolResult | undefined;
   }) => void;
   readonly updateHostContext: () => void;
-  /**
-   * Asks the app to wrap up before its document goes away (`ui/resource-teardown`),
-   * resolving once it answers or after a short timeout, then disposes the host.
-   */
   readonly teardown: () => Promise<void>;
   readonly dispose: () => void;
 }
@@ -152,11 +141,6 @@ function isMcpContentBlock(block: unknown): boolean {
   return fields !== undefined && fields.every((field) => typeof block[field] === "string");
 }
 
-/**
- * The MCP Apps SDK rejects the whole notification or response over one field it
- * does not accept: null for an absent field (Codex sends `_meta: null`), or a
- * content block MCP does not define, such as an image whose bytes storage stripped.
- */
 function normalizeMcpAppToolResult(result: McpAppCallToolResult): McpAppCallToolResult {
   return {
     content: Array.isArray(result.content) ? result.content.filter(isMcpContentBlock) : [],
@@ -295,7 +279,6 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         return;
       }
       case "ui/message": {
-        // The SDK sends an array of content blocks; the spec text shows one block.
         const blocks = Array.isArray(params.content) ? params.content : [params.content];
         const texts = blocks.map((block) =>
           Predicate.isObject(block) && block.type === "text" && typeof block.text === "string"
@@ -317,8 +300,6 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
       case "ui/request-display-mode": {
         const current = options.hostContext().displayMode;
         const mode = params.mode;
-        // A mode the host lacks, or the app did not declare, leaves the
-        // current one; the spec has the host answer with whichever applies.
         const allowed =
           typeof mode === "string" &&
           options.hostContext().availableDisplayModes.includes(mode as McpAppDisplayMode) &&
@@ -432,27 +413,22 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         if (isId(data.id) && ("result" in data || "error" in data)) handleResponse(data.id);
         return;
       }
-      // postMessage keeps undefined, which the RPC's JSON codec rejects; pass on the JSON form.
       const { params: jsonParams }: { params?: unknown } = JSON.parse(json);
       const params = Predicate.isObject(jsonParams) ? jsonParams : {};
       if (isId(data.id)) handleRequest(data.id, method, params);
       else handleNotification(method, params);
     },
     setToolCall: (call) => {
-      // A running call has no result yet; only its completion may replace it.
       if (toolCall === undefined || !toolCallSent) {
         if (toolCall?.result === undefined) toolCall = call;
         sendToolCall();
         return;
       }
       if (toolCall.result !== undefined || call.result === undefined) return;
-      // The app already has this call's input; it only needs the result.
       toolCall = { arguments: toolCall.arguments, result: call.result };
       notify("ui/notifications/tool-result", normalizeMcpAppToolResult(call.result));
     },
     updateHostContext: () => {
-      // The spec forbids messages before the app finishes initializing; it
-      // reads the then-current context from the initialize response anyway.
       if (!initialized || sentContext === undefined) return;
       const next = options.hostContext();
       const changes: Record<string, unknown> = {};
@@ -474,8 +450,6 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
           disposed = true;
           resolve();
         };
-        // Before initialization the app has nothing to save and may not be
-        // listening; the spec only asks for teardown after it.
         if (disposed || !initialized) {
           finish();
           return;

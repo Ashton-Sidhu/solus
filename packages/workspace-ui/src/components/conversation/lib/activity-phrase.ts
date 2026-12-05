@@ -1,10 +1,3 @@
-/**
- * Turns an agent's stated intent into a phrase the activity row can say as one
- * sentence. Agents write intents in the imperative ("Run unit tests"), but a
- * live row reports what is happening ("Running unit tests"). Only a verb this
- * table knows is changed: "Dev server for the client" has no verb to inflect,
- * and guessing one gives "Deving server".
- */
 const VERBS = new Set([
   'add', 'analyze', 'append', 'apply', 'audit', 'back', 'benchmark', 'boot', 'build', 'bump',
   'call', 'capture', 'check', 'clean', 'clear', 'clone', 'collect', 'commit', 'compare', 'compile',
@@ -21,7 +14,6 @@ const VERBS = new Set([
   'update', 'upgrade', 'upload', 'use', 'validate', 'verify', 'view', 'wait', 'watch', 'write',
 ])
 
-/** Short verbs that end consonant–vowel–consonant with the stress on the end. */
 const DOUBLES_FINAL_CONSONANT = new Set(['commit', 'drop', 'get', 'grep', 'rerun', 'run', 'set', 'stop'])
 
 function participle(verb: string): string {
@@ -31,7 +23,6 @@ function participle(verb: string): string {
   return `${verb}ing`
 }
 
-/** The intent's leading verb, or null when the intent does not start with one. */
 function splitIntent(intent: string): { verb: string; rest: string } | null {
   const text = intent.trim().replace(/\.$/, '')
   const match = /^([A-Za-z]+)(.*)$/s.exec(text)
@@ -40,7 +31,6 @@ function splitIntent(intent: string): { verb: string; rest: string } | null {
   return VERBS.has(verb) ? { verb, rest: match[2] } : null
 }
 
-/** "Run unit tests" → "Running unit tests". Null when there is no known verb. */
 export function intentInProgress(intent: string): string | null {
   const parts = splitIntent(intent)
   if (!parts) return null
@@ -48,8 +38,6 @@ export function intentInProgress(intent: string): string | null {
   return `${verb.charAt(0).toUpperCase()}${verb.slice(1)}${parts.rest}`
 }
 
-/** "Study the diff panel" → "to study the diff panel", for "Waiting on a
- *  subagent to …". Null when there is no known verb. */
 export function intentAsPurpose(intent: string): string | null {
   const parts = splitIntent(intent)
   return parts ? `to ${parts.verb}${parts.rest}` : null

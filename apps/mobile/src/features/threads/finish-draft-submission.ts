@@ -10,7 +10,6 @@ import {
 } from "../../state/use-composer-drafts";
 import { submittedThreadParams } from "./thread-route-state";
 
-/** Switch to the live thread as soon as the first prompt is safe in the local outbox. */
 export async function submitNewTaskDraft(
   navigation: Pick<NavigationProp<ParamListBase>, "dispatch">,
   draftKey: string,
@@ -18,10 +17,11 @@ export async function submitNewTaskDraft(
   message: QueuedThreadMessage,
   enqueue: (message: QueuedThreadMessage) => Promise<void> | null,
   isCurrent?: () => boolean,
+  options?: { readonly deferKeyboardDismiss?: boolean },
 ) {
   const saved = enqueue(message);
   if (saved === null) return null;
-  if (Platform.OS === "ios" && KeyboardController.isVisible()) {
+  if (!options?.deferKeyboardDismiss && Platform.OS === "ios" && KeyboardController.isVisible()) {
     void KeyboardController.dismiss().catch(() => {});
   }
   await saved;

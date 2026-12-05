@@ -1,7 +1,5 @@
-// The host tables of `solus.db` as `sqlite-core` tables, re-exported by
-// `./sqlite.ts` (drizzle-kit's SQLite entry). drizzle-kit reads named exports
-// only, so each table is listed by hand; a new host table is added here and in
-// `../host-tables.ts`.
+
+
 import * as host from '../host-tables'
 
 export const transcript_index = host.transcriptIndex.sqlite
@@ -24,6 +22,7 @@ export const host_device = host.hostDevice.sqlite
 export const projects = host.projects.sqlite
 export const task_folders = host.taskFolders.sqlite
 export const member_folder = host.memberFolder.sqlite
+export const member_projects = host.memberProjects.sqlite
 export const automations = host.automations.sqlite
 export const automation_runs = host.automationRuns.sqlite
 export const browser_profiles = host.browserProfiles.sqlite

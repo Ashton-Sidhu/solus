@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** What Solus adds to this machine. The machine's own load is in the summary
-   *  above the tabs; the process table needs host admin. */
   import { formatResourceBytes, telemetryCpuShares, telemetrySummaryText, telemetryUnavailableText } from "@solus/client-core/host-resource-watch";
   import { hostResourcesStore } from "../../contexts/hosts/host-resources.store.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";

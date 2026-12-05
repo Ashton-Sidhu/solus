@@ -44,20 +44,11 @@
     onOpenPrWeb?: (choice: PrChoice) => void;
     onUnlinkPr?: (choice: PrChoice) => void;
     onStartRename?: () => void;
-    /** Move the task to a status category. The menu mixes task sources, so
-     *  the host chooses the column of each source. */
     onSetStatus?: (category: IssueStatusCategory) => void;
     onRemove?: () => void;
     onDelete?: () => void;
-    /** Opens the prompt that links a pull request to the task itself: one
-     *  that no session of the task made. */
     onLinkPr?: () => void;
-    /** The session a picker row stands for, so its id can be copied. */
     sessionId?: string | null;
-    /** Where the menu portals to. It defaults to `body`, which is correct for a
-     *  row in ordinary page chrome — but a caller that itself lives in the
-     *  popover layer must name that layer, or the menu lands in a lower
-     *  stacking context and paints *behind* the surface that summoned it. */
     portalTarget?: HTMLElement | null;
     onClose: () => void;
   }
@@ -87,12 +78,8 @@
     onClose,
   }: Props = $props();
 
-  // The menu is drawn by the workspace and by the cloud console's task board
-  // alike; Insights is a workspace pane.
   const session = getSurfaceContext();
 
-  /** Every turn the task's sessions ran, in Insights. A task nothing has worked
-   *  on yet has no turns to show, so the item appears once one attempt exists. */
   function openInInsights() {
     const taskId = task.id;
     onClose();

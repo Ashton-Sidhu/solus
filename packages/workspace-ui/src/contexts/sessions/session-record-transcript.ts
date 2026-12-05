@@ -8,9 +8,7 @@ import type { SurfaceContext } from '../app/surface-context.svelte'
 
 export interface SessionRecordPageRequest {
   turnLimit: number
-  /** The cursor of the page above: read the turns before it. */
   before?: string
-  /** Tool results of the page above whose calls are in this one. */
   pendingMessages?: WireSessionLoadMessage[]
   viaParentId?: string
   linkedHostId?: string
@@ -18,17 +16,10 @@ export interface SessionRecordPageRequest {
 
 export interface SessionRecordPage {
   messages: Message[]
-  /** The cursor to the next older page; null at the start of the session. */
   before: string | null
   pendingMessages?: WireSessionLoadMessage[]
 }
 
-/**
- * One page of the transcript the cloud mirrors for a session whose runner is
- * away (docs/plans/cloud-service-model.md, P2), read from the cloud host by
- * name rather than from a tab's run, so no tab has to exist. A page is cut at
- * user turns, so pages render one at a time.
- */
 export async function readSessionRecordPage(workspace: SurfaceContext, serverId: string, meta: SessionMeta, request: SessionRecordPageRequest, initialPage?: SessionHistoryPage): Promise<SessionRecordPage> {
   const ctx = workspace.ctxForDirectory(meta.cwd)
   const api = serverConnections.apiFor(serverId)

@@ -1,7 +1,6 @@
 import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
 import { serverConnections } from './server-connections'
 
-/** Subscribe once to this topic on every current and future connection. */
 export function subscribeAllHosts<K extends HostEventName>(
   topic: K,
   handler: (serverId: string, payload: HostEventMap[K]) => void,

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Row spacing, as two cards that sketch three rows of three lines each:
-   * the default space, or a compact row with less space above, below, and
-   * between its lines. A radio group: the arrow keys move between the cards
-   * and choose.
-   */
   interface Props {
     compact: boolean;
     onChange: (compact: boolean) => void;
@@ -16,7 +10,6 @@
     { compact: false, label: "Comfortable", detail: "The default space" },
     { compact: true, label: "Compact", detail: "Less space in each row" },
   ] as const;
-  // The lines of each sketched row, by width in percent.
   const sketchRows = [[45, 75, 55], [50, 70, 40], [40, 80, 50]] as const;
 
   let groupEl = $state<HTMLElement | null>(null);

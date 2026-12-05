@@ -1,14 +1,6 @@
 import type { AccountVaultResult } from '@solus/contracts/host-api'
 import type { VaultProvider } from '@solus/contracts/vault'
 
-/**
- * A signed-in person's provider connection, as their Solus account reports it
- * (docs/plans/cloud-vault.md §2.5, "Signed in means the account"). The host
- * sends `accountConnectionsUrl` when the person's connections are in the
- * account: the owner of a linked host and every member. Then the phone shows
- * the account's status and opens the account's Connections page. Only the owner
- * of a host that is not linked connects on the host.
- */
 export type AccountConnectionStatus =
   | { kind: 'loading' }
   | { kind: 'failed'; message: string }
@@ -16,7 +8,6 @@ export type AccountConnectionStatus =
   | { kind: 'needs-sign-in' }
   | { kind: 'not-connected' }
 
-/** The account's status of one provider, from the account vault's answer. */
 export function providerAccountStatus(result: AccountVaultResult, provider: VaultProvider): AccountConnectionStatus {
   switch (result.kind) {
     case 'signed-out': return { kind: 'failed', message: 'Sign in to Solus Cloud again to see your connections.' }
@@ -30,7 +21,6 @@ export function providerAccountStatus(result: AccountVaultResult, provider: Vaul
   }
 }
 
-/** A few words for a settings row. Null: the phone has no account to read. */
 export function accountConnectionValue(status: AccountConnectionStatus | null): string {
   if (!status) return 'In your Solus account'
   switch (status.kind) {

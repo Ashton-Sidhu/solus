@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Run from the Solus repository root. All SQLite databases are in memory.
 bun --no-env-file -e '
 import {applyCommentCommand as apply} from "./packages/contracts/src/comment-commands.ts";
 import {reconcileComments} from "./packages/workspace-ui/src/contexts/works/comment-sync.ts";

@@ -7,11 +7,6 @@
   import { connectionsNav } from "./connections-nav.svelte";
   import { Button } from "../ui/button";
 
-  /**
-   * Devices on this host (Connections → host → Environment → Devices): the
-   * current state, and the way to Settings → Devices on this host, which
-   * owns the device settings.
-   */
 
   let { serverId }: { serverId: string } = $props();
 

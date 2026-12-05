@@ -21,13 +21,11 @@ import java.net.URI
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
 
-  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  @Suppress("TooGenericExceptionCaught")
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
-    // React Native sets this once, at launch, from the system theme rather than the app's.
     AsyncFunction("setNavigationBarStyle") { light: Boolean ->
-      // Below Android 10, React Native paints the navigation bar color itself.
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@AsyncFunction
       val window = appContext.currentActivity?.window ?: return@AsyncFunction
       val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -101,14 +99,11 @@ class T3NativeControlsModule : Module() {
       storedScene ?: appContext.currentActivity?.intent?.getStringExtra("showcaseScene")
     }
 
-    // The palette is fixed for the whole capture, so it only ever arrives as a
-    // launch extra — unlike the scene, which the runner rewrites in place.
     Function("getShowcaseTheme") {
       appContext.currentActivity?.intent?.getStringExtra("showcaseTheme")
     }
 
     Function("prepareShowcaseCapture") {
-      // Android app data is cleared by the host runner before launch.
     }
 
     Function("markShowcaseReady") { scene: String ->
@@ -120,7 +115,6 @@ class T3NativeControlsModule : Module() {
   }
 }
 
-// Android 10+ lets apps add their own media without a storage permission.
 @RequiresApi(Build.VERSION_CODES.Q)
 private fun saveImageToPictures(context: Context, source: Uri, mimeType: String, name: String) {
   val resolver = context.contentResolver

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * One host in step 1 (one-page-onboarding decision 5): a radio, the host's
-   * operating system mark, its name and one line, and its state as one icon,
-   * never a dot or a word. The whole row is the control; arrow keys move between
-   * the rows of the list (`radioArrowKey`), and only the chosen one takes Tab.
-   */
   import type { HostOperatingSystem } from "@solus/contracts/types";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import HostStateIcon from "../fleet/HostStateIcon.svelte";

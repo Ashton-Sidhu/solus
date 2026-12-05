@@ -14,17 +14,6 @@
   import { discoverStore } from "./discover.store.svelte";
   import type { AddWay } from "./lib/fleet-model";
 
-  /**
-   * Add a machine: Nearby is always first, and a
-   * machine in reach is one action away. Below it, the other ways as one choice;
-   * the chosen way opens in place, its first field focused, and finishes here.
-   * Only SSH has its own form. Several machines that run Solus are added at
-   * once: select them, then Add; each pairs in the ways that need nobody at it,
-   * and one that needs SSH or a code says so. A
-   * machine added on any device joins all of a person's machines
-   * (docs/plans/host-reach.md). Registering a host to a Solus Cloud account is
-   * not a way to add it: it is a switch on the host's own page.
-   */
   type OtherWay = Exclude<AddWay, "nearby">;
 
   const ways: Array<{ way: OtherWay; title: string; detail: string }> = [
@@ -39,7 +28,6 @@
 
   const found = $derived(discoverStore.found);
   const several = new AddSeveral();
-  // Selection shows only when there is more than one machine to add together: for one, Connect does it.
   const canSelect = $derived(found.filter(canAddTogether).length > 1);
   const openCount = $derived(found.filter((machine) => canAddTogether(machine) && several.outcomes.get(machine.key)?.state !== "added").length);
   const chosenCount = $derived(found.filter((machine) => canAddTogether(machine) && several.selected.has(machine.key)).length);
@@ -73,7 +61,6 @@
       </Button>
     {/snippet}
     {#if canSelect}
-      <!-- The selection bar: its box lines up with the boxes of the rows, and Add acts on what they choose. -->
       <div class="flex min-h-12 items-center gap-3 px-4 py-2">
         <label class="flex min-w-0 flex-1 items-center gap-3">
           <Checkbox

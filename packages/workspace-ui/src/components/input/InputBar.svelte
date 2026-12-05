@@ -89,71 +89,22 @@
     maxHeight?: number;
     spacious?: boolean;
     onSent?: () => void;
-    /** The conversation this bar composes for, or `null` when nothing has
-     *  started behind it — a session draft. The bar is addressed by session and
-     *  looks its tab up from that; it never resolves a session from whichever
-     *  tab happens to be active, which a draft would answer wrongly. */
     sessionId: string | null;
-    /** The tab this bar is docked beside, when it is docked beside one. Only
-     *  view routing uses it — two tabs can watch one session, and quotes and
-     *  file browsers belong to the pane the user is looking at. */
     tabId?: string;
-    /** This is the workspace's own composer: it follows the leading pane, takes
-     *  app-level focus requests and owns the mic by default. Separate from
-     *  `tabId`, which says where the bar sits, not what it speaks for. */
     isPrimary?: boolean;
-    /** The pane this bar fills, when it fills one of its own. There is exactly
-     *  one composer per pane, so this — not the tab, which a draft lacks — is
-     *  what decides which bar the focused pane's keystrokes and the shared mic
-     *  belong to. */
     paneId?: string;
-    /** How the target will run. A draft's run and a started session's are the
-     *  same shape in the same position, so @-file search finds its project
-     *  without asking which of the two it was handed. */
     run?: RunConfig;
-    /** How a draft's run is edited. The draft owns that object, so the change
-     *  goes back to its owner rather than being written through the prop — the
-     *  same seam the model and mode chips use. A started session leaves this
-     *  unset: its run belongs to the store, which edits it in place. */
     onRun?: (next: RunConfig) => void;
-    /** The draft this bar composes for, when no session exists yet. Host-side
-     *  per-conversation storage — an attachment upload — is addressed by it, so
-     *  a pasted image lands in the draft's own folder rather than failing for
-     *  want of a session or landing in whichever session happens to be active. */
     draftId?: string;
-    /** Commands resolved for this composer. Drafts supply their picker-scoped
-     *  result because they have no session cache of their own. */
     pluginCommands?: PluginCommandsResult;
-    /** The unsent message this bar edits. Passed in rather than resolved here,
-     *  so the bar never needs to know whether it belongs to a conversation or to
-     *  a composer that has no session yet. Mutated in place. */
     prompt: Prompt;
-    /** Where Send goes when there is no conversation behind this bar. A session
-     *  draft supplies it; a chat leaves it unset and the message goes to the
-     *  session as usual. Returns false to keep the prompt for another try. */
     onDispatch?: (text: string, delivery: PromptDelivery) => boolean;
-    /** Send without going anywhere: the session starts in the background and
-     *  this bar keeps composing for a fresh draft aimed at the same place. Only
-     *  a draft supplies it, and supplying it is what puts ⌘Enter on the bar. */
     onDispatchInBackground?: (text: string) => boolean;
-    /** Work attached before a draft becomes a session. Started sessions own
-     *  this on the session itself; drafts pass it directly. */
     boundWorkId?: string | null;
     onUnbindWork?: () => void;
-    /** Whether this bar folds while the keyboard is elsewhere (ADR-0027).
-     *  A host with nothing behind the bar to give room to — the session draft
-     *  pane, where the bar is the page — turns it off. */
     collapseWhenIdle?: boolean;
-    /** Why this client may only read the conversation, when the reason is the
-     *  client's rather than the session's: a viewer on a shared session. The
-     *  session's own reason (a worktree that is gone) still applies without it.
-     *  The bar shows the reason as its placeholder and takes no input. */
     readOnlyReason?: string | null;
-    /** What the empty bar invites when no session state says otherwise. A
-     *  page's docked composer names the page it works with. */
     idlePlaceholder?: string;
-    /** The toolbar row under the text well: the pickers, seated beside the
-     *  mic and send. */
     leadingActions?: Snippet;
   }
   let {
@@ -182,7 +133,6 @@
 
 
   const theme = getSettingsContext();
-  // Send wears the sky of the sidebar's header while the sky shows.
   const sky = useSkyScene(() => theme.skySceneChoice);
   const sendSky = $derived(theme.showsSidebarSky ? sky.current : undefined);
   const agent = getAgentContext();
@@ -194,16 +144,10 @@
   const router = session.router;
 
   const sess = $derived(sessionId ? sessions.byId[sessionId] : undefined);
-  // A session switch lands focus in the composer, so its label names the session.
   const composerLabel = $derived(sess ? `Message ${sessionTitle(sess)}` : undefined);
-  // Where the target session is showing, if it is showing anywhere: a draft has
-  // no tab at all, so this is `undefined` and every tab-addressed action below
-  // stays put rather than firing at the tab that happens to be active.
   const targetTabId = $derived(
     sessionId ? session.tabIdForSession(sessionId, tabId) : undefined,
   );
-  // One composer per pane, so the focused pane names the bar that has the
-  // keyboard. The workspace's own dock belongs to the leading pane.
   const isFocusedPaneComposer = $derived(
     router.focusedPaneId === (paneId ?? router.leadingPane.id),
   );
@@ -215,13 +159,6 @@
   );
   const pendingQuestion = $derived(pendingQuestionForPrompt(sess));
   const permissionTakesFeedback = $derived(permissionForFeedback(sess) !== null);
-  // Not a width question. The four things that used to read `isMobileViewport`
-  // here each ask about the *hand* or the *keyboard*: whether there is an Escape
-  // key to stop a run, whether ⌥Enter is spellable, and how big a hit target has
-  // to be. A window is not evidence for any of them — an iPad with a Magic
-  // Keyboard has a small window and a full keyboard, and a phone in a wide
-  // landscape window still has neither. Width itself is now the composer
-  // disclosure ladder's job (see InputToolbar).
   const hasKeyboard = $derived(runtime.hasKeyboardPointer);
   const isTouch = $derived(runtime.isTouchDevice);
   const isBusy = $derived(
@@ -229,14 +166,11 @@
   );
   const isConnecting = $derived(sess?.status === "connecting");
   const activeProvider = $derived(run?.provider ?? theme.activeAgent);
-  // A chat is plain conversation; a project is where work gets planned and built,
-  // so its placeholder names the three triggers once.
   const defaultIdlePlaceholder = $derived(
     isChatRun(run)
       ? "Ask anything"
       : "Plan, Build, Automate · @ files, / commands, # references",
   );
-  // Every provider steers; the turn just has to have actually started.
   const canSteer = $derived(!!sess && isSteerableStatus(sess.status));
   const composerMode = $derived(sess ? sessionComposerMode(runHost(sess.run), sess.id) : "prompt");
   const readOnlyReason = $derived(
@@ -245,12 +179,6 @@
       (composerMode === "view" ? VIEW_ONLY_REASON : null),
   );
   const isReadOnly = $derived(!!readOnlyReason);
-  // Model and permission-mode shortcuts belong to the composer, not to a tab
-  // resolved from global focus: the focused pane's bar edits the run it is
-  // composing for, in place, so a draft and a started session are one case. The
-  // dock has no pane of its own, so it answers only while it is the leading
-  // composer — `isPrimary` drops when a draft covers it — keeping exactly one
-  // bar eligible at a time.
   const ownsComposerShortcuts = $derived(
     active &&
       isFocusedPaneComposer &&
@@ -260,13 +188,6 @@
   );
   const attachments = $derived(prompt.attachments);
 
-  /**
-   * A browser annotation is one chip per mark, so removing a chip removes one
-   * mark — not the whole thing the user marked up. It also clears that mark
-   * from the page, so the pane and the draft never disagree about what is
-   * marked. The guest call is best-effort: the page may already be closed, in
-   * which case the draft is the only copy left and updating it is the point.
-   */
   function removeAnnotationMark(attachmentId: string, markId: string) {
     const index = attachments.findIndex((a) => a.id === attachmentId);
     if (index === -1) return;
@@ -287,9 +208,6 @@
   const pluginCommands = $derived(
     suppliedPluginCommands ?? sess?.pluginCommands ?? session.pluginCommands,
   );
-  // Working directory driving @-file search and plan/work lookup in the composer.
-  // It is `workingPlace(run)`'s path, so @-search asks that place's host: a
-  // clone does not exist until Send, so it reads the checkout it copies.
   const composerCwd = $derived(
     checkoutGit(run)?.worktreePath ??
       checkoutPlace(run)?.path ??
@@ -298,10 +216,7 @@
   const composerServerId = $derived(
     runHost(run) ?? session.fallbackServerId,
   );
-  // The other folders that `@` and `#` search, on the host the run is on.
   const composerFolders = $derived(otherSearchFoldersOfRun(run, sess, codebasesStore));
-  // The host a video chip plays from, addressed by this composer's own source,
-  // as its uploads are.
   const attachmentHost = $derived({
     serverId: composerServerId ?? LOCAL_SERVER_ID,
     ctx: (targetTabId ?? draftId)
@@ -333,25 +248,15 @@
     });
   }
 
-  // ─── Editor state ───
 
-  // The prompt is handed in, so switching tabs swaps the whole object and the
-  // editor follows along with no manual save/restore — see the editor's
-  // reactive `value` sync.
   const inputText = $derived(prompt.text);
 
-  // When this bar is inactive (hidden with display:none) its CodeMirror
-  // instance is still alive. Freeze the draft at the moment this bar goes inactive;
-  // switch back to the live reactive value the instant it becomes active again.
   let frozenText = $state(untrack(() => prompt.text));
   $effect(() => {
     if (!active) frozenText = untrack(() => prompt.text);
   });
   const editorValue = $derived(active ? prompt.text : frozenText);
   let composerEl: ReturnType<typeof DeferredPromptEditor> | null = $state(null);
-  // The draft route stays mounted while its draft id changes. The editor then
-  // receives a different prompt object without an input event, so explicitly
-  // retire any trigger state that belonged to the previous draft.
   let autocompletePrompt = untrack(() => prompt);
   $effect(() => {
     const nextPrompt = prompt;
@@ -359,17 +264,13 @@
     autocompletePrompt = nextPrompt;
     untrack(() => composerEl?.clearCompletions());
   });
-  /** The composer card, which the idle fold measures. */
   let composerRootEl = $state<HTMLElement | null>(null);
 
-  // The host says this person has not connected the composer's agent there:
-  // Send connects first (design D1). A steer runs on the running turn's seat.
   const agentHost = $derived(run ? runHost(run) : undefined);
   const connectAgent = $derived(
     sendsOrConnects({ needsConnection: agentNeedsConnection(agentHost, activeProvider, composerCwd), isBusy }) === "connect" ? seatProviderOf(activeProvider) : null,
   );
 
-  // ─── Voice recorder ───
 
   const voice = dictation;
   const voiceOwnerId = $props.id();
@@ -380,10 +281,6 @@
   }));
   const { handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste } = commands;
 
-  // Initialize voice before the fold below. The fold creates its collapsed
-  // derived value immediately and reads `micHoldsBarOpen` through its recording
-  // getter; reversing these two controllers puts that value in the temporal
-  // dead zone while a draft pane mounts.
   const composerVoice = useComposerVoice({
     ownerId: () => `composer:${targetTabId ?? draftId ?? voiceOwnerId}`,
     prompt: () => prompt,
@@ -409,22 +306,15 @@
       voice.isMessageInFlight(voice.messageOwner)
       ? (voice.starting ? "recording" : voice.state) : "idle",
   );
-  // The recording this bar shows: its own, or another composer's that is still
-  // in flight. The mic controls, Send, and the placeholder all follow it, so
-  // Send never sits beside Finish.
   const voiceControlState = $derived(
     backgroundVoiceState === "idle" ? composerVoice.controlState : backgroundVoiceState,
   );
-  // A background recording takes the whole row too, as this bar's own does.
   const meterFillsRow = $derived(isListening || backgroundVoiceState === "recording");
   const micHoldsBarOpen = $derived(composerVoice.holdsBarOpen);
   const claimVoice = composerVoice.claim;
   const toggleVoice = composerVoice.toggle;
 
-  // ─── Idle collapse (ADR-0027) ───
 
-  // Mic and send are pinned to the card's corner, out of flow, so the toolbar
-  // and the idle text well are told how much corner to keep clear.
   let actionsWidth = $state(0);
   let actionsHeight = $state(0);
 
@@ -437,17 +327,8 @@
   });
   const isCollapsed = $derived(fold.collapsed);
 
-  // ─── Derived state ───
 
-  // Editor emptiness, updated synchronously by the editor on every
-  // keystroke — unlike `inputText`, which only reflects the 200ms-debounced
-  // markdown emit. Seeding from `inputText` at mount/tab-switch is safe
-  // because PromptEditor immediately reports the true state once its `value`
-  // prop lands.
   let editorHasText = $state(untrack(() => inputText.trim().length > 0));
-  // The room hears that this person is typing from their keystrokes, and the
-  // host clears the mark when they pause. A stop is sent at once when the draft
-  // goes out or is cleared, the bar goes inactive, or it moves to another session.
   const typingServerId = $derived(runHost(sess?.run));
   const typingSessionId = $derived(sess?.id);
   $effect(() => {
@@ -471,14 +352,7 @@
       sessionRefs.length > 0,
   );
   const canSend = $derived(!isConnecting && !isReadOnly && hasContent && voiceState === "idle");
-  // The corner holds "the next thing you can do", and with an empty composer
-  // during a turn that is stopping it — on every device, since the session
-  // action row no longer carries a Stop. The instant anything is typed the
-  // button is a Send (or a Steer) again, so nothing is taken away.
-  // A read-only bar offers no way to act on the run, stopping it included.
   const stopsRun = $derived(!isReadOnly && isBusy && !hasContent);
-  // Work this session is actively collaborating on — its content is injected
-  // into each prompt so the agent revises the live version.
   const boundWork = $derived.by(() => {
     const workId = sess?.boundWorkId ?? draftBoundWorkId;
     return workId ? session.worksStore.get(workId) : null;
@@ -523,14 +397,9 @@
             ? "Voice mode waiting..."
             : `Voice input (${comboHint("voice.toggle-recorder")})`)),
   );
-  // §1a — the composer stays an ordinary composer while a limit holds the queue.
-  // Its placeholder is the only thing that changes, so the limit is never stated
-  // twice: the bubbles and their caption own the rest.
   const isRateLimited = $derived(sess?.status === "rate_limited");
   const resetsAt = $derived(sess?.rateLimitInfo?.resetsAt);
   const hasQueuedPrompts = $derived((sess?.outboundPrompts.length ?? 0) > 0);
-  // A teammate's turn runs on their login: the reader's message waits for it
-  // instead of steering it (docs/plans/provider-terms-compliance.md decision 3).
   const othersTurn = $derived(sess ? otherPerson(
     presenceStore.sessionRoom(runHost(sess.run), sess.id)?.activeTurn?.author,
     presenceStore.currentUserId(runHost(sess.run)),
@@ -565,13 +434,12 @@
                     ? voiceModeEnabled && ownsVoice
                       ? "Waiting for Claude..."
                       : canSteer
-                        ? // Only name the keys where there are keys to name.
+                        ?
                           busyPlaceholder(othersTurn, hasKeyboard)
                         : "Type to queue a message..."
                     : (idlePlaceholder ?? defaultIdlePlaceholder),
   );
 
-  // ─── Focus management ───
 
   function refocusComposer() {
     if (isPrimary) requestInputFocus();
@@ -594,13 +462,7 @@
     refocusComposer,
   });
 
-  // ─── Model / mode shortcuts ───
 
-  // Both land on the very object the model and mode chips below read, so the
-  // change reaches whatever this bar composes for without a tab lookup. A
-  // started session's run is the store's own object and is written in place,
-  // exactly as `setPermissionMode` does; a draft's belongs to the draft, so it
-  // goes back through `onRun` rather than through this bar's prop.
   function cycleModel() {
     if (!run) return;
     const metadata = agent.metadata[activeProvider] ?? agent.activeMetadata;
@@ -622,9 +484,6 @@
     track("permission_mode_set", { mode, via: "keybinding" });
     refocusComposer();
   }
-  // A started session picks the new agent in its composer, and the next send
-  // hands its thread over (plans/021); a draft rewrites its run and takes the
-  // new agent's default model — the same two branches the chip's agent row runs.
   function cycleAgent() {
     if (!run) return;
     const enabledAgents = agent.agents.filter(
@@ -656,7 +515,6 @@
   });
   const ownsStashShortcuts = $derived(ownsComposerShortcuts && !hosts.get(attachmentHost.serverId).me.isGuest);
   const stash = usePromptStash({
-    // A draft has no tab, so its own id addresses the open request.
     sourceId: () => targetTabId ?? draftId,
     target: () => {
       if (!active || isReadOnly || voiceState !== "idle" || hosts.get(attachmentHost.serverId).me.isGuest) return null;
@@ -676,14 +534,6 @@
     enabled: () => ownsStashShortcuts &&
       (!isEditableTarget(document.activeElement) || !!composerRootEl?.contains(document.activeElement)),
   });
-  // The run picker lives beside this bar but owns its own open state, so the
-  // shortcut names the composer that fired it and lets that pane's picker
-  // answer. `null` is the workspace dock, which has no pane of its own.
-  //
-  // Both pickers anchor to chips on the toolbar row, which an idle bar has
-  // tucked away. Focusing the editor first — synchronously, not through the
-  // rAF-deferred focus request — puts the row back in the same flush the
-  // picker positions against, so it never anchors to a hidden trigger.
   useKeybinding(
     "global.run-picker",
     () => {
@@ -694,20 +544,14 @@
         }),
       );
     },
-    // A draft's picker sits in its destination strip; a started session's sits
-    // in the session action row above the bar.
     { enabled: () => ownsComposerShortcuts && (!!draftId || !!targetTabId) },
   );
-  // ─── Reference composer wiring ───
 
-  /** Keep the target tab's plan/work/session refs in sync with the editor's tokens. */
   function handleRefsChange(
     nextPlanRefs: PlanReference[],
     nextWorkRefs: WorkReference[],
     nextSessionRefs: SessionReference[],
   ) {
-    // Avoid needless reassignment (and the derived churn it triggers) when both
-    // the editor and the stored refs are empty — the common typing case.
     if (nextPlanRefs.length || prompt.planRefs.length)
       prompt.planRefs = nextPlanRefs;
     if (nextWorkRefs.length || prompt.workRefs.length)
@@ -716,20 +560,12 @@
       prompt.sessionRefs = nextSessionRefs;
   }
 
-  /** Focus this exact composer. Route surfaces use this instead of broadcasting
-   *  a workspace focus request that every mounted InputBar can hear. */
   export function focus() {
     composerEl?.focus();
   }
 
 </script>
 
-<!-- `contain: layout`, never `paint`. This box has no padding of its own, so its
-     edges land exactly on the toolbar row: the send/stop button's right edge and
-     the model chip's bottom edge sit on the clip line. Paint containment cut the
-     stop button's outset ring off on the right and shaved the chip's hairline.
-     The composer card one level out already clips, 12px further away, which is a
-     boundary a control's border can survive. -->
 <div
   bind:this={composerRootEl}
   class="flex flex-col w-full relative"
@@ -761,7 +597,6 @@
   {#if commands.mcpPrompts?.form}
     {@const mcpPrompts = commands.mcpPrompts}
     {@const promptForm = commands.mcpPrompts.form}
-    <!-- The argument form loads on first use, not with the first screen. -->
     {#await import("./PromptArgumentForm.svelte") then { default: PromptArgumentForm }}
       {#key promptForm.prompt.command}
         <PromptArgumentForm
@@ -780,7 +615,6 @@
 
   {#if commands.resourceTemplateForm}
     {@const templateForm = commands.resourceTemplateForm}
-    <!-- A resource template (mcp-first-class.md §11.3): the same form as an MCP prompt's arguments. -->
     {#await import("./PromptArgumentForm.svelte") then { default: PromptArgumentForm }}
       {#key templateForm.template.uriTemplate}
         <PromptArgumentForm
@@ -818,19 +652,6 @@
   {/if}
 
   {#if leadingActions}
-    <!-- Two stacked zones in one card: a text well (its own vertical padding
-         comes from the editor, symmetric so the first line sits centred in the
-         well) and a toolbar row that never moves relative to the card's bottom
-         edge. The well is inset a further 6px so prose clears the controls'
-         optical left edge.
-
-         Idle (ADR-0027), the same two boxes lie side by side instead: the
-         toolbar is hidden — never unmounted, so every picker keeps its state —
-         and mic and send sit at the end of the well's line. The editor stays
-         put through the flip; only classes change. Mic and send are pinned
-         to the card's bottom-right corner in both states, so they never move
-         between two rows. The toolbar and the well each keep the corner clear
-         through `--composer-actions-width`. -->
     <div
       class="relative flex w-full flex-col"
       style:--composer-actions-width="{actionsWidth}px"
@@ -839,22 +660,6 @@
       <div class="min-w-0 px-1.5">
         {@render editor()}
       </div>
-      <!-- No `zoom` here, deliberately. It put this row in a different
-           coordinate space from the `composer` container querying it, so the
-           disclosure ladder in InputToolbar would fire at the wrong widths — at
-           a 1.15 text preference a 26rem card holds only ~22.6rem of row. The
-           row takes the `text-workspace-chrome` rung instead, which is what
-           ADR-0013 says chrome should do: the text preference grows prose
-           relative to controls, not with them.
-
-           The row is at least as tall as the pinned buttons, so they sit
-           inside it at rest rather than up into the well.
-
-           Grid rows 0fr↔1fr fold the row in one step with the text well.
-           composer-fold.ts animates the card and the row's arrival or exit. `inert`
-           and `invisible` keep a folded row out of the Tab order, so the
-           pickers are folded, never unmounted — every picker keeps its state.
-           Rings need no room here: the chips draw none outside their box. -->
       <div
         data-composer-toolbar
         class="grid {isCollapsed
@@ -870,9 +675,6 @@
           </div>
         </div>
       </div>
-      <!-- The wider touch gap keeps the mic's and send's 44px tap areas from
-           overlapping; see the `pointer-coarse:tap-area` utility. Last in the
-           DOM so Tab still runs toolbar → mic → send. -->
       <div
         data-composer-actions
         bind:clientWidth={actionsWidth}
@@ -887,10 +689,6 @@
       <div class="flex-1 min-w-0">
         {@render editor()}
       </div>
-      <!-- No `zoom` here either. Removing it from the editor branch alone would
-           leave the same coordinate-space mismatch in the same component, and
-           mic and send are chrome: the text preference grows prose relative to
-           the controls, not with them (ADR-0013). -->
       <div
         class="flex shrink-0 items-center gap-1 pb-1.5 pointer-coarse:gap-2"
       >
@@ -906,18 +704,6 @@
 {/snippet}
 
 {#snippet editor()}
-  <!-- The well is generous at rest and one tight line while idle. The idle
-       well is deliberately lopsided — 4px under the line — because the card
-       keeps its 12px bottom padding either way: 16 above and 4 + 12 below is
-       the line centred in the card, and the pinned buttons, whose centre sits
-       15px above that same edge, land on the line too. A symmetric well here
-       put the text visibly high with dead space under it. The idle well also
-       keeps the corner clear on the right, where those buttons now sit on its
-       line. With chips above, the top is tightened in every case so the well
-       does not add a second gap under them.
-
-       The well's padding changes in one step; the tween slides the well
-       from its previous position as the card changes height. -->
   <div
     data-composer-prompt
     class="[--plain-editor-font-size:var(--solus-prompt-font-size)] [font-family:var(--solus-prompt-font-family)] [--plain-editor-line-height:1.625] [--solus-font-weight-body:var(--solus-font-weight-user-content)] {isCollapsed
@@ -936,9 +722,6 @@
           ? '[--plain-editor-padding:0.5rem_0_0.9375rem_0.25rem]'
           : ''}"
   >
-    <!-- `.cm-content` is a flex item. Without `min-w-0` its min-content width is
-         the whole no-wrap placeholder, so the box grows past the padding that
-         keeps the corner clear and the hint runs under mic and send. -->
     <div
       use:fileDrag={(target) => {
         const fileRef = target.getAttribute("data-file-ref");
@@ -979,13 +762,6 @@
 {/snippet}
 
 {#snippet sendButton()}
-  <!-- The bottom-right corner is always the next thing you can do, so the
-       button stays put and goes neutral rather than disappearing: fill is spent
-       on send, and only once there is something to send. Stop is a light red,
-       the lightest that keeps 3:1 with its white square. A click on a folded
-       bar sends without taking the keyboard, so the bar stays folded. While the
-       sidebar's sky shows, Send wears its scene, muted until there is something
-       to send (`[data-send-sky]` in workspace.css). -->
   {#if connectAgent && agentHost && (targetTabId ?? draftId)}
     <ConnectToSendButton serverId={agentHost} provider={connectAgent} sourceId={(targetTabId ?? draftId)!} />
   {:else if voiceControlState !== "recording" || stopsRun}

@@ -22,50 +22,31 @@ import type { hostEventEnvelopeSchema } from '@solus/contracts/host-events'
 import type { z } from 'zod'
 import { openWebSocket, type ClientWebSocket } from './web-socket'
 
-/** A host event as the frame carries it; `isHostEvent` names its type. */
 export type HostEventEnvelope = z.infer<typeof hostEventEnvelopeSchema>
 
-/**
- * Answers one request the host sends and waits on. The payload is wire input that
- * the handler for its event parses with its own schema; the answer goes back as JSON.
- */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters
 export type HostRequestHandler = (payload: unknown, reply: (answer: unknown) => void) => void
 
-/** How one host socket ended. */
 export interface HostSocketClose {
-  /** The WebSocket opened. False: the route did not answer, or refused the upgrade. */
   opened: boolean
-  /** The host sent `welcome` on this socket. */
   welcomed: boolean
   code: number
   reason: string
 }
 
-/** What a host socket tells its owner. Each call is for this socket only. */
 export interface HostSocketListener {
   welcome(welcome: WelcomeFrame): void
-  /** The host edge reported a waiting state (`waking` or `updating`) before the server answers. */
   hostState?(state: HostStateFrame): void
-  /** The host refused the hello. The close that follows is still reported. */
   refused(refused: RefusedFrame): void
   closed(close: HostSocketClose): void
   result(result: RpcResultFrame): void
   event?(seq: number, event: HostEventEnvelope): void
   frame?(header: BrowserFrameHeader, data: Uint8Array): void
-  /** A request the host waits on, for the handler of its event. */
   request?(event: string): HostRequestHandler | undefined
-  /** Anything arrived: a frame or the host's ping. */
   inbound?(): void
-  /** The size of each frame, in bytes, each way: the traffic of the connection. */
   traffic?(direction: 'in' | 'out', bytes: number): void
 }
 
-/**
- * One WebSocket to one host (`@solus/contracts/host-socket`). It opens at once;
- * `hello` may come later, when the credential is ready, and goes as soon as the
- * socket is open. It never redials: the owner makes a new one.
- */
 export class HostSocket {
   private readonly ws: ClientWebSocket
   private pendingHello: ClientFrame | null = null
@@ -75,7 +56,6 @@ export class HostSocket {
   private openTimer: ReturnType<typeof setTimeout> | null = null
   private silenceTimer: ReturnType<typeof setTimeout> | null = null
   private stopVisibilityListener: (() => void) | null = null
-  /** The parts that arrived of a frame that is not whole yet (`splitTextFrame`). */
   private heldParts = ''
 
   constructor(serverUrl: string, private readonly listener: HostSocketListener, options: { openTimeoutMs?: number } = {}) {
@@ -92,8 +72,6 @@ export class HostSocket {
       if (this.pendingHello) this.send(this.pendingHello)
       this.pendingHello = null
     })
-    // `receive` and `finish` ignore the socket once it ended. An error is always
-    // followed by a close, which reports it.
     this.ws.addEventListener('message', (message) => {
       this.countInbound(message.data)
       this.receive(message.data)
@@ -101,12 +79,10 @@ export class HostSocket {
     this.ws.addEventListener('close', (close) => this.finish({ code: close.code, reason: close.reason }))
   }
 
-  /** True once the host sent `welcome` and until the socket ends. */
   get isWelcomed(): boolean {
     return this.welcomed && !this.finished
   }
 
-  /** Sends the hello now, or as soon as the socket opens. */
   hello(handshake: SocketHandshake, resume?: EventResume): void {
     if (this.finished) return
     const frame: HelloFrame = { t: 'hello', v: HOST_SOCKET_PROTOCOL_VERSION, frameParts: true, ...handshake }
@@ -115,12 +91,10 @@ export class HostSocket {
     else this.pendingHello = frame
   }
 
-  /** One RPC request; its answer comes to `listener.result`. Only after `welcome`. */
   rpc(id: string, method: string, args: unknown[]): void {
     this.send({ t: 'rpc', id, method, args })
   }
 
-  /** Ends the socket. The owner hears no `closed` for an end it asked for. */
   close(): void {
     if (this.finished) return
     this.finished = true
@@ -135,12 +109,10 @@ export class HostSocket {
     this.ws.send(text)
   }
 
-  /** The size of a frame that arrived, for the traffic of the connection. A text frame's length counts its characters: close enough to bytes for a rate. */
   private countInbound(data: ArrayBuffer | string): void {
     if (!this.finished) this.listener.traffic?.('in', data instanceof ArrayBuffer ? data.byteLength : data.length)
   }
 
-  /** Binary frames arrive as an ArrayBuffer (`binaryType`), text frames as a string. */
   private receive(data: ArrayBuffer | string): void {
     if (this.finished) return
     this.listener.inbound?.()
@@ -151,7 +123,6 @@ export class HostSocket {
       return
     }
     if (data.startsWith(TEXT_FRAME_PART_MARK) || this.heldParts) {
-      // The host's ping waits behind the parts, and its clock waits for our pong.
       this.send({ t: 'pong' })
       this.expectPing()
     }
@@ -196,8 +167,6 @@ export class HostSocket {
     }
   }
 
-  /** The host pings on a fixed interval; one that misses it and the timeout is gone.
-   *  Hidden browser tabs throttle timers and freeze JS, so silence enforcement pauses while hidden. */
   private expectPing(): void {
     this.clearSilenceTimer()
     if (this.finished || !this.opened || isDocumentHidden()) return
@@ -249,14 +218,10 @@ function isDocumentHidden(): boolean {
   return 'document' in globalThis && document.visibilityState === 'hidden'
 }
 
-/** An RPC answer as the host sends it: a result, or an error with its message and code. */
 export type RpcEnvelope = Omit<RpcResultFrame, 't' | 'id'>
 
-/** A socket the host admitted, for a one-shot caller: the CLI, the Lab, a proof script. */
 export interface DialedHostSocket {
-  /** One RPC; resolves with the host's answer, or rejects when the socket ends first or `timeoutMs` passes. */
   call(method: string, args?: unknown[], timeoutMs?: number): Promise<RpcEnvelope>
-  /** Host events as they arrive, with their sequence numbers. */
   onEvent(listener: (event: HostEventEnvelope, seq: number) => void): () => void
   onClose(listener: (close: HostSocketClose) => void): () => void
   readonly isOpen: boolean
@@ -266,10 +231,8 @@ export interface DialedHostSocket {
 
 export type HostSocketDial =
   | { ok: true; socket: DialedHostSocket }
-  /** `code` is the host's refusal code; null when the socket did not open or closed before an answer. */
   | { ok: false; code: string | null; message: string }
 
-/** Opens a socket, says `hello`, and resolves once the host welcomed or refused it. */
 export function dialHostSocket(serverUrl: string, handshake: SocketHandshake, options: { timeoutMs?: number; resume?: EventResume } = {}): Promise<HostSocketDial> {
   const pending = new Map<string, { resolve: (envelope: RpcEnvelope) => void; reject: (error: Error) => void }>()
   const eventListeners = new Set<(event: HostEventEnvelope, seq: number) => void>()
@@ -279,7 +242,6 @@ export function dialHostSocket(serverUrl: string, handshake: SocketHandshake, op
   const timeoutMs = options.timeoutMs ?? 10_000
   return new Promise((resolve) => {
     let refusal: RefusedFrame | null = null
-    // The host must answer the hello in time too, not only open the socket.
     const answerTimer = setTimeout(() => {
       socket.close()
       resolve({ ok: false, code: null, message: 'timed out' })

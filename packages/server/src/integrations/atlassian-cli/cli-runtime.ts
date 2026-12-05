@@ -9,26 +9,15 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('integrations', 'atlassian-cli/cli-runtime.ts')
 
-/**
- * The Atlassian CLI's binary on this host (docs/plans/atlassian-cli-server.md
- * §12.4). Solus does not contain the binary: the host downloads the build for
- * its platform from Atlassian and runs it only when its SHA-256 is the one
- * Atlassian publishes. Each version has a folder of its own, so a newer
- * version is installed beside the one in use and a call in flight keeps its
- * binary (§16). The newest version that is in place is the one that runs.
- */
 
-/** The version this build installs first: the one it was tested with. */
 export const ATLASSIAN_CLI_VERSION = BUNDLED_ATLASSIAN_CLI_RELEASE.version
 
 const RELEASE_HOST = 'teamwork-graph.atlassian.com'
 const RELEASE_BASE = `https://${RELEASE_HOST}/cli/`
-/** The host sends a progress update at most this often; one for each chunk would fill the WebSocket. */
 const PROGRESS_INTERVAL_MS = 250
 
 const ARCHITECTURES = ['arm64', 'x64']
 
-/** Atlassian's name for a Node platform in its release assets, or null where it has no build. */
 function releasePlatform(platform: string): 'darwin' | 'linux' | 'windows' | null {
   switch (platform) {
     case 'darwin': return 'darwin'
@@ -38,7 +27,6 @@ function releasePlatform(platform: string): 'darwin' | 'linux' | 'windows' | nul
   }
 }
 
-/** The release asset for a platform, or null where Atlassian has no build. */
 export function cliAssetName(platform: string, arch: string, version: string): string | null {
   const name = releasePlatform(platform)
   if (!name || !ARCHITECTURES.includes(arch)) return null
@@ -60,18 +48,14 @@ class InstallFailure extends Error {
 }
 
 export interface CliRuntimeDeps {
-  /** Where the versions are kept: `<data dir>/atlassian-cli/bin`. */
   directory: string
   platform: string
   arch: string
   fetch: typeof fetch
-  /** Called with each new state of the install, and of an update. */
   onChange(step: AtlassianCliInstallStep): void
-  /** The version a first install gets. Left out, the one this build was tested with. */
   version?: string
 }
 
-/** The SHA-256 that `SHA256SUMS` names for an asset: lines of `<hex>  <file name>`. */
 function checksumOf(sums: string, asset: string): string | null {
   for (const line of sums.split('\n')) {
     const [hex, name] = line.trim().split(/\s+/)
@@ -80,16 +64,13 @@ function checksumOf(sums: string, asset: string): string | null {
   return null
 }
 
-/** Where a download is: the bytes so far, or the comparison of its checksum. */
 type DownloadProgress =
   | { state: 'downloading'; receivedBytes: number; totalBytes: number | null }
   | { state: 'checking' }
 
 export class AtlassianCliRuntime {
   private readonly firstVersion: string
-  /** The newest version in place. Null until one is; read from the disk until then. */
   private installed: string | null = null
-  /** The state of a first install. Not read once a version is in place. */
   private first: AtlassianCliInstallStep = { state: 'waiting' }
   private update: AtlassianCliUpdate | null = null
   private working: Promise<AtlassianCliInstallStep> | null = null
@@ -107,10 +88,6 @@ export class AtlassianCliRuntime {
     return join(this.deps.directory, version, this.binaryName)
   }
 
-  /**
-   * The newest version whose binary is in place. A binary in place was checked
-   * when it was installed: the rename is the last step of an install.
-   */
   installedVersion(): string | null {
     if (this.installed) return this.installed
     let entries: string[]
@@ -124,7 +101,6 @@ export class AtlassianCliRuntime {
     return this.installed
   }
 
-  /** The binary to run, or null until a version is installed. */
   binaryPath(): string | null {
     const version = this.installedVersion()
     return version ? this.binaryOf(version) : null
@@ -152,7 +128,6 @@ export class AtlassianCliRuntime {
     return this.changed()
   }
 
-  /** One download at a time, a first install or an update. */
   private work(run: (signal: AbortSignal) => Promise<AtlassianCliInstallStep>): Promise<AtlassianCliInstallStep> {
     const abort = new AbortController()
     this.abort = abort
@@ -163,24 +138,17 @@ export class AtlassianCliRuntime {
     return this.working
   }
 
-  /** Installs the first version. Requests at the same time share one download. */
   install(): Promise<AtlassianCliInstallStep> {
     if (this.installedVersion()) return Promise.resolve(this.status())
     return this.working ?? this.work((signal) => this.installFirst(signal))
   }
 
-  /**
-   * Installs `version` beside the version in use when it is newer, then changes
-   * to it. Nothing is done before a first install, for a version that is not
-   * newer, or while another download runs.
-   */
   updateTo(version: string): Promise<AtlassianCliInstallStep> {
     const installed = this.installedVersion()
     if (!installed || compareCliVersions(version, installed) <= 0) return Promise.resolve(this.status())
     return this.working ?? this.work((signal) => this.installUpdate(version, signal))
   }
 
-  /** Stops a download in progress. The partial file is removed; a first install waits again, and an update is tried at the next check. */
   cancel(): void {
     this.abort?.abort()
   }
@@ -213,7 +181,6 @@ export class AtlassianCliRuntime {
     }
   }
 
-  /** Downloads one version, compares its checksum, and puts it in place. Throws an `InstallFailure`; nothing is left on a failure. */
   private async download(version: string, signal: AbortSignal, report: (progress: DownloadProgress) => void): Promise<void> {
     const asset = cliAssetName(this.deps.platform, this.deps.arch, version)
     if (!asset) throw new InstallFailure('unsupported')
@@ -231,7 +198,6 @@ export class AtlassianCliRuntime {
     }
   }
 
-  /** A release file. A network fault or a refusal is one failure: the person's action is the same. */
   private async release(name: string, signal: AbortSignal): Promise<Response> {
     let response: Response
     try {
@@ -248,14 +214,12 @@ export class AtlassianCliRuntime {
 
   private async publishedChecksum(version: string, asset: string, signal: AbortSignal): Promise<string> {
     const response = await this.release(`SHA256SUMS-v${version}`, signal)
-    // The checksum is the trust of the whole install, so it must come from Atlassian's own host.
     if (response.url && new URL(response.url).hostname !== RELEASE_HOST) throw new InstallFailure('network')
     const expected = checksumOf(await response.text(), asset)
     if (!expected) throw new InstallFailure('network')
     return expected
   }
 
-  /** Writes the asset to `partial` and gives its SHA-256. */
   private async fetchTo(partial: string, version: string, asset: string, signal: AbortSignal, report: (progress: DownloadProgress) => void): Promise<string> {
     const response = await this.release(asset, signal)
     const body = response.body
@@ -265,7 +229,6 @@ export class AtlassianCliRuntime {
     await mkdir(join(this.deps.directory, version), { recursive: true })
     const hash = createHash('sha256')
     const file = createWriteStream(partial)
-    // A write that fails is the disk. The rejection is read only where the loop waits on the file.
     const fileFailed = new Promise<never>((_resolve, reject) => file.once('error', reject))
     fileFailed.catch(() => undefined)
     const reader = body.getReader()
@@ -276,7 +239,6 @@ export class AtlassianCliRuntime {
       try {
         chunk = (await reader.read()).value
       } catch {
-        // A stream that breaks is the network.
         file.destroy()
         throw new InstallFailure('network')
       }
@@ -295,11 +257,6 @@ export class AtlassianCliRuntime {
     return hash.digest('hex')
   }
 
-  /**
-   * Makes the checked file the binary of its version, then removes each other
-   * version. A version that a process still runs cannot be removed on Windows;
-   * the next daily check removes it.
-   */
   private async place(version: string, partial: string): Promise<void> {
     await chmod(partial, 0o755)
     await rename(partial, this.binaryOf(version))
@@ -313,14 +270,8 @@ export class AtlassianCliRuntime {
     }
   }
 
-  /**
-   * Removes each folder that is not the version in use. The daily check calls
-   * it too, so a version that Windows did not let go of during an update is
-   * removed at the next check and not only at the next update.
-   */
   async removeOlderVersions(): Promise<void> {
     const inUse = this.installedVersion()
-    // A download in progress has its partial file in a folder of its own.
     if (inUse && !this.working) await this.removeOtherVersions(inUse)
   }
 }

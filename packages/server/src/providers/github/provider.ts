@@ -85,16 +85,12 @@ import { z } from 'zod'
 
 const log = createLogger('main', 'github-provider')
 
-/** GitHub's file change types folded onto git's status letters. `COPIED`,
- *  `CHANGED` and `MODIFIED` have no letter of their own and read as edits. */
 const GITHUB_FILE_STATUS = new Map<string, ChangedFileStat['status']>([
   ['ADDED', 'A'],
   ['DELETED', 'D'],
   ['RENAMED', 'R'],
 ])
 
-/** Per-file sizes without the patches: the diff reads those on its own, so
- *  REST's file list paid for every patch twice. */
 const PULL_REQUEST_FILE_STATS_QUERY = `
   query PrFileStats($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
     repository(owner: $owner, name: $repo) {
@@ -133,11 +129,8 @@ function diffPath(path: string): string {
   return /[\s"\\]/.test(path) ? JSON.stringify(path) : path
 }
 
-/** Only a real commit id may scope a diff — the sha travels into an API path. */
 const COMMIT_SHA_PATTERN = /^[0-9a-f]{7,40}$/i
 
-/** Convert complete GitHub file records into a unified patch. Keeping this
- * file-based is what guarantees pagination never cuts through a hunk. */
 type UnifiedGithubPatch = Omit<PrDiffSlice, 'nextCursor' | 'withheldFilesReadable'>
 
 export function githubFilesToUnifiedPatch(files: GithubDiffFile[]): UnifiedGithubPatch {
@@ -151,8 +144,6 @@ export function githubFilesToUnifiedPatch(files: GithubDiffFile[]): UnifiedGithu
     if (file.status === 'added') lines.push('new file mode 100644')
     if (file.status === 'removed') lines.push('deleted file mode 100644')
     if (file.status === 'renamed') {
-      // GitHub gives no score. @pierre/diffs reads the rename type from this
-      // line, so a changed rename needs one too.
       lines.push(`similarity index ${file.patch || file.changes ? 0 : 100}%`)
       lines.push(`rename from ${oldPath}`, `rename to ${file.filename}`)
     }
@@ -171,9 +162,6 @@ export function githubFilesToUnifiedPatch(files: GithubDiffFile[]): UnifiedGithu
   return { patch: patches.join('\n'), truncated, ...(omittedFileStats.length && { omittedFileStats }) }
 }
 
-/** GitHub's compare response has no `head_commit` field. The last ahead
- * commit is the compared head; when there are no ahead commits, the merge
- * base is the head because it is equal to or behind the base revision. */
 export function githubComparedHeadSha(comparison: {
   commits: Array<{ sha: string }>
   merge_base_commit: { sha: string }
@@ -181,16 +169,12 @@ export function githubComparedHeadSha(comparison: {
   return comparison.commits[comparison.commits.length - 1]?.sha ?? comparison.merge_base_commit.sha
 }
 
-// ─── GraphQL documents ────────────────────────────────────────────────────────
-// REST can't report a thread's resolution state, and there is no REST mutation to
-// resolve/unresolve — so threads and their lifecycle go through GraphQL (§6.3).
+
 
 const THREAD_COMMENT_FIELDS = `id author { login avatarUrl } body createdAt lastEditedAt isMinimized diffHunk pullRequestReview { id } ${GITHUB_REACTION_FIELDS}`
 
-// Ten comments ride with each thread, as T3 Code reads them: a hundred
-// threads of a hundred comments made GitHub reserve 10,000 nested rows and
-// charge about a hundred points for one page, and reactions multiply that.
-// A thread with more is followed from its own cursor (REVIEW_THREAD_COMMENTS_QUERY).
+
+
 const THREAD_COMMENTS_PER_PAGE = 10
 
 const REVIEW_THREADS_QUERY = `
@@ -218,8 +202,6 @@ const REVIEW_THREADS_QUERY = `
   }
 `
 
-/** The rest of one thread's comments. GraphQL pages a connection nested in
- *  another only from the inner node, so a long thread is read on its own. */
 const REVIEW_THREAD_COMMENTS_QUERY = `
   query($threadId: ID!, $cursor: String) {
     node(id: $threadId) {
@@ -346,10 +328,8 @@ interface GqlComment extends GqlReactionFields {
   body: string
   createdAt: string
   lastEditedAt?: string | null
-  /** A maintainer hid it. Absent from a mutation's answer, which is never hidden. */
   isMinimized?: boolean
   diffHunk?: string
-  /** The review the comment was submitted with; null on a lone comment. */
   pullRequestReview?: { id: string } | null
 }
 
@@ -482,14 +462,10 @@ export function githubApiErrorMessage<T>(err: T, fallback: string): string {
   return message ? `${fallback}: ${message}` : fallback
 }
 
-// ─── Mappers (Octokit/GraphQL → host-neutral DTOs) ────────────────────────────
 
-/** Shared shape of a PR across the REST list and get responses we read. */
 interface RestPull {
   node_id?: string
   number: number
-  /** The pull request's own page, as GitHub names it. Every list and get
-   *  response carries it, so Solus never has to assemble the string. */
   html_url: string
   title: string
   user: { login: string; avatar_url?: string } | null
@@ -507,25 +483,15 @@ interface RestPull {
   changed_files?: number
   mergeable?: boolean | null
   mergeable_state?: string | null
-  /** Null while auto-merge is off; GitHub names the method it will use. */
   auto_merge?: { merge_method?: string | null } | null
   base: { ref: string; sha: string; repo?: { full_name?: string; default_branch?: string } | null }
   head: { ref: string; sha: string; repo?: { full_name?: string; name?: string; owner?: { login?: string } } | null }
 }
 
-/** GitHub returns a null user where the account is gone. Those rows carry no
- *  login, so they name nobody rather than an empty reviewer. */
 function logins(users: Array<{ login?: string } | null> | null | undefined): string[] {
   return (users ?? []).flatMap((user) => user?.login ? [user.login] : [])
 }
 
-/**
- * The one REST mapper. `pulls.list` and `pulls.get` return the same shape; the
- * list simply leaves the three host-computed fields off, which is what their
- * `null` means. Everything else — including access, which costs one memoised
- * `repos.get` for the whole page — is filled here so no reader downstream has
- * to ask which endpoint a row came from.
- */
 function toPullRequest(
   pr: RestPull,
   repo: RepoRef,
@@ -566,7 +532,6 @@ function toPullRequest(
   }
 }
 
-/** Left off entirely where GitHub did not answer: unknown is not "off". */
 function autoMergeOf(pr: RestPull): Pick<PullRequest, 'autoMergeEnabled' | 'autoMergeMethod'> {
   const autoMerge: Pick<PullRequest, 'autoMergeEnabled' | 'autoMergeMethod'> = {}
   if (pr.auto_merge === undefined) return autoMerge
@@ -591,11 +556,6 @@ function toComment(c: GqlComment, viewer: string | null): ReviewComment {
   return comment
 }
 
-/**
- * Comments a maintainer hid (minimized) are left out, as they are from the
- * conversation: they are spam, off-topic, or outdated, and reach no reader or
- * agent. A thread with no comment left is null.
- */
 function toThread(t: GqlThread, viewer: string): ReviewThread | null {
   const comments = t.comments.nodes.filter((comment) => !comment.isMinimized)
   if (comments.length === 0) return null
@@ -610,11 +570,8 @@ function toThread(t: GqlThread, viewer: string): ReviewThread | null {
   }
 }
 
-/** The REST client targets api.github.com whatever `RepoRef.host` a caller
- *  passes, so the viewer identity is always the github.com one. */
 const GITHUB_HOST = 'github.com'
 
-/** The account a client is signed in as, read once per client. */
 const viewerByClient = new WeakMap<GitHubClient, Promise<ProviderViewer>>()
 
 function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
@@ -639,23 +596,10 @@ async function viewerLogin(client: GitHubClient): Promise<string> {
   return (await viewerProfile(client)).login
 }
 
-/**
- * Access for one row. `githubPullRequestAccessFor` memoises the repository
- * settings per client, so a whole page costs one `repos.get` and one viewer
- * read no matter how many distinct authors it holds. It is repository-level:
- * no row but the detail read's reads its base branch's rules, and GitHub
- * refuses a merge they forbid. PR sync keeps the narrowing of a detail it
- * holds (`withBranchRules` in prs/pull-request.ts).
- */
 async function accessFor(client: GitHubClient, repo: RepoRef, author: string): Promise<PullRequestAccess> {
   return githubPullRequestAccessFor(client, repo, await viewerLogin(client), author)
 }
 
-/**
- * Typed GitHub operations for PR review mode over REST + GraphQL. The consuming
- * layer imports `ReviewProvider`/DTOs only — never `@octokit/*`. Reads, threads,
- * and leaving review comments work identically for fork and same-repo PRs.
- */
 export class GitHubProvider implements ReviewProvider {
   private diffBaseCache = new Map<string, Promise<string>>()
 
@@ -665,23 +609,10 @@ export class GitHubProvider implements ReviewProvider {
     return new GitHubProvider(cwd)
   }
 
-  /**
-   * The clients to try for `host`, one per credential in chain order. This is
-   * the provider's one seam: tests script GitHub's answers by replacing it.
-   */
   protected async clients(host: string, credentialCwd?: string): Promise<GitHubClient[]> {
     return githubCredentials().clients(host, credentialCwd)
   }
 
-  /**
-   * Run one operation — read or write — with the first credential GitHub
-   * accepts.
-   *
-   * A rejected token and GitHub's credential-specific access responses move to
-   * the next client. GitHub uses both 403 and 404 when an OAuth app cannot see
-   * an organization repository, while the user's gh credential may see it.
-   * Validation, conflict, and other domain failures remain final.
-   */
   private async withClient<Result>(
     operation: string,
     host: string,
@@ -703,9 +634,6 @@ export class GitHubProvider implements ReviewProvider {
     return this.withClient('get_github_viewer', GITHUB_HOST, viewerProfile)
   }
 
-  /** Every repository the token can read — owned, collaborated on, and through
-   *  organization membership — newest push first. Paginated to the end: a
-   *  picker that stops at the first page hides the repository being looked for. */
   async listRepositories(): Promise<ProviderRepository[]> {
     return this.withClient('list_github_repositories', GITHUB_HOST, async (client) => {
       const repositories = await client.rest.paginate(client.rest.repos.listForAuthenticatedUser, {
@@ -723,8 +651,6 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
-  /** Every repository is read with the first credential that answers; one it
-   *  cannot see is null and is listed alone, down the whole chain. */
   async listPullRequestPages(
     requests: PrPageRequest[],
     filter: PrFilter | undefined,
@@ -733,8 +659,6 @@ export class GitHubProvider implements ReviewProvider {
     if (requests.length === 0) return []
     return this.withClient('list_pull_request_pages', requests[0].repo.host, async (client) => {
       const login = viewer || await viewerLogin(client)
-      // Repository-level access: a list row does not read its base branch's
-      // rules. The detail read narrows the merge methods by them.
       return readPullRequestPages(client, requests, filter, (repo, author) =>
         githubPullRequestAccessFor(client, repo, login, author))
     })
@@ -778,8 +702,6 @@ export class GitHubProvider implements ReviewProvider {
 
   async listPullRequestsNeedingReview(repo: RepoRef, viewer: string): Promise<PullRequest[]> {
     return this.withClient('list_pull_requests_needing_review', repo.host, async (client) => {
-      // A renamed repository is still reachable by its old name everywhere except
-      // search, where the stale qualifier silently matches nothing.
       const queries = needsReviewSearchTerms(await canonicalRepoRef(client, repo), viewer)
       const pullRequests = new Map<number, PullRequest>()
       let requestedCursor: string | null = null
@@ -859,9 +781,6 @@ export class GitHubProvider implements ReviewProvider {
         return { patch, truncated: false, nextCursor: null }
       }
       if (request.commitSha) {
-        // One commit of the change rather than the whole of it. A commit is
-        // content-addressed, so no base staleness check applies: the sha either
-        // exists with exactly this diff or the request fails.
         const response = await rest.repos.getCommit({
           owner: repo.owner,
           repo: repo.repo,
@@ -877,9 +796,6 @@ export class GitHubProvider implements ReviewProvider {
           nextCursor: hasNextPage ? String(page + 1) : null,
         }
       }
-      // The first page asks for the whole diff in one answer. Opening the
-      // review already read the diff base, so that half costs no request. A
-      // later page means the whole diff was refused, and the file pages go on.
       const [diffBaseSha, whole] = await Promise.all([
         this.getPullRequestDiffBase(repo, detail),
         page === 1 ? readGithubPullRequestDiff(client, repo, request.number) : null,
@@ -926,9 +842,6 @@ export class GitHubProvider implements ReviewProvider {
       }
       const headRepo: RepoRef = { host: repo.host, owner: detail.headRepo.owner, repo: detail.headRepo.repo }
       if (request.commitSha) {
-        // A commit-scoped diff compares against the commit's parent, not the PR
-        // base, and the contents API accepts no `sha^` expression — resolve the
-        // parent explicitly. A root commit has no parent; its old side is empty.
         if (!COMMIT_SHA_PATTERN.test(request.commitSha)) throw new Error('Invalid pull request commit.')
         const commitSha = request.commitSha
         const [oldContents, newContents] = await Promise.all([
@@ -943,9 +856,6 @@ export class GitHubProvider implements ReviewProvider {
         ])
         return { oldContents, newContents }
       }
-      // Both sides and the base check at once. The old side reads at the base
-      // the client names, and the answer stands only if that is still the diff
-      // base; opening the review already read it, so the check is free.
       if (!COMMIT_SHA_PATTERN.test(request.baseSha)) throw new Error('Invalid pull request base.')
       const [, oldContents, newContents] = await Promise.all([
         this.getPullRequestDiffBase(repo, detail).then((diffBaseSha) => {
@@ -1018,7 +928,6 @@ export class GitHubProvider implements ReviewProvider {
       const { pullRequest, commits, reviewers, commitsCursor } = detail
       const completeCommits = commitsCursor
         ? () => this.withClient('list_pull_request_commits', repo.host, async (current) => {
-          // An opaque cursor and its first page belong to the same credential.
           const first = current === client ? detail : await readGithubPullRequestDetail(current, repo, number)
           if (first.pullRequest.headSha !== pullRequest.headSha) {
             throw new Error('This pull request changed. Refresh it to load its commits.')
@@ -1035,8 +944,6 @@ export class GitHubProvider implements ReviewProvider {
   async getPullRequestStack(repo: RepoRef, number: number, options?: { headsOnly?: boolean }): Promise<PrStack | null> {
     return this.withClient('get_pull_request_stack', repo.host, async (client) => {
       return readPullRequestStack(client, repo, number, options).catch(async (error) => {
-        // GitHub answers 404 both where stacks are not on and for a repository
-        // this credential cannot see. Only the second should try the next credential.
         if (!isGithubNotFound(error)) throw error
         const repositoryVisible = await githubPullRequestAccessFor(client, repo, '', '').then(() => true, () => false)
         if (repositoryVisible) return null
@@ -1049,7 +956,6 @@ export class GitHubProvider implements ReviewProvider {
     const answers = new Map<string, PullRequest[]>()
     const unique = [...new Map(heads.map((head) => [head.key, head])).values()]
     if (unique.length === 0) return answers
-    // Lookups in other repositories on this account share the document (pull-requests-by-head.ts).
     await this.withClient('get_pull_requests_by_head', repo.host, async (client) => {
       const found = await readPullRequestsByHead(client, repo, unique)
       for (const head of unique) {
@@ -1065,7 +971,6 @@ export class GitHubProvider implements ReviewProvider {
     const answers = new Map<number, PullRequest | null>()
     const unique = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number) && number > 0)
     if (unique.length === 0) return answers
-    // Reads of other repositories on this account share the document (host-batches.ts).
     await this.withClient('get_pull_requests', repo.host, async (client) => {
       const rows = await pullRequestsByNumber.read(client, repo, unique)
       for (const number of unique) {
@@ -1127,7 +1032,6 @@ export class GitHubProvider implements ReviewProvider {
           cursor,
         })
         const page = res.repository.pullRequest.reviewThreads
-        // Only a thread longer than its first page costs a request of its own.
         await Promise.all(page.nodes.map(async (node) => {
           let comments = node.comments
           while (comments.pageInfo.hasNextPage) {
@@ -1206,8 +1110,6 @@ export class GitHubProvider implements ReviewProvider {
           await client.rest.issues.removeLabel({ ...target, name })
         } catch (error) {
           if (!isGithubNotFound(error)) throw error
-          // A second editor may have removed the label. Confirm that the
-          // credential can still read this PR before treating 404 as success.
           const labels = await client.paginate(client.rest.issues.listLabelsOnIssue, { ...target, per_page: 100 })
           if (labels.some(label => label.name.toLowerCase() === name.toLowerCase())) throw error
         }
@@ -1245,7 +1147,6 @@ export class GitHubProvider implements ReviewProvider {
     return this.readReviewers(repo, number)
   }
 
-  /** The reviewers after a change to them, from the one detail read. */
   private async readReviewers(repo: RepoRef, number: number): Promise<PrReviewer[]> {
     return this.withClient('list_pull_request_reviewers', repo.host, async (client) =>
       (await readGithubPullRequestDetail(client, repo, number)).reviewers)
@@ -1278,7 +1179,6 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async createReview(repo: RepoRef, number: number, review: DraftReview): Promise<void> {
-    // One request = atomic from our side: either the whole batch posts or nothing does.
     try {
       type CreateReviewRequest = Parameters<GitHubClient['rest']['pulls']['createReview']>[0]
       const request: CreateReviewRequest = {
@@ -1288,7 +1188,6 @@ export class GitHubProvider implements ReviewProvider {
         commit_id: review.commitId,
         event: review.event,
       }
-      // GitHub treats an omitted optional body differently from an empty one.
       if (review.body) request.body = review.body
       if (review.comments.length > 0) {
         request.comments = review.comments.map((comment) => {
@@ -1323,8 +1222,6 @@ export class GitHubProvider implements ReviewProvider {
       }))
       return { merged: data.merged, message: data.message }
     } catch (err) {
-      // 405/409 = not mergeable (conflicts, protection, stale head). Return the
-      // host message so the individual PR action can explain the refusal.
       return { merged: false, message: githubApiErrorMessage(err, 'GitHub could not merge the pull request') }
     }
   }
@@ -1445,8 +1342,6 @@ export class GitHubProvider implements ReviewProvider {
     }
   }
 
-  /** One auto-merge write: read the pull request for its node ID, run the
-   *  mutation, and answer the pull request as the mutation left it. */
   private writeAutoMerge(
     operation: string,
     repo: RepoRef,
@@ -1489,13 +1384,10 @@ export class GitHubProvider implements ReviewProvider {
 
   async replyToThread(repo: RepoRef, threadId: string, body: string): Promise<ReviewComment> {
     return this.withClient('reply_to_thread', repo.host, async ({ graphql }) => {
-      // Reply by thread node id directly — the REST replies endpoint needs the first
-      // comment's numeric id, which our signature doesn't carry. GraphQL is cleaner here.
       const res = await graphql<{ addPullRequestReviewThreadReply: { comment: GqlComment } }>(
         REPLY_MUTATION,
         { threadId, body },
       )
-      // A new reply has no reactions yet, so no viewer is needed to read them.
       return toComment(res.addPullRequestReviewThreadReply.comment, null)
     })
   }
@@ -1518,8 +1410,6 @@ export class GitHubProvider implements ReviewProvider {
       let includeReviews = true
       let includeTimeline = true
 
-      // The two GraphQL connections paginate independently. Once one is complete,
-      // @include keeps later pages of the other from refetching duplicate nodes.
       while (includeComments || includeReviews || includeTimeline) {
         const res: PrConversationResponse = await graphql<PrConversationResponse>(PR_CONVERSATION_QUERY, {
           owner: repo.owner,
@@ -1534,8 +1424,6 @@ export class GitHubProvider implements ReviewProvider {
         })
         const conversation: PrConversationResponse['repository']['pullRequest'] = res.repository.pullRequest
         if (conversation.comments) {
-          // A comment or review a maintainer hid (minimized) is left out: it is
-          // spam, off-topic, or outdated, and reaches no reader or agent.
           for (const comment of conversation.comments.nodes.filter((node) => !node.isMinimized)) {
             const item: PrConversationItem = {
               id: comment.id,
@@ -1555,8 +1443,6 @@ export class GitHubProvider implements ReviewProvider {
         }
         if (conversation.reviews) {
           for (const review of conversation.reviews.nodes.filter((node) => !node.isMinimized)) {
-            // A bodiless review is still an event: an approval, or the owner
-            // of inline threads. The client drops one that is neither.
             if (review.state === 'PENDING') continue
             const item: PrConversationItem = {
               id: review.id,
@@ -1609,14 +1495,6 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
-  /**
-   * Upload a stored asset through the endpoint GitHub's own CLI uses for
-   * `--attach`, and return the URL a comment can reference.
-   *
-   * GitHub has no attachment API in the REST reference; this endpoint is the
-   * one its web composer and `gh` both use, so the bytes land where a normal
-   * attachment would rather than as a file committed into the repository.
-   */
   async publishAsset(repo: RepoRef, assetId: string): Promise<string> {
     return this.withClient('publish_asset', repo.host, async (client) => {
       const target = await resolveUploadTarget(client, repo.owner, repo.repo)
@@ -1629,11 +1507,8 @@ export class GitHubProvider implements ReviewProvider {
       graphql(DELETE_ISSUE_COMMENT_MUTATION, { commentId }))
   }
 
-  /** Check summaries held since their last GraphQL read (conditional-checks.ts). */
   private readonly heldChecks = new ConditionalChecks()
 
-  /** Only the pull requests whose checks moved are read in full, and reads of
-   *  other repositories on this account share the document. */
   readCheckLog(repo: RepoRef, check: CheckItem, headSha: string, tailLines: number) {
     return this.withClient('read_check_log', repo.host, (client) => readActionsCheckLog(client, repo, check, headSha, tailLines))
   }
@@ -1658,7 +1533,6 @@ export class GitHubProvider implements ReviewProvider {
 }
 
 export function makeGitHubProvider(): Provider {
-  // Read at each use: tests install their own credentials after this registry is built.
   return { id: 'github', get auth() { return githubCredentials() }, review: new GitHubProvider() }
 }
 

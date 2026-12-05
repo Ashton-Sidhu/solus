@@ -1,14 +1,4 @@
 <script lang="ts">
-  /**
-   * The one empty-state layout for the library pages (Tasks, PRs, Folio,
-   * Plans, Automations): medallion motif icon + title + description +
-   * action row, built on the shadcn Empty parts.
-   *
-   * Contract: blank slates pass `icon` (accent tone) and a primary action;
-   * error/unavailable states use tone="muted"; filter-miss states omit the
-   * icon and offer a clear-filters secondary action; loading states pass
-   * only children.
-   */
   import type { Component, Snippet } from "svelte";
   import {
     Empty,
@@ -27,15 +17,11 @@
     children,
     actions,
   }: {
-    /** Motif icon for the medallion; omit on filter-miss/loading states. */
     icon?: Component<{ size?: number; weight?: string }>;
-    /** accent = invitation (blank slate); muted = error/unavailable. */
     tone?: "accent" | "muted";
     title?: string;
-    /** Tighter vertical padding for compact surfaces. */
     compact?: boolean;
     children?: Snippet;
-    /** Action buttons (PAGE_PRIMARY_BTN / PAGE_SECONDARY_BTN). */
     actions?: Snippet;
   } = $props();
 </script>

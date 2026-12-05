@@ -7,16 +7,6 @@
   import PrPrimaryAction from "./PrPrimaryAction.svelte";
   import type { MergeAction, MergeReadiness } from "./lib/merge-readiness";
 
-  /**
-   * The pull request's three ways to act, in one capsule at the foot of the
-   * page: write to the host, move the pull request, start an agent on it.
-   *
-   * It is the same at every pane width, so Merge and Comment are always where
-   * the reader left them; only the move's label shortens on a narrow pane. It
-   * takes the header pills' surface, so it sits on the page, and a move the
-   * reader can make is the one tint in it. A composer opens in the capsule's
-   * place, and the capsule comes back when the composer folds.
-   */
   let {
     number,
     pullRequest,
@@ -30,22 +20,16 @@
   }: {
     number: number;
     pullRequest: PullRequest | null;
-    /** Null until the host has described the pull request: no move yet. */
     readiness: MergeReadiness | null;
     onAgentAction: (move: MergeAction) => Promise<void>;
-    /** A composer is open over the capsule's place. */
     composerOpen: boolean;
     commentUnsent: boolean;
     agentUnsent: boolean;
     onComment: () => void;
-    /** Absent until the pull request has a checkout to start an agent in. */
     onAgent?: () => void;
   } = $props();
 </script>
 
-<!-- The full-width strip is the size container the move's label reads, so
-     the label follows the pane, not the window. It lets clicks through to the
-     page beside the capsule. -->
 <div
   class="@container/capsule pointer-events-none absolute inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-20 flex justify-center px-3 {composerOpen
     ? 'invisible'

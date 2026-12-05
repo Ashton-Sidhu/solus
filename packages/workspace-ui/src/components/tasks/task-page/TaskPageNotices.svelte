@@ -2,19 +2,11 @@
   import { CloudOff as CloudOffIcon } from "@lucide/svelte";
   import { Button } from "../../ui/button";
 
-  /**
-   * What the reader must know before they trust the page: the provider did
-   * not answer, so the page shows the host's last copy; or a dispatched
-   * session wrote changes that this host does not have yet (ADR-0007).
-   */
   interface Props {
-    /** The detail read answered from the host's copy of the task. */
     fromCache: boolean;
     refreshing: boolean;
     onRefresh: () => void;
-    /** Writes of a dispatched session that wait for this host. */
     pendingSyncCount: number;
-    /** Writes of a dispatched session that this host refused. */
     failedSyncCount: number;
   }
 

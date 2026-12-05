@@ -1,27 +1,15 @@
-/**
- * Session list read: what one page of a person's list costs on a host with a
- * long history (docs/plans/session-archive.md). Compares the old scan of every
- * record (`sessionListedClause` in `where`) with `readSessionListPage`, which
- * reads only the sessions that can be in the list.
- *
- * Run with: SESSIONS=30000 RECENT_EVERY=200 bun test ./tests/benchmarks/session-list-query.ts
- *
- * A disposable SOLUS_DATA_DIR; no live Solus data is read or written. Not part
- * of the unit suite: the file name does not end in `.test.ts`.
- */
 import { afterAll, expect, mock, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sql, type SQL } from 'drizzle-orm'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
-import { DatabaseSync } from '../unit/helpers/bun-sqlite'
+import { DatabaseSync } from './helpers/bun-sqlite'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const SESSIONS = Number(process.env.SESSIONS ?? 3000)
 const RUNS = 30
-/** One session in this many is recent. */
 const RECENT_EVERY = Number(process.env.RECENT_EVERY ?? 20)
 const ALICE = 'user:alice'
 const DAY = 24 * 60 * 60_000
@@ -50,8 +38,6 @@ test(`one list page over ${SESSIONS} sessions`, async () => {
   const db = getDatabase()
   const now = Date.now()
   const since = now - SESSION_LIST_IDLE_MS
-  // A long history: most sessions are old and quiet, a few are recent; every
-  // tenth has a pull request, most of them merged; a few are snoozed or shared.
   const insert = async (statement: SQL) => { await db.run(statement) }
   for (let index = 0; index < SESSIONS; index++) {
     const recent = index % RECENT_EVERY === 0
@@ -70,7 +56,6 @@ test(`one list page over ${SESSIONS} sessions`, async () => {
 
   const reader = { personKey: ALICE, teamIds: [], now }
   const where = sql`session_records.parent_session_id IS NULL`
-  // Every page, as the client reads the list: 200 at a time, by the activity cursor.
   const allPages = async (read: (where: SQL) => Promise<Array<{ sessionId: string; lastActivityAt: number }>>) => {
     const ids: string[] = []
     let seek = sql`1 = 1`

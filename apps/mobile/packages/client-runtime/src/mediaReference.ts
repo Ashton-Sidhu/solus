@@ -57,7 +57,6 @@ export function mediaFileReference(
   };
 }
 
-/** Pass the authored source, not a generated URL used by the media player. */
 export function mediaUrlReference(
   url: string,
 ): Extract<MediaReference, { kind: "url" }> | undefined {
@@ -72,7 +71,6 @@ export function mediaUrlReference(
   }
 }
 
-/** Local paths are already decoded; URL filename escapes are decoded exactly once. */
 export function mediaReferenceFileName(reference: MediaReference): string | undefined {
   if (reference.kind === "file") {
     const windows = isWindowsAbsolutePath(reference.path) || reference.path.startsWith("//");

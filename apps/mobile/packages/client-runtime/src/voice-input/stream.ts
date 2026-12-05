@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechStreamEvent));
 
-/** Audio stays bounded while the environment acknowledges a small send window. */
 export function openSpeechStream(input: {
   readonly url: string;
   readonly options: SpeechTranscriptionOptions;
@@ -30,7 +29,6 @@ export function openSpeechStream(input: {
     resolveFinal = resolve;
     rejectFinal = reject;
   });
-  // A capture failure can precede stop(), when nobody is awaiting the final result yet.
   void final.catch(() => undefined);
   let queue: Uint8Array<ArrayBuffer>[] = [];
   let queuedBytes = 0;

@@ -17,11 +17,6 @@
     worktree: comboHint("plan-review.toggle-worktree"),
   };
 
-  // Primary approve split button: the main segment approves in the default
-  // mode from Settings; the caret offers ask-each-step and the worktree
-  // execution options. Model/effort knowledge lives in the composer's
-  // SessionChip — the host passes the picker selection into
-  // approvePlanWithModel itself.
   interface Props {
     useWorktree?: boolean;
     startNewSession?: boolean;
@@ -39,14 +34,9 @@
   }: Props = $props();
 
   let open = $state(false);
-  // Keyboard hints, not layout: only name ⌥ chords where there is an ⌥ to
-  // press. A tablet with a keyboard should read them; a phone in a wide
-  // landscape window should not.
   const hasKeyboard = $derived(runtime.hasKeyboardPointer);
 </script>
 
-<!-- Split button: one accent slab, seam drawn by the caret's ::before rule.
-     The desktop height tracks the embedded composer's compact control row. -->
 <div class="inline-flex h-7 overflow-hidden rounded-md max-md:h-9 max-md:flex-1">
   <button
     type="button"

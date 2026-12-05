@@ -32,7 +32,6 @@ export type WorkArchiveManifest = z.infer<typeof workArchiveManifestSchema>
 export type WorkArchiveOperation = z.infer<typeof workArchiveOperationSchema>
 export interface WorkArchiveBody { hash: string; content: string }
 
-/** A scoped server dependency; tokens and Git details never reach Work or its callers. */
 export interface WorkArchiveTransport {
   read(repository: string, commit: string, hash: string): Promise<string>
   push(repository: string, operation: WorkArchiveOperation, bodies: readonly WorkArchiveBody[]): Promise<string>
@@ -43,7 +42,6 @@ const bodySchema = z.object({ content: z.string().nullable(), commit_id: z.strin
 export const ARCHIVE_IDLE_MS = 3_000
 export const ARCHIVE_MAX_MS = 30_000
 
-/** Database bodies are draft/projection storage. Immutable accepted bodies are read from Git. */
 export class GitWorkStorage implements WorkStorageAdapter {
   private readonly projection = new DatabaseWorkStorage()
   constructor(private readonly transport: WorkArchiveTransport,
@@ -73,7 +71,6 @@ export class GitWorkStorage implements WorkStorageAdapter {
         AND organization_id = ${address.organizationId} AND rev = ${address.revisionId}
         AND EXISTS (SELECT 1 FROM ${workStorageBodies} WHERE work_id = ${address.workId} AND content_hash = ${address.contentHash} AND commit_id IS NOT NULL)`)
     }
-    // Coalesce ordinary drafts without removing a frozen batch or an immutable checkpoint.
     const pending = z.object({ operation: z.string().nullable() }).parse(await db.get(sql`SELECT operation FROM ${workStorage}
       WHERE work_id = ${address.workId} AND organization_id = ${address.organizationId}`))
     const frozen = pending.operation ? workArchiveOperationSchema.parse(JSON.parse(pending.operation)).hashes : []

@@ -4,25 +4,16 @@ import type { AppPermissionChange, AppPermissionsView } from '@solus/contracts/a
 
 type AppPermissionsApi = Pick<NativeSolusAPI, 'appPermissions' | 'setAppPermission' | 'onAppPermissionsChanged'>
 
-/**
- * The answers of this device for the desktop capabilities of each app
- * (docs/plans/app-desktop-capabilities.md §2). The desktop app's main process
- * owns them; this store mirrors its list for Settings and follows each change,
- * from Settings, from an app window's menu, or from a permission dialog. Web
- * and mobile have no app window: `isAvailable` is false there.
- */
 export class AppPermissionsStore {
   apps = $state<AppPermissionsView[]>([])
   readonly isAvailable: boolean
   private hasStarted = false
-  /** Only the newest read lands, so a slow read never puts back an older list. */
   private reads = 0
 
   constructor(private readonly api: Partial<AppPermissionsApi> = localApi) {
     this.isAvailable = api.appPermissions !== undefined
   }
 
-  /** Reads the list once and follows its changes; safe to call from each surface that shows it. */
   start(): void {
     if (this.hasStarted || !this.isAvailable) return
     this.hasStarted = true

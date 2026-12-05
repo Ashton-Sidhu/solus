@@ -23,14 +23,12 @@ export interface TaskDataState {
 }
 type TaskDataApi = Pick<SolusAPI, 'issuesGet' | 'issuesReact'>
 
-/** A copy from the task detail includes local attribution and delivery state. */
 export function mergeTaskComments(details: readonly IssueComment[], timeline: readonly IssueComment[]): IssueComment[] {
   const comments = new Map(timeline.map((comment) => [comment.providerCommentId ?? comment.id, comment]))
   for (const comment of details) comments.set(comment.providerCommentId ?? comment.id, comment)
   return [...comments.values()]
 }
 
-/** One task's reads. Each section has its own loading, failure and stale-response guard. */
 export class TaskDataStore {
   #state: TaskDataState = {
     details: { value: null, pending: false, error: null },
@@ -75,7 +73,6 @@ export class TaskDataStore {
       provider: { value: null, pending: false, error: null, loadingMore: false }
     })
   }
-  /** Adopt a successful write or URL read without another provider request. */
   adopt(details: IssueDetails, provider?: TaskProviderData): void {
     this.#detailsGeneration++
     this.#detailsRead = null
@@ -89,8 +86,6 @@ export class TaskDataStore {
     }
     this.#set(patch)
   }
-  /** `cached` reads the host's copy with no provider call. That copy holds no
-   *  status options or provider metadata, so the ones from the last full read stay. */
   loadDetails(options: { refresh?: boolean; cached?: boolean } = {}): Promise<IssueDetails> {
     if (!options.refresh && this.#detailsRead) return this.#detailsRead
     const generation = ++this.#detailsGeneration
@@ -131,8 +126,6 @@ export class TaskDataStore {
       throw new Error('Update the task host to read provider history and reactions.')
     return metadata ? withTaskProviderMetadata(value, metadata) : value
   }
-  /** Metadata that carries history (the GitHub and Jira detail reads) is the section itself:
-   *  the page shows it with no second read. */
   loadProvider(metadata?: TaskProviderMetadata): Promise<void> {
     if (metadata?.events) {
       this.#providerGeneration++
@@ -209,7 +202,6 @@ export class TaskDataStore {
     return write
   }
 }
-/** Composer choices are read only when a source is selected. */
 export class TaskTemplateStore {
   #generation = 0
   pending = false
@@ -238,7 +230,6 @@ export class TaskTemplateStore {
   }
 }
 
-/** A cached read keeps what only a provider read answers. */
 function withHeldProviderFacts(fresh: IssueDetails, held: IssueDetails | null): IssueDetails {
   if (!held) return fresh
   return {

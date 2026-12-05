@@ -13,31 +13,16 @@
   import { clampPreviewWidth, sidebarRowPinnedPreviews, type SidebarRowPreview } from "./lib/sidebar-row-preview";
   import type { SidebarSession } from "./lib/sidebar-rows";
 
-  /**
-   * The Session rows dialog's preview: a copy of the sidebar at its own width
-   * and on its own ground, so a layout is judged where it will live. The sky
-   * and the Solus mark, the pins, the session rows, and the shelf headers are
-   * the sidebar's real components on sample sessions; the search row is a
-   * drawn copy. A pointer on a row shows its hover actions and its tooltip,
-   * as the person set them, but nothing here opens, reads a host, or saves:
-   * every handler does nothing.
-   */
   interface Props {
     layout: SidebarRowLayout;
     previews: readonly SidebarRowPreview[];
-    /** The sky over the title bar, or none. */
     scene: SkyScene | null;
   }
 
   let { layout, previews, scene }: Props = $props();
 
-  // The width the person dragged the preview to, in px; null fills the card.
-  // It lets them see the row's width steps (the host name, the status word)
-  // at the widths the sidebar takes. The preview's own, never saved.
   let width = $state<number | null>(null);
   let room = $state(0);
-  // The list's content box: the width the rows' container queries measure,
-  // in the preview as in the sidebar.
   let listBox = $state<DOMRectReadOnly | undefined>();
   let drag: { pointerId: number; startX: number; startWidth: number } | null = null;
   const shownWidth = $derived(width ?? room);
@@ -104,8 +89,6 @@
 {/snippet}
 
 <div class="relative flex min-h-0 flex-1" bind:clientWidth={room}>
-<!-- The sky reads where the brand sits, as it does in the sidebar's title
-     bar; this card has no window inset to subtract. -->
 <div
   class="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[1.125rem] bg-(--solus-sidebar-bg) shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_8%,transparent),0_12px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)] [--side-panel-window-inset:0px] [--solus-sidebar-brand-left:1rem] {width === null ? '' : 'flex-none'}"
   style:width={width === null ? undefined : `${width}px`}
@@ -117,7 +100,6 @@
     <SidebarBrand onDarkSky={scene !== null && isDarkSkyScene(scene)} />
   </div>
 
-  <!-- The list, as the sidebar orders it: search, pins, sessions, then the shelves. -->
   <div
     class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2.5"
     bind:contentRect={listBox}
@@ -152,9 +134,6 @@
     </div>
   </div>
 </div>
-<!-- The resize handle sits outside the card, on its right edge.
-     Double-click, or End, fills the card again. A focusable separator is the
-     ARIA splitter pattern; Svelte counts every separator as static. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   role="separator"
@@ -186,8 +165,6 @@
   {#if width !== null && listBox}
     <span class="pointer-events-none absolute top-1/2 left-full ml-1 -translate-y-1/2 rounded-md bg-(--solus-popover-bg) px-1.5 py-0.5 text-[12px] leading-4 whitespace-nowrap tabular-nums text-(--solus-text-secondary) opacity-0 shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_12%,transparent),0_1px_2px_color-mix(in_oklch,var(--foreground)_8%,transparent)] transition-opacity duration-150 group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-active/resize:opacity-100 motion-reduce:transition-none" aria-hidden="true">{Math.round(listBox.width)}px</span>
   {/if}
-  <!-- The card's own edge lights up: nothing shows at rest, as with the
-       sidebar's resize handle. It stops short of the rounded corners. -->
   <span
     class="pointer-events-none absolute inset-y-[1.125rem] left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover/resize:bg-border group-focus-visible/resize:bg-primary/60 group-active/resize:bg-primary/60 motion-reduce:transition-none"
     aria-hidden="true"

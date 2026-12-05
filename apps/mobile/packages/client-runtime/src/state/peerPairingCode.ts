@@ -1,9 +1,3 @@
-/**
- * One-use pairing codes minted on an environment with the user's own session there: a code
- * for linking, so a link card can be answered without fetching a code by hand, and a code
- * that approves one app's sign-in at a set level. Each carries exactly what an agent
- * sign-in with the chosen access needs.
- */
 import {
   type AuthCreatePairingCredentialInput,
   type AuthMcpClientAccess,
@@ -28,7 +22,6 @@ const MINT_TIMEOUT_MS = 8_000;
 const PEER_PAIRING_CODE_LABEL = "T3 Code link";
 const MCP_APPROVAL_CODE_LABEL = "App sign-in";
 
-/** Minting failed; the user can still paste a code from the other environment. */
 export class PeerPairingCodeError extends Schema.TaggedError<PeerPairingCodeError>()(
   "PeerPairingCodeError",
   {
@@ -76,7 +69,6 @@ const mintPairingCredential = Effect.fn("clientRuntime.state.mintPairingCredenti
   return minted;
 });
 
-// Untraced: mintPairingCredential owns the span.
 const mintOnEnvironment = Effect.fnUntraced(function* (payload: AuthCreatePairingCredentialInput) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);
@@ -98,10 +90,6 @@ const mintOnEnvironment = Effect.fnUntraced(function* (payload: AuthCreatePairin
   return yield* mintPairingCredential(prepared.value, payload);
 });
 
-/**
- * Mints a code on the environment it runs in. Each run mints its own: a code
- * is one-use, so two overlapping answers must never share one.
- */
 export function createPeerPairingCodeCommand<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
 ) {
@@ -126,10 +114,6 @@ export function createPeerPairingCodeCommand<R, E>(
   });
 }
 
-/**
- * Mints a hidden code that approves one app's sign-in at `access`, and only that. Servers
- * without `mcpApprovalCodes` ignore the level, so check the capability first.
- */
 export function createMcpApprovalCodeCommand<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
 ) {

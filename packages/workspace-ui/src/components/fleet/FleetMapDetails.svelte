@@ -14,19 +14,12 @@
   import { isTwoWay, REACH_HEALTH_LABELS, REACH_STYLES, reachHealthOf, reachNeedsAttention, type ReachEdge } from "./lib/fleet-reach";
   import { routeWireStyle, type WireRoute } from "./lib/fleet-routes";
 
-  /** Below the map, what is selected on it, with what the person can do there:
-   *  a host with each of its routes and the hosts it reaches; a line between two
-   *  hosts with each way and its health; or the hosts picked for an introduction.
-   *  Introduce to is the keyboard's way to do what a drag of a handle does. */
   interface Props {
     selected: FleetMachine | null;
     edge: ReachEdge | null;
     picked: FleetMachine[];
-    /** The routes of the selected host, each with what it does now. */
     routes: WireRoute[];
-    /** The lines that touch the selected host. */
     reaches: ReachEdge[];
-    /** The hosts the selected host can be introduced to now. */
     candidates: FleetMachine[];
     canIntroduce: (serverId: string) => boolean;
     isOwner: (serverId: string) => boolean;
@@ -44,7 +37,6 @@
   let { selected, edge, picked, routes, reaches, candidates, canIntroduce, isOwner, labelOf, isBusy, onOpen, onFix, onSelect, onSelectEdge, onIntroduce, onForget, onClear }: Props = $props();
 
   const otherEnd = (line: ReachEdge, serverId: string) => (line.a === serverId ? line.b : line.a);
-  /** How the selected host and the other end reach each other, from the selected host's side. */
   const directionOf = (line: ReachEdge, serverId: string) => {
     if (isTwoWay(line)) return "both";
     const outward = line.a === serverId ? line.forward : line.back;

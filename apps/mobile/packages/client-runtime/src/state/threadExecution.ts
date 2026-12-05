@@ -60,13 +60,11 @@ import type { MFunctionType } from "gt-i18n/types";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
-// Preparing runs show their workspace setup instead.
 const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
 
 const EMPTY_EXTENSION_STATUSES: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]> =
   [];
 
-/** Only the selected provider's current session can supply transient extension status. */
 export function deriveProviderExtensionStatuses(
   projection:
     | (Pick<ThreadStructure, "thread"> & {
@@ -115,7 +113,6 @@ function latestMatchingRun(
   );
 }
 
-// Phases a provider can report while it prepares a turn; an unknown one keeps the plain label.
 function providerStartingPhase(phase: string | undefined, provider: string) {
   switch (phase) {
     case "plugins":
@@ -135,10 +132,8 @@ function providerStartingPhase(phase: string | undefined, provider: string) {
   }
 }
 
-/** The instances a client knows, so a run names its provider before the provider session exists. */
 export type ProviderDrivers = ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">>;
 
-/** A provider that has not produced output yet: its logo, and the step it reports. */
 export function presentProviderStarting(input: {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind | undefined;
@@ -161,7 +156,6 @@ export function presentProviderStarting(input: {
   };
 }
 
-// A session shared by several threads names the one thread its phase describes.
 function startupPhaseFor(
   projection: ThreadStructure,
   session: OrchestrationV2ProviderSession | undefined,
@@ -187,7 +181,6 @@ function providerStarting(
   });
 }
 
-// A phase only describes a run that has not answered yet.
 function runHasProviderOutput(projection: ThreadStructure, runId: RunId) {
   return projection.turnItems.some(
     (item) => item.runId === runId && item.providerTurnId !== null && item.type !== "user_message",
@@ -216,9 +209,6 @@ function summarizeThreadRun(
       projection.messages.findLast(
         (message) => message.runId === run.id && message.role === "assistant",
       )?.id ?? null,
-    // A run counts as running before its provider opens; until a turn appears,
-    // the provider can still be launching for minutes. Some providers keep
-    // preparing after their turn opens and report that step until the first output.
     ...(turnStatus === undefined
       ? PROVIDER_STARTING_RUN_STATUSES.has(run.status)
         ? providerStarting(run, session, phase, providers)
@@ -266,10 +256,6 @@ export function deriveThreadActivityRun(
   return run === null ? null : summarizeThreadRun(projection, run, providers);
 }
 
-/**
- * Provider-native subagent threads never get app runs: their work is a runless
- * root turn whose status follows the subagent.
- */
 export function deriveRunlessWorkStartedAt(projection: ThreadStructure): string | null {
   const status = deriveProviderSubagentStatus(projection);
   return status !== null && isOrchestrationV2WorkActive(status.status) ? status.startedAt : null;
@@ -340,7 +326,6 @@ export function formatModelSelectionEffort(
     const value = getProviderOptionStatedValue(descriptor.id, current, reportedSelection);
     if (value === undefined && descriptor.id !== "variant") continue;
     if (typeof value === "boolean") continue;
-    // Bypass picker normalization so an obsolete choice cannot become a catalog default.
     const label = getProviderOptionCurrentLabel(
       { ...descriptor, currentValue: value },
       current,
@@ -351,7 +336,6 @@ export function formatModelSelectionEffort(
   return null;
 }
 
-/** A reported model the picker catalog does not know, such as `claude-opus-5[1m]`, keeps its raw effort. */
 export function formatSubagentEffort(input: {
   readonly modelSlug: string | null;
   readonly modelSelection: ModelSelection | undefined;
@@ -369,7 +353,6 @@ export function formatSubagentEffort(input: {
   return readSelectedEffortValue(selection);
 }
 
-/** The raw saved effort, preferring the option the model marks as its reasoning control. */
 export function readSelectedEffortValue(
   selection: ModelSelection | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
@@ -421,7 +404,6 @@ export function formatProviderSubagentStatus(
     : resolve(msg("{label} in {elapsed}", { label, elapsed }));
 }
 
-/** The run a manual continuation resumes; the server holds the queue until it does. */
 export function deriveResumableRunId(
   projection: Pick<
     ThreadStructure,
@@ -436,7 +418,6 @@ export function deriveResumableRunId(
       runtime?.lastErrorClass === "usage_limit" &&
       latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
   if (!resumable) return null;
-  // Without native resume the server can only resend a message the provider never received.
   if (
     runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&
     unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) === undefined
@@ -460,10 +441,6 @@ function runProviderSession(
     : projection.providerSessions.find((session) => session.id === sessionId);
 }
 
-/**
- * Whether Resume can start: the run's continuation, else the held queue. The server refuses that
- * continuation while any request is pending, so the queue must not be released in its place.
- */
 export function canResumeThread(
   projection: Pick<ThreadStructure, "runtimeRequests">,
   resumableRunId: RunId | null,
@@ -482,7 +459,6 @@ export function deriveThreadRuntime(
     : { ...runtime, updatedAt: DateTime.formatIso(projection.updatedAt) };
 }
 
-/** The runtime summary a thread's structure determines: all of it but `updatedAt`. */
 export function deriveThreadStructureRuntime(
   projection: ThreadStructure,
 ): ThreadStructureRuntime | null {
@@ -506,7 +482,6 @@ export function deriveThreadStructureRuntime(
       pullRequests: projection.thread.pullRequests,
     }),
   );
-  // A pull request watch can hold a thread that never ran.
   if (latestRun === null && !backgroundWorkHoldsRun) return null;
   const activeRunId =
     latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
@@ -532,10 +507,6 @@ export function deriveThreadStructureRuntime(
 
 const isoOrEmpty = (at: DateTime.Utc | null) => (at === null ? "" : DateTime.formatIso(at));
 
-/**
- * A session error belongs to the latest ended run, as that run's failure when the text matches.
- * Session timestamps are not used: providers rewrite them on unrelated updates.
- */
 function threadErrorSource(
   failureItem: ReturnType<typeof latestRootProviderFailureItem>,
   sessionError: string | null,
@@ -567,19 +538,12 @@ function threadErrorSource(
 
 export interface UsageLimitNoticeRows {
   readonly itemIds: ReadonlySet<ThreadStructureTurnItem["id"]>;
-  /** Hidden only when its text reads as the provider's limit message; see PROVIDER_LIMIT_NOTICE. */
   readonly providerNoticeItemId: ThreadStructureTurnItem["id"] | null;
 }
 
-// Claude Code's own limit messages, such as "You've hit your 5-hour limit · resets 7:10am".
 const PROVIDER_LIMIT_NOTICE =
   /^(?:You[’']ve hit your (?:(?:5-hour|session|weekly|usage) )?limit|You[’']re out of extra usage|Claude AI usage limit reached)(?: · resets (?:[1-9]|1[0-2])(?::[0-5]\d)?(?:am|pm)(?: \([A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*\))?)?\.?$/i;
 
-/**
- * The timeline rows that repeat a usage-limit pause while its recovery notice shows: the run's
- * limit failure, Claude's pause notices, and the provider's own limit message. They return to
- * history once another run executes.
- */
 export function deriveUsageLimitNoticeRows(
   projection: ThreadStructure,
 ): UsageLimitNoticeRows | null {
@@ -640,7 +604,6 @@ export function withoutUsageLimitNoticeRows<
   return rows.some(hidden) ? rows.filter((row) => !hidden(row)) : rows;
 }
 
-/** Whether a usage-limit recovery holds the thread's snooze, so its notice offers Wake now. */
 export function limitRecoveryOwnsSnooze(input: {
   readonly runId: RunId | null | undefined;
   readonly resetAt: string | null | undefined;
@@ -698,26 +661,18 @@ const BACKGROUND_WORK_KINDS: Record<
 };
 
 export interface RunStopPresentation {
-  /** `unresponsive`: the provider did not confirm the stop in time, so Force stop is offered. */
   readonly state: "stopping" | "unresponsive";
   readonly runId: ThreadStructure["runs"][number]["id"];
   readonly requestedAt: string;
-  /** The run already ended; the Stop targeted its background work. */
   readonly background: boolean;
 }
 
-/**
- * A Stop the provider has not finished yet. It stays `stopping` while the agent winds down,
- * since some providers confirm the request before the turn actually ends. On a run that
- * already ended, only an unanswered Stop of its background work counts.
- */
 export function presentRunStop(
   projection: Pick<ThreadStructure, "runs" | "turnItems">,
 ): RunStopPresentation | null {
   let active: ThreadStructure["runs"][number] | null = null;
   let latest: ThreadStructure["runs"][number] | null = null;
   for (const candidate of projection.runs) {
-    // Queued follow-ups never ran, so they hold no Stop of their own.
     if (candidate.status !== "queued" && candidate.ordinal > (latest?.ordinal ?? -1))
       latest = candidate;
     if (
@@ -766,7 +721,6 @@ function joinWithAnd(parts: ReadonlyArray<string>, resolve: MFunctionType): stri
   );
 }
 
-// The Claude adapter forces a stuck query closed after 10 seconds.
 export const BACKGROUND_WORK_STOP_RETRY_AFTER_MS = 10_000;
 
 export interface BackgroundWorkStopRequest {
@@ -775,7 +729,6 @@ export interface BackgroundWorkStopRequest {
   readonly retryAt: number | null;
 }
 
-/** Acceptance does not end the tasks, so an accepted Stop stays pending while they are listed. */
 export function isBackgroundWorkStopPending(
   request: BackgroundWorkStopRequest | null,
   threadKey: string,
@@ -813,7 +766,6 @@ export function presentPendingBackgroundWork(
         childThreadId: task.kind === "subagent" ? task.childThreadId : undefined,
       };
     })
-    // `map` returned a new array; Hermes has no `toSorted`.
     .sort(
       (left, right) =>
         BACKGROUND_WORK_KINDS[left.kind].order - BACKGROUND_WORK_KINDS[right.kind].order,

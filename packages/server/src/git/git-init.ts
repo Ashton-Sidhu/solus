@@ -2,10 +2,6 @@ import type { GitInitRepositoryResult, GitRepositoryStatus } from '@solus/contra
 import { runAsync } from './exec'
 import { resolveRepoRoot } from './git-helpers'
 
-/**
- * The branch a fresh `git init` starts on: the host's configured
- * `init.defaultBranch` when it names a valid ref, else `main`.
- */
 export async function resolveInitDefaultBranch(cwd: string): Promise<string> {
   const configured = await runAsync('git', ['config', '--global', '--get', 'init.defaultBranch'], cwd).catch(() => '')
   const trimmed = configured.trim()
@@ -16,23 +12,16 @@ export async function resolveInitDefaultBranch(cwd: string): Promise<string> {
   return valid ? trimmed : 'main'
 }
 
-/** Initializes a Git repository at `cwd`. Never creates a commit. */
 export async function initRepository(cwd: string): Promise<GitInitRepositoryResult> {
   const defaultBranch = await resolveInitDefaultBranch(cwd)
   await runAsync('git', ['init', '-b', defaultBranch], cwd)
   return { defaultBranch }
 }
 
-/** Whether the checkout has any commit yet — false for an unborn HEAD. */
 export async function hasAnyCommit(cwd: string): Promise<boolean> {
   return runAsync('git', ['rev-parse', '--verify', 'HEAD'], cwd).then(() => true).catch(() => false)
 }
 
-/**
- * Whether `cwd` is a Git repository, and if so whether it has any commits and
- * a primary remote. `GitState` answers null for "no repository"; this is the
- * answer the Initialize Git empty state and the publish readiness need.
- */
 export async function computeGitRepositoryStatus(cwd: string): Promise<GitRepositoryStatus> {
   const repoRoot = await resolveRepoRoot(cwd)
   if (!repoRoot) {

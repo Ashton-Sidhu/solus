@@ -3,6 +3,8 @@ import type { AttentionEntry } from "@solus/contracts/attention-types";
 import type { HostApi } from "@solus/client-core/host-api";
 import type { HostEventSubscriber } from "@solus/client-core/host-event-subscriber";
 import { completeSessionTree, type SessionCompletionTarget } from "@solus/client-core/session-completion";
+import { HostUnreachableError } from "@solus/client-core/rpc-error";
+import { SessionListOutbox, waitsForHost } from "@solus/client-core/session-list-outbox";
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChange, type SessionState, type SessionView } from "@solus/contracts/session-state";
 import { sessionExecutionStatus, type SessionExecution } from "@solus/contracts/session-execution";
@@ -15,22 +17,7 @@ import { shellPins } from "./session-shell";
 import { threadKey, type SolusThreadShell } from "./thread-directory";
 import { resolveThreadListV2Status, type ThreadListV2Facts } from "./threadListV2";
 
-/**
- * What T3 Code's thread list shows beyond a session's record, from each host:
- * its live status, and what changed after the record was read. The record
- * carries its shared state, this person's own view, and its pull requests
- * (docs/plans/session-archive.md). A settle by a session's pull requests or
- * task arrives with the new shared state, this person's settle, archive, or
- * snooze with their new view, and both are written here
- * with nothing read back. A pull request change is read again for that one
- * session.
- *
- * A session's home keeps its state, view, and links. On mobile the home is
- * the host connection the session came from: this app does not connect to an
- * organization's Solus API.
- */
 
-/** The part of a host connection this store uses. */
 export interface ThreadListConnection {
   readonly api: Pick<
     HostApi,
@@ -51,7 +38,6 @@ export interface ThreadListConnection {
   onReset(listener: () => void): () => void;
 }
 
-/** Whether the Snoozed and Settled shelves show their rows; kept on this device. */
 export interface ThreadListShelfExpansion {
   readonly snoozed: boolean;
   readonly settled: boolean;
@@ -66,7 +52,6 @@ function readShelfExpansion(raw: string | null): ThreadListShelfExpansion {
       return { snoozed: value.snoozed === true, settled: value.settled === true };
     }
   } catch {
-    // A damaged value falls back to the defaults below.
   }
   return { snoozed: false, settled: false };
 }
@@ -77,6 +62,8 @@ const EMPTY_FACTS: ThreadListV2Facts = {
   liveStatus: new Map(),
   pullRequests: new Map(),
 };
+
+export type ListChangeDelivery = "sent" | "queued";
 
 export class ThreadListState {
   readonly changes = new Listeners();
@@ -96,17 +83,20 @@ export class ThreadListState {
   private readonly viewedAt = new Map<string, number | null>();
   private readonly pullRequests = new Map<string, SessionPullRequestState>();
   private readonly watched = new WeakSet<ThreadListConnection>();
-  /** A stable snapshot, replaced only when something changes. */
   private snapshot: ThreadListV2Facts = EMPTY_FACTS;
   private lastRowChange?: { previous: ThreadListV2Facts; keys: string[] };
   private expansion: ThreadListShelfExpansion;
+  private readonly outbox: SessionListOutbox;
+  private readonly sendingTo = new Set<string>();
 
   constructor(
     private readonly connectionFor: (hostId: string) => ThreadListConnection | null,
     private readonly storage: KeyValueStore,
     private readonly resolveHostId: (runnerHostId: string) => string = (id) => id,
+    private readonly isReady: (hostId: string) => boolean = (hostId) => connectionFor(hostId) !== null,
   ) {
     this.expansion = readShelfExpansion(storage.getItem(SHELF_EXPANSION_KEY));
+    this.outbox = new SessionListOutbox(() => storage);
   }
 
   facts = (): ThreadListV2Facts => this.snapshot;
@@ -124,9 +114,6 @@ export class ThreadListState {
     this.changes.notify();
   }
 
-  /** Follows one host's announcements: the records read before them stay
-   *  current. Its pins come with the thread directory's whole read of the
-   *  host, which reads them here (`loadPins`). */
   follow(hostId: string, opening?: Promise<readonly AttentionEntry[] | undefined>): void {
     const connection = this.connectionFor(hostId);
     if (!connection) return;
@@ -140,31 +127,53 @@ export class ThreadListState {
     }, () => {});
   }
 
-  /**
-   * The host's session shell changed (docs/plans/mobile-session-shell.md §6):
-   * its rows carry the pins, the attention, and the agent activity. The
-   * host's events still follow the views, states, and executions, so a row
-   * action keeps its quick local change. The activity of a saved shell is old,
-   * so only a live shell gives it.
-   */
   receiveShell(hostId: string, rows: readonly SessionShellRow[], live: boolean): void {
     const connection = this.connectionFor(hostId);
     if (connection) this.watch(hostId, connection);
-    const pins = shellPins(hostId, rows);
-    const prefix = threadKey(hostId, "");
-    const heldPins = [...this.pins].filter(([key]) => key.startsWith(prefix));
-    if (heldPins.length !== pins.length ||
-        pins.some((pin) => this.pins.get(threadKey(hostId, pin.sessionId))?.pinnedAt !== pin.pinnedAt)) {
-      this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
-      this.restorePins(hostId, pins);
+    this.showQueued(hostId, rows);
+    this.syncShellPins(hostId, rows);
+    this.syncShellAttention(hostId, rows);
+    if (live) this.syncShellActivity(hostId, rows);
+  }
+
+  private countHostKeys(map: ReadonlyMap<string, unknown>, prefix: string): number {
+    let count = 0;
+    for (const key of map.keys()) if (key.startsWith(prefix)) count++;
+    return count;
+  }
+
+  private syncShellPins(hostId: string, rows: readonly SessionShellRow[]): void {
+    let count = 0;
+    let differs = false;
+    for (const { record, pinnedAt } of rows) {
+      if (pinnedAt === null) continue;
+      count++;
+      if (!differs && this.pins.get(threadKey(hostId, record.sessionId))?.pinnedAt !== pinnedAt) differs = true;
     }
+    if (!differs && this.countHostKeys(this.pins, threadKey(hostId, "")) === count) return;
+    this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
+    this.restorePins(hostId, shellPins(hostId, rows));
+  }
+
+  private syncShellAttention(hostId: string, rows: readonly SessionShellRow[]): void {
+    let count = 0;
+    let differs = false;
+    for (const { record, attention } of rows) {
+      if (attention === null) continue;
+      count++;
+      const old = this.attention.get(threadKey(hostId, record.sessionId));
+      if (!old || old.since !== attention.since || old.kind !== attention.kind) differs = true;
+    }
+    if (!differs && this.countHostKeys(this.attention, threadKey(hostId, "")) === count) return;
     this.receiveAttention(hostId, rows.flatMap((row) => (row.attention ? [row.attention] : [])));
-    if (!live) return;
+  }
+
+  private syncShellActivity(hostId: string, rows: readonly SessionShellRow[]): void {
     const keys: string[] = [];
     for (const { record, agentActivity } of rows) {
       const key = threadKey(hostId, record.sessionId);
-      const held = this.agentActivity.get(key);
-      if (agentActivity === null ? held === undefined : held !== undefined && JSON.stringify(held) === JSON.stringify(agentActivity)) continue;
+      const held = this.agentActivity.get(key) ?? null;
+      if (held === agentActivity) continue;
       if (agentActivity === null) this.agentActivity.delete(key);
       else this.agentActivity.set(key, agentActivity);
       keys.push(key);
@@ -196,8 +205,6 @@ export class ThreadListState {
     this.changes.notify();
   }
 
-  /** Read the host's pins after connect, refresh, or a toggle, and answer
-   *  them. A failed read keeps prior pins. */
   async loadPins(hostId: string, opening?: Promise<readonly PinnedSession[] | undefined>): Promise<readonly PinnedSession[]> {
     const connection = this.requireConnection(hostId);
     const request = (this.pinRequests.get(hostId) ?? 0) + 1;
@@ -230,21 +237,74 @@ export class ThreadListState {
     await this.loadPins(thread.hostId);
   }
 
-  completeTree(hostId: string, sessionId: string, checkScope: () => void): Promise<SessionCompletionTarget[]> {
-    return completeSessionTree({ serverId: hostId, sessionId }, {
-      apiFor: (serverId) => this.requireConnection(serverId).api,
-      childHome: (serverId, child) => child.runnerHostId ? this.resolveHostId(child.runnerHostId) : serverId,
-      settle: (target) => this.setSettled(target.serverId, target.sessionId, true),
-      checkScope,
-    });
+  async completeTree(hostId: string, sessionId: string, checkScope?: () => void): Promise<SessionCompletionTarget[]> {
+    try {
+      return await completeSessionTree({ serverId: hostId, sessionId }, {
+        apiFor: (serverId) => {
+          const connection = this.connectionFor(serverId);
+          if (!connection) throw new HostUnreachableError(serverId);
+          return connection.api;
+        },
+        childHome: (serverId, child) => child.runnerHostId ? this.resolveHostId(child.runnerHostId) : serverId,
+        settle: async (target) => { await this.setSettled(target.serverId, target.sessionId, true); },
+        checkScope,
+      });
+    } catch (error) {
+      if (!waitsForHost(error) || this.isReady(hostId)) throw error;
+      await this.setSettled(hostId, sessionId, true);
+      return [{ serverId: hostId, sessionId }];
+    }
   }
 
-  /** Settle a session in this person's list, or make a settled one active
-   *  again. The list changes at once; a refusal from the host puts the
-   *  previous state back. */
-  async setSettled(hostId: string, sessionId: string, settled: boolean): Promise<void> {
-    const connection = this.requireConnection(hostId);
-    this.watch(hostId, connection);
+  isQueued(hostId: string, sessionId: string): boolean {
+    return this.outbox.pending(hostId, sessionId) !== undefined;
+  }
+
+  async sendQueued(hostId: string): Promise<void> {
+    if (this.sendingTo.has(hostId)) return;
+    this.sendingTo.add(hostId);
+    try {
+      for (const { sessionId } of this.outbox.entriesFor(hostId)) {
+        const entry = this.outbox.take(hostId, sessionId);
+        if (!entry) continue;
+        try {
+          if (entry.settled === true) await this.completeTree(hostId, sessionId);
+          else if (entry.settled === false) await this.setSettled(hostId, sessionId, false);
+          if (this.outbox.pending(hostId, sessionId)) {
+            if (entry.archived !== undefined) this.outbox.queue(hostId, sessionId, { archived: entry.archived });
+            return;
+          }
+          if (entry.archived !== undefined && await this.setArchived(hostId, sessionId, entry.archived) === "queued") return;
+        } catch (error) {
+          if (waitsForHost(error)) this.outbox.queue(hostId, sessionId, entry, entry.queuedAt);
+        }
+      }
+    } finally {
+      this.sendingTo.delete(hostId);
+    }
+  }
+
+  forgetQueued(hostId: string): void {
+    this.outbox.forgetHost(hostId);
+  }
+
+  private showQueued(hostId: string, rows: readonly SessionShellRow[]): void {
+    const queued = this.outbox.entriesFor(hostId);
+    if (!queued.length) return;
+    for (const entry of queued) {
+      const key = threadKey(hostId, entry.sessionId);
+      const view = { ...(this.views.get(key) ?? rows.find((row) => row.record.sessionId === entry.sessionId)?.record.view ?? EMPTY_SESSION_VIEW) };
+      if (entry.settled !== undefined) view.settledAt = entry.settled ? view.settledAt ?? entry.queuedAt : null;
+      if (entry.archived !== undefined) view.archivedAt = entry.archived ? view.archivedAt ?? entry.queuedAt : null;
+      this.views.set(key, view);
+      if (entry.settled === false) this.states.set(key, UNSETTLED_SESSION_STATE);
+    }
+    this.publish();
+  }
+
+  async setSettled(hostId: string, sessionId: string, settled: boolean): Promise<ListChangeDelivery> {
+    const connection = this.connectionFor(hostId);
+    if (connection) this.watch(hostId, connection);
     const key = threadKey(hostId, sessionId);
     const previousState = this.states.get(key);
     const previousView = this.views.get(key);
@@ -256,14 +316,16 @@ export class ThreadListState {
       else this.states.delete(key);
     };
     try {
+      if (!connection) throw new HostUnreachableError(hostId);
       const { state, view } = await connection.api.sessionUpdate(sessionId, { settled });
-      if (this.connectionFor(hostId) !== connection) return;
-      // Only an editor's unsettle ends the shared settle; the answer says when it did.
+      if (this.connectionFor(hostId) !== connection) return "sent";
       if (state) this.write(this.states, hostId, connection, sessionId, state);
       else if (!settled) restoreState();
       if (view) this.write(this.views, hostId, connection, sessionId, view);
       this.publish();
+      return "sent";
     } catch (error) {
+      if (waitsForHost(error) && this.outbox.queue(hostId, sessionId, { settled })) return "queued";
       if (this.connectionFor(hostId) !== connection) throw error;
       restoreState();
       if (previousView) this.views.set(key, previousView);
@@ -273,27 +335,27 @@ export class ThreadListState {
     }
   }
 
-  /** Snooze a session in this person's list until a wake time; null wakes it now. */
   async snooze(hostId: string, sessionId: string, until: number | null): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
     this.write(this.views, hostId, connection, sessionId, (await connection.api.sessionUpdate(sessionId, { snoozedUntil: until })).view ?? null);
   }
 
-  /** Take a session out of this person's list, or return it. Archive keeps
-   *  the settle and the snooze, so it returns to the shelf it left. */
-  async setArchived(hostId: string, sessionId: string, archived: boolean): Promise<void> {
-    const connection = this.requireConnection(hostId);
-    this.watch(hostId, connection);
+  async setArchived(hostId: string, sessionId: string, archived: boolean): Promise<ListChangeDelivery> {
+    const connection = this.connectionFor(hostId);
+    if (connection) this.watch(hostId, connection);
     const key = threadKey(hostId, sessionId);
     const previousView = this.views.get(key);
     this.views.set(key, { ...(previousView ?? EMPTY_SESSION_VIEW), archivedAt: archived ? Date.now() : null });
     this.publish();
     try {
+      if (!connection) throw new HostUnreachableError(hostId);
       const { view } = await connection.api.sessionUpdate(sessionId, { archived });
       if (archived) this.removePin(hostId, sessionId);
       this.write(this.views, hostId, connection, sessionId, view ?? null);
+      return "sent";
     } catch (error) {
+      if (waitsForHost(error) && this.outbox.queue(hostId, sessionId, { archived })) return "queued";
       if (previousView) this.views.set(key, previousView);
       else this.views.delete(key);
       this.publish();
@@ -301,7 +363,6 @@ export class ThreadListState {
     }
   }
 
-  /** Apply the host's answer before the next row move, even when the event arrives later. */
   async setListControls(hostId: string, sessionId: string, change: Pick<SessionChange, "pinOrderKey" | "activeOrderKey" | "autoSettle">): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
@@ -310,8 +371,6 @@ export class ThreadListState {
     if (view) this.write(this.views, hostId, connection, sessionId, view);
   }
 
-  /** A read boundary belongs to one session on one host. Watch before writing
-   *  so changes from other clients update the same list. */
   async markRead(hostId: string, sessionId: string, read: boolean): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
@@ -321,8 +380,6 @@ export class ThreadListState {
     this.publishRead(threadKey(hostId, sessionId), confirmed);
   }
 
-  /** Watch a session's pull request, or stop: its agent wakes on news
-      (docs/plans/pr-watch.md). Answers what the host did. */
   async setWatching(
     hostId: string,
     sessionId: string,
@@ -341,8 +398,6 @@ export class ThreadListState {
     if (this.connectionFor(hostId) === connection) await this.refreshPullRequests(hostId, sessionId);
   }
 
-  /** Remove a pull request from a session. PR sync does not link it again
-      (docs/plans/session-pull-requests.md). */
   async unlinkPullRequest(
     hostId: string,
     sessionId: string,
@@ -356,7 +411,6 @@ export class ThreadListState {
     if (this.connectionFor(hostId) === connection) await this.refreshPullRequests(hostId, sessionId);
   }
 
-  /** Name a session; an empty name goes back to the derived title. */
   async rename(hostId: string, sessionId: string, title: string | null): Promise<void> {
     await this.requireConnection(hostId).api.setSessionTitle(sessionId, title, "manual");
   }
@@ -381,7 +435,6 @@ export class ThreadListState {
   }
 
   private removePin(hostId: string, sessionId: string): void {
-    // An older manifest read must not restore a pin removed by a later action.
     this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
     this.pins.delete(threadKey(hostId, sessionId));
   }
@@ -399,7 +452,6 @@ export class ThreadListState {
     connection.events.subscribe("session.stateChanged", ({ sessionId, state }) => {
       this.write(this.states, hostId, connection, sessionId, state);
     });
-    // Only this person's connections hear their own view change.
     connection.events.subscribe("session.viewChanged", ({ sessionId, view }) => {
       if (this.connectionFor(hostId) !== connection) return;
       if (view.archivedAt !== null) this.removePin(hostId, sessionId);
@@ -417,7 +469,6 @@ export class ThreadListState {
       const status = sessionExecutionStatus(execution);
       const pending = execution.hasPendingQuestion === true;
       const approval = status === "awaiting_input" && execution.awaitingApproval === true;
-      // The agent activity belongs to a running turn; any other status ends it.
       const keepsActivity = isTurnLive(status);
       this.setLiveStatus(key, status, pending, execution.current?.startedAt ?? execution.lastTurn?.endedAt ?? 0);
       if (approval) this.awaitingApprovals.add(key);
@@ -439,8 +490,6 @@ export class ThreadListState {
       if (this.connectionFor(hostId) !== connection) return;
       const sessionKey = threadKey(hostId, sessionId);
       const live = this.liveStatus.get(sessionKey);
-      // An activity sent as the turn ended changes nothing. With no live
-      // status yet (after a reconnect), the record's running turn takes it.
       if (activity !== null && live !== undefined && !isTurnLive(live)) return;
       if (this.agentActivity.get(sessionKey) === (activity ?? undefined)) return;
       if (activity === null) this.agentActivity.delete(sessionKey);
@@ -449,9 +498,6 @@ export class ThreadListState {
       this.snapshot = { ...this.snapshot, agentActivity: new Map(this.agentActivity) };
       this.changes.notify();
     });
-    // A fresh server session forgets what was live, and a change may have
-    // been missed; the records read again answer it, and the directory's
-    // whole read of the new session reads the pins again.
     connection.onReset(() => {
       if (this.connectionFor(hostId) !== connection) return;
       this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
@@ -471,8 +517,6 @@ export class ThreadListState {
     });
   }
 
-  /** A row's elapsed time counts from the change into what it shows: a
-   *  connecting session that starts running is still the same "Working". */
   private setLiveStatus(key: string, status: SessionStatus, hasPendingQuestion: boolean, at: number): void {
     const previous = this.liveStatus.get(key);
     const shown = (value: SessionStatus, pending: boolean) => resolveThreadListV2Status({ status: "idle" }, value, pending);
@@ -488,9 +532,6 @@ export class ThreadListState {
     else this.pendingQuestions.delete(key);
   }
 
-  /** A state or view the host announced or answered overrides the record
-   *  read before it. An empty one is kept too, so it overrides a stale
-   *  record. A host that does not keep the session answers null. */
   private write<Value>(
     into: Map<string, Value>,
     hostId: string,
@@ -503,8 +544,6 @@ export class ThreadListState {
     this.publish();
   }
 
-  /** One session's links changed: they are read again for that session. A
-   *  host that fails the read keeps the links shown. */
   private async refreshPullRequests(hostId: string, sessionId: string): Promise<void> {
     const connection = this.connectionFor(hostId);
     if (!connection) return;
@@ -561,7 +600,6 @@ export class ThreadListState {
   }
 }
 
-/** A status in which a turn starts or runs, so its agent activity stays. */
 function isTurnLive(status: SessionStatus): boolean {
   return status === "running" || status === "connecting";
 }

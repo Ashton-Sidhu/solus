@@ -4,13 +4,7 @@ import { APP_RUN_STATES, appCallerSchema, type AppCaller, type AppRunState, type
 import { getDatabase, type Db } from '../../db/database'
 import { appWorkflowRuns, appWorkflowSteps, apps } from './schema'
 
-/**
- * The records of workflow runs (docs/plans/apps.md §8.3): a run, and the
- * receipt of each of its steps. A run that starts again answers a finished
- * step from its receipt.
- */
 
-/** The finished runs an app keeps. */
 export const MAX_FINISHED_RUNS_PER_APP = 500
 
 const storedJsonSchema = z.json()
@@ -31,9 +25,7 @@ export interface AppRunRecord {
   startedAt: number
   updatedAt: number
   finishedAt: number | null
-  /** The version pinned to this run; set when the run starts, and updated to the active version on retry. */
   version: number | null
-  /** When the owner dismissed the failure of the run. */
   dismissedAt: number | null
 }
 
@@ -131,7 +123,6 @@ export async function insertRun(record: AppRunRecord, db: Db = getDatabase()): P
   `)
 }
 
-/** Writes what changes in a run after its start. */
 export async function saveRun(record: AppRunRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     UPDATE ${appWorkflowRuns} SET
@@ -147,13 +138,11 @@ export async function loadRun(runId: string, db: Db = getDatabase()): Promise<Ap
   return row ? runFromRow(runRowSchema.parse(row)) : null
 }
 
-/** The run a workflow of an app was started with one key for. */
 export async function loadRunByKey(appId: string, workflow: string, key: string, db: Db = getDatabase()): Promise<AppRunRecord | null> {
   const row = await db.get(sql`SELECT * FROM ${appWorkflowRuns} WHERE app_id = ${appId} AND workflow = ${workflow} AND start_key = ${key}`)
   return row ? runFromRow(runRowSchema.parse(row)) : null
 }
 
-/** The newest runs of an app, of one state or of one workflow when given. */
 export async function listRuns(appId: string, limit: number, filter: { state?: AppRunState; workflow?: string } = {}, db: Db = getDatabase()): Promise<AppRunRecord[]> {
   const where = [sql`app_id = ${appId}`]
   if (filter.state !== undefined) where.push(sql`state = ${filter.state}`)
@@ -162,7 +151,6 @@ export async function listRuns(appId: string, limit: number, filter: { state?: A
   return z.array(runRowSchema).parse(rows).map(runFromRow)
 }
 
-/** Every run that is not at its end, of the apps that run: what the host starts again or wakes. A run of a stopped app waits for Start. */
 export async function listOpenRuns(db: Db = getDatabase()): Promise<AppRunRecord[]> {
   const rows = await db.all(sql`
     SELECT app_workflow_runs.* FROM ${appWorkflowRuns}
@@ -173,13 +161,11 @@ export async function listOpenRuns(db: Db = getDatabase()): Promise<AppRunRecord
   return z.array(runRowSchema).parse(rows).map(runFromRow)
 }
 
-/** The open runs of one app. */
 export async function listOpenRunsOf(appId: string, db: Db = getDatabase()): Promise<AppRunRecord[]> {
   const rows = await db.all(sql`SELECT * FROM ${appWorkflowRuns} WHERE app_id = ${appId} AND state IN ('running', 'sleeping') ORDER BY started_at`)
   return z.array(runRowSchema).parse(rows).map(runFromRow)
 }
 
-/** The newest finished run of each workflow of an app: what says whether a workflow's last run failed. */
 export async function lastFinishedRuns(appId: string, db: Db = getDatabase()): Promise<AppRunRecord[]> {
   const rows = await db.all(sql`
     SELECT * FROM ${appWorkflowRuns} WHERE app_id = ${appId} AND finished_at IS NOT NULL AND finished_at = (
@@ -189,7 +175,6 @@ export async function lastFinishedRuns(appId: string, db: Db = getDatabase()): P
   return z.array(runRowSchema).parse(rows).map(runFromRow)
 }
 
-/** Deletes the finished runs of an app older than its newest `MAX_FINISHED_RUNS_PER_APP`, with their steps. */
 export async function pruneRuns(appId: string, db: Db = getDatabase()): Promise<void> {
   await db.transaction(async (tx) => {
     const old = sql`
@@ -215,7 +200,6 @@ export async function countSteps(runIds: readonly string[], db: Db = getDatabase
   return new Map(rows.map((row) => [row.run_id, row.count]))
 }
 
-/** Writes one step's receipt: a new one, or the one that is there with its new state. */
 export async function saveStep(record: AppStepRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     INSERT INTO ${appWorkflowSteps} (run_id, name, kind, state, attempts, result, error, wake_at, started_at, finished_at)
@@ -229,7 +213,6 @@ export async function saveStep(record: AppStepRecord, db: Db = getDatabase()): P
   `)
 }
 
-/** Removes the receipts of the steps that did not finish, so a run that starts again runs them again. */
 export async function deleteUnfinishedSteps(runId: string, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`DELETE FROM ${appWorkflowSteps} WHERE run_id = ${runId} AND state IN ('failed', 'running')`)
 }

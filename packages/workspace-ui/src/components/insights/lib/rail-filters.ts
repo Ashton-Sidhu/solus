@@ -1,10 +1,5 @@
 import type { TurnSort, TurnStatusFilter } from './turn-rows'
 
-/**
- * The rail's choices — the Sort and Filters menus of its narrowing row, and the
- * same menus again as crumbs once that row folds away. One list, so the fold
- * never offers a choice the row does not, or the other way round.
- */
 
 export interface TurnSortChoice {
   value: string
@@ -26,8 +21,6 @@ export const TURN_STATUS_CHOICES: { value: TurnStatusFilter; label: string }[] =
   { value: 'interrupted', label: 'Interrupted' },
 ]
 
-/** The menu choice a sort matches. A sort set from a table column the menu
- *  does not list matches none, rather than reading as a wrong one. */
 export function sortChoiceFor(sort: TurnSort): TurnSortChoice | null {
   return (
     TURN_SORT_CHOICES.find(
@@ -36,7 +29,6 @@ export function sortChoiceFor(sort: TurnSort): TurnSortChoice | null {
   )
 }
 
-/** A radio value back to a status, `all` (or anything unknown) to none. */
 export function statusFilterFor(value: string): TurnStatusFilter | null {
   return TURN_STATUS_CHOICES.find((choice) => choice.value === value)?.value ?? null
 }

@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * Row height, as two cards that sketch what each choice does to a list:
-   * rows that fit what each session shows, or rows that all keep their lines.
-   * A radio group: the arrow keys move between the cards and choose.
-   */
   interface Props {
     sameHeight: boolean;
     onChange: (sameHeight: boolean) => void;
@@ -11,8 +6,6 @@
 
   let { sameHeight, onChange }: Props = $props();
 
-  // Each card's sketch: the lines of three rows, by width in percent. 0 is a
-  // line kept empty.
   const choices = [
     { sameHeight: false, label: "Fit each session", detail: "Empty lines fold away", rows: [[70, 45], [80], [60, 50]] },
     { sameHeight: true, label: "Same height", detail: "Every row keeps its lines", rows: [[70, 45], [80, 0], [60, 50]] },

@@ -22,29 +22,20 @@ import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./
 import type { EnvironmentShellState } from "./shell.ts";
 import { threadFamilyRead } from "./threadFamilies.ts";
 
-// Rows per page of older settled threads: one "Show more" step of the Settled shelf.
 const OLDER_SETTLED_PAGE_SIZE = 25;
-// A burst of changes (a PR sync touching many old threads) costs one count read.
 const COUNT_REREAD_DELAY = "500 millis";
 
-/** Where an environment's shell cut settled threads, and how many are older per project. */
 export interface OlderSettled {
   readonly before: string;
   readonly beforeMs: number;
   readonly counts: ReadonlyMap<ProjectId, number>;
 }
 
-/** The scope's projects in one environment, or null for all of them. */
 export interface OlderSettledScope {
   readonly environmentId: EnvironmentId;
   readonly projectIds: ReadonlyArray<ProjectId> | null;
 }
 
-/**
- * The pages read below an environment's cut. Everything at or above `frontier` is local: pages
- * hold the rows that were there when read, and shell deltas keep that range current. A null
- * frontier means no more can load: every older thread is loaded, or this session has no snapshot.
- */
 export interface OlderSettledPages {
   readonly reads: ReadonlyArray<OrchestrationV2ThreadFamily>;
   readonly frontier: OrchestrationV2OlderSettledCursor | null;
@@ -63,10 +54,6 @@ export interface OlderSettledShelfEnvironment {
   readonly pages: OlderSettledPages;
 }
 
-/**
- * Scopes in one order, so a shelf keyed on them keeps its pages when the caller's project order
- * changes. Loading a page can reorder the sidebar's projects, which would otherwise drop the page.
- */
 export function sortOlderSettledScopes(
   scopes: ReadonlyArray<OlderSettledScope>,
 ): ReadonlyArray<OlderSettledScope> {
@@ -78,12 +65,6 @@ export function sortOlderSettledScopes(
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
 }
 
-/**
- * Changes whenever the older count can: any removal (by largest sequence, so a repeat counts), an
- * older row that arrives, changes or moves project, or an old row arriving outside the set
- * (unsettled). Threads created after the cut never enter it, as threads settle after creation.
- * Archived-thread events arrive as removals too, each costing one count read.
- */
 export function olderSettledCountKey(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   beforeMs: number,
@@ -102,7 +83,6 @@ export function olderSettledCountKey(
   return `${lastRemoval}|${rows.sort().join(",")}`;
 }
 
-/** Whether a row sits at or above a page cursor in the server's order (settle time desc, id asc). */
 function atOrAboveCursor(
   thread: Pick<OrchestrationV2ThreadShell, "id" | "settledAt">,
   cursor: OrchestrationV2OlderSettledCursor,
@@ -115,12 +95,6 @@ function atOrAboveCursor(
   );
 }
 
-/**
- * Where a shelf over these environments stops listing: the highest frontier of any environment
- * that can still load older threads (its cut until its first page). Rows below it could sort under
- * rows not loaded yet, so the merged list is a correct prefix even while a page loads. A failed
- * environment holds no one back; its Retry rejoins it.
- */
 export function settledShelfFrontier(
   environments: ReadonlyArray<OlderSettledShelfEnvironment>,
 ): OrchestrationV2OlderSettledCursor | null {
@@ -128,7 +102,6 @@ export function settledShelfFrontier(
   for (const { older, pages } of environments) {
     if (older === null || pages.frontier === null || pages.status === "failed") continue;
     const frontier = pages.frontier;
-    // On a settle-time tie, a cursor with an id stops above one without, and a smaller id higher.
     if (
       highest === null ||
       frontier.settledAt > highest.settledAt ||
@@ -142,11 +115,6 @@ export function settledShelfFrontier(
   return highest;
 }
 
-/**
- * Whether the Settled shelf may list a row: at or above the shelf's frontier. So a row that turns
- * older mid-session (a backdated auto-settle, a snooze that ends, an unarchive) waits for the
- * range that holds it.
- */
 export function isListedSettledThread(
   thread: Pick<OrchestrationV2ThreadShell, "id" | "settledAt">,
   frontier: OrchestrationV2OlderSettledCursor | null,
@@ -154,14 +122,9 @@ export function isListedSettledThread(
   return frontier === null || atOrAboveCursor(thread, frontier);
 }
 
-/**
- * Older settled threads in scope that this client does not hold: the server's counts minus the
- * older rows it has. Add it to the local rows for the Settled label or a project's thread count.
- */
 export function unloadedOlderSettledCount(input: {
   readonly olderSettled: (environmentId: EnvironmentId) => OlderSettled | null;
   readonly scopes: ReadonlyArray<OlderSettledScope>;
-  /** Every row the client holds in scope, in any section. */
   readonly threads: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly source: OlderSettledRow;
@@ -189,11 +152,6 @@ export function unloadedOlderSettledCount(input: {
   return Math.max(0, unloaded);
 }
 
-/**
- * The pages each environment should read: while the shelf lists fewer than `visibleCount` rows,
- * one more for each environment whose frontier is the shelf's, once its pages have loaded. A
- * short page ends an environment's chain; counts can lag a backdated settle, so they do not gate.
- */
 export function wantedOlderSettledPages(input: {
   readonly requested: ReadonlyMap<EnvironmentId, number>;
   readonly environments: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment>;
@@ -218,10 +176,6 @@ export function wantedOlderSettledPages(input: {
   return next ?? input.requested;
 }
 
-/**
- * Shells that omit older settled threads (`omitOlderSettled`) name the cut and count what they left
- * out. These atoms keep those counts current and read older threads in pages for the Settled shelf.
- */
 export function createOlderSettledThreadAtoms<R, ER, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   shellStateAtom: (
@@ -234,7 +188,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   const countReadAtom = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:older-settled-counts",
     staleTimeMs: Number.POSITIVE_INFINITY,
-    // A newer key unmounts this read; with no idle time its wait is interrupted before the RPC.
     idleTtlMs: 0,
     execute: Effect.fn("OlderSettledThreads.readCounts")(function* (input: {
       readonly generation: number;
@@ -252,8 +205,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   const pageReadAtom = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:older-settled-page",
     staleTimeMs: Number.POSITIVE_INFINITY,
-    // A collapsed shelf keeps no read alive, as an idle one runs again when a reconnect replaces
-    // the session.
     idleTtlMs: 0,
     execute: Effect.fn("OlderSettledThreads.readPage")(function* (input: {
       readonly generation: number;
@@ -274,7 +225,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
 
   const olderSettledAtom = Atom.family((environmentId: EnvironmentId) => {
     let generation = -1;
-    // The key of the first state seen this generation, when that state is the snapshot itself.
     let snapshotKey: string | null = null;
     let keyInputs: { readonly threads: unknown; readonly removedAt: unknown } | null = null;
     let key = "";
@@ -293,7 +243,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
           counts: countsOf(cut),
         };
       }
-      // Most shell updates move only the cursor; the key needs new rows or removals.
       if (keyInputs?.threads !== snapshot.threads || keyInputs.removedAt !== state.removedAt) {
         keyInputs = { threads: snapshot.threads, removedAt: state.removedAt };
         key = olderSettledCountKey(snapshot.threads, fromSnapshot.beforeMs, state.removedAt);
@@ -303,7 +252,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         snapshotKey = snapshot.snapshotSequence === cut.asOfSequence ? key : null;
         lastRead = null;
       }
-      // Generation 0 is a cached shell: no reads until this session's first snapshot.
       if (key === snapshotKey || state.generation === 0) return fromSnapshot;
       const read = selectEnvironmentQueryData(
         get(
@@ -349,8 +297,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     return Atom.make((get) => {
       const state = shellStateValue(get(shellStateAtom(environmentId)));
       const cut = state === null ? undefined : Option.getOrNull(state.snapshot)?.olderSettled;
-      // A cached shell (an environment not connected yet, or offline) must not hold the shelf
-      // back for other environments, so it lists what it holds until its first snapshot.
       if (state === null || cut === undefined || state.generation === 0) return keep(NO_PAGES);
       let frontier: OrchestrationV2OlderSettledCursor = { settledAt: cut.before };
       if (pages === 0) return keep({ reads: [], frontier, status: "ready" });
@@ -405,8 +351,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
       return yield* request(ORCHESTRATION_V2_WS_METHODS.searchThreads, input.search);
     }),
   });
-  // Keyed by shell generation like pages: rows read before a new snapshot do not merge, so the
-  // search reads them again.
   const searchAtom = Atom.family((key: string) => {
     const [environmentId, search] = JSON.parse(key) as [
       EnvironmentId,
@@ -414,15 +358,12 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     ];
     return Atom.make((get) => {
       const generation = get(searchGenerationAtom(environmentId));
-      // Nothing is read before this session's first snapshot, which would drop the rows. It shows
-      // as loading only while that snapshot is on its way, so an offline environment never spins.
       return typeof generation === "number"
         ? get(searchReadAtom({ environmentId, input: { generation, search } }))
         : AsyncResult.initial(generation === "waiting");
     }).pipe(Atom.withLabel(`environment-older-settled-search:${key}`));
   });
 
-  // One read for a shelf that spans environments: each one's cut, counts and pages.
   const shelfAtom = Atom.family((key: string) => {
     const entries = JSON.parse(key) as ReadonlyArray<readonly [string, string]>;
     let previous: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> = new Map();
@@ -441,7 +382,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     }).pipe(Atom.withLabel(`environment-older-settled-shelf:${key}`));
   });
 
-  /** Reads a failed page again (a no-op when none failed); the pages after it follow. */
   const retryPages = (
     registry: AtomRegistry.AtomRegistry,
     scope: OlderSettledScope,
@@ -463,9 +403,7 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
   };
 
   return {
-    /** The environment's cut and current counts, or null when its shell keeps every settled thread. */
     olderSettledAtom,
-    /** Each scope's cut, counts and first `pages` pages. */
     shelfAtom: (
       scopes: ReadonlyArray<{ readonly scope: OlderSettledScope; readonly pages: number }>,
     ) =>
@@ -475,12 +413,9 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         ),
       ),
     retryPages,
-    /** The first `pages` pages below the cut for one scope, read in order. */
     pagesAtom: (scope: OlderSettledScope, pages: number) => pagesAtom(pagesKey(scope, pages)),
-    /** Their rows, for `createThreadFamilyAtoms(...).mountRows`, under `rowsKey`. */
     pageRowsAtom: (scope: OlderSettledScope, pages: number) => pageRowsAtom(pagesKey(scope, pages)),
     rowsKey: (scope: OlderSettledScope, pages: number) => `older-settled:${pagesKey(scope, pages)}`,
-    /** `orchestration.searchThreads` for a search that asks for older settled rows. */
     searchAtom: (environmentId: EnvironmentId, search: OrchestrationV2SearchThreadsInput) =>
       searchAtom(JSON.stringify([environmentId, search])),
   };

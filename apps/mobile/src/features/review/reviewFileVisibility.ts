@@ -3,9 +3,7 @@ import { useCallback, useMemo } from "react";
 import { updateReviewExpandedFileIds, updateReviewViewedFileIds } from "./reviewState";
 import type { ReviewRenderableFile } from "./reviewModel";
 
-// File ids are scoped to one diff text, so a refresh renames every file. Expansion is
-// stored by path, which survives a refresh; the occurrence index keeps apart entries
-// that share a path, such as the deletion and addition when a file becomes a symlink.
+
 function getReviewFileExpansionKeys(
   files: ReadonlyArray<ReviewRenderableFile>,
 ): ReadonlyArray<string> {
@@ -57,7 +55,6 @@ function removeReviewFileId(fileIds: ReadonlyArray<string>, fileId: string): Rea
   return fileIds.includes(fileId) ? fileIds.filter((id) => id !== fileId) : fileIds;
 }
 
-// A repository filter shows part of a section; what is stored for the rest of it stays.
 function withStoredOutsideView(
   inView: ReadonlyArray<string>,
   stored: ReadonlyArray<string> | undefined,
@@ -73,7 +70,6 @@ export function useReviewFileVisibility(input: {
   readonly threadKey: string | null;
   readonly sectionId: string | null;
   readonly files: ReadonlyArray<ReviewRenderableFile>;
-  /** Every file of the section; `files` is part of it under a repository filter. */
   readonly sectionFiles: ReadonlyArray<ReviewRenderableFile>;
   readonly cachedExpandedFileIds: ReadonlyArray<string> | undefined;
   readonly cachedViewedFileIds: ReadonlyArray<string> | undefined;
@@ -82,7 +78,6 @@ export function useReviewFileVisibility(input: {
     input;
 
   const expansionKeys = useMemo(() => getReviewFileExpansionKeys(files), [files]);
-  // Nothing stored means every file is expanded, which the first change has to write down.
   const sectionExpansionKeys = useMemo(
     () => getReviewFileExpansionKeys(sectionFiles),
     [sectionFiles],

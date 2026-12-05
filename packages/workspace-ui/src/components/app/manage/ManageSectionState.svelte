@@ -9,17 +9,9 @@
   import PageEmpty from "../../ui/PageEmpty.svelte";
   import { appAddPrompt, appChangePrompt, emptyDescriptionParts, sectionErrorTitle, type ManageEmpty, type ManageEmptyAction } from "./lib/section-empty";
 
-  /**
-   * What a section of the Manage page says before it has rows: it loads, the
-   * read failed, or the section is empty. The empty and the failed states are
-   * `PageEmpty`: an empty section says what will show and one way to get it; a
-   * failed read is muted, with Try again. With rows it draws them. It never
-   * shows a loading state for a read that ended.
-   */
   interface Props {
     serverId: string;
     app: Pick<AppSummary, "name" | "slug">;
-    /** Undefined until the host answers. */
     count: number | undefined;
     error: string | null;
     empty: ManageEmpty;

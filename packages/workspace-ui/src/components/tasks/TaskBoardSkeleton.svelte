@@ -1,11 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  // Mirrors TaskBoard's column chrome while the tasks load, with shimmer
-  // placeholders for the cards. The columns of the board are the provider's,
-  // so their names are not known yet: each head is a placeholder too. A fixed
-  // per-column card plan keeps the silhouette stable across renders (no random
-  // reflow); the widths are title lengths as a percentage of the card.
   const COLUMNS = [
     { id: "first", head: 44, cards: [66, 48, 70] },
     { id: "second", head: 62, cards: [72, 54, 64] },

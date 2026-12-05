@@ -11,17 +11,10 @@ import {
   mergeOlderSubagentsIntoProjection,
 } from "./threadHistoryMerge.ts";
 
-/**
- * A thread built from its stream alone, for a view with no environment connection of its own to
- * the thread: a guest page, or a linked environment's thread read through the link.
- */
 export interface ThreadStreamState {
-  /** The thread as the owner's client holds it, built with the same reducer. */
   readonly projection: OrchestrationV2ThreadProjection | null;
   readonly sequence: number;
-  /** Set while the snapshot is a window of a longer history, as the owner's client tracks it. */
   readonly partial: { readonly latestLocalTurnOrdinal: number | null } | null;
-  /** Where "Load earlier turns" continues, or null once the whole thread is loaded. */
   readonly historyCursor: string | null;
 }
 
@@ -32,11 +25,6 @@ export const initialThreadStreamState: ThreadStreamState = {
   historyCursor: null,
 };
 
-/**
- * Applies the owner's thread stream the way the owner's client does (see EnvironmentThreadState):
- * a snapshot replaces the thread, and later events pass through the same projection reducer, once
- * each.
- */
 export function applyThreadStreamItem(
   state: ThreadStreamState,
   item: OrchestrationV2ThreadStreamItem,
@@ -75,18 +63,15 @@ export function applyThreadStreamItem(
   };
 }
 
-/** Merges a page of older turns, fetched from `cursor`, in front, as in the owner's view. */
 export function applyThreadHistoryPage(
   state: ThreadStreamState,
   cursor: string,
   page: OrchestrationV2ThreadHistoryPage,
 ): ThreadStreamState {
-  // A snapshot since the request replaced the thread and its cursor.
   if (state.historyCursor !== cursor) return state;
   return prependThreadHistory(state, page, page.hasMoreHistory ? page.nextCursor : null);
 }
 
-/** Adds older timeline rows and their subagent records, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
   history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,

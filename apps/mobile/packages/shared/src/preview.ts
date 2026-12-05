@@ -18,8 +18,6 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     ) {
       return null;
     }
-    // Any site can serve a page at this path; one the client embedded would run in the user's
-    // own browser instead of the preview's. Only this environment's assets are loaded here.
     if (
       url.origin !== baseUrl.origin &&
       !isLocalLoopbackHost(url.hostname) &&
@@ -27,8 +25,6 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     ) {
       return null;
     }
-    // The browser may run on the host's loopback address. Fetch signed bytes
-    // through this client's environment connection, including remote routes.
     return new URL(`${url.pathname}${url.search}${url.hash}`, baseUrl).href;
   } catch {
     return null;
@@ -98,7 +94,6 @@ const KNOWN_NON_WEB_SCHEMES: ReadonlySet<string> = new Set([
   "wss:",
 ]);
 
-/** Address bar search URL templates; `%s` is replaced with the encoded query. */
 const BROWSER_SEARCH_URL_TEMPLATES = {
   duckduckgo: "https://duckduckgo.com/?q=%s",
   google: "https://www.google.com/search?q=%s",
@@ -112,15 +107,9 @@ function fillSearchUrlTemplate(template: string, query: string): string {
   return template.replaceAll("%s", encodeURIComponent(query));
 }
 
-/**
- * Whether a custom search URL is an http(s) URL with `%s` where the query goes.
- * `%s` in the host or credentials is rejected: the query would never reach a
- * search page, and a query with spaces would make the host unreachable.
- */
 export function isValidSearchUrlTemplate(template: string): boolean {
   if (!template.includes("%s")) return false;
   try {
-    // Two queries land on different authorities only when `%s` sits before the path.
     const authority = (url: URL) => `${url.username}:${url.password}@${url.host}`;
     const url = new URL(fillSearchUrlTemplate(template, "a"));
     const other = new URL(fillSearchUrlTemplate(template, "b"));
@@ -132,10 +121,6 @@ export function isValidSearchUrlTemplate(template: string): boolean {
   }
 }
 
-/**
- * The search URL template for the chosen engine. An unusable custom template
- * falls back to DuckDuckGo so a query typed in the address bar always searches.
- */
 export function resolveSearchUrlTemplate(settings: {
   readonly browserSearchEngine: BrowserSearchEngine;
   readonly browserCustomSearchUrl: string;
@@ -155,7 +140,6 @@ export function resolveAddressBarInput(
   if (URL_SCHEME_WITH_AUTHORITY_PATTERN.test(trimmed) || trimmed.length === 0)
     return normalizePreviewUrl(trimmed);
   if (!/\s/.test(trimmed)) {
-    // Reject explicit schemes before URL normalization can misread mailto as bare-host credentials.
     const protocol = previewUrlProtocol(trimmed);
     if (
       protocol !== undefined &&
@@ -216,7 +200,6 @@ export function normalizePreviewUrl(rawUrl: string): string {
       protocol: parsed.protocol,
     });
   }
-  // Re-parse rather than swap the protocol so an explicit :443 survives as a non-default HTTP port.
   if (!hasExplicitScheme && !useHttp && isLocalLoopbackHost(parsed.hostname)) {
     return new URL(`http://${trimmed}`).href;
   }

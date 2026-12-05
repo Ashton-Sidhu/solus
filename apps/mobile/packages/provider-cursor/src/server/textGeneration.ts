@@ -49,7 +49,6 @@ function cursorSdkResultDetail(result: RunResult): string {
   }
 }
 
-// Sandboxing fails without cursorsandbox or after a process-wide unsupported result.
 function cursorSandboxUnsupported(cause: unknown): boolean {
   const seen = new Set<object>();
   let current = cause;
@@ -147,8 +146,6 @@ const runCursorTextGenerationWithStore = <E>(input: {
     });
   }, Effect.scoped);
 
-  // The SDK may reject sandboxing in create or lazily in send. Empty cwd and setting
-  // sources isolate the unsandboxed retry from user projects.
   return runPrompt(true).pipe(Effect.catchIf(cursorSandboxUnsupported, () => runPrompt(false)));
 };
 
@@ -235,7 +232,6 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       const apiKey = yield* resolveCursorApiKey(operation);
       const sdkFailure = (detail: string) => (cause: unknown) =>
         new TextGenerationError({ operation, detail, cause });
-      // sandbox.json expands writable paths independently of settingSources; the public API cannot override it.
       if (yield* fs.exists(`${yield* HostProcess.HomeDirectory}/.cursor/sandbox.json`)) {
         return yield* new TextGenerationError({
           operation,
@@ -244,7 +240,6 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
         });
       }
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cursor-text-" });
-      // Only store disposal releases SDK SQLite handles; keep state outside the empty workspace.
       const stateRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cursor-text-state-" });
       const resolvedModel = cursorSdkModelSelection(
         modelSelection,

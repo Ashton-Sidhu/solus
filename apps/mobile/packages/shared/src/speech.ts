@@ -23,7 +23,6 @@ type RecommendationModel = {
   };
 };
 
-/** Reference accuracy/speed picks; no preference or incomplete measurements get no badge. */
 export function recommendSpeechModels(
   models: readonly RecommendationModel[],
   languages: readonly string[],
@@ -97,7 +96,6 @@ export function recommendSpeechModels(
   return roles;
 }
 
-// Only offer explicit hints understood by all cloud APIs; other languages can still be detected.
 export const cloudSpeechLanguages = {
   supportsLanguageDetection: true,
   languages:
@@ -106,7 +104,6 @@ export const cloudSpeechLanguages = {
     ),
 };
 
-/** Resolve the language the model can produce from the requested language. */
 export function effectiveSpeechLanguage(
   model: { readonly languages: readonly string[]; readonly supportsLanguageDetection: boolean },
   intent: string,
@@ -117,11 +114,6 @@ export function effectiveSpeechLanguage(
   return model.languages.find((language) => language === "en") ?? model.languages[0] ?? "auto";
 }
 
-/**
- * The model first-run setup offers: the selected one, else the benchmark pick, else any that the
- * server would really transcribe the person's language with. Without a language hint,
- * offer only the selected model, without a recommendation.
- */
 export function chooseSetupSpeechModel<
   Model extends RecommendationModel & {
     readonly supportsLanguageDetection: boolean;
@@ -158,10 +150,6 @@ export function chooseSetupSpeechModel<
 
 const vocabularyKey = (value: string) => value.trim().normalize("NFC").toLocaleLowerCase();
 
-/**
- * Project spellings win over personal ones. Hint terms, such as the project name or the
- * correction cue, only steer recognition, so they travel apart from the dictionary.
- */
 export function resolveSpeechVocabulary(input: {
   readonly personal: SpeechCustomWords;
   readonly project: SpeechCustomWords;
@@ -183,7 +171,6 @@ export function resolveSpeechVocabulary(input: {
   const known = new Set(
     speechCustomWords.flatMap(({ term, aliases }) => [term, ...aliases].map(vocabularyKey)),
   );
-  // A hint that is already a dictionary entry keeps that entry and its aliases in place.
   const speechHints = (input.hints ?? []).flatMap((hint) => {
     const term = hint.replace(/\s+/g, " ").trim();
     if (term.length === 0 || term.length > 50 || known.has(vocabularyKey(term))) return [];
@@ -193,7 +180,6 @@ export function resolveSpeechVocabulary(input: {
   return { speechCustomWords, speechHints };
 }
 
-/** Binary requests contain a four-byte JSON length, UTF-8 options, then unencoded PCM. */
 export function encodeSpeechPcmRequest(
   pcm: Uint8Array,
   options: SpeechTranscriptionOptions,

@@ -21,7 +21,6 @@
     onToggleFullScreen?: () => void;
     onClose: () => void;
     tabs: Snippet;
-    /** The pull request's one pill: its number, Review, and ⋯. */
     menu: Snippet;
   } = $props();
 </script>
@@ -48,9 +47,6 @@
     </div>
     <span class="flex-1 @max-[30rem]/band:hidden" aria-hidden="true"></span>
 
-    <!-- On the narrowest pane the back control, the view, and the pull
-         request's pill share one row; the pane controls step aside for the
-         back control. -->
     {@render menu()}
 
     <div class="{PAGE_PILL_GROUP} @max-[30rem]/band:hidden" role="group" aria-label="Pull request pane controls">

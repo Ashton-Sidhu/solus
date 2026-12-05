@@ -7,19 +7,6 @@ import { dataDir } from '../platform/paths'
 import { ASSET_ID, storedAssetPath } from '../data/assets/asset-paths'
 import { getHostConfig } from '../host/settings'
 
-/**
- * Which recordings the host keeps.
- *
- * A recording is up to 50 MB, and most are made to look at once. Only a
- * recording filed on a task or a pull request is kept; the rest are deleted
- * after the host's `unfiledRecordingRetentionDays` (30 by default), which
- * gives the user time to file or send one.
- *
- * The index is a small file of recording asset ids, because the asset store is
- * content-addressed and cannot say which of its files are recordings. The sweep
- * deletes only files this index names, so it can never remove an image or an
- * upload.
- */
 
 const log = createLogger('browser', 'recording-retention.ts')
 
@@ -43,12 +30,10 @@ const indexSchema = z.object({
 
 export class RecordingRetention {
   private entries: Map<string, RecordingEntry> | null = null
-  /** Writes are ordered, so two recordings saved together cannot lose one. */
   private writes: Promise<void> = Promise.resolve()
 
   constructor(private readonly options: { statePath?: string; assetsDir?: string } = {}) {}
 
-  /** A recording was stored. Unfiled until something files it. */
   noteRecording(assetId: string, createdAt: number): Promise<void> {
     return this.change((entries) => {
       if (entries.has(assetId)) return false
@@ -57,8 +42,6 @@ export class RecordingRetention {
     })
   }
 
-  /** A recording was filed on a task or a pull request, so it stays. A no-op
-   *  for an asset that is not a recording. */
   markFiled(assetId: string): Promise<void> {
     return this.change((entries) => {
       const entry = entries.get(assetId)
@@ -68,11 +51,6 @@ export class RecordingRetention {
     })
   }
 
-  /**
-   * Keep every recording a sent prompt names. The composer sends a file as an
-   * `[Attached file: <host path>]` line, so a recording the user sent to an
-   * agent is referenced by the transcript and must outlive the sweep.
-   */
   keepRecordingsSentIn(prompt: string): Promise<void> {
     const assetIds = recordingAssetIdsIn(prompt, this.options.assetsDir)
     if (assetIds.length === 0) return Promise.resolve()
@@ -88,8 +66,6 @@ export class RecordingRetention {
     })
   }
 
-  /** Delete every unfiled recording older than `maxAgeMs`. Returns the ids it
-   *  deleted. */
   async sweep(now: number, maxAgeMs: number): Promise<string[]> {
     const deleted: string[] = []
     await this.change(async (entries) => {
@@ -107,8 +83,6 @@ export class RecordingRetention {
     return deleted
   }
 
-  /** Apply one change in order, and write the index only when it changed:
-   *  a host that never records never creates the file. */
   private change(mutate: (entries: Map<string, RecordingEntry>) => boolean | Promise<boolean>): Promise<void> {
     const next = this.writes.then(async () => {
       const entries = this.load()
@@ -149,7 +123,6 @@ export class RecordingRetention {
 
 const ATTACHED_FILE_LINE = /^\[Attached file: (.+)\]$/gm
 
-/** Stored asset ids named by attached-file lines that point into the asset store. */
 function recordingAssetIdsIn(prompt: string, assetsDir?: string): string[] {
   const ids: string[] = []
   for (const match of prompt.matchAll(ATTACHED_FILE_LINE)) {
@@ -164,14 +137,11 @@ function recordingAssetIdsIn(prompt: string, assetsDir?: string): string[] {
 
 let retention: RecordingRetention | null = null
 
-/** The host's one index. Lazy, so `SOLUS_DATA_DIR` can be set first. */
 export function recordingRetention(): RecordingRetention {
   retention ??= new RecordingRetention()
   return retention
 }
 
-/** Sweep now and every six hours. Each sweep reads the host's retention, so a
- *  change applies at the next sweep. Returns the stop. */
 export function startRecordingSweep(target: RecordingRetention = recordingRetention()): () => void {
   const sweep = (): void => {
     const maxAgeMs = getHostConfig().config.unfiledRecordingRetentionDays * DAY_MS

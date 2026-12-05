@@ -112,15 +112,15 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
         </View>
       );
     case "assistant":
-      return null; // The upstream feed renders the message.
+      return null;
     case "artifact":
-      return null; // The upstream feed renders the saved version as an `html_render` row.
+      return null;
     case "mcp_app":
       return <ThreadMcpApp store={store} id={id} />;
     case "tool":
       return <InlineToolResult item={item} store={store} />;
     case "agent":
-      return null; // T3 renders the child session in a subagent group.
+      return null;
     case "image":
       return (
         <ConversationMedia
@@ -167,7 +167,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
       );
     case "notice":
     case "compaction":
-      return null; // The upstream work log renders the activity.
+      return null;
     case "host_question":
       return <TranscriptQuestion store={store} question={item.question} answers={item.answers} />;
     case "plan":
@@ -190,7 +190,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
                   .filter(Boolean)
                   .join(" · ")}
               </AppText>
-              {/* The part of each repository in a step of several repositories. */}
+              { }
               {step.substeps?.map((substep) => (
                 <AppText key={substep.id} className="pl-4 text-foreground-secondary">
                   {[substep.label, substep.status, substep.detail].filter(Boolean).join(" · ")}

@@ -20,13 +20,9 @@ const log = createLogger('main', 'session-title')
 
 const MAX_TITLE_LENGTH = 48
 const MAX_DESCRIPTION_LENGTH = 1_000
-/** The first run and two retries. */
 const METADATA_ATTEMPTS = 3
-/** A healthy run submits in 2-7s, so a run past this is stuck behind a slow
- *  provider response, and a new run is faster than more waiting. */
 const METADATA_ATTEMPT_TIMEOUT_MS = 20_000
 
-/** A name is scaffolding, never a real turn: the lowest reasoning setting. */
 const METADATA_REASONING_EFFORT: ReasoningEffort = 'low'
 
 const sessionMetadataSchema = z.object({
@@ -93,8 +89,6 @@ function buildSessionMetadataPrompt(
 
 const SESSION_METADATA_TOOL_NAME = 'submit_session_metadata'
 
-/** The name arrives as this tool's arguments, so a model that likes to answer in
- *  prose still hands back one clean field instead of a paragraph to scrape. */
 function createSessionMetadataTool(capture: (metadata: SessionGeneratedMetadata) => void): AgentTool {
   return {
     name: SESSION_METADATA_TOOL_NAME,
@@ -118,8 +112,6 @@ function createSessionMetadataTool(capture: (metadata: SessionGeneratedMetadata)
   }
 }
 
-/** Strip the ways a chat model dresses up a one-line answer — fences, quotes,
- *  bullets, a "Title:" preamble — and keep the first line that survives. */
 export function sanitizeTitle(raw: string): string | null {
   const line = raw
     .split('\n')
@@ -144,27 +136,17 @@ function sanitizeDescription(raw: string): string | null {
     : cleaned
 }
 
-/**
- * Name a session and describe its task from the opening prompt. Returns null
- * when no backend is available or the model omits either required field;
- * callers keep the prompt-derived title and empty task description.
- */
 export function generateSessionMetadata(
   dispatcher: AgentDispatcher,
   promptText: string,
   cwd: string,
   context: SessionMetadataGenerationContext | undefined,
   seatFor: SeatResolver | undefined,
-  /** The organization of the session the title is for; its policies govern the run (plans/030). */
   organizationId: string,
-  /** The preferences of the person the title is for: their writing model (plans/018 §3.3). */
   preferences: ExecutionPreferences | undefined,
 ): Promise<SessionGeneratedMetadata | null> {
   const sessionId = context?.sessionId
   if (!sessionId) return runSessionMetadata(dispatcher, promptText, cwd, context, seatFor, organizationId, preferences)
-  // The first-turn name and a regenerate, or two clients, can ask at the same
-  // time. Two runs cost twice and the last to finish wins, so a second request
-  // joins the run in flight and every caller gets the same answer.
   const running = metadataRunsBySession.get(sessionId)
   if (running) {
     log.info('session_metadata_joined_inflight', { sessionId })
@@ -194,7 +176,6 @@ async function runSessionMetadata(
   return generateMetadataWith(dispatcher, backend.provider, trimmed, cwd, backend.model, context, backend.seat, organizationId)
 }
 
-/** The metadata run itself, against an already-chosen backend. */
 export async function generateMetadataWith(
   dispatcher: AgentDispatcher,
   provider: WritingProvider,
@@ -215,18 +196,10 @@ export async function generateMetadataWith(
   }
   const generator = new TextGenerator(dispatcher)
   const prompt = buildSessionMetadataPrompt(trimmed, context?.attachments)
-  // A link can be the only source of the subject, so a prompt with one keeps
-  // the web tool and the turns to read it before the submission.
   const hasLink = /https?:\/\//i.test(trimmed)
 
-  // The provider sometimes takes 10-20s to answer a request it usually answers
-  // in 2s. A fresh run is then the quickest way to a name.
   for (let attempt = 1; attempt <= METADATA_ATTEMPTS; attempt++) {
-    // Only the tool callback assigns it, which control flow cannot see.
     let submitted = null as SessionGeneratedMetadata | null
-    // The submission is the whole answer. Stop the run there: a model that keeps
-    // going after it spends turns for nothing and can end at the turn limit,
-    // which the backend reports as a failed run.
     const submission = new AbortController()
     const startedAt = Date.now()
     try {
@@ -245,20 +218,14 @@ export async function generateMetadataWith(
         abortSignal: submission.signal,
         seat,
         unattended: true,
-        // A name needs no built-in tools or setup from the user or the project.
-        // Loading them made the prompt much larger and waited for MCP servers to start.
         bare: { webAccess: hasLink },
         maxTurns: hasLink ? 4 : 2,
         timeoutMs: METADATA_ATTEMPT_TIMEOUT_MS,
       })
     } catch (err) {
-      // Don't skip the check below: a late stream error must not discard a
-      // name the model already submitted through the tool.
       log.warn('session_title_failed', { sessionId, provider, model, attempt, error: String(err) })
     }
 
-    // The structured tool is the only naming path. Sanitize its fields because a
-    // schema constrains their types, not the model's punctuation or length.
     const title = sanitizeTitle(submitted?.title ?? '')
     const description = sanitizeDescription(submitted?.description ?? '')
     log.info('session_metadata_generated', {

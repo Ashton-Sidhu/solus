@@ -1,12 +1,10 @@
-// Fixture: current 4-table session schema vs one merged `session` row.
-// Runs the real statements (session-records.ts, session-states.ts, lead-sessions.ts,
-// session-admissions.ts) and their merged rewrites against the same data, compares
-// results, EXPLAIN QUERY PLAN, and timings. bun:sqlite only; no repo files touched.
+
+
 import { Database } from 'bun:sqlite'
 
 const N = 5000
 const NOW = 1_762_000_000_000
-const IDLE_MS = 14 * 24 * 3600_000 // SESSION_LIST_IDLE_MS stand-in
+const IDLE_MS = 14 * 24 * 3600_000
 const READER = 'acct:bob'
 const OPEN_PR = `session_pull_requests.source <> 'dismissed' AND (session_pull_requests.pr_state IS NULL OR session_pull_requests.pr_state NOT IN ('merged', 'closed', 'missing'))`
 
@@ -76,7 +74,6 @@ function shared(): string {
   CREATE INDEX acl_entry_by_resource ON acl_entry(resource_kind, resource_id);`
 }
 
-// Deterministic PRNG so both schemas get identical data.
 let seed = 42
 const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
 const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]!
@@ -147,7 +144,6 @@ function loadMerged(db: Database, rows: Row[]) {
   })()
 }
 
-// ---- Queries: current (left) and merged (right). `T` is the record table name. ----
 const directShare = (col: string, T: string) => `(SELECT ${col} FROM acl_entry AS acl WHERE acl.resource_kind = 'session' AND acl.resource_id = ${T}.session_id AND ((acl.subject_kind = 'user' AND acl.subject_id = $reader)) AND (acl.expires_at IS NULL OR acl.expires_at > $now) ORDER BY COALESCE(acl.granted_at, acl.created_at) DESC LIMIT 1)`
 function listedClause(T: string) {
   const grantedAt = directShare('COALESCE(acl.granted_at, acl.created_at)', T)
@@ -260,7 +256,6 @@ console.log(`rows: ${N} sessions; states=${rows.filter((r) => r.state).length} l
 for (const [name, q] of Object.entries(Q)) {
   const a = cur.prepare(q.cur).all(q.params as never)
   const b = mrg.prepare(q.mrg).all(q.params as never)
-  // settleEndedPRs: a session with no state row today yields the same as a row of nulls, so compare as sets of session ids + fields.
   const same = norm(a) === norm(b)
   console.log(`== ${name}: rows cur=${a.length} mrg=${b.length} parity=${same ? 'OK' : 'DIFF'}  avg ms cur=${time(cur, q.cur, q.params)} mrg=${time(mrg, q.mrg, q.params)}`)
   if (!same) { console.log('  first cur', JSON.stringify(a[0])); console.log('  first mrg', JSON.stringify(b[0])) }
@@ -271,7 +266,6 @@ for (const [name, q] of Object.entries(Q)) {
   console.log(`  SCAN/TEMP cur=${flag(pa).length} mrg=${flag(pb).length}`)
 }
 
-// ---- Lifecycle and idempotency on the merged row ----
 console.log('\n== lifecycle on merged row')
 const L = merged()
 const admit = L.prepare(`INSERT INTO session(session_id, organization_id, owner_key, publication, admitted_host_id, admitted_at, created_at)
@@ -279,15 +273,11 @@ const admit = L.prepare(`INSERT INTO session(session_id, organization_id, owner_
   ON CONFLICT(session_id) DO NOTHING
   RETURNING session_id`)
 const readAdmission = L.prepare(`SELECT owner_key, admitted_host_id, admitted_at FROM session WHERE organization_id = $org AND session_id = $id AND admitted_at IS NOT NULL`)
-// 1. API admits.
 console.log(' admit #1 inserted:', admit.all({ $id: 'x', $org: 'org_a', $owner: 'acct:bob', $host: 'vm-1', $now: 1 }).length)
-// 2. Retry by same person: no change, same admission.
 console.log(' admit retry inserted:', admit.all({ $id: 'x', $org: 'org_a', $owner: 'acct:bob', $host: 'vm-1', $now: 2 }).length, 'stored:', JSON.stringify(readAdmission.get({ $org: 'org_a', $id: 'x' })))
-// 3. Another person tries to re-own: DO NOTHING, then the caller compares owner/host -> conflict.
 admit.all({ $id: 'x', $org: 'org_a', $owner: 'acct:mallory', $host: 'vm-2', $now: 3 })
 const stored = readAdmission.get({ $org: 'org_a', $id: 'x' }) as { owner_key: string; admitted_host_id: string }
 console.log(' mallory retry -> owner still', stored.owner_key, stored.admitted_host_id === 'vm-1' ? '(conflict detectable)' : 'BUG')
-// 4. Host's start report (provider started). Owner/org/publication never from the report.
 const report = L.prepare(`INSERT INTO session(session_id, organization_id, owner_key, publication, started_at, provider, project_path, status, created_at, last_activity_at, runner_host_id)
   VALUES ($id, $org, $reporter, 'published', $now, $provider, $path, 'running', $now, $now, $host)
   ON CONFLICT(session_id) DO UPDATE SET
@@ -297,23 +287,18 @@ const report = L.prepare(`INSERT INTO session(session_id, organization_id, owner
   RETURNING owner_key, started_at, provider`)
 console.log(' report after admission:', JSON.stringify(report.get({ $id: 'x', $org: 'org_a', $reporter: 'acct:mallory', $now: 10, $provider: 'codex', $path: '-repo', $host: 'vm-1' })))
 console.log(' report twice:', JSON.stringify(report.get({ $id: 'x', $org: 'org_a', $reporter: 'acct:mallory', $now: 11, $provider: 'codex', $path: '-repo', $host: 'vm-1' })))
-// 5. Report BEFORE admission (delivery raced the admission): the report creates the row with the reporter as owner...
 console.log(' report before admission:', JSON.stringify(report.get({ $id: 'y', $org: 'org_a', $reporter: 'acct:bob', $now: 10, $provider: 'codex', $path: '-repo', $host: 'vm-1' })))
 console.log(' ...then admission by another person is a no-op (owner kept, admitted_at stays NULL):', admit.all({ $id: 'y', $org: 'org_a', $owner: 'acct:mallory', $host: 'vm-9', $now: 12 }).length, JSON.stringify(L.prepare(`SELECT owner_key, admitted_at FROM session WHERE session_id='y'`).get()))
-// 6. State writers on a row that exists from admission: one UPDATE each, no ensureRow.
 L.prepare(`UPDATE session SET last_prompt_at = 20, settled_at = NULL, settled_by = NULL WHERE session_id = 'x'`).run()
 L.prepare(`UPDATE session SET lead_started_at = COALESCE(lead_started_at, 21) WHERE session_id = 'x'`).run()
 L.prepare(`UPDATE session SET lead_started_at = COALESCE(lead_started_at, 99) WHERE session_id = 'x'`).run()
 const settle = L.prepare(`UPDATE session SET settled_at = $at, settled_by = $by WHERE session_id = $id AND settled_at IS NULL RETURNING settled_at, settled_by`)
 console.log(' settle #1:', JSON.stringify(settle.get({ $at: 30, $by: 'pull-request', $id: 'x' })), 'settle #2:', JSON.stringify(settle.get({ $at: 31, $by: 'task', $id: 'x' })))
 console.log(' row:', JSON.stringify(L.prepare(`SELECT owner_key, admitted_at, started_at, last_prompt_at, lead_started_at, settled_at, settled_by FROM session WHERE session_id='x'`).get()))
-// 7. "no record yet" readers: today getSessionRecord() is null before start; merged: started_at IS NULL.
 console.log(' admitted-not-started visible to record readers?', L.prepare(`SELECT COUNT(*) AS n FROM session WHERE started_at IS NULL`).get())
-// 8. A lead mark before the provider starts, on a personal machine: the row is created with no provider (today: a session_leads row with no record).
 L.prepare(`INSERT INTO session(session_id, organization_id, owner_key, created_at, lead_started_at) VALUES ('z', 'local', 'host:mac', 40, 40) ON CONFLICT(session_id) DO UPDATE SET lead_started_at = COALESCE(session.lead_started_at, excluded.lead_started_at)`).run()
 console.log(' lead before start:', JSON.stringify(L.prepare(`SELECT provider, started_at, lead_started_at FROM session WHERE session_id='z'`).get()))
 
-// ---- Write amplification: indexes touched per hot write ----
 console.log('\n== write cost (avg ms, 2000 updates each)')
 function bench(db: Database, label: string, sqlText: string) {
   const stmt = db.prepare(sqlText)

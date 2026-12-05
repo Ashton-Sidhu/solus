@@ -1,17 +1,3 @@
-<!-- DIVERGED FROM STOCK: Solus field dictation and submit behavior lives here.
-     The field has a hairline border at rest, so it stays visible on a white
-     surface (a page, a transcript card, a popover), and an accent border with a
-     soft ring on focus. A field that sits inside a frame of its own passes
-     `bare`, which removes the whole frame at once. Removing it class by class
-     left the soft rest shadow behind as a faint second outline.
-     The size default inherits from the surface rather than pinning a size, so a
-     page declares its chrome rung once and its fields obey; `#root` in index.css
-     guarantees there is always a size to inherit.
-     The breakpoint pair is kept deliberately, and both halves must stay equal:
-     a breakpoint-prefixed size is a different tailwind-merge group than a bare
-     `text-[…]`, so stock's mobile-first `md:text-sm` survived every call site's
-     own size and then won the cascade on any window ≥768px. Keep the desktop
-     default unprefixed and un-`!` so a call site still wins. -->
 
 <script lang="ts">
 	import type { HTMLInputAttributes, HTMLInputTypeAttribute } from "svelte/elements";
@@ -31,7 +17,6 @@
 		onSubmit?: () => void;
 		submitOn?: FieldSubmitKey;
 		autofocus?: boolean;
-		/** No frame: no border, fill, shadow, focus ring, padding, or height. */
 		bare?: boolean;
 	};
 
@@ -56,8 +41,6 @@
 		...restProps
 	}: Props = $props();
 
-	// The field's own frame. A bare field draws none of it, so a frame around
-	// the field is the only one the person sees.
 	const frameClass = $derived(
 		bare
 			? ""
@@ -78,7 +61,6 @@
 		getOnfocus: () => onfocus,
 		getOnblur: () => onblur,
 	});
-	// A host with no transcription backend gets no mic and no gutter for one.
 	const micShown = $derived(mic && field.micVisible);
 
 	$effect(() => {

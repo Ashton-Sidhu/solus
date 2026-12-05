@@ -94,16 +94,9 @@ function EnvironmentPickerRow(props: {
   );
 }
 
-/**
- * One row of the Environment screen: the machine, its name, a muted line under it,
- * and the check of the current one. A draft's row shows the host's connection with
- * its details; the continue mode's row shows only why a host cannot take the session.
- */
 function PickerRow(props: {
   title: string;
-  /** The muted line under the name; none for a host that can take the session in the continue mode. */
   detail: string | null;
-  /** The host's connection on this phone: the status dot and the details. */
   connection?: { phase: ReturnType<typeof useSolusWorkspace>["environments"][number]["connectionState"]; error: string | null | undefined; environmentId: EnvironmentId };
   selected: boolean;
   disabled: boolean;
@@ -225,10 +218,6 @@ function PickerSurface(props: { readonly children: ReactNode }) {
 
 type DraftEnvironmentParams = { draftId: string; environmentId: string; source?: DraftAttachmentSource; codebaseId?: string | null };
 
-/**
- * The Environment screen: the host of a draft, or, with `continueOn`, the host a
- * started session continues on (docs/plans/continue-on-another-host.md §7).
- */
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
 }: StaticScreenProps<
@@ -240,14 +229,12 @@ export function NewTaskEnvironmentPickerRouteScreen({
     : <DraftEnvironmentPicker route={{ params }} />;
 }
 
-/** The continue mode: the session's host, marked current, then the hosts its host reaches; a pick asks it to continue there. */
 function ContinueEnvironmentPicker(props: { environmentId: string; threadId: string }) {
   const { environmentId, threadId } = props;
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const directory = useSolusWorkspace();
-  // The screen holds the session's watch, so it knows a continuation that is under way.
   const store = useAtomValue(sessionDetailAtom(environmentId, threadId));
   const block = useContinueBlock(environmentId, threadId);
   const targets = useEnvironmentQuery(continuationTargetsQuery({ environmentId: EnvironmentId.make(environmentId), input: threadId }));
@@ -273,7 +260,6 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
       Dialog.alert(gt("Could not continue on that host."), failure);
       return;
     }
-    // Dismissed meanwhile, a plain goBack would pop the screen underneath instead.
     if (navigation.isFocused()) navigation.goBack();
   };
   return (
@@ -557,8 +543,6 @@ function FlowBranchPicker() {
       return;
     }
     setSwitchingBranchName(branch.name);
-    // The guard belongs to this checkout: back actions are refused while it is
-    // in flight, and our own goBack runs after it is lifted.
     const releaseRemovalGuard = navigation.addListener("beforeRemove", (event) => {
       event.preventDefault();
     });
@@ -582,7 +566,6 @@ function FlowBranchPicker() {
       return;
     }
 
-    // Checkout already changed Git; persist the draft selection even if the sheet dismissed mid-command.
     flow.selectBranch(result.value);
     if (!navigation.isFocused()) {
       selectingBranchNameRef.current = null;
@@ -631,7 +614,6 @@ export function NewTaskRepositoriesPickerRouteScreen({
   return route.params ? <HostRepositoriesPicker {...route.params} /> : <FlowRepositoriesPicker />;
 }
 
-/** The checklist of a Solus draft: the choice is the start of its run, which the first prompt sends. */
 function HostRepositoriesPicker(props: { environmentId: string; threadId: string }) {
   const gt = useGT();
   const store = useSessionStore(props);
@@ -667,7 +649,6 @@ function FlowRepositoriesPicker() {
 }
 
 function RepositoriesPickerScreen(props: {
-  /** The `git` members of the codebase besides the folder of the project; null while the host reads them. */
   readonly choices: ReadonlyArray<WorktreeRepositoryOption> | null;
   readonly selection: WorktreeRepositorySelection;
   readonly onChange: (repositoryPaths: ReadonlyArray<string>) => void;
@@ -677,7 +658,6 @@ function RepositoriesPickerScreen(props: {
   const insets = useSafeAreaInsets();
   const { choices, selection } = props;
   const selected = new Set(selection.selected);
-  // A submodule and a repository with no commit cannot get a worktree: the host leaves them out.
   const available = (choices ?? []).filter((choice) => choice.unavailable === undefined);
   const toggle = (repositoryPath: string) => {
     if (choices === null) return;

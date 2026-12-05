@@ -20,7 +20,6 @@ export class FileSymbols {
 
   private lookupFor(hit: CodeSymbolHit): CodeSymbolLookup | null {
     const { api, ctx, cwd, path } = this.target()
-    // The host returns absolute display paths for files outside the project.
     if (!path || isAbsoluteHostPath(path)) return null
     return {
       serverId: serverConnections.serverIdForApi(api), api, ctx,

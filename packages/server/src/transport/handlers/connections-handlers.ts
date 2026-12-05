@@ -31,30 +31,20 @@ import { z } from 'zod'
 const log = createLogger('main', 'connections-handlers')
 
 export interface ConnectionsDeps {
-  /** Returns the bound host/port — these change on each launch when port==0. */
   getServerInfo(): Pick<ConnectionsServerInfo, 'host' | 'port' | 'allowLan' | 'remoteAccess' | 'requireAuth' | 'trustLocalNetwork' | 'hostKind' | 'roles'>
-  /** Returns currently-connected WebSocket clients. */
   getActiveSessions(): ActiveConnectionSession[]
-  /** The Solus hosts on this host's LAN and tailnet (`discoverNearbyServers`). */
   discoverServers(): Promise<DiscoveredServer[]>
   setRemoteAccess(remoteAccess: RemoteAccessMode): Promise<{ remoteAccess: RemoteAccessMode; host: string; port: number; allowLan: boolean; requireAuth: boolean }>
   getTailscaleServe(): Promise<TailscaleServeStatus>
   enableTailscaleServe(port: number): Promise<TailscaleServeStatus>
   disableTailscaleServe(): Promise<TailscaleServeStatus>
-  /** Tailscale Funnel on or off for the mapping Serve made to this host (plans/035 §0.8). */
   setTailscaleFunnel(enabled: boolean): Promise<TailscaleServeStatus>
-  /** Where other machines reach this host; `/mcp` is at the app addresses among them. */
   hostAddresses: Pick<HostAddresses, 'list'>
   setTrustLocalNetwork(trustLocalNetwork: boolean): { trustLocalNetwork: boolean }
-  /** The hosts this host was introduced to (docs/plans/host-reach.md §4). */
   introducedHosts: Pick<IntroducedHosts, 'list' | 'issue' | 'accept' | 'forget' | 'allow'>
-  /** Closes an open connection to a host whose introduction was replaced or forgotten. */
   disconnectRemoteHost(hostId: string): void
-  /** A new introduction: this host introduces the machines it holds to each other (host-reach.md §4.4). */
   onIntroduced?(): void
-  /** This host's tunnel origin while its connector is online; null otherwise. */
   tunnelUrl(): string | null
-  /** The account origin when the resource is mirrored there (a published session of an organization on a linked host); null otherwise. */
   mirrorOrigin(resource: ShareResource): Promise<string | null>
 }
 
@@ -62,7 +52,6 @@ export interface ActiveConnectionSession {
   id: string
   deviceLabel: string
   deviceId: string | null
-  /** The device is a host acting for a person; a revoke records it as a host, not an account grant. */
   isActingHost: boolean
   connectedAt: number
 }
@@ -103,7 +92,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
   server.register('connectionsGetServerInfo', async (_args, ctx) => {
     const info = deps.getServerInfo()
     const principal = ctx.principal
-    // What this connection may do here, so every control disables exactly when the gate would refuse (permissions.md).
     const routes = await advertisedRoutes(info.host, info.port)
     const answer: ConnectionsServerInfo = {
       ...info,
@@ -119,29 +107,23 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     }
     const connectionsUrl = credentialLocationOf(ownerKeyOf(ctx.actor)).kind === 'account' ? accountConnectionsUrl() : null
     if (connectionsUrl) answer.accountConnectionsUrl = connectionsUrl
-    // The one person the client is on this host: "is this me?" compares against it (plans/012 §1).
     if (ctx.actor.user) answer.user = ctx.actor.user
     if (principal.kind === 'owner') {
-      // The person at the machine is the host's user (plans/012 §1), through every door
-      // (plans/031 D1): the reader knows its key as their own.
       answer.userId = hostUserKey()
     }
     if (principal.kind === 'org-member') {
       answer.userId = principal.userId
       answer.organizationId = principal.organizationId
       answer.displayName = principal.displayName
-      // The host object has not made their Linux user yet (docs/plans/member-isolation.md §8.1).
       const users = memberUsers()
       if (users && !users.userOf(principal.userId)) answer.memberWorkspace = 'preparing'
     }
     if (principal.kind === 'guest') {
-      // The one thing a guest client needs to know at boot: what it was let in to see.
       answer.displayName = principal.displayName
       answer.userId = principal.accountUserId
       answer.share = { resource: principal.share.resource, role: principal.share.role }
       if (principal.share.actions) answer.share.actions = principal.share.actions
     }
-    // A client that just came back after a drop learns if this host froze (docs/mobile-connections.md).
     const stall = recentEventLoopStall()
     if (stall) answer.recentEventLoopStall = stall
     return answer
@@ -152,9 +134,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     return await listReachableEndpoints(host, port)
   })
 
-  // docs/plans/host-sharing.md §2: a mirrored session's link names the account origin,
-  // which hands the guest to this host when it answers and to the mirror when it does
-  // not; everything else is reached on this host alone.
   server.register('shareLinkOrigin', async (args) => {
     const resource = shareResourceSchema.parse(args[0])
     const mirror = await deps.mirrorOrigin(resource)
@@ -189,7 +168,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     }
   })
 
-  // The caller names only a source: the host asks the address it lists for it, never a URL from the wire (no SSRF).
   server.register('connectionsTestAppAddress', async (args) => {
     const { source } = testAddressSchema.parse(args[0])
     const address = (await appAddresses()).find((candidate) => candidate.source === source)
@@ -201,7 +179,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
 
   server.register('connectionsCreateAppPairingCode', (args, ctx) => {
     const [{ access }] = args
-    // The app the code approves acts as the person who made it.
     const approver = appApproverOf(ctx.principal)
     if (!approver) throw new Error('Only the host owner or a member of its organization can connect an outside app.')
     const code = createAppPairingCode(approver, access)
@@ -212,7 +189,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
   server.register('connectionsReadAppSignIn', (args, ctx) => {
     const approver = signInApprover(ctx)
     const by = readSignInSchema.parse(args[0])
-    // A check code is short: each person tries a few a minute. An id is too long to guess.
     if ('checkCode' in by && !checkCodeReads.allow(approver.kind === 'member' ? `member:${approver.userId}` : 'owner')) throw new Error('Too many tries. Wait a minute.')
     const found = readAppSignInRequest(by)
     if (!found) throw new Error(NO_SIGN_IN)
@@ -226,11 +202,9 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     if (!found) throw new Error(NO_SIGN_IN)
     const { signIn } = found
     if (decision === 'approve') {
-      // The person's organization may allow only some apps (plans/035 §10).
       const denied = appAccessChecks().appDenial(signIn.app, approver)
       if (denied) throw new Error(denied)
     }
-    // Nothing awaits between the read and here, so the sign-in still waits.
     settleAppSignInRequest(requestId, decision === 'approve' ? { approve: approvedRedirect(signIn, approver) } : 'deny')
     const facts = { decision, app: signIn.app, access: signIn.access, approver: approver.kind }
     if (approver.kind === 'member') log.info('app_sign_in_decided', { ...facts, userId: approver.userId, organizationId: approver.organizationId })
@@ -294,15 +268,9 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
 const testAddressSchema = z.object({ source: z.enum(['solus', 'tailscale-funnel', 'tailscale-serve', 'custom']) }).strict()
 const readSignInSchema = z.union([z.object({ requestId: z.string().min(1).max(128) }).strict(), z.object({ checkCode: z.string().min(1).max(16) }).strict()])
 const decideSignInSchema = z.object({ requestId: z.string().min(1).max(128), decision: z.enum(['approve', 'deny']) }).strict()
-/** Unknown, expired, and decided read the same, so a check code tells nothing about other sign-ins. */
 const NO_SIGN_IN = 'This sign-in does not wait for approval. Start it again in the app.'
 const checkCodeReads = createTokenBucketRateLimiter(10, 60_000)
 
-/**
- * The person who decides an outside app's sign-in in their own client: the app
- * acts as them. The rule of making a pairing code (`appApproverOf`), and never a
- * host acting for a person, which is an agent, not the person at a client.
- */
 function signInApprover(ctx: HandlerCtx): AppApprover {
   const approver = ctx.actingHostId ? null : appApproverOf(ctx.principal)
   if (!approver) throw new Error('Only the host owner or a member of its organization can approve an outside app, from their own Solus client.')
@@ -319,7 +287,6 @@ const introductionSchema = z.object({
   identityKey: hostIdentityKeySchema,
 })
 
-/** What policies this host enforces now: the MDM policy it read at start, and the cloud documents it holds. */
 function loadedPolicy(): NonNullable<ConnectionsServerInfo['policy']> {
   const mdm = hostPolicyStore().mdm()
   const cloud: NonNullable<ConnectionsServerInfo['policy']>['cloud'] = []

@@ -464,7 +464,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- `bun test tests/unit/host-user.test.ts`: 7 pass. It proves the round trip of
+- It proves the round trip of
   `userKey`/`parseUserKey`, that `userColorIndex` equals `presenceColorIndex` for the
   same key, and on a fixture database: sentinel rows and `'you'` comments move to
   `local:<id>` at boot (a member's comment keeps its person, an agent reply its
@@ -474,8 +474,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 - The related suites (sharing, sessions, admission, comments, plans, presence, uplink,
   organization, seats, works): 523 pass, 24 fail. The failures come from other work in
   the tree (`isNewerRecord` export, `runed` package, `async_questions` queries,
-  `turnActorFor` principal field). `work-google-comments` and `organization-vm-flow`
-  pass alone and with `host-user.test.ts`; they fail only beside other suites.
+  `turnActorFor` principal field).
 - `tsc` for server, contracts and workspace-ui: no errors in the changed files.
   `oxlint` on the changed files: no new findings (`bootServer` complexity is 27, as
   before).
@@ -533,7 +532,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- `bun test tests/unit/seat-manager.test.ts`: 15 pass. New proofs: the owner and a
+- New proofs: the owner and a
   guest of the host's user run on the host login for a `local` and for a linked key (a
   store that compared the owner's key fails this); a member whose account id is
   `host-owner` gets a seat of their own, not the host login; an old `host-owner` row
@@ -632,15 +631,6 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/actor.test.ts`: `actorFor` for the local owner (unlinked and linked),
-  the remote owner, a member, a guest (anonymous, signed in, and a guest of the host's
-  user), a runner and the host itself gives the right user, seat, credential user and
-  Insights account; `attributionOf`; `SolusServer.handle()` sets `ctx.actor` once.
-  `presence-manager.test.ts` pins `userColorIndex` to the indexes the deleted
-  `presenceColorIndex` gave. `session-event-acted-by.test.ts` proves "is this me"
-  compares one whole `UserId` (a `local` user is not the account with the same text).
-  `presence-people.test.ts` and `share-rows.test.ts` prove the owner reads by the name
-  the host gave them. New helper: `tests/unit/helpers/actors.ts`.
 - The related suites (presence, session runtime and events, conversation, actor,
   seats, turn, share, attention, queue, mention, organization, people, plus host user,
   credentials, API mode, guests, chat folders, busy trees, comments): 639 pass,
@@ -753,14 +743,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/attribution.test.ts` (9 tests): one owner's restore, comment, task link
-  and comment, and automation all name the same user through the handlers; a client
-  cannot name an automation's creator; `agentSaveWork` and an API agent turn name the
-  session and `for`; an agent's automation pauses with its person; plan saves stamp only
-  unstamped messages; old task actors, task comment authors, link makers, work and
-  revision authors, automation creators and comment threads (host and Solus API) read.
-  `task-page.test.ts` proves the timeline says "You" only for the reader (by user id) and
-  "Alice's agent" / "Your agent". Updated: comment commands, thread people, comment text,
+- Updated: comment commands, thread people, comment text,
   diagram threads, comment tools, host user, work version/revisions/sync/events/write
   paths/Google comments, cloud sharing, task store/sync/lifecycle/links/record
   scope/artifact links, publication, dispatch parity, PR sync, runner intake, mirror
@@ -842,11 +825,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/users.test.ts`: the chip-name rule, the palette, the directory
-  member as an account `User`, and `memberByKey`. `shares-store-publish.test.ts`:
-  `directoryFor` answers the members as `User`s and reads the account plane once per host.
-  `mentions.test.ts`: `mentionUser` draws a member by their current name, the saved name
-  while the directory is unknown, and nothing for a person who left. `share-rows`,
+- `share-rows`,
   `presence-people`, `picker-presence` and `comment-thread-people` updated to the new
   shapes.
 - The presence, mention, share, people, user, task and comment-thread suites, each run
@@ -968,21 +947,10 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/activity.test.ts` (7): subject and user reads, scope and cap; the merge
-  places activity by time; a recorded activity is broadcast to every watcher and comes back
-  from `loadSession` inside its turn after a "reload"; history pages hold each activity once;
-  on a fixture database from before 0023 with old `task_events` rows of every vintage the
-  migration copies them as `task_changed` rows with attributions, drops `task_events`, and
-  the task timeline reads the same rows; running the copy twice adds nothing; a new task
-  change is a `task_changed` activity and goes with its task.
-- `session-event-acted-by.test.ts` rewritten for activity: appended in place and once, the
-  reader's own notices not drawn, none for an unknown reader, a stop kept while interrupted,
-  state events write nothing, the stop named at the turn's end (with or without the
-  provider notice), one sentence per moved fact and "you" only for the reader. Updated:
+- Updated:
   `session-runtime-queue-author`, `conversation-turns`, `conversation-people-labels`,
   `task-page`, `task-store`, `task-lifecycle`, `task-artifact-link`, `attribution`.
-- The related suites (`ls tests/unit | grep -iE "activity|task|session-event|conversation|people|transcript|history|session-runtime|share|seat|rename|title"`,
-  113 files) run one file at a time: 101 pass whole. The others fail alone for reasons
+- The others fail alone for reasons
   outside this stage: `session-runtime-seats` and `session-runtime-agent-dispatch`
   (duplicate `pr_state` column), `review-agent-session-runtime` and
   `cross-provider-subagent-session-runtime` (a user system prompt the tests do not
@@ -1098,16 +1066,6 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/activity-host-actions.test.ts` (8): accept records one
-  `plan_decided` by the person with `newSessionId`, stops the run, writes no
-  `stopped`, and survives a reload; keeping the session records no `newSessionId`;
-  a fork records one `forked` on the fork by its prompter and a worktree re-home
-  records none; an agent switch records one row by the switcher and shows once
-  after a reload; a switch from before the record shows once, rebuilt; the
-  worktree handler records `moved_to_worktree` with the caller; a work body mention
-  is recorded once, not again on an edit that keeps it, not on a Local work, and
-  `activityFor({ targetUserId })` returns it; a comment mention is recorded once per
-  message.
 - Updated: `plan-approval-session` (one `acceptPlan` call, no client divider, a failed
   handoff leaves the plan pending), `session-orchestrator` (the decision is one
   `plan_decided` by the decider), `session-event-acted-by` (dividers shown to their
@@ -1227,22 +1185,7 @@ place of "Host owner" and "you". Stages 5–8 are new behavior.
 
 **Verified.**
 
-- New `tests/unit/activity-api.test.ts` (5): a mirrored session activity is stored
-  once, and a redelivery and a re-queued copy add nothing; the API's session history
-  places each activity where a host does, once per history, once across pages, and
-  only from a cut window's first message on; the record API answers a private
-  session's activity to its owner and 404 to a teammate; a task change applied from a
-  runner's outbox is recorded once, and a redelivered batch adds nothing; a work's
-  activity is answered to its readers only, and "activity naming me" answers only the
-  caller's own mentions on records they may open (not a private work, not someone
-  else's, not before `since`, not without `works:read`).
-- `tests/unit/transcript-mirror.test.ts`: a published session's activity (recorded
-  as Local and in the organization) is queued once under the mirrored id; nothing new
-  sends nothing; a new activity is sent alone; a Local and an attributed session send
-  none.
-- Related suites (`ls tests/unit | grep -iE "activity|mirror|runner|intake|delivery|outbox|solus-api|organization-vm|api|history|publication"`,
-  43 files) run one file at a time with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`: all pass.
-  `server-module-boundaries`: 3 pass (no new crossing). `tsc`: contracts 0; server 150,
+- `server-module-boundaries`: 3 pass (no new crossing). `tsc`: contracts 0; server 150,
   as before, none in changed files. `oxlint` on the changed files: no new findings (the
   `bootServer` complexity and `hostOrganizationsDeps` findings were there before).
 

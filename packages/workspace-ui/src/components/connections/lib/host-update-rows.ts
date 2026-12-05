@@ -24,7 +24,6 @@ export function hostUpdateLine(status: HostUpdateStatus | undefined): string {
   return `${status.currentVersion} · ${checkStatusLine(status.check)}`
 }
 
-/** The end of the host's Solus update in one line; a running update shows its steps. The host page names the host, so the line does not. */
 export function hostOperationLine(operation: ServerUpdateOperation): string {
   const line = operation.phase === 'succeeded' ? `Updated to ${operation.version}`
     : operation.phase === 'failed' ? 'Update failed'
@@ -33,22 +32,13 @@ export function hostOperationLine(operation: ServerUpdateOperation): string {
   return operation.message ? `${line}: ${operation.message}` : line
 }
 
-/** What a provider row can do on its host, decided by its caller. */
 export interface ProviderRowActions {
-  /** The native updater, for an installation that Solus manages. */
   update: (agent: SetupAgent) => void
-  /** Selects the native package that Solus manages, or the installation that was on PATH before. */
   selectInstallation: (agent: SetupAgent, installation: 'native' | 'existing') => void
-  /** The person is a host admin and no policy locks updates. */
   mayUpdate: boolean
-  /** False on a cloud host: it keeps the installer that its image chose. */
   maySelectInstallation: boolean
 }
 
-/**
- * Shows the installed version and who updates it. The row offers one install
- * action, and the menu can select the previous installation.
- */
 export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateStatus[], actions: ProviderRowActions): ProviderRow[] {
   for (const row of rows) {
     const status = updates.find((item) => item.agent === row.id)
@@ -126,7 +116,6 @@ function installationMenu(status: ProviderUpdateStatus, actions: ProviderRowActi
   return { summary: 'Managed by Solus', path: installation.path, change: installation.existingPath ? select('existing', 'Go back to the PATH installation', `Uses ${installation.existingPath}`) : null }
 }
 
-/** "A", "A and B", "A, B, and C". */
 function listOf(names: string[]): string {
   return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`
 }

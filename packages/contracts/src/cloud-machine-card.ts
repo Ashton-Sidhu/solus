@@ -7,25 +7,14 @@ import {
   type ManagedHostLifecycle,
 } from './uplink'
 
-/**
- * The machine card (plans/035-cloud-machine-tools.md §6). A cloud machine tool shows
- * it when the person did not give a choice that the tool needs: the organization of a
- * new machine, or what to change on one. The card only collects the choices; the tool
- * then makes the change on the host. Question kind `cloud-machine`, answered with
- * `respondQuestion` and `cloudMachineAnswers`. The ask carries everything the card
- * shows, so a client makes no account call for it.
- */
 
-/** The longest name of a new machine, as `createManagedHostRequestSchema` allows. */
 export const MAX_CLOUD_MACHINE_NAME_LENGTH = 120
 
-/** One organization the person may choose. */
 export interface CloudMachineOrganization {
   id: string
   name: string
 }
 
-/** What the agent chose for a new machine; the card fills in the rest. */
 export interface CloudMachineDraft {
   organizationId?: string
   name?: string
@@ -35,12 +24,10 @@ export interface CloudMachineDraft {
   idleTimeoutMinutes?: number
 }
 
-/** The machine an edit card changes. */
 export interface CloudMachineTarget {
   hostId: string
   name: string
   state: ManagedHostLifecycle | null
-  /** The label of its size, when the catalog names it. */
   size: string | null
 }
 
@@ -49,7 +36,6 @@ export type CloudMachineAsk =
   | { mode: 'edit'; reason: string; host: CloudMachineTarget; current: { packages: string[]; setupScript: string; idleTimeoutMinutes?: number } }
   | { mode: 'join'; reason: string; organizations: CloudMachineOrganization[]; address: string }
 
-/** What the card chose. `create` gives each field; `edit` gives packages, script, and timeout; `join` gives the organization. */
 export interface CloudMachineChoice {
   organizationId?: string
   name?: string
@@ -61,7 +47,6 @@ export interface CloudMachineChoice {
 
 export type CloudMachineAnswer = { status: 'chosen'; choice: CloudMachineChoice } | { status: 'declined' }
 
-/** The `respondQuestion` answers of a card. Packages are one string, separated by spaces. */
 export function cloudMachineAnswers(answer: CloudMachineAnswer): Record<string, string> {
   if (answer.status === 'declined') return { status: 'declined' }
   const answers: Record<string, string> = { status: 'chosen' }
@@ -75,24 +60,16 @@ export function cloudMachineAnswers(answer: CloudMachineAnswer): Record<string, 
   return answers
 }
 
-/** Packages as a person types them: separated by spaces, commas, or new lines. */
 export function parseCloudMachinePackages(text: string): string[] {
   return text.split(/[\s,]+/).filter(Boolean)
 }
 
-/** Why a list of packages cannot go to Solus Cloud; null when it can. */
 export function cloudMachinePackagesProblem(packages: readonly string[]): string | null {
   if (packages.length > MAX_MANAGED_HOST_PACKAGES) return `A machine takes at most ${MAX_MANAGED_HOST_PACKAGES} packages.`
   const bad = packages.find((name) => !MANAGED_HOST_PACKAGE_PATTERN.test(name))
   return bad ? `"${bad}" is not a package name.` : null
 }
 
-/**
- * The choice in a card's answers, checked against the ask that the tool sent: the
- * answer comes from a client, so an organization outside the list, a size outside the
- * catalog, or a package or script that Solus Cloud refuses is not a choice. Null for
- * an answer that is not one.
- */
 export function readCloudMachineAnswer(ask: CloudMachineAsk, answers: Record<string, string>): CloudMachineAnswer | null {
   if (answers.status === 'declined') return { status: 'declined' }
   if (answers.status !== 'chosen') return null

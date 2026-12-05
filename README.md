@@ -201,7 +201,6 @@ events    ←  broadcast back over RPC topics
 | `src/renderer/` | Svelte 5 UI — one folder per feature, stores in `contexts/` |
 | `src/shared/` | RPC method and topic definitions shared by both sides |
 | `client/` | Web client served by the headless server |
-| `docs/adr/` | Architecture decision records |
 
 Built with **Electron** + **electron-vite**, **Svelte 5**, **TypeScript**, **Tailwind CSS v4**, and the **@anthropic-ai/claude-agent-sdk**.
 

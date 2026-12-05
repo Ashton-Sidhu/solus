@@ -11,7 +11,6 @@ export interface CloudMachineEnrollment {
   cloudUrl?: string
 }
 
-/** Enrolls a fresh standalone server using the code from organization settings. */
 export async function enrollCloudMachine(options: CloudMachineEnrollment): Promise<string | undefined> {
   const origin = options.cloudUrl || process.env.SOLUS_CLOUD_URL || DEFAULT_CLOUD_ORIGIN
   const request = parseLinkCode(options.code, origin)

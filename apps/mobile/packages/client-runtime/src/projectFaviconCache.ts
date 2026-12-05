@@ -82,10 +82,6 @@ async function readBounded(response: Response, maxBytes: number) {
   return bytes;
 }
 
-/**
- * Larger bitmaps go through the platform downscaler; larger SVGs stay remote because rasterizing
- * them without intrinsic dimensions is unreliable.
- */
 export function createProjectFaviconImageLoader(input: {
   readonly fetch?: typeof fetch;
   readonly downscale: (
@@ -221,8 +217,6 @@ export function createProjectFaviconCache(input: {
     await Promise.all(pending);
   };
 
-  // A download that started before the clear sees the revision change and is discarded;
-  // one that starts during the clear waits for it, so it cannot repopulate storage.
   const clear = async (environmentId?: EnvironmentId) => {
     if (environmentId === undefined) generation += 1;
     else

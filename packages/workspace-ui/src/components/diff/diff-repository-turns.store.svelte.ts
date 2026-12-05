@@ -9,23 +9,14 @@ function turnsKey(sessionId: string, repositoryPath: string): string {
   return `${sessionId}\n${repositoryPath}`
 }
 
-/**
- * The checkpointed turns of a session in one of its session folders
- * (docs/plans/codebases.md §8). Each repository counts its own snapshots, so
- * each has its own list. The list of the working directory stays in the
- * workspace lifecycle store, where the transcript's turn cards read it.
- */
 export class DiffRepositoryTurnsStore {
   private turns = $state<Record<string, TurnSnapshot[]>>({})
-  /** By session and repository: the newest read, so an older answer that arrives late is dropped. */
   private readonly reads = new Map<string, number>()
 
-  /** The last list read for a session folder. Undefined before the first answer. */
   turnsFor(sessionId: string, repositoryPath: string): TurnSnapshot[] | undefined {
     return this.turns[turnsKey(sessionId, repositoryPath)]
   }
 
-  /** Read the list again. A read that fails keeps the last list. */
   async refresh(api: HostApi, ctx: IpcContext, sessionId: string, repositoryPath: string): Promise<TurnSnapshot[]> {
     const key = turnsKey(sessionId, repositoryPath)
     const read = (this.reads.get(key) ?? 0) + 1
@@ -34,16 +25,10 @@ export class DiffRepositoryTurnsStore {
       const turns = await api.listTurnSnapshots(ctx, repositoryPath)
       if (this.reads.get(key) === read) this.turns[key] = turns
     } catch {
-      /* best-effort, as for the working directory */
     }
     return this.turns[key] ?? []
   }
 
-  /**
-   * The turns of one repository of a tab's session. `fresh` reads them from
-   * the host; without it, the list this client has is the answer when there is
-   * one. The working directory's list is the one the lifecycle store keeps.
-   */
   private async turnsOf(
     workspace: TurnsWorkspace,
     tabId: string,
@@ -60,13 +45,6 @@ export class DiffRepositoryTurnsStore {
     return known ?? this.refresh(workspace.apiFor(tabId), workspace.ctxFor(tabId), sessionId, repository.path)
   }
 
-  /**
-   * The scope that reads the same change after a move from one repository to
-   * a different one. Only a turn needs the two turn lists; each other scope is
-   * the same in each repository. The list of the repository that the reader
-   * leaves is the one on screen. The list of the other one is read again, so
-   * the turn that just ended is in it.
-   */
   async scopeAcross(
     workspace: TurnsWorkspace,
     tabId: string,

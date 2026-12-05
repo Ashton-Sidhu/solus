@@ -54,7 +54,6 @@ export function projectSessionEvent(event: NormalizedEvent): WireNormalizedEvent
   return event
 }
 
-/** Keep the old page format for readers that parse composer file lines themselves. */
 export function projectPromptFiles(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
   return messages.map(message => {
     if (message.role !== 'user' || message.attachedFilePaths || !message.content.startsWith('[Attached file: ')) return message
@@ -68,7 +67,6 @@ function hasToolCard(row: WireSessionLoadMessage): boolean {
     row.toolLeftOut?.length || row.secretOutcomes?.length)
 }
 
-/** Keep Solus card metadata and row order. Send each message or structured input once. */
 export function withTurnItemBodies(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
   return messages.map(row => {
     if (row.activity || row.compaction || row.parentToolUseId) return row
@@ -82,8 +80,6 @@ export function withTurnItemBodies(messages: WireSessionLoadMessage[]): WireSess
     }
     if (row.role !== 'tool' || !row.toolId || !row.toolName || hasToolCard(row)) return row
     const turnItem = toolFeedBody(row.toolName, row.toolInput ?? null)
-    // Only omit a raw input when its exact spelling is recoverable. Other
-    // clients and rich cards can need whitespace, quoted strings or shell arguments.
     if (turnItem.type === 'dynamic_tool' && turnItem.input !== null && row.toolInput && JSON.stringify(turnItem.input) === row.toolInput) {
       const { toolInput: _raw, ...metadata } = row
       return { ...metadata, turnItem }
@@ -144,11 +140,6 @@ export function projectSessionHistory(messages: SessionLoadMessage[]): WireSessi
   })
 }
 
-/**
- * Each orchestration result with where its exchange stands now. Call it as the
- * last synchronous step before the reply is sent: an update the host emits
- * after this read then reaches the client after the page, never before it.
- */
 export function withExchangeProgress(
   messages: WireSessionLoadMessage[],
   progressOf: (exchangeId: string) => ExchangeProgress | undefined,
@@ -177,7 +168,6 @@ function artifactProjection(toolName: string | undefined, content: string, faile
       : null
   const result: Pick<WireSessionLoadMessage, 'artifactWorkRef' | 'workUpdateSucceeded' | 'workContentVersion'> = {}
   if (match) {
-    // A new work's first body is version 1; an update receipt names its version.
     const contentVersion = isArtifactRenderTool(toolName) ? 1 : Number(/New content_version: (\d+)/.exec(content)?.[1])
     result.artifactWorkRef = { title: match[1], workId: match[2] }
     if (contentVersion) result.artifactWorkRef.contentVersion = contentVersion
@@ -197,15 +187,12 @@ export function isSubagentTool(message: Pick<SessionLoadMessage, 'isSubagent' | 
     || name === 'claude_subagent' || name === 'codex_subagent'
 }
 
-/** The exchanges a session-starting or send_session result opened, read
- *  with the one codec the host writes them with. */
 function agentConversationProjection(
   toolName: string | undefined,
   content: string,
 ): AgentConversationProjection {
   const starts = isSessionStartTool(toolName)
   if (!starts && orchestrationToolOf(toolName) !== 'send_session') return {}
-  // A created session's card needs the session the tool started; a prompt names it in its input.
   const tags = parseExchangeTags(content).filter((tag) => !starts || tag.sessionId)
   if (!tags.length) return {}
   const items = parseOrchestrationItems(content) ?? []
@@ -216,10 +203,8 @@ function agentConversationProjection(
     if (tag.provider) result.provider = tag.provider
     if (tag.serverId) result.serverId = tag.serverId
     if (tag.item !== undefined) result.item = tag.item
-    // A call that waited may carry the exchange's report: no report turn follows.
     const report = items.find((item) => item.type === 'report' && item.report.messageId === tag.messageId)
     if (report?.type === 'report') result.report = report.report
-    // Or the notice that ended the wait: no notice turn follows either.
     const notice = items.find((item) => item.type === 'notice' && item.notice.messageId === tag.messageId)
     if (notice?.type === 'notice') result.notice = notice.notice
     return result

@@ -1,6 +1,5 @@
 import type { SourceControlWritingMode } from '@solus/contracts/types'
 
-/** Shared by the host connection row, account connection row, and native screen. */
 export const githubSetting = { label: 'GitHub' }
 
 export const sourceControlWritingOptions = {

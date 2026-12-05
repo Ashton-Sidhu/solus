@@ -69,7 +69,6 @@ export class NativeDevices {
   async resume(hostId: string, target: DeviceTarget) {
     await this.connection(hostId).api.deviceControlResume(target); await this.load(hostId)
   }
-  /** The host's HTTP origin, which the viewer WebView resolves stream URLs against. */
   httpBaseOf(hostId: string): string {
     return this.connection(hostId).transport.serverUrl.replace(/^ws/, 'http')
   }

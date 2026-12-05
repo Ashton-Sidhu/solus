@@ -14,10 +14,6 @@ import { peerLinkEnvironment, useLinkedEnvironments } from "./peerLinks";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
-/**
- * What places a delegated task's thread: this app's own connections, and the links `environmentId`
- * holds. Links are listed only while a task runs somewhere this app is not connected to.
- */
 export function useLinkedThreadReach(
   environmentId: EnvironmentId,
   subagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">>,
@@ -42,11 +38,6 @@ export type LinkedEnvironmentConnectState =
   | { readonly phase: "idle" | "connecting" }
   | { readonly phase: "unreachable"; readonly label: string };
 
-/**
- * Connects this app to the environment `target` lives in. One step when the linking environment
- * can get a pairing for this app; otherwise the caller opens the add-environment screen, which
- * reads what was learned about the machine.
- */
 export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
   const setPrefill = useAtomSet(linkedEnvironmentPrefillAtom);
   const mayPair = useAtomValue(
@@ -62,7 +53,6 @@ export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
     const outcome = await connectLinkedEnvironment({
       label: target.label,
       requestPairing: async () => {
-        // Without it the linking environment refuses; the user can still pair by hand.
         if (!mayPair) return null;
         const result = await requestPairing({
           environmentId: target.viaEnvironmentId,
@@ -95,10 +85,6 @@ export function useConnectLinkedEnvironment(target: LinkedThreadTarget) {
   return { state, connect };
 }
 
-/**
- * The thread of `target`, streamed through the environment that links to it. The stream runs only
- * while `active`; what it last showed stays, so coming back to the screen shows it at once.
- */
 export function useLinkedThreadView(target: LinkedThreadTarget, active: boolean) {
   const viewTarget = {
     environmentId: target.viaEnvironmentId,
@@ -108,9 +94,7 @@ export function useLinkedThreadView(target: LinkedThreadTarget, active: boolean)
   const view = useAtomValue(peerLinkEnvironment.lastThreadView(viewTarget));
   return {
     view,
-    /** Why the stream is not running: it ended, or it waits to ask again. */
     error: live.failure ?? view?.error ?? null,
-    /** Asks again now. */
     retry: live.refresh,
   };
 }

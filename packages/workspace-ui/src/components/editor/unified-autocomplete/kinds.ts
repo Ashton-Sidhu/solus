@@ -1,10 +1,3 @@
-/*
- * The `#` namespace: every noun in the workspace that isn't a file.
- *
- * `slug` is a stable public string. Drilling into a category writes it into the
- * composer text (`#automations/`), so it is parsed back out rather than held in
- * component state — see `trigger.ts`.
- */
 
 import { githubOcticonPaths } from "@solus/client-core/github-octicons";
 
@@ -21,11 +14,9 @@ export interface KindSpec {
   key: RefKind;
   slug: string;
   label: string;
-  /** SVG path for the leading icon. */
   icon: string;
 }
 
-/** Glyphs shared by menu rows. One path string may hold several subpaths. */
 export const GLYPH = {
   cmd: "M8.7 2.1L5.3 11.9",
   file: "M3.4 1.8h4.4l2.8 2.8v7.6H3.4z M7.8 1.9v2.7h2.7",
@@ -41,11 +32,9 @@ export const GLYPH = {
   person:
     "M7 7.2a2.4 2.4 0 100-4.8 2.4 2.4 0 000 4.8M2.6 12.2a4.4 4.4 0 018.8 0",
   chevron: "M5.4 3.6L8.8 7l-3.4 3.4",
-  /** An MCP resource: a document on a server's stack. */
   resource: "M3.4 1.8h5.2l2 2v5.4H3.4z M8.6 1.9v1.9h1.9 M5.2 11.2v1h5.6a1 1 0 001-1V5.6",
 } as const;
 
-/** Menu order at the `#` root, and the order the "Recent" band samples in. */
 export const KINDS: readonly KindSpec[] = [
   { key: "plan", slug: "plans", label: "Plans", icon: GLYPH.plan },
   { key: "doc", slug: "docs", label: "Docs", icon: GLYPH.file },
@@ -61,7 +50,6 @@ export const KINDS: readonly KindSpec[] = [
   { key: "host", slug: "hosts", label: "Hosts", icon: GLYPH.host },
 ];
 
-/** Singular noun used when a row has to say what it is ("Pull request · open"). */
 export const KIND_NOUN = {
   plan: "Plan",
   doc: "Doc",
@@ -72,7 +60,6 @@ export const KIND_NOUN = {
   host: "Host",
 } satisfies Record<RefKind, string>;
 
-/** Both the slug and the singular kind key resolve, so `#pr/` works like `#prs/`. */
 export function kindForSlug(slug: string): KindSpec | null {
   const normalized = slug.toLowerCase();
   return (

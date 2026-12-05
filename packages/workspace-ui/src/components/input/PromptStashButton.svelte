@@ -7,18 +7,9 @@
   import * as Tooltip from "../ui/tooltip";
   import { openPromptStash, stashedPromptCount } from "./lib/prompt-stash.store.svelte";
 
-  /**
-   * The way into the prompt stash from a composer that has no Session actions
-   * row: a session draft. It shows only while the stash holds a prompt, and it
-   * opens the tray of the composer that `sourceId` names.
-   */
   let { sourceId, serverId, focusComposer }: {
-    /** The draft (or tab) whose composer opens the tray. */
     sourceId: string;
-    /** The host the composer runs on; a guest there has no stash. */
     serverId: string;
-    /** Puts focus in the composer's editor. Its pane then owns the stash, and
-     *  the arrow keys and Enter pick from the tray at once. */
     focusComposer: () => void;
   } = $props();
 
@@ -40,7 +31,6 @@
       data-session-action="prompt-stash"
     >
       {#snippet child({ props })}
-        <!-- The press does not take focus; `open` gives it to the editor. -->
         <Button
           {...mergeProps(props, { onpointerdown: (event: PointerEvent) => event.preventDefault() })}
           variant="ghost"

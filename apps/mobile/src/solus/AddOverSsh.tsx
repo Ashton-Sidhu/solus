@@ -14,14 +14,8 @@ import { KeyPermissionsFix } from "../features/threads/LinkRequestSshFields";
 import { IdentityFileField } from "./IdentityFileField";
 import { useAddOverSsh, useSshRunners, type AddOverSshFlow } from "./use-add-over-ssh";
 
-/**
- * "Add over SSH" on the Add environment screen. A connected host that this
- * phone owns runs SSH, sets up Solus on the machine, and links it to the
- * account or holds a forward to it. Hidden when no such host is connected.
- */
 export function AddOverSshRow(props: {
   readonly disabled: boolean;
-  /** Signed out: the new host takes this person's server settings; null leaves them. */
   readonly syncSettings: boolean | null;
 }) {
   const runners = useSshRunners();
@@ -81,7 +75,6 @@ function AddOverSshSheet(props: { readonly syncSettings: boolean | null; readonl
   );
 }
 
-/** Run from, Target, Identity file, and the link switch. */
 function SshAddFields(props: { readonly flow: AddOverSshFlow; readonly disabled: boolean }) {
   const { flow } = props;
   const runnerLabel = flow.runner?.label ?? "the host";
@@ -129,7 +122,6 @@ function SshAddFields(props: { readonly flow: AddOverSshFlow; readonly disabled:
   );
 }
 
-/** The steps of the add, and what the host asks for next: a password, a key fix, or nothing. */
 function SshAddAnswers(props: { readonly flow: AddOverSshFlow; readonly disabled: boolean }) {
   const { flow } = props;
   return (

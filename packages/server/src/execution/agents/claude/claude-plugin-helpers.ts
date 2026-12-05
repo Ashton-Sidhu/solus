@@ -83,7 +83,6 @@ function mergeCommands(primary: PluginCommand[], secondary: PluginCommand[]): Pl
   return merged
 }
 
-/** The skills and plugin commands of a working directory, and of `configDir`: the folder the CLI reads as `~/.claude`. */
 export async function resolvePluginCommands(workingDirectory: string, configDir: string): Promise<PluginCommandsResult> {
   const [skills, pluginCommands] = await Promise.all([
     resolveClaudeSkills(workingDirectory, configDir),

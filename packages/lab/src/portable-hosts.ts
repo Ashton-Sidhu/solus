@@ -6,25 +6,18 @@ import type { CloudScenarioContext } from './cloud-mode'
 import { directory, localRpc, ownedRegisteredHost } from './cloud-fixtures'
 import { projectFixture } from './project-fixture'
 
-/** The prompt context of a portable session on `cwd`. */
 export function promptContext(sessionId: string, cwd: string, threadId: string | null = null, forked = false): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: threadId, status: 'idle', workingDirectory: cwd, projectPath: cwd,
     gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access',
     preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: undefined, forked }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: these are the prompt fields read by the host; the Lab follows the existing cloud prompt fixture.
   return { session, settings, statusBar } as IpcContext
 }
 
 const apiRowSchema = z.object({ head: z.string().nullable(), synced_turn: z.number(), last_run_host_id: z.string().nullable() })
 const localRowSchema = z.object({ repository: z.string(), head: z.string().nullable(), turn_count: z.number() })
 
-/**
- * Two of alice's hosts that know each other, each with a clone of one project, and
- * read-only views of the session storage of both hosts and of the Solus API. The
- * portable session scenarios start here.
- */
 export async function introducedHosts(ctx: CloudScenarioContext) {
   const project = projectFixture()
   ctx.defer('the project fixture is removed', async () => project.stop())
@@ -45,9 +38,7 @@ export async function introducedHosts(ctx: CloudScenarioContext) {
     a, b, hostA, hostB,
     cloneA: project.clone('host-a'),
     cloneB: project.clone('host-b'),
-    /** The Solus API's copy of a session's repository; null when it has none. */
     apiRow: (sessionId: string) => apiRowSchema.nullable().parse(api.query('SELECT head, synced_turn, last_run_host_id FROM session_repositories WHERE session_id = ?').get(sessionId)),
-    /** A host's own storage of a session; null when it has none. */
     localRow: (db: Database, sessionId: string) => localRowSchema.nullable().parse(db.query('SELECT repository, head, turn_count FROM session_storage WHERE session_id = ?').get(sessionId)),
   }
 }

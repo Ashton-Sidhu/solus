@@ -47,7 +47,6 @@ async function cleanUpRemovedMessages(
       await flushComposerDrafts();
     }
   } catch (error) {
-    // Removal is already durable; retain files and report secondary cleanup failure without changing success.
     console.warn("[thread-outbox] failed to clean up removed pending task drafts", error);
     return;
   }
@@ -55,7 +54,6 @@ async function cleanUpRemovedMessages(
   scheduleUnusedComposerAttachmentCleanup(attachments);
 }
 
-/** Returns false without releasing files if expectedRevision changed or canRemove rejects current ownership. */
 export async function removeThreadOutboxMessage(
   message: QueuedThreadMessage,
   expectedRevision?: number,
@@ -65,13 +63,11 @@ export async function removeThreadOutboxMessage(
   if (removed === null) {
     return false;
   }
-  // Clean the removed payload; accepted updates may contain files absent from the caller's snapshot.
   await cleanUpRemovedMessages([removed]);
   return true;
 }
 
 export async function clearThreadOutboxEnvironment(environmentId: EnvironmentId): Promise<void> {
-  // Use the actual removed set, including persisted messages missed by an earlier failed hydration.
   const removed = await threadOutboxManager.clearEnvironment(environmentId);
   await cleanUpRemovedMessages(removed);
 }

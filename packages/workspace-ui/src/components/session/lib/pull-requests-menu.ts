@@ -2,26 +2,16 @@ import { prStatusBadge, REQUIRED_CHECKS_FAILING_BADGE, type PrStatusBadge } from
 import { prMenuTitle } from './pr-menu'
 import type { PrChoice } from './sidebar-rows'
 
-/** One pull request in a session's pull request menu. */
 export interface PullRequestMenuRow {
   key: string
   choice: PrChoice
   title: string
-  /** `#412`, or `site#52` when the session's pull requests span repositories. */
   reference: string
-  /** The state in words for the tooltip and accessible row label. */
   stateLabel: string
   badge: PrStatusBadge | null
-  /** Merged or closed: it sinks below the open ones and dims. */
   isSettled: boolean
 }
 
-/**
- * The menu's rows: open pull requests first, settled ones after, each group in
- * the order the session linked them. A number alone names a pull request only
- * inside one repository, so once the session has two repositories every row
- * names its repository.
- */
 export function pullRequestMenuRows(choices: readonly PrChoice[]): PullRequestMenuRow[] {
   const repositories = new Set(choices.map((choice) => choice.targetScope.toLowerCase()))
   const rows = choices.map((choice): PullRequestMenuRow => {

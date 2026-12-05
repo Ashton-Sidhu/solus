@@ -1,11 +1,9 @@
 import type { Readable, Writable } from 'node:stream'
 import { z } from 'zod'
 
-/** A line longer than this is not a protocol message: the connection fails. */
 const MAX_LINE_BYTES = 16 * 1024 * 1024
 const STDERR_TAIL_LINES = 40
 
-/** An error answer to one request, as the agent sent it. */
 export class AcpRequestError extends Error {
   constructor(readonly method: string, readonly code: number, message: string, readonly data?: z.core.util.JSONType) {
     super(message)
@@ -13,7 +11,6 @@ export class AcpRequestError extends Error {
   }
 }
 
-/** The connection ended: the agent exited, or it broke the protocol. */
 export class AcpConnectionClosedError extends Error {
   constructor(message: string) {
     super(message)
@@ -39,13 +36,9 @@ export interface AcpStreams {
 }
 
 export interface AcpConnectionHandlers {
-  /** A notification from the agent, such as `session/update`. */
   onNotification(method: string, params: JsonValue | undefined): void
-  /** A request from the agent, such as `session/request_permission`. A throw answers with an error. */
   onRequest(method: string, params: JsonValue | undefined): Promise<JsonValue>
-  /** One line the agent wrote to stderr. */
   onStderrLine?(line: string): void
-  /** The connection closed; every request still open was rejected with `error`. */
   onClose?(error: AcpConnectionClosedError): void
 }
 
@@ -55,10 +48,6 @@ interface OpenRequest {
   reject(error: Error): void
 }
 
-/**
- * JSON-RPC 2.0 over an ACP agent's stdin and stdout, one message per line.
- * It knows no ACP method: the backend gives the methods meaning.
- */
 export class AcpConnection {
   private nextId = 1
   private readonly open = new Map<number, OpenRequest>()
@@ -87,7 +76,6 @@ export class AcpConnection {
     return this.closedError !== null
   }
 
-  /** The last lines the agent wrote to stderr, for an error report. */
   get recentStderr(): string[] {
     return [...this.stderrTail]
   }
@@ -106,7 +94,6 @@ export class AcpConnection {
     this.write({ jsonrpc: '2.0', method, params })
   }
 
-  /** Rejects every open request and stops reading. The caller stops the process. */
   close(reason: string): void {
     if (this.closedError) return
     const error = new AcpConnectionClosedError(reason)
@@ -148,7 +135,6 @@ export class AcpConnection {
     let parsed: z.infer<typeof messageSchema>
     try {
       const result = messageSchema.safeParse(JSON.parse(line))
-      // A line that is not JSON-RPC is the agent's own output; it is not a protocol message.
       if (!result.success) return
       parsed = result.data
     } catch {
@@ -163,7 +149,6 @@ export class AcpConnection {
       this.handlers.onNotification(method, parsed.params)
       return
     }
-    // Solus numbers its own requests: any other id answers nothing it sent.
     const requestId = z.number().safeParse(id)
     if (!requestId.success) return
     const request = this.open.get(requestId.data)
@@ -184,7 +169,6 @@ export class AcpConnection {
   }
 }
 
-/** The JSON-RPC answer for a method the client does not offer. */
 export function methodNotFound(method: string): AcpRequestError {
   return new AcpRequestError(method, -32601, `Method not found: ${method}`)
 }

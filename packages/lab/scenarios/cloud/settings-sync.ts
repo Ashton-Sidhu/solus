@@ -8,15 +8,6 @@ import { cloudModeScenario } from '../../src/cloud-mode'
 import { accountApi, ownedRegisteredHost } from '../../src/cloud-fixtures'
 import type { SignedIn } from '../../src/cloud-sign-in'
 
-/**
- * Settings and profile sync (plans/018 §4, plans/020 §2, §5): alice is signed in on two
- * clients, `solus-desktop` and `solus-mobile`. A personal setting one client patches
- * through the account route, the other reads. A patch against a revision that moved is
- * refused with the current document (409 `settings_conflict`), so neither edit is lost
- * in silence. A file the account's agent profile holds, a host applies at its next
- * `agentProfilePull`, into the homes of the host's own login: in the Lab that is the
- * host's own `HOME` in its data directory, never the developer's.
- */
 
 const PROFILE_PATH = '/v1/agent-profile'
 
@@ -72,7 +63,6 @@ export default cloudModeScenario('settings sync: one client\'s setting reaches t
   })
   ctx.check('the desktop reads the same profile entry', (await readProfile(desktop)).entries[key]?.kind === 'file')
 
-  // The host learns its owner from the cloud a moment after registration; a pull before that is refused.
   const pulled = await ctx.until(() => owner.rpc('agentProfilePull').then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error)), (answer) => answer === 'ok', 20_000)
   ctx.check('the host pulls the profile with alice\'s delegation', pulled === 'ok', pulled)
   const hostHome = join(host.dataDir, 'home')

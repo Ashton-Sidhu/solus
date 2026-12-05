@@ -15,6 +15,34 @@
       "when": 1796274185278,
       "tag": "0001_remove_document_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796395023937,
+      "tag": "0002_session_many_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796399710155,
+      "tag": "0003_issue_author_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796418033696,
+      "tag": "0004_codebase_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796450347802,
+      "tag": "0005_drop_workspace_projects",
+      "breakpoints": true
     }
   ]
 }

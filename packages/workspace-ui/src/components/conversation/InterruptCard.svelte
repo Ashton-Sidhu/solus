@@ -6,21 +6,12 @@
     TriangleAlert as WarningIcon,
   } from '@lucide/svelte'
 
-  /**
-   * The shell of a decision card (docs/transcript-cards.md, "Interrupts"). A
-   * glass card with one eyebrow line, an open body, and the decision at the
-   * end. No header bar, no inner rules: the body's own hierarchy carries it.
-   * Key hints show only while the pointer or focus is on the card.
-   */
   interface Props {
     type: 'permission' | 'question'
-    /** The eyebrow: who asks, in a few words. */
     title: string
     tone?: 'neutral' | 'destructive'
-    /** A blocking request takes the attention lift; a message-mode question stays quiet. */
     blocking?: boolean
     testId: string
-    /** Counts, time, and a disclosure link, never prose. */
     rail?: Snippet
     children: Snippet
     footer: Snippet
@@ -52,9 +43,7 @@
 </div>
 
 <style>
-  /* ── shell ── */
-  /* The agent conversation card's geometry: its radius, and padding that puts
-     the text where that card's rows put theirs. */
+
   :global(.interrupt-card) {
     border-radius: var(--tx-card-radius);
     padding: 0.625rem 0.75rem 0.75rem;
@@ -97,7 +86,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The lead line: the question, or what the agent wants to do. */
   :global(.interrupt-title) {
     margin: 0;
     font-size: var(--text-transcript-card);
@@ -106,7 +94,6 @@
     text-wrap: balance;
   }
 
-  /* ── keys: present for focus, visible only while the pointer or focus is on the card ── */
   :global(.interrupt-key) {
     font-family: var(--solus-code-font-family);
     font-size: 0.6875rem;
@@ -127,7 +114,6 @@
     }
   }
 
-  /* ── a quiet text link in the eyebrow or under the bar ── */
   :global(.interrupt-link) {
     border: none;
     background: transparent;
@@ -145,7 +131,6 @@
     cursor: default;
   }
 
-  /* ── pills: the decision ── */
   :global(.interrupt-pill) {
     display: inline-flex;
     height: 1.5rem;
@@ -205,7 +190,6 @@
     }
   }
 
-  /* ── the own-words bar: card fill, a hairline, the primary action inside ── */
   :global(.interrupt-bar) {
     display: flex;
     align-items: center;
@@ -250,7 +234,6 @@
     }
   }
 
-  /* ── a preview or a diff: the only boxed things on the card besides the command ── */
   :global(.interrupt-payload) {
     overflow: hidden;
     border-radius: 0.5rem;
@@ -273,8 +256,6 @@
     color: var(--solus-text-secondary);
   }
 
-  /* A hairline between two choices, or between answered questions and the live one,
-     inset to the option rows' text column as Settings' RowCard insets to its rows. */
   :global(.interrupt-divider) {
     height: 0.0625rem;
     margin: 0.0625rem 0.5rem;
@@ -282,8 +263,6 @@
     opacity: 0.8;
   }
 
-  /* The chip that names where a permission runs. It reads as a word of the
-     title: same font, aligned on the title's baseline, no taller than its line. */
   :global(.interrupt-chip) {
     display: inline-flex;
     align-items: center;

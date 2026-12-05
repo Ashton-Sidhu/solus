@@ -7,8 +7,6 @@ import {
   type ModalSizeKey,
 } from './modal-size'
 
-/** One modal's size: the reader's own size, or null for the modal's default.
- *  The size changes live during a drag and is saved once, when the drag ends. */
 export class ResizableModal {
   size = $state<ModalSize | null>(null)
   readonly style = $derived(modalSizeStyle(this.size))
@@ -28,7 +26,6 @@ export class ResizableModal {
     saveModalSize(this.key, this.size)
   }
 
-  /** Back to the modal's default size. */
   reset(): void {
     this.size = null
     saveModalSize(this.key, null)

@@ -2,11 +2,6 @@ import { cloudScenario } from '../src/cloud-scenario'
 import { expectOk, expectRefused } from '../src/scenario'
 import { PERSONAS } from '../src/personas'
 
-/**
- * Phase 1 exit (plan §9, §3.4 revocation): a regenerated or removed link ends every
- * guest socket within a second; removing a member's named row keeps their socket
- * but takes the resource from them (a share is a scope, decision 2026-09-16).
- */
 export default cloudScenario('guest revoke: regenerate and remove the link; remove a member', async (ctx) => {
   const alice = await ctx.as('alice')
   const bob = await ctx.as('bob')
@@ -40,7 +35,6 @@ export default cloudScenario('guest revoke: regenerate and remove the link; remo
 
   ctx.step('changing only the link role keeps guests connected with the new role')
   const roleOnly = await alice.rpc('shareSetLink', { resource, role: 'viewer' })
-  // The link comes back as it stands: the same secret, with the new role (contracts/host-api.ts `shareSetLink`).
   ctx.check('a role change keeps the same secret', roleOnly?.secret === rotated.secret && roleOnly.role === 'viewer', JSON.stringify(roleOnly && { role: roleOnly.role, same: roleOnly.secret === rotated.secret }))
   await new Promise((r) => setTimeout(r, 300))
   ctx.check('maya stays connected', maya2.connected)

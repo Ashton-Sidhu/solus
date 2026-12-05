@@ -2,19 +2,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Explicitly tell Tailwind which folders to scan. Required because the web
-   client and the demo set their Vite root to their own folder, which excludes
-   this package from Tailwind's automatic content detection. Paths are relative
-   to this CSS file, so they must follow the source tree: a path that resolves
-   to nothing is not an error, it is a stylesheet missing every class only that
-   folder uses. */
 @source ".";
 @source "../../../apps/client/src";
 @source "../../../apps/desktop/src/renderer";
 
-/* Everything the workspace looks like — variants, fonts, tokens, base rules,
-   component styles, and custom utilities — lives beside this root so another
-   Tailwind root can take it whole: the account website imports `workspace.css`
-   into its own root to render the workspace surfaces it mounts
-   (docs/plans/cloud-service-model.md §15). Keep this file to the root itself. */
 @import "./workspace.css";

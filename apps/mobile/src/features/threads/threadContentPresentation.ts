@@ -3,6 +3,7 @@ import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/thre
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { AwayHostCardModel } from "./awayHostCardContent";
 
 export type ThreadContentPresentation =
   | { readonly kind: "ready" }
@@ -11,7 +12,8 @@ export type ThreadContentPresentation =
       readonly kind: "unavailable";
       readonly title: string;
       readonly detail: string;
-    };
+    }
+  | { readonly kind: "away-host"; readonly card: AwayHostCardModel };
 
 export function projectThreadContentPresentation(input: {
   readonly hasDetail: boolean;

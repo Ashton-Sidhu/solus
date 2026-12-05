@@ -8,16 +8,10 @@
   import { versionState } from "../lib/states";
   import StateIcon from "../StateIcon.svelte";
 
-  /**
-   * The left column under the last 24 hours, plain on the page: a table of the
-   * operations that were called (calls, median time, failed calls), then the
-   * newest deploys. A row opens the section that holds the rest.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
     metrics: AppMetrics | undefined;
-    /** Undefined until the host answers. */
     versions: AppVersionView[] | undefined;
     onSelectSection: (section: AppManageSection) => void;
   }

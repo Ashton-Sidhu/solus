@@ -1,7 +1,3 @@
-/**
- * Friendly two-noun machine names (for example, "Cedar Harbor").
- * Used as the default name for a new cloud machine during onboarding and creation.
- */
 
 export const MACHINE_NAME_FIRST_NOUNS = [
   'Alder',
@@ -90,9 +86,7 @@ export const MACHINE_NAME_SECOND_NOUNS = [
 ] as const
 
 export interface GenerateMachineNameOptions {
-  /** Existing machine labels to avoid colliding with (case-insensitive). */
   avoid?: Iterable<string>
-  /** Unit-interval source in `[0, 1)`; defaults to `Math.random`. */
   random?: () => number
 }
 
@@ -102,10 +96,6 @@ function pickIndex(length: number, random: () => number): number {
   return Math.floor(clamped * length)
 }
 
-/**
- * Generates a readable two-noun machine name such as `"Cedar Harbor"`.
- * Tries random pairs first, then scans from a random start so it avoids every name in `avoid`.
- */
 export function generateMachineName(options: GenerateMachineNameOptions = {}): string {
   const random = options.random ?? Math.random
   const taken = new Set<string>()

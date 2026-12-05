@@ -21,7 +21,7 @@ Provider Update must use the installer owning the executable already in use; unk
 
 ## Scope and existing source
 
-Read AGENTS.md/map first. Primary scope: apps/cli/src/index.ts and lib/{runtime,server-supervisor,server-release,update-journal,homebrew-update,update,connect}.ts; apps/standalone-server/src/index.ts; packages/server/src/updates and server handlers/bootstrap; packages/contracts/src/{server-update,host-update-types,host-install,rpc,host-api}.ts; shared update stores and connection/server setup UI; scripts/package-server.ts; packaging/homebrew server definition; applicable release workflows/site installer route; README.md; user docs and docs/plans/host-and-provider-updates.md; focused tests under tests/unit. Immediate dependencies can be changed only as needed for this feature; explain additions. Do not modify unrelated conversation, composer, usage, rate limit or desktop packaging work.
+Read AGENTS.md/map first. Immediate dependencies can be changed only as needed for this feature; explain additions. Do not modify unrelated conversation, composer, usage, rate limit or desktop packaging work.
 
 The current supervisor keeps its PID while replacing its child, with receipts/lease and admission drains in RemoteUpdateService/ControlPlane. It currently swaps tarball directories or upgrades Brew kegs and rejects a storage hash change. Reuse necessary drain/admission behavior, replace obsolete installation ownership. Current CLI's update path is separate and must be consolidated. Existing update store has reconnect/stale guards and shared UI actions; retain them. Existing docs refer to removed claim/status commands and old formula names; correct after verification.
 

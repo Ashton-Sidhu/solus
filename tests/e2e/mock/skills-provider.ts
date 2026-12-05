@@ -1,13 +1,5 @@
 import type { AgentId, RemoteSkill, SkillInstallResult } from '@solus/contracts/types'
 
-/**
- * Test-build replacement for src/main/skills/skills-provider.ts (aliased in
- * electron.vite.config.ts when BUILD_TARGET=test).
- *
- * Deterministic fixtures for e2e — the real handlers call networked services,
- * which are non-hermetic. Search does a substring match so an unmatched query
- * still exercises the empty state.
- */
 const MOCK_SKILLS: RemoteSkill[] = [
   {
     id: 'mock-org/agent-skills@mock-react-best-practices',
@@ -41,8 +33,6 @@ export async function searchSkills(query: string): Promise<RemoteSkill[]> {
 const installedIds = new Set<string>()
 
 export async function installSkill(id: string, agents: AgentId[]): Promise<SkillInstallResult> {
-  // Mirror the contract the real host enforces: a valid target is `<source>@<skill>`.
-  // This makes the e2e fail loudly if the UI ever passes a mangled id.
   const { skillAddArgs } = await import('@solus/contracts/skill-types')
   const valid = skillAddArgs(id) !== null
   if (valid) installedIds.add(id)
@@ -64,13 +54,11 @@ export async function removeSkill(name: string): Promise<import('@solus/contract
   return { ok: true }
 }
 
-/** A fixed repository, so the e2e reads skills from a source without the network. */
 export async function listSourceSkills(input: string, onProgress: (event: Omit<import('@solus/contracts/skill-types').SkillProgressEvent, 'operationId'>) => void = () => {}, githubToken?: string): Promise<import('@solus/contracts/skill-types').SourceSkillsResult> {
   const { parseSkillSource, skillSourceName } = await import('@solus/contracts/skill-types')
   const parsed = parseSkillSource(input)
   if (!parsed) return { ok: false, error: 'Use a GitHub repository (owner/repo or its URL), or an https:// website that publishes skills.' }
   const source = skillSourceName(parsed)
-  // A private repository: readable only with a token, so the e2e drives the token step.
   if (source === 'mock-org/private-skills' && !githubToken) return { ok: false, reason: 'no-access', error: `This host cannot read ${source}. If the repository is private, give it a GitHub token.` }
   if (source !== 'mock-org/agent-skills' && source !== 'mock-org/private-skills') return { ok: false, reason: 'unreachable', error: `Could not clone github.com/${source}. Check the name, and that this host can reach GitHub.` }
   for (const percent of [0, 50, 100]) onProgress({ phase: 'cloning', percent, detail: 'Receiving objects' })

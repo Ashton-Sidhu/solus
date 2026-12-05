@@ -17,9 +17,7 @@ const MAX_DIFF_PATCH_CHARS = 40_000
 const MAX_DIFF_PATCH_BYTES = 2_000_000
 const MAX_TEMPLATE_CHARS = 8_000
 
-/** The folders GitHub reads a template from, in priority order; '' is the root. */
 const TEMPLATE_FOLDERS = ['.github/', 'docs/', ''] as const
-/** GitHub matches the name in any letter case, as Markdown or as text. */
 const TEMPLATE_NAME = /^pull_request_template\.(?:md|txt)$/i
 
 export interface PullRequestDraft {
@@ -37,7 +35,6 @@ export interface PullRequestAuthoringContext {
 }
 
 export interface PullRequestWriter {
-  /** Null when no backend the caller can run is installed: the draft is then written from the commits. */
   backend: WritingBackend | null
   textGenerator: TextGenerator
   instructions: string
@@ -59,7 +56,6 @@ async function resolveBaseRef(cwd: string, baseBranch: string): Promise<string> 
 }
 
 async function readTemplate(cwd: string, baseRef: string): Promise<string | null> {
-  // A template is optional: a base that holds none is not an error.
   const listing = await runAsync('git', ['ls-tree', '-z', '--name-only', '--full-tree', baseRef, '--', ...TEMPLATE_FOLDERS.map((folder) => folder || '.')], cwd, { raw: true })
     .catch(() => '')
   const paths = listing.split('\0')
@@ -76,12 +72,6 @@ async function readTemplate(cwd: string, baseRef: string): Promise<string | null
   return null
 }
 
-/**
- * What the branch changes, read as the acting identity: in a partial clone a
- * diff fetches file contents it does not hold yet.
- * A failed log or diff is an error, never an empty change; only a patch too
- * large to read is left out, and its stat still describes it.
- */
 export async function readPullRequestAuthoringContext(
   cwd: string,
   baseBranch: string,
@@ -117,18 +107,11 @@ function bodyRulesFromSkill(skill: string): string[] {
   return section.split(/\r?\n/).filter((line) => line.startsWith('- ')).map((line) => line.slice(2).trim())
 }
 
-/**
- * The house rules for a pull request body. The bundled `writing-pr` skill owns
- * them, so an agent that opens a pull request itself follows the same rules as
- * the git action. They are the maintainers' own wording; the skill keeps them
- * as one bullet each under `## Body rules`.
- */
 export async function readHouseBodyRules(): Promise<string[]> {
   const skillPath = join(bundledResourcesDir(), 'plugins', 'solus', 'skills', 'writing-pr', 'SKILL.md')
   try {
     return bodyRulesFromSkill(await readFile(skillPath, 'utf8'))
   } catch (error) {
-    // A missing skill degrades the draft; it must not block the pull request.
     log.warn('pull_request_body_rules_missing', { skillPath, error: error instanceof Error ? error.message : String(error) })
     return []
   }
@@ -190,7 +173,6 @@ function createDraftTool(capture: (draft: PullRequestDraft) => void): AgentTool 
       body: z.string().describe('The complete Markdown pull request body.'),
     },
     requiresApproval: false,
-    // A deferred tool costs a tool-search turn, and the run has only two.
     alwaysLoad: true,
     execute: async (args) => {
       const title = sanitizeTitle(args.title)

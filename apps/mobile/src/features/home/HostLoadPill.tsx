@@ -19,12 +19,6 @@ import { useHostLoads } from "../../solus/host-loads";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-/**
- * The machine load warning, from T3 Code's `HostPressurePill` (#45273). Only a
- * severe cause earns one. The bottom slot holds one host's notice at a time;
- * when it is hidden, the next strained host's notice shows. It expands in place
- * to explain and offer hide options; swiping it away hides it until it clears.
- */
 export function HostLoadPill() {
   const gt = useGT();
   const loads = useHostLoads();
@@ -33,12 +27,10 @@ export function HostLoadPill() {
   const minute = useNowMinuteMs();
   const [expiredAt, setExpiredAt] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  // Until preferences load it is unknown what was hidden, so nothing shows rather than flashing.
   const dismissals = AsyncResult.isSuccess(preferences)
     ? (preferences.value.hostLoadDismissals ?? [])
     : null;
   const now = Math.max(minute, expiredAt);
-  // A timed hide ends on time, not on the next minute tick.
   const nextExpiry = dismissals === null ? null : nextHostLoadDismissalExpiry(dismissals, now);
   useEffect(() => {
     if (nextExpiry === null) return;
@@ -63,7 +55,6 @@ export function HostLoadPill() {
   };
   return (
     <Toast
-      // A swipe leaves the toast parked off screen until the hide saves; another warning starts afresh.
       key={`${shown.hostId}:${shown.kinds.join()}`}
       message={shown.notice.title}
       badge={shown.notice.headline}
@@ -94,7 +85,6 @@ export function HostLoadPill() {
   );
 }
 
-/** One reading: its value, a bar with the warning limit, and where it comes from. */
 function MetricRow(props: { readonly metric: HostLoadMetric }) {
   const { metric } = props;
   return (
@@ -127,7 +117,6 @@ function MetricRow(props: { readonly metric: HostLoadMetric }) {
   );
 }
 
-/** Text actions, so all three fit on one line in a phone-width pill. */
 function HideOption(props: { readonly label: string; readonly onPress: () => void }) {
   return (
     <Pressable

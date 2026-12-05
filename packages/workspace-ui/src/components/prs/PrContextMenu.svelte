@@ -37,7 +37,6 @@
     onOpen: () => void;
     onReview: () => void;
     onOpenWeb?: () => void;
-    /** The row's lifecycle actions — the same list Shift shows on the row. */
     actions: PrRowAction[];
     onAction: (kind: PrRowActionKind) => void;
     onClose: () => void;

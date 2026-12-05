@@ -4,8 +4,6 @@ import { resolveRepoRoot } from '../git/git-helpers'
 import { listTurnSnapshots } from '../git/session-snapshots'
 import { resolveHomePath } from '../platform/paths'
 
-/** Resolve the command when it reaches the provider. A queued request then
- * includes the turn that just finished, and its reply lives in the conversation. */
 export async function inlineSessionGuidePrompt(prompt: string, sessionId: string, cwd?: string | null): Promise<string> {
   const command = parseReviewCommand(prompt)
   if (command?.mode !== 'session') return prompt

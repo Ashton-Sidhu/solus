@@ -14,9 +14,7 @@ const SPLIT_SIDEBAR_MIN_WIDTH = 280;
 const SPLIT_SIDEBAR_DEFAULT_MAX_WIDTH = 380;
 
 export const CHAT_CONTENT_MAX_WIDTH = 960;
-// Limit Android reading width for wide foldables and keyboard-open split views.
 export const ANDROID_READING_MAX_WIDTH = 640;
-// min-h-8 uses the 14px rem configured in metro.config.js.
 export const THREAD_WORK_ROW_MIN_HEIGHT = 28;
 
 export function deriveThreadArrangementSizing(input: {
@@ -45,7 +43,6 @@ export function deriveThreadWorkLogSizing(input: {
       THREAD_WORK_ROW_MIN_HEIGHT,
       Math.ceil(lineHeight * input.fontScale),
     ),
-    // Accessibility scaling can exceed authored line heights; leave those rows measured.
     fixedRowHeight:
       input.fontScale <= 1 && lineHeight <= THREAD_WORK_ROW_MIN_HEIGHT
         ? THREAD_WORK_ROW_MIN_HEIGHT
@@ -55,33 +52,25 @@ export function deriveThreadWorkLogSizing(input: {
 
 const AUXILIARY_PANE_MIN_WIDTH = 260;
 const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = 820;
-// The inspector keeps its own width, so the sidebar steps aside only when the page would get
-// narrower than this: landscape 11" and 13" iPads keep three columns, portrait ones don't.
+
 export const INSPECTOR_MIN_MAIN_WIDTH = 320;
 
-/**
- * The window's width class. Compact: the sidebar is the root and pages push over it. Medium: the
- * sidebar floats over the content. Expanded: the sidebar sits beside the content.
- */
 export type LayoutVariant = "compact" | "medium" | "expanded";
 
 export interface Layout {
   readonly variant: LayoutVariant;
-  /** Medium or expanded: pages replace the content beside the sidebar instead of pushing. */
   readonly usesSplitView: boolean;
   readonly listPaneWidth: number | null;
   readonly listPaneGap?: number;
   readonly shellPadding: number;
 }
 
-/** The iOS split's preferred sidebar column width, which the tab bar over a page also takes. */
 export function nativeSidebarColumnWidth(layout: Layout) {
   return (layout.listPaneWidth ?? 320) + (layout.listPaneGap ?? 0) / 2;
 }
 
 export interface WorkspacePaneLayout {
   readonly primarySidebarVisible: boolean;
-  /** Whether the sidebar shows once a collapsed split expands; independent of the current width. */
   readonly primarySidebarWhenExpanded: boolean;
   readonly primarySidebarSuppressedByAuxiliary: boolean;
   readonly contentPaneWidth: number;
@@ -104,10 +93,6 @@ export function deriveLayout(input: {
   const { width, height } = input;
   const metrics = input.nativeMetrics;
   const usableWidth = width - (metrics?.safeArea.left ?? 0) - (metrics?.safeArea.right ?? 0);
-  // UIKit retains split columns below the generic tablet breakpoint. Native
-  // columns follow its size class while reserving room for both column minimums.
-  // Unfolded in portrait, the inner display reports neither a side bar nor a
-  // fold, only its hinge.
   const hasDuoGeometry =
     metrics &&
     (metrics.hasHinge === true ||
@@ -118,7 +103,7 @@ export function deriveLayout(input: {
       ? metrics.horizontalSizeClass === "regular" &&
         usableWidth >= SPLIT_SIDEBAR_MIN_WIDTH + 320 &&
         (input.nativeWorkspace || height >= 400)
-        ? // The native split floats its sidebar over an unfolded portrait Duo.
+        ?
           input.nativeWorkspace === true && metrics.hasHinge === true && width < height
           ? "medium"
           : "expanded"
@@ -127,7 +112,7 @@ export function deriveLayout(input: {
         ? "compact"
         : width >= EXPANDED_LAYOUT_MIN_WIDTH
           ? "expanded"
-          : // Only the Android shell floats a sidebar over a page; iOS keeps its phone stack.
+          :
             metrics
             ? "compact"
             : "medium";
@@ -170,10 +155,6 @@ export interface VerticalHinge {
   readonly width: number;
 }
 
-/**
- * Moves the list/detail split onto a book-posture hinge so neither pane straddles the crease.
- * `leadingWidth` is chrome left of the list pane, such as the Android navigation rail.
- */
 export function alignListPaneToHinge(input: {
   readonly layout: Layout;
   readonly hinge: VerticalHinge | null;
@@ -192,13 +173,7 @@ export function alignListPaneToHinge(input: {
   return { ...layout, listPaneWidth, listPaneGap: hinge.width };
 }
 
-/**
- * Whether the workspace root must keep the primary sidebar open. Native split
- * columns keep a sidebar toggle in the empty detail header, so only they may
- * collapse it there. Compact layouts stay pinned so a reveal request (such as
- * focusing search) cannot flip the saved preference for a later split view.
- */
-/** Home's list, or the Settings list in its place, with no detail selected. */
+
 export function isWorkspaceListPath(pathname: string): boolean {
   return pathname === "/" || pathname === "/settings";
 }
@@ -214,15 +189,12 @@ export function isPrimarySidebarPinned(input: {
 export function deriveWorkspacePaneLayout(input: {
   readonly layout: Layout;
   readonly viewportWidth: number;
-  /** Width UIKit keeps out of its columns, such as the Duo's system bar. */
   readonly horizontalSafeArea?: number;
   readonly nativeWorkspace?: boolean;
-  /** Whether the sidebar floats over the content rather than taking its room; medium by default. */
   readonly primarySidebarFloats?: boolean;
   readonly primarySidebarPreferredVisible: boolean;
   readonly auxiliaryPanePreferredVisible: boolean;
   readonly auxiliaryPanePreferredWidth?: number;
-  /** The native inspector column's width; UIKit lays it out, not this layout. */
   readonly nativeInspectorWidth?: number;
 }): WorkspacePaneLayout {
   const viewportWidth = Math.max(0, input.viewportWidth);
@@ -269,10 +241,6 @@ export function deriveWorkspacePaneLayout(input: {
   };
 }
 
-/**
- * UIKit drops the inspector column, and refuses to show it again, once the page beside it would
- * fall under its minimum inside the safe area (the Duo's system bar takes width from the window).
- */
 export function nativeInspectorColumnWidth(input: {
   readonly viewportWidth: number;
   readonly horizontalSafeArea: number;
@@ -306,10 +274,6 @@ export function deriveFileInspectorPaneLayout(input: {
   };
 }
 
-/**
- * Sized against the whole workspace, like the iOS inspector: the sidebar steps aside when the
- * page would get too narrow, so the sidebar never caps how wide the inspector can grow.
- */
 export function constrainAuxiliaryPaneWidth(input: {
   readonly preferredWidth: number;
   readonly viewportWidth: number;

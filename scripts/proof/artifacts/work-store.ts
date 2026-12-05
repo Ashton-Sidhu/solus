@@ -9,7 +9,6 @@ import { contentHash, diskBytes, git, type GitRemote } from './process'
 
 interface StoredRevision extends WorkRevisionSummary { commit: string }
 export interface WorkManifest {
-  /** Empty content preserves the contract's field order; the body is a separate blob. */
   work: WorkTransfer['work']
   previousRevisionId: number | null
   annotations: WorkTransfer['annotations']
@@ -23,7 +22,6 @@ function extension(type: WorkTransfer['work']['type']): string {
   return type === 'doc' ? 'md' : type === 'artifact' ? 'html' : 'json'
 }
 
-/** A proof journal, separate from Solus's product database. Pending payloads survive restart. */
 export class WorkJournal {
   private readonly db: Database
   constructor(path: string) {
@@ -56,7 +54,6 @@ function verifyBodies(transfer: WorkTransfer): void {
   if (transfer.previousRevisionId !== null && !transfer.revisions.some(revision => revision.revisionId === transfer.previousRevisionId)) throw new Error('Previous revision is missing')
 }
 
-/** Experimental Git storage only. Product publication is not changed by this proof. */
 export class WorkGitStore {
   constructor(readonly remote: GitRemote) {}
 
@@ -74,7 +71,6 @@ export class WorkGitStore {
   }
 
   private async manifest(path: string, commit: string): Promise<WorkManifest> {
-    // SAFETY: this proof owns the repo and is its only writer. readAt rechecks the transfer fingerprint, every body hash, and immutable revision metadata.
     return JSON.parse((await git(path, ['show', `${commit}:manifest.json`], { remote: this.remote })).stdout) as WorkManifest
   }
 

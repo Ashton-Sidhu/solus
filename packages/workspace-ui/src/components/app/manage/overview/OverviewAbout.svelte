@@ -9,13 +9,6 @@
   import { Textarea } from "../../../ui/textarea";
   import AppTile from "../../AppTile.svelte";
 
-  /**
-   * About the app, plain on the page: its tile (its own icon, or the colour of
-   * its monogram when it has none), its
-   * description, and an edit of its name and description (docs/apps.md). The
-   * host keeps them apart from the manifest, so a deploy does not undo them;
-   * Reset goes back to the manifest's name or description.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
@@ -23,7 +16,6 @@
   let { serverId, app }: Props = $props();
 
   let isEditing = $state(false);
-  // A draft follows the app until the owner types, and again after each save.
   let nameDraft = $derived(app.name);
   let descriptionDraft = $derived(app.description);
   let isSaving = $state(false);
@@ -45,7 +37,6 @@
   function saveName() {
     const name = nameDraft.trim();
     if (name === app.name) return;
-    // An empty name is no name of the owner's: the manifest's shows again.
     void save({ name: name || null }, "The app was not renamed");
   }
 
@@ -55,7 +46,6 @@
   }
 </script>
 
-<!-- One colour: a small round swatch on that hue, with the app's tile beside the group to show the result. -->
 {#snippet swatch(value: number | null, label: string, hue: number)}
   {@const isChosen = app.colorHue === value}
   <button
@@ -80,7 +70,6 @@
   <div class="flex items-center gap-3">
     <AppTile {monogram} hue={appTileHue(app)} {iconUrl} size="md" />
     {#if app.iconHash}
-      <!-- A colour changes only the monogram, which an app with its own icon does not show. -->
       <p class="m-0 text-[13px] text-muted-foreground" data-testid="app-overview-icon">The tile is the app's icon.svg.</p>
     {:else}
       <div class="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Tile colour" data-testid="app-overview-colours">

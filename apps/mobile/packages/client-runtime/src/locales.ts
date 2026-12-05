@@ -1,6 +1,5 @@
 export const SYSTEM_LANGUAGE = "system";
 
-// Shown in their own language so a user can find theirs from any UI language.
 const NATIVE_LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   en: "English",
   de: "Deutsch",
@@ -18,7 +17,6 @@ export function nativeLanguageName(locale: string): string {
   return NATIVE_LANGUAGE_NAMES[locale] ?? locale;
 }
 
-// Our `zh` is Simplified, so Traditional tags only match an exact locale.
 const TRADITIONAL_CHINESE = /^zh[-_](hant|tw|hk|mo)\b/;
 
 function matchSupportedLocale(tag: string, supported: ReadonlyArray<string>): string | undefined {
@@ -29,7 +27,6 @@ function matchSupportedLocale(tag: string, supported: ReadonlyArray<string>): st
   return supported.find((locale) => locale.toLowerCase() === language);
 }
 
-/** Saved setting to active locale; "system" and unknown values follow the host's languages. */
 export function resolveLocale(
   language: string,
   systemLocales: ReadonlyArray<string>,
@@ -39,7 +36,6 @@ export function resolveLocale(
   return resolveLocaleSelection(language, systemLocales, supported, fallback).catalogLocale;
 }
 
-/** Keep the matching system tag for regional formats while loading a supported catalog. */
 export function resolveLocaleSelection(
   language: string,
   systemLocales: ReadonlyArray<string>,

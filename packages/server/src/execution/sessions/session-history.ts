@@ -1,3 +1,5 @@
+import { resolve } from 'node:path'
+import { resolveHomePath } from '../../platform/paths'
 import { loadHistoryPage, readProviderHistoryCursor, type HistorySegment } from './history-page'
 import { lineageSwitchDivider } from './thread-activity'
 import { selectSubagentHistory } from './subagent-history'
@@ -5,6 +7,7 @@ import { createLogger } from '../../logger'
 import { isRawReviewSkill } from '../agents/review-command'
 import { getIndexedSession } from '../../db/session-indexer'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
+import { copyCachedRowsDigest } from '../../data/sessions/history-blocks'
 import { withPromptSenders } from '../../data/activity/prompt-senders'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
@@ -17,10 +20,8 @@ import type { SessionRuntime } from '../session-runtime'
 
 const log = createLogger('SessionRuntime', 'session-history.ts')
 
-/** User turns in one page of a provider subagent's own history. */
 const SUBAGENT_PAGE_TURNS = 20
 
-/** The provider threads to read for a session, oldest first: its lineage's members, or the thread alone. */
 function historySegments(lineage: SessionLineageResolution | null, provider: AgentId, sessionId: string, projectPath: string | undefined): HistorySegment[] {
   if (!lineage) return [{ provider, sessionId, projectPath }]
   return lineage.members.map((member, index) => {
@@ -34,15 +35,6 @@ function historySegments(lineage: SessionLineageResolution | null, provider: Age
   })
 }
 
-/**
- * The rows of a newest page before the running turn: the trailing turns that
- * started at or after its prompt are its own, written by a provider that keeps
- * its history as it goes (Claude, Codex). A provider that writes at the end
- * (ACP) has none of them. Codex dates every row of a turn by the turn's start in
- * whole seconds, so the bound is the second the prompt was recorded. A row dated
- * after the read began has no date of its own (Codex gives such a row the time
- * it was read) and is not taken for the running turn.
- */
 export function settledHistory(messages: SessionLoadMessage[], runningTurnStartedAt: number, readAt: number): SessionLoadMessage[] {
   const from = Math.floor(runningTurnStartedAt / 1000) * 1000
   let cut = messages.length
@@ -55,7 +47,6 @@ export function settledHistory(messages: SessionLoadMessage[], runningTurnStarte
   return cut === messages.length ? messages : messages.slice(0, cut)
 }
 
-/** Milliseconds a history read spent in each step, summed over the pages it read. */
 export interface HistoryReadProfile {
   lineageMs: number
   providerMs: number
@@ -70,10 +61,6 @@ const AGENT_DISPLAY_NAMES = new Map<AgentId, string>([
   ['antigravity', 'Google Antigravity'],
 ])
 
-/**
- * Reads of a session's durable history across its provider lineage, and
- * of what each provider keeps: plans, goals, commands, and usage.
- */
 export class SessionHistory {
   constructor(private readonly rt: SessionRuntime) {}
 
@@ -92,11 +79,6 @@ export class SessionHistory {
     }
   }
 
-  /**
-   * One page of a provider subagent's history, found through the parent call
-   * that started it. The parent's transcript names the child; the request
-   * cannot (docs/plans/conversation-card-parity.md).
-   */
   async loadSessionSubagent(request: SessionSubagentRequest): Promise<ProviderHistoryPage> {
     const parent = await this.loadSession(request.provider, request.sessionId, request.projectPath)
     const selected = selectSubagentHistory(parent, request.toolId, request.provider)
@@ -109,13 +91,6 @@ export class SessionHistory {
     )
   }
 
-  /**
-   * One page of a session's history, of settled turns only: the newest page
-   * leaves out the running turn, which the turn log replays
-   * (docs/plans/running-turn-open.md). `runningTurnStartedAt` names the turn
-   * that the caller's watch replays, null for none; without it, the page leaves
-   * out the turn running now. A `profile` adds the time of each step to its fields.
-   */
   async loadSessionPage(
     request: SessionHistoryPageRequest,
     profile?: HistoryReadProfile,
@@ -132,15 +107,12 @@ export class SessionHistory {
       request.turnLimit, request.before,
       async (segment, turnLimit, before) => {
         const page = await this.readProviderPage(segment, turnLimit, before, true)
-        if (!lineage || !segment.sessionId) return page
-        // Fork controls address the provider that answered this response,
-        // including the earlier member of a session that changed providers.
-        return {
-          ...page,
-          messages: page.messages.map((message) => message.forkPointId
-            ? { ...message, sourceSessionId: segment.sessionId ?? undefined }
-            : message),
-        }
+        if (!lineage || !segment.sessionId || !page.messages.some((message) => message.forkPointId)) return page
+        const messages = page.messages.map((message) => message.forkPointId
+          ? { ...message, sourceSessionId: segment.sessionId ?? undefined }
+          : message)
+        copyCachedRowsDigest(page.messages, messages, JSON.stringify(['lineage-fork-source', segment.sessionId]))
+        return { ...page, messages }
       },
     )
     const leftOutTurn = await runningTurnStartedAt
@@ -149,7 +121,6 @@ export class SessionHistory {
       page.runningTurnStartedAt = leftOutTurn
     }
     const providerAt = performance.now()
-    // The session's id, not a lineage member's, names its records.
     await withPromptSenders(ANY_ORGANIZATION, lineage?.sessionId ?? sessionId, page.messages)
     if (profile) {
       profile.lineageMs += lineageAt - startedAt
@@ -159,7 +130,6 @@ export class SessionHistory {
     return page
   }
 
-  /** A provider can seek directly within a single thread. Composite history uses the common reader. */
   async findSessionHistory(request: SessionHistoryPageRequest, find: HistoryFindRequest, before: string | undefined) {
     if (before === undefined) return undefined
     const { provider, sessionId, projectPath } = request
@@ -182,12 +152,6 @@ export class SessionHistory {
     return result
   }
 
-  /**
-   * One page of a provider thread's history for a handoff, newest first. It
-   * reads what `loadSession` reads: across the lineage each member's rows name
-   * their provider and thread, a member's carried partial reply joins its
-   * newest page, and a member that cannot be read reads as empty.
-   */
   async loadHandoffPage(provider: AgentId, threadId: string, projectPath: string | undefined, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
     const lineage = resolveSessionLineageById(threadId)
     return loadHistoryPage(
@@ -213,12 +177,6 @@ export class SessionHistory {
     )
   }
 
-  /**
-   * The first turn of a handoff's history: of the lineage's oldest member with
-   * a provider thread, or of the thread alone. Its rows are labelled like
-   * `loadHandoffPage` labels them. A provider without a forward read, or a
-   * lineage member that cannot be read, gives no rows.
-   */
   async loadHandoffFirstTurn(provider: AgentId, threadId: string, projectPath: string | undefined): Promise<SessionLoadMessage[]> {
     const lineage = resolveSessionLineageById(threadId)
     const segment = historySegments(lineage, provider, threadId, projectPath).find((candidate) => candidate.sessionId)
@@ -244,7 +202,6 @@ export class SessionHistory {
     return backend.loadSessionPage({ sessionId: segment.sessionId!, projectPath: segment.projectPath, turnLimit, before, cachePage })
   }
 
-  /** A session's history, newest `limit` rows when given, with the senders the host recorded on its prompts. */
   async loadSession(agentId: AgentId, sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {
     const messages = await this.loadProviderSession(agentId, sessionId, projectPath, limit)
     return withPromptSenders(ANY_ORGANIZATION, resolveSessionLineageById(sessionId)?.sessionId ?? sessionId, messages)
@@ -300,19 +257,13 @@ export class SessionHistory {
     return []
   }
 
-  /** One read for opening a saved session: its lineage and its metadata. */
   async describeSession(sessionId: string): Promise<SessionDescription> {
     const lineage = resolveSessionLineageById(sessionId)
-    // An active member with no transcript yet has no metadata to read; the
-    // lineage alone carries what the client needs for it.
     if (lineage && !lineage.active.providerSessionId && !workspaceThreadWasMoved(lineage)) return { lineage, meta: null }
     return { lineage, meta: await this.getSessionInfo(sessionId) }
   }
 
-  /** A session's metadata, read from the index row of its active thread. A
-   *  session with no lineage is its own thread (docs/plans/session-identity.md). */
-  /** The session as the index knows it, else as its record does: a fork that no
-   *  turn has run in yet is only a record. The `getSessionInfo` RPC reads the same way. */
+
   async sessionInfoOrRecord(sessionId: string): Promise<SessionMeta | null> {
     const meta = await this.getSessionInfo(sessionId)
     if (meta) return meta
@@ -366,11 +317,6 @@ export class SessionHistory {
   }
 
   loadSessionPreview(agentId: AgentId, sessionId: string, projectPath?: string): Promise<SessionPreviewResult> {
-    // Every session has a lineage now, so its mere existence says nothing. Only a
-    // multi-member lineage needs the composite read; a single member is one
-    // provider transcript and keeps the backend's cheap preview. This is the
-    // session picker's hot path — reading full transcripts here would cost a
-    // whole-list stall on every open.
     const lineage = resolveSessionLineageById(sessionId)
     if (lineage && lineage.members.length > 1) {
       return this.loadSession(agentId, sessionId, projectPath).then((allMsgs) => {
@@ -382,11 +328,6 @@ export class SessionHistory {
         }
       })
     }
-    // A task link names the stable Solus session. A lineage of one is still
-    // backed by a provider thread with a different id, so route the cheap read
-    // to that endpoint instead of asking the provider for the Solus id. The old
-    // session picker did not expose this because its history rows carried the
-    // provider thread id directly.
     const member = lineage?.active.providerSessionId
       ? lineage.active
       : lineage?.members.findLast((candidate) => !!candidate.providerSessionId)
@@ -398,8 +339,6 @@ export class SessionHistory {
       return backend.loadSessionPreview(previewSessionId, previewProjectPath)
     }
     return backend.loadSession(previewSessionId, previewProjectPath).then((allMsgs) => {
-      // Reasoning turns ride along for provider handoffs; a preview shows real
-      // conversation, so drop them before sampling the head/tail.
       const msgs = allMsgs.filter((m) => m.role !== 'reasoning')
       return {
         head: msgs.slice(0, 4),
@@ -427,7 +366,6 @@ export class SessionHistory {
   setThreadGoal(agentId: AgentId, request: ThreadGoalSetRequest): Promise<ThreadGoal> {
     if (agentId === 'claude-code') {
       const goal = this.rt.claudeGoals.create(request)
-      // Goals are stored against the provider's thread id, so resolve first.
       const sessionId = this.rt.agentSessionToSession.get(request.threadId)
       if (sessionId) this.rt.publish(sessionId, { type: 'goal_updated', goal })
       return Promise.resolve(goal)
@@ -444,8 +382,23 @@ export class SessionHistory {
     return backend.clearThreadGoal(threadId)
   }
 
-  async listPluginCommands(agentId: AgentId, workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat): Promise<PluginCommandsResult> {
-    const result = await this.rt.backendFor(agentId).listPluginCommands(workingDirectory, ctx, seat)
+  async listPluginCommands(agentId: AgentId, workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat, skillFolders: readonly string[] = []): Promise<PluginCommandsResult> {
+    const backend = this.rt.backendFor(agentId)
+    const workingPath = resolve(resolveHomePath(workingDirectory))
+    const otherFolders = [...new Set(skillFolders)].filter((folder) => folder !== workingPath)
+    const [result, ...others] = await Promise.all([
+      backend.listPluginCommands(workingDirectory, ctx, seat),
+      ...otherFolders.map((folder) => backend.listPluginCommands(folder, undefined, seat).catch((error) => {
+        log.warn('folder_plugin_commands_failed', { agentId, folder, error: error instanceof Error ? error.message : String(error) })
+        return { global: [], project: [] }
+      })),
+    ])
+    const projectNames = new Set<string>()
+    const project = [result.project, ...others.map((other) => other.project)].flat().filter((command) => {
+      if (projectNames.has(command.name)) return false
+      projectNames.add(command.name)
+      return true
+    })
     const aliases = [
       { name: 'review', description: 'Review working-tree changes', kind: 'skill' as const },
       { name: 'review:working-tree', description: 'Review staged, unstaged, and untracked changes', kind: 'skill' as const },
@@ -455,7 +408,7 @@ export class SessionHistory {
     ]
     const listed: PluginCommandsResult = {
       global: [...aliases, ...result.global.filter((command) => !isRawReviewSkill(command))],
-      project: result.project.filter((command) => !isRawReviewSkill(command)),
+      project: project.filter((command) => !isRawReviewSkill(command)),
     }
     if (result.builtin) listed.builtin = result.builtin.filter((command) => !isRawReviewSkill(command))
     return listed
@@ -465,14 +418,12 @@ export class SessionHistory {
     await Promise.all([...this.rt.backends.values()].map((backend) => backend.refreshPluginCommands()))
   }
 
-  /** Agents whose backend can report subscription quota. */
   usageCapableAgents(): AgentId[] {
     return [...this.rt.backends.entries()]
       .filter(([, backend]) => backend.readUsageLimits)
       .map(([agentId]) => agentId)
   }
 
-  /** Null when the provider exposes no quota, or its report didn't parse. With a seat or runtime, that login's quota. */
   readUsageLimits(agentId: AgentId, seat?: TurnSeat, runtime?: ProviderRuntime): Promise<AgentUsageLimits | null> {
     const backend = this.rt.backendFor(agentId)
     return backend.readUsageLimits?.(seat, runtime) ?? Promise.resolve(null)

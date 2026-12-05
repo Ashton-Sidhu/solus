@@ -6,12 +6,6 @@
   import { setSignalFlowView } from "./lib/flow-views";
   import { signalFlow } from "./lib/signal-flow";
 
-  /**
-   * The flow of one signal in the section's one card (docs/plans/apps.md
-   * §9.2), left to right: what emitted it, the signal, and its actions with
-   * the node that adds one. A narrow pane stacks the nodes top to bottom, at
-   * the same 48rem as the section's other columns.
-   */
   interface Props {
     signal: AppSignalView;
     isBusy: boolean;

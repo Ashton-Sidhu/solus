@@ -225,7 +225,7 @@ New files below are proposed, not existing APIs. Split feature modules by role; 
 | `packages/workspace-ui/src/components/conversation/`                                                    | Device activity/screenshot cards and reopen action                                                                                   |
 | `packages/server/src/browser/`, browser contracts/UI                                                    | Explicit rejection of reserved native target; share a primitive only when the second importer justifies it                           |
 | `resources/` and dependency manifests/lockfile                                                          | Licensed/original model assets, notices and justified 3D runtime dependency                                                          |
-| `tests/unit/device-*.test.ts`, `tests/e2e/` device-only fixtures/specs                                  | New focused behavior tests and later approved UI verification                                                                        |
+| | New focused behavior tests and later approved UI verification                                                                        |
 | `docs/plans/native-devices.md`, `docs/native-devices.md`, `docs/solus-tools.md`                         | Canonical terms, setup, ownership, capability and agent docs                                                                         |
 
 Do not modify cloud deployment, managed VM provisioning, existing DB ownership, provider generated code, unrelated browser behavior or visual styles. Do not introduce React or Effect merely to copy T3. Do not broaden a shared API by cast.
@@ -243,7 +243,7 @@ Additional allowed scope for S01–S05: the project-config module and `ProjectCo
 5. Before adopting the decoder, prove WebCodecs support probing and the iOS fallback. The Android no-decoder state must be explicit. Prove a new client joins mid-stream with config/keyframe recovery.
 6. After approved isolated runtime verification, record first frame, sustained frame delivery, input delay, CPU and memory for one stream and two clients. Compare against T3 with the same device, codec, resolution and network. Set regression budgets from these measurements before stage 2; no claimed numbers are supplied by this source-only plan.
 
-**Verify:** `bun test tests/unit/device-protocol.test.ts tests/unit/device-transport.test.ts` → all pass with fixture bytes. The runtime proof is a separate gate, not replaced by these tests. If the transport needs an unsafe proxy or unbounded buffering, stop and revise D2. Use disposable data; do not start a simulator or server without the required interactive verification approval.
+The runtime proof is a separate gate, not replaced by these tests. If the transport needs an unsafe proxy or unbounded buffering, stop and revise D2. Use disposable data; do not start a simulator or server without the required interactive verification approval.
 
 ### Stage 1 — Add contracts, local hosts, setup and tool maintenance
 
@@ -255,7 +255,7 @@ Probe Xcode rather than interpreting missing `simctl` as missing Xcode. Explain 
 
 Add boot/open/close/shutdown, externally booted iOS attachment, Android identity reconciliation, operation timeouts and typed failures. Read back actual state. Disabling the hub clears active bindings and stops helpers, not simulators. Expose required/installed/running versions and inspection errors independently. Do not fall back to an incompatible cached version after an update failure.
 
-**Verify:** `bun test tests/unit/device-contracts.test.ts tests/unit/device-manager.test.ts tests/unit/device-toolchain.test.ts tests/unit/device-local-host.test.ts tests/unit/access-policy.test.ts tests/unit/server-module-boundaries.test.ts` → all pass. Tests use injected process runners and temporary directories, not the machine's simulators, installed tools or live Solus data.
+Tests use injected process runners and temporary directories, not the machine's simulators, installed tools or live Solus data.
 
 ### Stage 1A — Establish control ownership before adding input (S01)
 
@@ -267,7 +267,7 @@ Return a clear busy/paused result to agents. Give waiting work a retry path. Off
 
 Stage 3 adds remote arbitration and stage 6 adds the guarded CLI bridge. Raw daemon credentials that permit bypassing the bridge must not reach agents. If the pinned tool cannot support guarded dispatch or safe takeover, resolve that in the bridge before claiming S01; an advisory UI label does not pass.
 
-**Verify:** `bun test tests/unit/device-control.test.ts tests/unit/device-control-bridge.test.ts` → all pass for concurrent acquire, two agents, two clients, stale generation, delayed command, takeover during a gesture or long mutation, expiry, explicit resume and restart. Extend `device-multi-host.test.ts` in stage 3 for two Solus gateways reaching one simulator. No unrelated process or agent turn is stopped.
+No unrelated process or agent turn is stopped.
 
 ### Stage 2 — Add authenticated streaming and native input
 
@@ -281,7 +281,7 @@ Probe the exact codec configuration with `VideoDecoder.isConfigSupported`. Close
 
 Validate input packets and target generations before converting to the hub's protocol. Apply read/control admission to subscriptions and commands. Recheck access on reconnect and revoke subscriptions when authority is removed. Refuse hub exec, arbitrary path forwarding and cross-host device substitutions.
 
-**Verify:** `bun test tests/unit/device-stream.test.ts tests/unit/device-frame-channel.test.ts tests/unit/device-input.test.ts tests/unit/device-access.test.ts tests/unit/device-transport.test.ts` → all pass, including arbitrary chunk splits, malformed/oversized packets, mid-stream joins, mixed clients, disconnect during touch, revocation and zero frames after the final viewer and recorder unsubscribe. Repeat the stage-0 measurements after the full path exists; results must meet the recorded budgets.
+Repeat the stage-0 measurements after the full path exists; results must meet the recorded budgets.
 
 ### Stage 3 — Add SSH device hosts
 
@@ -289,7 +289,7 @@ Implement `ssh-device-host.ts` against the same host contract as the local imple
 
 Use safe argument handling and validate options before constructing remote commands. Preserve the SSH trust model. Forward hub and agent endpoints, report the active host on every device and bind per-host generations to pending work. Allow retry for one failed host without restarting healthy hosts. Changes to a host must close its old bindings and tunnels. Preserve the simulator itself. Use captured helper identities for cleanup; never kill processes by pattern.
 
-**Verify:** `bun test tests/unit/device-ssh-host.test.ts tests/unit/device-multi-host.test.ts tests/unit/device-toolchain.test.ts` → all pass. Cover duplicate device IDs across hosts, shell metacharacters in paths, self-alias detection, interrupted install, tunnel loss, offline removal, host edits during boot and one host failing while another remains usable.
+Cover duplicate device IDs across hosts, shell metacharacters in paths, self-alias detection, interrupted install, tunnel loss, offline removal, host edits during boot and one host failing while another remains usable.
 
 ### Stage 4 — Add setup, device tabs, floating preview and all client entry points
 
@@ -305,7 +305,7 @@ Add an auto-show preference. An agent open can reveal the matching session's dev
 
 Add user screenshot download through host asset delivery; remote clients never read a host file path. No screenshot bytes go into a general state broadcast.
 
-**Verify:** `bun test tests/unit/device-store.test.ts tests/unit/device-view-state.test.ts tests/unit/device-pane.test.ts tests/unit/device-streamed-input.test.ts tests/unit/device-screenshot.test.ts tests/unit/routing-codec.test.ts tests/unit/routing-router.test.ts` → all pass. Cover close/reload, stale replies, host removal, multiple mounted conversations, float/restore, keyboard focus and touch coordinate mapping. Visual checks are required in stage 8; these unit checks do not prove layout.
+Cover close/reload, stale replies, host removal, multiple mounted conversations, float/restore, keyboard focus and touch coordinate mapping. Visual checks are required in stage 8; these unit checks do not prove layout.
 
 ### Stage 5 — Add the complete device Tools controls
 
@@ -317,7 +317,7 @@ Match the four text-size levels and five iOS color-filter choices in T3. Disting
 
 Use a bounded JSON text field for arbitrary test-push payloads, validate it at the boundary and pass it as data on stdin. Define domain types for normalized push fields; do not introduce `Record<string, unknown>` or a renamed broad alias. Plain push text becomes an alert body. Launch, terminate and open URL address the selected device and app explicitly. iOS rotate belongs to input control; do not assume T8's unsupported iOS orientation settings action works.
 
-**Verify:** `bun test tests/unit/device-actions.test.ts tests/unit/device-capabilities.test.ts tests/unit/device-detail.test.ts` → all pass. Each supported platform action must have command/argument and readback assertions; unsupported actions must fail before executing a process. Include invalid coordinates, injection strings, invalid push JSON, missing helpers, app changes mid-read and stale mutation results.
+Each supported platform action must have command/argument and readback assertions; unsupported actions must fail before executing a process. Include invalid coordinates, injection strings, invalid push JSON, missing helpers, app changes mid-read and stale mutation results.
 
 ### Stage 6 — Add agent parity for Claude, Codex and delegated sessions
 
@@ -331,7 +331,7 @@ The current AgentToolResult is text-only. Add a narrowly typed optional image co
 
 Add activity and screenshot cards with device name, host, action, result and reopen control. Closing a preview does not imply shutdown; an explicit shutdown must account for all sessions using the device. A tool may not name another session to gain access. Local CLI config files are restricted to the host user, excluded from logs and removed/revoked when no longer valid.
 
-**Verify:** `bun test tests/unit/device-tools.test.ts tests/unit/device-agent-environment.test.ts tests/unit/device-agent-images.test.ts tests/unit/agent-toolbox.test.ts tests/unit/claude-tool-adapter.test.ts tests/unit/codex-tool-adapter.test.ts` → all pass. Cover feature off, revoked access, ambiguous device, SSH target, both provider environment paths, reused Codex process, subagent catalogs, structured PNG results and open/close activity. The bound CLI is a routing aid; do not claim it sandboxes an agent that already has shell access on the host.
+Cover feature off, revoked access, ambiguous device, SSH target, both provider environment paths, reused Codex process, subagent catalogs, structured PNG results and open/close activity. The bound CLI is a routing aid; do not claim it sandboxes an agent that already has shell access on the host.
 
 ### Stage 6A — Run the selected branch on a device (S02)
 
@@ -345,7 +345,7 @@ Store an immutable build receipt and show branch/commit, app and last successful
 
 Expose the same run/status/cancel commands to both agents. Complete stage 6A before annotation/recording metadata depends on it. Validate this on disposable fixture projects; the Solus repository build remains prohibited by AGENTS.md.
 
-**Verify:** `bun test tests/unit/device-run-profile.test.ts tests/unit/device-run.test.ts tests/unit/device-build-receipt.test.ts` → all pass. Cover worktree selection, failure at each stage, wrong artifact/app/architecture, dirty edits during build, source-to-device host mismatch, remote digest validation, cancellation, reconnect deduplication and stale/unknown/hot-reload labels. Stage 8 proves real iOS and Android runs.
+Cover worktree selection, failure at each stage, wrong artifact/app/architecture, dirty edits during build, source-to-device host mismatch, remote digest validation, cancellation, reconnect deduplication and stale/unknown/hot-reload labels. Stage 8 proves real iOS and Android runs.
 
 ### Stage 6B — Point at a problem and send it to the agent (S03)
 
@@ -355,7 +355,7 @@ Match accessibility data to the capture's device, panel, orientation and generat
 
 Prepare one draft attachment containing the original screenshot, marks, note, timestamp, device model, OS, orientation, host, app and available build receipt. Reuse stable attachment/update behavior from browser annotations. Sending is an explicit composer action, so the user can edit the prompt. Clear the draft only after delivery succeeds; reconnect/retry must not duplicate it. Keep mark coordinates in capture pixels, independent of screen zoom or 3D pose. Restore focus to the active input when the next step is writing.
 
-**Verify:** `bun test tests/unit/device-annotation.test.ts tests/unit/device-annotation-attachment.test.ts` → all pass for mismatched tree/frame, missing accessibility data, rotated/3D capture mapping, undo/cancel, draft replacement and send retry. Assert no native input is emitted in annotation mode and metadata retains the captured build identity after a later install.
+Assert no native input is emitted in annotation mode and metadata retains the captured build identity after a later install.
 
 ### Stage 6C — Record bugs and retain before/after evidence (S04)
 
@@ -367,7 +367,7 @@ Stop is idempotent. Show Recording, Saving and Saved/Failed consistently on all 
 
 Every capture carries device/OS/settings, observed app identity, build receipt and timestamp. Allow users to pair Before and After recordings or screenshots on a task, then view them together with clear labels. Pairing is a small link between existing evidence items, not a second artifact store. Different device, settings or unknown build identity must be visible. Do not claim synchronized playback or automatic visual regression detection. Sent/filed assets are retained; unused recordings follow existing expiry.
 
-**Verify:** `bun test tests/unit/device-recorder.test.ts tests/unit/device-evidence.test.ts tests/unit/device-evidence-comparison.test.ts` → all pass for hidden-pane recording, limits, two-client Stop, shutdown, interruption, immutable metadata, retention, partial upload and filing retry. Extend both tool-adapter tests for the new recording tools. Stage 8 verifies video playback and before/after review on all clients.
+Extend both tool-adapter tests for the new recording tools. Stage 8 verifies video playback and before/after review on all clients.
 
 ### Stage 6D — Save test conditions and check selected devices (S05)
 
@@ -381,7 +381,7 @@ The user selects a saved flow, condition profiles and installed devices. Run one
 
 Present a compact comparison on the task: each device/condition, result and evidence. Support before/after review by selecting prior and current runs. Persist receipts with the existing task/asset ownership rules and keep one live runner on the host. Add start/status/cancel for both providers and all clients; test resources must have bounded lifetime. A general CI service, scheduled device farm and parallel matrix scheduler remain out of scope.
 
-**Verify:** `bun test tests/unit/device-conditions.test.ts tests/unit/device-check.test.ts tests/unit/device-check-results.test.ts` → all pass for capability gaps, readback failure, restoration, takeover during cleanup, one-at-a-time execution, assertion failure, unknown build, stale flow refs, cancellation, reconnect and result preservation. Stage 8 runs the same fixture flow across an iPhone, iPad and Android device under at least two saved conditions.
+Stage 8 runs the same fixture flow across an iPhone, iPad and Android device under at least two saved conditions.
 
 ### Stage 7 — Add 3D presentation and folding-device parity
 
@@ -393,7 +393,7 @@ For supported iOS folding devices, implement hinge, fold and stance controls, in
 
 Make the functions reachable on mobile as required by Solus's surface rule; T3's simpler mobile presentation does not justify omitting Solus controls. Use a flat fallback after WebGL loss and retain app state. Restore must not restart the simulator or leave an invisible render loop running.
 
-**Verify:** `bun test tests/unit/device-model.test.ts tests/unit/device-model-input.test.ts tests/unit/device-fold.test.ts tests/unit/device-render-scheduler.test.ts` → all pass. Cover geometry transforms, panel changes during input, hinge limits, posture readback, texture disposal, zero hidden rendering and WebGL failure. Use recordings in stage 8 to prove moving-screen and input behavior.
+Cover geometry transforms, panel changes during input, hinge limits, posture readback, texture disposal, zero hidden rendering and WebGL failure. Use recordings in stage 8 to prove moving-screen and input behavior.
 
 ### Stage 8 — Verify full client, connection and provider coverage
 
@@ -441,12 +441,12 @@ These commands are verified from the repository manifests. They are future imple
 | Focused lint                | `bunx oxlint <changed TypeScript files>`                                                                                                                                                                                                                                                       | Exit 0; include the configured host-access, cwd and broad-record rules |
 | Surface boundaries          | `bun run lint:surfaces`                                                                                                                                                                                                                                                                        | Exit 0                                                                 |
 | Layout rules                | `bun run lint:layout`                                                                                                                                                                                                                                                                          | Exit 0                                                                 |
-| Domain boundary             | `bun test tests/unit/server-module-boundaries.test.ts`                                                                                                                                                                                                                                         | All pass; no new Data→Execution dependency                             |
-| Transport/access regression | `bun test tests/unit/access-policy.test.ts tests/unit/browser-frame-channel.test.ts tests/unit/browser-frame-subscriber.test.ts tests/unit/browser-registry.test.ts`                                                                                                                           | All pass; browser behavior preserved                                   |
+| Domain boundary             | | All pass; no new Data→Execution dependency                             |
+| Transport/access regression | | All pass; browser behavior preserved                                   |
 
 The instructions mention `lint:hosts` and `lint:types`, but these scripts are not in the inspected package manifest. Do not report running them. The corresponding rules are configured in `.oxlintrc.json`; run the focused lint command above. Do not use `bun test` without a focused path or `bun run test`: the latter invokes the prohibited build. Never run `bun run build`, its aliases, or direct Vite builds.
 
-New tests named in stages are to be created with the implementation. Use `tests/unit/browser-frame-channel.test.ts` for delivery intent and `tests/unit/browser-store.test.ts` for stale/reconnect cases. Prefer dependency injection for new tests; do not copy old module-mocking patterns that conflict with current lint rules. Every backend mutation must have focused behavior tests. Use deterministic receipts/events and fake process handles, not timeout sleeps.
+New tests named in stages are to be created with the implementation. Prefer dependency injection for new tests; do not copy old module-mocking patterns that conflict with current lint rules. Every backend mutation must have focused behavior tests. Use deterministic receipts/events and fake process handles, not timeout sleeps.
 
 ## 9. Acceptance and stop conditions
 
@@ -488,11 +488,11 @@ Reconcile code drift before editing. If a required file is now owned by another 
 | --- | --- | --- |
 | 0 Dependency and transport proof | DONE (iOS) | 2026-10-03, Xcode 26.6, iOS 26.5, disposable simulator, temporary data dir, real `DeviceManager`/`DeviceStreams` code. Hub ready 0.76 s (2.3 s on first install). Boot + capture attach 46 s (first boot). First H.264 frame 3.8 s after subscribe; codec `avc1.640033` (High 5.1). Input to next frame 50 ms. ~8 fps while swiping (H.264 sends only changed frames). 703 KB over ~20 s. Hub 8.4% CPU, 100 MB RSS; proof process 58 MB. Mid-stream joiner started config,key,delta. JPEG client got 71 frames alongside. Screenshot 1206×2622. Settings read back; appearance set to dark and confirmed. Zero frames after last unsubscribe; link closed. **Found and fixed:** the hub hides never-booted simulators, so discovery now adds `simctl list devices available`. **Not measured:** Android (no SDK), two real browser clients, WebCodecs decode cost, T3 side-by-side comparison. |
 | 1 Contracts, local hosts and maintenance | DONE (unit) | `device-types.ts`, manager, toolchain, local host, probes, handlers, admission, planes, events. `device-manager`, `device-toolchain`, `device-local-host`, `access-policy`, `rpc-planes`, `server-module-boundaries` tests pass. |
-| 1A Control ownership (S01) | PARTIAL | `device-control.ts`, `device-agent-bridge.ts`; `device-control.test.ts`, `device-control-bridge.test.ts` pass. Arbitration across two Solus hosts sharing an SSH Mac not built. |
-| 2 Streams and input | DONE (unit), REPLACED 2026-10-05 | The host relay (`device-link.ts`, `device-streams.ts`, `device-frame-channel.ts`, websocket `device-frame`) is replaced by D2's signed pass-through proxy: `device-hub-proxy.ts` on the host and `client-core/src/device-hub-stream.ts` in the client. Screen generations and control generations on commands are gone; the takeover no longer waits for an in-flight agent action. `device-hub-stream.test.ts`, `device-hub-proxy.test.ts`, `device-control.test.ts` pass. Not exercised on a real simulator or emulator. |
-| 3 SSH device hosts | DONE (unit) | `ssh-device-host.ts`, `ssh-device-script.ts`; `device-ssh-host.test.ts`, manager SSH cases pass. No real SSH host exercised. |
+| 1A Control ownership (S01) | PARTIAL | |
+| 2 Streams and input | DONE (unit), REPLACED 2026-10-05 | |
+| 3 SSH device hosts | DONE (unit) | |
 | 4 Device workspace and client entry points | PARTIAL | `devices` route, store, pane, stream, tools, setup, picker, Environment → Devices, palette (desktop and web), agent surface reveal. svelte-check: no errors in device files. Floating preview not built; no visual or mobile check run. |
-| 5 Tools controls | DONE (unit) | `device-actions.ts` + shared support matrix in contracts; `device-actions.test.ts` (24 cases). Accessibility element overlay not built. |
+| 5 Tools controls | DONE (unit) | |
 | 6 Agent integration | PARTIAL | Four tools in the `devices` group for Claude, Codex and both subagent tools; bridge; image results in both adapters. `device-tools`, adapter tests pass. Dedicated conversation device card not built. |
 | 6A Run on device (S02) | PARTIAL | 2026-10-04: run profiles in `.solus/config.json` (`deviceRuns`), `device-run.ts` (first-run command approval per host, no-shell spawn in its own process group, bounded log, cancel of the owned group only, 30-minute limit, artifact glob, record → open/boot → control → install → launch), `deviceRunStart/Cancel/Log` RPCs, runs in `DeviceState`; Devices toolbar Build & run with stage, log drawer and profile editor with Xcode/Gradle presets. Earlier: `device-builds.ts`, `device-physical.ts`, `deviceInstall`, `device_install`, Builds view, mobile App builds. `device-run`, `device-run-profiles`, `device-builds` tests pass. Not built: build receipts and outdated labels, Build & run from mobile and for agents, SSH-host builds. No real build exercised. |
 | 6B Native annotations (S03) | NOT STARTED | — |
@@ -502,6 +502,6 @@ Reconcile code drift before editing. If a required file is now owned by another 
 | 8 Integrated coverage | NOT STARTED | Needs a Mac with Xcode, an Android SDK, real mobile clients and approval. |
 | 9 Docs and packaged proof | PARTIAL | `docs/plans/native-devices.md` (D1–D3 accepted), `docs/native-devices.md`, `docs/solus-tools.md`. Packaged-artifact gate not run. |
 
-Verification commands run on 2026-10-03: the focused `device-*` suites plus access-policy, rpc-planes, module-boundaries, browser frame/registry, routing, tool-adapter and toolbox tests (270 pass); `packages/server` tsc (no new errors against the pre-existing 149); contracts/client-core tsc (no device errors; unrelated errors in untracked notification files); `packages/workspace-ui` tsc and svelte-check (no errors in device files); oxlint on all device files (clean); `lint:surfaces` clean; `lint:layout` failures are in TaskPage and MarkdownImage only. `jev-tool.test.ts` has one failure unrelated to this change.
+Verification commands run on 2026-10-03: the focused `device-*` suites plus access-policy, rpc-planes, module-boundaries, browser frame/registry, routing, tool-adapter and toolbox tests (270 pass); `packages/server` tsc (no new errors against the pre-existing 149); contracts/client-core tsc (no device errors; unrelated errors in untracked notification files); `packages/workspace-ui` tsc and svelte-check (no errors in device files); oxlint on all device files (clean); `lint:surfaces` clean; `lint:layout` failures are in TaskPage and MarkdownImage only.
 
 Maintenance owner: the devices feature. A helper-version update must rerun protocol, action, CLI, licensing and native smoke gates as one compatibility change. Review stream teardown, access revocation, host generations and pane visibility closely: these are the main sources of stale control and resource leaks. Keep T3 reference comparisons pinned so changes remain reviewable.

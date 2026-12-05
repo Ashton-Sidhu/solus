@@ -1,9 +1,3 @@
-/**
- * `<img>`, `EventSource`, and `WebSocket` cannot set bearer or DPoP headers, so bearer and DPoP
- * connections mint a short-lived WebSocket ticket and pass it as `wsTicket`, the same way the
- * app's own `/ws` upgrade authenticates. Callers fetch a fresh one each time they (re)connect a
- * stream.
- */
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import type { HttpClient } from "effect/http";
@@ -20,7 +14,6 @@ export { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts
 
 const TICKET_TIMEOUT_MS = 8_000;
 
-/** Reusable across media requests until it expires; only for connections that send credentials. */
 export const mintMediaTicket = Effect.fn("clientRuntime.state.mintMediaTicket")(function* (
   prepared: PreparedConnection,
 ) {

@@ -11,10 +11,8 @@ import { solus } from "../../solus/runtime";
 import { AddMachineNotice } from "./AddMachineNotice";
 import type { AddMachineFlow } from "./LinkRequestCard";
 
-/** The typed SSH key, filled first from the agent's ask. */
 export function useSshFields(ask: AddMachineAsk) {
   const [identityFile, setIdentityFile] = useState(ask.identityFile ?? "");
-  // SSH refused a key that other users can read: Fix permissions, then the same add again.
   const [keyFix, setKeyFix] = useState<string | null>(null);
   const [identityError, setIdentityError] = useState<string | null>(null);
   return {
@@ -31,10 +29,6 @@ export function useSshFields(ask: AddMachineAsk) {
   };
 }
 
-/**
- * The SSH details that Add opens on an SSH row: the user, a password, and an
- * identity file, with a notice of what to leave empty, or why the last add stopped.
- */
 export function SshDetails(props: {
   readonly flow: AddMachineFlow;
   readonly step: Extract<AddMachineStep, { kind: "ssh" }>;
@@ -110,7 +104,6 @@ export function SshDetails(props: {
   );
 }
 
-/** SSH refused a key that other users can read. Fix permissions lets only its owner read it, then adds again. */
 export function KeyPermissionsFix(props: {
   readonly message: string;
   readonly disabled: boolean;

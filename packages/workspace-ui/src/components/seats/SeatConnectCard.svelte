@@ -1,13 +1,4 @@
 <script lang="ts">
-  /**
-   * The host refused a prompt because its author has no seat for this provider
-   * (Step 2 plan §3.3, exit criterion 2), or the person asked to sign in with
-   * `/login`. Only the member can make the turn possible, so it stands at the
-   * tail of the transcript as the provider's own sign-in panel: the provider's
-   * mark, two plain steps, and one action (docs/transcript-cards.md, "Sign-in
-   * panel"). Once the seat is connected, it collapses to the quiet resolved
-   * line, and the message is sent again from the failed bubble.
-   */
   import { X as XIcon } from "@lucide/svelte";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -22,7 +13,6 @@
   const request = $derived(seatsStore.required);
   const status = $derived(request ? seatsStore.statusFor(request.serverId, request.provider) : undefined);
   const connected = $derived(status?.state === "connected");
-  /** A requested card stays open on a seat that was already connected, until a new login ends. */
   const resolved = $derived(connected && (!request?.requested || request.completed === true));
   const verification = $derived(request ? seatsStore.verificationFor(request.serverId, request.provider) : undefined);
   const action = $derived(seatAction(status));

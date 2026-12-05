@@ -12,14 +12,8 @@ import { timeShareCall } from '../../sharing/share-timing'
 
 const log = createLogger('main', 'cloud-uploads')
 
-/** Who wrote a body, as an `Attribution`; null where nobody recorded it (plans/012 §2). */
 const attributionOutlineSchema = z.object({ kind: z.enum(['user', 'agent', 'automation', 'upstream', 'system']) }).loose().nullable()
 
-/**
- * The transfer's outline. It is passed through unparsed, so the fingerprint is
- * computed over what the client sent; the work domain checks that fingerprint
- * and every body, hash, revision id, and reference on import.
- */
 const workTransferOutlineSchema = z.object({
   work: z.object({
     id: z.string().min(1),
@@ -46,13 +40,6 @@ const workTransferOutlineSchema = z.object({
 })
 const workTransferSchema = z.custom<WorkTransfer>((value) => workTransferOutlineSchema.safeParse(value).success, 'Not a work transfer.')
 
-/**
- * Cloud sharing (docs/plans/cloud-sharing.md §3): a signed-in member uploads a
- * Local work into their organization. It keeps its id, so the same
- * upload again answers "already there" and one of another organization is
- * refused. The uploader owns it and it starts shared with the organization, like
- * anything made in the organization's space. No host token is involved.
- */
 export function registerCloudUploadHandlers(server: SolusServer, deps: { shares: ShareManager }): void {
   server.register('workUpload', async ([input], { principal }) => {
     if (!isApiMode()) throw new Error('Works are uploaded to Solus cloud, not to a machine.')

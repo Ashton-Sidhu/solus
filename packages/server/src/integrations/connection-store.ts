@@ -8,15 +8,6 @@ import { dataDir } from '../platform/paths'
 import { secretStore } from '../platform/secrets'
 import { EncryptionUnavailableError } from '../vault/vault'
 
-/**
- * Connections (docs/plans/mcp-integrations.md §3.3, §4.1): one person's sign-in
- * to one integration. The row holds the status and the identity the server
- * reported. The credential is the vault's (`vault/vault.ts`), on this host or
- * in the person's account, and never reaches this table or a client.
- *
- * `personKey` is the person's user key (`ownerKeyOf`): the host's
- * owner is the host's user, like anyone else. There is no host-wide connection.
- */
 
 const log = createLogger('integrations', 'connection-store.ts')
 
@@ -43,7 +34,6 @@ const COLUMNS = 'integration_id, user_id, status, source, label, info, error, up
 
 export interface ConnectionWrite {
   status: IntegrationConnectionStatus
-  /** Left out, a write keeps where the credential lives; a new row's is the host. */
   source?: IntegrationConnection['source']
   label?: string | null
   info?: ConnectionInfo | null
@@ -64,7 +54,6 @@ function connectionFromRow(row: ConnectionRow): IntegrationConnection {
 }
 
 export class IntegrationConnectionStore {
-  /** Every connection of the person. */
   list(personKey: string): IntegrationConnection[] {
     const rows = getDb().prepare(`SELECT ${COLUMNS} FROM integration_connection WHERE user_id = ? ORDER BY integration_id`).all(personKey)
     return connectionRowSchema.array().parse(rows).map(connectionFromRow)
@@ -75,7 +64,6 @@ export class IntegrationConnectionStore {
     return row ? connectionFromRow(connectionRowSchema.parse(row)) : null
   }
 
-  /** Writes the status; a field left out keeps its stored value. Returns the row as the person reads it. */
   upsert(integrationId: string, personKey: string, write: ConnectionWrite): IntegrationConnection {
     const existing = this.get(integrationId, personKey)
     const source = write.source ?? existing?.source ?? 'host'
@@ -96,7 +84,6 @@ export class IntegrationConnectionStore {
     return Number(getDb().prepare('DELETE FROM integration_connection WHERE integration_id = ? AND user_id = ?').run(integrationId, personKey).changes) > 0
   }
 
-  /** Removes every person's row for an integration; returns whose they were, so their credentials can go too. */
   removeAllFor(integrationId: string): string[] {
     const rows = z.object({ user_id: z.string() }).array()
       .parse(getDb().prepare('SELECT user_id FROM integration_connection WHERE integration_id = ?').all(integrationId))
@@ -105,16 +92,9 @@ export class IntegrationConnectionStore {
   }
 }
 
-// ── OAuth clients ───────────────────────────────────────────────────────────
 
-/**
- * The host's registered OAuth client per integration (§4.3), in the host secret
- * store. It belongs to the integration, not to a person, so it is not the
- * vault's. A test passes its own.
- */
 export interface IntegrationClients {
   client(integrationId: string, issuer: string): OAuthClient | null
-  /** `EncryptionUnavailableError` when the store cannot save safely. */
   saveClient(integrationId: string, issuer: string, client: OAuthClient): void
   removeClient(integrationId: string): void
 }
@@ -143,7 +123,6 @@ function remove(key: string): void {
   }
 }
 
-/** The host secret store (`platform/secrets.ts`), which the desktop encrypts with `safeStorage`. */
 export const hostIntegrationClients: IntegrationClients = {
   client: (integrationId, issuer) => load(clientKey(integrationId, issuer), oauthClientSchema),
   saveClient: (integrationId, issuer, client) => {

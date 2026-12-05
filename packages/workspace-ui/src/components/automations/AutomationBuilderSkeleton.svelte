@@ -1,16 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /**
-   * The builder's silhouette: the breadcrumb band, the title block and stat
-   * strip down the main column, and the settings rail beside them.
-   *
-   * The builder is reached by a lazy import and it also waits for the store to
-   * carry the automation it was asked for, so there are two moments before it
-   * can draw. Both land here, and moving the pane across replays them — which
-   * is why this mirrors the real two-column measures rather than centring a
-   * word on an empty pane.
-   */
   const railRows = [64, 78, 52, 70, 58];
 </script>
 

@@ -1,14 +1,4 @@
 /// <reference types="vite/client" />
-/**
- * The one in-memory owner of the hosts a client knows (plans/033 §4.1). It joins
- * three answers by host id: the person's host list (`HostListSource`), the
- * account directory (its hosts and the organizations' workspace services), and
- * this device's credentials (`host-credentials.ts`). Only the credentials are
- * kept on the device; the rest is read again on each start (§3 Q2).
- *
- * Framework-free: the desktop and web hosts store and the mobile store each wrap
- * it, and `ServerConnections` reads it to dial. The join itself is `host-join.ts`.
- */
 
 import { HOST_LABEL_MAX_LENGTH, type HostListing } from '@solus/contracts/host-list'
 import type { HostOperatingSystem, DiscoveredServer } from '@solus/contracts/types'
@@ -25,30 +15,22 @@ import type { AdvertisedHost } from './host-link'
 import type { RouteHolder } from './host-route-control'
 import { credentialOf, joinHosts, listingOf, type CatalogAnswers, type DirectoryAnswer, type LearnedFacts } from './host-join'
 
-/** Where one answer is: not read yet, read, or never read because each read failed (§3 Q2). */
 export type AnswerState = 'loading' | 'ready' | 'failed'
 
-/** What the catalog needs of the account's sign-in. */
 export interface HostDirectoryReader {
-  /** Null when signed out or the account did not answer. */
   listDirectory(): Promise<UplinkDirectory | null>
   isSignedOut(): boolean
-  /** Rename a host in the Solus Cloud directory (owner for personal, any member for cloud). */
   renameHost?(hostId: string, label: string): Promise<boolean>
 }
 
 export interface HostCatalogOptions {
   credentials: HostCredentialStorage
-  /** The account's directory now; null where this client has no account. */
   directory?: () => HostDirectoryReader | null
-  /** A directory read that boot started already (web); taken once. */
   startupDirectory?: () => Promise<UplinkDirectory | null> | null
   now?: () => number
-  /** The page's origin: an `https:` page cannot reach an `http:`-only directory host. */
   clientOrigin?: () => string
 }
 
-/** What `pair` did: the host, and why its listing did not reach the list (it is sent again at the next read). */
 export interface PairOutcome {
   host: KnownHost
   listError: Error | null
@@ -59,9 +41,7 @@ export class HostCatalog {
   private loaded: Promise<void> | null = null
   private source: HostListSource | null = null
   private stopSourceEvents: (() => void) | null = null
-  /** The list's last answer for the current source; null before one. */
   private listings: Map<string, HostListing> | null = null
-  /** Listings this client wrote that no read has confirmed yet; each is sent again at the next read. */
   private readonly unconfirmed = new Map<string, HostListing>()
   private readonly listingWrites = new Map<string, Promise<unknown>>()
   private listStateValue: AnswerState = 'loading'
@@ -72,9 +52,7 @@ export class HostCatalog {
   private directorySignedInValue: boolean | null = null
   private directoryRead: Promise<void> | null = null
   private readonly learned = new Map<string, LearnedFacts>()
-  /** The host that served this web page; null elsewhere (the desktop's own host is `LOCAL_SERVER_ID`). */
   private deviceHostId: string | null = null
-  /** Hosts known for this page only (`addPageHost`): never saved, never on a list. */
   private readonly pageHosts = new Map<string, KnownHost>()
   private joined: KnownHost[] = []
   private byId = new Map<string, KnownHost>()
@@ -84,7 +62,6 @@ export class HostCatalog {
 
   constructor(private readonly options: HostCatalogOptions) {}
 
-  /** Reads this device's credentials once. Boot awaits it before it dials; every command awaits it too. */
   load(): Promise<void> {
     this.loaded ??= this.options.credentials.read().then((stored) => {
       for (const [hostId, credential] of stored) if (!this.credentials.has(hostId)) this.credentials.set(hostId, credential)
@@ -101,11 +78,6 @@ export class HostCatalog {
     return this.byId.get(id)
   }
 
-  /**
-   * A host this device paired, from its credential alone: known before any list
-   * names it. A web page served by a host dials that host first, because the
-   * person's list is read there (§4.5). Null when this device holds no token for it.
-   */
   pairedHost(id: string): KnownHost | null {
     const credential = this.credentials.get(id)
     if (!credential?.token) return null
@@ -113,22 +85,11 @@ export class HostCatalog {
     return this.find(id) ?? joinHosts(alone, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')[0] ?? null
   }
 
-  /**
-   * A host this client knows for this page only: the desktop's own machine, a page's
-   * serving host this browser does not keep, or a guest's shared resource. It joins
-   * `hosts()` like any other host but is never saved and never put on a list. A host
-   * the catalog already knows by this id keeps its own entry.
-   */
   addPageHost(host: KnownHost): void {
     this.pageHosts.set(host.id, host)
     this.rejoin()
   }
 
-  /**
-   * Names the host that served this web page (plans/031 D7). A host's list holds the
-   * hosts the person connected to from it, not the host itself: the device host is
-   * never put on a list, and §3 Q1 never deletes its credential, as no list names it.
-   */
   setDeviceHost(id: string | null): void {
     if (id === this.deviceHostId) return
     this.deviceHostId = id
@@ -136,27 +97,19 @@ export class HostCatalog {
     this.rejoin()
   }
 
-  /** The cloud machines (`uplink.kind === 'cloud'`): a client reads them as a member, with the organization's filters. */
   cloudHostIds(): ReadonlySet<string> {
     return this.cloudIds
   }
 
-  /** The organizations' workspace services, as the directory last listed them. */
   workspaces(): readonly KnownWorkspace[] {
     return this.directory?.workspaces ?? []
   }
 
-  /**
-   * False when the account's control plane keeps no session copies, as the
-   * directory last said (`DirectoryResponse.sessionCloudSync`). Undefined before
-   * the directory answers, or when this client has no account.
-   */
   cloudKeepsSessions(): boolean | undefined {
     if (!this.directory) return undefined
     return this.directory.sessionCloudSync !== false
   }
 
-  /** The workspace service a `workspace:<organizationId>` id names; null when none. */
   workspaceFor(serviceId: string): KnownWorkspace | null {
     return workspaceFor(this.workspaces(), serviceId)
   }
@@ -169,37 +122,24 @@ export class HostCatalog {
     return this.directoryStateValue
   }
 
-  /** What the directory's last read said about the sign-in: null until one settles. */
   directorySignedIn(): boolean | null {
     return this.directorySignedInValue
   }
 
-  /** The key of the source the list is read from now (`HostListSource.key`); null with none. */
   listSourceKey(): string | null {
     return this.source?.key ?? null
   }
 
-  /** Every change of what `hosts()`, `workspaces()`, or a state answers. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
-  /**
-   * A host leaves this client: forgotten here, replaced by a host paired again at its
-   * address, or forgotten on another device (§3 Q1). Its caches leave with it.
-   */
   onForgotten(listener: (host: KnownHost) => void): () => void {
     this.forgottenListeners.add(listener)
     return () => this.forgottenListeners.delete(listener)
   }
 
-  /**
-   * Reads the list from another source (signing in or out changes it; 031 D7) and
-   * reads it at once. The credentials stay. Each listed host this client holds a
-   * credential for goes to the new source at its first read, so a sign-in does not
-   * forget the hosts paired while signed out. The same key keeps the list as it is.
-   */
   useListSource(next: HostListSource | null): Promise<void> {
     if (next?.key === this.source?.key && this.source) {
       this.source = next
@@ -214,7 +154,6 @@ export class HostCatalog {
     this.listGeneration += 1
     this.rejoin()
     if (!next) return Promise.resolve()
-    // Another client of the same list changed it: read it again.
     this.stopSourceEvents = next.subscribe?.(() => {
       if (this.source?.key !== next.key) return
       this.listGeneration += 1
@@ -223,12 +162,6 @@ export class HostCatalog {
     return this.refreshList()
   }
 
-  /**
-   * The hosts this device paired that the old source names go to the next source.
-   * When no read of the old source succeeded, it is not known which ones it names,
-   * so each host this device holds a token for goes: a sign-in or sign-out never
-   * loses a pairing of this device to §3 Q1.
-   */
   private carryPairedHosts(): void {
     if (this.listings) {
       for (const listing of this.listings.values()) {
@@ -244,16 +177,10 @@ export class HostCatalog {
     }
   }
 
-  /** Reads both answers again. */
   async refresh(): Promise<void> {
     await Promise.all([this.refreshList(), this.refreshDirectory()])
   }
 
-  /**
-   * Reads the person's list. A failed read keeps the last answer; before any answer
-   * the list is `failed` (§3 Q2). Concurrent refreshes share a read until a
-   * change to the list or its source makes that answer stale.
-   */
   async refreshList(): Promise<void> {
     await this.load()
     const source = this.source
@@ -281,8 +208,6 @@ export class HostCatalog {
     }
     this.listings = new Map(listed.map((listing) => [listing.id, listing]))
     this.listStateValue = 'ready'
-    // A write that the list now holds is confirmed; one it does not is sent again,
-    // while this device still holds the host's credential.
     for (const [id, listing] of this.unconfirmed) {
       if (this.listings.has(id) || !this.credentials.get(id)?.token) this.unconfirmed.delete(id)
       else void this.send(listing)
@@ -291,11 +216,6 @@ export class HostCatalog {
     this.rejoin()
   }
 
-  /**
-   * Reads the account's directory: its hosts and the organizations' workspace
-   * services. Signed out, the answer is that there are none. A failed read keeps
-   * the last answer. A read in flight is shared.
-   */
   refreshDirectory(): Promise<void> {
     this.directoryRead ??= this.readDirectory().finally(() => { this.directoryRead = null })
     return this.directoryRead
@@ -319,12 +239,6 @@ export class HostCatalog {
     this.rejoin()
   }
 
-  /**
-   * Pairs a host: writes this device's credential, then puts the listing to the
-   * person's list (§4.1). A host paired again at the same address after a reinstall
-   * replaces the old one. A listing that does not reach the list is kept here and
-   * sent again at the next read; `listError` says why.
-   */
   async pair(paired: KnownHost): Promise<PairOutcome> {
     await this.load()
     const address = pairedAddress(paired)
@@ -346,7 +260,6 @@ export class HostCatalog {
     return { host: this.find(paired.id) ?? paired, listError }
   }
 
-  /** Personal entries on this list, and cloud machines while an account reader can rename them. */
   canRename(id: string): boolean {
     const host = this.find(id)
     if (!host || host.local || host.guest || id === this.deviceHostId) return false
@@ -357,7 +270,6 @@ export class HostCatalog {
     return !!this.listings?.has(id)
   }
 
-  /** Change the saved label without changing the joined routes or the credential. */
   async rename(id: string, name: string): Promise<void> {
     const label = name.trim()
     const current = this.find(id)
@@ -395,7 +307,6 @@ export class HostCatalog {
       if (listing.hasUserLabel && listing.label === label) return
       const saved = await source.rename(id, label)
       if (source !== this.source) return
-      // A read started before the write can still contain the old label.
       this.listGeneration += 1
       this.listings?.set(id, saved)
       const pending = this.unconfirmed.get(id)
@@ -404,12 +315,6 @@ export class HostCatalog {
     })
   }
 
-  /**
-   * Forgets a host on this client: removes its listing from the person's list, then
-   * deletes this device's credential (§4.1). A list that does not answer deletes
-   * nothing, and the call throws. A host the directory lists stays listed there:
-   * the caller ends that registration first.
-   */
   async forget(id: string): Promise<void> {
     await this.load()
     const host = this.find(id)
@@ -433,12 +338,10 @@ export class HostCatalog {
     })
   }
 
-  /** This device's session token for the host; empty when it holds none. A transport reads it at each dial. */
   sessionTokenOf(id: string): string {
     return this.credentials.get(id)?.token || this.pageHosts.get(id)?.sessionToken || ''
   }
 
-  /** The host renewed `previous` as `token`. A pairing that replaced `previous` meanwhile keeps its own token. */
   async renewToken(id: string, previous: string, token: string): Promise<void> {
     await this.load()
     const pageHost = this.pageHosts.get(id)
@@ -452,7 +355,6 @@ export class HostCatalog {
     this.rejoin()
   }
 
-  /** This client connected to the host now. */
   touchLastConnected(id: string): void {
     if (!this.find(id)) return
     this.learn(id, { lastConnected: (this.options.now ?? Date.now)() })
@@ -460,7 +362,6 @@ export class HostCatalog {
     this.sendListingOf(id)
   }
 
-  /** What `/health` said the host runs on. */
   stampOperatingSystem(id: string, os: HostOperatingSystem): void {
     const host = this.find(id)
     if (!host || host.os === os) return
@@ -474,12 +375,6 @@ export class HostCatalog {
     this.sendListingOf(id)
   }
 
-  /**
-   * Keeps what a connected host says about itself (docs/plans/host-routes.md D2): its
-   * routes replace its earlier `host` routes, and its identity key is kept when this
-   * client has none yet. The connection that carried it already passed the identity
-   * check. Null when nothing changed.
-   */
   applyAdvertised(id: string, advertised: AdvertisedHost): KnownHost | null {
     const host = this.find(id)
     if (!host) return null
@@ -497,12 +392,6 @@ export class HostCatalog {
     return this.find(id) ?? null
   }
 
-  /**
-   * Keeps the forwarded routes the same as the forwards this machine's own host
-   * holds (D7). A forward's port can change when it opens again, and a host that is
-   * no longer forwarded loses its forwarded route. Only the machine that holds the
-   * forwards calls this. False when nothing changed.
-   */
   applyForwarded(forwarded: readonly ForwardedHost[]): boolean {
     const byInstallation = new Map(forwarded.map((host) => [host.installationId, host.route]))
     return this.applyRead('ssh', (host) => {
@@ -511,12 +400,6 @@ export class HostCatalog {
     })
   }
 
-  /**
-   * A scan of this client's networks (docs/plans/host-routes.md D1): each host the
-   * scan found gets the address it answered at as a `discovery` route. A host the
-   * scan did not find keeps its earlier discovery route until it expires, so a laptop
-   * that comes back to the network dials the host there again. False when nothing changed.
-   */
   applyDiscovered(discovered: readonly DiscoveredServer[]): boolean {
     const found = new Map(discovered.map((server) => [server.installationId, server]))
     return this.applyRead('discovery', (host) => {
@@ -525,11 +408,6 @@ export class HostCatalog {
     })
   }
 
-  /**
-   * A person changed a host's routes (`host-route-control.ts`). This device's routes
-   * and their order go to its credential; a host this device holds no token for
-   * keeps them as a credential with no token. Null when the host is not known.
-   */
   async changeRoutes(id: string, change: (holder: RouteHolder) => RouteHolder): Promise<KnownHost | null> {
     await this.load()
     const host = this.find(id)
@@ -541,7 +419,6 @@ export class HostCatalog {
     else delete next.routeOrder
     await this.writeCredential(id, next)
     this.rejoin()
-    // A pairing route is in the host's listing, so the listing changes with it.
     this.sendListingOf(id)
     return this.find(id) ?? null
   }
@@ -561,7 +438,6 @@ export class HostCatalog {
     return true
   }
 
-  /** Keeps one source's routes: in the credential when it is this device's and the device holds one, else for this run only. */
   private keepRoutes(host: KnownHost, routes: readonly HostRoute[], source: RouteSource): void {
     const credential = this.credentials.get(host.id)
     if (credential && DEVICE_ROUTE_SOURCES.has(source)) {
@@ -581,7 +457,6 @@ export class HostCatalog {
     await this.options.credentials.write(id, credential).catch(() => {})
   }
 
-  /** Sends the listing of a host this client paired again when what the list holds of it changed. */
   private sendListingOf(id: string): void {
     const host = this.find(id)
     const listing = host ? this.listingToSend(host) : null
@@ -590,12 +465,10 @@ export class HostCatalog {
     void this.send(listing, true)
   }
 
-  /** The listing this client puts on the list for a host; null for the device host, which is never on a list. */
   private listingToSend(host: KnownHost): HostListing | null {
     return host.id === this.deviceHostId ? null : listingOf(host)
   }
 
-  /** Puts a listing to the list; null when it landed. It stays unconfirmed until a read holds it. */
   private send(listing: HostListing, keepUserLabel = false): Promise<Error | null> {
     const source = this.source
     return this.writeListing(listing.id, async () => {
@@ -618,13 +491,11 @@ export class HostCatalog {
   private keepSavedListing(sent: HostListing, saved: HostListing): void {
     this.listings?.set(saved.id, saved)
     const pending = this.unconfirmed.get(saved.id)
-    // A reconnect can learn a newer name from the list. Keep any newer local write.
     if (!saved.hasUserLabel || (pending && pending !== sent) || saved.label === this.find(saved.id)?.label) return
     if (pending) this.unconfirmed.set(saved.id, { ...pending, label: saved.label, hasUserLabel: true })
     this.rejoin()
   }
 
-  /** A reconnect can send a listing while the user changes its label. Keep their writes in order. */
   private async writeListing<T>(id: string, write: () => Promise<T>): Promise<T> {
     const previous = this.listingWrites.get(id)
     const pending = previous ? previous.then(write, write) : write()
@@ -636,12 +507,6 @@ export class HostCatalog {
     }
   }
 
-  /**
-   * §3 Q1: once the list and the directory both answered, a credential for a host
-   * that neither names was forgotten elsewhere (or the list was wiped), so it is
-   * deleted here too. Only a successful read calls this: a failed read deletes nothing.
-   * The device host is exempt: no list names it (`setDeviceHost`).
-   */
   private forgetUnnamed(): void {
     if (this.listStateValue !== 'ready' || this.directoryStateValue !== 'ready' || !this.listings) return
     const named = new Set([...this.listings.keys(), ...this.unconfirmed.keys()])
@@ -676,7 +541,6 @@ export class HostCatalog {
       learned: this.learned,
       deviceHostId: this.deviceHostId,
     }, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')
-    // The desktop's own machine is one host: a listing of it from another device joins its page entry.
     const localInstallationIds = new Set([...this.pageHosts.values()].filter((host) => host.local).map((host) => host.installationId))
     const known = this.joined.filter((host) => !localInstallationIds.has(host.installationId))
     const knownIds = new Set(known.map((host) => host.id))
@@ -687,12 +551,6 @@ export class HostCatalog {
   }
 }
 
-/**
- * One catalog per page, as `serverConnections` is one registry per page: a
- * re-evaluated module would otherwise hold a second, empty catalog. Desktop and
- * web keep their credentials in `localStorage`; mobile builds its own catalog with
- * its keychain.
- */
 export const hostCatalog: HostCatalog = import.meta.hot
   ? (import.meta.hot.data.hostCatalog ??= browserHostCatalog())
   : browserHostCatalog()
@@ -705,7 +563,6 @@ function browserHostCatalog(): HostCatalog {
   })
 }
 
-/** The organization this window works in, read from the catalog's workspaces; null with none. */
 export function activeOrganizationId(): string | null {
   return windowOrganizationSelection.reconcile(hostCatalog.workspaces())
 }

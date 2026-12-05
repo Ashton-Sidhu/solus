@@ -19,7 +19,6 @@ import {
 import { solus } from "./runtime";
 import { useHostQueryRead } from "./use-host-settings-read";
 
-/** The person's MCP servers and the host's keys of one place, read again on `integration.changed`. */
 const mcpPlaceServers = hostQuery(async (hostId, place: IntegrationPlace): Promise<McpPlaceServers> => {
   const connection = solus.connections.connection(hostId);
   if (connection?.state.readiness !== "ready") throw new Error("Reconnect to this host.");
@@ -30,7 +29,6 @@ const mcpPlaceServers = hostQuery(async (hostId, place: IntegrationPlace): Promi
   return { integrations, keys };
 }, 0);
 
-/** The switch of a place: the request goes alone, as the contract requires. */
 const switchInPlace = hostCommand(
   "mcp:switch-in-place",
   "host.use",
@@ -55,21 +53,16 @@ const switchInPlace = hostCommand(
   },
 );
 
-/** The host's answers to the switches, shown until the next read of the list replaces the one they apply to. */
 interface Answers {
   readonly base: McpPlaceServers | undefined;
   readonly byId: ReadonlyMap<string, Integration>;
 }
 
-/**
- * The "MCP servers" menu of a project thread's header: the count on in the
- * thread's place (its codebase, else its project), and the switch of each
- * server there (docs/plans/project-mcp-servers.md). Null when the entry is hidden.
- */
 export function useMcpProjectMenu(
   hostId: string,
   codebaseId: string | null | undefined,
   projectRoot: string | null,
+  enabled = true,
 ): AppBarMenu | null {
   const environmentId = EnvironmentId.make(hostId);
   const connected = useListened(solus.connections.changes, () => solus.connections.state(hostId)?.readiness === "ready");
@@ -77,10 +70,9 @@ export function useMcpProjectMenu(
   const place = mcpThreadPlace(codebaseId, projectRoot);
   const read = useHostQueryRead(
     environmentId,
-    // With no place the read is off; the stand-in place only names an atom.
     mcpPlaceServers({ environmentId, input: place ?? { projectPath: "~" } }),
     "integration.changed",
-    !!place && mayUse,
+    enabled && !!place && mayUse,
   );
   const sendSwitch = useAtomCommand(switchInPlace, { reportFailure: false });
   const [saving, setSaving] = useState<ReadonlyMap<string, boolean>>(new Map());

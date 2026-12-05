@@ -1,7 +1,5 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  /** Which ignored files go with this project's work to another host, and
-   *  into new worktrees: its `.worktreeinclude` (docs/run-on.md#copied-files). */
   import { Button } from "../ui/button";
   import CopiedFilesDialog from "../servers/CopiedFilesDialog.svelte";
   import SettingsRow from "./SettingsRow.svelte";

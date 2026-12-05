@@ -14,11 +14,6 @@ export function messageTurnIds(turns: Turn[]): Map<string, string> {
   return result
 }
 
-/*
- * Mount the match's turn, then center the match, as browser find does. The
- * composer floats over the bottom of the scroll area, so a match that is only
- * inside the scroll area can still be hidden.
- */
 export async function revealTranscriptMatch(options: {
   match: ConversationFindMatch
   turns: Turn[]
@@ -26,7 +21,6 @@ export async function revealTranscriptMatch(options: {
   expand: (turn: Turn) => void
   virtualizer: TranscriptVirtualizer
   elements: () => { messages: HTMLElement | null; scroll: HTMLElement | null }
-  /** Paints the find highlights and returns the active match, when on screen. */
   highlight: (messages: HTMLElement | null) => Range | null
 }): Promise<boolean> {
   const { match, turnId } = options

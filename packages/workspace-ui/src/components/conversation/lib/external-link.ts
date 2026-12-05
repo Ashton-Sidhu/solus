@@ -1,6 +1,3 @@
-/** An address a browser page can render. `mailto:`, `file:` and every other
- *  scheme are excluded here rather than left to fail later: an affordance that
- *  opens nothing is worse than no affordance. */
 function isWebUrl(href: string): boolean {
   try {
     const { protocol } = new URL(href)
@@ -10,7 +7,6 @@ function isWebUrl(href: string): boolean {
   }
 }
 
-/** Selected text must be one complete web address, not prose containing one. */
 export function selectedWebUrl(text: string): string | null {
   const selected = text.trim();
   if (!selected || /\s/.test(selected)) return null;

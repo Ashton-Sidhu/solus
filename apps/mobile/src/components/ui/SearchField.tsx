@@ -24,8 +24,6 @@ export function SearchField({
   onChangeText,
 }: SearchFieldProps) {
   const { scale, mediumIconSize } = useAndroidControlSizing();
-  // The owner's query can reach this field several commits after a keystroke. Show the native
-  // text locally and skip `value`s this field sent itself, so a late one cannot rewrite the field.
   const [field, setField] = useState({ text: value, value, sent: [] as string[] });
   if (field.value !== value) {
     const echo = field.sent.indexOf(value);

@@ -58,9 +58,7 @@ export interface ComposerAttachmentStripProps {
   readonly imageSize?: number;
   readonly imageBorderRadius?: number;
   readonly removeButtonPlacement?: "overlay" | "gutter";
-  /** Images still being prepared, shown as placeholders after the attachments. */
   readonly pendingImageCount?: number;
-  /** The local files available for preview while preparation runs. */
   readonly pendingImageUris?: ReadonlyArray<string>;
 }
 
@@ -83,10 +81,6 @@ type ComposerAttachmentThumbnailProps = {
 const noTransferSubscription = () => () => {};
 const TILE_PROGRESS_EXITING = FadeOut.duration(200).reduceMotion(ReduceMotion.System);
 
-/**
- * Solus: a dimmed layer over a tile's image while it loads or uploads, with the upload percentage
- * when it is known. It fades out when the attachment is ready.
- */
 function TileProgress(props: {
   readonly percent?: number;
   readonly compact?: boolean;
@@ -209,7 +203,6 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
   );
 }
 
-/** Fabric re-parses URLs each layout; large data URLs can stall and abort commits. */
 const INLINE_PREVIEW_FALLBACK_MAX_CHARS = 256_000;
 
 const noMaterializedPreview = Atom.make(AsyncResult.initial<string | null>()).pipe(
@@ -225,7 +218,6 @@ function useComposerImagePreviewUri(attachment: DraftComposerImageAttachment): s
       : noMaterializedPreview,
   );
   if (fileUri !== undefined) {
-    // Reinstalls move the app container, so a stored file URI may point at the old one.
     const owned = resolveOwnedComposerAttachmentFileUri(fileUri, Paths.document.uri);
     if (owned !== null) return owned;
     return previewUri.startsWith("data:") ? fileUri : previewUri;
@@ -252,9 +244,6 @@ function ComposerImageAttachment(
   const withGallery = useFilePreviewGallery();
   const style = { width: props.size, height: props.size, borderRadius: props.borderRadius };
   const previewUri = useComposerImagePreviewUri(attachment);
-  // Solus: a pasted image's tile takes over from its placeholder, so it keeps the spinner until the
-  // image is decoded rather than showing an empty tile for those frames. An image that already
-  // loaded once, as when the composer switches to its compact row, shows no spinner.
   const [settledUri, setSettledUri] = useState<string | null>(null);
   const loading =
     previewUri !== null &&
@@ -317,7 +306,6 @@ function ComposerAttachmentContent(
   props: ComposerAttachmentThumbnailProps & { readonly showsProgress: boolean },
 ) {
   const { attachment } = props;
-  // The document picker types every pick as a plain file, so a picture arrives here as one.
   if (attachment.type === "image" || imageMimeType(attachment) !== null) {
     const { source: _droppedSource, ...rest } = attachment;
     return (

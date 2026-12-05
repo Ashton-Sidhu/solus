@@ -10,8 +10,6 @@
   import { LABEL, ROW_BUTTON, VALUE } from "./lib/rail-styles";
   import { worktreeDisplayName } from "../../lib/git-context";
 
-  // The rail's History block: one line per run — what the run did and when.
-  // Clicking a run resumes the session it spawned.
   interface Props {
     runs: AutomationRun[];
     expanded: boolean;
@@ -24,9 +22,6 @@
   const visibleRuns = $derived(expanded ? runs : runs.slice(0, COLLAPSED_RUN_COUNT));
   const hiddenCount = $derived(Math.max(0, runs.length - COLLAPSED_RUN_COUNT));
 
-  /** What the run did, in one line. A failed run's error is the only diagnostic
-   *  the user gets here (those runs rarely have a session to open), so it takes
-   *  the line over the generic status word. */
   function summary(run: AutomationRun): string {
     if (run.status === "failed" && run.error) return run.error.split("\n")[0];
     const duration = runDuration(run);
@@ -72,7 +67,6 @@
     </ul>
 
     {#if hiddenCount > 0}
-      <!-- The model picker's "Legacy models" row: it opens in place. -->
       <button type="button" class={ROW_BUTTON} onclick={onToggle} aria-expanded={expanded}>
         <span class="{LABEL} flex-1">Older runs</span>
         <span class="shrink-0 text-(--solus-text-tertiary)">{hiddenCount}</span>

@@ -1,6 +1,4 @@
-// The commands of the task page. Each one sends a change to the host that
-// reads the task, and shows the error when the host or the provider refuses.
-// The page keeps the markup and its own view state.
+
 import type {
   IssueCommentInput,
   IssueLink,
@@ -11,6 +9,12 @@ import type {
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { ClientShellContext, SurfaceContext } from '../../../../contexts'
 import { attemptServerId } from '../../../../lib/sessionUtils'
+import { requestInputFocus } from '../../../../lib/inputFocus'
+import {
+  issuePageSessionLink,
+  linkTabToTask,
+  unlinkTabFromIssue,
+} from '../../../../contexts/workspace/session-task-link'
 import { copyText, toasts } from '../../../../lib/toasts'
 import { PROVIDER_NAMES } from '../../lib/tasks-api'
 import { linkedPrNavigationTarget } from './linked-pr-navigation'
@@ -19,15 +23,18 @@ interface TaskPageCommandsInput {
   session: SurfaceContext
   shell: ClientShellContext
   taskId: () => string
-  /** A checkout of the task's project, for a linked pull request. */
   projectCwd: () => string | undefined
-  /** The page's host opens the session itself, such as the Tasks page's panel. */
   onOpenSession: () => ((sessionId: string) => void) | undefined
-  /** Leave the page. A deleted draft has no page to show. */
   onClose: () => void
 }
 
 export type TaskPageCommands = ReturnType<typeof createTaskPageCommands>
+
+export interface TaskSessionLinkControl {
+  kind: 'link' | 'unlink' | 'pick'
+  label: string
+  run: () => void
+}
 
 export function toastTaskError(action: string, error: Parameters<typeof String>[0]): void {
   toasts.error(`Couldn't ${action}`, {
@@ -47,21 +54,10 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
     })
   }
 
-  /** Focus an open session once, or resume a closed one with the activation
-   *  policy the action needs. `resumeSession` activates a foreground resume by
-   *  itself, so the caller must not select its returned tab a second time: an
-   *  already-active tab treats a second selection as an expand/collapse toggle.
-   *
-   *  Resolve the indexed record first. The link stores a stable session id,
-   *  not which agent backend wrote it. */
   async function reveal(sessionId: string, background: boolean): Promise<string | null> {
     const workspace = session.workspace
     if (!workspace) return null
     const link = task().sessions.find((candidate) => candidate.sessionId === sessionId)
-    // A directly opened task can already have loaded through the default API
-    // before its Task frame was stamped with a host. `ownerHost` normally
-    // repairs that placement. Keep the same default that served the page as the
-    // final fallback instead of treating an unplaced frame as a deleted session.
     const taskServerId = (await task().ownerHost()) ?? serverConnections.defaultServerId()
     const serverId = attemptServerId({
       link: link ?? { executionServerId: null },
@@ -73,8 +69,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
 
   async function openSessionSplit(sessionId: string): Promise<void> {
     try {
-      // A split resume stays in the background. A foreground resume would make
-      // the conversation the destination and put this task's strip away.
       const tabId = await reveal(sessionId, true)
       if (!tabId) return notifySessionUnavailable()
       const revealed = session.workspace?.sessionFor(tabId)
@@ -85,9 +79,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
   }
 
   return {
-    /** Send a change of the task's fields to the provider. False when the
-     *  provider refused it: the task keeps its old value, and an editor that
-     *  holds a draft of the field must take that value back. */
     async save(patch: IssueUpdatePatch): Promise<boolean> {
       try {
         await task().update(patch)
@@ -98,8 +89,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** Move the task. The task entity puts the old place back when the
-     *  provider refuses the move. */
     async move(target: IssueMoveTarget): Promise<void> {
       try {
         await task().move(target)
@@ -108,7 +97,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** Read the task from its provider again. */
     async refresh(): Promise<void> {
       try {
         await task().loadDetails()
@@ -117,7 +105,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** Report a rejected post and let the composer keep the draft for retry. */
     async comment(input: IssueCommentInput): Promise<void> {
       try {
         await task().comment(input)
@@ -143,15 +130,12 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** Copy the task's address on its provider. A draft has none. */
     async copyLink(url: string | null | undefined): Promise<void> {
       if (!url) return
       await copyText(url)
       toasts.success('Link copied')
     },
 
-    /** Delete a draft, with an Undo window. The provider deletes it when the
-     *  window ends. */
     deleteDraft(): void {
       if (!task().canDelete) return
       const pending = store.softRemove([task().id])
@@ -187,7 +171,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** The host draws the still, so this waits on a browser; the row shows it. */
     async attachArtifact(link: IssueLink): Promise<void> {
       try {
         const linkedTask = store.get(link.issueId)
@@ -198,7 +181,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** A linked row opens wherever that kind lives. */
     openLink(link: IssueLink): void {
       switch (link.kind) {
         case 'work':
@@ -209,8 +191,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
             via: 'click',
           })
           break
-        // A plan and an automation live on the machine that holds them; only the
-        // workspace can open one.
         case 'plan':
           void session.workspace?.openPlanModal(`${link.targetScope}__${link.targetKey}`)
           break
@@ -236,9 +216,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** A session opened from the task is a new surface beside it, so the task
-     *  stays on screen (docs/plans/companion-surfaces.md, rule 6). A client with
-     *  one pane shows the conversation in place of the page. */
     async openSession(sessionId: string): Promise<void> {
       const openInHost = input.onOpenSession()
       if (openInHost) return openInHost(sessionId)
@@ -253,12 +230,36 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
 
     openSessionSplit,
 
-    /** Compose a new session already bound to this task. The link lands when the
-     *  draft is sent, so an abandoned composer leaves nothing behind. */
     startSession(): void {
       void session.workspace
         ?.opening.openTaskSession(task())
         .catch((error) => toastTaskError('start a session', error))
+    },
+
+    sessionLink(): TaskSessionLinkControl | null {
+      const workspace = session.workspace
+      if (!workspace) return null
+      const linking = {
+        issuesStore: store,
+        tabOrder: workspace.tabOrder,
+        router: workspace.router,
+        sessionFor: (tabId: string) => workspace.sessionFor(tabId),
+        chatTabIn: (paneId: Parameters<typeof workspace.chatTabIn>[0]) => workspace.chatTabIn(paneId),
+      }
+      const control = issuePageSessionLink(linking, input.taskId())
+      if (control.kind === 'pick') {
+        return { kind: 'pick', label: 'Link to session…', run: () => (workspace.ui.linkPrompt = { kind: 'task-session', taskId: input.taskId() }) }
+      }
+      const change = control.kind === 'link' ? linkTabToTask : unlinkTabFromIssue
+      return {
+        kind: control.kind,
+        label: control.kind === 'link' ? 'Link to this session' : 'Unlink from this session',
+        run: () => {
+          void change(linking, control.tabId, task())
+            .then(() => requestInputFocus({ tabId: control.tabId }))
+            .catch((error) => toastTaskError(`${control.kind} this session`, error))
+        },
+      }
     },
 
     unlinkSession(sessionId: string): void {
@@ -267,8 +268,6 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
         .catch((error) => toastTaskError('unlink this session', error))
     },
 
-    /** `serverId` is the host that runs the session, not the host that reads
-     *  the task (TaskSessionsList resolves it). */
     async stopSession(sessionId: string, serverId: string): Promise<void> {
       try {
         await serverConnections.apiFor(serverId).stopSession(sessionId)

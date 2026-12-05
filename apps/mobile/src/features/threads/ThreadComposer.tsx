@@ -153,26 +153,21 @@ export interface ThreadComposerProps {
   readonly selectedThread: EnvironmentThreadShell;
   readonly reportedModelSelection?: ModelSelection | null;
   readonly hasCompactableConversation: boolean;
-  /** Set while the next send compacts the thread first. */
   readonly compactBeforeSend?: {
     readonly tokens: number;
     readonly keepFullHistory: boolean;
     readonly toggleKeepFullHistory: () => void;
   } | null;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
-  /** Sending declines a pending approval and redirects the agent, so `/side` is plain text. */
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
   readonly environmentId: EnvironmentId;
   readonly projectCwd: string | null;
   readonly sendBlockedReason?: string | null;
-  /** Solus: the agent is not connected for this person on the host. Send
-   *  becomes the sign-in, and what was written stays (UPSTREAM.md). */
   readonly connectToSend?: {
     readonly provider: import("@solus/contracts/seats").SeatProvider;
     readonly label: string;
@@ -200,9 +195,7 @@ export interface ThreadComposerProps {
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopThread: () => void;
-  /** Present while the thread's queue is held. */
   readonly onResumeQueue: (() => Promise<void>) | null;
-  /** `stillSendable` reports whether the draft is unchanged after any wait before sending. */
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
@@ -217,13 +210,8 @@ const COMPOSER_ATTACHMENT_ENTERING =
   Platform.OS === "android"
     ? FadeIn.duration(160)
     : FadeIn.delay(COMPOSER_TRANSITION_DURATION_MS).duration(160).reduceMotion(ReduceMotion.System);
-// Solus: an attachment row added to the open card, as by a paste, has no expansion to wait for.
 const COMPOSER_ATTACHMENT_ADDED_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
 
-/**
- * Mounted while the card is open. Attachment rows that mount in its first commit open with the
- * card and wait for its expansion; rows added later fade in at once.
- */
 function OpenComposerAttachments(props: {
   readonly children: (entering: typeof COMPOSER_ATTACHMENT_ENTERING) => ReactNode;
 }) {
@@ -412,7 +400,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const draftRunsLocally = composerRunsDraftLocally({
     text: draftMessage,
     holdsOnlyText: draftAttachments.length === 0,
-    // A redirect's text answers its approval, so `/side` there is that text.
     sideChat: !props.redirectsApproval,
     usageLimits: usageLimitsOffered,
     codexFeedback: selectedProviderStatus?.driver === "codex",
@@ -450,7 +437,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   };
 
   const mentionableEnvironments = useMentionableEnvironments();
-  // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
   const mentionModelOptions = buildModelOptions(
     props.serverConfig,
     currentModelSelection,
@@ -507,7 +493,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
-  // Animate while typing and when collapsing on send; a thread switch or restored draft lands in place.
   const compactEditor = useCompactComposerEditor(
     bodyText,
     draftMessage,
@@ -545,7 +530,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     sendBlockedReason === null &&
     !modelUnavailable;
 
-  // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
   useEffect(() => () => disposeSettingsSheetPresentation(), []);
 
@@ -612,7 +596,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
     if (imageEdit.editorProps) return;
     if (isSubmissionLocked || sendBlockedReason !== null) return;
-    // Wait for the image before sending the turn.
     if (nativeImageSubmit.deferSend(followUp)) return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
@@ -643,7 +626,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       return;
     }
     if (sent.value === null) return;
-    // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,
@@ -698,7 +680,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the native stack's finishTransitioning event to restore the keyboard after a sheet dismisses
   useEffect(
     () =>
-      // The native-stack patch exposes UIKit dismissal completion; restore the keyboard then.
       (navigation as unknown as NavigationWithFinishTransitioning).addListener(
         "finishTransitioning",
         settingsSheetPresentation.onStackTransitionsFinished,
@@ -706,7 +687,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     [navigation, settingsSheetPresentation.onStackTransitionsFinished],
   );
 
-  // Removable attachments: inside the card, or above the focused one-row composer.
   const editingAttachments = (entering: typeof COMPOSER_ATTACHMENT_ENTERING) =>
     hasEditingAttachments ? (
     <>
@@ -760,7 +740,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   ) : null;
 
   const modelControl = (
-    // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
@@ -814,7 +793,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
     >
-      {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
+      { }
       <View
         className={
           Platform.OS === "android"
@@ -935,7 +914,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
                 ]}
               ></Animated.View>
-              {/* TalkBack orders siblings by position; outside this row the editor reads after Send. */}
+              { }
               <Animated.View
                 style={[
                   compactEditor.editorStyle,
@@ -968,7 +947,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   ref={inputRef}
                   multiline
                   value={draftMessage}
-                  // The save uses a draft snapshot; further typing would be discarded on success.
                   readOnly={isSubmissionLocked}
                   skills={composerMenu.skills}
                   selection={composerMenu.selection}

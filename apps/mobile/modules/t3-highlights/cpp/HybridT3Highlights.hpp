@@ -12,4 +12,4 @@ public:
                                                        double language) override;
 };
 
-} // namespace margelo::nitro::t3highlights
+}

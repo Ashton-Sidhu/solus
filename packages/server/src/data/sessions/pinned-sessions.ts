@@ -8,13 +8,6 @@ import { organizationOfSession } from './session-records'
 import { z } from 'zod'
 import { agentIdSchema } from '@solus/contracts/types'
 
-/**
- * A person's pins are `pinned_at` on their own `personal_resource_state` row
- * of a session, beside their settle and archive. Archive ends the pin.
- * The label, folder, and model are read from the session record, so a rename
- * reaches the pin with no write of its own. A session with no started record
- * has nothing to show, so its pin is not listed.
- */
 
 const pinnedSessionRowsSchema = z.array(z.object({
   session_id: z.string(),
@@ -25,7 +18,6 @@ const pinnedSessionRowsSchema = z.array(z.object({
   pinned_at: z.number(),
 }))
 
-/** One person's pinned sessions, most-recently-pinned first. The client stamps the host that answered. */
 export async function readPinnedSessions(personKey: string): Promise<PinnedSession[]> {
   const rows = pinnedSessionRowsSchema.parse(await getDatabase().all(sql`
     SELECT
@@ -60,14 +52,11 @@ export async function readPinnedSessions(personKey: string): Promise<PinnedSessi
 type PinListener = (change: { personKey: string; sessionId: string }) => void
 const pinListeners = new Set<PinListener>()
 
-/** Hear each pin and unpin. Only that person's list changes. */
 export function onPinnedSessionChanged(listener: PinListener): () => void {
   pinListeners.add(listener)
   return () => pinListeners.delete(listener)
 }
 
-/** Pin the session for this person, or unpin it when it is pinned. An undo
- *  sends the pin's old time, so the row returns to its own place. */
 export async function togglePinnedSession(personKey: string, pin: Pick<PinnedSession, 'sessionId' | 'pinnedAt'>): Promise<PinnedSession[]> {
   const database = getDatabase()
   const unpinned = (await database.run(sql`

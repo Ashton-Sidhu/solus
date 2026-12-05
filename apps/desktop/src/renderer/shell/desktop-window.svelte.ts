@@ -11,7 +11,6 @@ import {
 } from '@solus/workspace-ui/contexts/app/resource-routes'
 import type { WorkspaceContext } from '@solus/workspace-ui/contexts/workspace/workspace.context.svelte'
 
-/** Desktop facts for the single native workspace window. */
 export class DesktopWindow extends ClientViewport implements ClientShellContext {
   readonly platform = localApi.getPlatform()
   visible = $state(true)

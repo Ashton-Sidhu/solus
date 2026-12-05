@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * A command's line in its server card (docs/plans/mcp-first-class.md §7.7).
-   * Reading, it shows each word the host starts in a tile of its own, the folder
-   * it runs in, and how many variables it names. Editing, it is one field: the
-   * line as plain text, with the folder and the variable names in chips that open
-   * a popover each, and Cancel and Save as icons. Only an error has words below it.
-   * The row owns the form, so the menu's Edit command opens the same editor.
-   */
   import { Check, CircleAlert, Folder, House, LoaderCircle, Pencil, Terminal, Variable, X } from "@lucide/svelte";
   import type { Integration } from "@solus/contracts/integration-types";
   import { commandLineText } from "@solus/contracts/integrations/command-server";
@@ -19,11 +11,8 @@
 
   interface Props {
     integration: Integration;
-    /** The open editor, or null while the line reads. */
     editor: McpCommandForm | null;
-    /** The person may edit the command now. */
     canEdit: boolean;
-    /** Why Edit is off, for a screen reader; null when it is on. */
     editBlockedReason: string | null;
     isOffline: boolean;
     onEdit: () => void;
@@ -51,7 +40,6 @@
 {/snippet}
 
 {#if editor}
-  <!-- Escape from the field closes the editor; a popover's Escape closes only the popover. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <form class="flex min-w-0 flex-col gap-2" onsubmit={(event) => { event.preventDefault(); onSave(); }}
     onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); } }}>
@@ -75,7 +63,6 @@
             {/snippet}
           </Popover.Trigger>
           <Popover.Content side="bottom" align="end" sideOffset={6} class="w-[min(20rem,calc(100vw-2rem))] gap-1.5 p-1.5 text-workspace-chrome lg:text-workspace-chrome" aria-label="Folder">
-            <!-- Enter keeps the folder and closes the popover; the field's Save sends it. -->
             <div class="flex h-8 items-center gap-2 rounded-md border border-input px-2 focus-within:border-(--solus-accent) pointer-coarse:h-11">
               <Folder size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
               <Input bare bind:value={editor.cwd} placeholder="~" aria-label="Folder on the host" autocomplete="off" spellcheck={false} dictation={false}
@@ -124,7 +111,6 @@
       <Tooltip.Root>
         <Tooltip.Trigger>
           {#snippet child({ props })}
-            <!-- Saving stops the running command; its next use starts the new one. -->
             <Button {...props} type="submit" size="icon-lg" class="shrink-0 pointer-coarse:tap-area" aria-label={editor.isSaving ? "Saving" : "Save and stop the command"} disabled={isLocked}>
               {#if editor.isSaving}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" />{:else}<Check size={16} />{/if}
             </Button>
@@ -148,7 +134,6 @@
   <div class="flex min-w-0 items-start gap-1.5">
     <div class="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 py-1.5 pr-2 pl-2.5 pointer-coarse:min-h-11">
       <Terminal size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-      <!-- One tile for each word the host starts, so the split shows; no shell reads it (§7.4). -->
       <code class="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-chrome-dense text-foreground">
         <span class="sr-only">{integration.launch ? commandLineText(integration.launch) : ""}</span>
         {#each words as word, index (index)}

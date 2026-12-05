@@ -1,5 +1,4 @@
-// PR list vocabulary over the shared review-guide lifecycle. The typed PR
-// target identifies a guide across projects, checkouts, and entry points.
+
 import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { PullRequest } from '@solus/contracts/providers'
@@ -15,7 +14,6 @@ export interface GuideBatchOutcome {
 }
 
 export class PrGuidesStore {
-  /** Revisions `loadMetadata` has asked the host about, by host and target. */
   private readonly probedRevisions = new Set<string>()
 
   constructor(private readonly prs: PrsStore, private readonly guides: ReviewGuideStore = reviewGuideStore) {}
@@ -36,14 +34,11 @@ export class PrGuidesStore {
   statusFor(serverId: string, ctx: IpcContext, number: number): PrGuideStatus | undefined {
     const identity = this.identityFor(serverId, ctx, number)
     const event = this.guides.statusFor(serverId, identity)
-    // The list's baseSha is the target branch tip, not the guide's merge base.
-    // The host checks comparison-base freshness; a known head push is local.
     if (event?.status === 'ready' && identity?.target?.kind === 'pr'
       && event.headSha !== identity.target.headSha) return 'outdated'
     return event?.status
   }
 
-  /** Only the summary needs a collection; rows read the shared entry directly. */
   get status(): ReadonlyMap<string, PrGuideStatus> {
     const statuses = new Map<string, PrGuideStatus>()
     for (const project of this.prs.all) {
@@ -61,15 +56,6 @@ export class PrGuidesStore {
     return { number, headSha: event.headSha, generatedAt: event.generatedAt, current: this.statusFor(serverId, ctx, number) === 'ready' }
   }
 
-  /**
-   * Ask the host about these pull requests' saved guides in one request, once
-   * per revision.
-   *
-   * Once is enough: a guide that starts, finishes, or fails after this arrives
-   * as `review.guideStatusChanged`, and a reconnect re-probes every guide the
-   * shared store tracks. A push is a new revision, so it is asked about again.
-   * A probe that failed is forgotten, so the next load retries it.
-   */
   async loadMetadata(api: HostApi, serverId: string, ctx: IpcContext, prs: readonly Pick<PullRequest, 'number'>[]): Promise<void> {
     const revisionKey = ({ target }: ListedPrGuide) =>
       `${serverId}::${reviewGuideTargetId(target)}@${target.headSha}:${target.baseSha}`
@@ -86,7 +72,6 @@ export class PrGuidesStore {
     }
   }
 
-  /** Probe the guides for the rows a list read just landed. */
   loadListed(project: ProjectPrs): Promise<void> {
     return this.loadMetadata(project.hostApi, project.serverId, project.hostContext, project.items)
   }
@@ -138,7 +123,6 @@ export class PrGuidesStore {
     }
   }
 
-  /** Bind before any PR list is opened, so tool-initiated work is retained. */
   subscribe(): () => void {
     for (const serverId of serverConnections.serverIds()) this.guides.bind(serverId)
     return serverConnections.onConnectionCreated((connection) => this.guides.bind(connection.serverId))

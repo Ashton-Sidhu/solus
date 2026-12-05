@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** One row for each action of a delivery or a dry run: its status, its filter
-   *  results, the rendered prompt, the placeholders with no value, the error,
-   *  and a link to the session it started (docs/plans/webhooks.md §3.3). */
   import { Check as CheckIcon, RotateCcw as ReplayIcon, X as XIcon } from "@lucide/svelte";
   import type { WebhookActionResult } from "@solus/contracts/webhooks";
   import { Button } from "../ui/button";

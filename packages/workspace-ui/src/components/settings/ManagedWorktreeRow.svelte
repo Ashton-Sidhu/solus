@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** One worktree or task folder that Solus made: the title of its session,
-   *  its state in words, when it was used last, and its size. Two actions sit
-   *  in the same place on every row: open its session, and delete it. Delete
-   *  asks first and names what is lost; it waits while a turn runs there.
-   *  While a removal runs, the row says that it is being deleted or waits. */
   import { ArrowUpRight as OpenIcon, LoaderCircle, Trash2 as TrashIcon } from "@lucide/svelte";
   import { formatResourceBytes } from "@solus/client-core/host-resource-watch";
   import { deleteConfirmText, idleSessions, worktreeStatusText } from "@solus/client-core/managed-worktrees";
@@ -16,13 +11,10 @@
 
   interface Props {
     worktree: ManagedWorktree;
-    /** Bytes on disk. Undefined while the host measures it; null when it could not. */
     bytes: number | null | undefined;
     isRemoving: boolean;
-    /** Its place in the running removal: deleted now, waiting, or not in it. */
     removal: "deleting" | "waiting" | null;
     selection: ListSelection;
-    /** Null when the worktree is gone, else why it stays. */
     onRemove: () => Promise<string | null>;
     onOpenSession: (sessionId: string) => void;
   }

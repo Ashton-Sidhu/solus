@@ -30,7 +30,6 @@
   const host = $derived(hosts.get(hostId));
   const forwardingEnabled = $derived(hostSettingsStore.states.get(host.id)?.previewTunnelEnabled !== false);
   let busy = $state<string | null>(null);
-  /** The one row action in flight or just confirmed, as `action:endpointId`. */
   let pendingAction = $state<string | null>(null);
   let copiedAction = $state<string | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;

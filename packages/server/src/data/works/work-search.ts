@@ -6,8 +6,6 @@ import type { WorkType } from '@solus/contracts/types'
 
 const log = createLogger('folio', 'work-search.ts')
 
-/** Content search over an organization's works, answered by the engine's
- *  search index (`db/search-index.ts`). */
 
 export type { WorkType }
 
@@ -28,7 +26,6 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-/** Relevance-ordered hits, capped at `limit`. A failed read is an empty answer, logged. */
 export async function searchWorks(
   scope: RecordScope,
   query: string,

@@ -6,12 +6,6 @@ import { ROUTE_CHECK_TIMEOUT_MS } from '@solus/contracts/host-routes'
 import { serversStore } from '../../contexts'
 import { hosts } from '../../contexts/hosts/hosts.svelte'
 
-/**
- * A person's control of one host's routes on this client (docs/plans/host-routes.md
- * §12). The rules are in `host-route-control.ts`, shared with mobile; this store
- * holds what the desktop and web pages read, and applies each change to the
- * host catalog (this device's credential) and the host's live link.
- */
 class HostRoutesStore {
   private get viewer(): RouteViewer {
     return { clientOrigin: globalThis.location?.origin ?? '', localHostId: serversStore.local?.installationId ?? null }
@@ -32,7 +26,6 @@ class HostRoutesStore {
     return fact.state === 'error' ? 'Could not read this host’s routes.' : 'Reading this host’s routes…'
   }
 
-  /** Remote routes are client preferences; local routes are the addresses this host advertises. */
   rowsFor(serverId: string): RouteRow[] {
     const server = this.known(serverId)
     if (server) return routeRows(server, this.viewer)
@@ -46,17 +39,10 @@ class HostRoutesStore {
       : []
   }
 
-  /** Whether this client can change the host's routes: the control plane owns a cloud machine's. */
   canChange(serverId: string): boolean {
     return !this.isLocal(serverId) && !!this.known(serverId) && this.known(serverId)?.uplink?.kind !== 'cloud'
   }
 
-  /**
-   * Every route of the host with what it does now (docs/plans/host-routes.md §12):
-   * in use, on standby, refused, blocked here, and so on. Read from the link; no
-   * route is dialed to find out. This host's own addresses have no state: this
-   * client does not dial them.
-   */
   statesFor(serverId: string): Array<RouteRow & { state: RouteState | null; stateText: string | null }> {
     if (this.isLocal(serverId)) return this.rowsFor(serverId).map((row) => ({ ...row, state: null, stateText: null }))
     const dialed = serverConnections.dialedUrl(serverId)
@@ -67,7 +53,6 @@ class HostRoutesStore {
     })
   }
 
-  /** Checks a typed address and saves it. Answers why not, or null when it is saved. */
   async add(serverId: string, address: string): Promise<string | null> {
     const server = this.known(serverId)
     if (!server) return null
@@ -87,7 +72,6 @@ class HostRoutesStore {
     return this.apply(serverId, (holder) => withRouteMoved(holder, url, step))
   }
 
-  /** A pairing route is in the host's listing too: the catalog sends the listing again. */
   remove(serverId: string, url: string): Promise<void> {
     return this.apply(serverId, (holder) => withoutRoute(holder, url))
   }

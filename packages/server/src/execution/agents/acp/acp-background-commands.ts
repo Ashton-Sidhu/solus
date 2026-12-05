@@ -6,7 +6,6 @@ import { AcpConnectionClosedError, type AcpConnection } from './acp-connection'
 import type { AcpStopReason, AcpToolCall } from './acp-protocol'
 import type { AcpTurnNormalizer } from './acp-turn-normalizer'
 
-/** A lost command update must not hold a settled ACP prompt forever. */
 const COMMAND_WAIT_MS = 30 * 60_000
 
 interface DetachedCommand {
@@ -19,7 +18,6 @@ export interface DetachedCommandUpdate {
   finished?: SessionLoadMessage
 }
 
-/** Commands released from a turn stay with the connection that started them. */
 export class AcpBackgroundCommands {
   private readonly detached = new Map<string, DetachedCommand>()
   private checkWait: (() => void) | undefined
@@ -42,7 +40,6 @@ export class AcpBackgroundCommands {
     this.checkWait?.()
   }
 
-  /** Release affects only Solus's wait. ACP still owns the prompt and command. */
   async waitAfterPrompt(
     normalizer: AcpTurnNormalizer,
     released: Set<string>,

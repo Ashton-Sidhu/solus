@@ -7,13 +7,9 @@ import { FileQuestion as FileDashedIcon } from "@lucide/svelte";
     isWorkingTreeScope: boolean;
     isWorktree: boolean;
     targetBranch: string;
-    /** Absent when the panel is embedded in a host surface that owns closing. */
     onClose?: () => void;
     title?: string;
     description?: string;
-    /** The diff pane is too narrow for two columns, so this card leads the pane
-     *  rather than floating in the middle of it. Owned by the panel, which is
-     *  what measures the pane. */
     stacked?: boolean;
   }
 
@@ -28,10 +24,6 @@ import { FileQuestion as FileDashedIcon } from "@lucide/svelte";
     stacked = false,
   }: Props = $props();
 
-  // A narrow pane shows one column at a time, so a centred mark leaves several
-  // hundred pixels of void above and below it. The card starts at the top of the
-  // pane instead, reading as a statement about the project rather than as a hole
-  // in the layout. A companion pane is narrow for the same reason a phone is.
   const isPhone = $derived(stacked);
   const headline = $derived(
     title ??

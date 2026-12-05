@@ -48,11 +48,8 @@
     onJumpToEnd,
   }: {
     tabId: string;
-    /** The pane of this conversation; unset in the workspace's own column. */
     paneId?: string;
-    /** Width the activity strip takes at the left; a pending fork's Run on chip steps aside for it. */
     leftReservedWidth?: number;
-    /** The reader scrolled up from the end; the jump-to-end arrow shows. */
     isAwayFromEnd?: boolean;
     onJumpToEnd?: () => void;
   } = $props();
@@ -79,16 +76,12 @@
     sess?.status === "running" || sess?.status === "connecting",
   );
   const isCreatingWorktree = $derived(session.ui.isContinuingInWorktree(tabId));
-  // The repository can have unrelated uncommitted files. Do not mount an empty
-  // session popover only because that broader repository count is non-zero.
   const showOpenFiles = $derived(
     showNativeDesktopActions && hasUncommittedChanges && hasSessionChanges,
   );
   const sessionServerId = $derived(runHost(sess?.run));
   const openState = $derived(workspaceOpenState(sessionServerId, { readTools: false }));
   const canOpenSessionTerminal = $derived(openState.canOpenTerminal || openState.canCopySshCommand);
-  // Names the terminal that will actually open — the one already attached to
-  // the shared tmux session, or the Settings fallback when none is.
   const terminalLabel = $derived.by(() => {
     if (openState.canCopySshCommand) return "Copy SSH command to resume session";
     const base = toolsStore.resolvedTerminal
@@ -98,8 +91,6 @@
   });
   const hasAgentSession = $derived(!!sess?.agentSessionId);
   const canPin = $derived(hasAgentSession && sidebarStore.canPinSession(sess?.id));
-  // Forking mid-turn is allowed: the fork branches from the source's last
-  // settled turn rather than the one still being written.
   const showContinueWorktree = $derived(
     hasAgentSession && !isRunning && !isCreatingWorktree && !checkoutGit(sess?.run)?.worktreePath,
   );
@@ -107,27 +98,16 @@
     sidebarStore.isPinned(sess?.id, runHost(sess?.run)),
   );
 
-  // A pending fork has no session on any host yet: like a draft, its first
-  // send needs a host, so it keeps Run on. A started session continues on
-  // another host with the action below (docs/plans/continue-on-another-host.md
-  // decision 1). Locked while a prompt waits, and for a person who may not
-  // change the run of a shared session.
   const isRunOnLocked = $derived(
     isRunOnHostLocked(sess) ||
       (!!sess && sessionComposerMode(runHost(sess.run), sess.id) !== "prompt"),
   );
-  // The activity strip takes the left corner while it shows. The picker also
-  // steps away while the reader is scrolled up from the end: it is a choice
-  // for the next turn, not for the history being read.
   const showRunOn = $derived(!!sess?.forked && leftReservedWidth === 0 && !isAwayFromEnd);
-  // Mid-turn it stays open: the continuation waits for the turn to end.
   const offersContinue = $derived(session.continuations.offers(tabId));
   const continueBlockedReason = $derived(offersContinue ? session.continuations.blockedReason(tabId) : null);
-  // The centered row keeps clear of whichever left-side item is wider.
   let runOnWidth = $state(0);
   const reservedWidth = $derived(Math.max(leftReservedWidth, showRunOn ? runOnWidth : 0));
 
-  // ── Plan progress ──
   const progress = $derived(sess?.progress ?? null);
   const hasProgress = $derived(!!progress && progress.totalSteps > 0);
   const progressAllDone = $derived(
@@ -150,15 +130,11 @@
   let reviewFilesOpen = $state(false);
   let isActionListOpen = $state(false);
   let rootEl: HTMLDivElement | null = $state(null);
-  // The Run on picker in its continue mode opens from the host icon: from the icon itself,
-  // and from the palette and the session menu, which name this tab in the store.
   const isContinuePickerOpen = $derived(session.continuations.pickerTabId === tabId);
   function setContinuePickerOpen(next: boolean): void {
     if (!next && isContinuePickerOpen) session.continuations.closePicker();
   }
-  // The icon when it is on screen; the row, when the actions are folded into their list.
   const continueAnchor = $derived(isContinuePickerOpen ? continueOnHostAnchor(rootEl) : null);
-  // The changed-files popover anchors to its row icon by id.
   const rowId = $props.id();
   const filesAnchorId = `${rowId}-files`;
 
@@ -214,8 +190,6 @@
     requestInputFocus();
   }
 
-  // Only while the reader is scrolled up from the end. It leads the row, ahead
-  // of the plan progress, so it is not among the row actions below.
   const jumpToEndAction = $derived<SessionAction | null>(
     onJumpToEnd && isAwayFromEnd
       ? {
@@ -228,7 +202,6 @@
       : null,
   );
 
-  // Row order.
   const rowActions = $derived.by((): SessionAction[] => {
     const actions: SessionAction[] = [];
     if (canPin) {
@@ -352,20 +325,13 @@
   });
 </script>
 
-<!-- The row belongs to the bar, not to the transcript, so it rides on the
-     bar's live top edge and travels with a fold on the fold's own curve
-     (ADR-0027). The row spans the bar's own width, so its left item lines up
-     with the bar. `--solus-reading-max` holds a percentage, which resolves
-     against the element that reads it: the inner box reads it inside the same
-     1rem gutters as the dock around the bar, or the row would come out wider
-     than the bar. -->
 <div
   bind:this={rootEl}
-  class="session-action-root pointer-events-none absolute inset-x-4 top-0 bottom-[var(--solus-composer-height,0px)] z-[6] [contain:layout]"
+  class="session-action-root pointer-events-none absolute inset-x-4 top-0 bottom-0 z-[6] [contain:layout]"
+  style="transform:translateY(calc(-1 * var(--solus-composer-height, 0px)))"
 >
   <div class="relative mx-auto h-full max-w-(--solus-reading-max)">
     {#if sess && offersContinue}
-      <!-- Continue on another host: the Run on picker's list of hosts, with no button of its own. -->
       <RunOnPicker
         run={sess.run}
         requesterId={tabId}
@@ -382,11 +348,6 @@
         <SessionActionList actions={listActions} onClose={closeActionList} />
       </div>
     {:else}
-      <!-- A pending fork's Run on. The activity strip takes this corner while it
-           shows. The picker also hides while the reader is scrolled up, and
-           hides itself when there is no other host to run on. The button's
-           edge sits on the bar's edge, and the label's baseline sits on the
-           icons' bottom edge. -->
       {#if sess && showRunOn}
         <div
           bind:clientWidth={runOnWidth}
@@ -464,8 +425,6 @@
 </div>
 
 {#snippet actionButton(action: SessionAction)}
-  <!-- The invisible ::after box widens the hit area across the gaps without
-       changing how the button looks. -->
   <Tooltip.Root delayDuration={150} ignoreNonKeyboardFocus>
     <Tooltip.Trigger
       id={action.id === "files" ? filesAnchorId : undefined}
@@ -489,8 +448,6 @@
         >
           <action.icon size={16} />
           {#if action.count !== undefined}
-            <!-- A quiet count on the icon's corner: a muted pill, opaque so the
-                 icon's stroke does not show through, and the button keeps its size. -->
             <span
               class="pointer-events-none absolute top-px right-0 h-3 min-w-3 rounded-full bg-[color-mix(in_oklch,var(--foreground)_10%,var(--background))] px-[3px] text-center text-[0.5625rem] leading-3 font-semibold tabular-nums text-(--solus-text-secondary)"
               aria-hidden="true"

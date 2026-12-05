@@ -4,7 +4,6 @@ import { AppText as Text } from "./AppText";
 import type { SheetIntroProps } from "./SheetIntro.types";
 export type { SheetIntroProps } from "./SheetIntro.types";
 
-/** Material sheets lead with the question itself, so the eyebrow is left out. */
 export function SheetIntro(props: SheetIntroProps) {
   return (
     <View className="gap-2 rounded-[20px] bg-card p-3">

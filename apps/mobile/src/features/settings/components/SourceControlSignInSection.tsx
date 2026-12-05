@@ -26,7 +26,6 @@ const failureMessage = (cause: Cause.Cause<unknown>) => {
 
 const openUrl = (url: string) => void tryOpenExternalUrl(url, "provider-auth");
 
-/** Signs an environment in through a forge's own app, such as T3 Code for GitHub. */
 export function AppSignInRow(props: {
   readonly environment: SettingsTarget;
   readonly label: string;
@@ -46,7 +45,6 @@ export function AppSignInRow(props: {
   const start = useAtomCommand(sourceControlEnvironment.startSignIn, { reportFailure: false });
   const wait = useAtomCommand(sourceControlEnvironment.waitForSignIn, { reportFailure: false });
   const cancel = useAtomCommand(sourceControlEnvironment.cancelSignIn, { reportFailure: false });
-  // The attempt a pending `wait` belongs to; a cancel or a newer attempt makes its outcome stale.
   const attempt = useRef<SourceControlSignInPrompt | null>(null);
   const input = { provider: definition.kind, host };
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
@@ -104,7 +102,6 @@ export function AppSignInRow(props: {
   const signOut = () =>
     void updateSettings({
       environmentId,
-      // Send the whole map; other hosts' redaction markers preserve their sessions.
       input: {
         patch: {
           sourceControlHosts: { [definition.kind]: { signIns: { ...signIns, [host]: "" } } },

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Providers: the agent harnesses a session on this host runs
-   * through, Claude Code and Codex. The owner manages the host login; an
-   * organization member manages their own seat instead
-   * (docs/plans/provider-seats.md §3.6).
-   */
   import type { Snippet } from "svelte";
   import ProjectProviderSettings from "./ProjectProviderSettings.svelte";
   import ProviderInstancesSettings from "./ProviderInstancesSettings.svelte";
@@ -25,8 +19,6 @@
   const setup = $derived(serverId ? hostSetupStore.sessionFor(serverId) : null);
   const hasSeats = $derived(!!serverId && seatsStore.hasSeats.get(serverId) === true);
 
-  // Setup events belong to the host, so the page holds its subscription open
-  // while it shows that host, and hands it back on the way out.
   $effect(() => {
     const targetServerId = serverId;
     if (!targetServerId) return;

@@ -10,8 +10,6 @@ export interface AttentionNotificationCandidate {
   entry: AttentionEntry
 }
 
-/** Pure snapshot reducer. A host's first snapshot is recovery state, not a new
- * transition, so it is seeded without producing notifications. */
 export class AttentionNotificationTracker {
   constructor(private readonly includeFinished = false) {}
   private readonly hosts = new Map<string, HostSnapshotState>()
@@ -47,7 +45,6 @@ export class AttentionNotificationTracker {
   }
 }
 
-/** Activity is a client acknowledgement count, independent of durable approvals. */
 export class BackgroundActivityTracker {
   private readonly transitions = new AttentionNotificationTracker(true)
   private readonly sessions = new Map<string, Set<string>>()
@@ -84,11 +81,9 @@ export class BackgroundActivityTracker {
   }
 }
 
-/** One session the user is not looking at, as a screen reader hears of it. */
 export interface AnnouncedSession {
   kind: AttentionKind
   title: string
-  /** A snoozed session stays out of sight until its timer, so its finish stays quiet. */
   snoozed: boolean
 }
 
@@ -99,10 +94,6 @@ const SPOKEN_KIND = {
   failed: 'Failed',
 } satisfies Record<AttentionKind, string>
 
-/** What a screen reader hears when sessions the user is not looking at finish,
- *  fail, or ask for something: "Done: Fix the login redirect". The status comes
- *  first and the title names the session, so a collapsed sidebar loses nothing.
- *  A request or a failure still speaks for a snoozed session: it needs the user. */
 export function backgroundSessionAnnouncement(sessions: AnnouncedSession[]): string | null {
   const spoken = sessions
     .filter((session) => !(session.snoozed && session.kind === 'finished'))

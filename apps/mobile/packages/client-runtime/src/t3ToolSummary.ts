@@ -61,11 +61,9 @@ function readResult(value: unknown, depth = 0): ToolResult {
 
 function readInput(value: unknown): Record<string, unknown> | undefined {
   const input = readResult(value).data;
-  // Historical Cursor items retain the MCP args envelope.
   return input && typeof input.toolName === "string" ? asRecord(input.args) : input;
 }
 
-/** MCP errors can be returned as data even when the provider completed the tool call. */
 export function t3ToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
 }
@@ -77,7 +75,6 @@ function countEntities(ids: ReadonlyArray<string | undefined>): number {
   );
 }
 
-/** One PR per single call; a batch counts what its result reports. Null when a count was lost. */
 function pullRequestCount(
   calls: ReadonlyArray<{
     readonly input: Record<string, unknown> | undefined;
@@ -90,7 +87,6 @@ function pullRequestCount(
     const reported = call.output?.[countKey];
     if (typeof reported === "number") count += reported;
     else if (call.input?.url !== undefined || call.input?.number !== undefined) count += 1;
-    // A batch result too large to compact loses its count, so the label drops the number.
     else return null;
   }
   return count;
@@ -1516,7 +1512,6 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "write-pr-guides": {
-      // One call writes many guides, and reports a refusal per guide rather than failing.
       const outcomes = selected.flatMap((call) =>
         Array.isArray(call.output?.guides)
           ? call.output.guides.map((guide) => asRecord(guide)?.outcome)
@@ -1618,7 +1613,6 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "create-pr": {
-      // An open PR for the branch is returned rather than duplicated.
       const existing = selected.filter((call) => call.output?.created === false).length;
       const opened = selected.length - existing;
       label = !done
@@ -1685,7 +1679,6 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "merge-pr": {
-      // Auto-merge and merge queues leave the PR open until it lands.
       const queued = selected.filter((call) =>
         call.output?.state === undefined
           ? call.input?.auto === true
@@ -1739,7 +1732,6 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "ci-rerun": {
-      // A host can refuse a check it cannot re-run, such as one outside its CI.
       const outcomes = selected.flatMap((call) =>
         Array.isArray(call.output?.checks)
           ? call.output.checks.map((check) => asRecord(check)?.rerun === true)
@@ -1756,7 +1748,6 @@ export function summarizeT3ToolCalls(
           ),
         );
       } else if (outcomes.length === 0) {
-        // An empty list means no check had failed, so nothing was asked of the host.
         label = selected.some((call) => Array.isArray(call.output?.checks))
           ? resolve(msg("Found no failed checks to re-run"))
           : resolve(

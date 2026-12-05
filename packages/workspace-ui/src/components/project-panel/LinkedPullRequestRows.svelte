@@ -41,30 +41,17 @@
   import PullRequestChecksButton from "./PullRequestChecksButton.svelte";
   import AutoMergeIcon from "./AutoMergeIcon.svelte";
 
-  // The session's pull request as one row of two lines (docs/project-panel.md):
-  // the title, which opens it, with a menu beside it; then its number, its
-  // checks, the watch, and the one next move. Everything else about it is in
-  // the title's details card, the checks popover, or the menu.
   interface Props {
     pr: PullRequest;
     ctx: IpcContext;
     serverId: string;
     api: HostApi;
-    /** The same checks reading the other pull request rows tint their glyph with. */
     checks: ChecksPresentation | null;
-    /** The owning tab and project panel are visible. */
     active: boolean;
-    /** `owner/repo` when the pull request is not in this checkout's
-     *  repository; null when it is. */
     otherRepository?: string | null;
-    /** The session's link to this pull request while the session watches it;
-     *  null when nothing watches it. */
     watchedLink?: SessionPullRequestLink | null;
-    /** The pull request left this branch's open set — the rail must re-read it. */
     onMerged: () => void;
     onUnlink?: () => void;
-    /** Open a new session draft for this branch with the prompt filled in —
-     *  the rail's way of handing a blocker to an agent. */
     onAgentDraft: (prompt: string) => void;
   }
   let {
@@ -84,11 +71,6 @@
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
 
-  // The detail answers what the viewer may do, so nothing is offered that the
-  // host would refuse.
-  // Read from the store's own index rather than kept here: a merge landing on
-  // any other surface reaches this row, because the store indexes every detail
-  // it sees and this is a reactive read of that index.
   const detail = $derived(
     pullRequests.projects.at(serverId, projectScopeOf(ctx.session))?.prFor(pr.number) ?? null,
   );
@@ -96,8 +78,6 @@
   let refreshingBeforeMerge = $state(false);
   let merged = $state(false);
 
-  // Depend on primitive identity, so updating the shared PR entry does not
-  // reinstall its interest unless the target or revision changed.
   const prNumber = $derived(pr.number);
   const prHeadSha = $derived(pr.headSha);
   const prServerId = $derived(serverId);
@@ -105,7 +85,7 @@
 
   $effect(() => {
     const number = prNumber;
-    void prHeadSha; // A push is a new revision to probe.
+    void prHeadSha;
     const targetServerId = prServerId;
     const targetProjectScope = prProjectScope;
     const isActive = active;
@@ -120,11 +100,6 @@
       void pullRequests.guides
         .loadMetadata(api, targetServerId, ctx, [{ number }])
         .catch(() => {});
-      // Merge controls need the host-computed fields only a detail read
-      // carries; PR sync keeps the rest fresh while the row is shown. The row
-      // shows the check runs, so it holds a review interest: a plain
-      // pull request interest carries no checks, and the row would keep the
-      // first answer it read ("2 running") after the runs finish.
       void pullRequests.projects.get(api, targetServerId, ctx).get(number).loadDetail().catch(() => {});
       return pullRequests.checks.wantReview(api, targetServerId, ctx, number);
     });
@@ -136,15 +111,10 @@
   const guideMetadata = $derived(
     pullRequests.guides.metadataFor(serverId, ctx, pr.number),
   );
-  // A guide written against an earlier head is still a guide: the row opens it
-  // and says it is outdated, rather than silently generating a second one.
   const hasGuide = $derived(guideStatus === "ready" || !!guideMetadata);
   const guideRunning = $derived(
     guideStatus === "queued" || guideStatus === "generating",
   );
-  // The rail reads what the host's detail and the checks snapshot say; it has
-  // not read the threads, so it passes no thread count and the model does not
-  // guess one. The same snapshot feeds the pre-merge recheck below.
   const checksSummary = $derived(
     pullRequests.checks.summaryFor(serverId, ctx, pr.number),
   );
@@ -159,9 +129,6 @@
     });
   }
   const readiness = $derived(detail ? readinessOf(detail) : null);
-  // Fixing checks and resolving conflicts hand the pull request to an agent in
-  // a checkout of its repository. A pull request of another repository has no
-  // checkout here, so its blocker is reported, not offered as a move.
   const handoffNeedsCheckout = $derived(
     !!otherRepository &&
       (readiness?.action?.kind === "fix-checks" ||
@@ -173,18 +140,13 @@
       ? `Open a checkout of ${otherRepository} to hand this to an agent.`
       : readiness?.note || undefined,
   );
-  // Said in place of the blocker's headline: the host is already waiting on it.
   const armedLabel = $derived(detail ? armedAutoMergeLabel(detail) : null);
 
-  /** Open the pull request pane on one tab: the guide, or the activity where
-   *  the checks are. */
   function openPr(tab: "activity" | "guide") {
     void session.prReview.openPullRequest(pr, { ctx, serverId, tab });
     requestInputFocus();
   }
 
-  // The title opens the pull request pane here; the caret beside it drops the
-  // other ways to open it and the review guide.
   let menuOpen = $state(false);
   let titleRowEl = $state<HTMLElement | null>(null);
   let caretEl = $state<HTMLButtonElement | null>(null);
@@ -207,8 +169,6 @@
     requestInputFocus();
   }
 
-  // A watch the agent runs on this pull request (docs/plans/pr-watch.md). The
-  // row shows while it runs; a viewer who may not change it sees it disabled.
   const canStopWatch = $derived(
     !!watchedLink && canDriveSession(serverId, watchedLink.sessionId, "edit"),
   );
@@ -235,10 +195,6 @@
     }
   }
 
-  // The row is a producer as well as a door: with no guide yet, the click starts
-  // one and the pane opens by itself the moment it is readable. Generation runs
-  // on the host, so the rail can be closed — or the branch's PR replaced —
-  // before it lands, and neither may steer the panes.
   let requestingGuide = $state(false);
   let mounted = true;
   onDestroy(() => (mounted = false));
@@ -290,8 +246,6 @@
 
   async function merge(method: Parameters<HostApi["prMerge"]>[2]) {
     if (merging || merged || !detail) return;
-    // Keep stable values across the await. A successful refresh or merge can
-    // remove this row before the rest of this function finishes.
     const number = pr.number;
     const expectedHeadSha = detail.headSha;
     const project = pullRequests.projects.get(api, serverId, ctx);
@@ -336,8 +290,6 @@
     if (!detail || merging) return;
     merging = true;
     try {
-      // The store applies the returned detail to its own index, which is what
-      // `detail` above reads — so there is nothing to assign here.
       await pullRequests.projects
         .get(api, serverId, ctx)
         .get(pr.number)
@@ -356,7 +308,6 @@
     if (!detail || merging) return;
     merging = true;
     try {
-      // The store shows the armed state at once and takes it back on refusal.
       await pullRequests.projects
         .get(api, serverId, ctx)
         .get(pr.number)
@@ -395,14 +346,10 @@
   }
 
 
-  // --- The second line -------------------------------------------------------
   const status = $derived(prStatusGlyph(prStatusOf(pr)));
-  // `site#52` for a pull request of another repository, `#52` in this one.
   const reference = $derived(prReferenceParts(pr.number, otherRepository));
   const StatusIcon = $derived(status.icon);
 
-  // The next move, as one short verb. It is absent while the next step is
-  // someone else's: a reviewer, the host, or CI.
   const moveLabel = $derived(
     merged
       ? "Merged"
@@ -420,9 +367,6 @@
       : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
   );
 
-  // Merge and auto-merge are drawn as glyphs: the rail is narrow, and the
-  // tooltip names the move. A merge keeps its glyph after it lands. Each
-  // move shows a spinner while it runs; the tooltip says what it does.
   const isMoveRunning = $derived(!merged && (merging || refreshingBeforeMerge));
   const isAutoMergeMove = $derived(primary?.kind === "enable-auto-merge" && !merged);
   const isMergeMove = $derived(merged || primary?.kind === "merge");
@@ -453,8 +397,6 @@
   }
 </script>
 
-<!-- Line one: the status glyph and the title, which opens the pull request.
-     Pointing at it shows what the row has no room for. -->
 <div bind:this={titleRowEl} class="flex items-stretch gap-px">
   <TooltipUI.Root>
     <TooltipUI.Trigger>
@@ -518,9 +460,6 @@
   </button>
 </div>
 
-<!-- Line two: the facts on the left, the controls on the right. A narrow rail
-     drops the number (the title's card names it) and the indent; the checks
-     button drops its word a rung earlier. -->
 <div class="flex h-6 min-w-0 items-center gap-0.5 pr-0.5 pl-8 text-chrome-dense text-(--solus-text-tertiary) @max-[15rem]/rail:pl-1">
   {#if reference.repository}
     <span class="min-w-0 truncate @max-[15rem]/rail:hidden">{reference.repository}</span>
@@ -590,7 +529,6 @@
       <TooltipUI.Content value={merged ? "Merged" : moveTooltip} />
     </TooltipUI.Root>
   {:else if armedLabel}
-    <!-- Auto-merge is on: the same glyph, tinted, where the move would stand. -->
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}

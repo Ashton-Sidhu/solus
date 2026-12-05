@@ -1,4 +1,3 @@
-// See docs/internals/13_mobile-development.md#measuring-renders.
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -88,7 +87,6 @@ const connectInspector = Effect.fn("measure.connectInspector")(function* (metro:
   const target = targets.find((entry) => entry.appId.startsWith("com.t3tools.t3code"));
   if (!target)
     return yield* new MeasureError({ message: `No T3 Code app is attached to Metro at ${metro}.` });
-  // Expo closes inspector sockets unless Origin matches Metro's advertised URL; pass that URL as --metro.
   const socket = yield* Socket.makeWebSocket(target.webSocketDebuggerUrl, {
     headers: { origin: new URL(metro).origin },
     openTimeout: "10 seconds",
@@ -138,7 +136,6 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
   let projectId = shell.projects.find(
     (project) => project.workspaceRoot === options.projectRoot,
   )?.id;
-  // A project record outlives its folder, and turns fail without it.
   yield* (yield* FileSystem.FileSystem).makeDirectory(options.projectRoot, { recursive: true });
   if (!projectId) {
     projectId = ProjectId.make(yield* uuid);
@@ -159,7 +156,6 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
     .pipe(
       Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
     );
-  // Built into the caller's scope: `Effect.provide` would close the socket once `make` returns.
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
@@ -174,7 +170,6 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
   return { client, environmentId: EnvironmentId.make(descriptor.environmentId), projectId };
 });
 
-// Some providers stream only reasoning, so any streaming text item counts.
 const streamingItem = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.find(
     (item) => (item.type === "assistant_message" || item.type === "reasoning") && item.streaming,
@@ -198,13 +193,11 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
       instanceId: ProviderInstanceId.make(options.provider),
       model: options.model,
     },
-    // The prompt needs no tools; approval-required keeps a stray call from acting.
     runtimeMode: "approval-required",
     interactionMode: "default",
     workspaceStrategy: { type: "root" },
     initialMessage: { text: STREAM_PROMPT, attachments: [] },
   });
-  // A failed or interrupted window must not leave a provider turn running.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       const after = yield* client["orchestration.getThreadProjection"]({ threadId });
@@ -239,7 +232,6 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
   yield* evaluate("__t3RenderCounterStart()");
   yield* Effect.sleep(`${options.windowSeconds} seconds`);
   const report = yield* decodeReport(yield* evaluate("JSON.stringify(__t3RenderCounterStop())"));
-  // An in-view streaming thread must commit; out-of-view streaming may commit nothing.
   if (report.commits === 0 && Option.isNone(route))
     return yield* new MeasureError({
       message: `Run ${run}: no React commits in the window. Check the device for a red box.`,
@@ -255,7 +247,6 @@ const reloadAndOpen = Effect.fn("measure.reloadAndOpen")(function* (
   options: Options,
   route: string,
 ) {
-  // A link to an already-open screen only refocuses it, so each run starts from a reload.
   yield* Effect.scoped(
     Effect.flatMap(connectInspector(options.metro), (evaluate) =>
       evaluate("__t3RenderCounterReload()"),
@@ -325,7 +316,6 @@ const formatTable = (reports: ReadonlyArray<RenderReport>) => {
     "|---|---:|",
     `| renders | ${totals((r) => r.totalRenders)} |`,
     `| commits | ${totals((r) => r.commits)} |`,
-    // Provider pace sets how many commits land in the window; per-commit cost compares across runs.
     `| renders per commit | ${totals((r) => Math.round(r.totalRenders / Math.max(r.commits, 1)))} |`,
     "",
     ...medianTable("Component", reports, (r) => r.components, 20),
@@ -388,7 +378,6 @@ const command = Command.make(
         `run ${run}: ${report.totalRenders} renders in ${report.commits} commits${stillStreaming === false ? " (warning: streaming ended inside the window)" : ""}`,
       );
       reports.push(report);
-      // Let the interrupted turn settle so the next run starts from a quiet app.
       yield* Effect.sleep("3 seconds");
     }
     yield* Console.log(formatTable(reports));

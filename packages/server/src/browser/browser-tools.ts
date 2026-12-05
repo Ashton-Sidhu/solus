@@ -37,15 +37,6 @@ import { discoverBrowserTargets } from './target-scanner'
 import { servedPages } from './served-pages'
 import { currentPersonKey } from '../vault/acting-scope'
 
-/**
- * The agent's half of the browser domain.
- *
- * Every verb addresses a *page*, never an engine, so an agent drives exactly
- * what the user is looking at rather than a private second browser. None of
- * them requires approval: browser browsing is sanctioned infrastructure, which
- * is the amendment to AGENTS.md rule 10 this feature carries (see
- * `docs/plans/cross-platform-visual-qa.md` §7).
- */
 
 const log = createLogger('browser', 'browser-tools.ts')
 
@@ -53,31 +44,14 @@ const PRESET_IDS = DEVICE_PRESETS.map((preset) => preset.id).join(', ')
 
 type BrowserToolFields = NonNullable<AgentTool['inputFields']>
 
-/**
- * How long any browser verb may take before it is treated as never answering.
- *
- * A verb that fails tells the agent something; a verb that hangs tells it
- * nothing, and the turn simply stops — no error, no event, nothing in the
- * transcript. Every individual step below already has its own timeout; this is
- * the backstop that makes "the agent waits forever" unreachable no matter which
- * step is at fault.
- */
 const VERB_DEADLINE_MS = 30_000
-/** Waiting is this verb's whole job, so it is allowed to outlast the backstop. */
 const WAIT_DEADLINE_MS = 90_000
 
-/** Declares one browser verb with its own input type. Nothing here approves:
- *  the whole domain is auto-allowed, so the flag is set once rather than
- *  repeated and eventually mistyped. */
 function browserTool<Fields extends BrowserToolFields>(spec: {
   name: string
   description: string
   inputFields: Fields
   deadlineMs?: number
-  /** The page this verb works in, when it works in one: the host marks it as in
-   *  use for the length of the call (ADR 0024). Declared per verb rather than
-   *  sniffed off the input, because `browser_close` carries a page id and is
-   *  not use of it. */
   pageOf?: (input: z.output<z.ZodObject<Fields>>) => string
   execute: (
     input: z.output<z.ZodObject<Fields>>,
@@ -92,18 +66,10 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
     requiresApproval: false,
     execute: async (input, context) => {
       let timer: ReturnType<typeof setTimeout> | undefined
-      // SAFETY: `executeAgentTool` parses the call against these exact fields
-      // before dispatching, so this is the tool's own validated input type.
       const parsed = input as z.output<z.ZodObject<Fields>>
-      // Released in the `finally` below so a verb that threw or timed out cannot
-      // leave the page unclosable. Taken inside the `try`, because
-      // `browserRegistry()` throws on a host with no browser domain and that has
-      // to reach the agent as a tool result.
       let releaseAgentUse: (() => void) | null = null
       try {
         if (spec.pageOf) {
-          // The run acts as its person, so it drives only pages in that person's
-          // jar (docs/plans/member-isolation.md §6).
           browserRegistry().assertDrivableBy(spec.pageOf(parsed), currentPersonKey())
           releaseAgentUse = browserRegistry()
             .beginAgentUse(spec.pageOf(parsed), spec.name, context.sessionId())
@@ -139,8 +105,6 @@ function fail(text: string): AgentToolResult {
   return { ok: false, text }
 }
 
-/** Which size the caller asked for. A preset wins when both are given: it
- *  carries touch and pixel ratio the two numbers cannot. */
 function viewportRequestFrom(input: {
   preset?: string | undefined
   orientation?: BrowserOrientation | undefined
@@ -176,8 +140,6 @@ function describePage(page: BrowserPage): string {
   if (page.zoomFactor && page.zoomFactor !== 1) lines.push(`  zoom: ${Math.round(page.zoomFactor * 100)}%`)
   const download = page.downloads?.at(-1)
   if (download) lines.push(`  last download: ${download.fileName} (${download.sizeBytes} bytes)`)
-  // The one page state that makes every other verb fail, so it is stated where
-  // an agent reads the page rather than discovered by a refused command.
   if (page.devToolsOpen) {
     lines.push('  devtools: open — the user is inspecting this page, so it cannot be driven until they close it')
   }
@@ -193,7 +155,6 @@ export const browserStatusAgentTool = browserTool({
     + 'opens as one of them.',
   inputFields: {},
   execute: async () => {
-    // Only the pages this run can drive: those in its person's jar.
     const personKey = currentPersonKey()
     const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey)
     const targets = await discoverBrowserTargets()
@@ -212,14 +173,6 @@ export const browserStatusAgentTool = browserTool({
   },
 })
 
-/**
- * The run's person's profiles in the projects behind the discovered targets.
- *
- * Taken off the scan rather than from a parameter, for the same reason
- * attribution is: the agent knows a URL, and the host knows which project serves
- * it and which identities that project has signed in. A project with only its
- * automatic profile is left out — there is nothing there to choose between.
- */
 function describeProfiles(personKey: string, targets: BrowserDiscoveredTarget[]): string {
   const roots = [...new Set(targets.flatMap((target) => (target.projectRoot ? [target.projectRoot] : [])))]
   const lines: string[] = []
@@ -260,33 +213,23 @@ export const browserOpenAgentTool = browserTool({
     ),
   },
   execute: async (input, context) => {
-    // Attribution comes off the scan rather than the caller: the agent knows a
-    // URL, the host knows which worktree is serving it.
     const match = (await discoverBrowserTargets()).find((found) => samePort(found.url, input.url))
     const target: BrowserTarget = { kind: 'url', url: input.url }
     if (match?.worktreePath) target.worktreePath = match.worktreePath
     if (match?.branch) target.branch = match.branch
     if (match?.projectRoot) target.projectRoot = match.projectRoot
 
-    // An agent that opens a page is usually working where the user can watch,
-    // so the page is shown unless the agent says the check is background work.
     const request: BrowserOpenRequest = { target, requestSurface: input.show !== false }
     if (input.preset) request.presetId = input.preset
     if (input.orientation) request.orientation = input.orientation
     if (input.appearance) request.appearance = input.appearance
     if (input.label) request.label = input.label
-    // The project's chosen default when the agent named none, and a refusal when
-    // it named one this project does not have — resolved before the page exists.
-    // The page opens in the run's person's jar; the host's own work gets an unsaved one.
     const personKey = currentPersonKey()
     request.profileId = profileForOpen(personKey, target.projectRoot, input.profile)
 
-    // The session rides along so a client shows the page beside that session's
-    // conversation only, not over whichever one the user is reading.
     const sessionId = context.sessionId()
     const page = browserRegistry().open(request, personKey, sessionId)
     browserRegistry().noteAgentUse(page.browserPageId, 'browser_open', sessionId)
-    // A page on a server this session started closes when that server stops for good.
     if (sessionId) void servedPages().follow(page.browserPageId, page.url, sessionId)
     return ok(`${describePage(page)}\n\nUse browser_snapshot with this browserPageId to see it.`)
   },
@@ -297,10 +240,6 @@ export const browserCloseAgentTool = browserTool({
   description: 'Close a browser page. Do this for pages you opened and no longer need.',
   inputFields: { browserPageId: z.string() },
   execute: async (input, context) => {
-    // No `pageOf`: tidying up a page is not use of it. The close is forced when
-    // the page is this session's own — asking a user to confirm an agent's own
-    // cleanup would be a prompt about nothing — and refused when another
-    // session is in the middle of driving it.
     const registry = browserRegistry()
     registry.assertDrivableBy(input.browserPageId, currentPersonKey())
     const user = registry.get(input.browserPageId)?.agentUse?.sessionId
@@ -404,13 +343,7 @@ export const browserSnapshotAgentTool = browserTool({
     if (input.maxElements !== undefined) options.maxElements = input.maxElements
     const snapshot = await browserRegistry().snapshot(input.browserPageId, options)
     const { text, assetId, image } = await renderSnapshot(snapshot)
-    // Filing happens against the asset the snapshot already wrote, never a
-    // second capture: two pictures of "the same" moment are two moments.
     const filed = assetId ? await fileCapture(input, assetId, snapshot, context) : null
-    // The capture is published to the conversation here rather than left to the
-    // agent's reply. A visual check the person who asked for it cannot see is
-    // half a check, and asking the model to remember to paste a link would make
-    // whether they see it depend on the model.
     if (assetId) {
       context.emit({
         type: 'browser_snapshot_captured',
@@ -434,13 +367,6 @@ export const browserSnapshotAgentTool = browserTool({
   },
 })
 
-/**
- * File a snapshot the caller asked to keep.
- *
- * A failed attach must not fail the snapshot: the agent looked at the page, and
- * that answer is still worth having. The problem is reported in the result text
- * instead, where the agent can act on it — usually by connecting GitHub.
- */
 async function fileCapture(
   input: { attach_to_issue_id?: string | undefined; attach_to_pr_number?: number | undefined; caption?: string | undefined },
   assetId: string,
@@ -460,8 +386,6 @@ async function fileCapture(
   }
 }
 
-/** A pull request is addressed by number plus the checkout it belongs to — the
- *  session's own working directory, because that is the one the agent is in. */
 function evidenceTargetFrom(
   input: { attach_to_issue_id?: string | undefined; attach_to_pr_number?: number | undefined },
   context: AgentToolContext,
@@ -505,7 +429,6 @@ export const browserRecordStopAgentTool = browserTool({
     ),
     caption: z.string().optional().describe('What the recording shows. Defaults to the page and its viewport.'),
   },
-  // Saving and uploading up to 50 MB can outlast the default backstop.
   deadlineMs: 180_000,
   pageOf: (input) => input.browserPageId,
   execute: async (input, context) => {
@@ -515,8 +438,6 @@ export const browserRecordStopAgentTool = browserTool({
     if (input.caption) request.caption = input.caption
     const result = await stopAndFileRecording(browserRecorder(), request, await toolAgentAttribution({ sessionId: context.sessionId(), agentProvider: context.provider }))
     const { recording } = result
-    // Published here, not left to the reply, for the reason browser_snapshot
-    // publishes its capture: the user must see it whatever the model writes.
     context.emit({
       type: 'browser_recording_captured',
       recording: recording.chat?.sessionId === context.sessionId()
@@ -719,7 +640,6 @@ export const browserDialogAgentTool = browserTool({
     accept: z.boolean().describe('True accepts (OK), false dismisses (Cancel).'),
     promptText: z.string().optional().describe('The text a prompt returns when accepted.'),
   },
-  // Not `pageOf`: the action that opened the dialog can still be in use of the page.
   execute: async (input) => {
     const answer: BrowserDialogAnswer = { accept: input.accept }
     if (input.promptText !== undefined) answer.promptText = input.promptText
@@ -750,15 +670,6 @@ function isFile(path: string): boolean {
   }
 }
 
-/**
- * A snapshot as an agent should receive it: the image in the result, so it
- * looks at the page in the same call, and the structure inline. The image is
- * also on disk, in the asset store evidence publishes from; a capture too large
- * for a tool result is read from there.
- *
- * The stored id comes back with the text because the conversation needs it too:
- * the caller publishes it so the user sees the same capture the agent did.
- */
 async function renderSnapshot(
   snapshot: BrowserSnapshot,
 ): Promise<{ text: string; assetId: string | null; image: AgentToolImage | null }> {
@@ -767,16 +678,11 @@ async function renderSnapshot(
     `viewport ${snapshot.viewport.width}×${snapshot.viewport.height} @${snapshot.viewport.deviceScaleFactor}x `
     + `(${viewportLabel(snapshot.viewport)}, ${snapshot.viewport.orientation}), appearance ${snapshot.appearance}`,
   ]
-  // First, because each one says the rest of the result may not be the page
-  // the agent wants to judge.
   lines.push(...snapshotWarnings(snapshot), `visible text: ${snapshot.visibleText || '(none)'}`)
   let assetId: string | null = null
   let image: AgentToolImage | null = null
 
   if (snapshot.screenshot) {
-    // Logged like the registry's own stages: this write is the last thing a
-    // snapshot does, so without a line here a stall in the asset store looks
-    // exactly like a stall in the capture.
     const startedAt = Date.now()
     const stored = await writeAssetUpload({
       name: `browser-${snapshot.browserPageId}.png`,
@@ -790,16 +696,11 @@ async function renderSnapshot(
       ms: Date.now() - startedAt,
     })
     assetId = stored.id
-    // The user gets the same capture as a card in the conversation, published
-    // by the caller — so nothing here asks the model to remember to show it.
     image = await agentToolImageFromDataUrl(snapshot.screenshot)
     const path = await agentReadablePath(join(dataDir(), 'assets', stored.id))
     lines.push(image ? `screenshot: attached to this result, scaled down; full resolution saved at ${path}` : `screenshot: ${path}  (too large to attach; read this path to look at it)`)
   }
 
-  // Between the picture and the structure on purpose: a page can look correct
-  // and take four seconds to paint, and the numbers that say so are the ones a
-  // screenshot can never carry.
   const vitals = snapshot.vitals ? describeVitals(snapshot.vitals) : ''
   if (vitals) lines.push(`web vitals: ${vitals}`)
 
@@ -831,7 +732,6 @@ async function renderSnapshot(
   return { text: lines.join('\n'), assetId, image }
 }
 
-/** The reasons a snapshot may not show the page as it is. */
 function snapshotWarnings(snapshot: BrowserSnapshot): string[] {
   const warnings: string[] = []
   if (snapshot.loading) warnings.push('state: the document is still loading.')
@@ -849,8 +749,6 @@ function snapshotWarnings(snapshot: BrowserSnapshot): string[] {
   return warnings
 }
 
-/** What covers more than half of the elements, when one thing does: a
- *  loading screen or a modal in front of the page, rather than one tooltip. */
 function commonCover(elements: BrowserSnapshot['elements']): string | null {
   const counts = new Map<string, number>()
   for (const element of elements) {
@@ -860,7 +758,6 @@ function commonCover(elements: BrowserSnapshot['elements']): string | null {
   return null
 }
 
-/** What a navigation reached, in the words the next step needs. */
 function describeSettle(browserPageId: string, action: string, settle: BrowserSettleResult): string {
   const lines = [
     `Navigated ${browserPageId} (${action}). Now at ${settle.url} — ${settle.title || '(untitled)'}.`,
@@ -875,15 +772,6 @@ function describeSettle(browserPageId: string, action: string, settle: BrowserSe
   return lines.join('\n')
 }
 
-/**
- * The page's load timings, in the vocabulary an agent already knows.
- *
- * Named metrics rather than raw fields, because "LCP 2400ms" is a fact the model
- * can weigh against a published threshold while "largestContentfulPaint: 2400"
- * is a number it has to be told the meaning of. Absent metrics are simply left
- * out — a page still loading has no load time, and printing a zero would be a
- * measurement nobody took.
- */
 function describeVitals(vitals: BrowserWebVitals): string {
   const parts: string[] = []
   if (vitals.ttfbMs !== undefined) parts.push(`TTFB ${vitals.ttfbMs}ms`)
@@ -894,8 +782,6 @@ function describeVitals(vitals: BrowserWebVitals): string {
   return parts.join(', ')
 }
 
-/** Two URLs name the same dev server when they name the same port — which is
- *  what `localhost` versus `127.0.0.1` versus a LAN address all come down to. */
 function samePort(a: string, b: string): boolean {
   try {
     return new URL(a).port === new URL(b).port

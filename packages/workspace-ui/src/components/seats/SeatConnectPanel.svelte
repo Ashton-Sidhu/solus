@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * One provider seat on one host: its state, the relayed login while it waits
-   * on the browser, and the pasted-credential fallback. The settings row and the
-   * conversation card both mount this, so a member sees one flow everywhere.
-   */
   import type { SeatProvider } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { ExternalLink as ExternalLinkIcon } from "@lucide/svelte";
@@ -16,14 +11,9 @@
   interface Props {
     serverId: string;
     provider: SeatProvider;
-    /** The card focuses its field; a settings row does not steal focus. */
     autofocus?: boolean;
-    /** A small connection action beside the composer. */
     compact?: boolean;
-    /** `/login`: a connected seat also offers a new sign-in over it. */
     signInAgain?: boolean;
-    /** The model picker's connect panel: its sign-in words on a dark button that
-     *  says it opens a browser, and "Paste a token" beside it. */
     signInLabel?: string;
   }
 
@@ -58,7 +48,6 @@
       {autofocus}
     />
   {:else if provider === "antigravity" && (action !== "disconnect" || signInAgain)}
-    <!-- Four ways in, two of which need a Google Cloud project: one form, not a button and a token field. -->
     <AntigravitySignIn
       {serverId}
       startLabel={action === "disconnect" ? "Sign in again" : action === "switch" ? "Switch account" : action === "reconnect" ? `Reconnect ${label}` : `Connect ${label}`}
@@ -67,7 +56,6 @@
   {:else if action !== "disconnect" || signInAgain}
     <div class="flex flex-wrap items-center {signInLabel ? 'gap-3' : 'gap-2'}">
       {#if signInLabel}
-        <!-- The relayed sign-in opens the provider's page in this device's browser. -->
         <Button class="bg-foreground text-background hover:bg-foreground/85 pointer-coarse:min-h-11" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider)}>
           <ExternalLinkIcon aria-hidden="true" />{busy ? "Starting…" : action === "reconnect" ? `Reconnect ${label}` : signInLabel}
         </Button>

@@ -37,7 +37,6 @@ export type WorkspaceOpenUnavailableReason =
 export interface WorkspaceOpenState {
   isLocal: boolean
   isLoading: boolean
-  /** The installed apps of a host could not be read. */
   hasToolsError: boolean
   hasDesktop: boolean
   canOpenTerminal: boolean
@@ -182,11 +181,6 @@ function remoteWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskt
   }
 }
 
-/**
- * Resolves what apps and terminal actions can open a path on `serverId`.
- * GUI editors and terminal apps come from `hosts.device` (this machine);
- * terminal editors (Vim, Neovim, Helix, Emacs) come from the session's host.
- */
 export function workspaceOpenState(serverId: string | undefined, options: { readTools?: boolean } = {}): WorkspaceOpenState {
   const readTools = options.readTools ?? true
   const hasDesktop = !!hosts.device?.hasDesktopHandlers
@@ -230,11 +224,6 @@ function targetLocation(state: WorkspaceOpenState): WorkspaceTargetLocation | nu
   return location
 }
 
-/**
- * Whether a remote GUI editor opens through its SSH link, which names one
- * folder. The desktop app runs the editor's own command instead when this
- * device has it, and the command takes every folder of the session.
- */
 export function workspaceEditorOpensByLink(state: WorkspaceOpenState, editor: DetectedEditor | undefined): boolean {
   return !editor?.isTerminal && !(state.hasDesktop && editor?.binPath)
 }
@@ -344,7 +333,6 @@ export async function openWorkspaceEditor(input: {
   const editor = state.editors.find((item) => item.id === input.editorId)
   if (!editor) return false
 
-  // A link names one folder; more than one goes to the editor's command on the desktop app.
   const opensByLink = !state.isLocal && workspaceEditorOpensByLink(state, editor)
   if (!state.isLocal && !editor.isTerminal && (opensByLink || input.filePaths.length === 1)) {
     const linkKind = input.isFolder === undefined ? undefined : input.isFolder ? 'folder' : 'file'

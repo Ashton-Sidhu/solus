@@ -4,13 +4,8 @@
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
   import type { VersionActions } from "./lib/version-actions.svelte";
 
-  /**
-   * The owner's yes before a version is made active, under the row that asked
-   * for it: what runs from now, and that the app's data is not rewound.
-   */
   interface Props {
     actions: VersionActions;
-    /** The row that asked: only that row shows the question. */
     rowKey: string;
     target: number;
     live: number | null;
@@ -21,7 +16,6 @@
 </script>
 
 {#if actions.confirming === rowKey}
-  <!-- A warning callout band, not a tinted card: the question, then its two answers. -->
   <div role="group" aria-label={question.title} data-testid="app-activation-confirm">
     <MarkdownAlert alertType="warning">
       {#snippet content()}

@@ -20,18 +20,12 @@
 
   interface Props {
     task: Issue;
-    /** Why each field editor is disabled (`taskFieldLocks`). */
     locks: TaskFieldLocks;
-    /** Each save answers false when the provider refused the change. */
     onSaveTitle: (title: string) => Promise<boolean>;
     onSaveBody: (body: string) => Promise<boolean>;
-    /** What the move menu offers (`taskMoveGroups`). */
     moveGroups: TaskMoveGroup[];
     onMove: (target: IssueMoveTarget) => void;
     onSavePriority: (priority: IssuePriority | null) => void;
-    /** The folded rung's stand-in for the rail: the task's facts as a list
-     *  under the title, as the pull request page draws them. Absent wherever
-     *  the rail's column is actually on screen. */
     facts?: Snippet;
   }
 
@@ -46,8 +40,6 @@
     facts,
   }: Props = $props();
 
-  // The description reuses the document editor so a task can embed @files,
-  // /skills, #plans, %docs and !PRs; refs round-trip through the saved markdown.
   const session = getSurfaceContext();
   const agentContext = getAgentContext();
   const editorProvider = $derived<AgentId>(
@@ -60,12 +52,8 @@
 
   let titleDraft = $state(untrack(() => task.title));
   let bodyDraft = $state(untrack(() => task.body));
-  // The body editor completes @ and # references against the workspace; a
-  // client without one (the cloud console) reads the body and edits the rest.
   const canEditBody = $derived(locks.body === null && !!session.workspace);
   let bodyEditor: DocumentPromptEditor | undefined = $state();
-  // Re-seed when the route swaps to another task: the same component instance
-  // is reused, so drafts must follow the id rather than the mount.
   let seededId = untrack(() => task.id);
   $effect(() => {
     if (task.id === seededId) return;
@@ -74,9 +62,6 @@
     bodyDraft = task.body;
   });
 
-  // The provider takes the change before the task does, so each draft stays on
-  // screen while the write is on its way. A refused write puts the task's own
-  // value back: the page must not show text the provider does not have.
   async function commitTitle() {
     const next = titleDraft.trim();
     if (!next || next === task.title) {
@@ -87,8 +72,6 @@
     titleDraft = task.title;
   }
 
-  // Reads the editor itself rather than the draft: `onValueChange` is
-  // debounced, so the last keystrokes before the blur may not be in it yet.
   async function commitBody() {
     const next = bodyEditor?.getMarkdown() ?? bodyDraft;
     bodyDraft = next;
@@ -98,13 +81,6 @@
   }
 </script>
 
-<!-- Status and priority are the two facts in this row that are also decisions,
-     so they are the menus that make them. The negative inline margin keeps each
-     label optically where it sat as plain text while giving the control a
-     padded hit area, and a task whose provider will not take a change of the
-     priority keeps the label and loses only the affordance. The row is workspace chrome, so it
-     sets `text-workspace-chrome` once and every label and control in it
-     inherits the one size. It wraps in a narrow pane. -->
 <div class="flex flex-wrap items-center gap-x-[13px] gap-y-1 pb-[11px] text-workspace-chrome">
   <TaskStatusMenu
     groups={moveGroups}
@@ -116,8 +92,6 @@
         class="inline-flex items-center gap-1.5"
         style="color:{statusTextColor(task.category)}"
       >
-        <!-- The class carries the size, not the attributes: a CSS width beats
-             the presentation attribute, which is what lets the glyph step. -->
         <svg
           width="13"
           height="13"
@@ -198,10 +172,6 @@
   </div>
 {/if}
 
-<!-- The description is edited where it is read, like the title above it: no
-     edit mode, no Save or Cancel. It saves when focus leaves it. The editor and
-     the rendered body both use the prose style, so reading and editing are one
-     surface. -->
 <div class="task-description-prose pt-[18px]">
   {#if canEditBody}
     <DocumentPromptEditor

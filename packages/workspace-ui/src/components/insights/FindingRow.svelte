@@ -1,14 +1,8 @@
 <script lang="ts">
   import { ChevronRight } from "@lucide/svelte";
 
-  /**
-   * One line of a reading: an icon in a tinted badge, a title, and a detail.
-   * With `onOpen` it is a way into the trace; without, a statement that stays
-   * text. The findings and the result draw every line with it.
-   */
   interface Props {
     icon: typeof ChevronRight;
-    /** The tint. Null is grey: the line is information, not a verdict. */
     color: string | null;
     title: string;
     detail: string;

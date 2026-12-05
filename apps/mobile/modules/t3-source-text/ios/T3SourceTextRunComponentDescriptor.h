@@ -11,4 +11,4 @@ using T3SourceTextRunComponentDescriptor =
 
 void T3SourceTextRunSpec_registerComponentDescriptorsFromCodegen(
     std::shared_ptr<const ComponentDescriptorProviderRegistry> registry);
-} // namespace facebook::react
+}

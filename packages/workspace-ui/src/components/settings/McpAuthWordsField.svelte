@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * A server's OAuth scopes, or a `headers` server's header names, in its row
-   * (docs/plans/mcp-add-server.md): the words, and Edit to change them in
-   * place. Scopes can go back to the ones the server names. New header names
-   * remove every person's values for the old ones, so the form says so.
-   */
   import { tick } from "svelte";
   import { parseHeaderNames, parseScopes } from "@solus/contracts/integrations/auth-choice";
   import type { Integration } from "@solus/contracts/integration-types";

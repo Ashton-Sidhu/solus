@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * One provider in the Agents step: the 20 px mark slot, its name and a line
-   * when there is something to do or a failure to read, and the 120 px trailing
-   * slot with its status as an icon (its words for a screen reader only) or its
-   * action. A sign-in
-   * that waits on the browser expands under the row.
-   */
   import type { Snippet } from "svelte";
   import { Check as CheckIcon, Clock as WaitingIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { SetupAgent } from "@solus/contracts/types";

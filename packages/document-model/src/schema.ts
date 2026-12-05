@@ -11,19 +11,8 @@ import { ArtifactEmbed, HtmlBlock, MermaidBlock } from './blocks'
 import { PersonReference } from './person-reference'
 import { Callout } from './callout'
 
-/**
- * The version of the document schema below. A client and a host that share a
- * document must agree on it: a schema that does not know a node or a mark
- * deletes that content. Change it whenever a node, a mark, or an attribute is
- * added, removed, or renamed.
- */
 export const DOCUMENT_SCHEMA_VERSION = 3
 
-/**
- * Node views the editor puts on the markdown schema's own nodes. Each one must
- * extend the node it replaces (`FrontMatter.extend({ addNodeView })`), so the
- * schema and the markdown stay the ones defined here.
- */
 export interface MarkdownNodeViews {
   frontMatter?: Node
   codeBlock?: Node
@@ -32,7 +21,6 @@ export interface MarkdownNodeViews {
   callout?: Node
 }
 
-/** Node views for the blocks only a work or a plan has. */
 export interface DocumentBlockViews {
   personReference?: Node
   artifactEmbed?: Node
@@ -48,12 +36,6 @@ function viewOr(base: Node, view: Node | undefined): Node {
   return view
 }
 
-/**
- * The rich markdown schema: prose, lists, tables, code, images, callouts,
- * front matter.
- * Every rich editor reads and writes markdown through it. Editor behaviour —
- * undo, drop cursor, shortcuts, placeholders — is added by the editor.
- */
 export function markdownExtensions(views: MarkdownNodeViews = {}): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -76,8 +58,6 @@ export function markdownExtensions(views: MarkdownNodeViews = {}): AnyExtension[
   ]
 }
 
-/** The schema of a work or a plan: the markdown schema and its custom blocks.
- *  The host converts work content with exactly this list. */
 export function documentExtensions(views: DocumentNodeViews = {}): AnyExtension[] {
   return [
     ...markdownExtensions(views),

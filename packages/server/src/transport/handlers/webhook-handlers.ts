@@ -19,10 +19,8 @@ import { sendTestDelivery } from '../../execution/webhooks/test-delivery'
 import type { WebhookService } from '../../execution/webhooks/webhook-service'
 import { answerSecretRequest } from '../../execution/sessions/secret-requests'
 
-/** What the host's link says about webhooks (plan §2.3): the hold switch is stored in Solus Cloud. */
 export interface WebhookLinkSettings {
   linked(): boolean
-  /** Null while the host is not linked. */
   holdWhileOffline(): boolean | null
   setHoldWhileOffline(hold: boolean): Promise<void>
 }
@@ -30,16 +28,10 @@ export interface WebhookLinkSettings {
 export interface WebhookHandlerDeps {
   webhooks: WebhookService
   actions: WebhookActionRunner
-  /** Send test gives its signed request to the same receiver as a real delivery. */
   receiver: WebhookReceiver
   link: WebhookLinkSettings
 }
 
-/**
- * RPC surface of webhooks (docs/plans/webhooks.md §5). A call that names a
- * webhook passed the gate with the role it needs; a list holds only what the
- * caller may see. The token goes to the owner only.
- */
 export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandlerDeps): void {
   const { webhooks, actions, receiver, link } = deps
 
@@ -91,7 +83,6 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
     let verification: WebhookDryRunResult['verification'] = null
     if (request.webhookId && sample.verify) {
       const webhook = await loadWebhook(request.webhookId)
-      // Only a person who may edit the webhook tests a request against its secret.
       const role = webhook ? roleOf(ctx.actor, { kind: 'webhook', id: webhook.id, ownerKey: webhook.ownerKey, organizationId: webhook.organizationId, acl: [] }) : 'none'
       if (!webhook || (role !== 'owner' && role !== 'editor')) throw new Error('That webhook does not exist.')
       verification = await verifyRequest(webhook.verification, data, { secret: verificationSecretOf(readWebhookSecrets(webhook.id)), now: Date.now() })
@@ -99,7 +90,6 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
     return { verification, actions: actions.dryRun(request.actions, data) }
   })
 
-  // The answer of a `secret` card (plan §3.6). It never passes through respondQuestion.
   server.register('secretRequestAnswer', async ([sessionId, questionId, values]) => answerSecretRequest(sessionId, questionId, values))
 
   server.register('hostWebhookSettingsRead', async () => hostSettings())

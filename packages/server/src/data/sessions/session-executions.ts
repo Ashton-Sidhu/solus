@@ -38,7 +38,6 @@ export async function readSessionExecution(organizationId: string, sessionId: st
   return row ? sessionExecutionSchema.parse(JSON.parse(row.execution)) : null
 }
 
-/** The runner advances a revision. Copies can arrive twice or out of order. */
 export async function writeSessionExecution(
   organizationId: string, sessionId: string, toolId: string, execution: SessionExecution, db: Db = getDatabase(),
 ): Promise<boolean> {
@@ -52,7 +51,6 @@ export async function writeSessionExecution(
   return result.changes > 0
 }
 
-/** On boot, only this runner can settle work it left open. */
 export async function interruptOwnSessionExecutions(at: number): Promise<void> {
   const rows = rowSchema.extend({ organization_id: z.string() }).array().parse(await getDatabase().all(sql`
     SELECT saved.session_id, saved.tool_id, saved.organization_id, saved.execution

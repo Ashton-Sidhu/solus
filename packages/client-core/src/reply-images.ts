@@ -22,8 +22,6 @@ export function replyImage(href: string, alt = ''): ReplyImage {
   return { href, label: name || alt || 'Image', format: mediaTypeFor(path)?.mime.split('/')[1]?.toUpperCase() ?? 'IMAGE' }
 }
 
-/** A tool's images as their asset references, one per picture. The host signs
- *  each URL when the picture is on screen, so this holds for a remote host. */
 export function toolResultImages(images: readonly ToolResultImage[] | undefined): ReplyImage[] {
   const distinct = new Map(images?.map((image) => [image.assetId, image]))
   return [...distinct.values()].map((image, index) => ({
@@ -40,7 +38,6 @@ interface ImageReference {
   isEmbed: boolean
 }
 
-/** Positions let mobile replace image embeds without touching matching code examples. */
 function imageReferences(markdown: string): ImageReference[] {
   if (!markdown.includes('![') && !/\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)\b/i.test(markdown)) return []
   const root = parser.parse(markdown)
@@ -65,7 +62,6 @@ function imageReferences(markdown: string): ImageReference[] {
   return images
 }
 
-/** The gallery reads references while the assistant text keeps its own presentation. */
 export function replyImages(markdown: string): ReplyImage[] {
   const seen = new Set<string>()
   return imageReferences(markdown).flatMap(({ image }) => {
@@ -75,7 +71,6 @@ export function replyImages(markdown: string): ReplyImage[] {
   })
 }
 
-/** Native Markdown draws ordinary file links as chips, including in lists and tables. */
 export function imageFileChips(markdown: string): string {
   if (!markdown.includes('![')) return markdown
   const images = imageReferences(markdown).filter((reference) => reference.isEmbed)
@@ -113,7 +108,6 @@ function collectSpacedImages(node: Root | RootContent, markdown: string, images:
 type ReplyImageMessage = { content: string } | { text: string }
 const cache = new WeakMap<ReplyImageMessage, { source: string; result: ReplyImage[] }>()
 
-/** Cache per message, including the current source while a Svelte message mutates. */
 export function messageReplyImages(message: ReplyImageMessage): ReplyImage[] {
   const source = 'content' in message ? message.content : message.text
   const prior = cache.get(message)

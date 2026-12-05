@@ -16,14 +16,7 @@
 
   const session = getWorkspaceContext();
 
-  // A chat surface names the session it shows; the tab rendering that session
-  // is the workspace's answer, not the route's. Read off this surface's own
-  // params, not the pane's active surface: a chat surface stays mounted while
-  // another surface of the strip is showing.
   const tabId = $derived(params.sessionId ? (session.tabIdForSession(params.sessionId) ?? null) : null);
-  // A surface whose conversation has no tab has nothing to show, and its close
-  // button nothing to let go of, so it closes. The router has already dropped
-  // it when it is only mid-exit, hence the guard.
   $effect(() => {
     if (tabId || !session.router.pane(paneId)) return;
     const sessionId = params.sessionId;
@@ -42,8 +35,6 @@
     session.addAttachments(files, conversationTabId);
   }
 
-  // The X closes this surface only. The conversation keeps its tab, so it
-  // stays in the sidebar; a never-used split tab is discarded with it.
   function closeConversationPane() {
     session.closeChatSurface();
     requestInputFocus();
@@ -60,8 +51,6 @@
     closeLabel="Close conversation pane"
   >
     {#snippet body()}
-      <!-- Marks the conversation and its bar as one column, so the session
-           action row can hide while this bar is collapsed. -->
       <div class="contents" data-composer-column>
       <div class="flex min-h-0 flex-1 flex-col">
         <LazyConversationView

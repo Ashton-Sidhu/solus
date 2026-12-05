@@ -24,8 +24,6 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
   private val terminalCanvas = TerminalCanvasView(context)
   private val sentText = TerminalSentText()
 
-  // Newer Android can request autofill even with importantForAutofill=no.
-  // Reporting no autofill type keeps terminal input out of credential autofill.
   private val inputView = object : EditText(context) {
     override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
 
@@ -86,9 +84,6 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
       recreateTerminal()
     }
 
-  // Expo sets a batch's props in no fixed order, so the buffer waits for the whole batch:
-  // output fed before the same batch's sharedGrid lands would be drawn, and clipped, at the
-  // previous grid.
   var initialBuffer: String = ""
     set(value) {
       if (field == value) return
@@ -114,10 +109,6 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
 
   var appearanceScheme: String = "dark"
 
-  // The PTY grid shared by every attached client, or empty before the server reports one.
-  // The terminal draws this grid, clamped to the view's own fit (the server's grid lags a
-  // local resize, and read-only observers never constrain it), so its wrapping and cursor
-  // match the PTY; the view's own fit still goes out through onResize.
   var sharedGrid: List<Int> = emptyList()
     set(value) {
       if (field == value) return
@@ -290,7 +281,6 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
     inputView.setPadding(0, 0, 0, 0)
     inputView.setOnEditorActionListener(
       TerminalEnterListener({ readOnly }) {
-        // Enter must send CR: raw-mode TUIs treat LF as Ctrl+J (insert newline).
         onInput(mapOf("data" to "\r"))
       },
     )
@@ -436,8 +426,6 @@ class T3TerminalView(context: Context, appContext: AppContext) : ExpoView(contex
     val suffix = initialBuffer.substring(fedBuffer.length)
     if (suffix.isNotEmpty()) {
       emitResponse(GhosttyBridge.nativeFeed(terminalHandle, suffix.toByteArray(Charsets.UTF_8)))
-      // New output invalidates an active selection (matches the web drawer);
-      // otherwise the copy toolbar drifts out of sync with the grid.
       if (terminalCanvas.hasActiveSelection()) {
         GhosttyBridge.nativeClearSelection(terminalHandle)
         terminalCanvas.resetSelectionState()

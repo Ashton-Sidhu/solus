@@ -8,11 +8,6 @@ import { LOCAL_ORGANIZATION_ID, machineKind } from '../host/machine-kind'
 import { hostUserKey } from '../host/host-user'
 
 export interface PrObserverDependencies {
-  /**
-   * The person the code-host credential belongs to, by user key, or null when no
-   * single person owns it (a shared, attached, or managed machine). Then nothing
-   * is recorded: a provider login is never matched to a person by name.
-   */
   recipient(): string | null
   organizationId(): string
   now?(): number
@@ -26,18 +21,6 @@ interface Pending {
 const pendingSchema = z.object({ review: z.array(z.number()), assigned: z.array(z.number()) })
 const observationSchema = z.object({ pending: z.string(), observed_at: z.number() })
 
-/**
- * Pull request assignments and review requests, recorded from the answers an
- * existing authorized refresh already read (plans/015-notifications-hub.md §5):
- * each new needs-review answer, from a pull request list read or from PR sync's
- * read for the sidebar count. Nothing here asks the code host. Polling cannot
- * see a request made and removed between two answers, and nothing is recorded
- * while no refresh runs. The first answer for a repository is a quiet baseline.
- * The baseline is provider observation state, not a notification journal: it
- * recognizes a request that went away and came back as a new one. The caller
- * passes only complete answers; a failed read never reaches here, so an error
- * never reads as a removal.
- */
 export class PrObserver {
   constructor(private readonly deps: PrObserverDependencies) {}
 
@@ -59,8 +42,6 @@ export class PrObserver {
     if (previousRow) {
       const previous = pendingSchema.parse(JSON.parse(previousRow.pending))
       const organizationId = this.deps.organizationId()
-      // Events are named by the baseline they follow, so an answer recorded but not
-      // yet saved as the new baseline records the same events again: none.
       const since = previousRow.observed_at
       await getDatabase().transaction(async (tx) => {
         for (const [field, kind] of [['review', 'pr.review_requested'], ['assigned', 'pr.assigned']] as const) {
@@ -86,10 +67,6 @@ export class PrObserver {
   }
 }
 
-/**
- * The observer of a personal host, whose code-host credential belongs to the
- * host's user. Any other machine has no single owner of that credential.
- */
 export function hostPrObserver(): PrObserver {
   return new PrObserver({
     recipient: () => machineKind() === 'personal' ? hostUserKey() : null,

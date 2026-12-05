@@ -2,15 +2,8 @@
   import { Square as StopIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
 
-  /**
-   * The Stop of a row of the session's background work, on the row's rail:
-   * every row of that work (`BackgroundWorkRow`, `BackgroundItemRow`) stops
-   * the same way, in the same place, with the same touch target.
-   */
   interface Props {
-    /** What the button does, for a screen reader. */
     label: string;
-    /** The tooltip; the label when not given. */
     title?: string;
     disabled: boolean;
     onclick: () => void;
@@ -29,7 +22,5 @@
   {title}
   data-testid={testid}
 >
-  <!-- The composer's own Stop: a filled square in a thin failure ring, so it
-       reads as Stop at a glance rather than as a rail figure. -->
   <StopIcon class="size-2" fill="currentColor" strokeWidth={0} aria-hidden="true" />
 </Button>

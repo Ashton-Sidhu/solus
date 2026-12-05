@@ -2,13 +2,6 @@ import type { IntegrationPrompt, IntegrationPromptList, IntegrationPromptSignIn 
 import type { Attachment } from '@solus/contracts/types'
 import type { ClipboardAttachmentRef } from '@solus/client-core/attachment-clipboard'
 
-/**
- * The rows of the composer's "MCP Prompt" sheet (docs/plans/mcp-first-class.md
- * §10): the phone's way to the prompts that desktop and web list in the `/`
- * menu. One section for each server, in the order the host gave them, then
- * the servers that wait on the person's sign-in. The search matches the
- * command, the title, the description, and the server's name.
- */
 
 export type McpPromptRow =
   | { kind: 'prompt'; key: string; prompt: IntegrationPrompt }
@@ -37,11 +30,6 @@ export function mcpPromptSections(list: IntegrationPromptList, query: string): M
   return sections
 }
 
-/**
- * The files of an expanded prompt as refs on its host: the host saved them in
- * this conversation's attachment folder, so they join the message without an
- * upload, as a paste of a Solus message does.
- */
 export function promptAttachmentRefs(attachments: readonly Attachment[], hostId: string): ClipboardAttachmentRef[] {
   return attachments.flatMap((attachment) => {
     if (!attachment.hostPath || attachment.type === 'design-selection') return []

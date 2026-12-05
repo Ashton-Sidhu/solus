@@ -21,7 +21,6 @@ class T3ContextChip(
   maximumWidth: Float,
   density: Float
 ) {
-  /** What the chip says: its name, the size beside it, and the glyph that leads it. */
   data class Content(
     val label: String,
     val detail: String = "",
@@ -90,7 +89,6 @@ class T3ContextChip(
   companion object {
     private const val DM_SANS_MEDIUM = "DMSans-Medium"
 
-    /** Matches the iOS chips: DM Sans text gets DM Sans Medium, anything else the platform medium. */
     fun typefaceFor(fontFamily: String): Typeface {
       val fonts = ReactFontManager.getInstance()
       return if (fontFamily.startsWith("DMSans") && DM_SANS_MEDIUM in fonts.customFontFamilies) {
@@ -104,7 +102,6 @@ class T3ContextChip(
       value: String,
       fallback: Int
     ): Int = runCatching {
-      // React Native hex colors put alpha last; Android's parser puts it first.
       val androidColor = if (value.length == 9 && value.startsWith("#")) {
         "#${value.takeLast(2)}${value.substring(1, 7)}"
       } else {

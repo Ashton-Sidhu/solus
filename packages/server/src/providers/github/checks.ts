@@ -141,8 +141,6 @@ function failedAgentCheck(check: CheckItem): boolean {
   return check.conclusion === 'failure' || check.conclusion === 'cancelled' || check.conclusion === 'timed_out'
 }
 
-/** Check runs of pull requests, in documents shared by the repositories of
- *  one account (host-batches.ts). Each context says whether it is required. */
 export const checkRows = new HostBatches<GqlChecksPullRequest>({
   operation: 'PrChecks',
   perDocument: 25,

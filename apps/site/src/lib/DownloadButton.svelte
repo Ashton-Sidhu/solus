@@ -2,9 +2,6 @@
 	import { onMount, type Snippet } from "svelte";
 	import { BREW_COMMAND, DOWNLOADS, SERVER_COMMANDS, SERVER_TARGETS, detectPlatform, type DownloadPlatform } from "./download";
 
-	// The download call to action for the visitor's OS: the desktop app for
-	// macOS, Windows, or Linux. The page is prerendered, so it shows macOS until
-	// the browser reports the platform.
 	let {
 		size = "md",
 		compact = false,
@@ -15,17 +12,11 @@
 		secondary,
 	}: {
 		size?: "sm" | "md" | "lg";
-		/** The nav's short form: one button that says only "Download". */
 		compact?: boolean;
-		/** A line under the button with download links for the other platforms. */
 		showOthers?: boolean;
-		/** A pill that copies the server install command for this OS. */
 		showServer?: boolean;
-		/** On macOS, a second button that copies the Homebrew command. */
 		showBrew?: boolean;
-		/** Alignment of the button and the lines under it, such as "items-start". */
 		class?: string;
-		/** A second button in the same row, such as "Open Solus Cloud". */
 		secondary?: Snippet;
 	} = $props();
 
@@ -77,7 +68,6 @@
 				</a>
 			{/each}
 			{#if showServer}
-				<!-- The server install command for this OS: one click copies it. -->
 				<button
 					type="button"
 					onclick={() => copy(SERVER_COMMANDS[platform].command, "server")}

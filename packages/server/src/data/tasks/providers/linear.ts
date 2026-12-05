@@ -72,6 +72,7 @@ function toTask(issue: z.infer<typeof linearIssueSchema>, workspaceId: string): 
     assignees,
     assignee: assignees[0]?.login,
     assigneeAvatarUrl: assignees[0]?.avatarUrl,
+    ...(issue.creator && { author: { login: issue.creator.name, avatarUrl: issue.creator.avatarUrl ?? undefined } }),
     labels: issue.labels.nodes.map((label) => label.name),
     priority: priorities[issue.priority - 1],
     dueDate: issue.dueDate ?? undefined,
@@ -81,7 +82,6 @@ function toTask(issue: z.infer<typeof linearIssueSchema>, workspaceId: string): 
     updatedAt: Date.parse(issue.updatedAt)
   }
 }
-/** Read the states, members and labels of a team, and keep them for the next write. */
 async function readChoices(teamId: string) {
   const answer = await linearRequest(
     'query($id: String!) { organization { id } team(id: $id) { name states { nodes { id name type position } } members(first: 100) { nodes { id name email avatarUrl } } labels(first: 100) { nodes { id name } } } }',
@@ -101,19 +101,11 @@ async function readChoices(teamId: string) {
   return answer
 }
 type LinearChoices = Awaited<ReturnType<typeof readChoices>>
-/** The choices of each team, for each person, as their last read gave them. */
 const heldChoices = new Map<string, { choices: LinearChoices; readAt: number }>()
-/** A team's states, members and labels change rarely, so a write uses a copy this recent. */
 const CHOICES_KEEP_MS = 10 * 60_000
 function choicesKey(teamId: string): string {
   return `${currentPersonKey() ?? ''}\u0000${teamId}`
 }
-/**
- * The choices a write needs: a recent copy, else one read. A source read
- * calls `readChoices` itself, so its columns are always fresh. A write whose
- * copy lacks what it names reads once more (`hasChoice`): the team may have
- * changed since the copy.
- */
 async function choices(teamId: string, hasChoice: (account: LinearChoices) => boolean = () => true): Promise<LinearChoices> {
   const held = heldChoices.get(choicesKey(teamId))
   if (held && Date.now() - held.readAt < CHOICES_KEEP_MS && hasChoice(held.choices)) return held.choices
@@ -165,7 +157,6 @@ const detailSchema = z.object({
     comments: z.object({ nodes: z.array(commentSchema), pageInfo })
   })
 })
-/** One query: the issue, its comments, and its provider section (history, reactions, links). */
 async function readIssue(
   ref: Extract<IssueRef, { provider: 'linear' }>
 ): Promise<ProviderTaskDetails> {
@@ -192,11 +183,6 @@ async function readIssue(
     providerMetadata: linearProviderData(linearInspectionSchema.parse(data))
   }
 }
-/**
- * One mutation, which answers the issue. It reads nothing first: an issue id
- * is a UUID, so a key of another workspace cannot reach this issue, and
- * Linear refuses the write.
- */
 async function updateIssue(home: LinearHome, input: LinearInput): Promise<ProviderTask> {
   const answer = await linearRequest(
     `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${LINEAR_ISSUE_FIELDS} } } }`,
@@ -275,7 +261,6 @@ export class LinearTeamSource implements TaskSourceAdapter {
   readonly kind = 'linear-team' as const
   async read(source: IssueSource, continuation?: string, held?: SourceReadHeld): Promise<SourceRead> {
     const team = sourceOf(source)
-    // A next page keeps the label and columns of the first, so it reads only the issues.
     const layout = continuation && held ? { label: held.label, columns: held.columns } : await this.layout(team)
     const answer = await linearRequest(
       `query($id: String!, $after: String) { team(id: $id) { issues(first: ${MAX_SOURCE_TASKS}, after: $after, orderBy: updatedAt) { nodes { ${LINEAR_ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`,
@@ -298,7 +283,6 @@ export class LinearTeamSource implements TaskSourceAdapter {
         : null
     }
   }
-  /** The label and columns of a team: always a fresh read, so the columns are current. */
   private async layout(team: LinearSource): Promise<Pick<SourceRead, 'label' | 'columns'>> {
     const account = await readChoices(team.teamId)
     checkWorkspace(account.organization.id, team.workspaceId)

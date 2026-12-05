@@ -3,11 +3,6 @@ import { sameHostPath } from './host-path'
 import { worktreeProjectRoot } from './types'
 import { isInstanceProvider, type ClaudeAutoMemory, type InstanceProvider, type ProviderProjectOverride, type ProviderInstance, type ProviderInstancesSnapshot } from './provider-instances'
 
-/**
- * The same private catalog order, visibility, and picker groups on every client. Custom models remain visible.
- * A person's group choice is written into each profile's `isLegacy`, so every picker that reads the catalog follows it.
- * The catalog starts from the published list, or from the models the agent offers when it reports them (`offeredModelProfiles`).
- */
 export function instanceModelCatalog(
   instance: Pick<ProviderInstance, 'provider' | 'customModels' | 'hiddenModels' | 'modelOrder' | 'modelGroups'>,
   includeHidden = false,
@@ -34,10 +29,6 @@ export function modelProfileForAgent(provider: AgentId, modelId: string | null, 
   return metadata?.modelProfiles?.[modelId] ?? MODEL_PROFILES[provider]?.[modelId]
 }
 
-/**
- * The models an agent offered this account, when it reports them: they are its list, and the
- * published list only labels them. Undefined while the agent has reported nothing.
- */
 export function offeredModelProfiles(metadata: Pick<AgentMetadata, 'modelsOffered' | 'modelProfiles'> | null | undefined): Record<string, ModelProfile> | undefined {
   return metadata?.modelsOffered ? metadata.modelProfiles : undefined
 }
@@ -51,7 +42,6 @@ export function changeModelPreference(instance: ProviderInstance, modelId: strin
   if (action === 'group') {
     const toLegacy = modelProfiles[modelId]?.isLegacy !== true
     const modelGroups = { ...instance.modelGroups }
-    // Store only a choice that differs from the catalog, so a later catalog change still reaches a model the person never moved.
     if (toLegacy === (MODEL_PROFILES[instance.provider]?.[modelId]?.isLegacy === true)) delete modelGroups[modelId]
     else modelGroups[modelId] = toLegacy ? 'legacy' : 'current'
     return { ...instance, modelGroups }
@@ -64,11 +54,6 @@ export function changeModelPreference(instance: ProviderInstance, modelId: strin
   return { ...instance, modelOrder: order }
 }
 
-/**
- * The index of the model that `up` or `down` passes in the full order, or -1 at the end of its group.
- * The picker shows legacy models in their own group, so a move stays among the models of the same
- * group; a move that only passes a model of the other group would change nothing visible.
- */
 export function modelNeighbor(modelProfiles: Record<string, ModelProfile>, order: readonly string[], modelId: string, direction: 'up' | 'down'): number {
   const group = (id: string) => modelProfiles[id]?.isLegacy === true
   const own = group(modelId)
@@ -79,7 +64,6 @@ export function modelNeighbor(modelProfiles: Record<string, ModelProfile>, order
   return -1
 }
 
-/** Project overrides refer to canonical host project roots, shared by their worktrees. */
 export function providerProjectOverride(projects: ProviderProjectOverride[] = [], cwd?: string): ProviderProjectOverride | undefined {
   return cwd ? projects.find((project) => sameHostPath(project.projectRoot, worktreeProjectRoot(cwd))) : undefined
 }
@@ -91,7 +75,6 @@ export function selectedProviderInstance(snapshot: ProviderInstancesSnapshot, pr
   return { instance, enabled: instance ? project?.enabled[instance.id] ?? instance.enabled : false }
 }
 
-/** The selected provider instance whose private catalog this project uses. */
 export function agentProjectInstance(metadata: AgentMetadata, cwd?: string) {
   const { id: provider, instancePreferences: preferences } = metadata
   if (!preferences || (!isInstanceProvider(provider))) return undefined
@@ -99,15 +82,9 @@ export function agentProjectInstance(metadata: AgentMetadata, cwd?: string) {
   return preferences.instances.find((item) => item.id === instanceId)
 }
 
-/** Derive only the chosen project's catalog. The host facts remain unchanged. */
-/** Why an agent the person has not connected on this host is unavailable (`AgentMetadata.needsConnection`). */
+
 export const NOT_CONNECTED_REASON = 'Not connected'
 
-/**
- * The agent's only lack is the person's connection: it is installed and enabled,
- * and connecting it makes it available. The pickers keep it selectable and offer
- * the connect; an agent that is not installed stays disabled.
- */
 export function needsOnlyConnection(agent: AgentMetadata): boolean {
   return agent.needsConnection === true && agent.unavailableReason === NOT_CONNECTED_REASON
 }
@@ -123,9 +100,7 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
   const offered = offeredModelProfiles(metadata)
   const catalog = instanceModelCatalog(instance, false, offered)
   if (!offered) {
-    // Profiles the provider reported live (Codex `model/list`) stay under the instance's catalog.
     if (metadata.modelProfiles) catalog.modelProfiles = { ...metadata.modelProfiles, ...catalog.modelProfiles }
-    // So do the models it reported: a catalog lists only the published and the custom ones.
     catalog.models.push(...metadata.models.filter(({ id }) => !MODEL_PROFILES[provider]?.[id]
       && !instance.hiddenModels.includes(id) && !catalog.models.some((model) => model.id === id)))
   }

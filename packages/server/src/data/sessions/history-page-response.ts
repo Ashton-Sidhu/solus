@@ -41,12 +41,6 @@ function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptio
     + (request.turnItems ? ':items' : '')
 }
 
-/**
- * Shared server-side preparation for `loadSessionPage` on both execution hosts
- * and Solus Cloud: checks cached projected manifests, merges activity, defers
- * heavy tool/artifact bodies, hydrates layouts/turn items, and builds/remembers
- * block manifests.
- */
 export async function prepareHistoryPageResponse(input: {
   manifests: HistoryPageManifests
   providerKey: string

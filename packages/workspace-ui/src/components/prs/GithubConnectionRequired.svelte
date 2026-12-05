@@ -12,12 +12,7 @@
     message?: string;
   } = $props();
 
-  // Where the connection is made is the shell's: the workspace's API access
-  // settings, or the console's connections page.
   const shell = getClientShellContext();
-  // A workspace can hold GitHub on one machine and not another, so it names
-  // the host. The console has one host, whose label is the organization's
-  // name — meaningless beside "Connect GitHub", so it is left off.
   const namesHost = getSurfaceContext().workspace !== null;
   const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? "this host");
 

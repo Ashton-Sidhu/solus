@@ -1,14 +1,10 @@
 <script lang="ts">
-  /** One account on the Integrations page, drawn as an MCP catalog row: the
-   *  logo on a tile, the name and one line, and the action at the trailing
-   *  edge. A failure takes the place of the line, so the row keeps its height. */
   import type { Snippet } from "svelte";
   import Icon from "@iconify/svelte";
   import { Check } from "@lucide/svelte";
 
   interface Props {
     name: string;
-    /** An Iconify name from `PROVIDER_LOGOS`. */
     logo: string;
     description: string;
     isConnected: boolean;

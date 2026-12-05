@@ -8,7 +8,6 @@ import { runInputFromContext } from '../agents/run-input'
 import { actingPreferences } from '../person-settings'
 import type { SessionRuntime } from '../session-runtime'
 
-/** Resolve the current provider member, so a stale client cannot compact an old thread. */
 function compactionTarget(rt: SessionRuntime, ctx: IpcContext) {
   const sessionId = ctx.session.sessionId
   const existing = rt.activeSessions.get(sessionId)
@@ -23,7 +22,6 @@ function compactionTarget(rt: SessionRuntime, ctx: IpcContext) {
   return { sessionId, threadId, input }
 }
 
-/** Starts compaction as a tracked run, without creating a model prompt or a restart prompt. */
 export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor: Actor): Promise<void> {
   rt.assertNewWorkAllowed()
   const { sessionId, threadId, input } = compactionTarget(rt, ctx)
@@ -34,12 +32,9 @@ export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor:
     || backend.isSessionRunning(threadId) || backend.getPendingHandles().some((handle) => handle.agentSessionId === threadId)) {
     throw new Error('Wait for the current turn to finish before you compact this session.')
   }
-  // Reserve the session before seat resolution. A second command or prompt
-  // must not start another run in the same provider thread.
   const controller = new AbortController()
   controllers.set(sessionId, controller)
   const turn = rt.turns.begin(sessionId)
-  // Stop frees the reservation at once: a new command need not wait for the seat lookup.
   const releaseLaunch = turn.onStop(() => {
     controller.abort(new Error('Interrupted'))
     if (controllers.get(sessionId) === controller) controllers.delete(sessionId)
@@ -72,8 +67,6 @@ export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor:
     }, { sessionId })
     releaseLaunch()
     rt.launcher.stopsWithTurn(turn, sessionId, backend, run.handle)
-    // ProviderEvents owns terminal status and event delivery. Return at launch;
-    // the client must not wait on a long compaction RPC.
     void run.done.catch(() => {})
   } catch (error) {
     if (rt.turns.current(sessionId) === turn) {

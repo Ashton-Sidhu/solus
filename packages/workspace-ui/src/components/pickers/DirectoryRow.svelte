@@ -9,21 +9,13 @@
     id: string;
     name: string;
     selected: boolean;
-    /** The folder is a git checkout — browsing an unfamiliar host stops being guesswork. */
     isRepo?: boolean;
-    /** Checked-out branch, when the host could resolve one. */
     branch?: string;
-    /** The Kind column: what the entry is, in words. */
     kind: string;
-    /** A file the picker offers to choose, not a folder. */
     isFile?: boolean;
-    /** Absolute positioning handed down by the virtual list. */
     style?: string;
-    /** One click with a mouse: the row becomes the selection. */
     onSelect: () => void;
-    /** A double-click, or one tap on a touch screen: the row opens. */
     onOpen: () => void;
-    /** Right-click, or a touch long-press: the phone's way to the same menu. */
     onContextMenu?: (event: MouseEvent) => void;
   }
 
@@ -42,12 +34,9 @@
   }: Props = $props();
 
   const longPress = new TouchLongPress((event) => onContextMenu?.(event));
-  /** A finger has no double-click, so its tap opens the row at once. */
   let pressedByTouch = false;
 </script>
 
-<!-- The Branch and Kind widths, and the widths they hide at, mirror the column
-     heads in DirectoryPicker. -->
 <button
   type="button"
   {id}
@@ -83,8 +72,6 @@
   onpointermove={() => longPress.cancel()}
 >
   <span class="flex min-w-0 flex-1 items-center gap-3">
-    <!-- A checkout is the thing you are usually looking for, so it is the one
-         row that carries the accent. -->
     {#if isRepo}
       <FolderIcon size={16} class="shrink-0 fill-primary/20 text-primary" />
     {:else if isFile}

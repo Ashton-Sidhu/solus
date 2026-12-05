@@ -9,19 +9,11 @@
   import ReplyPullRequestCard from "./ReplyPullRequestCard.svelte";
   import TranscriptCard from "./TranscriptCard.svelte";
 
-  /**
-   * Two or more pull requests the final reply links in a row
-   * (`placeReplyPullRequests`): one card, as several sub-agents are. The line
-   * counts them; open, it lists one row per pull request,
-   * each with its own watch. It opens unfolded, because each row is a link the
-   * reader came for.
-   */
   let { links, tabId }: { links: SessionPullRequestLink[]; tabId: string } = $props();
 
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
   const serverId = $derived(runHost(session.sessionFor(tabId)?.run));
-  // The rows keep PR sync reading each pull request; the line only reads what it has.
   const summary = $derived(
     pullRequestGroupSummary(
       links.map((link) => pullRequestCard(link, pullRequests.projects.livePr(serverId, link.repository, link.number))),

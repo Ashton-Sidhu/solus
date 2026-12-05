@@ -10,7 +10,6 @@ export interface PullRequestContext {
   readonly pullRequests?: readonly Pick<ThreadPullRequestLink, "url" | "host" | "repository" | "number">[];
 }
 
-/** A session link already identifies the PR on its host, including for an unlisted project. */
 export function linkedPullRequestDestination(
   url: string,
   context: PullRequestContext | null,
@@ -26,7 +25,6 @@ export function linkedPullRequestDestination(
   };
 }
 
-/** The PullRequest route for a change request link from a project, or null for the browser. */
 export function nativePullRequestDestination(
   url: string,
   context: { environmentId: string; projectId: string } | null,
@@ -53,10 +51,6 @@ export function nativePullRequestDestination(
   };
 }
 
-/**
- * The pull request an issue link may name instead, on a host that numbers both in one sequence
- * and writes every `#12` through its issue route. Null elsewhere. Only a candidate to read.
- */
 export function pullRequestCandidateForIssueLink(
   url: string,
   ref: Pick<IssueRef, "projectId" | "host" | "scope" | "key">,

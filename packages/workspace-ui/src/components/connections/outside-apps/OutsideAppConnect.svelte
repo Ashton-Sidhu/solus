@@ -1,11 +1,4 @@
 <script lang="ts">
-  /** How an open row connects its app, once the host has an address the app
-   *  reaches. An app whose handoff opens a page (the cloud apps, Cursor): one
-   *  timeline of the access and the handoff button, then the code card, then
-   *  the sign-in, with only the current step's controls shown; "Set up another
-   *  way" gives the address and the guide's steps instead. An
-   *  app run from a terminal: its commands, which sign in on a page of their
-   *  own. Another MCP app (no guide): the address, the access, and the code. */
   import { ArrowUpRight as OpenIcon, ChevronDown as ChevronDownIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import type { AppAccess } from "@solus/contracts/host-api";
   import type { OutsideAppGuide } from "@solus/contracts/outside-apps";
@@ -25,14 +18,10 @@
   interface Props {
     serverId: string;
     hostName: string;
-    /** Null for Another MCP app. */
     guide: OutsideAppGuide | null;
     mcpUrl: string;
-    /** The host's local address, for the note under the commands; null when `mcpUrl` is it. */
     localUrl: string | null;
-    /** Why the address was not proved to answer; null when it was. */
     warning: string | null;
-    /** An app signed in since the row opened. */
     hasSignedIn: boolean;
   }
 
@@ -40,9 +29,7 @@
 
   let access = $state<AppAccess>(DEFAULT_OUTSIDE_APP_ACCESS);
   let isAnotherWay = $state(false);
-  /** The main button opened the app: the timeline moves on to the code. */
   let hasOpened = $state(false);
-  /** What "Set up another way" saw the person copy: it marks that step done. */
   let copied = $state<"address" | "message" | null>(null);
   let isCopied = $state(false);
 
@@ -70,8 +57,6 @@
 
   async function handOff(app: OutsideAppGuide, open: Extract<ReturnType<typeof outsideAppAction>, { kind: "open" }>) {
     if (open.copy) {
-      // The app opens only once the copy lands, so it never reads an older clipboard.
-      // A copy that fails shows the value to copy by hand, and the app does not open over it.
       if (!(await outsideApps.copy(app.handoff.kind === "copy-message" ? "message" : "address", open.copy.text))) return;
       const fallback = outsideAppFallback(open, app.name, opener.isWeb);
       toasts.success(open.copy.title, fallback ? { action: { label: fallback.label, onAction: () => openLink(fallback.link) } } : {});
@@ -90,7 +75,6 @@
   }
 </script>
 
-<!-- The access, as a sentence: the level is a choice inside it that opens the app's menu, one row per level with what it allows. -->
 {#snippet accessSwitch()}
   <div class="flex flex-col gap-1">
     <p class="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[0.875rem] leading-6 text-(--solus-text-secondary)">
@@ -197,8 +181,6 @@
       {@render anotherWayLink("Set up another way")}
     </div>
   {:else}
-    <!-- Another MCP app, or "Set up another way": one timeline. The app's own steps, with the
-         address or the message on the step that uses it, then the code, then the sign-in. -->
     <div class="text-[0.875rem]">
       <StepRail steps={anotherSteps}>
         {#snippet detail(step)}

@@ -5,12 +5,10 @@ import { z } from 'zod'
 import { HostRegistrar } from '@solus/server/host/host-registration'
 import { hostOperatingSystem } from '@solus/server/platform/host-operating-system'
 
-// Only the Lab starts this process, with the isolated host stopped.
 if (!process.env.SOLUS_DATA_DIR || realpathSync(process.env.SOLUS_DATA_DIR) !== realpathSync(process.cwd())) {
   throw new Error('Run in the isolated Lab host data directory')
 }
 const request = z.object({ ticket: z.string().startsWith(PERSONAL_TICKET_PREFIX), directoryUrl: z.url() }).parse(JSON.parse(readFileSync(0, 'utf8')))
-// Keep the installation id across re-registration. A first boot starts with fresh fixture keys.
 const keysFile = 'server-keys.json'
 if (!existsSync(keysFile)) {
   writeFileSync(keysFile, JSON.stringify({

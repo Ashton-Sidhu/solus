@@ -5,7 +5,6 @@ export interface SshTarget { host: string; user?: string; port?: number }
 export const REMOTE_EDITOR_IDS = ['vscode', 'cursor', 'zed'] as const satisfies readonly EditorId[]
 const WINDOWS_DRIVE_PATH = /^([A-Za-z]):[\\/]/
 
-/** The saved target belongs to the viewer's machine. The editor resolves its alias with local SSH config. */
 export function savedEditorSshTarget(target: string): SshTarget | undefined {
   const separator = target.lastIndexOf('@')
   const hostPort = target.slice(separator + 1)
@@ -49,7 +48,6 @@ function encodeUtf16LeBase64(text: string): string {
 function encodeRemoteUrlPath(absolutePath: string): string | null {
   if (!isAbsoluteHostPath(absolutePath)) return null
   if (isWindowsHostPath(absolutePath)) {
-    // A Windows SSH remote takes its drive path as `/C:/...`.
     const drive = WINDOWS_DRIVE_PATH.exec(absolutePath)
     if (!drive) return null
     const rest = absolutePath.slice(drive[0].length).replaceAll('\\', '/')
@@ -106,7 +104,6 @@ function posixCopyCommand(action: RemoteSshCopyAction): string {
   return `cd ${quotePosixArg(action.cwd)} && exec "\${SHELL:-/bin/sh}" -lc ${quotePosixArg(resume)}`
 }
 
-/** One copyable SSH command for web clients that cannot launch a local terminal directly. */
 export function remoteSshCommandLine(target: SshTarget, action: RemoteSshCopyAction): string | null {
   if (!isAbsoluteHostPath(action.cwd) || !validDestination(target.host, target.user) || !validPort(target.port)) {
     return null

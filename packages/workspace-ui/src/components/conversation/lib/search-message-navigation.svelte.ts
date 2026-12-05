@@ -2,7 +2,6 @@ import { untrack } from 'svelte'
 import { sessionSearchNavigation } from '@solus/client-core/session-search-navigation'
 import { openSearchMessage } from './search-message-navigation'
 
-/** Owns a view's pending search navigation, without tracking transcript tokens. */
 export class SearchMessageNavigation {
   opening = $state(false)
   private revision = $state(0)

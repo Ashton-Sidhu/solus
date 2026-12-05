@@ -28,7 +28,6 @@ import {
   type StartupCrashRecord,
 } from "./crash-log-model";
 
-// expo-updates retains only seven days of logs.
 const LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 type CrashLogState =
@@ -44,7 +43,6 @@ class CrashLogReadError extends Schema.TaggedError<CrashLogReadError>()("CrashLo
   }
 }
 
-// Not kept alive: each visit to the screen re-reads the log.
 const crashLogAtom = Atom.make(
   Effect.tryPromise({
     try: () => Updates.readLogEntriesAsync(LOG_WINDOW_MS),
@@ -74,8 +72,6 @@ function useCrashLogState(): CrashLogState {
 function appIdentity() {
   return {
     version: Constants.expoConfig?.version ?? "0.0.0",
-    // EAS assigns build numbers remotely, so expo-constants never sees them;
-    // only the installed binary knows its own.
     build: Application.nativeBuildVersion ?? "dev",
   };
 }
@@ -157,7 +153,6 @@ export function SettingsDiagnosticsRouteScreen() {
 function CrashReportsSetting() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
-  // One change at a time, so a slow save never turns sending back on after a later opt-out.
   const [saving, setSaving] = useState(false);
   const gt = useGT();
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
@@ -167,7 +162,6 @@ function CrashReportsSetting() {
 
   const change = (value: boolean) => {
     setSaving(true);
-    // Sending stops before the save and starts only after it.
     if (!value) void setCrashReportsEnabled(false);
     savePreferences({ crashReportsEnabled: value })
       .then((result) => {

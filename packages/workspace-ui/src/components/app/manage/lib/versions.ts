@@ -6,16 +6,13 @@ import { deliveryTime } from './app-webhook-deliveries'
 import type { ManageState } from './states'
 import { formatDuration } from '../../../insights/lib/format'
 
-/** What one build holds: `4 operations · a UI · built in 977ms`. */
 export function versionFactsText(version: Pick<AppVersionView, 'operationCount' | 'hasUi' | 'buildMs'>): string {
   const facts = [version.operationCount === 1 ? '1 operation' : `${version.operationCount} operations`, version.hasUi ? 'a UI' : 'no UI']
   if (version.buildMs !== null) facts.push(`built in ${formatDuration(version.buildMs)}`)
   return facts.join(' · ')
 }
 
-// ─── The history ───
 
-/** The place of a save in the history: not deployed, live, built now, a failed build, or an earlier version. */
 export type HistoryMark = 'ahead' | 'live' | 'building' | 'failed' | 'behind'
 
 export function historyMark(entry: Pick<AppChangeLogEntry, 'position' | 'versions'>): HistoryMark {
@@ -25,7 +22,6 @@ export function historyMark(entry: Pick<AppChangeLogEntry, 'position' | 'version
   return entry.position
 }
 
-/** The session mark of a save: the live one is complete, a build in progress works, a failed build is an error, every other save is idle. */
 const HISTORY_STATES = {
   ahead: 'idle',
   live: 'ok',
@@ -38,22 +34,15 @@ export function historyState(entry: Pick<AppChangeLogEntry, 'position' | 'versio
   return HISTORY_STATES[historyMark(entry)]
 }
 
-/** The place in the source that a build error names, such as `app.ts:88`; null when it names none. */
 export function buildErrorPlace(error: string): string | null {
   return error.match(/[\w./-]+\.[A-Za-z]+:\d+/)?.[0] ?? null
 }
 
-/** The quiet line under a save in the history; `isCode` sets it in code type. */
 export interface HistoryMeta {
   text: string
   isCode: boolean
 }
 
-/**
- * The quiet line under a save in the history: "Saved 20 min ago" for a save
- * with no version, "v14 · 14:02 · Ashton" for the live one, "v13 · Tue" for
- * an earlier one. A failed build gives the place it names, in code type.
- */
 export function historyMeta(entry: Pick<AppChangeLogEntry, 'position' | 'versions' | 'revision'>, nowMs: number): HistoryMeta {
   const mark = historyMark(entry)
   const newest = entry.versions[0] ?? null
@@ -68,16 +57,13 @@ export function historyMeta(entry: Pick<AppChangeLogEntry, 'position' | 'version
   return { text: `v${newest.number} · ${deliveryTime(since.at, nowMs)} · ${attributionLabel(since.by)}`, isCode: false }
 }
 
-/** The start of the line under the selected save: when it was saved, or which version it is. */
 export function changeWhen(entry: Pick<AppChangeLogEntry, 'position' | 'versions' | 'revision'>, nowMs: number): string {
   const newest = entry.versions[0] ?? null
   if (!newest || entry.position === 'ahead') return `Saved ${appTime(entry.revision.savedAt, nowMs)}`
   return `v${newest.number} · ${deliveryTime(newest.createdAt, nowMs)}`
 }
 
-// ─── This deploy ───
 
-/** One fact of "This deploy": the words of the change and the name it changes. A name that is code (a workflow, an operation) shows in code type. */
 export interface PreflightLine {
   words: string
   name: string
@@ -97,7 +83,6 @@ const CHANGE_WORDS: { key: Exclude<keyof AppDeployPreflight, 'commit' | 'against
   { key: 'operations', added: 'Adds the operation', removed: 'Removes the operation', isCode: true },
 ]
 
-/** What a deploy of the revision changes, as plain facts: what it may now use, then what it declares. A failed build has none. */
 export function preflightLines(preflight: AppDeployPreflight): PreflightLine[] {
   if (preflight.buildError) return []
   return CHANGE_WORDS.flatMap(({ key, added, removed, isCode }) => [
@@ -106,17 +91,14 @@ export function preflightLines(preflight: AppDeployPreflight): PreflightLine[] {
   ])
 }
 
-/** Why a deploy of the revision fails, for the error callout; null when the build passes. */
 export function preflightBuildError(preflight: AppDeployPreflight): string | null {
   return preflight.buildError ? `The build fails: ${preflight.buildError.replace(/^The build failed: /, '')}` : null
 }
 
-/** The words after the names in the warning callout for secrets a deploy needs that have no value: "Needs A, which is not set. …". */
 export function missingSecretsTail(count: number): string {
   return count === 1 ? ', which is not set. A step that reads it fails until you add it.' : ', which are not set. A step that reads them fails until you add them.'
 }
 
-/** The sum of a source change: its files and the lines it adds and removes. */
 export function diffTotals(files: readonly { additions: number; deletions: number }[]) {
   let additions = 0
   let deletions = 0

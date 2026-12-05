@@ -39,15 +39,8 @@
     | { kind: "comment"; comment: DiffComment }
     | { kind: "draft" };
 
-  // Draft metadata is a stable reference so an unchanged draft annotation hits the
-  // FileDiff annotation cache and the form isn't re-adopted on every resync.
   const DRAFT_META: AnnotationMeta = { kind: "draft" };
 
-  // A single changed file in the review guide, rendered as a content-height diff.
-  // When `onSaveComment` is supplied the card becomes comment-capable (hover
-  // gutter "+", range selection, inline form + saved comments), reusing the same
-  // review-draft store the Diff tab writes to. Without it the card is read-only,
-  // matching Diff.svelte.
   let {
     patch,
     filePath,
@@ -65,7 +58,6 @@
     onSaveComment?: (comment: GuideDiffCommentSave) => void;
     onDeleteComment?: (id: string) => void;
     moveAnalysis?: DiffMoveAnalysis;
-    /** Compact embedded diffs can own their context disclosure outside Pierre. */
     hunkSeparators?: HunkSeparators;
   } = $props();
 
@@ -76,18 +68,11 @@
   let draftFormWrapper: HTMLDivElement | null = $state(null);
   let workerPoolReady = $state(isDiffWorkerPoolReady());
 
-  // Plain `let` — the lifecycle effect reads + writes this, so `$state` would
-  // self-trigger an update loop (mirrors Diff.svelte).
   let fileInstance: FileDiff<AnnotationMeta> | null = null;
   let mountedComments: ReturnType<typeof mount>[] = [];
 
-  // Ephemeral per-card comment state — drafts live only until saved (no cross-tab
-  // persistence; the saved drafts are the shared store, threaded in via props).
-  // This card is a single file, so the draft's filePath is left unused.
   const draft = new InlineCommentDraft();
 
-  // parsePatchMetadata caches by patch string, so this returns a stable reference
-  // across annotation-only re-renders (keeps FileDiff from treating it as a new diff).
   const fileDiffMeta = $derived(parsePatchMetadata(patch));
   const analyzedFiles = $derived(fileDiffMeta ? [fileDiffMeta] : []);
   const localMoveAnalysis = $derived(detectMovedBlocks(analyzedFiles));
@@ -104,8 +89,6 @@
   );
   let expanded = $state(false);
   let formatExpanded = $state(false);
-  // The sentinel the effect below compares against, so it starts as the file
-  // this instance mounted with rather than tracking it.
   let previousMetadata = untrack(() => fileDiffMeta);
   const formatOnlyCollapsed = $derived(
     !!fileDiffMeta &&
@@ -144,8 +127,6 @@
     return side === "old" ? "deletions" : "additions";
   }
 
-  // Existing comments (minus the one being edited, which the draft form replaces)
-  // plus a draft annotation at the selected range while commenting.
   function buildAnnotations(): DiffLineAnnotation<AnnotationMeta>[] {
     if (!commentsEnabled) return [];
     const out = comments
@@ -175,8 +156,6 @@
 
   function renderDiff() {
     if (!fileInstance || !container || !displayFileDiffMeta) return;
-    // renderAnnotation re-mounts comment components, so drop the previous
-    // instances first (the same unmount-then-resync order DiffStream uses).
     unmountComments();
     try {
       fileInstance.render({
@@ -185,18 +164,12 @@
         lineAnnotations: buildAnnotations(),
       });
     } catch {
-      /* leave the container empty rather than crash. */
     }
   }
 
   function buildDiffOptions() {
     const base = diffRenderOptions({
       isDark: theme.isDark,
-      // "line-info-basic" over "metadata": the guide's concern-scoped cards often
-      // hold several disjoint hunks, and a @@ rule at every boundary reads as
-      // line noise in a walkthrough meant for reading. This one says how many
-      // lines it skipped and, once the file's contents are loaded, lets the
-      // reader pull them in without leaving the card.
       hunkSeparators,
       loadDiffFiles,
       onPostRender: (node: HTMLElement) => {
@@ -241,9 +214,6 @@
     };
   }
 
-  // Both selection gestures (gutter "+" and dragging line numbers) open the
-  // comment form. Adjusting the range of an in-progress new comment keeps any
-  // text already typed; starting from an edit resets it.
   function openDraftForRange(start: number, end: number, side: "old" | "new") {
     const sameDraft = draft.range !== null && draft.editingCommentId === null;
     draft.range = {
@@ -259,18 +229,11 @@
 
   function resetDraft() {
     draft.clear();
-    // Clear pierre's internal selection too; without this, the InteractionManager
-    // still holds the selected range and can re-fire onLineSelected / placeUtility
-    // on the next re-render, which calls openDraftForRange and re-opens the form.
     fileInstance?.setSelectedLines(null);
   }
 
   function handleDraftSave(text: string) {
     if (!onSaveComment || !draft.range) return;
-    // Snapshot the draft, then dismiss it BEFORE saving. The saved comment
-    // renders an annotation at the same line, so a lingering draft would stack a
-    // second box beneath it; clearing first also keeps the form from surviving
-    // if onSaveComment throws.
     const save: GuideDiffCommentSave = {
       id: draft.editingCommentId ?? undefined,
       filePath,
@@ -304,8 +267,6 @@
     });
   });
 
-  // Owns the FileDiff lifecycle and re-renders on patch + annotation-state change.
-  // Theme is pushed through the lighter setThemeType effect below instead.
   $effect(() => {
     if (fileDiffMeta !== previousMetadata) {
       previousMetadata = fileDiffMeta;
@@ -382,11 +343,6 @@
   class="pierre-diff-host overflow-hidden"
 ></div>
 
-<!--
-  Draft form portal — Svelte owns this element, but @pierre/diffs adopts (relocates)
-  it into the annotation slot at the selected line when a draft annotation is active.
-  While idle, display:none keeps it invisible wherever it currently sits.
--->
 <div bind:this={draftFormWrapper} class="solus-inline-draft-portal">
   {#if draft.range}
     <CommentComposer
@@ -405,9 +361,6 @@
 
 <style>
   .pierre-diff-host {
-    /* Drive the diff component's code font off our rem-based token. Set in the
-       light DOM so it inherits across the shadow boundary and updates live with
-       the "Code font size" setting and screen scale. */
     --diffs-font-family: var(--solus-code-font-family);
     --diffs-font-size: var(--solus-code-font-size, 0.75rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.75rem) * 1.6);

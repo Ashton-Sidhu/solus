@@ -11,9 +11,6 @@
     connectionsNav.open(LOCAL_SERVER_ID, 'providers');
   }
 
-  /** About Solus: the running version and, on desktop, the update status with
-   *  its commands. Web and mobile show the version row only; a browser cannot
-   *  replace the binary that serves it (`docs/plans/desktop-updates.md`). */
   import { CLIENT_VERSION } from "@solus/client-core/version-skew";
   import { serversStore } from "../../contexts";
   import { updatesStore } from "../../contexts/updates/updates.store.svelte";
@@ -35,7 +32,6 @@
   const version = $derived(updatesStore.currentVersion ?? CLIENT_VERSION);
   const state = $derived(updatesStore.state);
   const command = $derived(updateCommandFor(state));
-  // A policy with `updates.mode: "off"`: the organization installs updates, so check, download, and restart are inert.
   const updatesManaged = $derived(deviceUpdatesLock());
   const releaseNotes = $derived(updatesStore.release?.releaseNotes ?? null);
 

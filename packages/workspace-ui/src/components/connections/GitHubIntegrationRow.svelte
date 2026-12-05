@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** GitHub on the Integrations page. Connect starts the device sign-in at
-   *  once; the page reads the status, so this row only acts on it. */
   import { Ellipsis, LoaderCircle } from "@lucide/svelte";
   import { getWorkspaceContext, connectionsStore } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -16,8 +14,6 @@
   const session = getWorkspaceContext();
   const connections = connectionsStore;
   const isConnected = $derived(!!connections.providerStatus?.connected);
-  // Tokens minted before the `project` scope existed can't read/write Projects v2
-  // fields (due date, priority, status). Prompt those users to reconnect.
   const needsProjectScope = $derived(isConnected && !connections.providerStatus?.scopes?.includes("project"));
   const description = $derived.by(() => {
     if (needsProjectScope) return "Reconnect to use due date, priority, and status on GitHub issues.";

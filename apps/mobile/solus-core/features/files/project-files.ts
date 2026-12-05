@@ -3,14 +3,9 @@ import { projectContext } from '../conversation/lib/ipc-context'
 import type { HostConnection } from '../hosts/host-connections'
 import { buildFileTree, type FileTree } from './lib/file-tree'
 
-/**
- * A project's files, read from the host's index once per visit and shared by
- * every folder screen of that project. Read-only: the phone browses and reads.
- */
 
 export interface ProjectFileIndex {
   tree: FileTree
-  /** The host stopped listing at its index limit; some files are not shown. */
   truncated: boolean
 }
 

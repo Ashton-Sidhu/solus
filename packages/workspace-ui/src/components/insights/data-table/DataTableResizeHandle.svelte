@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The grab area on a column's trailing edge. It is a button rather than a
-  // bare span because a column width is a control like any other: the keyboard
-  // nudges it with the arrow keys and returns it to its default with Enter,
-  // which is also what a double-click does for the pointer.
 
   let {
     columnLabel,
@@ -13,9 +9,6 @@
   }: {
     columnLabel: string
     active: boolean
-    /** `renderedWidthPx` is the column's width on screen, which is not the
-     *  width the table holds for a column that absorbs the row's leftover
-     *  space. Starting the drag anywhere else makes the column snap. */
     onStart: (event: MouseEvent | TouchEvent, renderedWidthPx: number) => void
     onNudge: (deltaPx: number) => void
     onReset: () => void

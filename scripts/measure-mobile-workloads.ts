@@ -1,15 +1,3 @@
-/**
- * Data-path timings for the native-mobile workloads in
- * `tests/fixtures/mobile-workloads.ts`: building a long conversation, deriving
- * its feed rows, and applying one streamed chunk.
- *
- * Bun's JIT on a desktop CPU is not Hermes on a phone, and none of this
- * renders. Use the numbers to compare two revisions on one machine, never as
- * a device claim. The machine's load is recorded with every run, because a
- * loaded machine changes them (docs/plans/mobile-compiler-coverage.md).
- *
- *   bun scripts/measure-mobile-workloads.ts [--out=<file.json>]
- */
 import { cpus, loadavg } from 'node:os'
 import { writeFileSync } from 'node:fs'
 import { conversation, feedRows, streamChunk, streamReply } from '../tests/fixtures/mobile-workloads'
@@ -17,7 +5,6 @@ import { conversation, feedRows, streamChunk, streamReply } from '../tests/fixtu
 const SIZES = [100, 1_000, 2_000, 4_000]
 const STREAM_CHUNKS = 500
 
-/** Microseconds: a streamed chunk takes less than one. */
 type Distribution = { medianUs: number; p95Us: number; samples: number }
 
 function distribution(samplesMs: number[]): Distribution {

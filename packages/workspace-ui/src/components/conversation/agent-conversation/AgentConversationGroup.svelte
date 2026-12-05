@@ -23,13 +23,6 @@
     formatAgentConversationDuration,
   } from "./lib/agent-conversation";
 
-  /**
-   * The turn's exchanges with other agents: one two-voice card per agent, in
-   * dispatch order. One agent is its card. Several fold behind one header, as
-   * sub-agents do: their avatars stacked, the count, a status line, and the
-   * time. Opening it lists one row per agent. It sits in the agent's message
-   * flow at full column width, never inside a user bubble.
-   */
   interface Props {
     messages: Message[];
     tabId: string;
@@ -37,7 +30,6 @@
   }
   let { messages, tabId, skipMotion = false }: Props = $props();
 
-  /** Avatars the header stacks before it counts the rest. */
   const STACKED_AVATARS = 3;
 
   const cards = $derived(messages.filter((message) => message.agentConversationRef));
@@ -69,13 +61,10 @@
   ), now));
   const elapsed = $derived(elapsedMs !== null && elapsedMs > 0 ? formatAgentConversationDuration(elapsedMs) : "");
 
-  // Folded until the reader opens it. A session that waits on a person opens
-  // it, because the answer is given in that session's row.
   const disclosure = getTranscriptDisclosure();
   const view = $derived(disclosure.forKey(`agents:${cards[0]?.id}`));
   const expanded = $derived(view.openedByUser ?? summary.needsPerson);
 
-  // Folded, the header totals what the sessions linked; open, each row shows its own.
   $effect(() => {
     if (!isBatch) return;
     for (const ref of refs) ensureLinkedArtifacts(ref, caller);
@@ -133,8 +122,6 @@
       {/snippet}
       {#snippet rail()}
         {#if !expanded && totals.length > 0}
-          <!-- Dropped before the title is: below 40rem the totals hide, and the
-               rows still show every item once the group opens. -->
           <span class="hidden items-center gap-1 @min-[40rem]/agents:inline-flex" data-testid="agent-group-artifacts">
             {#each totals as total (total.kind)}
               <ArtifactChip

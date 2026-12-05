@@ -55,8 +55,6 @@
   let postingContext = $state<IpcContext | null>(null);
   let viewer = $state<string | null>(null);
 
-  // Review mode is entered through `beginReviewMode`, which always names the
-  // host its queue was built on; a mount without that stamp has nothing to review.
   const reviewServerId = $derived(pullRequests.view.reviewModeServerId);
   const reviewApi = $derived(
     reviewServerId ? serverConnections.apiFor(reviewServerId) : null,
@@ -88,7 +86,6 @@
     state?.entries.filter((entry) => entry.outcome !== null).length ?? 0,
   );
 
-  // PR sync keeps the pull request under review and its check runs fresh.
   $effect(() => {
     const number = currentItem?.number;
     const serverId = reviewServerId;
@@ -169,8 +166,6 @@
     try {
       const disposition = store.dispose(currentEntry.prNumber, outcome, body);
       cancelComposer();
-      // Approval is an explicit final action and should reach GitHub now. Keep
-      // the short undo window for text-heavy comments/change requests only.
       if (outcome === "approved") {
         void store.flush(disposition.prNumber);
       }
@@ -281,8 +276,6 @@
   }
 
   onMount(() => {
-    // Snapshotted for the mount's closures: the stamp never moves while the
-    // queue is open, and the narrowed locals keep every callback host-typed.
     const api = reviewApi;
     const serverId = reviewServerId;
     if (!api || !serverId) return;
@@ -432,8 +425,6 @@
               <div class="absolute inset-0" class:hidden={currentEntry?.prNumber !== entry.prNumber}>
                 {#if prepared.has(entry.prNumber)}
                   {@const ready = prepared.get(entry.prNumber)!}
-                  <!-- Review Mode is a triage queue: like Map, the lens stays on
-                       the full review surface and has no key here. -->
                   <PrReviewPane
                     pr={ready.pr}
                     api={reviewApi}

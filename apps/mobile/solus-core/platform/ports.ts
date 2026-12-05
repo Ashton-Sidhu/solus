@@ -1,10 +1,4 @@
-/**
- * What the native feature logic needs from the device. The Expo adapters live
- * beside this file; tests pass in-memory versions. Nothing here is a DOM shim.
- */
 
-/** Synchronous, non-secret key-value storage: host metadata, drafts, the
- *  send outbox, and bounded caches. Never a credential. */
 export interface KeyValueStore {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
@@ -12,8 +6,6 @@ export interface KeyValueStore {
   keys(): string[]
 }
 
-/** The device keychain. Holds only credentials: host session tokens and the
- *  Solus account session. Never transcripts or queues. */
 export interface SecretStore {
   get(key: string): Promise<string | null>
   set(key: string, value: string): Promise<void>
@@ -40,7 +32,6 @@ export function memorySecretStore(): SecretStore & { values: Map<string, string>
   }
 }
 
-/** Removes every key under a prefix. Forgetting a host or an account is total. */
 export function removeKeysWithPrefix(store: KeyValueStore, prefix: string): void {
   for (const key of store.keys()) if (key.startsWith(prefix)) store.removeItem(key)
 }

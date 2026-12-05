@@ -6,9 +6,6 @@
   import { fleetStore } from "./fleet.store.svelte";
   import { groupsOf, MAP_HEIGHT, rollup, type FleetMachine, type FleetZone, type TileColorMode } from "./lib/fleet-model";
 
-  /** One full zone, opened over the map: a group for each organization or owner,
-   *  a larger tile for each host, and the zone's bulk actions. A tile opens its
-   *  host, and each tile is a Tab stop. */
   interface Props {
     zone: FleetZone;
     machines: FleetMachine[];

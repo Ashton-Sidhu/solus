@@ -1,11 +1,6 @@
 import { z } from 'zod'
 import type { ProjectPageScope } from './project-catalog'
 
-/**
- * The project pages' scope, kept on this device across a reload
- * (docs/plans/project-model.md §5): the first visit shows All projects, and
- * after that the pages open on the scope the person last chose.
- */
 
 const STORAGE_KEY = 'solus.projectPageScope'
 

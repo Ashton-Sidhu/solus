@@ -1,31 +1,21 @@
-// Swipe left on a list row to reveal the actions beneath it.
-//
-// The gesture is one-directional because a rightward drag belongs to the
-// mobile shell's back navigation. The host owns `open`, so a list can keep one
-// revealed row at a time.
+
+
 
 export interface SwipeActionsParams {
-  /** Total width of the revealed controls. */
   revealWidth: number
   open: boolean
   onRevealChange: (revealed: boolean) => void
-  /** A full swipe is optional. Omit it when the user must choose a control. */
   onFullSwipe?: () => void
   enabled?: boolean
 }
 
-/** Movement (px) before a drag commits to "this is a swipe along our axis".
- *  Shared with the client's dismiss gesture: one number, so a swipe feels the
- *  same wherever the thumb starts it. */
 export const SWIPE_DIRECTION_LOCK_PX = 8
-/** A deliberate swipe of one quarter of the tray opens or closes it. */
 export const SWIPE_REVEAL_COMMIT_RATIO = 0.25
 export const SWIPE_FULL_COMMIT_RATIO = 0.62
 const SETTLE = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
 
 export type SwipeRelease = 'closed' | 'revealed' | 'full'
 
-/** The release rule is pure so the thresholds are testable without a browser. */
 export function swipeRelease(
   exposedWidth: number,
   revealWidth: number,

@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** What one policy does, in words: each rule it sets and its value. */
   import type { PolicyRule } from "./lib/policy-rules";
 
   let { rules }: { rules: PolicyRule[] | null } = $props();

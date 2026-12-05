@@ -13,7 +13,6 @@ import { solus } from "./runtime";
 
 type Read<T> = (api: HostApi) => Promise<T>;
 
-/** Follow host events only while a page reads this setting. Reopening shows its last answer during refresh. */
 export function useHostSettingsRead<T>(hostId: string, read: Read<T>, topic?: HostEventName, enabled = true) {
   const environmentId = EnvironmentId.make(hostId);
   const queryForHost = useMemo(

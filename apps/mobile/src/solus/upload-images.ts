@@ -79,7 +79,6 @@ export function messageAttachments(
   attachments: readonly MessageAttachment[],
   resolvePath: (path: string, refresh?: boolean) => Promise<string>,
 ): ChatAttachment[] {
-  // T3's sent image handoff counts media slots. Documents have their own rows.
   let mediaIndex = 0;
   return attachments.flatMap((a, index): (UploadImage | UploadVideo | ChatAttachment)[] => {
     if (a.kind === "local-video" || (a.kind === "file" && a.video)) {
@@ -96,8 +95,6 @@ export function messageAttachments(
     const imageIndex = mediaIndex++;
     if (a.kind === "local-image") {
       const handoff = sentImageHandoff(messageId, imageIndex, a.key);
-      // A quick send can precede the thumbnail measurement. Keep one frame
-      // through delivery and fit the image inside it when the pixels arrive.
       rememberSentImage(messageId, imageIndex, handoff ?? { uri: a.uri, width: 480, height: 360 });
     }
     if (a.kind === "host-image") return [{

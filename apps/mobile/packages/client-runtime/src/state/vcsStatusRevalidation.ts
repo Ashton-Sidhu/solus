@@ -9,11 +9,6 @@ export interface VcsStatusRevalidationTarget {
   readonly cwd: string;
 }
 
-/**
- * One atom per checkout, so controls showing it share one cadence. Refreshes on
- * `subscribeWake` (debounced) and whenever `connected`, if given, is true on
- * mount or turns true. Listening ends with the last subscriber.
- */
 export function createVcsStatusRevalidationAtomFamily<R>(input: {
   readonly refreshStatus: AtomCommand<
     { readonly environmentId: EnvironmentId; readonly input: { readonly cwd: string } },
@@ -60,7 +55,6 @@ export function createVcsStatusRevalidationAtomFamily<R>(input: {
     return Atom.make((get) => {
       get(wakeAtom);
       const connected = input.connected;
-      // Rebuilds only when the connection flag flips, so each reconnect refreshes once.
       if (connected !== undefined && get(connected(environmentId))) {
         void refresh(get.registry);
       }

@@ -1,18 +1,3 @@
-/**
- * The PowerShell script that runs one program in a Windows pseudo-console
- * (ConPTY) with plain pipes on the outside (docs/plans/atlassian-cli-server.md
- * §14). Windows has no `script(1)`, and `twg login` needs a terminal; this
- * needs no native module. It was tested with `twg` 1.4.8 on Windows 11 and
- * Windows PowerShell 5.1.
- *
- *   stdout : the bytes the pseudo-console writes (UTF-8 text with control sequences)
- *   stdin  : bytes become keys. The end of stdin ends the program.
- *   stderr : "TWGPTY pid=<n>" after the start, "TWGPTY exit=<code>" at the end, "TWGPTY error=…" on a failure
- *   exit   : the program's exit code (250: the script itself failed)
- *
- * The text is in the code, not in a file of the build, so the host writes it
- * to its data directory when it needs it.
- */
 export const WINDOWS_PTY_DRIVER = String.raw`[CmdletBinding(PositionalBinding = $false)]
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
@@ -80,7 +65,6 @@ public static class TwgPty
     const int STARTF_USESTDHANDLES = 0x00000100;
     static readonly IntPtr PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = (IntPtr)0x00020016;
 
-    // Quote one argument the way CommandLineToArgvW / the C runtime reads it back.
     public static string Quote(string a)
     {
         if (a.Length > 0 && a.IndexOfAny(new char[] { ' ', '\t', '\n', '\v', '"' }) < 0) return a;
@@ -112,7 +96,6 @@ public static class TwgPty
         IntPtr hPC;
         int hr = CreatePseudoConsole(size, inRead, outWrite, 0, out hPC);
         if (hr != 0) throw new InvalidOperationException("CreatePseudoConsole failed, HRESULT 0x" + hr.ToString("X8"));
-        // The pseudo-console holds its own copies of these two ends.
         CloseHandle(inRead);
         CloseHandle(outWrite);
 
@@ -124,8 +107,6 @@ public static class TwgPty
 
         STARTUPINFOEX si = new STARTUPINFOEX();
         si.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
-        // This script's own stdin, stdout and stderr are pipes. Without this flag (and null handles) the
-        // program would get those pipes and not the pseudo-console.
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.lpAttributeList = attrList;
 
@@ -180,7 +161,6 @@ public static class TwgPty
                 }
             }
             catch (IOException) { }
-            // The end of stdin: the host is gone or wants to stop. End the program.
             TerminateProcess(hProcess, 1);
         });
         inPump.IsBackground = true;

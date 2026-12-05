@@ -104,7 +104,6 @@ export const v2Projection: OrchestrationV2ThreadProjection = {
   updatedAt: v2Now,
 };
 
-/** A completed user message row of `v2ThreadId`, identified by its text. */
 export function v2MessageRow(text: string, ordinal: number): OrchestrationV2ProjectedTurnItem {
   const itemId = TurnItemId.make(text);
   return {

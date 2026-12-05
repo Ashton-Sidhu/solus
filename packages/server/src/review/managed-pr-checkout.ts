@@ -16,11 +16,6 @@ import { memberUsers } from '../host/member-users'
 
 const log = createLogger('review', 'managed-pr-checkout.ts')
 
-/**
- * Where review checkouts go: the server's data folder, or, where each member is
- * their own Linux user, the folder the host object made for them, which members'
- * git works in (`solus:solus-proj` 2775; docs/plans/member-isolation.md §5).
- */
 function reviewCheckoutsRoot(): string {
   return memberUsers()?.layout()?.reviews ?? join(dataDir(), 'review-checkouts')
 }
@@ -32,11 +27,6 @@ export interface ManagedPrCheckoutOptions {
   cloneUrl?: string
 }
 
-/**
- * One checkout per revision and per person who fetched it: a member's checkout
- * holds what their own connection could read, and nobody else reads it
- * (plans/019-acting-identity.md). The host's keeps the path it always had.
- */
 export function managedPrCheckoutPath(
   repo: RepoRef,
   target: PrTarget,
@@ -62,7 +52,6 @@ async function reusableCheckout(
     runAsync('git', ['rev-parse', 'refs/solus/review/base'], checkoutPath).catch(() => ''),
     runAsync('git', ['rev-parse', '--is-shallow-repository'], checkoutPath).catch(() => ''),
   ])
-  // A checkout an earlier version cloned with `--depth=1` is replaced: it has no merge bases.
   if (headSha !== target.headSha || baseSha !== target.baseSha || shallow !== 'false') return null
   return {
     worktreePath: checkoutPath,
@@ -72,13 +61,6 @@ async function reusableCheckout(
   }
 }
 
-/**
- * Materialize an exact external pull-request revision in host-managed storage.
- * The clone and both exact revision fetches are partial (`PARTIAL_CLONE_ARGS`):
- * full commit history, file contents on demand. The contents the review reads
- * — both sides of the base..head diff — are fetched here, while this
- * command's credential is still in place, so a guide read never needs one.
- */
 async function materializeManagedPrCheckout(
   repo: RepoRef,
   target: PrTarget,
@@ -98,8 +80,6 @@ async function materializeManagedPrCheckout(
     return existing
   }
 
-  // This directory is derived only from the review identity and is owned by
-  // this helper. A prior failed clone can therefore be replaced safely.
   await rm(checkoutPath, { recursive: true, force: true })
   await mkdir(dirname(checkoutPath), { recursive: true })
 
@@ -130,7 +110,6 @@ async function materializeManagedPrCheckout(
       )
       const branch = `solus/review/pr-${target.number}`
       await runAsync('git', [...authArgs, 'checkout', '-B', branch, 'refs/solus/review/head'], checkoutPath, { env })
-      // Counting lines reads both sides of every changed file, which fetches the base's contents in one batch.
       await runAsync('git', [...authArgs, 'diff', '--numstat', 'refs/solus/review/base', 'refs/solus/review/head'], checkoutPath, { env, timeout: 120_000 })
 
       const prepared = await reusableCheckout(checkoutPath, target)
@@ -164,7 +143,6 @@ async function materializeManagedPrCheckout(
 
 const preparations = new Map<string, Promise<PrCheckoutContext>>()
 
-/** Concurrent guide and recorded-diff reads share checkout preparation. */
 export function ensureManagedPrCheckout(
   repo: RepoRef,
   target: PrTarget,

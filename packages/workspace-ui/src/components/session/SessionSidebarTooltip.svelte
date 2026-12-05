@@ -32,35 +32,24 @@
   interface Props {
     title: string;
     projectKey?: string;
-    /** The project, as `projectsStore` keys it, for the favicon. */
     groupKey?: string;
-    /** The codebase of the session: its mark is the codebase's badge. */
     codebaseId?: string;
     projectLabel?: string;
-    /** The task this session belongs to, when the row names one. */
     taskTitle?: string;
+    taskOthers?: number;
     branchName?: string | null;
     serverId?: string | null;
     provider?: AgentId | null;
     modelId?: string | null;
     attention?: AttentionState;
-    /** While rate limited: when the provider window reopens, in epoch ms. */
     limitResetsAt?: number;
-    /** The agent activity and the host's reach, for a live state's sentence. */
     live?: LiveMarkFacts;
-    /** A share link's guest is not told which host runs the session (host-sharing.md §10). */
     isGuest?: boolean;
-    /** Snoozed or done, with its time, for the lifecycle line. */
     lifecycle?: Pick<SidebarSession, "lifecycle" | "snoozedUntil" | "completedAt">;
-    /** The pull request the row names, as `#number title`. */
     pullRequest?: string;
-    /** Who owns a shared session. */
     ownerName?: string;
-    /** The folder the session works in. */
     path?: string;
-    /** When the session started, in epoch ms. */
     createdAt?: number;
-    /** The Session rows preview: the host a sample names, in place of a connected host. */
     sampleHost?: SidebarRowSampleHost | null;
   }
 
@@ -71,6 +60,7 @@
     codebaseId,
     projectLabel,
     taskTitle,
+    taskOthers = 0,
     branchName,
     serverId,
     provider,
@@ -87,18 +77,14 @@
     sampleHost = null,
   }: Props = $props();
 
-  // The lines the person chose, in their order (`sidebarTooltipItems`); the title always shows.
   const settings = getSettingsContext();
   const lines = $derived(sidebarTooltipItemsOf(settings.sidebarTooltipItems).shown);
 
   const host = $derived(serversStore.hostFor(serverId));
   const isRemote = $derived(sampleHost ? !!sampleHost.os || sampleHost.cloud : !!host && !host.local);
-  // A host Solus no longer has a saved entry for names no operating system;
-  // the icon falls back to a globe in that case.
   const remoteOs = $derived(sampleHost ? sampleHost.os : host && "os" in host ? host.os : undefined);
   const isCloudHost = $derived(sampleHost ? sampleHost.cloud : hostIsCloud(host));
   const hostLabel = $derived(sampleHost?.label ?? (isRemote ? host?.label : "Local"));
-  // A session in a codebase this client knows names the codebase, as its row and its mark do.
   const codebaseName = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined);
   const resolvedProjectLabel = $derived(
     codebaseName ?? projectLabel ?? (projectKey ? hostPathBaseName(projectKey) : undefined),
@@ -108,7 +94,6 @@
   const agentLabel = $derived(
     modelLabelFor(provider, modelId) ?? (provider ? providerName(provider) ?? AGENT_LABELS[provider] : null),
   );
-  // Read when the tooltip opens; it is shut again before a minute matters.
   const lifecycleLabel = $derived(lifecycle ? sessionLifecycleLabel(lifecycle, Date.now()) : null);
   const createdLabel = $derived(
     createdAt ? `Started ${new Date(createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : null,
@@ -140,6 +125,9 @@
           <div class="flex min-w-0 items-center gap-2">
             <TaskIcon class="size-3.5 shrink-0" />
             <span class="min-w-0 truncate text-(--solus-text-secondary)">{taskTitle}</span>
+            {#if taskOthers > 0}
+              <span class="shrink-0 tabular-nums text-(--solus-text-tertiary)">+{taskOthers}</span>
+            {/if}
           </div>
         {:else if line === "agent" && agentLabel}
           <div class="flex min-w-0 items-center gap-2">

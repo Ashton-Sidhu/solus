@@ -1,4 +1,4 @@
-import type { DirectoryListResult } from '@solus/contracts/types'
+import type { DirectoryListResult, HostCapabilities } from '@solus/contracts/types'
 import {
   appendPathSegment,
   breadcrumbTrail,
@@ -6,8 +6,7 @@ import {
   type BrowsePathPlatform,
 } from './browse-path'
 
-/** Glyph a Places row carries — what kind of location it is, not its label. */
-export type PlaceIcon = 'projects' | 'home' | 'root' | 'desktop' | 'documents' | 'downloads' | 'folder'
+export type PlaceIcon = 'projects' | 'home' | 'root' | 'desktop' | 'documents' | 'downloads' | 'folder' | 'member'
 
 export interface Place {
   label: string
@@ -21,7 +20,17 @@ const STANDARD_HOME_FOLDERS: Array<{ name: string; icon: PlaceIcon }> = [
   { name: 'Downloads', icon: 'downloads' },
 ]
 
-/** The fixed Places a host offers, from its capabilities and a listing of `~`. */
+export function memberPlacesFor(
+  platform: BrowsePathPlatform,
+  capabilities: Pick<HostCapabilities, 'memberFolders'> | null,
+): Place[] {
+  return (capabilities?.memberFolders ?? []).map((folder) => ({
+    label: folder.label,
+    path: ensureDirectoryPath(folder.path, platform),
+    icon: 'member',
+  }))
+}
+
 export function placesFor(
   platform: BrowsePathPlatform,
   capabilities: { projectsBaseDirectory?: string } | null,

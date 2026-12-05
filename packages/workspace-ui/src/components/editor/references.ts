@@ -1,6 +1,4 @@
-// Editor-agnostic reference primitives. These operate on a Tiptap `Editor`
-// instance rather than any component, so reference autocomplete can attach to
-// any editor host (prompt input today, the document editor later).
+
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { PlanRefAttrs } from "./planRefExtension";
@@ -42,8 +40,7 @@ export function isCaretAtLineEnd(editor: Editor | null): boolean {
   return selection.from === selection.$head.end();
 }
 
-// Converts a text-space index (from textBetween) to an absolute document
-// position, correctly accounting for inline atom nodes that textBetween skips.
+
 function findTriggerDocPos(
   head: ResolvedPos,
   selFrom: number,
@@ -66,8 +63,6 @@ function findTriggerDocPos(
         textSeen += len;
       }
     }
-    // Atom nodes don't contribute to textSeen; their doc offset is already
-    // baked into childDocPos via the forEach offset parameter.
   });
 
   return docPos;
@@ -131,10 +126,6 @@ export function updateTriggerText(
   return true;
 }
 
-/** Turn the file chip at `pos` back into its `@path` trigger text, caret at the
- *  end. The editor update that follows re-opens the file menu at that path.
- *  A folder chip's trailing `/` is dropped so the menu searches at that level
- *  and surfaces the siblings, instead of browsing back into the folder. */
 export function unwrapFileReference(editor: Editor | null, pos: number): boolean {
   if (!editor) return false;
   const node = editor.state.doc.nodeAt(pos);
@@ -256,16 +247,12 @@ export function insertReference(
       const { kind: _, ...attrs } = token;
       return insertSessionReference(editor, attrs, triggerPattern);
     }
-    // Only an editor that registers the person node (a work body) takes one.
     case "person": {
       const { kind: _, ...attrs } = token;
       return insertReferenceNode(editor, "personReference", attrs, triggerPattern);
     }
     case "login":
       return updateTriggerText(editor, triggerPattern, `@${token.login} `);
-    // Tasks, automations, and hosts have no Tiptap node of their own — the
-    // document editor is not where you act on them. Their markdown link
-    // round-trips through the same parser the CodeMirror chip is built from.
     case "task":
     case "automation":
     case "host":
@@ -277,9 +264,7 @@ export function insertReference(
   }
 }
 
-// Single combined walk for both reference kinds. syncRefs runs on every editor
-// update, so pull plan + work refs from one doc.descendants pass rather than
-// two independent full walks (each of which allocated its own Set + array).
+
 export interface ExtractedReferences {
   planRefs: PlanReference[];
   workRefs: WorkReference[];

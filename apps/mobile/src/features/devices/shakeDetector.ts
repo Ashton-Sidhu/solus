@@ -1,5 +1,4 @@
 export interface AccelerationSample {
-  /** Acceleration per axis in g, gravity included. */
   readonly x: number;
   readonly y: number;
   readonly z: number;

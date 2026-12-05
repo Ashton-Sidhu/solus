@@ -5,40 +5,24 @@ import type { TraceView } from './waterfall'
 
 export type CoverageReadingId = 'kind' | 'waiting' | 'cost'
 
-/** One slice of the bar and its key entry. */
 export interface CoverageEntry {
   key: string
   label: string
   color: string
   share: number
-  /** The figure the key leads with. */
   value: string
-  /** The quieter figure after it. */
   secondary: string | null
   title: string
 }
 
-/**
- * One answer about the turn's interval, drawn as one bar. The trace card
- * shows one reading at a time: three bars stacked over the waterfall read as
- * three plots of different things, when they are three cuts of one.
- */
 export interface CoverageReading {
   id: CoverageReadingId
-  /** Its name in the Trace header menu. */
   label: string
-  /** What the bar pictures, for assistive technology. */
   description: string
   entries: CoverageEntry[]
-  /** A line after the key, when the figures need a qualifier. */
   note: string | null
 }
 
-/**
- * The readings a turn can answer. Time by span kind is always there; who the
- * turn waited on and the estimated cost are there only when the record holds
- * them, so a turn without a reported cost offers no Cost choice that would draw an empty bar.
- */
 export function coverageReadings(root: MetricsSpan, view: TraceView): CoverageReading[] {
   const readings: CoverageReading[] = [
     {

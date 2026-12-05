@@ -9,10 +9,6 @@ function publicKeyFor(privateKey: Uint8Array) {
   return ecdh.getPublicKey();
 }
 
-/**
- * Stands in for the T3NativeControls DPoP functions with Node's P-256.
- * Return it from a mocked `expo` `requireNativeModule`.
- */
 export function createNodeDpopKeysModule() {
   return {
     generateDpopKey: () => {
@@ -39,7 +35,6 @@ export function createNodeDpopKeysModule() {
           y: publicKey.subarray(33).toString("base64url"),
         },
       });
-      // ieee-p1363 is the raw r‖s pair the native functions return.
       return Promise.resolve(
         new Uint8Array(NodeCrypto.sign("sha256", signingInput, { key, dsaEncoding: "ieee-p1363" })),
       );

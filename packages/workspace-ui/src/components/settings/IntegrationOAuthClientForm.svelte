@@ -1,16 +1,4 @@
 <script lang="ts">
-  /**
-   * The owner's optional OAuth client (docs/plans/mcp-integrations.md §4.3).
-   * The secret stays in this field for one call and is cleared after it;
-   * the host never sends it back.
-   *
-   * `compact` is the connect card's form: one line of direction and the
-   * card's own buttons.
-   *
-   * `primaryAction` is the caller's sign-in button. It stands first in the
-   * row with "Use your own OAuth app", so the two choices read as one pair,
-   * and it hides while the person enters their own client: they save first.
-   */
   import { tick, untrack, type Snippet } from "svelte";
   import { Check, Copy, LoaderCircle } from "@lucide/svelte";
   import type { Integration } from "@solus/contracts/integration-types";
@@ -52,7 +40,6 @@
     rootEl?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus();
   }
 
-  /** The write's error belongs to this form, not to the Add section below. */
   function keepWriteError() {
     error = hostState?.writeError ?? "";
     mcpStore.integrations.clearWriteError(serverId);
@@ -122,14 +109,12 @@
 {#if text}
   <div bind:this={rootEl} class="flex flex-col gap-2.5" data-testid="integration-oauth-client">
     {#if showForm}
-      <!-- A warning, not a card: the step it sits in is the frame. -->
       {#if !isEditing}
         <MarkdownAlert alertType="warning" content={clientWarning} />
       {/if}
       <div class="flex flex-col gap-1.5">
         <label for="{fieldPrefix}-redirect" class={compact ? "text-transcript-meta text-(--muted-foreground)" : "text-workspace-chrome font-medium text-foreground"}>Redirect URL</label>
         {#if compact}
-          <!-- The copy icon sits inside the field, so the row has no button of its own. -->
           <div class="relative">
             <Input id="{fieldPrefix}-redirect" value={redirectUrl} readonly class="h-8 w-full min-w-0 pr-9 text-xs" dictation={false}
               onfocus={(event) => event.currentTarget.select()} />
@@ -182,7 +167,6 @@
       {/if}
       <div class="flex flex-wrap items-center gap-2">
         {@render primaryAction?.()}
-        <!-- Beside a sign-in button it is the quiet second choice at that button's height; alone it is a settings button. -->
         <Button variant={primaryAction ? "ghost" : "outline"} size={primaryAction ? "default" : "sm"} class="pointer-coarse:min-h-11" onclick={startChange} disabled={isBusy || isOffline}>{text.action}</Button>
       </div>
     {:else if text.state === "set"}

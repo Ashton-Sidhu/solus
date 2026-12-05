@@ -1,16 +1,3 @@
-/**
- * Transcript and tab-pool benchmarks: segment-local turns, turn-sized history
- * pages, and the bounded conversation pool.
- *
- * Run with: bun tests/benchmarks/transcript.ts
- *
- * Timings run on Svelte's real client runtime and read the transcript from an
- * effect, the way the view's template does. "Before" is the recorded baseline
- * in `transcript-baseline.json`: the whole-transcript build, 200-row history
- * pages, and every visited tab mounted. That code is deleted; its numbers
- * were measured on the same fixtures before it was. No benchmark touches live
- * Solus data or starts the app.
- */
 import { heapSize } from 'bun:jsc'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -22,7 +9,7 @@ import { INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { loadClaudeHistoryPage } from '@solus/server/execution/agents/claude/claude-history-page'
 import { projectSessionHistory } from '@solus/server/data/sessions/result-projection'
 import { deferSessionToolInputs } from '@solus/server/data/sessions/session-tool-inputs'
-import { SvelteRunes } from '../unit/helpers/svelte-runes'
+import { SvelteRunes } from './helpers/svelte-runes'
 import { MAX_MOUNTED_CONVERSATIONS, mountedConversationTabIds } from '@solus/workspace-ui/components/conversation/lib/conversation-pool'
 
 const runes = new SvelteRunes()
@@ -33,9 +20,7 @@ const transcriptTurns = runes.source('transcript-turns', 'packages/workspace-ui/
   './turns': turns, './transcript-navigation': navigation, './artifact-revisions': artifacts,
 })
 
-// Everything the view derives from the transcript on every change: the turns,
-// the message → turn index Find and the navigator use, the virtualizer's row
-// keys, and the artifact revision index.
+
 const chains = runes.module('chains', `
   import { flushSync } from 'svelte'
   import { createArtifactRevisionIndexer } from ${JSON.stringify(artifacts)}
@@ -67,9 +52,7 @@ const { conversation, reactive } = await import(chains) as {
   reactive<T>(value: T): { value: T }
 }
 
-// ---------------------------------------------------------------------------
-// fixtures
-// ---------------------------------------------------------------------------
+
 
 let clock = 1_700_000_000_000
 let nextId = 0
@@ -79,8 +62,6 @@ function msg(partial: Partial<Message> & Pick<Message, 'role'>): Message {
 }
 const prose = 'The change touches the reducer and the view. '.repeat(10)
 
-/** A long working session: each turn is a prompt, narration, six tool calls,
- *  and an answer. The last turn is still streaming its answer. */
 function session(messageCount: number): Message[] {
   const messages: Message[] = []
   while (messages.length < messageCount - 9) {
@@ -101,9 +82,7 @@ function session(messageCount: number): Message[] {
   return messages
 }
 
-// ---------------------------------------------------------------------------
-// harness
-// ---------------------------------------------------------------------------
+
 
 interface Result { name: string; unit: string; before: number; after: number; note?: string }
 const baseline = new Map<string, number>(
@@ -123,7 +102,6 @@ function median(samples: number[]): number {
   return sorted[Math.floor(sorted.length / 2)]
 }
 
-/** Median time of one `step`, measured `steps` times on one conversation. */
 function perStep(size: number, steps: number, step: (view: Conversation) => void): number {
   const view = conversation(session(size), true)
   for (let i = 0; i < 20; i++) { step(view); view.flush() }
@@ -156,9 +134,7 @@ for (const size of [1_000, 5_000]) {
   recorded(`first build (tab mount), ${label} messages`, 'ms', buildTime(() => session(size)))
 }
 
-// ---------------------------------------------------------------------------
-// first page: what opening a conversation reads and builds
-// ---------------------------------------------------------------------------
+
 
 function claudeLine(type: 'user' | 'assistant', text: string, timestamp: number): string {
   return JSON.stringify({ type, timestamp: new Date(timestamp).toISOString(), message: { content: [{ type: 'text', text }] } }) + '\n'
@@ -184,10 +160,8 @@ for (const [shape, stepsPerTurn] of [['quiet', 2], ['typical', 8], ['busy', 40]]
 }
 await rm(pageDirectory, { recursive: true, force: true })
 
-// The same first page as the host sends it for a busy session of real tool
-// rows (40 tools a turn, Edit bodies and Read outputs of 3.7 KB): results are
-// projected either way; the change is deferring the inputs on every client
-// instead of only on a phone.
+
+
 {
   const body = 'export const value = compute(input);\n'.repeat(100)
   const page: SessionLoadMessage[] = []
@@ -212,9 +186,7 @@ await rm(pageDirectory, { recursive: true, force: true })
   })
 }
 
-// ---------------------------------------------------------------------------
-// memory and mounted views: 20 tabs, each once scrolled back to 2,000 messages
-// ---------------------------------------------------------------------------
+
 
 function heapMb(): number {
   Bun.gc(true)
@@ -223,7 +195,6 @@ function heapMb(): number {
 
 {
   const TABS = 20
-  // A typical first page: ten turns of nine messages.
   const RESTORED = INITIAL_HISTORY_TURNS * 9
   const EXPANDED = 2_000
   const open = Array.from({ length: TABS }, (_, index) => `tab-${index}`)
@@ -239,9 +210,7 @@ function heapMb(): number {
   }
   results.push({
     name: `transcript data held, ${TABS} tabs each scrolled to ${EXPANDED.toLocaleString()} messages`, unit: 'MB heap',
-    // Before: every visited tab kept every page it had loaded.
     before: measure(() => EXPANDED),
-    // After: tabs outside the pool drop back to their first page.
     after: measure((index) => mounted.includes(open[index]) ? EXPANDED : RESTORED),
     note: `${MAX_MOUNTED_CONVERSATIONS} mounted keep their history; others keep ${RESTORED}`,
   })
@@ -251,9 +220,7 @@ function heapMb(): number {
   })
 }
 
-// ---------------------------------------------------------------------------
-// output
-// ---------------------------------------------------------------------------
+
 
 console.table(results.map((result) => ({
   Benchmark: result.name,

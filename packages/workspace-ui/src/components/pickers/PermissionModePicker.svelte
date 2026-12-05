@@ -13,18 +13,13 @@
   const session = getWorkspaceContext()
 
   interface Props {
-    /** The tab whose session this edits. Left unset by a composer that has no
-     *  session yet, which supplies `run`/`onRun` instead. */
     tabId?: string;
-    /** Detached: the picker writes this run in place and never touches a
-     *  session's. A session draft's composer supplies it. */
     run?: RunConfig;
     onRun?: (next: RunConfig) => void;
     permissionMode: PermissionMode;
     provider: AgentId;
     lookupRun?: RunConfig;
     capabilities?: AgentMetadata['capabilities'];
-    /** The flyout, bound so the shortcut can open it with the model picker. */
     open?: boolean;
   }
   let { tabId, run, onRun, permissionMode, provider, lookupRun, capabilities, open = $bindable(false) }: Props = $props();
@@ -32,7 +27,6 @@
   const display = $derived(PERMISSION_MODE_DISPLAY[permissionMode])
   const supportsPermissions = $derived(capabilities?.permissions !== false)
   const supportsPlan = $derived(capabilities?.planMode !== false)
-  // The work's policy: its record organization, else the window's (plans/030 §7).
   const tabSession = $derived(onRun ? undefined : session.sessionFor(tabId ?? session.activeTabId))
   const policy = $derived(workPolicy(runHost((onRun ? run : tabSession?.run) ?? session.defaultRunConfig), tabSession?.organizationId))
   const autoRestriction = connectClaudeAutoRestriction(() => {
@@ -65,8 +59,6 @@
     <display.icon class="text-(--solus-text-tertiary)" />
     <span class="whitespace-nowrap">{display.label}</span>
   </DropdownMenu.SubTrigger>
-  <!-- `text-start` is load-bearing: bits-ui also writes `align` onto this div as
-       an HTML attribute, and the browser reads `align="end"` as `text-align: end`. -->
   <DropdownMenu.SubContent class="w-[min(18rem,calc(100vw-2rem))] text-start" side="right" align="end" sideOffset={4}>
     <DropdownMenu.RadioGroup value={permissionMode}>
       <DropdownMenu.GroupHeading>Permission mode</DropdownMenu.GroupHeading>

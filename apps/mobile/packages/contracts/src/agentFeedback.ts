@@ -10,11 +10,9 @@ export const AgentFeedbackKind = Schema.Literals([
   "other",
 ]);
 
-/** Built by the server from the thread's stored items; the agent never writes it. */
 export const AgentFeedbackTrace = Schema.Struct({
   turns: Schema.Int,
   textTurns: Schema.Int,
-  /** A cap dropped an entry or cut or dropped a message text. */
   truncated: Schema.Boolean,
   entries: Schema.Array(
     Schema.Struct({
@@ -23,7 +21,6 @@ export const AgentFeedbackTrace = Schema.Struct({
       tool: Schema.optionalKey(Schema.String),
       outcome: Schema.optionalKey(Schema.Literals(["ok", "error", "unfinished"])),
       durationMs: Schema.optionalKey(Schema.Int),
-      /** A message's length in characters. */
       length: Schema.optionalKey(Schema.Int),
       text: Schema.optionalKey(Schema.String),
     }),
@@ -31,7 +28,6 @@ export const AgentFeedbackTrace = Schema.Struct({
 });
 export type AgentFeedbackTrace = typeof AgentFeedbackTrace.Type;
 
-/** Exactly what a requested report sends once the user approves it, already scrubbed. */
 export const AgentFeedbackPreview = Schema.Struct({
   kind: AgentFeedbackKind,
   subject: Schema.String,
@@ -54,7 +50,6 @@ export const AgentFeedbackAnswerInput = Schema.Struct({
   threadId: ThreadId,
   turnItemId: TurnItemId,
   answer: Schema.Literals(["send", "decline"]),
-  /** Send the card's conversation trace instead of its outline. */
   includeConversation: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentFeedbackAnswerInput = typeof AgentFeedbackAnswerInput.Type;

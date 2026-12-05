@@ -9,27 +9,17 @@ import type { RemoteHost } from './remote-hosts'
 
 const log = createLogger('sessions', 'remote-session-read.ts')
 
-/** A session that is not on this host, and how to read its messages. */
 export interface RemoteSession {
-  /** Where it was found: a host's name, or an organization's Solus API. */
   source: string
   meta: SessionMeta
-  /** The last `limit` messages; without a limit, the whole transcript. */
   load(limit?: number): Promise<SessionLoadMessage[]>
 }
 
-/** An organization's Solus API, as the person a turn acts for. */
 export interface OrganizationApi {
   organizationId: string
   client: SolusApiClient
 }
 
-/**
- * The organizations' Solus APIs a person reads, with the people and scopes of
- * the reach rule (`reachOfPrincipal`): the owner, and the host's own work with
- * no person (null), every organization the owner holds a delegation for; a
- * member only their own organization; anyone else none.
- */
 export function organizationApisOf(
   principal: Principal | null,
   holders: readonly { userId: string; scope: DelegationScope }[],
@@ -46,21 +36,14 @@ export function organizationApisOf(
   })
 }
 
-/** The API sends at most 200 parts a page; a longer transcript is cut at this many pages. */
 const TRANSCRIPT_PAGE_LIMIT = 50
 
-/**
- * Finds a session on the person's other hosts, then on their organizations'
- * Solus APIs. All are asked at once. A host wins over an API: the host has the
- * provider transcript with its tools, and the API has only the stored text.
- */
 export async function findRemoteSession(sessionId: string, hosts: RemoteHost[], apis: OrganizationApi[]): Promise<RemoteSession | null> {
   const onHosts = firstFound(hosts.map((host) => sessionOnHost(host, sessionId)))
   const onApis = firstFound(apis.map((api) => sessionOnApi(api, sessionId)))
   return (await onHosts) ?? (await onApis)
 }
 
-/** The first lookup that finds the session; null when none does. */
 async function firstFound<T>(lookups: Promise<T | null>[]): Promise<T | null> {
   if (!lookups.length) return null
   return Promise.any(lookups.map(async (lookup) => {
@@ -76,7 +59,6 @@ async function sessionOnHost(host: RemoteHost, sessionId: string): Promise<Remot
     if (!meta) return null
     return {
       source: host.label,
-      // The link opens the session on the host that holds it.
       meta: { ...meta, serverId: host.installationId },
       load: (limit) => host.call('the session transcript', () => host.api.loadSession(meta.sessionId, meta.projectPath || undefined, undefined, meta.provider, limit)),
     }
@@ -115,7 +97,6 @@ function apiSessionMeta(session: WorkspaceSession): SessionMeta {
     size: session.size,
     cwd: session.cwd ?? session.projectPath,
     projectPath: session.projectPath,
-    // The API knows only whether a turn runs.
     status: session.status === 'running' ? 'running' : 'idle',
   }
   if (session.organizationId) meta.organizationId = session.organizationId
@@ -124,7 +105,6 @@ function apiSessionMeta(session: WorkspaceSession): SessionMeta {
   return meta
 }
 
-/** The stored text of a session, oldest first, with each message's parts joined. */
 async function apiTranscript(client: SolusApiClient, sessionId: string): Promise<SessionLoadMessage[]> {
   const parts: WorkspaceTranscriptPart[] = []
   let cursor: string | undefined

@@ -42,7 +42,6 @@ export interface MarkdownImageRequest {
   readonly title: string | null;
 }
 
-/** Host apps resolve workspace-relative images. Return null to retain Enriched's native media rendering. */
 export type MarkdownImageRenderer = (image: MarkdownImageRequest) => import("react").ReactNode;
 
 export type MarkdownImageSourceResolver = (
@@ -87,10 +86,6 @@ export interface SelectableMarkdownTextProps {
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
   readonly resolveImageSource?: MarkdownImageSourceResolver;
   readonly onImagePress?: (href: string) => void;
-  /**
-   * Makes task checkboxes tappable. The renderer ticks the box itself; `index` counts checkboxes
-   * in document order and `checked` is the new state.
-   */
   readonly onTaskListItemPress?: (event: {
     readonly index: number;
     readonly checked: boolean;

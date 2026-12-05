@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The building blocks of one policy: each common rule it sets, with a choice
-   *  and Remove, and Add rule for the others. Each change rewrites the JSON. */
   import { Plus as PlusIcon, X as RemoveIcon } from "@lucide/svelte";
   import type { PolicyKind } from "@solus/contracts/policy";
   import { requestInputFocus } from "../../../lib/inputFocus";
@@ -73,7 +71,6 @@
             <span class="truncate text-xs text-foreground">{block.label}</span>
             <span class="truncate text-xs text-muted-foreground">{block.description}</span>
           </div>
-          <!-- One width for every rule's choice, so the column of choices lines up. -->
           <div class="flex w-56 shrink-0 items-center gap-1">
             <div class="min-w-0 flex-1 *:w-full">
               <SettingsSelect options={choicesOf(block, value)} {value} onSelect={(next) => set(block, next)} ariaLabel={block.label} />

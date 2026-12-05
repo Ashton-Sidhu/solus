@@ -11,7 +11,6 @@ import {
   type InspectorPane,
 } from "./inspector-panes";
 
-// AppBar draws the bar inline on Android; the slot keeps a pane's options off the thread's route.
 function PaneContent(props: {
   readonly pane: InspectorPane;
   readonly resetKeys: ReadonlyArray<unknown> | undefined;
@@ -32,7 +31,6 @@ function PaneContent(props: {
   );
 }
 
-/** The inspector's panes, stacked in place: Android draws no native chrome a hidden pane could leave. */
 export function InspectorPanes(props: {
   readonly content: InspectorContent | undefined;
   readonly onClose: () => void;
@@ -55,7 +53,6 @@ export function InspectorPanes(props: {
                   position: "absolute",
                   inset: 0,
                   opacity: visible ? 1 : 0,
-                  // A lower zIndex puts the visible pane first in native order, where Material finds its scroll view.
                   zIndex: visible ? 0 : 1,
                 }}
               >

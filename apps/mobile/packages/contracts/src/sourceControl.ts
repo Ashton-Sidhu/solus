@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { VcsDriverKind } from "./vcs.ts";
 
-/** Accept unknown hosts so clients can fall back to generic presentation. */
 export const SourceControlProviderKind = TrimmedNonEmptyString.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^[a-z][a-z0-9-]*$/),
@@ -127,7 +126,6 @@ export const SourceControlProviderAuth = Schema.Struct({
         active: Schema.Boolean,
         authenticated: Schema.Boolean,
         error: Schema.optionalKey(TrimmedNonEmptyString),
-        /** Set when the login comes from a token variable such as `GH_TOKEN`, which wins over Settings. */
         environmentVariable: Schema.optionalKey(TrimmedNonEmptyString),
       }),
     ),
@@ -155,7 +153,6 @@ export const SourceControlProviderDiscoveryItem = Schema.Struct({
   kind: SourceControlProviderKind,
   ...SourceControlDiscoverySharedFields,
   auth: SourceControlProviderAuth,
-  /** The server is configured to sign in through the host's app; clients offer it only then. */
   appSignIn: Schema.optionalKey(Schema.Boolean),
 });
 export type SourceControlProviderDiscoveryItem = typeof SourceControlProviderDiscoveryItem.Type;
@@ -190,7 +187,6 @@ export const SourceControlSignInInput = Schema.Struct({
 });
 export type SourceControlSignInInput = typeof SourceControlSignInInput.Type;
 
-/** A device-flow code the user enters at `verificationUri` in any browser. */
 export const SourceControlSignInPrompt = Schema.Struct({
   userCode: TrimmedNonEmptyString,
   verificationUri: TrimmedNonEmptyString,
@@ -220,7 +216,6 @@ export const SourceControlAppAccessInput = Schema.Struct({
 });
 export type SourceControlAppAccessInput = typeof SourceControlAppAccessInput.Type;
 
-/** Whether the server's forge app sign-in reaches a repository; `signed-out` when not in use. */
 export const SourceControlAppAccess = Schema.Struct({
   status: Schema.Literals(["covered", "not-covered", "signed-out"]),
 });

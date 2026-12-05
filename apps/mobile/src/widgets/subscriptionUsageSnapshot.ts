@@ -14,10 +14,6 @@ import { m, type MessageResolver } from "../i18n/messages";
 import { providerColors } from "../features/usage/providerColors";
 import type { WidgetTheme } from "./widgetTheme";
 
-/**
- * Copy for the widget, which runs without the app's catalogs. `{name}` tokens are filled in by the
- * widget; `moreInApp` is keyed by count.
- */
 export interface SubscriptionUsageText {
   refresh: string;
   noSessionLimit: string;
@@ -39,7 +35,6 @@ export interface SubscriptionUsageText {
 export interface WidgetLimitAccount {
   name: string;
   color?: string;
-  /** Absent when this account does not report the window. */
   remaining?: number;
   refill?: number;
   resetsAt?: number;
@@ -68,7 +63,6 @@ export interface SubscriptionUsageSnapshot {
   }>;
 }
 
-// Snapshots expire after 15 minutes; suspended refresh requires a separate authenticated transport.
 const SNAPSHOT_MAX_AGE = 15 * 60_000;
 export const WIDGET_REFRESH_INTERVAL = 5 * 60_000;
 
@@ -92,7 +86,6 @@ export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>)
   };
 }
 
-// Widget snapshots must not persist account emails.
 function accountName(account: LimitAccount, resolve: MessageResolver) {
   if (account.displayName && !account.displayName.includes("@")) return account.displayName;
   const email = account.email ?? account.displayName;
@@ -115,17 +108,14 @@ function clockLabel(at: number, from: number) {
 function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): WidgetLimitAccount[] {
   const seen = new Map<string, number>();
   return window.columns.map((column) => {
-    // Redacted initials can collide, and the widget keys segments by name.
     const base = accountName(column.account, resolve);
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
     const color = normalizeProviderAccentColor(column.account.accentColor);
-    // expo-widgets cannot convert an explicit undefined into a Kotlin value.
     const account = { name: count > 1 ? `${base}${count}` : base, ...(color && { color }) };
     if (column.window === null) return account;
     const checkedAt = Date.parse(column.account.limits.checkedAt);
     const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
-    // A reset at or before the observation already happened.
     const reset = resetsAt > checkedAt;
     return {
       ...account,
@@ -142,7 +132,6 @@ function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): Widg
   });
 }
 
-// A reset at or before its account's observation already happened, so it cannot expire the snapshot.
 const isUpcoming = (reset: LimitPoolWindow["resets"][number]) =>
   reset.at > Date.parse(reset.member.account.limits.checkedAt);
 
@@ -298,7 +287,6 @@ export function buildSubscriptionUsageSnapshot(
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
       (presentation.serverConfig?.providers ?? [])
-        // Servers report default-enabled drivers even when their CLI is missing.
         .filter(
           (provider) =>
             provider.enabled &&
@@ -318,7 +306,6 @@ export function buildSubscriptionUsageSnapshot(
   return {
     ...props,
     url,
-    // The Android widget counts hidden rows across providers, a note row included.
     text: subscriptionUsageText(
       resolve,
       props.providers.reduce((sum, provider) => sum + Math.max(1, provider.totalWindows), 0),

@@ -19,11 +19,8 @@ private struct ReviewDiffNativeRow: Decodable, Sendable {
   let commentText: String?
   let commentRangeLabel: String?
   let commentSectionTitle: String?
-  /** A notice drawn in the warning colors. */
   let tone: String?
-  /** A notice that reports taps through `onPressNotice`. */
   let actionable: Bool?
-  /** Where a cut line's note starts in `content`, in UTF-16 units. */
   let noteStart: Int?
 }
 
@@ -431,8 +428,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
   }
 
   public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-    // A direct gesture takes ownership from any interrupted programmatic jump.
-    // Resume visible-file events immediately so the inspector follows the finger.
     isProgrammaticScrollActive = false
     contentView.isVerticalScrollActive = true
   }
@@ -462,7 +457,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     let generation = rowsDecodeGeneration
 
     payloadDecodeQueue.async { [weak self] in
-      // Check weak liveness without retaining the view or reading its UIKit state.
       guard !cancellation.isCancelled, self != nil else { return }
       guard let data = rowsJson.data(using: .utf8) else {
         DispatchQueue.main.async { [weak self] in
@@ -523,7 +517,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     let generation = tokensDecodeGeneration
 
     payloadDecodeQueue.async { [weak self] in
-      // Entered decoding may finish; only skip full payloads already obsolete in the queue.
       guard !cancellation.isCancelled, self != nil else { return }
       guard let data = tokensJson.data(using: .utf8) else {
         return
@@ -573,8 +566,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
             completion(false)
             return
           }
-          // A highlighter request from the previous file can finish after the view has
-          // already reset. Never let that stale patch roll the native token state back.
           if let resetKey = patch.resetKey, resetKey != self.tokensResetKey {
             completion(false)
             return
@@ -620,8 +611,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     ])
   }
 
-  // Code surfaces fill the screen so UIKit can sample content below the glass bar.
-  // Keep the same visible row when header or safe-area reservations change.
   func setContentInsetTop(_ inset: CGFloat) {
     scrollView.automaticallyAdjustsScrollIndicatorInsets = false
     let inset = max(0, inset)
@@ -805,16 +794,10 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
   }
 
   private func emitVisibleFileIfNeeded() {
-    // Keep the explicit destination selected while UIKit animates through the files
-    // between the old and new offsets. Emitting every intermediate header forces a
-    // React render per crossing and makes the navigator visibly flash.
     guard !isProgrammaticScrollActive else {
       return
     }
 
-    // The top of the combined diff is the explicit "All files" destination.
-    // Treat it as a first-class selection instead of immediately resolving the
-    // first file header and undoing the navigator's optimistic selection.
     let visibleTop = scrollView.contentOffset.y + scrollView.contentInset.top
     if visibleTop <= 0.5 {
       guard lastVisibleFileId != nil else {
@@ -916,7 +899,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     initialFileId = nextFileId
     pendingScrollFileId = nextFileId
     pendingScrollAnimated = false
-    // Apply after the prop batch and content metrics, before the first range event.
     setNeedsLayout()
   }
 
@@ -949,7 +931,6 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     syncRefreshControl()
   }
 
-  // Before rows draw, JS shows its own loading state; a refresh spinner above it would stack.
   private func syncRefreshControl() {
     if wantsRefreshing && !rows.isEmpty {
       if !pullRefreshControl.isRefreshing {
@@ -1060,7 +1041,6 @@ private struct ReviewDiffFileHeaderCounts {
   let width: CGFloat
 }
 
-// Matches the JS `formatDiffCount` (Intl.NumberFormat in the device locale).
 private let reviewDiffCountFormatter: NumberFormatter = {
   let formatter = NumberFormatter()
   formatter.numberStyle = .decimal
@@ -1180,7 +1160,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   }
 
   func mergeTokensByRowId(_ tokensPatch: [String: [ReviewDiffNativeToken]]) {
-    // One mutation lets didSet invalidate decoration and display once per batch.
     tokensByRowId.merge(tokensPatch) { _, tokens in tokens }
   }
 
@@ -1285,12 +1264,10 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     stickyWidth + style.codePadding
   }
 
-  /// Height before word wrap. Laid-out rows use height(at:), which includes wrapped lines.
   private func height(for row: ReviewDiffNativeRow) -> CGFloat {
     geometryConfiguration.height(for: row)
   }
 
-  /// Laid-out height, including wrapped lines. Requires a layout built from the current rows.
   private func height(at index: Int) -> CGFloat {
     let nextOffset = index + 1 < rowOffsets.count ? rowOffsets[index + 1] : contentHeight
     return nextOffset - rowOffsets[index]
@@ -1320,7 +1297,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     )
   }
 
-  // Pixel offsets cannot identify the same code row after wrapping or font changes.
   func viewportRowAnchor() -> ReviewDiffViewportRowAnchor? {
     let top = max(0, verticalOffset + topContentInset)
     guard let index = rowIndex(at: top) else { return nil }
@@ -1340,7 +1316,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     preparedRowGeometry = nil
   }
 
-  /// Prepare immutable geometry on the decode worker; publication only swaps its buffers.
   func prepareRows(
     _ rows: [ReviewDiffNativeRow],
     on queue: DispatchQueue,
@@ -1410,7 +1385,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let wrapColumns = style.wordWrap ? input.layoutWidth.map { Int($0 / characterWidth) } : nil
 
     for (index, row) in rows.enumerated() {
-      // Bound obsolete work without locking once per row; never read UIView state here.
       if index.isMultiple(of: 256), isCancelled() { return nil }
       nextOffsets.append(offset)
       if row.kind == "file" {
@@ -1426,7 +1400,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
         )
         maxWidthsByFileId[fileId] = max(maxWidthsByFileId[fileId] ?? 0, width)
       case "hunk":
-        // Hunk context can hold tabs and draws in its own font.
         let width = ceil(((row.text ?? "") as NSString).size(withAttributes: [.font: input.hunkFont, .ligature: 0]).width)
         maxWidthsByFileId[fileId] = max(maxWidthsByFileId[fileId] ?? 0, width)
       default:
@@ -2075,7 +2048,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let clampedOffset = min(max(nextOffset, 0), maxOffset)
     setHorizontalOffset(clampedOffset, for: fileId)
 
-    // UIScrollView deceleration rates are expressed per millisecond.
     horizontalVelocity *= CGFloat(pow(Double(UIScrollView.DecelerationRate.normal.rawValue), dt * 1000))
 
     if abs(horizontalVelocity) < 20 || clampedOffset <= 0 || clampedOffset >= maxOffset {
@@ -2119,7 +2091,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return
     }
 
-    // The pinned copy replaces the header's natural row, which would otherwise show through the nav bar.
     let stickyHeader = stickyFileHeaderTarget()
     var drawnRowCount = 0
     for rowIndex in firstRowIndex...lastRowIndex where rowIndex != stickyHeader?.rowIndex {
@@ -2341,7 +2312,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     min(style.fileHeaderCountGap, 4)
   }
 
-  /// Nonzero counts, additions first; drawing and path layout share it so the path ends where counts start.
   private func fileHeaderCounts(for row: ReviewDiffNativeRow) -> ReviewDiffFileHeaderCounts {
     if let cached = fileHeaderCountsByRowId[row.id] {
       return cached
@@ -2713,7 +2683,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return
     }
 
-    // Source files hide the change bar (width 0); the selection marker still needs to show.
     theme.hunkText.withAlphaComponent(0.95).setFill()
     context.fill(CGRect(x: 0, y: rect.minY, width: max(style.changeBarWidth, 4), height: rect.height))
   }
@@ -3028,8 +2997,7 @@ private extension UIColor {
   }
 }
 
-/// Resolves a React Native family name; system names such as `System` and `ui-monospace` have no
-/// UIFont of that name and fall through to the platform font.
+
 private func reviewDiffFont(
   family: String?, size: CGFloat, weight: UIFont.Weight, monospaced: Bool
 ) -> UIFont {

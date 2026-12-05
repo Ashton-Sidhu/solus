@@ -7,7 +7,6 @@ import type {
   DeviceSummary,
 } from '@solus/contracts/device-types'
 
-/** Pure derivations for the Devices pane. Markup stays in the `.svelte` files. */
 
 export type DeviceLiveState = 'live' | 'booting' | 'stopped' | 'offline'
 
@@ -21,12 +20,10 @@ export function liveStateLabel(state: DeviceLiveState): string {
   return { live: 'Live', booting: 'Booting…', stopped: 'Stopped', offline: 'Offline' }[state]
 }
 
-/** The selected preview: the remembered one if it still exists, else the newest. */
 export function selectedPreview(previews: DevicePreview[], remembered: string | null): DevicePreview | null {
   return previews.find((preview) => preview.devicePreviewId === remembered) ?? previews.at(-1) ?? null
 }
 
-/** Open previews grouped under the device host that runs them, in the order they were opened, like browser pages under their branch. */
 export function previewGroups(state: DeviceState | undefined, previews: DevicePreview[]): { deviceHostId: string; label: string; previews: DevicePreview[] }[] {
   const groups = new Map<string, { deviceHostId: string; label: string; previews: DevicePreview[] }>()
   for (const preview of previews) {
@@ -41,7 +38,6 @@ export function previewGroups(state: DeviceState | undefined, previews: DevicePr
   return [...groups.values()]
 }
 
-/** Who controls the device, in one short phrase. */
 export function controlLabel(control: DeviceControlState, holdsControl: boolean): string {
   if (holdsControl) return 'You have control'
   if (control.lease) return `${control.lease.holder.label} has control`
@@ -49,13 +45,11 @@ export function controlLabel(control: DeviceControlState, holdsControl: boolean)
   return 'Nobody has control'
 }
 
-/** A simulator or emulator in the picker, with its tab in this session when it is already open there. */
 export interface PickerDevice {
   device: DeviceSummary
   devicePreviewId: string | null
 }
 
-/** Every simulator and emulator, grouped by host. One already open in the session links to its tab. Connected phones take builds but have no preview. */
 export function pickerDevices(state: DeviceState | undefined, sessionId: string): { deviceHostId: string; label: string; devices: PickerDevice[] }[] {
   if (!state) return []
   const open = new Map(state.previews.filter((preview) => preview.sessionId === sessionId).map((preview) => [`${preview.deviceHostId}\u0000${preview.deviceId}`, preview.devicePreviewId]))
@@ -69,7 +63,6 @@ export function pickerDevices(state: DeviceState | undefined, sessionId: string)
   })).filter((group) => group.devices.length > 0)
 }
 
-/** A platform that cannot run on any host, with the first reason given. */
 export function unavailablePlatforms(state: DeviceState | undefined): { platform: string; reason: string }[] {
   if (!state) return []
   const unavailable: { platform: string; reason: string }[] = []
@@ -82,7 +75,6 @@ export function unavailablePlatforms(state: DeviceState | undefined): { platform
   return unavailable
 }
 
-/** A file name for a screenshot download. */
 export function screenshotFileName(device: DeviceSummary, capturedAt: number): string {
   const stamp = new Date(capturedAt).toISOString().replace(/[:.]/g, '-').slice(0, 19)
   return `${device.name.replace(/[^a-zA-Z0-9-]+/g, '-')}-${stamp}.png`
@@ -90,11 +82,6 @@ export function screenshotFileName(device: DeviceSummary, capturedAt: number): s
 
 export type DevicesPaneView = 'status' | 'runApp' | 'picker' | 'device'
 
-/**
- * What the Devices pane shows. Run app belongs to the host, so it opens
- * without a conversation (from the header, the palette or the project
- * panel); device tabs belong to a conversation and need one.
- */
 export function devicesPaneView(pane: { isReady: boolean; hasSession: boolean; showRunApp: boolean; adding: boolean; hasPreview: boolean }): DevicesPaneView {
   if (!pane.isReady) return 'status'
   if (pane.showRunApp) return 'runApp'
@@ -102,7 +89,6 @@ export function devicesPaneView(pane: { isReady: boolean; hasSession: boolean; s
   return pane.adding || !pane.hasPreview ? 'picker' : 'device'
 }
 
-/** The explicit conversation branch source: its worktree, if it has one. A chat or an unchosen folder is none. */
 export function conversationCheckout(run: { workingDirectory: string; gitContext?: { worktreePath?: string | null } | null } | undefined): string | null {
   const path = run ? (run.gitContext?.worktreePath ?? run.workingDirectory) || null : null
   return path && path !== '~' && !isChat(path) ? path : null

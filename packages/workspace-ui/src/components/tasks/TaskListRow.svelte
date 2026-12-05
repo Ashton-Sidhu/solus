@@ -11,20 +11,6 @@
   import { taskStatusGlyph } from "./lib/task-row-styles";
   import TaskStatusSwipeControls from "./TaskStatusSwipeControls.svelte";
 
-  /** One task in the list, in the pull request row's shape (`PrListRow`): the
-   *  state glyph, then a two-by-two grid. The title leads line one and the
-   *  assignees and the state that needs colour close it. Line two is where the
-   *  task lives — reference, place, machine state, labels — with the age at
-   *  its end.
-   *
-   *  The row has a fixed height in each layout (`TASK_LIST_ROW_HEIGHT`), so
-   *  the virtualiser's number is never a guess. Beside an open task it gets
-   *  more vertical room and sheds facts by its own width — labels, then the
-   *  place, then the age.
-   *
-   *  Under the row are the swipe controls that move a task to a status
-   *  category. Only a touch swipes, so the row's surfaces are opaque: a hover
-   *  wash must not show the controls through it. */
   interface Props {
     row: TaskRowSpec;
     split?: boolean;
@@ -34,8 +20,6 @@
     revealed?: boolean;
     onRevealChange?: (revealed: boolean) => void;
     onContextMenu?: (event: MouseEvent) => void;
-    /** The page's selection checkbox, a sibling of the button rather than a
-     *  child, so no interactive element nests inside another. */
     leading?: Snippet;
   }
   let {
@@ -102,8 +86,6 @@
           {row.title}
         </span>
 
-        <!-- Who it belongs to and what needs colour, right-aligned so they
-             read as a column down the list. -->
         <span class="flex shrink-0 items-center justify-end gap-2 text-xs">
           {#each row.chips as chip (chip.label)}
             <ListChip {chip} />
@@ -119,8 +101,6 @@
           {/if}
         </span>
 
-        <!-- Where it lives. Every fact is `shrink-0` and the line clips at its
-             end: labels go before the reference, which is how a row is found. -->
         <span
           class="col-start-2 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground"
         >

@@ -10,7 +10,7 @@ import { SolusApiError } from '../../admission/workspace-error'
 import { getDatabase } from '../../db/database'
 import type { ShareManager } from '../../sharing/share-manager'
 import { scopeClause } from '../scope'
-import { apiOrganization, apiScope, projectIdsForKeys, projectKeyForId, requireResource, requireScope } from '../workspace/context'
+import { apiOrganization, apiScope, requireResource, requireScope } from '../workspace/context'
 import { pageOf, readCursor, seekClause } from '../workspace/page'
 import { canonicalRequest, createWithReceipt } from '../workspace/receipts'
 import { workspaceResourceVisibility } from '../tasks/resource-visibility'
@@ -24,7 +24,6 @@ import { announceWorkDeleted } from './work-events'
 import { requestWorkReview, shareWithReviewers } from './work-reviews'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 
-/** The domain's refusals, as the API answers them. */
 async function domainAnswer<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write()
@@ -35,8 +34,6 @@ async function domainAnswer<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A work this scope does not hold: `MOVED` when Share took it to an
- *  organization (cloud-sharing.md §3a), so the client asks the new owner. */
 async function notHere(context: WorkspaceRequestContext, workId: string): Promise<SolusApiError> {
   const location = await workLocation(getDatabase(), apiScope(context), workId)
   return location
@@ -49,9 +46,7 @@ export class WorkApiOperations {
 
   private async summaries(context: WorkspaceRequestContext, records: (WorkMeta & { id: string })[]): Promise<WorkspaceWorkSummary[]> {
     const access = await this.shares.accessOf(context.principal, 'work', records.map(work => work.id))
-    const projects = await projectIdsForKeys(context, records.map(work => work.cwd))
     return records.map(work => {
-      // The page was read from the same rows a moment ago: a row gone now is a work that was deleted.
       const owned = access.get(work.id)
       if (!owned) throw new SolusApiError(404, 'NOT_FOUND', 'Resource not found.')
       return {
@@ -59,14 +54,13 @@ export class WorkApiOperations {
         ownerKey: owned.ownerKey, role: owned.role, version: work.updatedAt,
         createdAt: work.createdAt, updatedAt: work.updatedAt, title: work.title, type: work.type,
         preview: work.preview, sessionIds: work.sessionIds ?? (work.sessionId ? [work.sessionId] : []),
-        projectId: projects.get(work.organizationId)?.get(work.cwd) ?? null, pinned: work.pinned ?? false,
+        pinned: work.pinned ?? false,
         editable: true, cwd: work.cwd, agentProvider: work.agentProvider,
         share: owned.share,
       }
     })
   }
 
-  /** `version` is the record's ETag; `contentVersion` is the body's own version. */
   private async records(context: WorkspaceRequestContext, records: WorkRecord[]): Promise<WorkspaceWork[]> {
     const summaries = await this.summaries(context, records)
     return summaries.map((summary, index) => {
@@ -101,18 +95,16 @@ export class WorkApiOperations {
     const filters = [scopeClause(apiScope(context), sql`works.organization_id`),
       workspaceResourceVisibility(context.principal, 'work', { id: sql`works.id`, organization: sql`works.organization_id`, owner: sql`works.created_by` }),
       seekClause(sql`works.created_at`, sql`works.id`, readCursor(query.cursor))]
-    if (query.projectId) filters.push(sql`cwd = ${await projectKeyForId(context, query.projectId)}`)
+    if (query.projectKey) filters.push(sql`cwd = ${query.projectKey}`)
     if (query.type) filters.push(sql`type = ${query.type}`)
     if (query.sessionId) {
       await requireResource(this.shares, context, { kind: 'session', id: query.sessionId }, 'read')
-      // The session made the work, or is a member of it (`resource_links`).
       filters.push(sql`(works.session_id = ${query.sessionId} OR ${workMembership(sql`works.id`, sql`${query.sessionId}`)})`)
     }
     const records = await readWorkMetadataPage(sql.join(filters, sql` AND `), query.limit + 1)
     return pageOf(await this.summaries(context, records), query.limit, item => ({ time: Date.parse(item.createdAt), id: item.id }))
   }
 
-  /** Content search in the caller's scope; a hit the caller may not open is dropped before it is answered. */
   async search(context: WorkspaceRequestContext, input: WorkspaceWorkSearchQuery): Promise<WorkspaceWorkSearchResult> {
     const query = workspaceWorkSearchQuerySchema.parse(input)
     requireScope(context, 'works:read')
@@ -125,7 +117,7 @@ export class WorkApiOperations {
     input = workspaceCreateWorkSchema.parse(input)
     requireScope(context, 'works:write')
     if (context.principal.kind === 'guest') throw new SolusApiError(403, 'FORBIDDEN', 'Guests cannot create root works.')
-    const projectKey = input.projectId ? await projectKeyForId(context, input.projectId) : input.projectKey ?? null
+    const projectKey = input.projectKey ?? null
     const session = await this.parentSession(context, input.originSessionId)
     return createWithReceipt(workspaceAuthorityKey(context), 'work', key, canonicalRequest(input), async () => {
       if (input.id && await loadWork(apiScope(context), input.id)) throw new SolusApiError(409, 'CONFLICT', 'This work already exists.')
@@ -141,7 +133,6 @@ export class WorkApiOperations {
     })
   }
 
-  /** The session a new work names, which the caller must be able to edit; an agent's own session may not have reached this service yet. */
   private async parentSession(context: WorkspaceRequestContext, originSessionId: string | null | undefined) {
     if (!originSessionId) return null
     await requireResource(this.shares, context, { kind: 'session', id: originSessionId }, 'edit')
@@ -150,13 +141,10 @@ export class WorkApiOperations {
     return session
   }
 
-  /** Asks members to review the body at the version the caller read. The API
-   *  knows only ids; a client shows each reviewer by their directory name. */
   async requestReview(context: WorkspaceRequestContext, workId: string, input: WorkspaceRequestWorkReview): Promise<WorkspaceWorkReview> {
     input = workspaceRequestWorkReviewSchema.parse(input)
     requireScope(context, 'works:write')
     await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
-    // One transaction: a refused request gives nobody access.
     const review = await getDatabase().transaction(async () => {
       const requested = await domainAnswer(() => requestWorkReview(apiScope(context), workId, {
         reviewers: input.reviewerIds.map((userId) => ({ userId, displayName: userId })),
@@ -173,7 +161,6 @@ export class WorkApiOperations {
     }
   }
 
-  /** Holds the row for the transaction and refuses a write against a version the caller has not seen. */
   private async locked(context: WorkspaceRequestContext, workId: string, version: string): Promise<WorkRecord> {
     const db = getDatabase()
     await db.all(sql`SELECT id FROM ${works} WHERE id = ${workId} AND ${scopeClause(apiScope(context))} ${db.engine === 'postgres' ? sql`FOR UPDATE` : sql``}`)
@@ -188,9 +175,6 @@ export class WorkApiOperations {
     return getDatabase().transaction(async () => {
       await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
       await this.locked(context, workId, version)
-      // The record version is checked again inside the domain transaction,
-      // with the content version the writer read: the ETag alone may have
-      // been fetched at write time.
       const entity = await Work.byId(apiScope(context), workId)
       const { content, title, expectedContentVersion } = input
       if (content !== undefined) {
@@ -209,9 +193,6 @@ export class WorkApiOperations {
       await requireResource(this.shares, context, { kind: 'work', id: workId }, 'own')
       await this.locked(context, workId, version)
       const work = await Work.byId(apiScope(context), workId)
-      // A person's delete, not a Share's removal of the source: an open reader
-      // stops and says so. Its readers are decided here, while its grants
-      // exist, and hear it after commit, like every other work change.
       await announceWorkDeleted({ workId, version: work.updatedAt, contentVersion: work.contentVersion })
       await work.delete()
       await this.shares.forget({ kind: 'work', id: workId })

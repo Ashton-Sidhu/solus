@@ -9,12 +9,9 @@
 
   type CommentComposerSurface = "floating" | "embedded" | "compact";
 
-  // The one comment workflow. Features still own placement and nearby context;
-  // this component owns the editor, shortcuts, submission state, and actions.
   interface Props {
     onSave: (comment: string) => void;
     onCancel: () => void;
-    /** Mono caption above the field, naming what the comment is attached to. */
     anchorLabel?: string;
     initialValue?: string;
     onFormValueChange?: (value: string) => void;
@@ -23,7 +20,6 @@
     submitLabel?: string;
     submitOn?: FieldSubmitKey;
     surface?: CommentComposerSurface;
-    /** Compatibility for existing callers. Prefer `surface`. */
     framed?: boolean;
     autoFocus?: boolean;
     disabled?: boolean;
@@ -92,8 +88,6 @@
     onSave(comment);
   }
 
-  // The composer always sits over a surface with its own key handling — a diff
-  // row, a document, a thread card — so the keys it consumes stop here.
   function handleKeyDown(e: KeyboardEvent) {
     if (e.key === "Enter" && submitOn === "enter" && !e.shiftKey) e.stopPropagation();
     if (e.key === "Escape") {
@@ -150,8 +144,6 @@
   {:else}
     <span class="flex-1"></span>
   {/if}
-  <!-- The recorder shares the line with Cancel and the submit button, where it
-       stays level with them however tall the field grows. -->
   <span class="comment-composer__mic flex shrink-0 items-center">
     <EditorVoiceControl
       onTranscript={(transcript) => inputEl?.insertTranscript(transcript)}
@@ -187,8 +179,6 @@
     </span>
   {/if}
   {#if resolvedSurface === "compact"}
-    <!-- The mark sits level with the first line however far the note wraps;
-         the field's own padding is tightened to the mark's 32px rung. -->
     <div class="flex items-start gap-2">
       {#if leading}<span class="flex h-8 shrink-0 items-center">{@render leading()}</span>{/if}
       {@render editor()}
@@ -212,9 +202,6 @@
   .comment-composer[data-surface="compact"] {
     animation: none;
   }
-  /* The recorder's own rung is the composer bar's (30px), which stands taller
-     than the xs buttons it now shares a row with. Match the button rung so the
-     three controls read as one line; a coarse pointer keeps the thumb target. */
   @media (pointer: fine) {
     .comment-composer__mic :global(button) {
       width: 1.5rem;

@@ -40,13 +40,11 @@ export function hasProjectSettingsOverrides(
   settings: Pick<ServerSettings, "projectSettingsOverrides">,
 ): boolean {
   for (const entry of Object.values(settings.projectSettingsOverrides)) {
-    // Forward-compatible decoding can leave a present undefined, which is not an override.
     if (Object.values(entry).some((value) => value !== undefined)) return true;
   }
   return false;
 }
 
-/** Legacy aggregate fields apply only until folded into overrides, so stale values cannot undo later resets. */
 export interface LegacyProjectSettingsFields {
   readonly defaultModelSelection?: ModelSelection | null | undefined;
   readonly defaultThreadEnvMode?: ThreadEnvMode | null | undefined;
@@ -135,7 +133,6 @@ function resolveProjectOverrides(
   for (const key of PROJECT_SCOPED_SERVER_SETTING_KEYS) {
     if (!Object.hasOwn(overrides, key)) continue;
     const value = overrides[key];
-    // Forward-compatible decoding can leave a present undefined, which is not an override.
     if (value === undefined) continue;
     if (
       (key === "textGenerationModelSelection" || key === "defaultModelSelection") &&
@@ -149,9 +146,6 @@ function resolveProjectOverrides(
     ) {
       continue;
     }
-    // Clients resolve a hidden model to the catalog's first visible one, so a
-    // hidden project default would silently pick a model nobody chose.
-    // Custom models stay visible even when listed as hidden, as in the clients.
     if (key === "defaultModelSelection" && value !== null) {
       const { instanceId, model } = value as ModelSelection;
       const config = settings.providerInstances[instanceId]?.config as
@@ -179,7 +173,6 @@ function resolveProjectOverrides(
   return { settings: effective as ServerSettings, sources, overrides };
 }
 
-/** New name-only projects use their checkout until the first thread, even when the default is worktree. */
 export function resolveNewThreadEnvMode(input: {
   readonly projectSettings: ResolvedProjectSettings<ResolvedServerSettings>;
   readonly workspaceRoot: string | null;
@@ -207,7 +200,6 @@ export function resolveNewThreadEnvMode(input: {
   return isNewProjectFolder ? "local" : configured;
 }
 
-/** Worktree mode needs a repository: the project folder, or a folder the project tracks. */
 export function resolveSendEnvMode(input: {
   readonly requestedEnvMode: ThreadEnvMode;
   readonly isGitRepo: boolean;

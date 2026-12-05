@@ -23,19 +23,12 @@
     type ImportSummary,
   } from "./lib/profiles";
 
-  /**
-   * A one-time copy of a browser profile's cookies into one Solus profile
-   * (ADR 0025, 0026). Pick a browser, read one sentence, press the button that
-   * names what it does: that press is the consent the host requires.
-   */
 
   interface Props {
     serverId: string;
     projectRoot: string | undefined;
     profileId: string;
     profileName: string;
-    /** Where the back arrow goes, read aloud: the profile list, or out of the
-     *  "Stay signed in" prompt. */
     backLabel?: string;
     onBack: () => void;
   }
@@ -56,15 +49,11 @@
   let importing = $state(false);
   let outcome = $state<ImportSummary | null>(null);
   let failure = $state<string | null>(null);
-  /** The blocked source the host was asked to open settings for, and how far the
-   *  user has got since. */
   let accessSourceId = $state<string | null>(null);
   let accessStep = $state<AccessStep>("idle");
 
   let scanToken = 0;
 
-  /** Re-read the host's browsers. The answer changes when a browser writes a
-   *  cookie or the user grants a permission, so this runs on open and on demand. */
   function rescan() {
     const token = ++scanToken;
     scan = null;
@@ -174,7 +163,6 @@
       <span>Looking for browsers…</span>
     </div>
   {:else if !scan.supported}
-    <!-- No supported browser at all is a state, not an error. -->
     <p class="px-2 pb-1.5 text-(--solus-text-secondary)">
       {scan.unavailable ?? "Cookie import is not available on this host."}
     </p>
@@ -210,8 +198,6 @@
       </button>
     {/each}
 
-    <!-- Found, and refused. Listed with the reason and, where the host can
-         open the setting that grants access, the way to do it. -->
     {#each sources.blocked as source (source.id)}
       {@const step = stepFor(source)}
       <div
@@ -259,7 +245,6 @@
       </p>
     {/if}
 
-    <!-- The consequence, then the button that accepts it. Nothing else. -->
     {#if chosen}
       <div class="mx-1 mt-1 mb-0.5 flex flex-col gap-2 rounded-md bg-[var(--wash-1)] p-2">
         <p class="text-(--solus-text-secondary)">

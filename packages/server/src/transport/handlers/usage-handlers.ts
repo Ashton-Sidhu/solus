@@ -13,29 +13,19 @@ import type { HostEventPublisher } from '../events/host-event-publisher'
 
 const log = createLogger('main', 'usage-handlers')
 
-/** How often to re-read quota while a renderer is watching. */
 const REFRESH_MS = 5 * 60_000
-/** A Claude read costs a subprocess, so polling is only worth it while someone
- *  is actually looking: a client that holds a watch (`usageWatch`), or one
- *  that asked within this long. Otherwise a seat's reads stop; the next ask or
- *  watch starts them again. */
 const IDLE_TIMEOUT_MS = 15 * 60_000
 
 export interface UsageHandlerDeps {
   sessionRuntime: SessionRuntime
   events: HostEventPublisher
-  /** Provider seats (docs/plans/provider-seats.md §3.5): every caller's quota is their own seat's. */
   seats?: SeatStore
-  /** Private provider instances for reading quota of extra configured harness accounts. */
   providerInstances?: Pick<ProviderInstances, 'snapshot'>
-  /** The clients a seat's numbers go to; without it every snapshot is broadcast. */
   clientsForSeat?: (seat: Seat) => string[]
 }
 
-/** The usage watches of connected clients: a disconnect ends a client's watch. */
 export interface UsageWatches {
   clientDisconnected(clientId: string): void
-  /** Drop cached reads when configured provider instances change so active watchers re-read. */
   providerInstancesChanged(): void
 }
 
@@ -57,17 +47,9 @@ function hasInstanceRuntimeOverrides(instance: ProviderInstance): boolean {
   )
 }
 
-/**
- * Quota per seat. The host login is the owner's seat; its numbers also feed the
- * control plane's usage store, which the rate-limit logic reads for reset times.
- * A member's seat is read on its own login and published to that member's clients
- * only, so one person's limit never shows on, or blocks, another's meter.
- */
 export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDeps): UsageWatches {
   const store = deps.sessionRuntime.usageLimits
-  /** By `seatKey`. */
   const reads = new Map<string, SeatRead>()
-  /** clientId → the `seatKey` its watch keeps read. A watch ends on unwatch or disconnect. */
   const watchers = new Map<string, string>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -76,14 +58,11 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     else deps.events.broadcast('usage.limitsChanged', { snapshots })
   }
 
-  /** The seat to read for one provider: `null` means nothing to read, `undefined` the host's own login. */
   const turnSeatFor = async (seat: Seat, agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0]): Promise<TurnSeat | null | undefined> => {
     const isHostLogin = seat.kind === 'host-login'
     if (!deps.seats || !isSeatProvider(agentId)) return isHostLogin ? undefined : null
     const turnSeat = deps.seats.connectedSeat(seat, agentId)
     if (!turnSeat) return isHostLogin ? undefined : null
-    // The host login is always usage-capable; its `status()` would only run the
-    // login probe to label it connected or not, which the meter has no use for.
     if (isHostLogin) return turnSeat
     return (await deps.seats.status(seat, agentId)).usageCapable ? turnSeat : null
   }
@@ -125,7 +104,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     const recordPrimaryResult = (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0], labeled: AgentUsageLimits | null): void => {
       if (isHostLogin) {
         if (labeled) store.apply(labeled)
-        // An absent or unsupported Antigravity login has no snapshot. Read failures throw.
         else if (agentId === 'antigravity') store.clear(agentId)
         else store.markStale(agentId, 'no_report')
       }
@@ -181,7 +159,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
 
     const extraTask = Promise.all(extraInstances.map(async (instance): Promise<AgentUsageLimits | null> => {
       const turnSeat = await turnSeatFor(seat, instance.provider)
-      // Extra instances with their own home can still read even if a member has no default seat.
       if (turnSeat === null && !instance.homePath) return null
       try {
         const runtime = runtimeForInstance(seat, instance, turnSeat ?? undefined)
@@ -224,7 +201,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     const pending = Promise.all([primaryTask, extraTask]).then(([primaryResults, extraResults]) => {
       const latest = reads.get(key)
       if (latest !== entry) return latest?.pending ?? (isHostLogin ? store.snapshot() : latest?.snapshots ?? [])
-      // The host login answers from the store (which provider streams also feed), plus any extra configured instances.
       const primarySnapshots = isHostLogin
         ? store.snapshot()
         : primaryResults.filter((limits): limits is AgentUsageLimits => limits !== null)
@@ -250,8 +226,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     timer.unref()
   }
 
-  // A seat that connects, disconnects, or expires changes what its quota is: a
-  // member who asked before connecting must not wait out the cache to see it.
   deps.seats?.onChanged((event) => {
     const key = seatKey(event.seat)
     if (!reads.has(key)) return
@@ -260,7 +234,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     void readSeat(event.seat).catch(() => [])
   })
 
-  /** Re-reads every seat somebody asked about recently; stops when nobody is looking. */
   const tick = async (): Promise<void> => {
     timer = null
     const now = Date.now()
@@ -288,8 +261,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     }
     if (!cached || Date.now() - cached.at >= REFRESH_MS) {
       const pending = readSeat(seat).catch(() => current)
-      // Nothing cached yet means the caller would otherwise get an empty array
-      // on the very first ask; after that, refresh behind the publish.
       if (current.length === 0) {
         schedule()
         return pending

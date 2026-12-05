@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** "Open Policy": the way from a lock to the policy that sets it (Settings → Policy). */
   import { getWorkspaceContext } from "../../../contexts";
 
   const workspace = getWorkspaceContext();

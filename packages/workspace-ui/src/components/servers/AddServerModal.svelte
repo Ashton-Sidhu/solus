@@ -36,12 +36,9 @@
   let failedUrl = $state<string | null>(null);
   let urlInput: HTMLInputElement | null = $state(null);
   let codeInput: HTMLInputElement | null = $state(null);
-  /** The address that paired in no way without a code: the dialog asks for its code. */
   let codeNeededUrl = $state<string | null>(null);
   let doneButton: HTMLButtonElement | null = $state(null);
   let dialog: HTMLDivElement | null = $state(null);
-  // The app's popover layer sits below this dialog, so a picker opened from it
-  // (the SSH tab's identity file) portals here, above the dialog.
   let popoverLayerEl: HTMLDivElement | null = $state(null);
   setPopoverLayer({
     get el() {
@@ -50,10 +47,8 @@
   });
 
   const device = thisDevice(localApi.getPlatform(), navigator.userAgent);
-  /** The address field takes an address or a whole pairing link; a link carries its own token. */
   const pastedLink = $derived(parsePairLink(serverUrl));
   const targetUrl = $derived(pastedLink?.url ?? normalizeServerUrl(serverUrl));
-  /** The tab the opener chose shows alone, until Other ways shows the rest. */
   const focusedTab = $derived(serversStore.addServerFocusedTab);
   const hostLookup = useHostLookup(() => targetUrl);
   const lookedUpHost = $derived(hostLookup.host);
@@ -72,16 +67,12 @@
         ? wslBridgePhase(addWslDistroStore.phase)
         : pairingPhase({ targetUrl, host: lookedUpHost, isPairing: busy, isPaired: !!paired, failedUrl }),
   );
-  /** The SSH form and the WSL add draw their own controls. */
   const isMachineAdd = $derived(mode === "ssh" || mode === "wsl");
 
-  // An address to pair again fills the field once, as the dialog opens.
   $effect(() => {
     if (serversStore.addServerOpen) untrack(() => (serverUrl ||= serversStore.addServerUrl));
   });
 
-  // The open tab takes the focus, so typing and Escape reach the dialog and not
-  // the composer behind it. The SSH and WSL forms focus their own fields.
   $effect(() => {
     if (!serversStore.addServerOpen || paired) return;
     const target = mode === "address" ? urlInput : null;
@@ -108,7 +99,6 @@
   function selectMode(next: AddHostMode) {
     if (next === "ssh") addOverSshStore.ensureDraft();
     serversStore.addServerMode = next;
-    // A focused dialog stays focused on the way the person moved to.
     if (focusedTab) serversStore.addServerFocusedTab = next;
   }
 
@@ -124,7 +114,6 @@
     await pairNoCode(normalizedUrl);
   }
 
-  /** No code: the ways that need nobody at the host first; when neither works, the code field asks, with SSH beside it. */
   async function pairNoCode(url: string) {
     busy = true;
     try {
@@ -142,13 +131,11 @@
     }
   }
 
-  /** SSH to the host of the address, from the SSH tab. */
   function useSsh() {
     selectMode("ssh");
     try {
       addOverSshStore.sshTarget = new URL(targetUrl).hostname;
     } catch {
-      // An address that is not a URL leaves the SSH target for the person.
     }
   }
 
@@ -173,7 +160,6 @@
     }
   }
 
-  // An SSH or WSL add in flight keeps the dialog open against a stray click; Escape and Cancel still close it.
   function handleBackdrop(event: MouseEvent) {
     const isAdding = (mode === "ssh" && addOverSshStore.phase === "running") || (mode === "wsl" && addWslDistroStore.phase === "running");
     if (event.target === event.currentTarget && !isAdding) close();
@@ -186,7 +172,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => serversStore.addServerOpen });
 </script>
 
@@ -233,7 +218,6 @@
       </div>
 
       {#if mode === "wsl"}
-        <!-- A distro is chosen in the nearby list, so its add has no tabs: only its progress and result. -->
         <div class="space-y-3 px-4 pt-3 pb-4">
           <SyncSettingsCheckbox />
           <AddWslDistroForm onclose={close} />
@@ -249,7 +233,6 @@
             class="gap-0"
             onValueChange={(value) => selectMode(value as AddHostMode)}
           >
-            <!-- A dialog opened on one tab shows that tab alone; Other ways shows the rest. The active tab's underline alone marks it, with no line across the dialog. -->
             <div class="relative mb-4">
               <Tabs.List variant="line" class="h-auto w-full justify-start gap-4 p-0 group-data-horizontal/tabs:h-auto">
                 {#if !focusedTab || focusedTab === "address"}
@@ -271,7 +254,6 @@
               </Tabs.Content>
             {:else}
             <form class="space-y-3" onsubmit={(event) => { event.preventDefault(); void submitAddress(); }}>
-              <!-- One row in a wide dialog: the address, its code, then its name. A pasted pairing link carries its code. -->
               <Tabs.Content value="address" class="mt-0 grid gap-3 {pastedLink ? "@min-[36rem]/add-host:grid-cols-[1fr_12rem]" : "@min-[36rem]/add-host:grid-cols-[1fr_7rem_12rem]"}">
                 <label class="block min-w-0">
                   <span class="text-xs font-medium text-(--solus-text-secondary)">Address or pairing link</span>
@@ -290,7 +272,6 @@
               </Tabs.Content>
 
             {#if codeNeededUrl && codeNeededUrl === targetUrl}
-              <!-- Neither a host that paired it nor its network let this device in: a code, or SSH. -->
               <p role="status" class="text-pretty text-xs text-(--solus-text-secondary)">
                 {lookedUpHost?.name ?? "That host"} needs a pairing code.
                 {#each stepTextParts(pairCodeSteps(lookedUpHost?.name ?? "that host")) as part, index (index)}{#if part.isCode}<code class="rounded-sm bg-(--solus-surface-hover) px-1 font-mono">{part.text}</code>{:else}{part.text}{/if}{/each}

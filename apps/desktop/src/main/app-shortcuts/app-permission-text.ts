@@ -12,7 +12,6 @@ const MODIFIERS = new Map([
   ['altgr', true],
   ['super', true],
   ['meta', true],
-  // Shift is a modifier, but not enough alone: Shift+K types a capital K.
   ['shift', false],
 ])
 const KEYS_WITHOUT_MODIFIER = new Set([
@@ -26,11 +25,6 @@ const KEYS_WITHOUT_MODIFIER = new Set([
   'volumemute',
 ])
 
-/**
- * Why an accelerator cannot be a global shortcut of an app, or null when it
- * can. A shortcut that takes a key from typing in every other app is refused,
- * as Executor refuses it.
- */
 export function shortcutProblem(accelerator: string): string | null {
   const parts = accelerator.split('+')
   const key = parts.at(-1)?.toLowerCase() ?? ''
@@ -44,7 +38,6 @@ export function shortcutProblem(accelerator: string): string | null {
   return null
 }
 
-/** The question of the permission dialog, after the app's name. */
 export function permissionQuestion(permission: AppDesktopPermission, os: DesktopOs): string {
   switch (permission) {
     case 'menuBar': return os === 'darwin' ? 'wants to add an item to the menu bar.' : 'wants to add an icon to the system tray.'
@@ -61,7 +54,6 @@ export function permissionQuestion(permission: AppDesktopPermission, os: Desktop
 
 const CHANGE_HINT = 'You can change this later in the app\'s menu, or in Solus Settings → General → App permissions.'
 
-/** The detail of the permission dialog. */
 export function permissionDetail(permission: AppDesktopPermission): string {
   switch (permission) {
     case 'startAtLogin': return `Solus opens at login, and opens the app with no window. ${CHANGE_HINT}`

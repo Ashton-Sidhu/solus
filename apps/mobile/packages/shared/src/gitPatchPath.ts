@@ -28,10 +28,8 @@ const LOWEST_PRINTABLE = 0x20;
 const BACKSLASH = 0x5c;
 
 const utf8 = new TextEncoder();
-// A leading U+FEFF is part of the filename, not an encoding marker.
 const fromUtf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 
-/** Include the a/ or b/ prefix in the quoted token, as Git does. */
 export function quoteGitPatchPath(path: string): string {
   let body = "";
   let quoting = false;
@@ -53,11 +51,9 @@ export function quoteGitPatchPath(path: string): string {
   return quoting ? `${QUOTE}${body}${QUOTE}` : path;
 }
 
-// Octal escapes represent bytes; rejoin before UTF-8 decoding.
 function unescapeBody(body: string): string {
   if (!body.includes("\\")) return body;
   const bytes: Array<number> = [];
-  // Encode literal runs together to preserve surrogate pairs.
   let literal = "";
   const flush = () => {
     if (literal.length === 0) return;
@@ -99,7 +95,6 @@ function unescapeBody(body: string): string {
   return fromUtf8.decode(new Uint8Array(bytes));
 }
 
-/** Unescape with or without quotes; client parsers strip them inconsistently across patch headers. */
 export function unquoteGitPatchPath(token: string): string {
   if (token.length >= 2 && token.startsWith(QUOTE) && token.endsWith(QUOTE)) {
     return unescapeBody(token.slice(1, -1));

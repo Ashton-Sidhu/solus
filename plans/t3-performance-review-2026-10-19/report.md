@@ -104,8 +104,6 @@ The baseline is the current working tree at commit `14eec2300a7619ffa21a42b2bf12
 Run from `/Users/sidhu/solus`. The retained scripts use synthetic data and write evidence only inside this report folder; the existing test preload isolates test runtime data. The scripts describe current behavior and may need revision after implementation.
 
 ```sh
-bun test plans/t3-performance-review-2026-10-19/store-investigation.test.ts tests/unit/host-facts.test.ts tests/unit/native-mobile-prs-progressive.test.ts tests/unit/linked-pr-store.test.ts
-bun test plans/t3-performance-review-2026-10-19/investigation-platform-probes.test.ts plans/t3-performance-review-2026-10-19/investigation-claude-late-child.test.ts
 node plans/t3-performance-review-2026-10-19/probe-mobile-compiler.cjs --manifest plans/t3-performance-review-2026-10-19/compiler-probe-files.json
 node plans/t3-performance-review-2026-10-19/probe-expo-transformer.cjs
 python3 plans/t3-performance-review-2026-10-19/investigation-git-safety.py
@@ -249,7 +247,7 @@ Two dependency PRs are also useful maintenance references. [#20389](https://gith
 
 Start with the native measurement baseline. Test the list-estimate change independently. Then add the compiler setup and a small set of screens; expand only after the coverage check and native scenarios pass. Keep the Android correctness ports separate from the compiler work. The follow-up confirms three store work areas. Keep their render measurements as acceptance checks; PR-link caching remains deferred. Clock work remains a separate candidate.
 
-For follow-up implementation, use focused existing tests such as `bun test tests/unit/native-mobile-conversation.test.ts tests/unit/native-mobile-thread-list.test.ts`, `bun test tests/unit/transcript-turns.test.ts`, `bun test tests/unit/host-facts.test.ts`, and `bun test tests/unit/pr-sync.test.ts tests/unit/github-pr-search.test.ts` as appropriate. Native type checks use `bun run --cwd apps/mobile check`. These were suggested checks in the first pass. The follow-up above records the tests actually run; unlisted checks remain unrun. Do not run the prohibited full build as an audit step. Source or unit checks alone do not prove device render speed or scrolling stability.
+Native type checks use `bun run --cwd apps/mobile check`. These were suggested checks in the first pass. The follow-up above records the tests actually run; unlisted checks remain unrun. Do not run the prohibited full build as an audit step. Source or unit checks alone do not prove device render speed or scrolling stability.
 
 The compiler and Android changes apply to their native surfaces. Shared store changes must be checked in desktop, web, and mobile. Preserve IPC and WebSocket behavior, reconnects, multiple hosts, and concurrent mounted conversations. Streaming and agent-roster tests must cover both Claude and Codex where the behavior applies. No new RPC feature or provider capability is proposed by the performance shortlist. No client capability is removed.
 

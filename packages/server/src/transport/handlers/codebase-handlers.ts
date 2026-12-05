@@ -20,14 +20,6 @@ const codebaseIdSchema = z.string().min(1).max(200)
 const sessionIdSchema = z.string().min(1).max(256)
 const folderPathSchema = z.string().min(1).max(4096)
 
-/**
- * The codebase that a session started from a different host brings with it
- * (docs/plans/codebases.md §6). This host saves the record, the newest copy
- * wins, and the answer is the id the new session starts with. A caller that
- * may not change the codebases of this host brings none. A record this host
- * cannot save does not stop the session: it starts with the id, and it has the
- * folders of the codebase when this host has a copy that the person can read.
- */
 export async function receiveSessionCodebase(sent: Codebase | undefined, caller: Pick<HandlerCtx, 'principal' | 'actor'>): Promise<string | null> {
   if (sent === undefined || !permissionsAllow(permissionsFor(caller.principal), HOST_USE)) return null
   const codebase = codebaseSchema.parse(sent)
@@ -39,13 +31,6 @@ export async function receiveSessionCodebase(sent: Codebase | undefined, caller:
   return codebase.id
 }
 
-/**
- * Codebases (docs/plans/codebases.md §4 and §5). Each host keeps the full
- * record: a client sends the newest copy to each host that has an older one,
- * so a save answers the copy the host keeps. A client deletes with a save of
- * the tombstone, so each host gets the same `updatedAt`. The members of a
- * codebase are read from this host's disk and are not stored.
- */
 export function registerCodebaseHandlers(
   server: SolusServer,
   sessionFolders: Pick<SessionFolders, 'attach' | 'detach'>,
@@ -65,20 +50,17 @@ export function registerCodebaseHandlers(
     assertPathInScope('codebaseScanFolder', ctx.principal, expandHome(clientPath))
     return scanFolder(clientPath)
   })
-  // The folders of a session (§6) come in the watch reply. A person attaches with no card: a card is for an agent that asks.
   server.register('sessionAttachFolder', ([sessionId, path], ctx) => {
     return sessionFolders.attach(sessionIdSchema.parse(sessionId), folderPathSchema.parse(path), 'attached', ctx.actor, { byName: true })
   })
   server.register('sessionDetachFolder', ([sessionId, path], ctx) => {
     return sessionFolders.detach(sessionIdSchema.parse(sessionId), folderPathSchema.parse(path), ctx.actor)
   })
-  // The task folder of a worktree session of several repositories (§7).
   server.register('taskFolderOf', ([path], ctx): TaskFolder | null => {
     const folder = resolve(expandHome(folderPathSchema.parse(path)))
     assertPathInScope('taskFolderOf', ctx.principal, folder)
     const record = findTaskFolderContaining(folder)
     if (!record) return null
-    // The codebase, the session, and the time of the record are for this host only.
     const { codebaseId: _codebaseId, sessionId: _sessionId, createdAt: _createdAt, ...taskFolder } = record
     return taskFolder
   })

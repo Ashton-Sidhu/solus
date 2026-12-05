@@ -22,9 +22,7 @@ export function registerReviewHandlers(
   events: HostEventPublisher,
   guides: ReviewGuideJobs,
 ): void {
-  /** Guides and lenses run on the requester's own provider login, as their turns do. */
   const seatsOf = (handlerCtx: HandlerCtx): SeatResolver => (provider) => dispatcher.seatForTurn(handlerCtx.actor, provider)
-  /** Who asked for a generation: their hub hears when it finishes (plans/015 §5). */
   const requesterOf = (handlerCtx: HandlerCtx): ReviewJobRequester | null => {
     const recipientKey = ownerKeyOf(handlerCtx.actor)
     if (!recipientKey) return null
@@ -43,14 +41,12 @@ export function registerReviewHandlers(
     return resolveReviewContext(reviewCheckout(ctx), reviewedSessionId(ctx))
   })
 
-  /** A PR review session asks about its own pull request when it names no target. */
   const withPrTarget = (ctx: IpcContext, opts: ReviewGuideRequestOptions = {}): ReviewGuideRequestOptions => {
     if (opts.scope !== undefined && opts.scope !== 'branch') throw new Error('Invalid review guide scope.')
     if (opts.target && !['working-tree', 'branch', 'pr'].includes(opts.target.kind)) throw new Error('Invalid review guide target.')
     const target = prTargetFor(ctx, opts)
     return target ? { ...opts, target } : opts
   }
-  /** The requester hears when their pull request guide finishes; `forward` hears every status of the job. */
   const requestListener = (handlerCtx: HandlerCtx, opts: ReviewGuideRequestOptions, forward?: (event: ReviewGuideStatusEvent) => void) => {
     const target = opts.target?.kind === 'pr' ? opts.target : null
     if (!target) return forward
@@ -101,8 +97,6 @@ export function registerReviewHandlers(
 
   server.register('readGuide', async (args) => {
     const [ctx, key, target] = args
-    // A PR review session without a target names its PR guide by the checkout
-    // branch, as generation through `prTargetFor` does.
     const branchKey = ctx.session.prReview?.branch.replace(/\//g, '__')
     const pr = target?.kind === 'pr' ? target : !target && key === branchKey ? prTargetFor(ctx) : null
     if (pr) return readPrGuide(pr)
@@ -126,13 +120,11 @@ export function registerReviewHandlers(
     return writeReviewState(repoRoot, state)
   })
 
-  // ── Review lens ──
   const lenses = new ReviewLensJobs(dispatcher)
   const emitLens = (event: import('@solus/contracts/review').ReviewLensChangedEvent) =>
     events.broadcast('review.lensChanged', event)
   server.register('readReviewLens', async ([ctx, target]) => lenses.read(ctx, target))
   server.register('prLensRevisions', async ([ctx, targets]) => lenses.savedPrRevisions(ctx, targets))
-  /** A PR lens run tells its requester when it is ready or failed; other targets have no PR to name. */
   const emitLensFor = (handlerCtx: HandlerCtx, target: ReviewTarget, run: Pick<ReviewJobRun, 'lensId' | 'title'>) => {
     if (target.kind !== 'pr') return emitLens
     const notify = notifyOnReviewJobResult(requesterOf(handlerCtx), { job: 'lens', target, ...run }, () => {})

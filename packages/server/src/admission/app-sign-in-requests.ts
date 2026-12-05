@@ -3,21 +3,9 @@ import { formatCheckCode, normalizeCheckCode, PAIR_APPROVAL_WAIT_MS } from '@sol
 import type { AppSignInRequest } from '@solus/contracts/host-api'
 import { redirectPlace, withdrawRedirect, type AuthorizationRequest } from './app-sign-in'
 
-/**
- * Outside app sign-ins that wait for a person to approve them in their own
- * Solus client (plans/035 §0.5). The consent page starts one and shows its
- * check code and a link with its id; a signed-in client reads it by either and
- * decides it as its person. Only the page that started it, which holds the
- * wait token, gets the result. The requests live in memory: a restart ends them.
- *
- * They are not `PairApprovals`: those show to the host owner on every client,
- * and a member's sign-in must not.
- */
 
 export const APP_SIGN_IN_REQUEST_TTL_MS = 10 * 60 * 1000
-/** Anyone who reaches the consent page can start one: this bounds the memory they take. */
 const MAX_OPEN = 100
-/** How long a result stays for the page's next wait. */
 const SETTLED_KEEP_MS = 2 * PAIR_APPROVAL_WAIT_MS
 
 type State =
@@ -32,7 +20,6 @@ interface Entry {
   expiresAt: number
   waitTokenHash: Buffer
   state: State
-  /** Wakes the page's long poll when the state changes. */
   wake: Set<() => void>
 }
 
@@ -40,7 +27,6 @@ export type AppSignInOutcome = { status: 'pending' } | { status: 'approved'; red
 
 const entries = new Map<string, Entry>()
 
-/** Drops what is due. An approved code that the page never took is withdrawn. */
 function sweep(now: number): void {
   for (const [requestId, entry] of entries) {
     const due = entry.state.kind === 'pending' ? entry.expiresAt : entry.state.keepUntil
@@ -57,14 +43,12 @@ function pendingEntry(requestId: string, now: number): Entry | null {
   return entry?.state.kind === 'pending' ? entry : null
 }
 
-/** A new waiting sign-in, or null when too many are open. */
 export function startAppSignInRequest(signIn: AuthorizationRequest, now = Date.now()): { requestId: string; waitToken: string; checkCode: string; expiresAt: number } | null {
   sweep(now)
   if (entries.size >= MAX_OPEN) return null
   const open = new Set([...entries.values()].map((entry) => entry.checkCode))
   let checkCode = formatCheckCode((n) => randomInt(n))
   while (open.has(checkCode)) checkCode = formatCheckCode((n) => randomInt(n))
-  // 128 bits: the id alone lets a person who may connect an app decide the sign-in.
   const requestId = randomBytes(16).toString('base64url')
   const waitToken = randomBytes(32).toString('base64url')
   const expiresAt = now + APP_SIGN_IN_REQUEST_TTL_MS
@@ -72,7 +56,6 @@ export function startAppSignInRequest(signIn: AuthorizationRequest, now = Date.n
   return { requestId, waitToken, checkCode, expiresAt }
 }
 
-/** A sign-in that still waits, by its id or its check code; null when it is unknown, expired, or decided. */
 export function readAppSignInRequest(by: { requestId: string } | { checkCode: string }, now = Date.now()): { view: AppSignInRequest; signIn: AuthorizationRequest } | null {
   sweep(now)
   let entry: Entry | null = null
@@ -96,10 +79,6 @@ export function readAppSignInRequest(by: { requestId: string } | { checkCode: st
   return { view, signIn }
 }
 
-/**
- * Decides a sign-in that still waits, once: `approve` carries the redirect with
- * the new authorization code. False when it no longer waits.
- */
 export function settleAppSignInRequest(requestId: string, decision: { approve: string } | 'deny', now = Date.now()): boolean {
   const entry = pendingEntry(requestId, now)
   if (!entry) return false
@@ -109,11 +88,6 @@ export function settleAppSignInRequest(requestId: string, decision: { approve: s
   return true
 }
 
-/**
- * The page's long poll: the result once there is one, else `pending` after at
- * most `waitMs`. A wrong wait token reads `expired`, as an unknown request does.
- * A result is read once.
- */
 export async function waitAppSignInRequest(requestId: string, waitToken: string, signal?: AbortSignal, waitMs = PAIR_APPROVAL_WAIT_MS): Promise<AppSignInOutcome> {
   sweep(Date.now())
   const entry = entries.get(requestId)

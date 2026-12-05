@@ -1,21 +1,11 @@
 <script lang="ts">
-  /**
-   * "Welcome to Solus" and the line under it: what is being set up and how far
-   * along the person is. A pending organization name is renamed in place
-   * (docs/plans/one-page-onboarding.md decision 2): click or Enter opens the
-   * field, ↵ saves, esc cancels.
-   */
   import { tick } from "svelte";
 
   interface Props {
-    /** The machine, or the organization in the cloud flow. */
     subject: string;
-    /** "Step 2 of 4.", or "is ready." once the cloud flow is done. */
     progress: string;
     isReady: boolean;
-    /** The signed-in account, shown as a chip. */
     email: string | null;
-    /** Present when the subject is an organization name the person may rename now. */
     onrename?: (name: string) => Promise<boolean>;
   }
 
@@ -52,7 +42,6 @@
     renameError = "Solus Cloud did not save the name. Try again.";
   }
 
-  /** The page's own Enter and Escape stay out of the field. */
   function onFieldKeydown(event: KeyboardEvent) {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.preventDefault();

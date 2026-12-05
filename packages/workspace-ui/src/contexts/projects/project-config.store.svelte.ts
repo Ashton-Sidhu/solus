@@ -9,7 +9,6 @@ export interface ProjectConfigHostContext {
 }
 
 export class ProjectConfigStore {
-  /** hostKey(serverId, projectRoot) -> config */
   byCwd = $state<Record<string, ProjectConfig | null>>({})
 
   async load(host: ProjectConfigHostContext, cwd: string): Promise<ProjectConfig | null> {

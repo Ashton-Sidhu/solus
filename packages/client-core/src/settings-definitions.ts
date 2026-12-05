@@ -1,7 +1,6 @@
 import { githubSetting } from './settings-source-control'
 import type { SettingCopy } from './settings-search'
 
-/** Display text shared by settings pages and search. No page UI is loaded to search it. */
 export const settingsDefinitions = {
   "chat.section-conversation": {
     label: "Conversation",
@@ -120,13 +119,6 @@ export const settingsDefinitions = {
   "sessions.rate-limit-behavior": {
     label: "Rate limit behavior",
     description: "What your runs do when they hit a provider rate limit, on every host.",
-  },
-  "sessions.section-model-routing": {
-    label: "Model routing",
-  },
-  "sessions.typesafe-key-required": {
-    label: "TypeSafe key required",
-    description: "Needs a TypeSafe key. Until then, Auto uses General use.",
   },
   "appearance.section-theme": {
     label: "Theme",
@@ -253,12 +245,6 @@ export const settingsDefinitions = {
   },
   "tools.section-code-intelligence": {
     label: "Code intelligence",
-  },
-  "tools.section-typesafe": {
-    label: "TypeSafe",
-  },
-  "tools.api-key": {
-    label: "API key",
   },
   "experimental.section-voice": {
     label: "Voice",
@@ -536,10 +522,6 @@ export const settingsDefinitions = {
   "providers.reset-model-options": {
     label: "Reset model options",
     description: "Use this model's built-in reasoning, context window, and speed.",
-  },
-  "providers.automatic-model-selection": {
-    label: "Automatic model selection",
-    description: "Auto selects a model from the first prompt and uses routing options. Configure Auto in Sessions. A TypeSafe key is required on the run host.",
   },
   "providers.section-advanced-provider-settings": {
     label: "Advanced provider settings",

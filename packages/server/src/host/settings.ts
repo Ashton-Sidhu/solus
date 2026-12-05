@@ -36,7 +36,6 @@ const persistedServerSettingsSchema = z.object({
   trustLocalNetwork: z.boolean().optional(),
   insightsOptInOrganizationIds: z.array(z.string().min(1)).optional(),
   projectsBaseDirectory: z.string().optional(),
-  /** Read key by key in `storedHostConfig`, so one bad key does not cost the rest. */
   hostConfig: z.looseObject({}).optional(),
   hostUser: z.object({
     localId: z.string().min(1),
@@ -44,42 +43,17 @@ const persistedServerSettingsSchema = z.object({
   }).optional(),
 }).strip()
 
-/**
- * What belongs to the machine rather than to the workspace: how it is reached
- * and how much history it keeps. Everything a user or an
- * operator *configures* now lives in `hostConfig`, which has one schema, one
- * validation path, and one change event.
- */
 export interface ServerSettings {
-  /** `funnel`: the person turned on Tailscale Funnel for this mapping (plans/035 §0.8), so a mapping that Solus makes again has it. */
   tailscaleServe: { enabled: boolean; port: number; funnel: boolean }
   remoteAccess: RemoteAccessMode
   metricsRetentionDays: number
-  /**
-   * Organizations the person at this host opted its work into while that
-   * organization's **Sync all Insights** is off (organization-scope §6.1). An
-   * organization whose policy is on needs no entry: its sessions send Insights
-   * whatever this says.
-   */
   insightsOptInOrganizationIds?: string[]
-  /** Requesters from private-range (RFC1918) addresses skip pairing. Off by
-   *  default: a shared network is not an identity unless the owner says so. */
   trustLocalNetwork: boolean
-  /**
-   * Where projects live on this host: what "Open project" lists, and where its
-   * primary action puts a clone. Empty means the home folder.
-   */
   projectsBaseDirectory?: string
-  /** The config this host serves to the clients that administer it. */
   hostConfig: HostConfig
-  /** The host's own user (plans/012 §1). Minted once by `hostUserSettings`. */
   hostUser?: HostUserSettings
 }
 
-/**
- * The host's own user: the `local` id minted once for its owner, and the account
- * the host is linked to, if any (U4, plans/031 D1).
- */
 export interface HostUserSettings {
   localId: string
   account?: { accountId: string; displayName?: string; email?: string }
@@ -129,18 +103,11 @@ const RETIRED_TOOL_NAMES = new Set([
   'update_external_doc', 'import_external_doc',
 ])
 
-/**
- * The stored config, read one key at a time. This file is local to the host, so
- * a key that no longer validates falls back to its default and a key this host
- * does not know is dropped; both leave the rest of the config as it was. The
- * next write stores the healed config.
- */
 function storedHostConfig(stored: z.infer<typeof persistedServerSettingsSchema>['hostConfig']): HostConfig {
   if (!stored) return DEFAULT_HOST_CONFIG
   const patch: HostConfigPatch = {}
   const dropped: string[] = []
   for (const [key, value] of Object.entries(stored)) {
-    // Retiring tools must not reset the person's other tool switches.
     const storedTools = key === 'solusTools' ? z.record(z.string(), z.boolean()).safeParse(value) : null
     const currentValue = storedTools?.success
       ? withRenamedSolusTools(Object.fromEntries(Object.entries(storedTools.data).filter(([name]) => !RETIRED_TOOL_NAMES.has(name))))
@@ -149,7 +116,6 @@ function storedHostConfig(stored: z.infer<typeof persistedServerSettingsSchema>[
     if (parsed?.success) Object.assign(patch, { [key]: parsed.data })
     else dropped.push(key)
   }
-  // Only key names are logged; a value may carry collector credentials.
   if (dropped.length) log.warn('host_config_keys_dropped', { keys: dropped.sort() })
   return mergeHostConfig(DEFAULT_HOST_CONFIG, patch)
 }
@@ -167,7 +133,6 @@ function canEnableWorktreeCleanup(): boolean {
   return machineKind() === 'personal' && !isApiMode() && !hostPolicyStore().isSharedHost()
 }
 
-/** Host config keys a policy can lock (plans/030 §4.4), with the label a refusal names. */
 const LOCKABLE_HOST_CONFIG: ReadonlyArray<readonly [ManagedHostKey & HostConfigKey, string]> = [
   ['solusTools', 'Solus tools'],
   ['previewTunnelEnabled', 'Preview tunnel'],
@@ -178,7 +143,6 @@ const LOCKABLE_HOST_CONFIG: ReadonlyArray<readonly [ManagedHostKey & HostConfigK
   ['analyticsEnabled', 'Analytics'],
 ]
 
-/** The policies' locked host keys laid over the owner's config; the stored file never holds them. */
 function withHostLocks(config: HostConfig): HostConfig {
   const policies = hostPolicies()
   if (!LOCKABLE_HOST_CONFIG.some(([key]) => policies.hostSetting(key))) return config
@@ -199,7 +163,6 @@ export function effectivePreviewTunnelEnabled(): boolean {
   return hostPolicies().hostSetting('previewTunnelEnabled')?.value ?? getServerSettings().hostConfig.previewTunnelEnabled
 }
 
-/** Remote access as the policies allow it: a locked value wins over the owner's (plans/030 §6.7). */
 export function effectiveRemoteAccess(): RemoteAccessMode {
   const policyValue = hostPolicies().hostSetting('remoteAccess')?.value
   return policyValue === true ? 'any' : policyValue === false ? 'off' : (policyValue ?? getServerSettings().remoteAccess)
@@ -210,7 +173,6 @@ export function effectiveTrustLocalNetwork(): boolean {
   return hostPolicies().hostSetting('trustLocalNetwork')?.value ?? getServerSettings().trustLocalNetwork === true
 }
 
-/** The organizations this machine's work is opted into for Insights while their policy is off (§6.1). */
 export function getInsightsOptIn(): string[] {
   return [...(getServerSettings().insightsOptInOrganizationIds ?? [])]
 }
@@ -226,7 +188,6 @@ export function setInsightsOptIn(organizationId: string, enabled: boolean): stri
   return next
 }
 
-/** The host's user; the first call mints its `local` id and stores it. */
 export function hostUserSettings(): HostUserSettings {
   const stored = getServerSettings().hostUser
   if (stored) return stored
@@ -254,7 +215,6 @@ export function setHostConfig(patch: HostConfigPatch): HostConfigSnapshot {
   const next = { ...getServerSettings(), hostConfig }
   persistSettings(next)
   _settings = next
-  // The values are the user's; only which keys moved is logged.
   log.info('host_config_changed', { keys: Object.keys(patch).sort() })
   return getHostConfig()
 }
@@ -271,7 +231,6 @@ export function assertTailscaleServeAllowed(enabled: boolean, port: number): voi
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.')
 }
 
-/** Funnel is kept only while Serve is on: turning Serve off turns the choice off too. */
 export function setTailscaleServe(enabled: boolean, port: number, funnel = false): ServerSettings {
   assertTailscaleServeAllowed(enabled, port)
   _settings = { ...getServerSettings(), tailscaleServe: { enabled, port, funnel: enabled && funnel } }
@@ -294,28 +253,16 @@ export function setTrustLocalNetwork(trustLocalNetwork: boolean): ServerSettings
   return _settings
 }
 
-/** Empty clears the setting, so the picker falls back to the home folder. */
 export function setProjectsBaseDirectory(path: string): ServerSettings {
   _settings = { ...getServerSettings(), projectsBaseDirectory: normalizeProjectsBaseDirectory(path) }
   persistSettings(_settings)
   return _settings
 }
 
-/**
- * The model for writing done for a person — titles, worktree names — from their
- * own preference (plans/018 §3.1), else the installed fallback. The host's config
- * is not consulted: it is not the person's.
- */
 export function resolveTextGenerationModel(preferences: Pick<ExecutionPreferences, 'textGenerationModel'> | undefined): TextGenerationModelSelection {
   return resolveAvailableModel(preferences?.textGenerationModel ?? DEFAULT_EXECUTION_PREFERENCES.textGenerationModel)
 }
 
-/**
- * The installed provider that runs a model id, for an app's model setting
- * (docs/plans/app-models.md §4): the id names its own provider. An empty id is
- * the text-generation model. An id this host cannot run is an error, not a
- * quiet change of model.
- */
 export function resolveModelId(modelId: string): TextGenerationModelSelection {
   if (!modelId) return resolveTextGenerationModel(undefined)
   for (const provider of ['claude-code', 'codex', 'opencode'] as const) {
@@ -328,12 +275,10 @@ export function resolveModelId(modelId: string): TextGenerationModelSelection {
   throw new Error(`This host has no model ${modelId}. Choose another in the app's config.`)
 }
 
-/** The person's commit and pull-request writing choices; the built-in ones when they sent none. */
 export function sourceControlWritingFor(preferences: Pick<ExecutionPreferences, 'sourceControlWriting'> | undefined): SourceControlWritingPreferences {
   return preferences?.sourceControlWriting ?? DEFAULT_EXECUTION_PREFERENCES.sourceControlWriting
 }
 
-/** The person's commit and pull-request writer; null falls back to their own text-generation model. */
 export function resolveSourceControlWriterModel(preferences: Pick<ExecutionPreferences, 'textGenerationModel' | 'sourceControlWriterModel'> | undefined): TextGenerationModelSelection {
   return resolveAvailableModel(
     preferences?.sourceControlWriterModel ?? null,
@@ -363,11 +308,6 @@ function isAvailable(selection: TextGenerationModelSelection): boolean {
     && !!MODEL_PROFILES[selection.provider]?.[selection.model]
 }
 
-/**
- * The rule when nothing configured is installed: each backend has one cheap
- * model for background writing, and Codex wins when both are on the host. There
- * is no second user-chosen model to consult — the host picks what it can run.
- */
 function automaticTextGenerationModel(): TextGenerationModelSelection {
   for (const provider of ['codex', 'claude-code'] as const) {
     const selection = { provider, model: DEFAULT_TEXT_GENERATION_MODELS[provider] }
@@ -376,7 +316,6 @@ function automaticTextGenerationModel(): TextGenerationModelSelection {
   return { ...DEFAULT_EXECUTION_PREFERENCES.textGenerationModel }
 }
 
-/** Candidates run in preference order; an absent one is simply skipped. */
 function resolveAvailableModel(
   ...candidates: (TextGenerationModelSelection | null)[]
 ): TextGenerationModelSelection {

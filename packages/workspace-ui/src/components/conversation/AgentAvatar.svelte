@@ -3,10 +3,6 @@
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { providerMark } from "../insights/lib/provider";
 
-  /**
-   * The provider mark fits the same 16px slot as other panel rows. In a
-   * group header, a round tile and its opaque fill let several marks overlap.
-   */
   interface Props {
     provider: string | null;
     variant?: "row" | "stack";
@@ -14,7 +10,6 @@
   let { provider, variant = "stack" }: Props = $props();
 
   const mark = $derived(providerMark(provider));
-  // Match the provider sizes in the Environment panel's 16px icon column.
   const rowMarkSize = $derived(mark === "codex" ? 14 : 16);
 </script>
 

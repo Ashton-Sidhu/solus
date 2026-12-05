@@ -6,43 +6,30 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { SessionRepositoryReceiveResult } from '@solus/contracts/session-continuation'
 
-/** The largest push this host takes. A session repository is below the cloud push limit (900 MiB). */
 export const RECEIVED_BUNDLE_MAX_BYTES = 1024 * 1024 * 1024
-/** A push must arrive, and the sync must read it, in this time after it opens. */
 const RECEIPT_TTL_MS = 30 * 60_000
 
 interface Receipt {
   sessionId: string
   size: number
   path: string
-  /** SHA-256 of the upload secret. The secret itself is not kept. */
   secretHash: Buffer
-  /** `open` takes one upload; `uploading` and `received` take no other. */
   state: 'open' | 'uploading' | 'received'
   timer: ReturnType<typeof setTimeout>
 }
 
 export type SessionBundleUpload =
   | { kind: 'received' }
-  /** An unknown transfer, a wrong secret, or a transfer that took its upload. */
   | { kind: 'refused' }
-  /** The bytes were not the size that the push declared. */
   | { kind: 'bad-size' }
 
 function hashSecret(secret: string): Buffer {
   return createHash('sha256').update(secret).digest()
 }
 
-/**
- * The session repository pushes that this host takes (docs/plans/continue-on-another-host.md
- * decision 5): the source host opens one with `sessionRepositoryReceive`, then sends
- * the file to `PUT /session-bundles/<transferId>` with the upload secret. Each push
- * takes one upload of its declared size, and ends after `RECEIPT_TTL_MS`.
- */
 export class SessionBundleReceipts {
   private readonly receipts = new Map<string, Receipt>()
 
-  /** `folder` is owned by this host; each received file is in it until its push ends. */
   constructor(private readonly folder: string) {}
 
   async open(sessionId: string, size: number, head: string): Promise<SessionRepositoryReceiveResult> {
@@ -60,13 +47,11 @@ export class SessionBundleReceipts {
     return { transferId, uploadSecret }
   }
 
-  /** Writes the body of one upload. A wrong size removes the push: the source opens another. */
   async upload(transferId: string, secret: string, body: ReadableStream<Uint8Array> | null): Promise<SessionBundleUpload> {
     const receipt = this.receipts.get(transferId)
     if (!receipt || !timingSafeEqual(hashSecret(secret), receipt.secretHash) || receipt.state !== 'open' || !body) return { kind: 'refused' }
     receipt.state = 'uploading'
     let written = 0
-    // SAFETY: a web stream of bytes reads as a Node stream of Buffers.
     const source = Readable.fromWeb(body as import('node:stream/web').ReadableStream<Uint8Array>)
     source.on('data', (chunk: Buffer) => {
       written += chunk.byteLength
@@ -86,7 +71,6 @@ export class SessionBundleReceipts {
     return { kind: 'received' }
   }
 
-  /** The file of a push that arrived, for the sync of `sessionId`; null for any other. */
   receivedBundlePath(transferId: string, sessionId: string): string | null {
     const receipt = this.receipts.get(transferId)
     return receipt?.state === 'received' && receipt.sessionId === sessionId ? receipt.path : null

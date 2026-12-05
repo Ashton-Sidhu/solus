@@ -115,7 +115,6 @@ export function usePullRequestToolbarHeight(bottomInset: number) {
   return useState(() => (Platform.OS === "android" ? bottomInset + buttonSize + 40 : 0));
 }
 
-/** The Duo's vertical bar, where this toolbar and the screen's bar share one column of buttons. */
 export function usePullRequestVerticalControls() {
   const nativeMetrics = useNativeLayoutMetrics();
   return nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none";
@@ -125,9 +124,7 @@ export function PullRequestActionToolbar(props: {
   readonly pr: PullRequestDetail | null;
   readonly params: PullRequestParams;
   readonly filePath?: string;
-  /** The head of the diff on screen, when the screen shows one. */
   readonly reviewedHeadSha?: string | undefined;
-  /** The screen's actions menu; the vertical bar shows it here with the toolbar's tools. */
   readonly menu: AppBarMenu;
   readonly onOpenFiles?: () => void;
   readonly onHeightChange?: (height: number) => void;
@@ -307,8 +304,6 @@ export function PullRequestActionToolbar(props: {
       onPress={openFiles}
     />
   );
-  // The vertical bar never overflows into a menu, and with a Live Activity it fits about three
-  // buttons above the workspace tabs: back, the primary action and one menu.
   if (verticalControls)
     return (
       <Toolbar placement="bottom">

@@ -51,16 +51,10 @@ const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
 const SAMPLE_NOW = Date.parse("2026-01-02T12:00:00Z");
 const HOUR = 3_600_000;
 
-/**
- * The built-in sample sessions: a working one with every item, a done one, and one with only a
- * project and a title. The preview draws them with the list's own `ThreadRowLines` and
- * `ThreadRowStatus`, so it cannot drift from the list.
- */
 function useSampleContent() {
   const gt = useGT();
   const m = useMessages();
   const metrics = useThreadRowMetrics();
-  // The working timer counts from the real clock, so it runs while the preview is open.
   const [workingSince] = useState(() => new Date(Date.now() - 4 * 60_000).toISOString());
   const title = gt("Keep host selection stable after a reconnect", {
     $context: "sample thread title",
@@ -146,7 +140,6 @@ function useSampleContent() {
   return { full, rows };
 }
 
-/** A pictured choice card, used for Row height and for an item's forms. */
 function PictureChoice(props: {
   readonly label: string;
   readonly picture: ReactNode;
@@ -190,7 +183,6 @@ function PictureChoice(props: {
   );
 }
 
-// Lines each sketched session has: one full, one with only a title, one without a last line.
 const SKETCH_ROWS = [
   { key: "full", lines: [true, true, true] },
   { key: "title-only", lines: [false, true, false] },
@@ -200,7 +192,6 @@ const SKETCH_LINES = ["project", "title", "details"] as const;
 const SKETCH_LINE_WIDTHS = [40, 80, 60] as const;
 
 function HeightSketch(props: { readonly sameHeight: boolean }) {
-  // Fit each session drops a session's empty lines; Same height keeps them as blank space.
   return (
     <View className="gap-1 rounded-xl bg-screen p-2">
       {SKETCH_ROWS.map(({ key, lines }) => (
@@ -237,9 +228,7 @@ export function SettingsThreadRowsRouteScreen() {
     AsyncResult.isSuccess(preferences) ? (preferences.value.threadRowLayout ?? {}) : {},
     MOBILE_DEFAULT_STORED_LAYOUT,
   );
-  // The session list does not track terminals, so the preview leaves them out as the list does.
   const rowLayout = withoutSidebarRowItem(layout, "terminals");
-  // Each edit reads the newest saved layout, so quick changes never undo one another.
   const edit = (change: (current: SidebarRowLayout) => SidebarRowLayout) => {
     void save({
       transform: (current) => ({
@@ -380,7 +369,6 @@ export function SettingsThreadRowsRouteScreen() {
             edit((current) => setSidebarRowTokenForm(current, formToken.key, form))
           }
           onHide={
-            // Every row needs its title, so it cannot be hidden.
             formItem?.line === "hidden" || formToken.id === "title"
               ? null
               : () => {
@@ -397,17 +385,14 @@ export function SettingsThreadRowsRouteScreen() {
   );
 }
 
-// Icon only comes first, as it is the reason to open the sheet.
 const FORM_ORDER: ReadonlyArray<SidebarRowItemForm> = ["compact", "wide", "truncate", "wrap"];
 
-/** Icon only keeps a name, such as a computer's, off the thread list; Title can wrap or not. */
 function ItemFormSheet(props: {
   readonly token: SidebarRowToken;
   readonly form: SidebarRowItemForm;
   readonly content: ThreadRowItemContent;
   readonly disabled: boolean;
   readonly onChoose: (form: SidebarRowItemForm) => void;
-  /** Null when the item is already hidden. */
   readonly onHide: (() => void) | null;
   readonly onClose: () => void;
 }) {

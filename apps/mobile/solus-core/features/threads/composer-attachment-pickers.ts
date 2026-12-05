@@ -25,7 +25,6 @@ async function preparePickedFile(file: PickedFile): Promise<PickedFile> {
   try {
     return await prepareJpeg(file.uri, file.name)
   } catch {
-    // The host may be able to convert a photo that this device cannot decode.
     return file
   }
 }

@@ -1,6 +1,5 @@
 import { localApi } from '@solus/client-core/local-api'
 
-/** Client-shell state only: never sends device badges to a remote host. */
 export function createActivityBadge(): (sessionKeys: string[]) => void {
   let favicon: HTMLLinkElement | null = null
   let previousCount = -1

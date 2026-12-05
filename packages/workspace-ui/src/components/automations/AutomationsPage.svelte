@@ -54,39 +54,25 @@
   const pane = paneActions(() => paneId);
   const shell = getClientShellContext();
   const store = session.automationsStore;
-  // The project the page is scoped to, one row for every checkout of it on
-  // any host (docs/plans/project-model.md §5); null for every project.
   const scopeKey = $derived(
     session.projectPageScope.kind === "project"
       ? session.projectPageScope.key
       : null,
   );
-  // Automations live on execution machines, never on the Solus API that is
-  // the primary at a Solus Cloud origin (plan 004, item 2). A project can be
-  // checked out on more than one of them, so the page lists from every
-  // connected one and a project scope filters by project.
   const machineIds = $derived(
     automationListMachineIds(serversStore.executionServers),
   );
-  // One key per machine set, so a status tick that rebuilds the same list
-  // does not reload it.
   const machineKey = $derived(machineIds.join("\n"));
   const hostItems = $derived(store.itemsForHosts(machineIds));
 
   const open = $derived(session.router.at("automations"));
-  // The wide layout opens the builder in a side pane. The mobile layout keeps
-  // editing inline because it has no companion pane.
   const canShowBuilderPane = $derived(shell.hasCompanionPanes);
 
-  // view: the list, or the create/edit builder.
   type View =
     | { kind: "list" }
     | { kind: "edit"; automation: Automation | null };
   let view = $state<View>({ kind: "list" });
 
-  // ── Project filter ──
-  // The page starts with the complete catalog. Its project facet comes from
-  // that catalog, not from open tabs, so every automation always has a choice.
   const projectKeyByAutomationId = $derived(
     new Map(
       hostItems.map((automation) => [
@@ -101,8 +87,6 @@
   );
   const projectKeyOf = (automation: Automation) =>
     projectKeyByAutomationId.get(automation.id) ?? automation.action.cwd;
-  // The catalog also knows projects these machines hold with no automations
-  // yet, so the filter offers "scope to a project before automating it".
   const projectOptions = $derived(
     automationProjectOptions(
       projectKeyByAutomationId.values(),
@@ -122,8 +106,6 @@
   const projectLabelByKey = $derived(
     new Map(projectOptions.map((option) => [option.key, option.label])),
   );
-  // A new automation needs a folder on a host: the scope's checkout of its
-  // project, the Chat marker under Chat, else the input bar's folder.
   const launchpadProjectPath = $derived(
     scopeKey === NEW_CHAT_DIRECTORY
       ? NEW_CHAT_DIRECTORY
@@ -132,7 +114,6 @@
           : null) ?? session.galleryProjectPath,
   );
 
-  // ── Command bar: search + status filter + favourites + sort ──
   type StatusFilter = "all" | "active" | "paused" | "archived";
   type SortMode = "recent" | "name";
   type StatusSectionId =
@@ -163,8 +144,6 @@
   let showStarred = $state(false);
   let sortMode = $state<SortMode>("recent");
   let searchEl = $state<HTMLInputElement | null>(null);
-  // The highlighted row — what ↵ opens and ␣ pauses. Arrow keys only move it;
-  // nothing is fetched or mounted until a row is actually opened.
   let selectedId = $state<string | null>(null);
   let collapsedGroups = $state<Record<string, boolean>>({});
   let automationContextMenu = $state<{
@@ -177,8 +156,6 @@
     if (open) store.showRunGraphs();
   });
 
-  // Tick the clock so "next run in 4 hr" and the rows' ages keep counting down
-  // instead of freezing at load.
   let now = $state(Date.now());
   $effect(() => {
     if (!open) return;
@@ -186,8 +163,6 @@
     return () => clearInterval(interval);
   });
 
-  // Paths and automation ids are host-local data, so each row keeps its own
-  // machine (`store.hostFor`) and a project scope keeps only its machine's rows.
   const scoped = $derived(
     automationsInScope(hostItems, session.projectPageScope, projectKeyOf),
   );
@@ -227,14 +202,9 @@
   }>);
 
   const isInitialLoading = $derived(store.isInitialLoadingHosts(machineIds));
-  // The zero-state owns the page, so the header hides its New button while it
-  // shows. The command bar stays while there is a project to switch to: it
-  // holds the project scope, the only way out of an empty project.
   const showEmpty = $derived(!isInitialLoading && hostItems.length === 0);
   const synced = syncStamp(() => store.loading);
 
-  // Flat, filtered, sorted list. Sections are built from this result so search,
-  // starred-only, and status tabs still apply before grouping.
   const automations = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return scoped
@@ -254,8 +224,6 @@
       .sort((a, b) => {
         if (!!a.favorite !== !!b.favorite) return a.favorite ? -1 : 1;
         if (sortMode === "name") return a.name.localeCompare(b.name);
-        // Newest first by creation. A pause or an edit bumps `updatedAt`; if the
-        // list followed it, the row would jump to the top under the pointer.
         return b.createdAt.localeCompare(a.createdAt);
       });
   });
@@ -300,15 +268,11 @@
 
   $effect(() => {
     if (open) {
-      // Reset the command bar each time the page opens.
       query = "";
       statusFilter = "all";
       showStarred = false;
       sortMode = "recent";
       selectedId = null;
-      // Deep-link: jump straight into one automation's editor when the route
-      // names one (e.g. from the project panel or a "Sent via automation"
-      // badge); the bare route lands on the list.
       const focusId = session.router.params("automations")?.automationId;
       if (focusId) {
         const scopeServerIds = untrack(() => machineIds);
@@ -329,22 +293,18 @@
     }
   });
 
-  // Reload when the page opens and whenever the set of machines changes.
   $effect(() => {
     if (!open || !machineKey) return;
     void store.loadHosts(untrack(() => machineIds));
   });
 
   useScope("automations", { active: () => open });
-  // The one explicit way to scope the page to the input bar's project; the tab
-  // in focus never does it by itself (docs/plans/project-model.md §5).
   useKeybinding("automations.current-project", () => {
     session.scopePageToCurrentProject();
   }, { enabled: () => open });
   useKeybinding(
     "automations.close",
     () => {
-      // Esc backs out of the builder modal first, then closes the page.
       if (view.kind === "edit") backToList();
       else close();
     },
@@ -381,8 +341,6 @@
     view = { kind: "list" };
   }
 
-  /** Open an automation just created from the launchpad or a clone without letting
-   *  an old facet hide it when the user returns to the list. */
   function openSeeded(a: Automation) {
     session.setProjectPageScope({ kind: "all" });
     query = "";
@@ -396,8 +354,6 @@
     if (option) session.scopePageToProject(option.key);
     else session.setProjectPageScope({ kind: "all" });
     selectedId = null;
-    // The search was written against the project being left, so it goes with
-    // it — the same trade Tasks, Pull requests and the Workspace make.
     query = "";
   }
 
@@ -428,19 +384,16 @@
     searchEl?.focus();
   }
 
-  /** Clears what the Filters badge counts. The search stays unless the project scope changes. */
   function clearMenuFilters() {
     statusFilter = "all";
     showStarred = false;
     if (scopeKey) selectProject(null);
   }
 
-  /** Whether the reader's role on an automation allows `verb` (docs/plans/access-model.md §2.7). */
   function may(a: Automation, verb: ResourceVerb): boolean {
     return hosts.get(store.hostFor(a.id))?.me.may(verb, { kind: "automation", id: a.id, role: a.role }) ?? true;
   }
 
-  /** Whether the reader may make new automations on an automation's host. */
   function mayClone(a: Automation): boolean {
     return hosts.get(store.hostFor(a.id))?.me.may("host.use") ?? true;
   }
@@ -483,8 +436,6 @@
   function deleteAutomation(a: Automation, e?: Event) {
     e?.stopPropagation();
     if (!may(a, "edit")) return;
-    // Hide the row immediately, then offer a brief undo window. The on-disk
-    // delete is deferred until the toast commits (matches document delete).
     if (!store.softRemove(a.id)) return;
     toasts.undo("Automation deleted", () => store.restorePending(), {
       onDismiss: () => void store.commitPending(),
@@ -505,7 +456,6 @@
     };
   }
 
-  // ── List keyboard nav ── the four keys the footer rail advertises.
   function onListKeydown(e: KeyboardEvent) {
     const inField =
       e.target instanceof HTMLElement && e.target.closest("input, textarea");
@@ -575,7 +525,6 @@
     tabindex="-1"
   >
     {#if view.kind === "edit"}
-      <!-- ── Full-page automation detail / editor ── -->
       <AutomationBuilder automation={view.automation} onDone={backToList} />
     {:else}
       <ListPage
@@ -654,8 +603,6 @@
             {/each}
           {/if}
 
-          <!-- ── Launchpad: describe it, or start from a template. Shown in both
-               states — a workspace with automations still starts new ones here. -->
           {#if !isInitialLoading}
             <div
               class={showEmpty

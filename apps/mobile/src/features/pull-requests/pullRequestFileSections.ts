@@ -18,7 +18,6 @@ export function groupByDirectory(
   files: ReadonlyArray<ReviewRenderableFile>,
   collapsed: ReadonlySet<string>,
 ) {
-  // Keep the shared review order: a directory gets a new header each time it resumes after a subdirectory.
   const items: SheetItem[] = [];
   files.forEach((file, index) => {
     const directory = fileDirectory(file.path);

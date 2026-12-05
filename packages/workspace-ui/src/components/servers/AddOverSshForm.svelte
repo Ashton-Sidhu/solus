@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The SSH tab of the add-host dialog: a machine that was not found on the
-   *  network (docs/plans/host-routes.md D6). The flow and its decisions live in
-   *  `addOverSshStore`; this is the form, the live progress, and the result. */
   import { tick } from "svelte";
   import { LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -21,12 +18,8 @@
   let closeButton = $state<HTMLElement | null>(null);
 
   const isRunning = $derived(store.phase === "running");
-  /** Once an add starts, its steps replace the fields; a failed add shows both, to edit and try again. */
   const showsFields = $derived(store.phase === "form");
 
-  // The next thing to type gets the focus: the target on open, the password
-  // when SSH asks for it, and Done once the machine is added. While the add
-  // runs the fields are gone, so Close keeps the focus in the dialog for Escape.
   $effect(() => {
     if (store.phase === "done") void tick().then(() => doneButton?.focus());
     else if (store.phase === "running") void tick().then(() => closeButton?.focus());
@@ -36,7 +29,6 @@
     }
   });
 
-  // The key is a file on the host that runs SSH, so the picker browses that host.
   function closeKeyPicker() {
     isKeyPickerOpen = false;
     void tick().then(() => identityInput?.focus());
@@ -125,7 +117,6 @@
   {/if}
 
   {#if store.statusCard}
-    <!-- The same card a run's setup draws; its last step is the result. -->
     <StatusCard card={store.statusCard} keepsStepsOpen />
   {:else if store.error}
     <p class="cursor-text select-text text-pretty text-chrome-dense text-destructive" role="alert">{store.error}</p>
@@ -133,7 +124,6 @@
 
   <div class="flex items-center justify-end gap-2">
     {#if isRunning}
-      <!-- Closing does not stop the add: the host finishes it, and the machine is saved. -->
       <span class="mr-auto text-chrome-dense text-(--solus-text-tertiary)">You can close this; the add goes on.</span>
     {/if}
     {#if store.phase === "done"}

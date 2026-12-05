@@ -3,20 +3,12 @@ import { mcpAppAvailableDisplayModes, mcpAppContainerDimensions, mcpAppHostConte
 import { createMcpAppHost, type McpAppHostOptions } from '@solus/client-core/mcp-app-host'
 import { MCP_APP_PERMISSIONS, type McpAppPermission } from '@solus/contracts/mcp-apps'
 
-/** What the frame's component tells the connection, and hears from it. */
 export interface McpAppFrameView {
-  /** A second load of the frame: a navigation. */
   onNavigated(): void
   displayMode(): McpAppDisplayMode
-  /** The width of the conversation the frame is in, each time it changes. A hidden conversation reports nothing. */
   onConversationWidth(width: number): void
 }
 
-/**
- * Connects an app iframe to its bridge. Only the frame's own messages reach the
- * bridge. A second load of the frame is a navigation: the bridge stops and
- * `onNavigated` runs. `disconnect` removes the listeners and stops the bridge.
- */
 export function connectMcpAppFrame(
   frame: HTMLIFrameElement,
   options: Omit<McpAppHostOptions, 'post'>,
@@ -29,7 +21,7 @@ export function connectMcpAppFrame(
     try {
       json = JSON.stringify(event.data)
     } catch {
-      return // An app message must be JSON.
+      return
     }
     if (json) void host.receive(json)
   }
@@ -43,10 +35,8 @@ export function connectMcpAppFrame(
   }
   frame.addEventListener('load', loaded)
   window.addEventListener('message', receive)
-  // An inline frame's height is the app's own report, so only a real change of its box reaches the app.
   let sentDimensions = ''
   const resizes = new ResizeObserver(() => {
-    // A hidden conversation has no box. It keeps the size it last sent.
     if (!frame.clientWidth) return
     const dimensions = JSON.stringify(mcpAppFrameDimensions(frame, view.displayMode()))
     if (dimensions === sentDimensions) return
@@ -54,7 +44,6 @@ export function connectMcpAppFrame(
     host.updateContext()
   })
   resizes.observe(frame)
-  // Picture-in-picture fits only a wide enough conversation, so the frame follows its width.
   const conversation = frame.closest(CONVERSATION_SELECTOR)
   const conversationResizes = new ResizeObserver(() => {
     if (conversation?.clientWidth) view.onConversationWidth(conversation.clientWidth)
@@ -72,38 +61,25 @@ export function connectMcpAppFrame(
   }
 }
 
-/** The conversation a frame floats over in picture-in-picture (`ConversationView`). */
 const CONVERSATION_SELECTOR = '[data-slot="conversation"]'
 
 function mcpAppFrameDimensions(frame: Pick<HTMLIFrameElement, 'clientWidth' | 'clientHeight'>, displayMode: McpAppDisplayMode) {
   return mcpAppContainerDimensions({ width: frame.clientWidth, height: frame.clientHeight }, displayMode)
 }
 
-/** The transcript turn a card renders in; the virtualizer keeps it mounted while its frame is in picture-in-picture. */
 export function mcpAppTurnKey(element: Element): string | undefined {
   return element.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId
 }
 
-/** The desktop app runs Electron; the web client reports itself as `web`. */
 function mcpAppPlatform(): 'web' | 'desktop' {
   return localApi.getPlatform?.() === 'web' ? 'web' : 'desktop'
 }
 
-/**
- * The features this client can give an app frame. Each one needs a secure
- * page. The desktop app has no macOS camera or location usage text, so the
- * system refuses those; a browser asks the person itself.
- */
 export function mcpAppSupportedPermissions(): McpAppPermission[] {
   if (!globalThis.isSecureContext) return []
   return mcpAppPlatform() === 'desktop' ? ['microphone', 'clipboardWrite'] : [...MCP_APP_PERMISSIONS]
 }
 
-/**
- * The theme, mode, and size an app is given. `conversationWidth` decides if
- * `pip` is offered. It reads the live palette, so call it only at initialize
- * and on a change.
- */
 export function mcpAppContext(
   frame: Pick<HTMLIFrameElement, 'clientWidth' | 'clientHeight'>,
   isDark: boolean,

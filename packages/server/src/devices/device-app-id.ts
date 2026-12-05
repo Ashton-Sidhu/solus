@@ -6,14 +6,13 @@ import type { DeviceCommandRunner } from './device-process'
 const appIdSchema = z.string().regex(/^[A-Za-z0-9._-]{1,255}$/)
 const metadataSchema = z.object({ applicationId: appIdSchema })
 
-/** Gradle metadata names the built variant, including its application-id suffix. */
 export async function androidBuildAppId(artifact: string, sdkRoot: string | null, run: DeviceCommandRunner): Promise<string | null> {
   const metadata = await readFile(join(dirname(artifact), 'output-metadata.json'), 'utf8').catch(() => null)
   if (metadata) {
     try {
       const parsed = metadataSchema.safeParse(JSON.parse(metadata))
       if (parsed.success) return parsed.data.applicationId
-    } catch { /* Try the APK's own manifest below. */ }
+    } catch {  }
   }
   if (!sdkRoot) return null
   const versions = await readdir(join(sdkRoot, 'build-tools')).catch(() => [])

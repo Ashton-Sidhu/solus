@@ -38,15 +38,9 @@
     tabId: string
     permission: PermissionRequest
     queueLength?: number
-    /** Answers for another session — a child this conversation sent work to.
-     *  Unset, the answer goes to this tab's own session. */
     respond?: (questionId: string, optionId: string) => void
-    /** The other session's directory, where the request runs. */
     cwd?: string
-    /** The agent that asks; unset, the tab's own run. */
     provider?: AgentId | null
-    /** Whether the card's global keys act. Off while the tab holds a request of
-     *  its own, so one keystroke never answers two cards. */
     shortcuts?: boolean
   }
 
@@ -55,20 +49,14 @@
   const session = getWorkspaceContext()
   const sess = $derived(session.sessionFor(tabId))
   const self = $derived(sess ? presenceStore.currentUserId(runHost(sess.run)) : null)
-  // A member who may only read the session sees the request, not the answers.
   const mayApprove = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"))
-  // Only the turn's author answers: the answer continues the turn on their login.
   const waitsOnAuthor = $derived(mayApprove && !answersTurn(permission.turnAuthor, self))
   const canDrive = $derived(mayApprove && !waitsOnAuthor)
   let responded = $state(false)
-  // The host closed it unanswered (its run ended), or this click was sent.
   const closed = $derived(responded || !!permission.expired)
-  // A session holding on a permission is *waiting*, and the eyebrow says how long
-  // it has held — the same clock the question card runs.
   let askedAt = $state(Date.now())
   let now = $state(Date.now())
   let detailsOpen = $state(false)
-  // The pill under the pointer or focus, whose scope reads beside the row.
   let hintedOptionId = $state<string | null>(null)
 
   $effect(() => {
@@ -95,19 +83,14 @@
     return parsed.success && (parsed.data.old_string !== undefined || parsed.data.new_string !== undefined)
   })
 
-  // The full command is the hero and is never truncated — approving a command you
-  // can't fully read is the failure mode this card exists to prevent.
   const command = $derived(permissionCommand(permission))
   const kicker = $derived(permissionKicker(permission))
   const destructive = $derived(command ? destructiveStatement(command.code) : null)
-  // A teammate's turn says whose it is.
   const othersTurn = $derived(othersTurnLabel(permission.turnAuthor, self))
   const eyebrow = $derived(othersTurn ? othersTurnTitle(kicker.title, othersTurn) : `${agentName} asks for permission`)
   const cwd = $derived(runCwd || permissionCwd(permission, sess))
-  // The worktree name is what the user identifies the run by; the head waits in the chip's tooltip and in Details.
   const cwdParts = $derived(cwd ? splitPathTail(abbreviateHome(cwd)) : null)
   const waiting = $derived(formatWaiting(now - askedAt))
-  // Escape hatch left, affirmative right. Never the reverse, on any interrupt.
   const actions = $derived(permissionFooterOrder(permission.options))
   const hinted = $derived(permission.options.find((o) => o.optionId === hintedOptionId) ?? null)
   const hintedScope = $derived(hinted ? permissionScope(hinted.optionId, permission.toolTitle, agentName) : '')
@@ -120,13 +103,11 @@
   }
 
   function classFor(option: PermissionOption): string {
-    // The narrowest grant gets the filled pill; Deny is text; broader grants stay quiet.
     if (option === actions.affirmative) return 'interrupt-pill is-filled'
     if (option === actions.escape) return 'interrupt-pill is-text is-deny'
     return 'interrupt-pill'
   }
 
-  /** The key hints are the card's contract, so they act rather than decorate. */
   function handleKeydown(e: KeyboardEvent) {
     if (!shortcuts || !canDrive || tabId !== session.activeTabId || closed) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -173,8 +154,6 @@
       {/if}
     </p>
     {#if destructive}
-      <!-- The statement that matched, quoted: in a long script it can sit
-           below the fold of the command box. -->
       <p class="m-0 text-transcript-meta text-destructive">
         Contains <code class="font-mono break-all">{destructive.statement}</code>, which {destructive.reason}.
       </p>
@@ -182,10 +161,6 @@
   </div>
 
   {#if command}
-    <!-- The command as the expanded tool row shows it: approving a command
-         you can't read whole is the failure mode this card exists to prevent,
-         so a long line wraps rather than hiding past the edge. A long script
-         scrolls inside the block so the decision stays on screen. -->
     <div class="[&_pre]:max-h-80 [&_pre]:overflow-y-auto [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere" data-slot="permission-command">
       <CodeBlock text={command.code} lang={command.language} />
     </div>
@@ -246,8 +221,6 @@
     </div>
   {/if}
 
-  <!-- Ids live behind the Details link in the eyebrow, never in a dump that
-       steals the card's height from the decision itself. -->
   {#if detailsOpen}
     <div class="interrupt-detail-table">
       <span class="text-(--muted-foreground)">request</span><span>{permission.questionId}</span>
@@ -267,7 +240,6 @@
     {:else if !canDrive}
       <div class="flex justify-end"><span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span></div>
     {:else}
-      <!-- One row: what the hinted grant means on the left, the pills on the right. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2" onmouseleave={() => (hintedOptionId = null)}>
         <p

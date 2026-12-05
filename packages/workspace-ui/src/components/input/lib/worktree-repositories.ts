@@ -2,17 +2,9 @@ import { fitsWorktreeDefault } from '@solus/client-core/codebases'
 import { CODEBASE_WORKTREE_DEFAULT_MAX, type CodebaseMember } from '@solus/contracts/codebases'
 import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/host-path'
 
-/**
- * The repositories of a codebase that get a worktree when a run starts a new
- * worktree (docs/plans/codebases.md §7, "Which repositories"). The host makes
- * the plan (`planTaskFolder`). This is the same rule on the client, so the
- * start control shows what the host will do before Send.
- */
 
-/** The note for a working folder that is not a repository: it has no worktree, and its files are links to the originals. */
 export const PLAIN_MEMBER_LINKS_NOTE = 'Not a repository. Edits here change the original files.'
 
-/** Why a repository cannot get a worktree: a short mark for the row, and the full sentence. */
 export interface WorktreeRefusal {
   mark: string
   reason: string
@@ -25,24 +17,17 @@ const OTHER_DRIVE: WorktreeRefusal = { mark: 'Other drive', reason: 'This reposi
 export interface WorktreeRepositoryRow {
   path: string
   name: string
-  /** The repository gets a worktree at the start of the run. */
   isChosen: boolean
-  /** Why the repository cannot get a worktree, or null when it can. */
   refusal: WorktreeRefusal | null
 }
 
 export interface WorktreeRepositoryChoice {
-  /** The folder the run works in. It is not in `rows`: the run always starts there. */
   working: { path: string; name: string; isRepository: boolean }
-  /** The other repositories of the codebase on the run host, by name. */
   rows: WorktreeRepositoryRow[]
-  /** The person made no choice: the host uses the default set. */
   isDefault: boolean
-  /** Said when the default leaves each repository out because there are too many. */
   note: string | null
 }
 
-/** A Windows drive, or the empty text for a path with none. Two different drives share no folder. */
 function driveOf(path: string): string {
   return isWindowsHostPath(path) ? hostPathKey(path).slice(0, 2) : ''
 }
@@ -54,12 +39,6 @@ function refusalOf(member: CodebaseMember, workingPath: string): WorktreeRefusal
   return null
 }
 
-/**
- * The choice for a run in `workingPath` with the members that its host read.
- * `chosen` is `worktreeRepositories(run)`: member paths, or null for the
- * default set. Null when `workingPath` is not a member on this host: such a
- * run gets one worktree inside its repository.
- */
 export function worktreeRepositoryChoice(
   members: readonly CodebaseMember[],
   workingPath: string,
@@ -90,11 +69,6 @@ export function worktreeRepositoryChoice(
   }
 }
 
-/**
- * The paths for `chooseWorktreeRepositories` after the person changes one row.
- * The answer is always a list: a change is a choice, and it stays when the
- * codebase gets a new repository.
- */
 export function withWorktreeRepository(choice: WorktreeRepositoryChoice, path: string, isChosen: boolean): string[] {
   return choice.rows
     .filter((row) => !row.refusal && (sameHostPath(row.path, path) ? isChosen : row.isChosen))

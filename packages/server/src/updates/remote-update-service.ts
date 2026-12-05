@@ -11,7 +11,6 @@ interface RemoteUpdateDeps {
   send(message: SupervisorMessage): void
 }
 
-/** Owns admission while the CLI parent owns installation and process lifetime. */
 export class RemoteUpdateService {
   private timer: ReturnType<typeof setInterval> | null = null
   constructor(private readonly deps: RemoteUpdateDeps, private support: ServerUpdateSupport) {
@@ -31,7 +30,6 @@ export class RemoteUpdateService {
     this.deps.blockNewTurns(false)
     this.support = { ...this.support, operation: { operationId: randomUUID(), version: check.latestVersion, phase: 'downloading' } }
     this.deps.publish(this.support)
-    // Return the RPC acknowledgement before installation can disconnect clients.
     queueMicrotask(() => {
       try { this.deps.send({ type: 'solus:update', operation: this.support.operation! }) }
       catch (error) { this.apply({ ...this.support, operation: { ...this.support.operation!, phase: 'failed', message: String(error) } }) }

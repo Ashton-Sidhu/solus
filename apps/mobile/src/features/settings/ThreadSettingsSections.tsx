@@ -73,10 +73,6 @@ export function SettingsLabsRouteScreen() {
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
 
-/**
- * Usage-limit and auto-settle rows. The Threads page owns their writes, so they share its queue
- * with the page's other project overrides, and their project override reset.
- */
 export function AutoSettleSettingsRows(props: {
   readonly write: (patch: ServerSettingsPatch) => void;
   readonly pending: boolean;
@@ -94,7 +90,6 @@ export function AutoSettleSettingsRows(props: {
     selectedTargets.filter(supportsSharedSettingsSync),
     projectMembers,
   );
-  // The page saves to all its targets, so any read-only one blocks the save.
   const canWriteSettings =
     displayTargets.length > 0 &&
     resolveMobileSettingsTargets(selectedTargets, projectMembers).every((target) =>
@@ -284,7 +279,6 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   },
 ];
 
-/** One choice list per connected machine that offers it, since each machine's own setting decides. */
 function AgentFeedbackSection() {
   const gt = useGT();
   const m = useMessages();
@@ -348,7 +342,6 @@ function AgentFeedbackSection() {
   );
 }
 
-/** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
   title,
   icon,

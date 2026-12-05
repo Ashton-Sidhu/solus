@@ -46,8 +46,6 @@ export async function inspectTask(taskId: string, cursor?: string, timelineOnly 
   if (cursor && cursor.length > 4096) throw new Error('Invalid history cursor.')
   if (ref.provider === 'linear') return inspectLinearIssue(ref.workspaceId, ref.id, cursor)
   if (ref.provider === 'github')
-    // One GraphQL query: an older page of history, the newest page alone, or
-    // the newest page with the issue's provider metadata.
     return githubRun('inspect_github_task', async ({ graphql }) => {
       const draft = emptyInspection('Draft items do not expose provider history or reactions.')
       if (cursor || timelineOnly) {
@@ -62,8 +60,6 @@ export async function inspectTask(taskId: string, cursor?: string, timelineOnly 
       if (!metadata) throw new Error('GitHub did not return the history of this issue.')
       return providerDataFromMetadata(metadata)
     })
-  // Jira: the detail read carries the newest changes; an older page is one
-  // changelog read, addressed by the issue id the key names.
   if (!cursor) {
     const { providerMetadata } = await taskAdapters().provider('jira').fetch(ref)
     if (!providerMetadata) throw new Error('Jira did not return the history of this issue.')
@@ -87,7 +83,6 @@ export async function inspectTask(taskId: string, cursor?: string, timelineOnly 
   }
 }
 
-/** Verify a reaction target belongs to this issue before sending the mutation. */
 export function reactToTask(
   taskId: string,
   targetId: string,
@@ -260,7 +255,6 @@ export async function resolveTaskUrl(
   const taskId = issueKey(resolved.task.ref)
   const details = await getTask(scope, taskId, personKey, { resolved })
   if (detailsOnly) return { details, readOnly: true }
-  // GitHub's detail read already holds the newest page of history.
   const metadata = details.providerMetadata
   const inspection = metadata?.events ? providerDataFromMetadata(metadata) : await inspectTask(taskId)
   return { details, inspection, readOnly: true }

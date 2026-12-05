@@ -2,50 +2,23 @@
   import type { Snippet } from "svelte";
   import { pauseWhenOffscreen } from "./lib/visible-animation";
 
-  /**
-   * §16 — the one row every surface that reports a run shares. The live row and
-   * the summary row are the same row: it rewrites its contents in place, so the
-   * chevron holds its position and the spinner takes the 22px glyph slot the
-   * icon cluster will occupy. Nothing moves horizontally when a run ends.
-   *
-   * The wrappers live here — the callers' snippets supply only what goes inside
-   * them, which is what keeps the geometry identical across every state.
-   */
   interface Props {
     glyph: Snippet;
     label: Snippet;
-    /** Mono and truncating — the object of the sentence. */
     target?: Snippet;
-    /** The target is a sentence rather than a path or a command, so it takes the
-     *  sans face the label uses instead of the mono one. */
     multilineTarget?: boolean;
     proseTarget?: boolean;
-    /** The target is the agent's own words — its latest thought — so it takes
-     *  the foreground colour instead of the muted caption tone. */
     foregroundTarget?: boolean;
-    /** Right end, outside the disclosure so it can hold a button of its own. */
     actions?: Snippet;
-    /** 10.5px mono rail; the run time goes last. */
     rail?: Snippet;
-    /** Supporting content revealed with the folded activity. */
     detail?: Snippet;
-    /** A line under the row, on the label's left edge: the outputs strip of a folded row. */
     strip?: Snippet;
-    /** Tint for the glyph slot only; the row itself never takes a colour. */
     glyphClass?: string;
-    /** The label runs to two lines, so the row tops-aligns instead of centring. */
     stacked?: boolean;
-    /** This row is nested under the turn-level activity summary. */
     nested?: boolean;
-    /** The row starts a turn, as a prompt does, so it sits on the prompts'
-     *  side of the column: right-aligned, with its detail rule on the right. */
     endAligned?: boolean;
     expanded?: boolean;
-    /** Absent means there is nothing folded away. The whole row is the
-     *  disclosure — there is no chevron; hover and the detail's rule say it opens. */
     onToggle?: () => void;
-    /** The row is a button that goes somewhere instead of a disclosure — the
-     *  wait on other agents scrolls to their cards. */
     onActivate?: (event: MouseEvent) => void;
     testid?: string;
   }
@@ -106,8 +79,6 @@
   </div>
 
   {#if strip}
-    <!-- An unseen copy of the glyph holds the label's left edge, whatever the
-         glyph cluster's width. -->
     <div class="activity-strip">
       <span class="activity-glyph activity-strip-inset" aria-hidden="true">{@render glyph()}</span>
       {@render strip()}
@@ -130,16 +101,9 @@
     width: calc(100% + 1.5rem);
     align-items: flex-start;
     gap: 0.625rem;
-    /* The chassis has to clear the text on both ends, or a row this wide reads
-       as a full-bleed slab glued to the container edge. 10px stays inside the
-       transcript's own 16px gutter and the subagent grid's 12px column gap. */
     margin-inline: -0.75rem;
     padding: 0.4375rem 0.75rem;
-    /* Fully round: at this row's height a corner radius reads as a cut no matter
-       how large it gets, so the ends are capped instead. */
     border-radius: 9999px;
-    /* Hover only — an open row is still a caption, and the detail's rule
-       already says it is open. */
     transition:
       background var(--duration-quick) var(--ease-premium),
       box-shadow var(--duration-quick) var(--ease-premium);
@@ -149,14 +113,10 @@
     --activity-icon-size: var(--text-tool-step);
   }
 
-  /* A stacked row runs to several lines, where capped ends read as an oval.
-     It takes a card's corner instead. */
   .activity-row.is-stacked {
     border-radius: 0.75rem;
   }
 
-  /* The row takes its content's width at the right of the column. The chassis
-     still overhangs both ends, so the last mark lines up with the prompts. */
   .activity-block.is-end {
     align-items: flex-end;
   }
@@ -166,15 +126,11 @@
     max-width: calc(100% + 1.5rem);
   }
 
-  /* No width to grow into: each part keeps its own width and truncates only
-     when the column is narrower than the row. */
   .is-end .activity-disclose,
   .is-end .activity-target {
     flex: 0 1 auto;
   }
 
-  /* A defined edge rather than a floating patch of grey: the same chip chassis
-     the dispatch card uses — barely-there fill under a hairline ring. */
   .activity-row:not(.is-static):hover {
     background: color-mix(in oklch, var(--foreground) 2.5%, transparent);
     box-shadow: inset 0 0 0 0.5px
@@ -208,10 +164,6 @@
     border-radius: 0.25rem;
   }
 
-  /* The 22px slot the icon cluster, the spinner and the stop glyph all share, so
-     nothing moves horizontally when the run ends. A lone glyph starts at the
-     slot's left edge, as a cluster does, so it lines up with the prose above
-     and below instead of floating a few pixels into the column. */
   .activity-glyph {
     display: inline-flex;
     min-width: 1.375rem;
@@ -228,14 +180,10 @@
     height: var(--activity-icon-size);
   }
 
-  /* The only colour a row is permitted, and only on the glyph — never a filled
-     banner. `:global` because callers pass it through `glyphClass`. */
   :global(.activity-glyph.is-destructive) {
     color: color-mix(in oklch, var(--destructive) 70%, var(--foreground));
   }
 
-  /* The row is one line: a long sentence — "Running in the background…" beside its
-     target in a narrow pane — ends in an ellipsis instead of wrapping. */
   .activity-label {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -248,28 +196,19 @@
     font-size: var(--text-tool-step);
   }
 
-  /* The target gives up its width before the label does: a zero basis keeps a long
-     command out of the shrink, so "Running" survives beside it whole, and the
-     grow fills the row in place of the spacer. */
   .activity-target {
     flex: 1 1 0;
     min-width: 0;
     font-size: var(--text-tool-step);
     color: var(--muted-foreground);
     opacity: 0.7;
-    /* The smaller mono face sits slightly high beside the sans label even when
-       their line boxes are geometrically centred. Lower it onto the baseline. */
     translate: 0 0.0625rem;
   }
 
-  /* A mono target is the object of the label's sentence ("Reading App.svelte"),
-     so it sits a word space from the label rather than the full row gap. */
   .activity-target:not(.is-prose) {
     margin-inline-start: -0.3125rem;
   }
 
-  /* A sentence set in the mono face reads as a command. The sans face keeps it a
-     sentence, and sits on the label's baseline without the nudge above. */
   .activity-target.is-prose {
     translate: none;
   }
@@ -289,13 +228,12 @@
     opacity: 0.55;
   }
 
-  /* Keep short run times aligned down the turn, but let longer durations claim
-     the width they need rather than wrapping onto a second line. */
   :global(.activity-rail-time) {
     display: inline-block;
     min-width: 2.375rem;
     white-space: nowrap;
     text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   .activity-strip {
@@ -312,7 +250,6 @@
   .activity-strip-inset :global(*) {
     animation: none;
   }
-  /* The rule drops from the centre of the first glyph. */
   .activity-detail {
     margin: 0.125rem 0 0 0.375rem;
     padding-left: 0.75rem;
@@ -329,8 +266,6 @@
       color-mix(in oklch, var(--foreground) 9%, transparent);
   }
 
-  /* Running reads as a sentence in progress; when it finishes the sentence goes
-     past tense and stops moving. */
   :global(.activity-shimmer) {
     background: linear-gradient(
       90deg,
@@ -338,9 +273,6 @@
       var(--foreground) 50%,
       var(--muted-foreground) 70%
     );
-    /* A fixed-width tile the sweep travels exactly once per cycle: percentages
-       would resolve against the label's own width, so the loop would seam and
-       the phase would jump every time the wording changed length. */
     background-size: 12rem 100%;
     background-repeat: repeat;
     -webkit-background-clip: text;
@@ -360,8 +292,6 @@
     animation-play-state: var(--visible-animation-state, running);
   }
 
-  /* A request in flight with nothing back yet is waiting, not working — dots,
-     not a spinner, because nothing is happening yet. */
   :global(.activity-dots) {
     display: inline-flex;
     align-items: center;

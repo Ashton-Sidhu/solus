@@ -55,7 +55,6 @@ async function linuxListeners(): Promise<Listener[]> {
   const wanted = new Set(sockets.map((socket) => socket.inode))
   const owners = new Map<string, { pid: number; command: string }[]>()
   let budget = 50_000
-  // Bound fd traversal. If the snapshot cannot be completed, use lsof instead.
   for (const entry of entries) {
     if (!/^\d+$/.test(entry)) continue
     const fds = await readdir(`/proc/${entry}/fd`).catch(() => [])
@@ -75,7 +74,7 @@ async function linuxListeners(): Promise<Listener[]> {
 }
 export async function listListeningSockets(): Promise<Listener[]> {
   if (process.platform === 'linux') {
-    try { return await linuxListeners() } catch { /* A restricted /proc uses lsof. */ }
+    try { return await linuxListeners() } catch {  }
   }
   if (process.platform === 'win32') {
     const tables = await Promise.all(['tcp', 'tcpv6'].map((protocol) => runAsync('netstat.exe', ['-ano', '-p', protocol], process.cwd(), { timeout: 5000 })))

@@ -45,7 +45,6 @@ export interface QueuedRunEdit {
   readonly originalText: string;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext;
-  /** Removing a server attachment changes the message even when the draft looks untouched. */
   readonly removedExistingAttachment?: true;
 }
 
@@ -58,10 +57,6 @@ export { queuedEditDraftKey } from "./queued-edit-draft-key";
 
 export const getQueuedRunEdit = queuedRunEdits.get;
 
-/**
- * The draft a sheet opened for `requestedKey` should edit now: a queued edit's
- * draft only while that edit is still open, else the thread's own draft.
- */
 export function activeComposerDraftKey(
   threadKey: string,
   requestedKey: string,
@@ -78,11 +73,6 @@ export function useQueuedRunEdit(threadKey: string | null): QueuedRunEdit | null
   return threadKey === null ? null : (edits[threadKey] ?? null);
 }
 
-/**
- * The run started or was cancelled elsewhere. A changed edit goes back into
- * the thread's composer when that is empty; otherwise it is dropped. Either
- * way the thread says so, wherever the user is when it happens.
- */
 function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const editDraftKey = queuedEditDraftKey(threadKey, edit.runId);
   const editDraft = getComposerDraftSnapshot(editDraftKey);
@@ -94,7 +84,6 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
       editDraft.attachments.length > 0 ||
       edit.removedExistingAttachment === true ||
       edit.hostModelSelection !== undefined,
-    // A cleared edit has nothing to put back, so it can only be discarded.
     threadDraftEmpty:
       editRestorable &&
       threadDraft.text.trim().length === 0 &&
@@ -102,7 +91,6 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   });
   if (recovery === "kept") {
     if (edit.hostModelSelection) edit.recoverHostModel?.(edit.hostModelSelection);
-    // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
     mergeComposerDraftContent(threadKey, {
       text: editDraft.text,
       attachments: editDraft.attachments,
@@ -121,7 +109,6 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   );
 }
 
-/** `runs` is the thread's runs; the edit ends when its run leaves the queue. */
 export function beginQueuedRunEdit(
   threadKey: string,
   edit: QueuedRunEdit,
@@ -131,7 +118,6 @@ export function beginQueuedRunEdit(
   if (previous !== null && previous.runId !== edit.runId) {
     clearComposerDraft(queuedEditDraftKey(threadKey, previous.runId));
   }
-  // The composer moves off the thread draft, so a paste or pick still running for it is dropped.
   abortComposerDraftOperations(threadKey);
   const draftKey = queuedEditDraftKey(threadKey, edit.runId);
   const originalText = restoreTrailingTokenSpace(
@@ -188,10 +174,6 @@ export function endQueuedRunEdit(
   queuedRunEdits.end(threadKey);
 }
 
-/**
- * Claims the open edit for a save; while it runs, the save's result decides the
- * edit's fate. Null when there is no edit or a save is already in flight.
- */
 export const startQueuedRunEditSave = queuedRunEdits.startSave;
 
 const attachmentIdsInContext = (context: OrchestrationMessageContext | undefined) =>
@@ -199,14 +181,8 @@ const attachmentIdsInContext = (context: OrchestrationMessageContext | undefined
     context?.records.flatMap((record) => ("attachmentId" in record ? [record.attachmentId] : [])),
   );
 
-// The composer reads the kept list on every keystroke; the edit's own text never changes.
 const startedChipIds = new WeakMap<QueuedRunEdit, ReadonlySet<string>>();
 
-/**
- * A server file that had a chip in the original text is dropped while the draft's context holds
- * no record for it, as a draft drops its own files, and kept again once such a record is back.
- * Images outlive their chips, as in a draft and on web.
- */
 export function keptQueuedEditAttachments(
   edit: QueuedRunEdit,
   draftContext: OrchestrationMessageContext | undefined,
@@ -221,11 +197,9 @@ export function keptQueuedEditAttachments(
     (attachment) =>
       attachment.type !== "file" || !started.has(attachment.id) || live.has(attachment.id),
   );
-  // Keep the array identity while nothing is dropped so the strip sees no change.
   return kept.length === edit.existingAttachments.length ? edit.existingAttachments : kept;
 }
 
-/** Attachments replace wholesale; resend kept server attachments with uploads in composer order. */
 export function resolveQueuedEditPayload<Uploaded extends { readonly id?: string }>(input: {
   readonly edit: QueuedRunEdit;
   readonly draftContext: OrchestrationMessageContext | undefined;

@@ -15,27 +15,15 @@ import {
 } from '../execution/agents/tools/agent-tool'
 import type { UpstreamTool } from './gateway'
 
-/**
- * MCP content as an agent tool result (docs/plans/mcp-first-class.md §6). The
- * one mapper for MCP content: both providers get what it answers. Every part
- * reaches the agent: as text, as an image, as the host path of a saved file,
- * or as a `[Left out: …]` line that names the limit or the check that left it
- * out. Data from a server is untrusted: a type is checked against its bytes,
- * and a file name is the asset id, never the server's text.
- */
 
-/** The images of one result together; a provider refuses a request past its own size limit. */
 export const MAX_RESULT_IMAGE_TOTAL_BYTES = 10 * 1024 * 1024
-/** One saved file (audio, a blob, an image that could not be sent). */
 export const MAX_RESULT_FILE_BYTES = MAX_ATTACHMENT_UPLOAD_BYTES
 export const MAX_RESULT_FILES = 8
 export const MAX_RESULT_FILE_TOTAL_BYTES = 25 * 1024 * 1024
-/** The text of one result. */
 export const MAX_RESULT_TEXT_CHARS = 200_000
 
 const AGENT_IMAGE_TYPES: readonly AgentToolImageType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const RASTER_EXTENSION = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } satisfies Record<AgentToolImageType, string>
-/** Other declared types a saved file keeps an extension for, so an agent's tools know it. None is served inline. */
 const FILE_EXTENSION = new Map([
   ['application/pdf', 'pdf'],
   ['application/json', 'json'],
@@ -47,18 +35,13 @@ const FILE_EXTENSION = new Map([
 ])
 
 export interface ResultContentOptions {
-  /** The upstream tool's name, for the output schema message. */
   tool: string
-  /** The tool's `outputSchema`, when its listing gave one. */
   outputSchema?: UpstreamTool['outputSchema']
-  /** The asset store; a test passes a temporary folder. */
   assetsDir?: string
-  /** The slug of a server whose resources the agent reads with `read_integration_resource` (§11.2): a resource link names it. */
   resourceServer?: string
 }
 
 type McpCallResult = CallToolResult | CompatibilityCallToolResult
-/** Any JSON value a tool returns beside its content (SEP-2106). */
 type StructuredContent = CallToolResult['structuredContent']
 
 export async function agentResultOf(result: McpCallResult, options: ResultContentOptions): Promise<AgentToolResult> {
@@ -74,7 +57,6 @@ export async function agentResultOf(result: McpCallResult, options: ResultConten
   return mapping.result(!isError)
 }
 
-/** The error result for a structured value that does not match its schema, or null when it matches. */
 function structuredContentRefusal(tool: string, outputSchema: NonNullable<UpstreamTool['outputSchema']>, value: StructuredContent): AgentToolResult | null {
   if (value === undefined) return outputSchemaMismatch(tool, 'it returned no structured content')
   try {
@@ -90,11 +72,6 @@ function outputSchemaMismatch(tool: string, detail: string): AgentToolResult {
   return { ok: false, text: `\`${tool}\` returned data that does not match its output schema: ${detail.slice(0, 500)}` }
 }
 
-/**
- * The SDK checks `structuredContent` itself when its session listed the tool,
- * and throws. That is the same refusal as ours: a server's data error, not a
- * broken session.
- */
 export function outputSchemaRefusal(tool: string, error: ProtocolError): AgentToolResult | null {
   const message = error.message
   if (message.includes('has an output schema but did not return structured content')) return outputSchemaMismatch(tool, 'it returned no structured content')
@@ -102,7 +79,6 @@ export function outputSchemaRefusal(tool: string, error: ProtocolError): AgentTo
   return detail ? outputSchemaMismatch(tool, detail[1]) : null
 }
 
-/** The base64 length past which a payload is larger than `bytes` once decoded. */
 function base64Limit(bytes: number): number {
   return Math.ceil(bytes / 3) * 4
 }
@@ -131,14 +107,11 @@ class ContentMapping {
       if ('text' in resource) this.texts.push(`Resource ${resource.uri}:\n${resource.text}`)
       else await this.addBlob(oneLine(resource.uri), typeOf(resource.mimeType), resource.blob)
     } else {
-      // A content type of a later revision.
-      // SAFETY: every known type is handled above, so this part's `type` is a string the SDK's union does not name.
       const type = (part as { type: string }).type
       this.texts.push(leftOutLine(`a part of type ${oneLine(String(type)).slice(0, 40)}. Solus does not read this content type.`))
     }
   }
 
-  /** `structuredContent` beside the text parts, unless a text part is already its JSON (the specification asks a server to send both). */
   addStructured(value: StructuredContent): void {
     const json = JSON.stringify(value)
     if (this.texts.some((text) => sameJson(text, json))) return
@@ -200,7 +173,6 @@ class ContentMapping {
     if (path) this.texts.push(`Resource ${uri} (${mimeType}, ${formatByteSize(bytes.length)}) saved at ${path}`)
   }
 
-  /** A part the agent cannot take as it is, saved for it to read, with the reason. */
   private async saveLeftOut(label: string, mimeType: string, data: string, reason: string): Promise<void> {
     if (data.length > base64Limit(MAX_RESULT_FILE_BYTES)) return this.tooLarge(label, mimeType)
     await this.saveFile(label, mimeType, Buffer.from(data, 'base64'), FILE_EXTENSION.get(mimeType) ?? 'bin', `It ${reason}`)
@@ -215,7 +187,6 @@ class ContentMapping {
     this.texts.push(leftOutLine(`${label} (${mimeType}). A saved file may be at most ${formatByteSize(MAX_RESULT_FILE_BYTES)}.`))
   }
 
-  /** Save bytes in the asset store under their content hash; null, with a line, past a file limit. */
   private async store(label: string, mimeType: string, bytes: Buffer, extension: string): Promise<string | null> {
     let limit: string | null = null
     if (bytes.length > MAX_RESULT_FILE_BYTES) limit = `A saved file may be at most ${formatByteSize(MAX_RESULT_FILE_BYTES)}`
@@ -237,13 +208,11 @@ class ContentMapping {
   }
 }
 
-/** A declared media type as the lines name it: lowercase, without parameters, or `application/octet-stream` when it is not a media type. */
 function typeOf(declared: string | undefined): string {
   const type = (declared ?? '').toLowerCase().split(';', 1)[0].trim()
   return /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/.test(type) ? type : 'application/octet-stream'
 }
 
-/** A server's URI as one short line of a note. */
 function oneLine(value: string): string {
   const line = value.replace(/\s+/g, ' ').trim()
   return line.length > 120 ? `${line.slice(0, 119)}…` : line

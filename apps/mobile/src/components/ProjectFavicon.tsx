@@ -43,8 +43,6 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   readonly workspaceRoot?: string | null;
   readonly faviconPath?: string | null;
   readonly projectIcon?: ProjectIconOverride | null;
-  /** Set for a session in a codebase: the mark is the codebase's badge, not the
-   *  project's. */
   readonly codebase?: { readonly mark: CodebaseMark };
 }) {
   const size = props.size ?? 42;
@@ -63,7 +61,6 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
     return <CodebaseBadge mark={props.codebase.mark} size={size} />;
   }
   const renderableFaviconUrl = isProjectFaviconFallbackUrl(faviconUrl) ? null : faviconUrl;
-  // Key remote images by revision so token rotation reuses the cache while changed icons reload.
   const cacheKey =
     renderableFaviconUrl && props.workspaceRoot
       ? renderableFaviconUrl.startsWith("data:")
@@ -98,9 +95,6 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   );
 });
 
-/** The badge of a codebase (docs/plans/codebases.md §9, "Badge"): its letters
- *  or emoji on its colour, as T3 draws a project's monogram, stacked on a
- *  second card so it does not read as one project. */
 export function CodebaseBadge(props: { readonly mark: CodebaseMark; readonly size: number }) {
   const { mark } = props;
   if (!mark.emoji && !mark.letters) {
@@ -186,8 +180,6 @@ function ProjectFaviconImage(props: {
 }) {
   const gt = useGT();
   const faviconRequest = createProjectFaviconRequest(props.cacheKey, props.faviconUrl);
-  // Registers with the module-level loader before the Image's native onLoad/onError can fire,
-  // so stale loads for a superseded URL under the same cacheKey are ignored.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks this favicon URL as the current request in the module registry before the native Image reports load or error
   useLayoutEffect(() => {
     if (faviconRequest === null) return;

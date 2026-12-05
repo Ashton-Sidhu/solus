@@ -8,8 +8,6 @@
   let { variant }: Props = $props();
 </script>
 
-<!-- The complete files-route frame. Both the route outlet and the route host
-     use it, so resolving either lazy module keeps one continuous skeleton. -->
 <div
   class="flex h-full min-h-0 w-full flex-col bg-(--solus-container-bg)"
   role="status"

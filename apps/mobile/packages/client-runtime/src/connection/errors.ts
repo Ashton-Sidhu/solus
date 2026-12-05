@@ -37,7 +37,6 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
-/** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
   return (
     error._tag === "ConnectionBlockedError" &&
@@ -88,8 +87,6 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         hop: "relay",
       });
     case "RelayEnvironmentConnectNotAuthorizedError":
-      // A host swapping in a new tunnel leaves its allocation unready until
-      // the tunnel is up, and nothing on the client changes when it is.
       if (error.reason === "managed_endpoint_allocation_not_ready") {
         return new ConnectionTransientError({
           reason: "endpoint-unavailable",
@@ -145,7 +142,6 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         detail,
         i18nMessage,
         traceId,
-        // The tunnel carried the request when T3 Code is what failed to answer.
         hop:
           endpointFailure === "origin_unreachable" || endpointFailure === "invalid_response"
             ? "server"
@@ -186,7 +182,6 @@ export function mapManagedRelayError(error: ManagedRelayClientError): Connection
         reason: "relay-unavailable",
         ...detailFromError(error),
         hop: "relay",
-        // A status means the relay answered, so this device did reach it.
         ...(error.status !== undefined
           ? { httpStatus: error.status, failureCause: "relay_error" }
           : {}),
@@ -232,8 +227,6 @@ export function mapRemoteEnvironmentError(
       ? { detail: `${cause.message} ${NETWORK_BLOCKING_HINT}` }
       : translatableDetail(...text, NETWORK_BLOCKING_HINT);
   };
-  // Over T3 Connect the relay already reached the host, so a request that never
-  // arrives was blocked between this device and the tunnel.
   const unreachableHop = connectionMethod === "relay" ? "tunnel" : "server";
   const via = connectionMethod === "relay" ? "relay" : "direct";
   switch (error._tag) {
@@ -314,11 +307,6 @@ export function mapRemoteEnvironmentError(
   }
 }
 
-/**
- * An older environment server reports a DPoP clock failure as the same generic
- * invalid-credential response as other failures, so keep the compatibility hint
- * cautious when the server omits the category.
- */
 export function mapRemoteDpopEnvironmentError(
   error: RemoteEnvironmentAuthError,
   connectionMethod: "relay" | "direct" = "relay",

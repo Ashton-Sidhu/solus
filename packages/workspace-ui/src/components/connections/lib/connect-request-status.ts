@@ -3,18 +3,13 @@ import { atlassianStore } from '../../../contexts/atlassian/atlassian.store.svel
 import type { ConnectRequest } from '../../../contexts/connections/connect-request.store.svelte'
 import { mcpStore } from '../../../contexts/mcp'
 
-/**
- * Where one row of the connect card stands. `external` is a sign-in that ends
- * in the account's own connections page: Solus cannot see it finish, so the
- * person says when it is done with Continue.
- */
 export type ConnectRequestStatus = 'pending' | 'connected' | 'external'
 
-/** Reads the provider stores, so a `$derived` that calls it follows them. */
 export function connectRequestStatus(request: ConnectRequest): ConnectRequestStatus {
   if (request.kind === 'integration') {
-    // A server with no sign-in has no connection record, so its auth is the answer.
-    const integration = mcpStore.integrations.states.get(request.serverId)?.integrations?.find((item) => item.id === request.integrationId)
+    const state = mcpStore.integrations.states.get(request.serverId)
+    if (state?.facts.get(request.integrationId)?.needsApproval) return 'pending'
+    const integration = state?.integrations?.find((item) => item.id === request.integrationId)
     if (integration?.auth.kind === 'none') return 'connected'
     return mcpStore.integrations.connection(request.serverId, request.integrationId)?.status === 'connected' ? 'connected' : 'pending'
   }

@@ -22,14 +22,13 @@ export function draftPathOnHost(path: string, sourceHostId: string, targetHostId
   );
 }
 
-/** Prepare the destination before changing the route. Cancelling the picker keeps the original draft. */
 export function prepareDraftCheckout(
   source: DraftAttachmentSource,
   hostId: string,
   cwd: string,
 ): string {
   const original = solus.openConversation(source.hostId, source.sessionId)?.controller;
-  if (!original?.mayDrive || !original.canRoute)
+  if (!original?.mayDrive || !original.isDraftSession)
     throw new Error("The original draft is no longer available.");
   const files = original.filesForDraftCheckout(hostId);
   if (!solus.connections.may(hostId, "host.use")) throw new Error("This host is unavailable.");

@@ -397,7 +397,6 @@ export function getGitActionDisabledReason(
   );
 }
 
-/** Picks the whole sentence for the provider's term; English keeps `shortLabelWithArticle`. */
 function changeRequestKind(
   terminology: ChangeRequestTerminology,
 ): "pr" | "mr" | "generic" | "other" {

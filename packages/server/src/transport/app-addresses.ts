@@ -3,17 +3,10 @@ import type { AppAddress, AppAddressSource } from '@solus/contracts/host-api'
 import type { HostAddress, HostAddressSource } from '@solus/contracts/host-addresses'
 import { namesThisMachine } from './web-page-requests'
 
-/** The sources an outside app can use for `/mcp`: the internet ones and Tailscale Serve. */
 function isAppSource(source: HostAddressSource): source is AppAddressSource {
   return source === 'solus' || source === 'tailscale-funnel' || source === 'custom' || source === 'tailscale-serve'
 }
 
-/**
- * Where an outside app reaches this host's `/mcp` (plans/035 §0.8): the host's
- * addresses (`HostAddresses`) that an app can sign in at, in their order. A
- * host needs no Solus account for it: Tailscale, or the person's own ingress,
- * serves it too.
- */
 export function appAddressesOf(addresses: readonly HostAddress[]): AppAddress[] {
   return addresses.flatMap(({ source, origin, reach }): AppAddress[] =>
     isAppSource(source) && (reach === 'internet' || reach === 'tailnet') ? [{ source, url: `${origin}/mcp`, reach }] : [])
@@ -22,7 +15,6 @@ export function appAddressesOf(addresses: readonly HostAddress[]): AppAddress[] 
 const PROBE_TIMEOUT_MS = 5_000
 const resourceSchema = z.object({ resource: z.string() })
 const healthSchema = z.object({ installationId: z.string() })
-/** What a failed `fetch` throws: its own name and message, and the socket's error as its cause, on Node and Bun. */
 const fetchErrorSchema = z.object({
   name: z.string().catch(''),
   message: z.string().catch(''),
@@ -58,12 +50,6 @@ function failureReason(failure: ProbeFailure, origin: string): string {
   }
 }
 
-/**
- * A host that asks its own public address goes out and back in. Tailscale often
- * does not take a device's own Funnel from that device, and many routers do not
- * take a device's own public address from inside: the address can work from
- * outside all the same, so the reason says that and does not call it down.
- */
 function hairpinNote(source: AppAddressSource): string {
   if (source === 'tailscale-funnel') return ' This host cannot always reach its own Funnel address, so it can still work from outside. Test it from a device on another network.'
   if (source === 'custom') return ' Some routers do not let a device reach its own public address, so it can still work from outside. Test it from a device on another network.'
@@ -75,12 +61,6 @@ export interface AppAddressProbeOptions {
   fetchImpl?: typeof fetch
 }
 
-/**
- * Asks one listed address from this host, as an app would: the `/mcp` sign-in
- * metadata must name this `/mcp` as its resource, and `/health` must name this
- * host. Only an address from `appAddressesOf` comes here, never one a caller
- * sends, and no redirect is followed: the host asks only its own addresses.
- */
 export async function probeAppAddress(address: AppAddress, options: AppAddressProbeOptions): Promise<{ reachable: boolean; reason: string | null }> {
   const fetchImpl = options.fetchImpl ?? fetch
   const origin = new URL(address.url).origin
@@ -103,7 +83,6 @@ export async function probeAppAddress(address: AppAddress, options: AppAddressPr
   if (!response.ok) return down(`${origin} answered with HTTP ${response.status}, not with Solus.${response.status === 502 || response.status === 504 ? ' The proxy there cannot reach this host.' : ''}`)
   const body = resourceSchema.safeParse(await response.json().catch(() => null))
   if (!body.success) return down(`Something that is not Solus answers at ${origin}.`)
-  // The proxy sends no Host and no X-Forwarded-*: this host cannot tell its requests from local ones.
   if (body.data.resource !== address.url && URL.canParse(body.data.resource) && namesThisMachine(new URL(body.data.resource).hostname)) {
     return down(`The proxy at ${origin} sends neither the Host nor the X-Forwarded-Host header, so this host reads every request through it as a request from this machine. Fix the proxy before you use this address: keep Host, or set X-Forwarded-Host and X-Forwarded-Proto.`)
   }

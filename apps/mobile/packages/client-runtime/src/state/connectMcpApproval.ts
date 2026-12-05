@@ -1,7 +1,3 @@
-/**
- * The hosted app's side of an agent sign-in on a T3 Connect environment: it reads the request
- * and sends the decision with the owner's own Connect session there, so no code is needed.
- */
 import { msg } from "gt-i18n";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import type {
@@ -24,7 +20,6 @@ import { createRuntimeCommand } from "./runtime.ts";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** The environment cannot be reached through T3 Connect with this account. */
 export class ConnectMcpApprovalUnavailableError extends Schema.TaggedError<ConnectMcpApprovalUnavailableError>()(
   "ConnectMcpApprovalUnavailableError",
   { cause: Schema.Defect() },
@@ -41,7 +36,6 @@ export class ConnectMcpApprovalUnavailableError extends Schema.TaggedError<Conne
 export type ConnectMcpApprovalAnswer =
   | { readonly kind: "details"; readonly details: AuthMcpApprovalDetails }
   | { readonly kind: "redirect"; readonly url: string }
-  /** The environment refused the request, with a message for the user. */
   | { readonly kind: "refused"; readonly message: string };
 
 export type ConnectMcpApprovalCall =
@@ -58,10 +52,6 @@ const answerFrom = (
 const refused = (error: { readonly message: string }) =>
   Effect.succeed<ConnectMcpApprovalAnswer>({ kind: "refused", message: error.message });
 
-/**
- * Sends one approval call to `environmentId` with this account's T3 Connect session. Its
- * address comes from the relay, which only grants access to the environment's owner.
- */
 const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval")(
   function* (input: {
     readonly environmentId: EnvironmentId;
@@ -82,11 +72,9 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
         }),
       },
       signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
-      // A token for an unsaved environment is not cached, so reuse this one until it is rejected.
       remoteAuthorization: Option.some(
         RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
           ...remote,
-          // Untraced: the relay authorization it may call owns the span.
           authorizeDpopHttp: Effect.fnUntraced(function* (request) {
             if (request.rejectedAccessToken === undefined) return authorized;
             return yield* remote.authorizeDpopHttp(request);
@@ -107,7 +95,6 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
               client
                 .approval({ headers, payload: call.payload })
                 .pipe(Effect.map(answerFrom), Effect.catchTags({ AuthMcpApprovalError: refused })),
-            // The owner's session can always approve; no CSRF token means a stale credential.
             isUnauthorizedResponse: (answer) =>
               answer.kind === "details" && answer.details.csrfToken === undefined,
           })

@@ -18,7 +18,6 @@ type PreferencesUpdate =
       ) => Partial<MobilePreferences.Preferences>;
     };
 
-/** Keep optimistic patches separate so hydration cannot overwrite pending writes. */
 export function createMobilePreferencesState(
   runtime: Atom.AtomRuntime<MobilePreferences.MobilePreferencesStore>,
 ) {
@@ -76,7 +75,6 @@ export function createMobilePreferencesState(
     });
   };
 
-  // The optimistic patch lands when a save starts, before the store finishes writing.
   const stage = (update: PreferencesUpdate, registry: AtomRegistry.AtomRegistry) => {
     const currentPreferences = registry.get(preferencesAtom);
     const patch =
@@ -109,7 +107,6 @@ export function createMobilePreferencesState(
     );
   });
 
-  // One command gives every caller its own settled result, even when saves overlap.
   const savePreferences = createRuntimeCommand(runtime, {
     label: "mobile:preferences:save",
     execute: save,

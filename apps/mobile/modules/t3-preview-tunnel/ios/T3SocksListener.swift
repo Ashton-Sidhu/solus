@@ -1,9 +1,7 @@
 import Foundation
 import Network
 
-/// A SOCKS5 listener on 127.0.0.1 that carries each loopback CONNECT over one WebSocket to the
-/// environment's /api/preview/tunnel. It never connects anywhere on this device, so a tunnel
-/// that fails is a connection error, never one of this device's own servers.
+
 final class T3SocksListener {
   typealias AccessRequest = (@escaping (String?) -> Void) -> Void
 
@@ -13,7 +11,6 @@ final class T3SocksListener {
   private var connections: [ObjectIdentifier: T3SocksConnection] = [:]
   private var failure: T3TunnelFailure?
 
-  /// Why the latest tunnel failed, or nil once one opened. The page's error alone can't tell.
   var lastFailure: T3TunnelFailure? { queue.sync { failure } }
 
   init(requestAccess: @escaping AccessRequest) {
@@ -22,8 +19,6 @@ final class T3SocksListener {
 
   var isListening: Bool { listener?.state == .ready }
 
-  /// `port` asks for a specific port, so a restarted listener keeps the address WebKit was given.
-  /// `onFailed` runs when iOS tears the socket down, as it can while the app is in the background.
   func start(
     port: UInt16? = nil,
     onReady: @escaping (UInt16) -> Void,
@@ -77,8 +72,6 @@ enum T3TunnelFailure: String {
 }
 
 extension T3TunnelFailure {
-  /// The environment marks a dead or blocked port. A server from before the tunnel answers the
-  /// route like any other page; anything else, such as a proxy's 502, means it is out of reach.
   static func classify(status: Int?, portRefused: Bool) -> T3TunnelFailure {
     if portRefused { return .port }
     guard let status else { return .environment }
@@ -94,7 +87,6 @@ private let replyAddressNotSupported: UInt8 = 8
 
 private func socksReply(_ code: UInt8) -> Data { Data([5, code, 0, 1, 0, 0, 0, 0, 0, 0]) }
 
-// The webview names the host as typed, so IP literals can also arrive as domain names.
 private func isLoopbackName(_ name: String) -> Bool {
   let name = name.lowercased()
   if name == "localhost" || name.hasSuffix(".localhost") { return true }
@@ -109,7 +101,6 @@ private enum SocksRequest {
   case refuse(UInt8)
 }
 
-/// Nil until the whole request has arrived.
 private func parseConnect(_ data: [UInt8]) -> SocksRequest? {
   guard data.count >= 5 else { return nil }
   let hostLength: Int
@@ -144,7 +135,6 @@ private final class T3SocksConnection {
   private var greeted = false
   private var tunnel: URLSessionWebSocketTask?
   private var closed = false
-  // Plain HTTP only: the page names the stand-in host, the environment's servers expect localhost.
   private var toServer = T3HostSwap(from: T3Loopback.standInHost, to: "localhost")
   private var toPage = T3HostSwap(from: "localhost", to: T3Loopback.standInHost)
 
@@ -181,7 +171,6 @@ private final class T3SocksConnection {
     onClose(self)
   }
 
-  /// Sends the final bytes, then closes once they are written.
   private func finish(_ data: Data?) {
     connection.send(
       content: data, contentContext: .finalMessage, isComplete: true,
@@ -231,12 +220,10 @@ private final class T3SocksConnection {
       URLQueryItem(name: "port", value: String(port))
     ]
     guard let url = components.url else { return finish(socksReply(replyFailure)) }
-    // The same budget as the access request, so a stalled upgrade refuses the page promptly.
     let tunnel = URLSession.shared.webSocketTask(with: URLRequest(url: url, timeoutInterval: 15))
     tunnel.maximumMessageSize = 16 * 1024 * 1024
     self.tunnel = tunnel
     tunnel.resume()
-    // A pong is the first sign the handshake succeeded; until then the page gets no reply.
     tunnel.sendPing { [weak self] error in
       if let error { T3TunnelDiagnostics.shared.note { $0.tunnelError = error.localizedDescription } }
       self?.queue.async {
@@ -263,7 +250,6 @@ private final class T3SocksConnection {
     }
   }
 
-  /// The page's first bytes decide: a TLS handshake is left alone, anything else is plain HTTP.
   private func swapToServer(_ data: Data) -> Data {
     if !toServer.isDecided {
       let plain = data.first != 0x16
@@ -273,8 +259,6 @@ private final class T3SocksConnection {
     return toServer.isEnabled ? toServer.apply(data) : data
   }
 
-  // Each direction asks for the next chunk only after the previous one is written, so a slow
-  // side slows the other instead of piling up in memory.
   private func pumpToTunnel(_ tunnel: URLSessionWebSocketTask) {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
       [weak self] data, _, isComplete, error in
@@ -303,7 +287,6 @@ private final class T3SocksConnection {
         guard let self, !self.closed else { return }
         switch result {
         case .failure:
-          // The environment closed its side; flush what the page has not read yet.
           self.finish(nil)
         case .success(let message):
           let data: Data
@@ -327,9 +310,7 @@ private final class T3SocksConnection {
   }
 }
 
-/// Swaps one string for another of the same length within each chunk. Holding back a partial
-/// match could stall a reply ending in its first letters, so one split across chunks is missed;
-/// the Host header always arrives whole.
+
 struct T3HostSwap {
   private let from: [UInt8]
   private let to: [UInt8]
@@ -362,7 +343,6 @@ struct T3HostSwap {
   }
 }
 
-// What the proxy saw, shown with the page error so a report carries it.
 final class T3TunnelDiagnostics {
   struct Counts {
     var accepted = 0

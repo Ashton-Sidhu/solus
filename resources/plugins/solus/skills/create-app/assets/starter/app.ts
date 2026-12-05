@@ -2,7 +2,6 @@ import { defineApp, mutation, query } from '@solus/app/backend'
 import { z } from 'zod'
 import { Note } from './src/schema'
 
-/** The `notes` table is made by migrations/0001_notes.sql. */
 export default defineApp({
   name: 'Notes',
   description: 'A place for short notes that you keep.',

@@ -1,30 +1,15 @@
-/**
- * Diff highlight benchmark: how soon a file shows its colours through the
- * shared worker pool, with and without main-thread highlighting for small
- * files (`mainThreadMaxCharacters`).
- *
- * Run with: bun tests/benchmarks/diff-highlight.ts
- *
- * The script bundles `@pierre/diffs`, its worker, and the Highlights backend
- * into one HTML page and prints its path. Open the page in Chromium: it
- * renders files of two sizes through each pool for several rounds and prints
- * the medians on the page and in `window.results`. A worker needs an origin,
- * so pass `--serve` to host the page on a loopback port instead of opening
- * the file. No benchmark touches live Solus data or starts the app.
- */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROUNDS = 7
 const root = new URL('../../', import.meta.url)
-// Inside node_modules, so the bundler resolves the bare imports.
 const cache = new URL('node_modules/.cache/', root).pathname
 mkdirSync(cache, { recursive: true })
 const directory = mkdtempSync(join(cache, 'solus-diff-highlight-bench-'))
 
 const line = 'export function demo(items: readonly string[]): string {\n  // Join the items; a template keeps the count readable.\n  return `${items.length} items: ${items.join(\', \')}`.trim()\n}\n'
-const small = line.repeat(20) // about 3 KB, a typical source file in a diff
-const large = line.repeat(200) // about 30 KB
+const small = line.repeat(20)
+const large = line.repeat(200)
 
 const worker = await Bun.build({ entrypoints: [new URL('node_modules/@pierre/diffs/dist/worker/worker.js', root).pathname], target: 'browser', format: 'esm' })
 if (!worker.success) throw new Error(worker.logs.map((log) => log.message).join('\n'))
@@ -103,13 +88,11 @@ writeFileSync(entry, `
 const bundle = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm' })
 if (!bundle.success) throw new Error(bundle.logs.map((log) => log.message).join('\n'))
 const page = join(directory, 'diff-highlight.html')
-// A bundled grammar can contain "</script>", which would end the inline script early.
 const script = (await bundle.outputs[0]!.text()).replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--')
 const html = `<!doctype html><html><body><script type="module">${script}</script></body></html>`
 writeFileSync(page, html)
 console.log(page)
-// A worker needs an origin, which a page opened from a file does not have:
-// `--serve` hosts the page on a loopback port until the process is stopped.
+
 if (process.argv.includes('--serve')) {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(html, { headers: { 'content-type': 'text/html' } }) })
   console.log(`serving http://127.0.0.1:${server.port}/ (pid ${process.pid})`)

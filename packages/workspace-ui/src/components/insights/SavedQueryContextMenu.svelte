@@ -4,11 +4,6 @@
   import { copyText, toasts } from "../../lib/toasts";
   import * as ContextMenu from "../ui/context-menu";
 
-  /**
-   * Everything a saved question can have done to it, in one menu. The chip
-   * itself keeps a single job — asking the question again — so the destructive
-   * action is no longer a stray glyph beside every name.
-   */
   let {
     x,
     y,

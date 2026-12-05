@@ -6,16 +6,8 @@ import { recentArtifactKey } from '@solus/client-core/recent-artifacts'
 import { personHistoryStore } from '../../../../contexts/person-history/person-history.store.svelte'
 import { fileRouteParams } from './artifact-list'
 
-type ArtifactOpener = Pick<WorkspaceContext, 'router' | 'prReview' | 'sessions' | 'ctx' | 'ctxForDirectory' | 'serverIdForSession'>
+type ArtifactOpener = Pick<WorkspaceContext, 'router' | 'prReview' | 'goToTask' | 'sessions' | 'ctx' | 'ctxForDirectory' | 'serverIdForSession'>
 
-/**
- * Open one artifact as its own surface, with the route that already shows that
- * kind of record. `ownerSessionId` is the session that linked it: its project
- * scopes a pull request and holds a file, and its host holds every item (a
- * file, automation, or app link is refused unless it is on the session's host).
- * A caller that knows the host passes it: a session with no tab here does not.
- * The open goes into the person's history, which orders the Threads row.
- */
 export function openArtifact(
   workspace: ArtifactOpener,
   artifact: SessionArtifact,
@@ -38,6 +30,9 @@ export function openArtifact(
       )
       return
     }
+    case 'issue':
+      workspace.goToTask(artifact.link.issueId, 'click')
+      return
     case 'work':
       workspace.router.navigate({ name: 'work', params: { workId: artifact.workId, serverId } })
       return

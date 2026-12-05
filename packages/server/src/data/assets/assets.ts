@@ -28,7 +28,6 @@ import { projectRootForRequest, resolvePreviewPath } from '../../files/file-prev
 import { getAssetSigningSecret, readSignedToken, signToken } from '../../admission/signed-token'
 
 export const ASSET_URL_TTL_MS = 60 * 60 * 1000
-/** Bounds the file-system work one `assetFindUrl` request can ask for. */
 const MAX_ASSET_FIND_CANDIDATES = 16
 
 const IMAGE_EXTENSION = new Map<string, string>([
@@ -40,7 +39,6 @@ const IMAGE_EXTENSION = new Map<string, string>([
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
-/** The raster image type that a file's first bytes name, or null. */
 export function rasterImageMimeOf(bytes: Buffer): string | null {
   if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return 'image/png'
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg'
@@ -52,11 +50,6 @@ export function rasterImageMimeOf(bytes: Buffer): string | null {
   return null
 }
 
-/**
- * The audio types a stored asset may hold, by extension, with the first bytes
- * of each. A tool result's audio is stored only when its bytes are the type it
- * claims, and a stored asset with one of these extensions plays in place.
- */
 const AUDIO_TYPES: ReadonlyArray<{ extension: string; mime: string; aliases: string[]; matches: (head: Buffer) => boolean }> = [
   { extension: 'mp3', mime: 'audio/mpeg', aliases: ['audio/mp3'], matches: (head) => head.subarray(0, 3).toString('ascii') === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) },
   { extension: 'wav', mime: 'audio/wav', aliases: ['audio/x-wav', 'audio/wave'], matches: (head) => head.subarray(0, 4).toString('ascii') === 'RIFF' && head.subarray(8, 12).toString('ascii') === 'WAVE' },
@@ -67,21 +60,17 @@ const AUDIO_TYPES: ReadonlyArray<{ extension: string; mime: string; aliases: str
   { extension: 'weba', mime: 'audio/webm', aliases: [], matches: (head) => head.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) },
 ]
 
-/** The extension to store audio of a declared type under, or null when its type is not one Solus plays or its bytes are not that type. */
 export function audioAssetExtension(mime: string, bytes: Buffer): string | null {
   const type = mime.toLowerCase().split(';', 1)[0].trim()
   const audio = AUDIO_TYPES.find((candidate) => candidate.mime === type || candidate.aliases.includes(type))
   return audio?.matches(bytes) ? audio.extension : null
 }
 
-/** The audio type of a stored asset, by its extension, or null. */
 export function audioAssetMime(assetId: string): string | null {
   const extension = extname(assetId).slice(1)
   return AUDIO_TYPES.find((candidate) => candidate.extension === extension)?.mime ?? null
 }
 
-/** The raster image type of a host file whose name has no media extension.
- *  An agent often saves a download without one (`/tmp/shots/pr_4`). */
 async function sniffRasterImageMime(path: string): Promise<string | null> {
   const handle = await open(path, 'r')
   try {
@@ -97,9 +86,7 @@ interface AssetTokenPayload {
   path: string
   expiresAt: number
   downloadName?: string
-  /** An upload URL names exactly the file that was signed. */
   uploadFile?: { dev: number; ino: number }
-  /** The type determined when the URL was signed. */
   mime?: string
 }
 
@@ -123,7 +110,6 @@ export function verifyAssetToken(token: string, secret: Buffer, now = Date.now()
 
 interface SignOptions { secret?: Buffer; now?: number; ttlMs?: number }
 
-/** Sign one file the caller resolved and checked: the one signer of an asset URL for a host file. */
 function signAssetUrl(payload: Omit<AssetTokenPayload, 'expiresAt'>, options: SignOptions): AssetCreateUrlResult {
   const expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
   const token = signToken({ ...payload, expiresAt } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
@@ -163,7 +149,6 @@ function assetExtension(request: AssetUploadRequest): string {
   return candidate
 }
 
-/** Store one immutable attachment by its bytes. Repeated uploads share one file. */
 export async function writeAssetUpload(
   request: AssetUploadRequest,
   options: { assetsDir?: string } = {},
@@ -172,11 +157,6 @@ export async function writeAssetUpload(
   return { ...stored, mime: request.mime }
 }
 
-/**
- * Store bytes the host produced itself (a browser recording) under their
- * content address. The caller vouches for the bytes, so the extension decides
- * how the asset is served: `mp4` plays inline, an unknown one downloads.
- */
 export async function writeAssetBytes(
   bytes: Buffer,
   extension: string,
@@ -194,8 +174,6 @@ export async function writeAssetBytes(
       try {
         await rename(temporary, target)
       } catch (error) {
-        // Another upload of the same bytes may win between existsSync and
-        // rename. Its content is identical by construction.
         if (!existsSync(target)) throw error
       }
     } finally {
@@ -206,11 +184,6 @@ export async function writeAssetBytes(
   return { id, uri: `asset://${id}`, mime, size: bytes.length }
 }
 
-/**
- * Store a host file (an app build) under its content address without reading
- * it into memory. The copy is hashed, not the source, so a file that changes
- * during the copy cannot be stored under the wrong digest.
- */
 export async function writeAssetFile(
   sourcePath: string,
   extension: string,
@@ -243,12 +216,6 @@ async function imageFrame(target: string, mime: string | undefined) {
   return { imageDimensions: (orientation ?? 0) >= 5 ? { width: height, height: width } : { width, height } }
 }
 
-/**
- * Sign a short-lived URL for host media, a stored asset, or a file uploaded to this conversation.
- * A path may name any media file the host can read: every caller already reads
- * host files over `readProjectFile`, and a guest cannot call this at all. Only a
- * relative media path needs a project directory. A document upload must belong to the request's session.
- */
 export async function createAssetUrl(
   ctx: IpcContext | undefined,
   request: AssetCreateUrlRequest,
@@ -295,7 +262,6 @@ export async function createAssetUrl(
   }
 }
 
-/** A path that names no file uploaded to the session: an access refusal, not a failure. */
 export class NotAttachedError extends Error {
   constructor() {
     super('This file is not attached to this session.')
@@ -303,7 +269,6 @@ export class NotAttachedError extends Error {
   }
 }
 
-/** The real file a path names, when it is a file in the session's upload folder. */
 async function sessionUploadOf(sessionId: string, path: string, attachmentsDir: string) {
   const notAttached = new NotAttachedError()
   if (!sessionId || !isAbsolute(path)) throw notAttached
@@ -315,13 +280,6 @@ async function sessionUploadOf(sessionId: string, path: string, attachmentsDir: 
   return { target, file }
 }
 
-/**
- * Sign a URL for one file uploaded to a session: an image, a video, or a file a
- * message attached. Its transcript names the file, so anyone who may read the
- * transcript, a guest of a link included, may open it. Only a file whose real
- * path is inside that session's upload folder is signed, so neither `..` nor a
- * symbolic link reaches another file. The URL is bound to the file signed.
- */
 export async function createSessionAttachmentUrl(
   sessionId: string,
   request: SessionAttachmentUrlRequest,
@@ -342,8 +300,6 @@ export async function createSessionAttachmentUrl(
   }
 }
 
-/** Mint a URL that shows a stored page the host wrote itself (an artifact
- *  version, `data/works/artifact-page.ts`). Only this signer marks a token as a page. */
 export function createPageAssetUrl(
   assetId: string,
   options: { secret?: Buffer; now?: number; assetsDir?: string } = {},
@@ -353,15 +309,8 @@ export function createPageAssetUrl(
   return { relativeUrl: `/api/assets/${signToken(payload, options.secret ?? getAssetSigningSecret())}`, expiresAt }
 }
 
-/** A page runs its own script. The `sandbox` policy gives it an opaque origin,
- *  so it cannot read this host's storage or send its cookies; the policy in the
- *  page's own document limits what it loads. */
 const PAGE_SECURITY_POLICY = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
 
-/** A guest reaches only the shared checkout, as `readFilePreview` bounds it.
- *  Every other caller already reads any host file over `readProjectFile`, so
- *  a download is no wider than a preview: a file an agent saved to Downloads
- *  saves as readily as one in the checkout. */
 async function mayDownloadFile(
   target: string, path: string, root: string | null, checkout: string | null, scope: string | null,
 ): Promise<boolean> {
@@ -373,8 +322,6 @@ async function mayDownloadFile(
   return link?.target === target
 }
 
-/** Mint an attachment URL for a host file the caller may read. Use the
- * canonical path and bind the token to its inode, as with uploaded attachments. */
 export async function createFileDownloadUrl(
   ctx: IpcContext | undefined,
   request: Pick<AssetCreateUrlRequest, 'path' | 'name' | 'cwd'>,
@@ -406,9 +353,6 @@ export async function createFileDownloadUrl(
   }, options)
 }
 
-/** Serve the first candidate that `createAssetUrl` accepts, in one round trip.
- *  A client probing conventional locations (a project favicon) would otherwise
- *  pay one host request per miss. */
 export async function findAssetUrl(
   ctx: IpcContext | undefined,
   request: AssetFindUrlRequest,
@@ -422,7 +366,6 @@ export async function findAssetUrl(
   return null
 }
 
-/** Verify an asset capability and stream its file without session cookies. */
 export async function serveAssetToken(
   token: string,
   request: { method: string; range?: string },
@@ -449,8 +392,6 @@ export async function serveAssetToken(
   const knownMime = payload.mime ?? mediaType?.mime ?? audioMime ?? undefined
   const mime = knownMime ?? 'application/octet-stream'
   if (!isStoredAsset && !knownMime) return new Response('Unsupported type', { status: 415 })
-  // A stored video or audio plays in place like a stored image shows. Every
-  // other stored asset downloads, because its bytes were never checked against its type.
   const isInline = isStoredAsset && (isPage || isRasterImage(payload.path) || mediaType?.kind === 'video' || audioMime !== null)
 
   const range = parseByteRange(request.range, fileStat.size)
@@ -466,8 +407,6 @@ export async function serveAssetToken(
     'Content-Type': mime,
     'Content-Length': String(range ? end - start + 1 : fileStat.size),
     'Accept-Ranges': 'bytes',
-    // `media-src 'self'`: a video opened on its own is a media document that
-    // loads this same URL.
     'Content-Security-Policy': isPage ? PAGE_SECURITY_POLICY : "default-src 'none'; img-src data: *; media-src 'self' *; style-src 'unsafe-inline'",
     'X-Content-Type-Options': 'nosniff',
   }
@@ -475,8 +414,6 @@ export async function serveAssetToken(
     ? 'attachment'
     : mediaType?.kind === 'video' ? 'inline' : null
   if (disposition) {
-    // The native video menu downloads this same URL. Without a filename in
-    // the header, Chromium uses the signed URL token as the filename.
     const defaultName = isStoredAsset && disposition === 'inline' ? `video${extname(payload.path)}` : basename(payload.path)
     const name = payload.downloadName || defaultName
     const filename = disposition === 'inline' && mediaTypeFor(name)?.kind !== 'video'

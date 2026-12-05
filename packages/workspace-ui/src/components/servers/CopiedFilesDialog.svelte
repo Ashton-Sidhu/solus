@@ -1,12 +1,5 @@
 <script lang="ts">
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
-  /**
-   * Which files git ignores still go with the work (docs/run-on.md#copied-files).
-   * The boxes edit the project's `.worktreeinclude`: Run on copies those files
-   * into a clone on another host, and a new worktree gets them too. A project
-   * in a codebase gets one section for each repository that Run on copies
-   * (docs/plans/run-on-codebases.md), each with its own `.worktreeinclude`.
-   */
   import { Dialog } from "bits-ui";
   import { X } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -20,25 +13,19 @@
 
   interface Props {
     open: boolean;
-    /** The host that holds the project's checkout. */
     serverId: string;
-    /** The project's checkout on that host. */
     cwd: string;
-    /** The codebase of the project: its other repositories get sections too. */
     codebaseId?: string | null;
-    /** The dialog closed, saved or not. */
     onClose: () => void;
   }
 
   let { open = $bindable(), serverId, cwd, codebaseId = null, onClose }: Props = $props();
 
-  // New drafts for each opening, so Cancel leaves nothing behind.
   let drafts = $state<CopiedFilesDrafts | null>(null);
   $effect(() => {
     if (!open) return;
     drafts = new CopiedFilesDrafts(serverConnections.apiFor(serverId));
   });
-  // The members of the codebase come from the host's disk, through the store.
   $effect(() => {
     if (!open || !codebaseId) return;
     return codebasesStore.watchMembers(codebaseId);
@@ -53,7 +40,6 @@
     if (drafts && (await drafts.save())) open = false;
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open });
 </script>
 

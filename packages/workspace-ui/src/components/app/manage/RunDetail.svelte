@@ -13,16 +13,10 @@
   import { runDurationText } from "./lib/runs";
   import { focusStep, runGraph, runTimeline, triggerDetailText } from "./lib/run-graph";
 
-  /**
-   * One run of a workflow (docs/plans/apps.md §8.3, §9.2): its graph in the
-   * one card of the section, the selected step beside it, the run on a time
-   * axis under it, then the run's facts, its result, and its log.
-   */
   interface Props {
     serverId: string;
     appId: string;
     run: AppRunDetail;
-    /** The newest run of the workflow that succeeded, for the steps this run did not reach. */
     lastGood: AppRunDetail | null;
     webhooks: AppWebhookView[];
     now: number;
@@ -40,7 +34,6 @@
   const graph = $derived(runGraph(run, lastGood));
   const timeline = $derived(runTimeline(run, now));
   let chosenStep = $state<string | null>(null);
-  // A step the person chose stays chosen while the run has it; else the graph picks the failed or open one.
   const selectedStep = $derived(chosenStep !== null && graph.steps.some((entry) => entry.name === chosenStep) ? chosenStep : focusStep(graph));
   const selectedIndex = $derived(graph.steps.findIndex((entry) => entry.name === selectedStep));
   let openCallId = $state<string | null>(null);
@@ -154,7 +147,6 @@
     {:else if calls.length === 0}
       <p class="m-0 text-[13px] text-muted-foreground">The call log holds no row of this run.</p>
     {:else}
-      <!-- Each execution of the run's function, with its log lines and the spans of its steps, and each call a step made. -->
       <CallRows {serverId} {appId} {calls} {webhooks} bind:openCallId />
     {/if}
   </section>

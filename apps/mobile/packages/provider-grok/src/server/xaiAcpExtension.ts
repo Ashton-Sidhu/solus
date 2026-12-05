@@ -60,7 +60,6 @@ export function xAiPromptCompleteFromSessionUpdate(
     return null;
   }
   const promptId = nonEmptyString(update.prompt_id) ?? nonEmptyString(update.promptId);
-  // Require prompt identity to avoid matching background completions or unrelated turns.
   if (promptId === undefined || promptId.startsWith(XAI_TASK_COMPLETED_PROMPT_ID_PREFIX)) {
     return null;
   }
@@ -73,7 +72,6 @@ export function xAiPromptCompleteFromSessionUpdate(
   };
 }
 
-/** Background command wakes use their own task-completed-* prompt IDs. */
 export function isXAiTaskCompletedWakeNotification(
   notification: EffectAcpSchema.SessionNotification,
 ): boolean {
@@ -98,7 +96,6 @@ export interface XAiAcpSubagentUpdate {
   readonly status: "running" | "completed" | "failed";
   readonly childSessionId: string | null;
   readonly result: string | null;
-  /** Defaults to true; false also projects a normal tool item for hydration. */
   readonly suppressNormalTool?: boolean;
 }
 
@@ -247,18 +244,12 @@ export function isXAiMonitorTool(toolCall: AcpToolCallState): boolean {
   const rawInput = unknownRecord(toolCall.data.rawInput);
   const variant = nonEmptyString(rawInput?.variant)?.toLowerCase();
   if (variant === "monitor") return true;
-  // Start ACK titles can be generic; the structured Monitor envelope remains authoritative.
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   const outputType = nonEmptyString(rawOutput?.type)?.toLowerCase();
   if (outputType === "monitor") return true;
-  // Older clients send plain Text ACKs; these still identify the monitor after title rewrites.
   return isXAiMonitorStartAck(xAiToolOutputText(toolCall));
 }
 
-/**
- * BackgroundTaskStarted completes the tool call while the shell process still runs.
- * The task ends on a completion notification or completed TaskOutput for its task id.
- */
 export function xAiBackgroundShellTaskId(toolCall: AcpToolCallState): string | undefined {
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
   return nonEmptyString(rawOutput?.type) === "BackgroundTaskStarted"
@@ -291,7 +282,6 @@ export function extractXAiMonitorTaskId(toolCall: AcpToolCallState): string | un
   );
 }
 
-/** Persistent monitors must not hold root-turn deferred finalize. */
 export function isXAiPersistentMonitor(toolCall: AcpToolCallState): boolean {
   if (!isXAiMonitorTool(toolCall)) return false;
   const rawOutput = unknownRecord(toolCall.data.rawOutput);
@@ -312,9 +302,6 @@ export function extractXAiBackgroundTaskCompletion(toolCall: AcpToolCallState): 
   const text = xAiToolOutputText(toolCall);
   const status = statusFromGetOutputTool(toolCall, text);
   const appendOutput = resultFromGetOutputTool(toolCall, text) ?? "";
-  // Prefer the completed identity from the result/header over the request list
-  // (one call can poll multiple task_ids).
-  // Command task ids can be `call-<uuid>-<index>`; subagent ids stay UUID-only.
   const resultTaskId =
     structuredTaskIdFromGetOutputTool(toolCall) ?? resultTaskIdFromGetOutputTool(toolCall, text);
   if (resultTaskId !== undefined) {
@@ -336,12 +323,6 @@ export function extractXAiBackgroundTaskCompletion(toolCall: AcpToolCallState): 
   return unique.map((taskId) => ({ taskId, status, appendOutput }));
 }
 
-/**
- * A finished kill_command_or_subagent call is the genuine end signal for every
- * task id it names, even without a separate `x.ai/task_completed` notification.
- * A failed kill is not proof the target stopped, so leave the existing
- * task state unchanged until a genuine terminal signal arrives.
- */
 export function extractXAiKilledBackgroundTasks(toolCall: AcpToolCallState): ReadonlyArray<{
   readonly taskId: string;
   readonly status: "running" | "completed" | "failed";
@@ -354,7 +335,6 @@ export function extractXAiKilledBackgroundTasks(toolCall: AcpToolCallState): Rea
   const legacy = title.includes("kill_command_or_subagent") || variant === "kill";
   if (!legacy && variant !== "killtask" && rawOutput?.type !== "KillTask") return [];
   if (toolCall.status !== "completed") return [];
-  // Grok nests the outcome under Result; only a missing, killed or already_exited one ends the task.
   const outcome = rawOutput?.outcome ?? unknownRecord(rawOutput?.Result)?.outcome;
   if (!legacy && outcome !== undefined && outcome !== "killed" && outcome !== "already_exited")
     return [];
@@ -460,7 +440,6 @@ export function xAiBackgroundTaskLifecycleMutation(
   };
 }
 
-/** Track both x.ai/task_* and legacy _x.ai/task_*; background tasks can survive cancellation. */
 export const registerXAiBackgroundTaskTracking = (
   runtime: Pick<AcpSessionRuntime.AcpSessionRuntime["Service"], "handleExtNotification">,
   apply: (mutation: XAiBackgroundTaskLifecycleMutation) => Effect.Effect<void>,
@@ -480,7 +459,6 @@ export const registerXAiBackgroundTaskTracking = (
     { discard: true },
   );
 
-/** Sent on the parent session; will_wake means a subagent-completed-<id> turn follows. */
 export interface XAiSubagentFinishedNotice {
   readonly sessionId: string;
   readonly childSessionId: string;
@@ -557,9 +535,7 @@ function resolveXAiAcpToolTitle(toolCall: AcpToolCallState): string | undefined 
   return nonEmptyString(toolCall.title);
 }
 
-/** Grok 1.0.41 monitor ticks report exit_code 0 before ending via _x.ai/task_completed. */
-// Grok calls MCP tools through its `use_tool` built-in as "<server>__<tool>" and wraps results as
-// { type: "MCP", output: { OkayOutput } | { Error } }; rewrite both into the generic ACP MCP shapes.
+
 function normalizeXAiMcpToolCall(toolCall: AcpToolCallState): AcpToolCallState {
   const meta = unknownRecord(toolCall.data.meta);
   const rawInput = unknownRecord(toolCall.data.rawInput);
@@ -616,7 +592,6 @@ export function normalizeXAiAcpToolCallState(incoming: AcpToolCallState): AcpToo
   const outputType = nonEmptyString(rawOutput?.type)?.toLowerCase();
   const reportedRunning = withTitle.status === "inProgress" || withTitle.status === "pending";
   if (outputType === "bash" && !reportedRunning) {
-    // Keep exit-code keys aligned with adapter commandExitCode.
     const exitCode = ["exit_code", "exitCode", "code"]
       .map((key) => rawOutput?.[key])
       .find((value) => typeof value === "number" && Number.isInteger(value));
@@ -682,7 +657,6 @@ export function extractXAiAcpBackgroundToolMutation(
   const endedRe = new RegExp(`Monitor\\s+["']?(${XAI_UUID_RE})["']?\\s+ended`, "gi");
   for (const endedMatch of text.matchAll(endedRe)) {
     if (endedMatch[1] === undefined) continue;
-    // Only the monitor header describes outcome; output can contain error words without failure.
     const outcomeClause = (endedMatch[0] ?? "").trim();
     const afterHeader = text.slice((endedMatch.index ?? 0) + endedMatch[0].length);
     const outcomeTail = afterHeader.split(/\n/)[0] ?? "";
@@ -721,7 +695,6 @@ function stripLeadingBalancedParenGroup(text: string): string {
 export function extractXAiAcpSubagentEndNotice(text: string): XAiAcpSubagentEndNotice | undefined {
   const match = text.match(new RegExp(`Background subagent\\s+["']?(${XAI_UUID_RE})["']?`, "i"));
   if (match?.[1] === undefined) return undefined;
-  // Skip balanced descriptor parentheses so nested titles cannot supply false outcome verbs.
   const tail = stripLeadingBalancedParenGroup(text.slice((match.index ?? 0) + match[0].length));
   if (/completed successfully/i.test(tail)) {
     return { childSessionId: match[1], status: "completed" };
@@ -832,11 +805,9 @@ function statusFromGetOutputTool(
       return "running";
     }
   }
-  // A completed poll RPC does not end its task without task-level status or exit code.
   return "running";
 }
 
-/** Spawn ACKs return immediately; keep subagents running until a child or hydration terminal. */
 export function extractXAiAcpSubagentUpdate(
   toolCall: AcpToolCallState,
 ): XAiAcpSubagentUpdate | undefined {
@@ -988,7 +959,6 @@ export interface XAiExitPlanModeResponse {
   readonly feedback?: string;
 }
 
-/** Abandon the native approval gate after T3 captures the plan; implementation uses T3 UI. */
 export function makeXAiExitPlanModeCapturedResponse(feedback?: string): XAiExitPlanModeResponse {
   return {
     outcome: "abandoned",
@@ -1031,7 +1001,6 @@ function grokPlanSessionPrefixes(host: GrokPlanPathHost): ReadonlySet<string> {
   addGrokSessionPrefix(prefixes, "~", true);
   addGrokSessionPrefix(prefixes, environment.HOME ?? "", true);
   addGrokSessionPrefix(prefixes, environment.USERPROFILE ?? "", true);
-  // ACP mock and isolated Grok spawns use a HOME that is not the server process home.
   addGrokSessionPrefix(prefixes, "/tmp/mock-home", true);
   const grokHome = environment.GROK_HOME ?? "";
   addGrokSessionPrefix(prefixes, grokHome, false);
@@ -1321,7 +1290,6 @@ function promptResponseFromXAi(
   };
 }
 
-// Grok completion can beat the prompt RPC error; carry its agentResult failure.
 function xAiPromptFailure(
   notification: XAiPromptCompleteNotification,
 ): EffectAcpErrors.AcpRequestError | null {
@@ -1345,7 +1313,6 @@ function xAiPromptFailure(
   return null;
 }
 
-/** Keep unbounded provider text out of structured attributes; read only at presentation. */
 export class XAiPromptFailureText extends Schema.TaggedError<XAiPromptFailureText>()(
   "XAiPromptFailureText",
   { message: Schema.String },
@@ -1476,7 +1443,6 @@ const rememberCompletedXAiPromptId = (
 
 export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletionRuntime")(
   function* (runtime: AcpSessionRuntime.AcpSessionRuntime["Service"]) {
-    // Grok multiplexes session updates on extension methods that permit only one handler.
     const sessionNotificationHandlers = new Map<
       string,
       (params: unknown) => Effect.Effect<void, EffectAcpErrors.AcpError>
@@ -1599,7 +1565,6 @@ export const makeXAiPromptCompletionRuntime = Effect.fn("makeXAiPromptCompletion
         );
       }),
       cancel: Effect.gen(function* () {
-        // Cancellation must bypass start so it can reach a stalled runtime.
         yield* abortPendingPromptCompletions(pendingXAiPromptCompletionsRef);
         yield* runtime.cancel;
       }),

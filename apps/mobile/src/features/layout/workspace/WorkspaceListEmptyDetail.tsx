@@ -7,10 +7,6 @@ import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { useWorkspacePaneState } from "../adaptive-workspace-context";
 import { WorkspaceEmptyDetail } from "../WorkspaceEmptyDetail";
 
-/**
- * The thread list's route in split view, where the list is the sidebar beside it: an empty
- * detail. iOS clears the list's bar and keeps only New task.
- */
 export function WorkspaceListEmptyDetail(props: {
   readonly hasConnections: boolean;
   readonly onAddConnection: () => void;

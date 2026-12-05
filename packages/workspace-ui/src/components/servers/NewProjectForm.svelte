@@ -1,15 +1,5 @@
 <script lang="ts">
-  /**
-   * The new project step: one line to type the name in, what the host will
-   * make, and a bar of the keys that act on it. Each key is also a button, so
-   * a pointer or a finger reaches the same actions; on touch the key labels
-   * hide and Create takes the primary fill.
-   *
-   * The folder is said as a person names it — its own name (`My Website`
-   * becomes `My-Website`) and the folder it goes in. The full path is only a
-   * tooltip, so a person who does not think in paths is never asked to read one.
-   */
-  import { FolderPlus as FolderPlusIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
+  import { Folder as FolderIcon, FolderPlus as FolderPlusIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { slide } from "svelte/transition";
   import { safeProjectDirName } from "@solus/contracts/project-folder-name";
   import type { ServerItem } from "../../contexts";
@@ -21,7 +11,6 @@
 
   interface Props {
     store: OpenProjectStore;
-    /** Widened to what the Open project dialog focuses across its steps. */
     inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
     canChangeHost: boolean;
     hostMenuOpen?: boolean;
@@ -73,17 +62,31 @@
   {/if}
 </div>
 
-<dl class="m-0 grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 border-t border-border px-4 pb-3 pt-2.5 text-xs">
-  <dt class="text-muted-foreground">Folder</dt>
-  <dd id="new-project-folder" class="m-0 min-w-0 truncate text-(--solus-text-secondary)" title={fullPath}>
-    {#if folderName}
-      <span class="font-medium text-foreground">{folderName}</span> in {folderLabel(parent)}
-    {:else}
-      A new folder in {folderLabel(parent)}
-    {/if}
+<dl class="m-0 grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-0.5 border-t border-border px-4 py-2">
+  <dt class="text-chrome-dense text-muted-foreground">Folder</dt>
+  <dd class="m-0 -ml-2 min-w-0">
+    <button
+      type="button"
+      class="group flex h-auto min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-workspace-chrome text-(--solus-text-tertiary) transition-[background-color,color,scale] duration-[var(--duration-quick)] ease-(--ease-premium) hover:bg-[color-mix(in_srgb,var(--solus-surface-hover)_60%,transparent)] hover:text-(--solus-text-secondary) active:scale-[0.96] focus-visible:bg-(--solus-surface-hover) focus-visible:outline-none disabled:pointer-events-none"
+      title={fullPath}
+      aria-label="Change folder"
+      disabled={store.creatingProject}
+      onclick={onChangeFolder}
+    >
+      <FolderIcon size={14} class="shrink-0 opacity-70 transition-opacity duration-[var(--duration-quick)] group-hover:opacity-100" aria-hidden="true" />
+      <span id="new-project-folder" class="flex min-w-0 items-center gap-1">
+        <span class="min-w-0 shrink truncate">{folderLabel(parent)}</span>
+        <span class="shrink-0 opacity-60" aria-hidden="true">/</span>
+        {#if folderName}
+          <span class="min-w-0 truncate text-(--solus-text-primary)">{folderName}</span>
+        {:else}
+          <span class="shrink-0 opacity-60">new folder</span>
+        {/if}
+      </span>
+    </button>
   </dd>
-  <dt class="text-muted-foreground">Machine</dt>
-  <dd class="m-0 min-w-0">
+  <dt class="text-chrome-dense text-muted-foreground">Machine</dt>
+  <dd class="m-0 -ml-2 min-w-0">
     {#if canChangeHost && !store.creatingProject}
       <RunOnPicker
         variant="project"
@@ -95,7 +98,7 @@
         onDismiss={() => inputEl?.focus()}
       />
     {:else}
-      <span class="block truncate text-(--solus-text-secondary)">{hostLabel}</span>
+      <span class="block truncate px-2 py-1 text-workspace-chrome text-(--solus-text-tertiary)">{hostLabel}</span>
     {/if}
   </dd>
 </dl>

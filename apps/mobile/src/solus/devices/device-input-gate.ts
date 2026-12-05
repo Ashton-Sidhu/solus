@@ -1,6 +1,5 @@
 import type { DeviceInput } from "@solus/contracts/device-types";
 
-/** Keep the first gesture while the native app asks the host for control. */
 export class DeviceInputGate {
   private enabled = false;
   private requesting = false;

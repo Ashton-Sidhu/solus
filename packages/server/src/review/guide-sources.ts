@@ -12,11 +12,6 @@ function prTargetOf(identity: GuideIdentity): PrGuideTarget {
   return identity.target
 }
 
-/**
- * Pull request guides belong to the remote repository, not to a checkout, and
- * are written from a managed checkout of the exact revision. The live revision
- * is the code host's. They run one at a time: each prepares a checkout.
- */
 export const prGuideSource: GuideSource = {
   serial: true,
   async identify(ctx, opts) {
@@ -50,19 +45,12 @@ export const prGuideSource: GuideSource = {
 
 type GuideBase = Awaited<ReturnType<typeof resolveTargetBase>>
 
-/** What `identify` resolved for a status probe, so its `live` read does not
- * resolve the checkout and base a second time. */
 const resolvedBases = new WeakMap<GuideIdentity, { review: ReviewContext; base: GuideBase }>()
 
 function workTreeOf(ctx: Pick<IpcContext, 'session'>, review: ReviewContext): string {
   return reviewCheckout(ctx) ?? review.repoRoot
 }
 
-/**
- * Working-tree and branch guides belong to the project's checkout.
- * Their revision is the exact patch, so an edit that does not move HEAD still
- * changes it. They run in parallel.
- */
 export const localGuideSource: GuideSource = {
   serial: false,
   async identify(ctx, opts, { withRevision }) {

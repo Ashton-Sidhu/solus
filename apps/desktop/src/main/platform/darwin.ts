@@ -21,8 +21,6 @@ export const darwinPlatform: DesktopPlatform = {
   keys: MAC_KEYS,
 
   prepare() {
-    // Electron's bundled Node.js doesn't use the macOS system keychain for TLS.
-    // Point it at the macOS root CA bundle so the Anthropic SDK can verify certs.
     process.env.NODE_EXTRA_CA_CERTS ??= '/etc/ssl/cert.pem'
   },
   ready(app) {
@@ -31,8 +29,6 @@ export const darwinPlatform: DesktopPlatform = {
   singleInstance: false,
   quitsWhenWindowsClose: false,
   windowOptions: {
-    // Edge-to-edge content with native traffic lights,
-    // centred on the 40px titlebar row (`--solus-titlebar-height`).
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 13 },
   },
@@ -56,7 +52,6 @@ export const darwinPlatform: DesktopPlatform = {
   },
   appBadgesOnOwnWindow: false,
   async setOpenAtLogin(app, isOn) {
-    // macOS 13 and later keep a new login item until the person allows it in System Settings.
     app.setLoginItemSettings({ openAtLogin: isOn })
     return isOn && app.getLoginItemSettings().status === 'requires-approval' ? 'requires-approval' : 'done'
   },
@@ -67,8 +62,6 @@ export const darwinPlatform: DesktopPlatform = {
     async detect() {
       const terminals: DetectedTerminal[] = []
       for (const app of TERMINAL_APPS) {
-        // The system terminal has no bundle to probe: it is always there, and
-        // it has a name of its own.
         if (app.id === 'default-terminal') terminals.push({ id: app.id, name: macTerminalApps.displayName(app) })
         else if (app.macAppBundle && findAppBundle(app.macAppBundle)) terminals.push({ id: app.id, name: app.name })
       }
@@ -80,16 +73,12 @@ export const darwinPlatform: DesktopPlatform = {
 
   editors: {
     detect(app, cliPath) {
-      // Either proof of installation counts. Most GUI editors ship their shell
-      // command as an opt-in step, so requiring it hid apps the user has.
       const binPath = findOnPath(app.bin, cliPath)
       const appPath = app.macAppBundle ? findAppBundle(app.macAppBundle) : null
       return binPath || appPath ? { id: app.id, name: app.name, isTerminal: app.isTerminal, binPath } : null
     },
     open(app, filePaths, cliPath) {
       const appPath = app.macAppBundle ? findAppBundle(app.macAppBundle) : null
-      // `open -a` both launches and raises, so the bundle path needs no separate
-      // activate step the way the shell command does.
       const binPath = findOnPath(app.bin, cliPath)
       const [bin, binArgs] = binPath
         ? [binPath, [...(app.args ?? []), ...filePaths]]
@@ -108,8 +97,6 @@ export const darwinPlatform: DesktopPlatform = {
   },
 
   appLaunchers: (install) => macAppLaunchers(install, shell),
-  // The bundle's `Info.plist` names the scheme (forge.config.js `protocols`); this
-  // makes the installed copy the one that opens it when the computer has more than one.
   async registerLinkScheme(app, install) {
     if (!install.isPackaged) return
     if (!app.setAsDefaultProtocolClient('solus')) log.warn('link_scheme_register_failed', { scheme: 'solus' })
@@ -119,7 +106,6 @@ export const darwinPlatform: DesktopPlatform = {
     return new Promise<boolean>((resolve, reject) => {
       execFile('/usr/sbin/screencapture', ['-i', path], { timeout: 120_000, signal }, (error) => {
         if (error) reject(error)
-        // A cancelled selection writes no file.
         else resolve(existsSync(path))
       })
     })

@@ -44,10 +44,6 @@ export interface AgentActivityRowProps {
   readonly deepLink: string;
 }
 
-/**
- * Copy for the widget extension, which runs without the app's catalogs. Count-keyed tables hold
- * one string per count. Live Activities updated by push have none and fall back to English.
- */
 export interface AgentActivityText {
   readonly outOfDate: string;
   readonly failed: string;
@@ -74,7 +70,6 @@ export interface AgentActivityProps {
   readonly activities: ReadonlyArray<AgentActivityRowProps>;
 }
 
-// Widget serialization excludes module helpers; use only imported view/modifier factories.
 function AgentActivity(
   props: AgentActivityProps,
   environment: LiveActivityEnvironment,
@@ -82,14 +77,12 @@ function AgentActivity(
   "widget";
 
   const text = props.text;
-  // Hierarchical foregrounds inherit system tint and vibrancy.
   type Foreground = Parameters<typeof foregroundStyle>[0];
   const primaryForeground = { type: "hierarchical", style: "primary" } as const;
   const secondaryForeground = { type: "hierarchical", style: "secondary" } as const;
   const monochrome =
     environment.widgetRenderingMode === "accented" || environment.widgetRenderingMode === "vibrant";
 
-  // iPhone uses dark Live Activity material, macOS light; choose the web palette variant by color scheme.
   const isLightScheme = environment.colorScheme === "light";
   const phaseTint = (phase: AgentActivityPhase | undefined): Foreground => {
     if (environment.isLuminanceReduced) {
@@ -122,7 +115,6 @@ function AgentActivity(
     if (phase === "running" || phase === "starting" || phase === "limited") return 2;
     return 3;
   };
-  // Mark in-flight rows stale after expiry so they cannot claim agents still work.
   const activities: ReadonlyArray<AgentActivityRowProps> = environment.isStale
     ? props.activities.map((row) =>
         row.phase === "completed" || row.phase === "failed"
@@ -176,7 +168,6 @@ function AgentActivity(
   const showCompactGlyph = !attentionRow && !failedRow && !allDone && !environment.isStale;
   const summary = attentionSuffix || activeLabel;
 
-  // The relay serves the production bundle. Locally updated cards also support preview builds.
   const deepLinkRow = attentionRow ?? activities.find((row) => row.phase === "stale") ?? row0;
   const deepLink =
     deepLinkRow && deepLinkRow.deepLink.startsWith("/") && !deepLinkRow.deepLink.startsWith("//")
@@ -203,13 +194,10 @@ function AgentActivity(
         return "clock.arrow.circlepath";
       case "running":
       default:
-        // Matches the thread list's Working indicator.
         return "circle.dashed";
     }
   };
 
-  // SF Symbols, like the logo, ignore frame/foregroundStyle applied directly to
-  // the image; size + tint them through a container the resizable symbol fills.
   const renderGlyph = (
     systemName: SFName,
     size: number,
@@ -234,7 +222,7 @@ function AgentActivity(
       >
         {row.threadTitle}
       </Text>
-      {/* Bare texts share shrinkage proportionally; project frames or layoutPriority would prevent balanced truncation. */}
+      { }
       <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
         {row.projectTitle}
       </Text>
@@ -251,10 +239,6 @@ function AgentActivity(
     </HStack>
   );
 
-  // Image views only honor `resizable` directly (frame/foregroundStyle are
-  // dropped), so we size it via a container frame the resizable image fills and
-  // tint it through the container's foreground style, which the template image
-  // inherits.
   const renderLogo = (height: number, color: Foreground, modifiers: typeof linkModifiers = []) => (
     <HStack
       modifiers={[frame({ width: height, height }), foregroundStyle(color), ...modifiers]}
@@ -270,7 +254,6 @@ function AgentActivity(
         spacing={6}
         modifiers={[
           padding({ all: 14 }),
-          // A clear tint reveals iOS 26's glass material; older hosts keep the standard surface.
           activityBackgroundTint(environment.isLiquidGlassAvailable ? "clear" : null),
           ...(deepLink ? [widgetURL(deepLink)] : []),
         ]}
@@ -350,9 +333,6 @@ function AgentActivity(
       </VStack>
     ),
     compactLeading: renderLogo(14, tint, linkModifiers),
-    // While agents are only working, stay quiet: the thread list's Working
-    // glyph marks the activity without a count. Labels appear only for
-    // attention or outcomes.
     compactTrailing: showCompactGlyph ? (
       <HStack
         modifiers={[

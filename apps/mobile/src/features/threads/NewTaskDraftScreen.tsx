@@ -118,7 +118,6 @@ export function NewTaskDraftScreen(props: {
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
-  // selectedProject falls back to the environment's first project; remember only a chosen one.
   useRememberThreadProject(
     selectedProject &&
       selectedProjectKey === scopedProjectKey(selectedProject.environmentId, selectedProject.id)
@@ -233,8 +232,6 @@ export function NewTaskDraftScreen(props: {
         project.id === props.initialProjectRef?.projectId,
     ),
   );
-  // A route naming a draft that is gone, or whose project is gone, also
-  // returns to the picker; a draft that survives goes along with it.
   const unopenableRouteDraftKind =
     props.draftId !== undefined && flow.unopenableRouteDraft?.draftId === props.draftId
       ? flow.unopenableRouteDraft.kind
@@ -293,17 +290,12 @@ export function NewTaskDraftScreen(props: {
       ? idleShareImportPhaseAtom
       : incomingShareImports.phaseAtom(shareImportTarget),
   );
-  // Locks on the route, not the target: the target turns null when server config
-  // drops or the project stops matching, while the import keeps writing the draft.
   const isImportingShare = useAtomValue(
     flowKey === undefined ? idleShareFlagAtom : incomingShareImports.inFlightAtom(flowKey),
   );
   const isIncomingShareTransferPending = Boolean(
     incomingShare && shareImportPhase !== "cancelled" && !isIncomingShareAwaitingServerConfig,
   );
-  // A failed import waits in a modal alert, and a cancel finishes its undo even
-  // after the route leaves, so neither holds the route: the cancel can leave as
-  // soon as it is done.
   const isIncomingShareHoldingRoute =
     isIncomingShareTransferPending &&
     shareImportPhase !== "failed" &&
@@ -338,7 +330,6 @@ export function NewTaskDraftScreen(props: {
     if (!isProjectPickerReturnActive) {
       return;
     }
-    // Wait for usePreventRemove to disable before replacing, or the transfer guard swallows the fallback.
     const frame = requestAnimationFrame(() => {
       navigation.dispatch(
         StackActions.replace("NewTaskProject", {
@@ -379,12 +370,10 @@ export function NewTaskDraftScreen(props: {
         ) ?? null;
 
       if (directProject) {
-        // Apply the route project once or picker changes would immediately revert.
         const directProjectKey = `${directProject.environmentId}:${directProject.id}`;
         if (appliedInitialProjectKeyRef.current === directProjectKey) {
           return;
         }
-        // setProject creates the draft, so it also runs when the fallback already shows this project.
         const showsDirectProject =
           flow.draftKey !== null &&
           selectedProject?.environmentId === directProject.environmentId &&
@@ -394,7 +383,6 @@ export function NewTaskDraftScreen(props: {
             setProject(directProject);
             return;
           }
-          // Checkout completed before mount; local mode reuses it while worktree mode would create another.
           updateComposerDraftSettings(flow.draftKey, {
             workspaceSelection: {
               mode: "local",
@@ -443,7 +431,6 @@ export function NewTaskDraftScreen(props: {
       goBack();
       return;
     }
-    // Open the first picker once; catalog updates must not push it again over a cancelled draft.
     if (initialPickerRef.current !== null) {
       return;
     }
@@ -585,7 +572,6 @@ export function NewTaskDraftScreen(props: {
       Dialog.alert(title, detail);
       return null;
     }
-    // Recovery may retain over-cap attachments; block send before uploading a turn the server would reject.
     if (draft.attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       Dialog.alert(
         gt("Too many attachments"),
@@ -632,7 +618,6 @@ export function NewTaskDraftScreen(props: {
     if (!message) {
       return null;
     }
-    // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     onWillEnqueue?.(message.messageId);
     flow.setSubmitting(true);
     try {
@@ -650,8 +635,6 @@ export function NewTaskDraftScreen(props: {
     }
   };
 
-  // Keep the current surface until the local draft selection is ready. Publishing
-  // an empty loading surface here flashes between two already-cached threads.
   if (!selectedProject) return null;
 
   const setupBlockReason =

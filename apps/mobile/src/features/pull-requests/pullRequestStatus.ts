@@ -146,8 +146,6 @@ export function pullRequestChecksSummary(
       tint: "accent-danger-foreground",
     } as const;
   }
-  // Runs held for approval have no checks yet, so the reported checks can all
-  // be green while the pull request is untested. The approval comes first.
   const approvals = pr.workflowApprovalsRequired ?? 0;
   if (approvals)
     return {
@@ -216,7 +214,6 @@ export function pullRequestChecksSummary(
   } as const;
 }
 
-// GitHub and Forgejo send uppercase review states; Bitbucket and GitCafe send lowercase.
 export function normalizedReviewState(reviewState: string | null) {
   return reviewState?.toUpperCase().replaceAll("-", "_");
 }

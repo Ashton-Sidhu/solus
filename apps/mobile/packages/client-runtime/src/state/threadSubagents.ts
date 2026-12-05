@@ -14,7 +14,6 @@ type RunId = Projection["runs"][number]["id"];
 export interface ThreadTurnSubagents {
   readonly runId: RunId | null;
   readonly turnActive: boolean;
-  /** No later turn has run since these agents' turn. */
   readonly latestTurn: boolean;
   readonly subagents: ReadonlyArray<Subagent>;
   readonly liveCount: number;
@@ -49,8 +48,6 @@ export function deriveThreadTurnSubagents(
         : latest,
     first,
   );
-  // Ordinal, not array position: a reordered queue can leave the projection's runs out of order.
-  // Queued and never-started runs have not replaced anything yet.
   const latestStartedRun = projection.runs.reduce<Projection["runs"][number] | null>(
     (latest, run) =>
       run.startedAt !== null &&
@@ -97,7 +94,6 @@ export function resolveSubagentPillSegment(
   resolve: MFunctionType = mFallback,
 ): SubagentPillSegment | null {
   if (turn === null) return null;
-  // Finished agents stay reachable until a later turn replaces them; workflows always stay reachable.
   if (
     !turn.turnActive &&
     !turn.latestTurn &&

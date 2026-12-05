@@ -46,8 +46,6 @@
   let busy = $state(false);
   let smartInputEl: HTMLInputElement | null = $state(null);
 
-  // One smart field: a pasted pairing link carries its own token; a bare
-  // address still needs the 6-digit code the host shows in Settings.
   const connectInput = $derived(classifyConnectInput(smartInput));
   const needsCode = $derived(connectInput.kind === "address");
 
@@ -60,13 +58,10 @@
     pairingPhase({ targetUrl, host: hostLookup.host, isPairing: busy, isPaired: !!paired, failedUrl }),
   );
 
-  // Reachability is the whole question this surface answers, so re-probe every
-  // time it opens instead of trusting the verdict from the last time.
   $effect(() => {
     if (open) untrack(() => void serversStore.scanForServers());
   });
 
-  // The surface opens with the field ready for a pasted link.
   $effect(() => {
     if (!open) return;
     const timer = setTimeout(() => smartInputEl?.focus(), 60);
@@ -95,10 +90,6 @@
         code: codeInput,
         deviceLabel: labelInput,
       });
-      // In place (dispatch-client step 5): the new host joins the catalog and
-      // gets its eager supervisor — the workspace never reloads for a pairing.
-      // It becomes the default for new work only when there is none yet; after
-      // that, another host is chosen per run with the Run on picker.
       const hasRunOnHost = serverConnections.runOnHostId() !== null;
       await serversStore.savePairedServer(server);
       if (!hasRunOnHost) serversStore.switchTo(server.id);
@@ -289,7 +280,6 @@
 {/snippet}
 
 {#if open}
-  <!-- Backdrop click dismisses; the dialog itself stops the bubble. -->
   <div
     class="modal-backdrop fixed inset-0 z-[10025] flex items-start justify-center px-4 pt-[10vh]"
     role="presentation"

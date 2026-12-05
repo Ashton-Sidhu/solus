@@ -56,7 +56,6 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
     "defaultValue" in value &&
     typeof value.defaultValue === "string");
 
-/** Coordinates are page CSS px. */
 export type PreviewStreamInput =
   | { readonly type: "takeControl" }
   | { readonly type: "releaseControl" }
@@ -68,7 +67,6 @@ export type PreviewStreamInput =
       readonly x: number;
       readonly y: number;
       readonly button: PreviewStreamMouseButton;
-      /** Pressed buttons: left 1, right 2, middle 4. */
       readonly buttons: number;
       readonly clickCount: number;
       readonly modifiers: number;
@@ -86,9 +84,7 @@ export type PreviewStreamInput =
       readonly action: "down" | "up";
       readonly key: string;
       readonly code: string;
-      /** Windows virtual key code (DOM `keyCode`); Enter, Backspace, and arrows need it. */
       readonly keyCode?: number;
-      /** Only for printable keys without Ctrl or Meta. */
       readonly text?: string;
       readonly modifiers: number;
     }
@@ -103,14 +99,12 @@ export type PreviewStreamInput =
 export interface PreviewStreamDownload {
   readonly fileName: string;
   readonly sizeBytes: number;
-  /** Authenticated with the stream's own access; cookie sessions must send credentials. */
   readonly url: string;
 }
 
 export interface PreviewStreamFileChooser {
   readonly multiple: boolean;
   readonly accept: string;
-  /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
 }
@@ -183,10 +177,8 @@ export interface PreviewStreamTarget {
   readonly access: DeviceHubAccess;
   readonly threadId: string;
   readonly tabId: string;
-  /** Viewer backing-store size in device px. The server never sends larger frames. */
   readonly maxWidth: number;
   readonly maxHeight: number;
-  /** Passive viewers reduce their own access, including automatic control grants. */
   readonly interactive?: boolean;
 }
 
@@ -201,7 +193,6 @@ export interface PreviewStreamEvents {
   readonly onPopup?: (tabId: string) => void;
   readonly onFileChooser?: (chooser: PreviewStreamFileChooser | null) => void;
   readonly onConnectedChange: (connected: boolean) => void;
-  /** The upgrade was refused; refresh access and start a new client. */
   readonly onUnauthorized: () => void;
   readonly onGone?: () => void;
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
@@ -232,7 +223,6 @@ export function createPreviewStreamClient(
   let control: PreviewStreamControl | null = null;
   let fileChooser: string | null = null;
 
-  // The server re-offers a picker still open, under a new id, when this viewer reattaches.
   const withdrawFileChooser = () => {
     if (fileChooser === null) return;
     fileChooser = null;
@@ -374,7 +364,6 @@ export function createPreviewStreamClient(
         events.onHostSetup?.(decodeHostSetup(event.reason));
         return;
       }
-      // Rejected upgrades surface as 1006 before open for both cookies and tickets.
       if (event.code === 1008 || event.code === 4401 || (!opened && event.code === 1006)) {
         stopped = true;
         events.onUnauthorized();
@@ -412,7 +401,6 @@ export interface PreviewFramePainter {
   readonly stop: () => void;
 }
 
-/** One decode at a time, keeping only the latest waiting frame for slow viewers. */
 export function createPreviewFramePainter(
   canvas: HTMLCanvasElement,
   onPainted?: () => void,

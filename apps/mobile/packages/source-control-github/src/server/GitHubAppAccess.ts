@@ -31,15 +31,11 @@ const Viewer = Schema.fromJsonString(Schema.Struct({ login: Schema.String }));
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
-// Installing the app on another account should show up soon after the user comes back.
 const COVERAGE_TTL = Duration.minutes(2);
-// A failed read answers `covered`; keep that briefly so an outage is not re-asked per request.
 const COVERAGE_FAILURE_TTL = Duration.seconds(30);
 
-/** Whether the app sign-in reaches a repository; `signed-out` when the server is not signed in. */
 export type GitHubAppReach = "covered" | "not-covered" | "signed-out";
 
-/** Accounts that installed the app for all repositories, and repositories listed one by one. */
 interface AppCoverage {
   readonly accounts: ReadonlySet<string>;
   readonly repositories: ReadonlySet<string>;
@@ -48,17 +44,8 @@ interface AppCoverage {
 export class GitHubAppAccess extends Context.Service<
   GitHubAppAccess,
   {
-    /**
-     * Whether an installation covers `owner/name`. A check that fails answers `covered`, so a
-     * GitHub hiccup does not nag the user.
-     */
     readonly reach: (host: string, repository: string) => Effect.Effect<GitHubAppReach>;
-    /** The login the app sign-in acts as. */
     readonly viewer: (host: string) => Effect.Effect<string, GitHubRequestPolicy.GitHubApiError>;
-    /**
-     * The credential for work pinned to one repository: the app's only where an installation is
-     * confirmed to cover it, the user's own otherwise when there is one.
-     */
     readonly credentialFor: (
       host: string,
       repository: string,
@@ -69,7 +56,6 @@ export class GitHubAppAccess extends Context.Service<
   }
 >()("@t3tools/source-control-github/server/GitHubAppAccess") {}
 
-/** Callers may name a repository as a URL, `host/owner/name` or `owner/name.git`. */
 function ownerAndName(repository: string): string {
   return repository
     .trim()
@@ -81,12 +67,10 @@ function ownerAndName(repository: string): string {
     .join("/");
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
 
-  /** Reads `path` as the app sign-in, whatever credential outranks it elsewhere. */
   const readAsApp = Effect.fn("GitHubAppAccess.readAsApp")(function* <A>(
     host: string,
     operation: string,
@@ -132,7 +116,6 @@ export const make = Effect.gen(function* () {
         continue;
       }
       for (let page = 1; ; page++) {
-        // Past the cap the list is cut short; count the whole account as reached rather than nag.
         if (page > MAX_PAGES) {
           accounts.add(login);
           break;
@@ -158,7 +141,6 @@ export const make = Effect.gen(function* () {
     timeToLive: (exit) => (Exit.isSuccess(exit) ? COVERAGE_TTL : COVERAGE_FAILURE_TTL),
   });
 
-  /** `unknown` when GitHub could not list the installations just now. */
   const coverageFor = Effect.fn("GitHubAppAccess.coverageFor")(function* (
     rawHost: string,
     rawRepository: string,
@@ -183,7 +165,6 @@ export const make = Effect.gen(function* () {
   const viewer: GitHubAppAccess["Service"]["viewer"] = Effect.fn("GitHubAppAccess.viewer")(
     function* (rawHost) {
       const host = rawHost.trim().toLowerCase();
-      // A new sign-in can reach different installations than the cached answer.
       yield* Cache.invalidate(coverage, host);
       const login = yield* readAsApp(host, "appViewer", "user", Viewer).pipe(
         Effect.catchTags({
@@ -203,7 +184,6 @@ export const make = Effect.gen(function* () {
   const credentialFor: GitHubAppAccess["Service"]["credentialFor"] = Effect.fn(
     "GitHubAppAccess.credentialFor",
   )(function* (host, repository) {
-    // Pinned work cannot be handed on, so only confirmed app access keeps the app credential.
     if ((yield* coverageFor(host, repository)) === "covered") return yield* api.credential(host);
     return yield* api
       .credential(host, { personal: true })

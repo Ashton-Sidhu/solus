@@ -1,14 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /**
-   * The shape of an answer that has not arrived yet: the histogram card above,
-   * the listing below. It holds the geometry both real surfaces use, so the
-   * page does not settle a second time when the rows land.
-   *
-   * Bar heights are fixed rather than random: a placeholder that re-shuffles on
-   * every render reads as data.
-   */
   const BAR_HEIGHTS = Array.from(
     { length: 80 },
     (_, index) => 12 + ((index * 29 + 17) % 43) + (index % 19 === 0 ? 18 : 0),
@@ -28,10 +20,6 @@
   </header>
   <div class="flex h-52 w-full pr-3 pb-5 pl-11 sm:h-44 sm:[@media(min-height:1000px)]:h-52">
     <div class="relative flex min-w-0 flex-1">
-      <!-- One shimmer fills the plot. Animating every one of the responsive
-           bars would multiply paint work while an expensive query is running.
-           Each column paints the card colour over its gaps and the space above
-           its bar, so the shimmer shows through the bars alone. -->
       <Skeleton class="absolute inset-0 rounded-none opacity-70" />
       {#each BAR_HEIGHTS as height, index (index)}
         <span

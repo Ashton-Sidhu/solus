@@ -7,7 +7,6 @@ import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
 import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi, createLabDatabase, type SolusApiEngine } from '../src/solus-api'
 
-/** A share does not change what a machine is: the server is alice's own still, and the standing lists the organization as shared. */
 function isAlicesSharedPersonalHost(standing: HostOrganizationsStatus): boolean {
   return standing.kind === 'personal' && standing.owner?.userId === PERSONAS.alice.userId && standing.organizations.some((entry) => entry.organizationId === ORGANIZATION_ID && entry.shared)
 }
@@ -28,8 +27,6 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     const carol = client('carol')
     ctx.check(`${engine}: owner admitted`, (await alice.connect()).ok)
     ctx.check(`${engine}: other organization admitted`, (await carol.connect()).ok)
-    // A Local work exists only on a person's own machine: alice's server, which she
-    // shared with the organization. It stays personal, and she is its owner.
     sourceHost = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer, hostId: `labpublish${engine}`, sharedWith: ORGANIZATION_ID })
     const source = new LabClient({ persona: personaForHost('alice', 'personal'), issuer: ctx.issuer, hostId: sourceHost.hostId, hostKind: 'personal', hostUrl: sourceHost.localUrl })
     clients.push(source)
@@ -39,7 +36,6 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     const localWork = await source.records.createWork('Push with history', 'doc', 'before', '', undefined, 'claude-code', ctx.cwd)
     await source.rpc('agentSaveWork', localWork.id, { content: 'after' }, localWork.contentVersion)
     await source.rpc('applyWorkComment', localWork.id, { kind: 'add', comment: { id: 'push-comment', selectedText: 'after', comment: 'Keep the comment' } })
-    // The client reads the Local work from its host, uploads it with its own sign-in, then marks it moved (cloud-sharing.md §3).
     const transfer = await source.rpc('workExportForCloud', localWork.id)
     await alice.rpc('workUpload', transfer)
     await source.rpc('workMarkMoved', localWork.id, transfer.fingerprint, ORGANIZATION_ID)
@@ -47,8 +43,6 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     const history = await alice.rpc('loadWorkRevisions', localWork.id)
     const firstBody = history[0] ? (await alice.rpc('loadWorkRevision', localWork.id, history[0].revisionId)).content : null
     ctx.check(`${engine}: cloud push retains history`, firstBody === 'before' && history.length >= 2)
-    // The source keeps the row with a location and answers MOVED, naming the organization
-    // that has the work now; its lists skip it (docs/plans/cloud-sharing.md §3a, decision 2026-10-06).
     const cloudCopy = await alice.records.loadWork(localWork.id)
     const movedTo = await source.records.loadWork(localWork.id).then(() => null, (error: unknown) => error instanceof WorkspaceRequestError && error.code === 'MOVED' ? error.message : null)
     const sourceLists = (await source.records.listWorks()).some((row) => row.id === localWork.id)

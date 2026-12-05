@@ -11,15 +11,6 @@
   import { comboHint } from "../../lib/keybindings/manifest";
   import FramePanelButton from "../layout/FramePanelButton.svelte";
 
-  /**
-   * The pull request's head: the sub page band every record shares, whose leaf
-   * is this review's own switcher.
-   *
-   * The `#411` *is* the switcher: it opens the same rows in the same order as
-   * the list you came from, filters and all, so a lateral move never costs a
-   * round trip. The band does not spend a slot on a stepper saying where in it
-   * you are.
-   */
   let {
     number,
     serverId,
@@ -32,10 +23,7 @@
   }: {
     number: number;
     serverId: string;
-    /** The *project* scope the review was opened from — sibling pull requests
-     *  live there, not in this PR's worktree. */
     projectCtx: () => import("@solus/contracts/types").IpcContext;
-    /** Esc, the page crumb, and the close control — back to the list. */
     onExit: () => void;
     tabs: Snippet;
     toolbarActions: Snippet;
@@ -46,14 +34,10 @@
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
   const store = pullRequests.projects;
-  /** This project's pull requests — the list the switcher walks. */
   const project = $derived(store.at(serverId, projectScopeOf(projectCtx().session)));
 
   let menuOpen = $state(false);
 
-  // The list's own order, published by PrsPage. Reading it here rather than
-  // re-deriving is what keeps the switcher in the list's order by construction
-  // instead of by coincidence.
   const order = $derived(pullRequests.view.listOrder);
 
   const rowContext = $derived<PrRowContext>({
@@ -65,8 +49,6 @@
 
   const byNumber = $derived(new Map((project?.items ?? []).map((pr) => [pr.number, pr])));
 
-  /** The switcher's rows: the visible list as one group, in exactly the order
-   *  it shows them. */
   const menuGroups = $derived.by(() => {
     const ordered = order
       .map((n) => byNumber.get(n))
@@ -74,14 +56,11 @@
     return prGroups(flatPrSection(ordered), rowContext, Date.now());
   });
 
-  /** The status speck the list row carries, for one pull request. */
   function statusDotFor(prNumber: number): string {
     const pr = byNumber.get(prNumber);
     return statusDotColor(pr ? prStatusOf(pr) : "");
   }
 
-  /** The leaf crumb carries the same status speck the list row does, so the
-   *  band says *which* pull request without spending a word on it. */
   const statusDot = $derived(statusDotFor(number));
 
   function open(next: number) {
@@ -96,8 +75,6 @@
 </script>
 
 {#snippet switcher()}
-  <!-- Where you are, and the switcher: the number is the address *and* the
-       control that changes it, so a lateral move costs no extra chrome. -->
   <div class="relative flex min-w-0 shrink-0 items-center">
     <button
       type="button"
@@ -123,8 +100,6 @@
     </button>
 
     {#if menuOpen}
-      <!-- Click-away. Fixed rather than absolute so it covers the whole surface,
-           not just this band. -->
       <button
         type="button"
         class="fixed inset-0 z-30 cursor-default"

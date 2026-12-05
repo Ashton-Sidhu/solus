@@ -35,7 +35,6 @@ class LocalTracer extends Context.Reference("@t3tools/shared/relayTracing/LocalT
   defaultValue: () => Option.none<Tracer.Tracer>(),
 }) {}
 
-/** Export only T3 Connect spans; wrap local work with {@link withLocalTracing}. */
 export const withRelayClientTracing = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
@@ -56,7 +55,6 @@ export const withRelayClientTracing = <A, E, R>(
     ),
   );
 
-/** Keep local work in the local trace without exporting machine details through relay spans. */
 export const withLocalTracing = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   LocalTracer.pipe(
     Effect.flatMap(
@@ -67,8 +65,7 @@ export const withLocalTracing = <A, E, R>(effect: Effect.Effect<A, E, R>): Effec
     ),
   );
 
-// Error messages can carry machine names (environment labels) and paths, so
-// relay spans export only the error name and its stack frames.
+
 function traceFrames(error: Error): Array<string> {
   const lines = (error.stack ?? "").split("\n");
   const headerLines = error.message.split("\n").length;
@@ -139,7 +136,6 @@ export function nonInterferingTracer(delegate: Tracer.Tracer): Tracer.Tracer {
   });
 }
 
-/** Spans started while `isEnabled` says no stay local instead of being exported. */
 function gatedTracer(delegate: Tracer.Tracer, isEnabled: () => boolean): Tracer.Tracer {
   return Tracer.make({
     span: (options) => (isEnabled() ? delegate.span(options) : Tracer.nativeTracer.span(options)),

@@ -2,7 +2,6 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { VOICE_WARM_RENEW_MS } from '@solus/contracts/voice-stream'
 import { hosts } from '../contexts/hosts/hosts.svelte'
 
-/** One client-wide hold, independent of mounted composers and recording state. */
 export function useVoiceModelWarmth(settings: { readonly voiceModeEnabled: boolean }): void {
   $effect(() => {
     if (!settings.voiceModeEnabled) return

@@ -56,7 +56,6 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
     method: input.method,
     url: input.path,
     timeoutMs: input.timeoutMs ?? 30_000,
-    // Audio and credentials never follow a redirect to another host.
     requestInit: { redirect: "error" },
     request: (args) =>
       Effect.suspend(() => (input.canSend?.() === false ? Effect.interrupt : input.run(args))),
@@ -224,7 +223,6 @@ export function getSpeechModelDownloadOutcome(
   return model.active ? "already-selected" : "needs-selection";
 }
 
-/** Downloads a model and makes it the environment's transcription model on completion. */
 export const installEnvironmentSpeechModel = Effect.fn(
   "clientRuntime.voiceInput.installEnvironmentSpeechModel",
 )(function* (prepared: PreparedConnection, modelId: string) {
@@ -265,7 +263,6 @@ export const transcribeEnvironmentPcm = (
       }),
   });
 
-/** Sends the transcript and draft context to a provider on `prepared`; a separate opt-in. */
 export const postProcessEnvironmentTranscript = (
   prepared: PreparedConnection,
   transcript: string,
@@ -318,7 +315,6 @@ export const linkEnvironmentSpeechModels = (prepared: PreparedConnection, path: 
     prepared,
     method: "POST",
     path: (urls) => urls.linkModels(),
-    // Hashing several multi-gigabyte files takes longer than an ordinary request.
     timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
     run: ({ client, headers }) => client.linkModels({ headers, payload: { path } }),
   });

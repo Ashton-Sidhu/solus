@@ -222,7 +222,7 @@ from the request it serves, so a lock holds even against a modified client.
 
 | Purpose | Keys | Where the host reads it |
 | --- | --- | --- |
-| Models | `leadModel`, `workerModel`, `modelRouting`, `textGenerationModel`, `sourceControlWriterModel` | execution preferences (`run-input.ts:54/63`) |
+| Models | `leadModel`, `workerModel`, `textGenerationModel`, `sourceControlWriterModel` | execution preferences (`run-input.ts:54/63`) |
 | Instructions | `extraInstructions`, `modelInstructions`, `leadInstructions` | execution preferences |
 | Git conventions | `sourceControlWriting`, `worktreeBranchNaming` | execution preferences |
 | Agent autonomy | `defaultPermissionMode`, `agentTaskLifecyclePolicy`, `rateLimitBehavior` | execution preferences |
@@ -234,8 +234,6 @@ These are not manageable:
 - `responseStreamingMode`, `autoRenameSessions`, `handoffHistoryTokens`;
 - `activeAgent` and `defaultModels`.
 
-Note: Auto model routing (`modelRouting`) sends prompts to an external classifier
-(`model-routing.ts:18`). To prevent this, lock `modelRouting` off.
 
 ### 4.4 Manageable host settings (`host`)
 
@@ -628,9 +626,9 @@ this.
 
 ## 9. Tests
 
-All tests are in `tests/unit/`. Each one names the rule it protects.
+Each one names the rule it protects.
 
-- `policy-document.test.ts`:
+- Policy document:
   - unknown or unmanageable keys are refused;
   - `host` is refused in an organization policy;
   - each rule that crosses keys;
@@ -638,43 +636,43 @@ All tests are in `tests/unit/`. Each one names the rule it protects.
   - the export round trip (JSON → mobileconfig payload → JSON, and the PowerShell
     value);
   - the fingerprint is stable when key order changes.
-- `mdm-policy.test.ts`:
+- Mdm policy:
   - each source;
   - two sources refuse;
   - a bad document refuses, and the message names the source;
   - a release build ignores the dev override.
-- `managed-policy.test.ts`:
+- Managed policy:
   - work of organization A never sees organization B's policies;
   - order: MDM, then the host policy, then the organization policy;
   - `local` work sees only MDM;
   - host keys: MDM, then the host-owning organization, then the stored value;
   - `POLICY_UNAVAILABLE` and `POLICY_UNENFORCEABLE`;
   - the cache applies after a restart with no network.
-- `permission-ceiling.test.ts`:
+- Permission ceiling:
   - every path of the inventory is refused above the ceiling at the backstop;
   - the clamp points lower the mode;
   - a steer above the ceiling is refused;
   - an old session is refused until a lower mode is sent;
   - Claude suggestions above the ceiling are removed.
-- `provider-launch-policy.test.ts`:
+- Provider launch policy:
   - under a ceiling, the user's launch fields do not reach the launch, on both early
     returns too;
   - pins apply;
   - writes to owned fields are refused, and the stored values survive.
-- `provider-model-allowlist.test.ts`:
+- Provider model allowlist:
   - the backstop catches explicit and routed models;
   - routing chooses only allowed models;
   - switches are refused;
   - automation and webhook saves are refused;
   - the agent targets filter;
   - a resolver with nothing allowed reports "unavailable".
-- `settings-locks.test.ts`:
+- Settings locks:
   - session locks apply only to their organization's work;
   - background work gets the lock when it runs;
   - the stored settings do not change;
   - host locks overlay `getHostConfig` and refuse writes;
   - `OTEL_EXPORTER_OTLP_*` is ignored under an `otel` lock.
-- `network-policy.test.ts`:
+- Network policy:
   - with `remoteAccess: false`, the bind is loopback whatever `SOLUS_HOST` says, and a
     host that is not loopback refuses to start;
   - rebind, pairing, pair links and host introductions are refused;
@@ -682,17 +680,12 @@ All tests are in `tests/unit/`. Each one names the rule it protects.
   - LAN discovery does not start;
   - with `cloudTunnel: false`, link is refused, a stored link does not resume, and
     registration still works.
-- `update-policy.test.ts`:
+- Update policy:
   - with `mode: 'off'`, the desktop checks nothing, and the host and CLI update paths
     refuse;
   - `feedUrl` reaches `setFeedURL`.
 - **Updated:**
-  - `insight-mirror.test.ts`;
-  - `webhook-receiver.test.ts` (a personal-host check on each delivery);
-  - `webhook-service.test.ts`;
-  - `host-organizations.test.ts`;
-  - `settings-resolution.test.ts` (replace the decision 7 guard);
-  - `turn-organization.test.ts`;
+
   - the client tests for the pickers, the locks, the resolver and analytics off.
 - **Cloud:**
   - policy writes: owner only, conflict, validation, audit;
@@ -760,4 +753,4 @@ Decisions made while building, which change or refine the sections above:
   change above the ceiling aborts the run.
 - **The policy refusal is its own error** (`PolicyRefusedError` in
   `host/policy/host-policy-store.ts`), sent with its code like a turn refusal. The host
-  area may not import the execution area (`server-module-boundaries.test.ts`).
+  area may not import the execution area.

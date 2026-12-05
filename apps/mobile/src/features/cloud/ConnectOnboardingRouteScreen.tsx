@@ -19,8 +19,7 @@ import { useConnectionController } from "../connection/useConnectionController";
 import { optOutOfConnectOnboarding } from "./connectOnboardingOptOut";
 import { hasCloudPublicConfig } from "./publicConfig";
 
-// Only reachable with cloud config: onboarding is requested after a T3 Connect
-// sign-in, and appLinking drops the deep link otherwise.
+
 export function ConnectOnboardingRouteScreen() {
   return hasCloudPublicConfig() ? <ConfiguredConnectOnboardingRouteScreen /> : null;
 }
@@ -48,7 +47,6 @@ function ConfiguredConnectOnboardingRouteScreen() {
     navigation.goBack();
   };
 
-  // Persist before dismissing so quick sign-out/sign-in cannot outrun the write.
   const handleDontShowAgain = () => {
     void (async () => {
       if (userId) {

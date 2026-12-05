@@ -7,7 +7,6 @@ export interface RemoteDispatchCardOptions {
   tabId: string
   hostLabel: string
   phase: RemoteDispatchPhase
-  /** The run's codebase goes with it: the step copies each member (docs/plans/run-on-codebases.md). */
   copiesCodebase?: boolean
   error?: {
     step: 'connection' | 'repository'
@@ -15,10 +14,8 @@ export interface RemoteDispatchCardOptions {
   }
 }
 
-/** The host's own steps, which its card reports once the prompt reaches it. */
 const FUTURE_STEPS: StatusCardStep[] = [...WORKTREE_SETUP_STEPS, AGENT_SETUP_STEP].map((step): StatusCardStep => ({ ...step, status: 'pending' }))
 
-/** One card that begins in the host picker and hands off to backend setup. */
 export function buildRemoteDispatchCard(options: RemoteDispatchCardOptions): StatusCardState {
   const { tabId, hostLabel, phase, copiesCodebase, error } = options
   const connectionDone = phase !== 'connecting' || error?.step === 'repository'
@@ -56,12 +53,6 @@ export function buildRemoteDispatchCard(options: RemoteDispatchCardOptions): Sta
   return card
 }
 
-/**
- * The host's setup card arrives after the prompt is sent. Preserve the steps
- * the client already finished so the conversation shows one continuous
- * operation instead of replacing it halfway through. A host card that copies
- * the repository reports that step itself, so only the connection is kept.
- */
 export function mergeRemoteDispatchProgress(
   current: StatusCardState | null,
   incoming: StatusCardState,

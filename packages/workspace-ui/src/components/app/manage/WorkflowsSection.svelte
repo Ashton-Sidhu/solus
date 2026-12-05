@@ -19,18 +19,10 @@
   import { RUN_STATE_CHOICES, canRetryRun, canTerminateRun, failedStepName, runStateLabel, shortRunId, workflowNames } from "./lib/runs";
   import { runState } from "./lib/states";
 
-  /**
-   * The Workflows section (docs/plans/apps.md §8.3, §9.2). A bar picks the
-   * workflow and the run, and holds Terminate and Retry. The run shows as a
-   * graph in the section's one card, with its selected step beside it and
-   * its timeline under it. The runs of every workflow are a plain list under
-   * that, with the state filter as a chip of the list pages' filter band.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
     state: AppState | undefined;
-    /** The run that shows. Another section can open one; null shows the newest run of the workflow. */
     openRunId: string | null;
   }
   let { serverId, app, state: appState, openRunId = $bindable() }: Props = $props();
@@ -54,8 +46,6 @@
   const declared = $derived(appState?.descriptor?.workflows ?? []);
   const workflows = $derived(workflowNames(declared, runs ?? []));
 
-  // The run that shows: the one opened, else the newest run of the chosen workflow.
-  // An opened run can be outside the list the filter gives: its detail names its workflow then.
   const read = $derived(appsStore.runDetail.get(serverId, app.id));
   const openWorkflow = $derived(openRunId === null ? null : ((runs ?? []).find((entry) => entry.id === openRunId)?.workflow ?? (read?.id === openRunId ? read.workflow : null)));
   const workflow = $derived(openWorkflow ?? chosenWorkflow ?? runs?.[0]?.workflow ?? workflows[0] ?? null);
@@ -69,12 +59,10 @@
     if (!runId) return;
     return untrack(() => appsStore.runDetail.watch(hostId, appId, runId));
   });
-  // The store holds one run of an app at a time: the answer for another run is not this one's.
   const run = $derived(read && read.id === shownRunId ? read : null);
   const isMissing = $derived(read === null && shownRunId !== null && appsStore.runDetail.queryFor(serverId, app.id) === shownRunId);
   const runError = $derived(appsStore.runDetail.errorFor(serverId, app.id));
 
-  // A run that did not succeed shows, dashed, the steps the newest good run of its workflow did after it.
   const needsLastGood = $derived(run !== null && run.state !== "succeeded");
   $effect(() => {
     const hostId = serverId;
@@ -85,7 +73,6 @@
   });
   const lastGood = $derived(needsLastGood && run && appsStore.lastGoodRun.queryFor(serverId, app.id) === run.workflow ? appsStore.lastGoodRun.get(serverId, app.id) ?? null : null);
 
-  // The ages and the time of a run in progress move with the clock, once a minute.
   let now = $state(Date.now());
   $effect(() => messageTimestampClock.subscribe((value) => (now = value)));
 

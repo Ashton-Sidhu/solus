@@ -18,6 +18,7 @@ type MarkdownNode = {
 };
 
 const parser = unified().use(remarkParse).use(remarkGfm);
+const HTML_BLOCK_PARENTS = new Set(["root", "blockquote", "listItem", "footnoteDefinition"]);
 const UNLINKED_TYPES = new Set([
   "link",
   "linkReference",
@@ -29,12 +30,6 @@ const UNLINKED_TYPES = new Set([
   "definition",
 ]);
 
-/**
- * Rewrites the references `autolinks` finds in the markdown's prose as markdown links, and GitHub's
- * `:alias:` emoji as the emoji, because the native renderer takes markdown text. Text is searched
- * as written, escapes included. The result drops a leading BOM, which the native parser would read
- * as text. `sourceOffset` maps an offset in the result back to `markdown`.
- */
 export function nativePullRequestMarkdown(
   markdown: string,
   autolinks: ((text: string) => ReadonlyArray<ReferenceAutolink>) | null,
@@ -45,7 +40,6 @@ export function nativePullRequestMarkdown(
   if (autolinks === null && !githubEmoji) return unchanged;
   const edits: { start: number; end: number; value: string }[] = [];
   const visit = (node: MarkdownNode, inLink: boolean) => {
-    // Only a bracketed label is prose; an autolink's text is its destination.
     const labelled = source[node.position?.start.offset ?? -1] === "[";
     if (node.type === "link" && labelled && !inLink) {
       node.children?.forEach((child) => visit(child, true));
@@ -66,7 +60,6 @@ export function nativePullRequestMarkdown(
         });
       }
       for (const alias of githubEmoji ? githubEmojiAliases(text) : []) {
-        // Keycap emoji start with `*`, which the native parser would read as emphasis.
         const value = alias.emoji.replaceAll("*", "\\*");
         found.push({
           start: start + alias.index,
@@ -81,11 +74,12 @@ export function nativePullRequestMarkdown(
     } else if (node.children !== undefined) {
       let protectedHtmlDepth = 0;
       for (const child of node.children) {
-        if (child.type === "html") {
+        if (child.type === "html" && !HTML_BLOCK_PARENTS.has(node.type)) {
           const start = child.position?.start.offset;
           const end = child.position?.end.offset;
           const tag = start === undefined || end === undefined ? "" : source.slice(start, end);
-          for (const match of tag.matchAll(/<(\/)?(?:a|code|pre|script|style)(?=[\s>])[^>]*>/giu)) {
+          const match = /^<(\/)?(?:a|code|pre|script|style)(?=[\s>])/iu.exec(tag);
+          if (match) {
             protectedHtmlDepth = Math.max(0, protectedHtmlDepth + (match[1] ? -1 : 1));
           }
         } else if (protectedHtmlDepth === 0) visit(child, inLink);
@@ -96,7 +90,6 @@ export function nativePullRequestMarkdown(
   if (edits.length === 0) return unchanged;
   let rewritten = "";
   let cursor = 0;
-  // Where each edit ends in the result, and how far `markdown` is ahead from there on.
   const shifts: { end: number; delta: number }[] = [];
   for (const edit of edits) {
     rewritten += source.slice(cursor, edit.start) + edit.value;

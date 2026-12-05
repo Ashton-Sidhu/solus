@@ -5,13 +5,15 @@ import { createContext, type ReactNode } from "react";
 import { Atom } from "effect/reactivity";
 import { resolveConversationImage } from "./session-media";
 import { remoteAgentChild } from "./agent-child-host";
-import { conversationFeed } from "./conversation-feed";
+import { conversationFeed, summarizeSessionFeed, type SessionFeedSummary } from "./conversation-feed";
+
+export type { SessionFeedSummary };
+export { summarizeSessionFeed };
 
 export const SessionCardRenderer = createContext<
   (store: ConversationStore, id: string, appOnly?: boolean) => ReactNode
 >(() => null);
 
-// Keep the row translations with the account-scoped store during a warm revisit.
 type FeedProjector = ReturnType<typeof conversationFeed>;
 const projectors = new WeakMap<ConversationStore, FeedProjector>();
 export const sessionFeed = Atom.family((store: ConversationStore) => {
@@ -60,5 +62,23 @@ export const sessionFeed = Atom.family((store: ConversationStore) => {
     );
     get.addFinalizer(() => stop());
     return snapshot();
+  }).pipe(Atom.setIdleTTL(0));
+});
+
+export const sessionFeedSummary = Atom.family((store: ConversationStore) => {
+  let previous: SessionFeedSummary | null = null;
+  return Atom.make((get): SessionFeedSummary => {
+    const next = summarizeSessionFeed(get(sessionFeed(store)).feed);
+    if (
+      previous !== null &&
+      previous.hasRows === next.hasRows &&
+      previous.hasUserMessage === next.hasUserMessage &&
+      previous.hasCompactableUserMessage === next.hasCompactableUserMessage &&
+      previous.latestUserCreatedAt === next.latestUserCreatedAt
+    ) {
+      return previous;
+    }
+    previous = next;
+    return next;
   }).pipe(Atom.setIdleTTL(0));
 });

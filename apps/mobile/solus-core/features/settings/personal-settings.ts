@@ -22,27 +22,13 @@ import {
 import { Listeners } from '../../lib/listeners'
 import type { KeyValueStore } from '../../platform/ports'
 
-/**
- * The person's own settings on this device (plans/018 §3.5, ADR 0007). The
- * source is not here: signed in, it is the account (`SettingsSync`); signed out,
- * it is the home host (`PersonalSettingsHosts`, `personal-settings-hosts.ts`).
- * This store holds the copy on screen, one per account and cloud origin and one
- * for the home host while signed out, cached in storage so the app paints it
- * before the account or the host answers.
- */
 
 const profileKey = (accountKey: string) => `solus.mobile.personal.v1:${accountKey}`
 
-/**
- * A stored document, key by key: a bad value costs only its key, which then
- * reads as the default. Unknown keys are dropped. This heals local storage; it
- * never heals a value into a different choice.
- */
 function storedField(schema: z.ZodType<PersonalSettingsDocument[PersonalSettingKey], unknown>) {
   return schema.optional().catch(undefined)
 }
 
-// SAFETY: each entry kept by the transform passed its own key's schema in `PERSONAL_SETTING_SCHEMAS`.
 const storedDocumentSchema = z.object(Object.fromEntries(PERSONAL_SETTING_KEYS.map((key) => [key, storedField(PERSONAL_SETTING_SCHEMAS[key])])))
   .catch({})
   .transform((document) => Object.fromEntries(Object.entries(document).filter(([, value]) => value !== undefined)) as PersonalSettingsDocument)
@@ -79,17 +65,13 @@ export class PersonalSettingsStore {
     this.values = personalSettingsWithDefaults(this.profile.settings)
   }
 
-  // ── Reading ──
 
-  /** The values with defaults filled in. The same object until a value changes. */
   current = (): PersonalSettings => this.values
 
-  /** Signed in: the account is the source of what shows. */
   get isSignedIn(): boolean {
     return this.accountKey !== syncAccountKey(null)
   }
 
-  /** Signed out: the host whose copy is on screen; null with none, and signed in. Settings names it. */
   homeHostId = (): string | null => this.homeId
 
   setHomeHostId(hostId: string | null): void {
@@ -98,11 +80,6 @@ export class PersonalSettingsStore {
     this.changes.notify()
   }
 
-  /**
-   * Signed out, while Settings shows one host: that host, whose copy is on screen in
-   * place of the home host's (docs/plans/settings-sync-hosts.md decision 7). Null when
-   * Settings shows none.
-   */
   settingsHostId: string | null = null
   readonly settingsHostChanges = new Listeners()
 
@@ -114,40 +91,25 @@ export class PersonalSettingsStore {
 
   get explicitThemeMode() { return this.profile.settings.themeMode }
 
-  /** Only the keys the person set: what a sync seed carries. */
   document(): PersonalSettingsDocument {
     return structuredClone(this.profile.settings)
   }
 
-  /**
-   * What a host runs this person's work with (plans/018 §6). Every key carries
-   * its value, defaults included, so the host can tell that a permission mode
-   * equal to the person's default is a default and may resolve to a rule.
-   */
   executionPreferences(): ExecutionPreferences {
-    // SAFETY: each entry is one execution key with its own value from `PersonalSettings`.
     return Object.fromEntries(EXECUTION_PREFERENCE_KEYS.map((key) => [key, structuredClone(this.values[key])])) as ExecutionPreferences
   }
 
-  /** A copy of what a new conversation starts from; the conversation may change its copy. */
   runSettings(): Pick<PersonalSettings, 'defaultPermissionMode' | 'defaultModels' | 'modelOptionsByProvider'> {
     const { defaultPermissionMode, defaultModels, modelOptionsByProvider } = this.values
     return structuredClone({ defaultPermissionMode, defaultModels, modelOptionsByProvider })
   }
 
-  /** Hears every change the person makes here; never a change that came from the cloud. */
   onLocalChange(listener: (change: PersonalSettingsChange) => void): () => void {
     this.localChangeListeners.add(listener)
     return () => { this.localChangeListeners.delete(listener) }
   }
 
-  // ── Account ──
 
-  /**
-   * Shows the profile of the account now signed in, or the anonymous one. A
-   * first profile for an account starts as a copy of the anonymous one, so
-   * signing in does not reset what the person chose here. Nothing is uploaded.
-   */
   setAccount(account: SyncAccount | null): void {
     const accountKey = syncAccountKey(account)
     if (accountKey === this.accountKey) return
@@ -160,9 +122,7 @@ export class PersonalSettingsStore {
     this.refresh()
   }
 
-  // ── Writing ──
 
-  /** A change the person made. Refused whole when one value fails its schema. */
   set(patch: PersonalSettingsDocument): PersonalSetOutcome {
     const set: PersonalSettingsDocument = {}
     for (const key of PERSONAL_SETTING_KEYS) {
@@ -179,14 +139,12 @@ export class PersonalSettingsStore {
     return 'saved'
   }
 
-  /** Keeps the options last chosen for one model, beside the other models' options. */
   saveModelOptions(provider: AgentId, model: string, options: ModelOptions): PersonalSetOutcome {
     const next = structuredClone(this.values.modelOptionsByProvider)
     next[provider] = { ...next[provider], [model]: options }
     return this.set({ modelOptionsByProvider: next })
   }
 
-  /** Returns keys to their defaults. */
   reset(keys: readonly PersonalSettingKey[]): void {
     const reset = keys.filter((key) => Object.hasOwn(this.profile.settings, key))
     if (reset.length === 0) return
@@ -196,7 +154,6 @@ export class PersonalSettingsStore {
     for (const listener of this.localChangeListeners) listener({ set: {}, reset })
   }
 
-  /** Signed out: the home host's copy replaces the copy on screen. It is never sent back. */
   adoptHostCopy(settings: PersonalSettingsDocument): void {
     if (this.isSignedIn) return
     this.profile.settings = structuredClone(settings)
@@ -204,7 +161,6 @@ export class PersonalSettingsStore {
     this.refresh()
   }
 
-  /** A change confirmed by the cloud. Not reported back to sync. */
   applyRemote(change: PersonalSettingsChange): void {
     Object.assign(this.profile.settings, structuredClone(change.set))
     for (const key of change.reset) delete this.profile.settings[key]
@@ -212,7 +168,6 @@ export class PersonalSettingsStore {
     this.refresh()
   }
 
-  // ── Internals ──
 
   private load(accountKey: string): Profile | null {
     const migrationKey = `${profileKey(accountKey)}:show-me.v1`

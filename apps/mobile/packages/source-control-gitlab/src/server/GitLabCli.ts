@@ -30,7 +30,6 @@ import * as SourceControlProvider from "@t3tools/source-control-core/server/Sour
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
-// GitLab allows ~1M-character descriptions; glab's JSON escaping (`\u003c`) can grow one sixfold.
 const MERGE_REQUEST_LIST_MAX_BYTES = 8_000_000;
 const decodeJsonArray = Schema.decodeUnknownExit(
   Schema.fromJsonString(Schema.Array(Schema.Unknown)),
@@ -306,11 +305,9 @@ export class GitLabCli extends Context.Service<
     readonly execute: (input: {
       readonly cwd: string;
       readonly host?: string | undefined;
-      /** A host named in the arguments instead of through `host`. See `ENVIRONMENT_TOKEN_VARIABLES`. */
       readonly callerNamedHost?: string | undefined;
       readonly args: ReadonlyArray<string>;
       readonly timeoutMs?: number;
-      /** Keeps sensitive payloads out of argv. */
       readonly stdin?: string;
       readonly maxOutputBytes?: number;
     }) => Effect.Effect<SourceControlHost.SourceControlProcessOutput, GitLabCliError>;
@@ -362,8 +359,7 @@ export class GitLabCli extends Context.Service<
   }
 >()("@t3tools/source-control-gitlab/server/GitLabCli") {}
 
-// The create-MR endpoint has no draft attribute; GitLab reads the draft marker from the title.
-// Same markers and case rule as glab's `EnsureTitlePrefix`.
+
 const draftTitle = (title: string) =>
   /^\s*(?:\[draft\]|\(draft\)|draft:)/i.test(title) ? title : `Draft: ${title}`;
 
@@ -479,8 +475,7 @@ function parseRepositoryLookup(repository: string): {
   }
 }
 
-// glab prints a missing project or merge request as a bare 404, and an expired
-// OAuth login as an `invalid_grant` refresh failure without suggesting `glab auth login`.
+
 const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null => {
   const normalized = stderr.toLowerCase();
   if (normalized.includes("glab auth login") || normalized.includes("invalid_grant")) {
@@ -494,11 +489,6 @@ const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null =
   return null;
 };
 
-/**
- * These are the login for glab's default host (GITLAB_HOST, else gitlab.com). glab would use
- * them for whichever host a command resolves to, so a command for any other host runs without
- * them and uses that host's own `glab auth login`.
- */
 const ENVIRONMENT_TOKEN_VARIABLES = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] as const;
 export const WITHOUT_ENVIRONMENT_TOKEN = Object.fromEntries(
   ENVIRONMENT_TOKEN_VARIABLES.map((name) => [name, ""]),
@@ -517,7 +507,6 @@ export const hostOf = (value: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
     .replace(/\/.*$/, "");
 
-/** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -525,7 +514,6 @@ export const make = Effect.gen(function* () {
   const defaultGitLabHost = defaultHost(environment);
   const defaultHostname = defaultGitLabHost.replace(/:\d+$/, "");
 
-  // With no host named, glab picks one from the checkout's remotes.
   const checkoutHasOtherHost = (cwd: string) =>
     process
       .run({
@@ -545,7 +533,6 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => true),
       );
 
-  // Untraced: every caller is a named `GitLabCli.*` span already.
   const run = Effect.fnUntraced(function* (
     input: Parameters<GitLabCli["Service"]["execute"]>[0],
     mapError: (error: VcsError) => GitLabCliError,
@@ -562,7 +549,6 @@ export const make = Effect.gen(function* () {
         args: input.args,
         cwd: input.cwd,
         env: {
-          // glab may otherwise prefer a different checkout remote.
           ...(input.host === undefined ? {} : { GITLAB_HOST: input.host }),
           ...(withholdToken ? WITHOUT_ENVIRONMENT_TOKEN : {}),
         },
@@ -588,7 +574,6 @@ export const make = Effect.gen(function* () {
     readonly reference: string;
     readonly args: ReadonlyArray<string>;
   }) => {
-    // glab takes the host from a merge request URL, not from the checkout.
     const callerNamedHost = /^https?:\/\//i.test(input.reference)
       ? hostOf(input.reference)
       : undefined;
@@ -605,7 +590,6 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  // glab's MR JSON names a fork's source project only by `source_project_id`.
   const resolveSourceProjectPaths = Effect.fn("GitLabCli.resolveSourceProjectPaths")(function* (
     cwd: string,
     records: ReadonlyArray<NormalizedGitLabMergeRequestRecord>,
@@ -676,12 +660,10 @@ export const make = Effect.gen(function* () {
             cause: Result.isFailure(decoded) ? decoded.failure : "MR list output was truncated",
           });
         }
-        // Only a fork head can match a fork's merge request, so other lookups skip the API calls.
         const records = sourceProjectPaths
           ? yield* resolveSourceProjectPaths(input.cwd, decoded.success, sourceProjectPaths)
           : decoded.success;
         items.push(...records.map(toSummaryWithOptionalUpdatedAt));
-        // Count raw entries: the decoder drops invalid ones, which would end paging early.
         const entries = decodeJsonArray(raw);
         if (
           page * pageSize >= limit ||
@@ -831,7 +813,6 @@ export const make = Effect.gen(function* () {
       );
     }),
     createMergeRequest: Effect.fn("GitLabCli.createMergeRequest")(function* (input) {
-      // A confined glab (Snap) has a private /tmp, so it cannot open the server's body file.
       const description = yield* fileSystem.readFileString(input.bodyFile).pipe(
         Effect.mapError(
           (cause) =>

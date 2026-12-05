@@ -25,13 +25,11 @@ export async function recoverFailedThreadDraft(message: QueuedThreadMessage): Pr
     context: source.context,
     attachments: [],
   });
-  // Recovery may exceed caps; preserve every file and leave trimming to the editor.
   appendComposerDraftAttachments(targetKey, attachmentsMissingFrom(targetKey, source.attachments), {
     restore: true,
   });
   await flushComposerDrafts();
   abortComposerDraftOperations(sourceKey);
-  // A paste still preparing can land in the source during the saves; move it with its reference.
   const sourceIds = new Set(source.attachments.map((attachment) => attachment.id));
   appendComposerDraftAttachments(
     targetKey,

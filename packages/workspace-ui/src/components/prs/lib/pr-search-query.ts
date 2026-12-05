@@ -1,20 +1,9 @@
-/**
- * The pull request list's search field, read the way a code host reads it.
- *
- * A typed query is split into the qualifiers the list understands — written
- * GitHub's way, `label:bug`, `-label:"needs design"`, `author:me`, `draft:true`,
- * `review:approved`, `status:success` — and the text that is left. The same
- * parse drives two things: the search the host is asked for (`hostSearchQuery`)
- * and the narrowing of the rows already on screen while that answer is on its
- * way (`matchesPrQualifiers`, `matchesPrText`).
- */
 import type { PullRequest } from '@solus/contracts/providers'
 import type { PrSearchChecks, PrSearchQualifiers, PrSearchQuery, PrSearchReview } from '@solus/client-core/pr-host-query'
 
 export { hostSearchQuery } from '@solus/client-core/pr-host-query'
 export type { PrSearchChecks, PrSearchQualifiers, PrSearchQuery, PrSearchReview }
 
-/** What `review:` takes, in GitHub's spelling and in the list's. */
 const REVIEW_VALUES = new Map<string, PrSearchReview>([
   ['approved', 'approved'],
   ['changes_requested', 'changes-requested'],
@@ -24,7 +13,6 @@ const REVIEW_VALUES = new Map<string, PrSearchReview>([
   ['none', 'none'],
 ])
 
-/** What `status:` (or `checks:`) takes. */
 const CHECKS_VALUES = new Map<string, PrSearchChecks>([
   ['success', 'passing'],
   ['passing', 'passing'],
@@ -32,8 +20,6 @@ const CHECKS_VALUES = new Map<string, PrSearchChecks>([
   ['failing', 'failing'],
 ])
 
-/** A run of non-space characters where a quoted stretch stays whole, so
- *  `label:"needs design"` is one token. */
 const QUERY_TOKEN = /(?:[^\s"]|"[^"]*")+/g
 const MAX_QUALIFIER_VALUES = 10
 const MAX_QUALIFIER_LENGTH = 200
@@ -42,7 +28,6 @@ function qualifierValue(raw: string): string {
   return raw.replaceAll('"', '').trim()
 }
 
-/** `label:a,b` is GitHub's OR; a quoted value is one name whatever it holds. */
 function splitQualifierList(raw: string): string[] {
   if (/^\s*"[^"]*"\s*$/.test(raw)) {
     const whole = qualifierValue(raw)
@@ -58,13 +43,6 @@ function boundedNames(names: string[]): string[] {
     .filter((name) => name.length > 0)
 }
 
-/**
- * Split a typed query into qualifiers and text.
- *
- * An unknown key is read as a namespaced label — `size:XXL`, `area:web` — which
- * is what someone typing one almost always means. Quoting is the way back to
- * plain text, and a known key with a value it does not take stays text too.
- */
 export function parsePrSearchQuery(raw: string): PrSearchQuery {
   const text: string[] = []
   const labels: string[][] = []
@@ -82,11 +60,6 @@ export function parsePrSearchQuery(raw: string): PrSearchQuery {
   return { text: text.join(' '), qualifiers }
 }
 
-/**
- * One `key:value` token. A non-label qualifier is written straight onto
- * `qualifiers`; labels are handed back for the caller to collect. Null means
- * the token is not a qualifier this list takes, and stays text.
- */
 function readQualifier(
   name: string,
   rawValue: string,
@@ -123,7 +96,6 @@ function readQualifier(
       return none
     }
     default:
-      // A pasted link is not a label: `https://…` would otherwise become one.
       if (value.startsWith('/')) return null
       return labelsOf(
         splitQualifierList(rawValue).map((part) => (part.includes(':') ? part : `${name}:${part}`)),
@@ -137,13 +109,6 @@ function labelsOf(names: string[], negated: boolean): { labels: string[]; negate
   return labels.length > 0 ? { labels, negated } : null
 }
 
-/**
- * Whether a row already on screen satisfies the typed qualifiers. `viewer` is
- * the login `author:me` resolves to for this row's host.
- *
- * `status:` is left out: whether checks pass is the host's answer alone, and a
- * row whose checks have not loaded yet must not vanish while it is asked.
- */
 export function matchesPrQualifiers(
   pr: PullRequest,
   qualifiers: PrSearchQualifiers,
@@ -165,8 +130,6 @@ export function matchesPrQualifiers(
   return true
 }
 
-/** Free text over the fields a row shows: number, title, repository, branch,
- *  author. What the page narrows by until the host has answered. */
 export function matchesPrText(pr: PullRequest, text: string): boolean {
   const needle = text.trim().toLowerCase()
   if (needle.length === 0) return true
@@ -175,11 +138,6 @@ export function matchesPrText(pr: PullRequest, text: string): boolean {
     .includes(needle)
 }
 
-/**
- * How well a row answers the searched text, as a number to order by. Coarse on
- * purpose: "this is the one", "this mentions it", and "the host says so" —
- * GitHub also matches bodies and comments, which the row does not show.
- */
 export function scorePrMatch(pr: PullRequest, text: string): number {
   const needle = text.trim().toLowerCase()
   if (needle.length === 0) return 0
@@ -198,7 +156,6 @@ export function scorePrMatch(pr: PullRequest, text: string): number {
   return 10
 }
 
-/** Most convincing first, most recently updated among equals. */
 export function rankPrMatches(prs: readonly PullRequest[], text: string): PullRequest[] {
   if (text.trim().length === 0) return [...prs]
   return prs.toSorted((left, right) =>

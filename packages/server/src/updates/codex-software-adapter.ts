@@ -60,7 +60,6 @@ function verifyCodexProtocol(binary: string, env: NodeJS.ProcessEnv): Promise<vo
       outcome = error
       clearTimeout(timer)
       child.stdin.end()
-      // Only this probe's captured child is stopped. No active agent is touched.
       child.kill()
       killTimer = setTimeout(() => { child.kill('SIGKILL') }, 1000)
       killTimer.unref?.()
@@ -82,7 +81,7 @@ function verifyCodexProtocol(binary: string, env: NodeJS.ProcessEnv): Promise<vo
             const problem = codexVersionProblem(response.data.result.userAgent)
             return finish(problem ? new Error(problem) : null)
           }
-        } catch { /* A non-protocol line is not an initialization response. */ }
+        } catch {  }
       }
     })
     child.once('close', () => {

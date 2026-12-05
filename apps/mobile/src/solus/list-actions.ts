@@ -25,7 +25,6 @@ import {
   solus,
 } from "./runtime";
 
-/** A pin changes the pins a whole read lists; every other action changes only session records. */
 async function change(
   thread: EnvironmentThreadShell,
   operation: () => Promise<void>,

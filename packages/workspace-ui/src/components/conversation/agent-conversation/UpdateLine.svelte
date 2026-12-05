@@ -6,23 +6,14 @@
   import MessageHoverRail from "../MessageHoverRail.svelte";
   import { agentConversationMeta } from "./agent-conversation-meta.store.svelte";
 
-  /**
-   * What a session this conversation started did, when its turn ends: the
-   * session chip, then the rest of the sentence, which the session wrote for
-   * the person: "Mobile finished the offline queue." It costs no turn of this
-   * conversation's model (docs/plans/meta-thread.md). The chip opens the
-   * session. It reads, moves in, and shows its time as a reply does.
-   */
   interface Props {
     line: UpdateLine;
-    /** The id of the row: the message rail jumps to it. */
     messageId: string;
     timestamp: number;
     skipMotion?: boolean;
   }
   let { line, messageId, timestamp, skipMotion = false }: Props = $props();
 
-  // The session's name as it reads now, when its agent card has loaded it.
   const meta = $derived(agentConversationMeta.metaFor(line.sessionId));
   const title = $derived(meta?.customTitle || meta?.slug || line.title);
 </script>

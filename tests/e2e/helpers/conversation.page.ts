@@ -1,10 +1,8 @@
 import type { Page } from '@playwright/test'
 
-// Scope interactions to the workspace shell to avoid ambiguous portalled controls.
 const ACTIVE_SHELL = '.workspace-shell'
 const ACTIVE_TAB = `${ACTIVE_SHELL} .tab-slot:not(.tab-hidden)`
 
-/** Interactions with the message input and conversation thread. */
 export class ConversationPage {
   constructor(readonly page: Page) {}
 
@@ -24,7 +22,6 @@ export class ConversationPage {
   }
 
   async waitForResponse(timeout = 10_000) {
-    // Wait until the active tab has at least one assistant message with non-empty text.
     await this.page.waitForFunction(
       (sel) => {
         const msgs = document.querySelectorAll(sel)

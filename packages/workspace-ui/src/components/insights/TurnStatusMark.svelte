@@ -2,7 +2,6 @@
   import DotMatrix from "../ui/DotMatrix.svelte";
   import type { TurnStatusMark } from "./lib/turn-status";
 
-  /** A turn's status mark at the start of its row: the sidebar's own marks, named for a reader. */
   let { mark }: { mark: TurnStatusMark } = $props();
   const Icon = $derived(mark.visual.kind === "glyph" ? mark.visual.component : null);
 </script>

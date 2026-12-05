@@ -5,19 +5,12 @@
   import { conversationViewStates } from "./lib/conversation-view-state.svelte";
   import { mountedConversationTabIds } from "./lib/conversation-pool";
 
-  /**
-   * The conversations of the open tabs, one on screen and the few most recent
-   * mounted but hidden, so moving between them is instant. An older one
-   * unmounts and releases its older history; its view state brings back what
-   * the reader left open and where.
-   */
   let {
     active,
     surfaceVisible = active,
     showActions = true,
     bandAbove = true,
   }: {
-    /** This pool's shell is the one on screen. An inactive pool mounts nothing. */
     active: boolean;
     surfaceVisible?: boolean;
     showActions?: boolean;
@@ -48,8 +41,6 @@
 
   $effect(() => {
     if (!retainedTabId) return;
-    // Let the incoming view show its loading state if the host takes longer
-    // than a normal switch.
     const timeout = setTimeout(() => { presentedTabId = null; }, 800);
     return () => clearTimeout(timeout);
   });
@@ -64,7 +55,6 @@
     if (next.length === previous.length && next.every((tabId, index) => tabId === previous[index])) return;
     mountedTabIds = next;
     untrack(() => {
-      // A conversation still on screen in the split pane keeps its history.
       const splitSession = session.chatSurfaceTabId ? session.sessionFor(session.chatSurfaceTabId) : undefined;
       for (const tabId of previous) {
         if (next.includes(tabId) || !session.tabs[tabId]) continue;
@@ -80,9 +70,6 @@
     {#if mountedTabIds.includes(tabId)}
       {@const isActiveTab = tabId === session.activeTabId}
       {@const isPreparing = isActiveTab && retainedTabId !== null}
-      <!-- The incoming transcript needs the full pane size to restore its
-           scroll position. Keep the outgoing one in that same grid cell until
-           the incoming one can paint. Only the active view can take input. -->
       <div
         class="tab-slot col-start-1 row-start-1 flex h-full min-h-0 flex-col [contain-intrinsic-size:auto_62.5rem] [content-visibility:auto]"
         class:tab-hidden={!isActiveTab && tabId !== retainedTabId}

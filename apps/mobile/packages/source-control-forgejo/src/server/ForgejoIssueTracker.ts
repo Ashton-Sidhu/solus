@@ -1,8 +1,3 @@
-/**
- * Forgejo's issue tracker over `ForgejoCli.api`, which resolves the server and login from the
- * checkout's remote. Forgejo pages by number and announces a next page in a `Link` header the
- * CLI surfaces on stderr, so every cursor here is the next page number.
- */
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -57,9 +52,7 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
-/** Forgejo's own ceiling on a page, which a self-hosted server may lower. */
 const PAGE_SIZE = 50;
-/** How many pages of a listing with no cursor of its own are read before giving up on the rest. */
 const MAX_PAGES = 10;
 
 const INVOLVEMENT_PARAM: Record<Exclude<IssueInvolvement, "all">, string> = {
@@ -95,11 +88,6 @@ function reasonFor(error: ForgejoCli.ForgejoCliError): IssueTrackerError["reason
   }
 }
 
-/**
- * What the signed-in account may do. Forgejo reports push access on the repository, and an
- * issue's author may edit and close their own; an archived repository takes everything away, and
- * a locked issue takes commenting away from anyone without push.
- */
 function permissions(
   repository: typeof ForgejoIssueRepository.Type,
   issue: typeof ForgejoIssue.Type,
@@ -188,7 +176,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
         Effect.map((rows) => rows ?? []),
       );
 
-    /** One page of a listing, and whether Forgejo's `Link` header announced another. */
     const readPage = <A>(
       target: Target,
       operation: string,
@@ -228,7 +215,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
     const getRepository = (target: Target, operation: string) =>
       read(target, operation, { path: repoPath(target.scope) }, ForgejoIssueRepository);
 
-    /** The issue as the API addresses it, or a not-found for a key that names no number. */
     const issueTarget = (
       operation: string,
       input: Target & { readonly key: string },
@@ -241,14 +227,12 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
 
     const getIssue = (target: Target, operation: string, path: string) =>
       read(target, operation, { path }, ForgejoIssue).pipe(
-        // The issues API answers for a pull request's number too; that is not an issue here.
         Effect.filterOrFail(
           (issue) => !issue.pull_request,
           () => notFound(operation),
         ),
       );
 
-    /** Every page of a listing the caller gets no cursor for, up to `MAX_PAGES`. */
     const readEveryPage = Effect.fn("ForgejoIssueTracker.readEveryPage")(function* <A>(
       target: Target,
       operation: string,
@@ -264,10 +248,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       return rows;
     });
 
-    /**
-     * Labels are written by id, so names are resolved against the repository's own, page by page
-     * until each is found. A name the repository lacks refuses the write rather than dropping it.
-     */
     const labelIds = Effect.fn("ForgejoIssueTracker.labelIds")(function* (
       target: Target,
       operation: string,
@@ -293,7 +273,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       return [...ids.values()];
     });
 
-    /** `/comments` takes no page and answers with every comment, so the pages are cut here. */
     const commentsPage = (
       target: Target,
       operation: string,
@@ -328,17 +307,14 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
         }),
       );
 
-    /** Pull requests the timeline shows citing this issue, each read once for its state. */
     const linkedPullRequests = (
       target: Target,
       timeline: ReadonlyArray<typeof ForgejoTimelineEntry.Type>,
     ): Effect.Effect<ReadonlyArray<IssueLinkedPullRequest>, IssueTrackerError> => {
-      // A reference may come from another repository, which is where that pull request is read.
       const cited = new Map<string, { readonly repository: string; readonly number: number }>();
       for (const entry of timeline) {
         if (entry.type !== "pull_ref" || !entry.ref_issue?.pull_request) continue;
         const named = entry.ref_issue.repository?.full_name;
-        // The scope may carry the server's mount path in front of the same repository.
         const repository =
           named === undefined || target.scope.endsWith(`/${named}`) ? target.scope : named;
         cited.set(`${repository}#${entry.ref_issue.number}`, {
@@ -374,7 +350,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
                     ? ("closed" as const)
                     : ("open" as const),
                 isDraft: pull.draft ?? false,
-                // Forgejo's timeline cites the pull request without saying whether it closes the issue.
                 closesIssue: false,
               },
             ]),
@@ -411,7 +386,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
           params.set(INVOLVEMENT_PARAM[input.involvement], input.viewer);
         }
         if (input.assignee !== undefined) params.set("assigned_by", input.assignee);
-        // `assigned_by` names one person, so "assigned to me" is kept here beside a named assignee.
         const alsoAssignedTo =
           input.involvement === "assigned" && input.assignee !== undefined
             ? input.viewer.toLowerCase()
@@ -426,7 +400,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
         return {
           items: rows
             .flatMap((issue) => (issue.pull_request ? [] : [forgejoIssue(issue)]))
-            // Forgejo documents `labels` as matching any of them; every one is what was asked.
             .filter(
               (issue) =>
                 labels.every((label) => issue.labels.some((carried) => carried.name === label)) &&
@@ -523,7 +496,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       update: (input) =>
         Effect.all([
           issueTarget("update", input),
-          // Resolved before anything is written, so an unknown label changes nothing.
           input.labels === undefined ? Effect.void : labelIds(input, "update", input.labels),
         ]).pipe(
           Effect.flatMap(([{ path }, labels]) =>
@@ -591,7 +563,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
               `${repoPath(input.scope)}/issue_templates`,
               ForgejoIssueTemplate,
             ),
-            // A repository with no config leaves the blank issue where Forgejo puts it.
             read(
               input,
               "listTemplates",

@@ -59,31 +59,19 @@
   import WorkspaceRecentRow from "./WorkspaceRecentRow.svelte";
   import type { AppManageSection, RouteParams } from "../../contexts/workspace/routing/route-registry";
 
-  /** The route names the tab a link opens on (`/folio/apps`); the cloud console mounts the page with no route. */
   let { params }: { params?: RouteParams["folio"] } = $props();
 
   const session = getSurfaceContext();
-  // The ledger is mounted by the workspace and by the cloud console alike
-  // (docs/plans/cloud-console-native-pages.md §9). The sessions a card leads
-  // back to, the split opens, the catalog's history, and the page's close
-  // need a workspace.
   const workspace = session.workspace;
   const shell = getClientShellContext();
 
-  // A console page is open for as long as it is mounted.
   const open = $derived(workspace?.router.at("folio") ?? true);
 
-  // ── Data ──
-  // The Workspace is global: every work from every project, never scoped to
-  // one. Plans are session artifacts and stay with their sessions.
-  // Local works and the selected organization's (organization-scope §2).
   const worksList: WorkListing[] = $derived(
     session.worksStore.visibleWorks.filter(
       (w) => session.worksStore.pendingWorkDelete?.id !== w.id,
     ),
   );
-  // A work belongs to the project its host and folder name; a work outside
-  // every known project still shows, under its own folder.
   const allItems: WorkspaceItem[] = $derived(
     buildWorkspaceItems(worksList, {
       keyOf: (work) => {
@@ -96,8 +84,6 @@
       awaitsMe: (workId) => !!session.worksStore.reviews.inboxItem(workId),
     }),
   );
-  // The apps of every connected host (docs/plans/apps.md §9). A project is
-  // named as the works name it, so one Project filter serves every tab.
   $effect(() => appsStore.watch());
   const appItems: WorkspaceAppItem[] = $derived(
     buildWorkspaceAppItems(appsStore.rows, {
@@ -106,17 +92,11 @@
       optionsFor: (projectKeys) => session.projectOptionsFor(projectKeys),
     }),
   );
-  // The four groups (docs/workspace-page.md): the reader's own works, the
-  // works other people shared with them, the sessions other people shared
-  // with them — the ones in this person's list with a role below owner — and
-  // the apps on their hosts.
   const ledger = new WorkspaceLedger({
     works: () => allItems,
     sessions: () => sessionListStore.sessionsInOrganization(serversStore.activeOrganizationId),
     apps: () => appItems,
   });
-  // The Apps tab is in the route, so a link and the palette open it. The other
-  // tabs are the page's own state.
   $effect(() => {
     const routed = params?.tab;
     untrack(() => {
@@ -126,7 +106,6 @@
   });
   function selectTab(next: WorkspaceTab) {
     ledger.tab = next;
-    // The route changes only when the page moves to the Apps tab or away from it.
     if (workspace?.router.destination.name === "folio" && (params?.tab === "apps") !== (next === "apps")) {
       workspace.router.navigate({ name: "folio", params: next === "apps" ? { tab: "apps" } : {} }, { replace: true });
     }
@@ -147,7 +126,6 @@
     void appsStore.loadAll();
   }
 
-  // ── View state ──
   let searchEl: HTMLInputElement | null = $state(null);
   let scrollEl: HTMLDivElement | null = $state(null);
   let itemContextMenu = $state<{
@@ -156,16 +134,8 @@
     y: number;
   } | null>(null);
 
-  /** The hover peek — the ledger's only preview. It is deliberately not the
-   *  selection: peeking must never lose your place in a 400-card ledger. */
   const peek = new PeekHover();
 
-  // ── The stacked rung ──
-  // The grid reflows in CSS, but two decisions here are not expressible as a
-  // container query: whether a tap previews or opens, and which shell the
-  // peek takes — the peek is portalled to the body, so no container query
-  // reaches it. Both read the page's own box, at the same 30rem the
-  // stylesheet uses, so the layout and the behaviour cannot disagree.
   let rootEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
   $effect(() => {
@@ -173,7 +143,6 @@
     return observePaneWidth(rootEl, (width) => (paneWidth = width));
   });
   const stacked = $derived(isStackedPane(paneWidth));
-  /** Names for the sessions the cards link back to. */
   const sessionLabels = new SessionLabels();
 
   $effect(() => {
@@ -184,8 +153,6 @@
       ledger.resetSelection();
       peek.close();
       load();
-      // The shared tabs name who a record came from; the organization's
-      // people are read once and kept.
       if (serversStore.activeOrganizationId) void sharesStore.loadDirectory().catch(() => {});
       blurActiveTextInputOnMobile();
       if (!runtime.shouldSuppressFocus) {
@@ -202,15 +169,12 @@
     }),
   );
 
-  // A work's share list changed on some host: its card's share line reads the
-  // listing, so the listing is read again. The works themselves are unchanged.
   $effect(() =>
     subscribeAllHosts("share.changed", (_serverId, change) => {
       if (open && change.resource.kind === "work") void session.worksStore.loadAll();
     }),
   );
 
-  // ── Selection bookkeeping ──
   $effect(() => {
     void ledger.filter.type;
     void ledger.filter.pinnedOnly;
@@ -237,10 +201,6 @@
     });
   });
 
-  // Only the cards that are actually rendered are looked up — the ledger pages
-  // in 80 at a time, so scrolling resolves the next batch rather than the whole
-  // history up front.
-  /** The host that owns an artifact's origin session: the work's owner host. */
   function originServerId(item: WorkspaceItem): string | null {
     return session.worksStore.hostFor(item.id);
   }
@@ -254,13 +214,10 @@
     );
   });
 
-  /** "Solus Cloud" when the artifact lives on the workspace service. */
   function homeLabel(item: WorkspaceItem): string | null {
     return serversStore.cloudHomeLabel(session.worksStore.hostFor(item.id));
   }
 
-  /** What to call the session an artifact came from. A session open in a tab
-   *  knows its own name; the index answers for everything else. */
   function originLabel(item: WorkspaceItem): string | null {
     if (!item.sessionId) return null;
     return (
@@ -269,14 +226,10 @@
     );
   }
 
-  /** The card the keyboard cursor is on — what the peek anchors to when it is
-   *  opened or moved from the keyboard. */
   function selectedCardEl(): HTMLElement | null {
     return scrollEl?.querySelector<HTMLElement>('[data-selected="true"]') ?? null;
   }
 
-  // An open peek follows the cursor: the same card, new contents, no delay and
-  // no second animation.
   $effect(() => {
     void ledger.selectedIndex;
     if (!untrack(() => peek.open)) return;
@@ -286,13 +239,6 @@
     });
   });
 
-  // Scroll, click, or any keypress dismisses the card immediately — except the
-  // keys that drive it: ⇧ pins it, and the arrows swap its contents.
-  //
-  // The card only. The sheet has buttons, and a tap's mousedown lands before
-  // its click: dismissing here would unmount the sheet under the finger and
-  // the Open, Pin and Delete clicks would fire on nothing. The sheet owns its
-  // own ways out — the backdrop, Escape, and those buttons.
   $effect(() => {
     if (!peek.open || stacked) return;
     const onKey = (e: KeyboardEvent) => {
@@ -313,19 +259,13 @@
   });
 
   function handleLedgerScroll() {
-    // The card again, not the sheet: the sheet's backdrop covers the ledger,
-    // so the only scroll that reaches here while it is up is the ledger's own
-    // scroll-into-view of the card just tapped — which must not dismiss it.
     if (!stacked) peek.close();
     const el = scrollEl;
     if (!el) return;
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 400) ledger.renderMore();
   }
 
-  // ── Keyboard ──
   useScope("workspace", { active: () => open });
-  // Escape closes the peek before it closes the page — dismissing what is on
-  // top is what Escape means here.
   useKeybinding(
     "workspace.close",
     () => {
@@ -375,7 +315,6 @@
   useKeybinding("workspace.tab-shared-sessions", () => selectTab("shared-sessions"), { enabled: () => open });
   useKeybinding("workspace.tab-apps", () => selectTab("apps"), { enabled: () => open });
 
-  // ── Actions ──
   function close() {
     workspace?.router.close("folio");
   }
@@ -398,9 +337,6 @@
     }
   }
 
-  /** The origin session beside the ledger rather than in place of it. Resuming
-   *  in the background hands back the tab without stealing the pane, so the
-   *  Workspace stays put and the conversation opens as its companion. */
   async function openSessionInSplit(item: WorkspaceItem) {
     if (!item.sessionId || !workspace) return;
     const work = item.work;
@@ -429,7 +365,6 @@
     if (resumed) workspace.openChatSurface(resumed.id);
   }
 
-  /** A shared session opens where it runs, as a tab; the console shows its record. */
   async function openSharedSession(item: WorkspaceSessionItem) {
     if (!workspace) {
       shell.openResource({ kind: "session", sessionId: item.sessionId, serverId: item.serverId });
@@ -454,12 +389,10 @@
     }
   }
 
-  /** An app opens as the destination, in place of the page. */
   function openApp(item: WorkspaceAppItem) {
     workspace?.openApp(item.serverId, item.slug, "leading");
   }
 
-  /** The Manage page of an app opens as the destination too, on the section a problem leads to. */
   function manageApp(item: WorkspaceAppItem, section?: AppManageSection) {
     workspace?.openAppManage(item.serverId, item.slug, section, "leading");
   }
@@ -468,7 +401,6 @@
     void session.worksStore.setPinned(item.id, !item.pinned);
   }
 
-  /** The Share dialog pushes a Local work into the window's organization (docs/plans/host-sharing.md §2); signed out, the item says to sign in. */
   function canShare(item: WorkspaceItem): boolean {
     const serverId = session.worksStore.hostFor(item.id);
     return !!serverId && (!accountStore.isSignedIn || sharesStore.canShareFrom(serverId, "work"));
@@ -478,19 +410,15 @@
     if (serverId) void sharesStore.open({ serverId, resource: { kind: "work", id: item.id }, title: item.title });
   }
 
-  /** Who has the work open now, from its host's room. */
   function workPresence(workId: string): PresencePerson[] {
     const serverId = session.worksStore.hostFor(workId);
     return serverId ? presenceStore.peopleFocusedOn(serverId, { kind: "work", workId }) : [];
   }
 
-  /** Who is in a shared session now, from its host's room. */
   function sessionPresence(item: WorkspaceSessionItem): PresencePerson[] {
     return presenceStore.peopleFocusedOn(item.serverId, { kind: "session", sessionId: item.sessionId });
   }
 
-  /** Everyone present in the records a tab holds, each person once: the
-   *  strip shows a shared tab's activity before the reader opens it. */
   function presentIn(which: WorkspaceTab): PresencePerson[] {
     const people = which === "shared-works"
       ? ledger.ownership.shared.flatMap((item) => workPresence(item.id))
@@ -501,7 +429,6 @@
     return people.filter((person) => !seen.has(person.userId) && seen.add(person.userId));
   }
 
-  /** The person a shared record belongs to, when the organization's directory names them. */
   function ownerOf(ownerKey: string) {
     return memberByKey(sharesStore.directory, ownerKey) ?? null;
   }
@@ -594,9 +521,6 @@
   />
 {/snippet}
 
-<!-- A quiet sentence-case label and its count, 30px tall. Each pins to the
-     top of the scroll area on an opaque background, so the current bucket is
-     always named, even 300 cards down. -->
 {#snippet groupHeader(label: string, count: number)}
   <span class="text-[13px] font-medium text-foreground/80">{label}</span>
   <span class="text-xs tabular-nums text-muted-foreground">{count}</span>
@@ -614,10 +538,6 @@
     <div class="flex min-h-0 flex-1">
       <div class="flex min-w-0 flex-1 flex-col">
         {#if stacked}
-          <!-- ── The record head ──
-               A phone has no crumb line: the drawer control is the way back to
-               everything else, the page names itself, and the counts the wide
-               head spends a sync chip on are stated as the fact they are. -->
           <div class="flex h-[60px] shrink-0 items-center gap-1.5 px-2.5">
             {#if frameChrome.openNavigationDrawer}
               <button
@@ -661,9 +581,6 @@
             <WorkspaceFilterControls {ledger} />
           </div>
         {:else}
-          <!-- ── Row 1: the page title, and the controls that act on the
-               window. It keeps one fixed top measure when the session sidebar
-               opens or closes. ── -->
           <div
             class="workspace-titlebar mx-auto flex w-full max-w-[72rem] shrink-0 items-center px-8 pt-[42px] pb-[13px] @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:px-4"
           >
@@ -676,14 +593,12 @@
             />
           </div>
 
-          <!-- ── Row 2: the four groups ── -->
           <div
             class="mx-auto w-full max-w-[72rem] shrink-0 px-8 @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:px-4"
           >
             {@render tabStrip()}
           </div>
 
-          <!-- ── Row 3: search · sort · filters · New ── -->
           <div
             class="mx-auto flex w-full max-w-[72rem] shrink-0 flex-wrap items-center gap-2 px-8 pt-2.5 pb-[14px] text-workspace-chrome @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:px-4"
           >
@@ -708,7 +623,6 @@
           </div>
         {/if}
 
-        <!-- ── Ledger ── -->
         <div
           bind:this={scrollEl}
           class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-5 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:w-0 mx-auto w-full max-w-[72rem] @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] px-8 @max-[44rem]:px-5 @max-[34rem]:px-4"
@@ -717,7 +631,6 @@
           tabindex="-1"
           onscroll={handleLedgerScroll}
         >
-          <!-- What the person opened last, above every tab's list; a search is about the list, so it steps aside. -->
           {#if !ledger.searching}
             <WorkspaceRecentRow history={personHistoryStore.entries()} works={allItems} apps={appItems} workHostOf={(workId) => session.worksStore.hostFor(workId)}
               machineIdOf={(serverId) => personHistoryStore.machineIdOf(serverId)} isDark={session.settings.isDark} onOpenWork={(item) => void openItem(item)} onOpenApp={openApp} />
@@ -784,8 +697,6 @@
               {/snippet}
             </PageEmpty>
           {:else}
-            <!-- A pinned item is *moved* here, not copied: its date group's
-                 count drops accordingly and no title appears twice. -->
             {#if ledger.grouped.pinned.length > 0}
               <div class="sticky top-0 z-[1] flex h-[30px] items-center gap-2 bg-background px-1">
                 <button
@@ -841,8 +752,6 @@
               </div>
             {/each}
 
-            <!-- Cards still on their way in: only at the true tail of the
-                 ledger, where more items would actually appear. -->
             {#if backgroundLoading && !ledger.searching && !ledger.hasMoreRows}
               <div class="grid grid-cols-3 gap-3 pt-1 @max-[48rem]/pane:grid-cols-2 @max-[30rem]/pane:grid-cols-1" aria-hidden="true">
                 {#each Array(3) as _, i (i)}
@@ -883,10 +792,6 @@
       />
     {/if}
 
-    <!-- The preview: a transient card over the row, never a reserved column.
-         On a stacked pane it is the same card raised as a sheet, because there
-         the tap that would have opened the artifact previews it instead — so
-         the sheet is where Open actually lives. -->
     {#if peek.item && stacked}
       <WorkspacePeek
         item={peek.item}
@@ -938,8 +843,6 @@
 <style>
   .workspace-root {
     overflow: hidden;
-    /* Query container so the head and filter row respond to the pane's own
-       width (a split pane or mobile web), not the viewport. */
     container: workspace-page / inline-size;
   }
 

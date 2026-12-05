@@ -159,8 +159,6 @@ export function useThreadScreenData({
     solus.threadList.facts().states.get(listKey) ?? listed?.state,
   );
   const busy = isSessionBusyStatus(meta.status);
-  // The host says this person has not connected the session's agent: Send
-  // connects first, with the seat sign-in `/login` runs (design D1).
   const machine = useHostMachine(hostId);
   const seatProvider = seatProviderSchema.safeParse(meta.run.provider);
   const connectToSend = seatProvider.success && controller.mayDrive &&
@@ -216,8 +214,6 @@ export function useThreadScreenData({
   const showingDraft = isDraft && !meta.pendingText && !feedSummary.hasUserMessage;
   const detailRef = useMemo(() => ({ environmentId, threadId }), [environmentId, threadId]);
   const key = scopedThreadKey(environmentId, threadId);
-  // A first prompt can already be on screen while its files save. Keep its
-  // recoverable draft separate from text entered in the live thread.
   const inputKey = showingDraft ? draftKey ?? `draft:${key}` : key;
   const chooseDraftContext = (environment: boolean) => {
     firstPromptEditor.current?.blur();
@@ -300,7 +296,6 @@ export function useThreadScreenData({
       }
     }
     let ok = false;
-    // No `finally`: React Compiler cannot lower it.
     try {
       const { files, error } = await pick(isCurrent);
       if (isCurrent()) {
@@ -317,7 +312,6 @@ export function useThreadScreenData({
               ok = !error;
             }
           } else {
-            // The controller publishes the local tiles synchronously and owns the uploads.
             void controller.attach(files).catch(reportFailure);
             if (onPreviewReady) onPreviewReady();
             ok = !error;
@@ -340,7 +334,6 @@ export function useThreadScreenData({
       draft.attachments.length;
   };
   const openQuestion = meta.questions.find(q => !q.expired && !hasOwnCard(q));
-  // Another person's question shows in a Solus panel: the reader cannot answer it, and the composer stays open to queue a message.
   const waitingQuestion = openQuestion && controller.requestWaitsOn(openQuestion) ? openQuestion : undefined;
   const question = waitingQuestion ? undefined : openQuestion;
   const isAsyncQuestion = question?.responseMode === "message";
@@ -636,7 +629,6 @@ export function useThreadScreenData({
         store.metaSnapshotOf().questions.some((question) => !question.expired && !controller.requestWaitsOn(question))
       )
         return null;
-      // Another person's card does not take the composer's text: the message queues after their turn.
       const permission = store.metaSnapshotOf().permissions.find((item) => !item.expired && !controller.requestWaitsOn(item));
       if (before) {
         if (permission && approval?.requestId !== permission.questionId) return null;
@@ -664,7 +656,6 @@ export function useThreadScreenData({
         text: draft.text.trim(),
         context: draft.context,
         attachments: draft.attachments,
-        // The host queues a message during another person's turn (docs/plans/provider-terms-compliance.md decision 3).
         dispatchMode: othersRunningTurn(store.metaSnapshotOf().status)
           ? "queue"
           : hostComposerDelivery(store.metaSnapshotOf().status, followUpBehavior, action),
@@ -836,7 +827,6 @@ export function useThreadScreenData({
     controller,
     draftKey: headerDraftKey,
     cwd: meta.run.workingDirectory,
-    /** The codebase of the run, else its project folder, names the place of the MCP switch. */
     codebaseId: meta.run.codebaseId,
     projectRoot: headerProjectRoot,
     projectName: draftTitle,

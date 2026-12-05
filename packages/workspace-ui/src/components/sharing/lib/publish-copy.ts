@@ -1,9 +1,5 @@
 import type { PublishOutcome, PublishStatus } from '../../../contexts/sharing/cloud-publication'
 
-/**
- * The words for an upload that did not finish (cloud-sharing.md §3), one
- * sentence per state, shared by the dialog and the Copy link toast.
- */
 export function publishProblemMessage(status: PublishStatus | PublishOutcome, kind: string, organizationName: string): string | null {
   switch (status.kind) {
     case 'offline':

@@ -13,7 +13,6 @@ export function signedFileUrl(relativeUrl: string, origin: string): URL {
   return url
 }
 
-/** Fetch only the issuing host's signed asset. The bridge receives the resulting bytes. */
 export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal): Promise<ArrayBuffer> {
   const response = await fetch(signedFileUrl(relativeUrl, origin), { signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
   if (response.status !== 200 || !response.body) {

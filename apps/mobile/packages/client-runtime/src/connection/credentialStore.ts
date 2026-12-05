@@ -23,7 +23,6 @@ export class ConnectionCredentialStore extends Context.Service<
 export const make = (service: ConnectionCredentialStore["Service"]) =>
   ConnectionCredentialStore.of(service);
 
-/** A store that lives only as long as its layer, for tests and other throwaway runtimes. */
 export const layerMemory = (initial: Iterable<readonly [string, ConnectionCredential]> = []) =>
   Layer.sync(ConnectionCredentialStore, () => {
     const stored = new Map(initial);

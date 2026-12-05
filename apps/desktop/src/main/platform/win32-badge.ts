@@ -1,10 +1,4 @@
-/**
- * The count Windows shows over the taskbar button (`setOverlayIcon`). Electron
- * cannot decode an SVG into a native image, so the badge is drawn as pixels: a
- * red disc with the count in a 3x5 pixel font, white, doubled for clarity.
- */
 
-/** Pixel rows of each glyph, three columns wide, top to bottom. */
 const GLYPHS = new Map<string, readonly string[]>(Object.entries({
   '0': ['111', '101', '101', '101', '111'],
   '1': ['010', '110', '010', '010', '111'],
@@ -19,17 +13,14 @@ const GLYPHS = new Map<string, readonly string[]>(Object.entries({
   '+': ['000', '010', '111', '010', '000'],
 }))
 
-/** The overlay is 16 points; this is its 2x source. */
 export const BADGE_PIXELS = 32
 const SCALE = 3
 const GAP = SCALE
 
-/** The badge text: the count, or `9+` above nine. */
 export function badgeLabel(count: number): string {
   return count > 9 ? '9+' : String(count)
 }
 
-/** BGRA pixels for `nativeImage.createFromBitmap`, BADGE_PIXELS square. */
 export function badgeBitmap(label: string): Buffer {
   const size = BADGE_PIXELS
   const pixels = Buffer.alloc(size * size * 4)
@@ -37,12 +28,11 @@ export function badgeBitmap(label: string): Buffer {
   const radius = size / 2
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // Coverage of the disc edge, for a smooth rim.
       const coverage = Math.min(1, Math.max(0, radius - Math.hypot(x - center, y - center)))
       const offset = (y * size + x) * 4
-      pixels[offset] = 0x4d // blue
-      pixels[offset + 1] = 0x48 // green
-      pixels[offset + 2] = 0xe5 // red
+      pixels[offset] = 0x4d
+      pixels[offset + 1] = 0x48
+      pixels[offset + 2] = 0xe5
       pixels[offset + 3] = Math.round(coverage * 255)
     }
   }

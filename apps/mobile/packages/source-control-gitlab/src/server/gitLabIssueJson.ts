@@ -1,10 +1,3 @@
-/**
- * Decoders for GitLab issues as `glab api` answers them. REST enums are decoded as plain strings
- * and normalized here, so a GitLab release that adds a state or a label action never fails a
- * whole payload; a row that cannot be read is skipped rather than failing its page.
- *
- * @module source-control-gitlab/server/gitLabIssueJson
- */
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -24,18 +17,15 @@ import type {
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
 
-/** GitLab's ceiling on `per_page`, which is what every bounded read asks for. */
 export const PAGE_SIZE = 100;
 
 const RawUserSchema = Schema.Struct({
-  /** GitLab writes an issue's assignees as numeric ids, so the id travels with the handle. */
   id: Schema.optional(Schema.Int),
   username: Schema.String,
   name: Schema.optional(Schema.NullOr(Schema.String)),
   avatar_url: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-/** `with_labels_details=true` returns label objects; hosts that ignore it still send names. */
 const RawLabelRefSchema = Schema.Union([
   Schema.String,
   Schema.Struct({
@@ -65,7 +55,6 @@ const RawNoteSchema = Schema.Struct({
   body: Schema.optional(Schema.NullOr(Schema.String)),
   author: Schema.optional(Schema.NullOr(RawUserSchema)),
   created_at: Schema.String,
-  /** True for the notes GitLab writes itself ("closed", "assigned to @x"), which are events. */
   system: Schema.optional(Schema.Boolean),
 });
 
@@ -74,7 +63,6 @@ const RawLabelEventSchema = Schema.Struct({
   action: Schema.String,
   created_at: Schema.String,
   user: Schema.optional(Schema.NullOr(RawUserSchema)),
-  /** Null once the label itself has been deleted, which leaves the event with no subject. */
   label: Schema.optional(Schema.NullOr(Schema.Struct({ name: Schema.optional(Schema.String) }))),
 });
 
@@ -85,7 +73,6 @@ const RawLinkedMergeRequestSchema = Schema.Struct({
   state: Schema.optional(Schema.NullOr(Schema.String)),
   draft: Schema.optional(Schema.Boolean),
   work_in_progress: Schema.optional(Schema.Boolean),
-  /** `full` is `group/project!12`, which is the only place the merge request names its project. */
   references: Schema.optional(
     Schema.NullOr(Schema.Struct({ full: Schema.optional(Schema.NullOr(Schema.String)) })),
   ),
@@ -97,7 +84,6 @@ const RawProjectLabelSchema = Schema.Struct({
   description: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-/** A row of `GET /projects/:id/templates/issues`, which names a template but carries none of it. */
 const RawTemplateEntrySchema = Schema.Struct({
   key: Schema.String,
   name: Schema.optional(Schema.NullOr(Schema.String)),
@@ -150,7 +136,6 @@ function toLabels(
 const OPEN: IssueState = { category: "open", name: "Open" };
 const CLOSED: IssueState = { category: "closed", name: "Closed" };
 
-/** GitLab has exactly the two states and records no reason for a close. */
 export const ISSUE_STATES: ReadonlyArray<IssueState> = [OPEN, CLOSED];
 
 function toSummary(raw: typeof RawIssueSchema.Type): TrackerIssueSummary {
@@ -160,7 +145,6 @@ function toSummary(raw: typeof RawIssueSchema.Type): TrackerIssueSummary {
     title: raw.title,
     url: raw.web_url,
     author: toActor(raw.author),
-    // GitLab calls the open one `opened`.
     state: raw.state?.trim().toLowerCase() === "closed" ? CLOSED : OPEN,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
@@ -173,7 +157,6 @@ function toSummary(raw: typeof RawIssueSchema.Type): TrackerIssueSummary {
 
 interface GitLabIssueList {
   readonly items: ReadonlyArray<TrackerIssueSummary>;
-  /** Rows GitLab returned, counted before decoding, so a skipped row cannot hide a next page. */
   readonly rawCount: number;
 }
 
@@ -191,7 +174,6 @@ interface GitLabIssueDetail extends TrackerIssueSummary {
   readonly body: string;
 }
 
-/** GitLab's GET /issues/:iid ignores `with_labels_details`, so the detail is read as an `iids[]` list. */
 export function decodeIssueDetailListJson(
   raw: string,
 ): Result.Result<GitLabIssueDetail | null, DecodeFailure> {
@@ -200,7 +182,6 @@ export function decodeIssueDetailListJson(
   );
 }
 
-/** The ids of the users a `/users?username=` lookup answered with: one, or none. */
 export function decodeUserIdsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<number>, DecodeFailure> {
@@ -218,10 +199,6 @@ export function decodeCreatedIssueJson(
   return Result.map(decodeIssue(raw), (issue) => ({ number: issue.iid, url: issue.web_url }));
 }
 
-/**
- * The events GitLab records as notes of its own. A label note names its labels by id ("added ~7
- * label"), which is why labellings come from `/resource_label_events` instead and are dropped here.
- */
 function toSystemEvent(
   body: string,
 ): { readonly kind: IssueEventKind; readonly detail: string | null } | null {
@@ -244,19 +221,13 @@ function toSystemEvent(
     return { kind: "referenced", detail: trimmed(text.slice("mentioned in ".length)) };
   }
   if (text.startsWith("changed title")) {
-    // GitLab marks the new title with its own inline-diff braces.
     return { kind: "renamed", detail: trimmed(/\{\+(.+)\+\}/.exec(text)?.[1]) };
   }
   return null;
 }
 
-// The path class excludes the sigil, so matching is linear on any input.
 const MENTION = /^(?:merge request ([\w.\-/]*)!|issue ([\w.\-/]*)#)([1-9]\d*)$/;
 
-/**
- * Where a "mentioned in merge request !12" note came from, addressed from the issue's own web URL
- * so a self-managed host under a subpath resolves. A commit, epic or snippet mention gets none.
- */
 export function withMentionReference(
   event: IssueEvent,
   issueUrl: string,
@@ -270,7 +241,6 @@ export function withMentionReference(
   const [, mergeRequestPath, issuePath, digits] = match;
   const isMergeRequest = mergeRequestPath !== undefined;
   const path = mergeRequestPath ?? issuePath ?? "";
-  // A project in the same namespace is named by its path alone.
   const repository =
     path === "" ? scope : path.includes("/") ? path : `${scope.replace(/[^/]*$/, "")}${path}`;
   const base = projectUrl.slice(0, projectUrl.length - scope.length);
@@ -291,7 +261,6 @@ interface GitLabIssueNotes {
   readonly rawCount: number;
 }
 
-/** One page of notes, split into what people wrote and what GitLab wrote about the issue. */
 export function decodeIssueNotesJson(raw: string): Result.Result<GitLabIssueNotes, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) => {
     const comments: IssueComment[] = [];
@@ -305,7 +274,6 @@ export function decodeIssueNotesJson(raw: string): Result.Result<GitLabIssueNote
         const event = toSystemEvent(body);
         if (event === null) continue;
         events.push({
-          // Notes and label events are numbered separately, so each carries where it came from.
           id: `note-${value.id}`,
           kind: event.kind,
           actor: toActor(value.author),
@@ -355,7 +323,6 @@ function toPullRequestState(value: string | null | undefined): PullRequestState 
     case "closed":
       return "closed";
     default:
-      // `locked` is an open merge request whose discussion is locked.
       return "open";
   }
 }
@@ -409,11 +376,6 @@ export function decodeProjectLabelsJson(
   );
 }
 
-/**
- * The people with access to the project as assignees. GitLab addresses an assignment by numeric
- * id and by nothing else, so a member it named no id for is dropped rather than offered under a
- * handle the write would discard.
- */
 export function decodeProjectMembersJson(
   raw: string,
 ): Result.Result<ReadonlyArray<IssueAssigneeCandidate>, DecodeFailure> {
@@ -445,7 +407,6 @@ export function decodeTemplateEntriesJson(
   );
 }
 
-/** One template's own answer is the markdown a description starts out as; GitLab adds nothing else. */
 export function decodeTemplateJson(
   entry: GitLabTemplateEntry,
   raw: string,
@@ -461,11 +422,6 @@ export function decodeTemplateJson(
   }));
 }
 
-/**
- * Awards on every note of the issue, shaped like the merge request query so its decoder answers
- * for both: `mergeRequest` is an alias for the issue field. GitLab's `Issue` type has no
- * `awardEmoji`, so the issue's own awards are read from REST `award_emoji` instead.
- */
 export const ISSUE_AWARD_EMOJI_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!, $cursor: String) {
   currentUser { username }
   project(fullPath: $fullPath) {

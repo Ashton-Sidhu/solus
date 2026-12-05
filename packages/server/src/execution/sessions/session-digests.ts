@@ -17,49 +17,34 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('SessionDigests', 'session-digests.ts')
 
-/** While a turn runs, a digest is written, and its readers told, at most this often. */
 export const DIGEST_WRITE_INTERVAL_MS = 5_000
 
 export interface SessionDigestsDeps {
   load(sessionId: string): Promise<SessionDigest | null>
   write(digest: SessionDigest): Promise<void>
-  /** Tell the readers of the session, and of each session above it, to read its tree again. */
   announce(sessionId: string): void
   subagentChanged?(sessionId: string, agent: DigestSubagent): void
   now?: () => number
 }
 
-/** When a change is written: at once, within DIGEST_WRITE_INTERVAL_MS, or with the next write. */
 type When = 'now' | 'soon' | 'none'
 type EventOf<T extends NormalizedEvent['type']> = Extract<NormalizedEvent, { type: T }>
 
 interface LiveDigest {
   digest: SessionDigest
-  /** The last thing said in the open turn; it becomes `lastReply` when the turn settles. */
   reply: string | null
   timer: ReturnType<typeof setTimeout> | null
   taskTools: Map<string, string>
 }
 
-/** The events a digest reads; every other event is passed by without a queue. */
 const READ_EVENTS = new Set<NormalizedEvent['type']>([
   'user_message', 'tool_call', 'tool_call_update', 'tool_call_complete', 'tool_result',
   'subagent_report', 'assistant_message', 'turn_settled',
   'background_task_started', 'background_task_progress', 'background_task_settled',
 ])
 
-/**
- * The one writer of each session's digest on the host that runs it
- * (docs/plans/session-digests.md). It reads the session's broadcast events, as
- * every provider emits them in the normalized shape, and each turn's
- * checkpoint. A digest is written when a turn starts, at most once every
- * DIGEST_WRITE_INTERVAL_MS while it runs, when it settles, and after each
- * checkpoint; never for a streamed token. With no turn running it is written at
- * once. Between turns it is not held in memory: the next change reads the row.
- */
 export class SessionDigests {
   private readonly live = new Map<string, LiveDigest>()
-  /** One change at a time per session, in the order the events came. */
   private readonly queues = new Map<string, Promise<void>>()
   private readonly now: () => number
 
@@ -67,7 +52,6 @@ export class SessionDigests {
     this.now = deps.now ?? Date.now
   }
 
-  /** Read one session event. An event sent to one client alone is a replay, not the session's own. */
   observe(sessionId: string, event: NormalizedEvent, to?: { only?: string }): void {
     if (to?.only || !READ_EVENTS.has(event.type)) return
     if (event.type === 'background_task_progress' && !event.workflow) return
@@ -92,15 +76,9 @@ export class SessionDigests {
     })
   }
 
-  /**
-   * A turn's checkpoint: what the session changed so far, and what this turn
-   * changed. One checkpoint holds all the repositories of the session
-   * (`turn-checkpoints.ts`), so it replaces the summary as a whole.
-   */
   checkpointed({ sessionId, changes, turn }: TurnCheckpointed): void {
     this.enqueue(sessionId, (live) => {
       live.digest.changes = changes
-      // The checkpoint is the turn's that started last before it was taken.
       const owner = live.digest.turns.findLast((candidate) => candidate.startedAt <= turn.endedAt)
       if (owner) {
         owner.changes = { filesChanged: turn.filesChanged, additions: turn.additions, deletions: turn.deletions }
@@ -110,7 +88,6 @@ export class SessionDigests {
     })
   }
 
-  /** What a turn cost, once its host priced it. It is the turn's that started last before the middle of the priced span. */
   costed({ sessionId, startedAt, endedAt, costUsd }: TurnCostRecorded): void {
     this.enqueue(sessionId, (live) => {
       const middle = (startedAt + endedAt) / 2
@@ -121,7 +98,6 @@ export class SessionDigests {
     })
   }
 
-    /** Wait for every queued change: for tests and a clean shutdown. */
   async settled(): Promise<void> {
     await Promise.all(this.queues.values())
   }
@@ -131,7 +107,6 @@ export class SessionDigests {
     const next = previous.then(async () => {
       const live = await this.liveDigest(sessionId)
       const when = change(live)
-      // Only a running turn has a burst of changes to wait out.
       if (when === 'now' || (when === 'soon' && !openTurn(live.digest))) await this.flush(sessionId, live)
       else if (when === 'soon') this.schedule(sessionId, live)
     }).catch((error) => {
@@ -168,7 +143,6 @@ export class SessionDigests {
     live.digest.updatedAt = this.now()
     await this.deps.write(live.digest)
     this.deps.announce(sessionId)
-    // Between turns the stored digest is the only copy.
     if (!openTurn(live.digest) && !live.digest.subagents.some((subagent) => subagent.status === 'running')) this.live.delete(sessionId)
   }
 }
@@ -195,7 +169,6 @@ function apply(live: LiveDigest, event: NormalizedEvent, at: number): When {
 function turnStarted(live: LiveDigest, event: EventOf<'user_message'>, at: number): When {
   const { turns } = live.digest
   const previous = openTurn(live.digest)
-  // A steer joins the turn it was sent into: that turn settles once, with its outcome.
   if (previous && event.delivery === 'steer') return 'none'
   if (previous) previous.settled = true
   turns.push({ id: event.clientPromptId ?? crypto.randomUUID(), startedAt: at, endedAt: at, settled: false, prompt: digestLine(event.text), toolCalls: [], changes: null })
@@ -204,7 +177,6 @@ function turnStarted(live: LiveDigest, event: EventOf<'user_message'>, at: numbe
   return 'now'
 }
 
-/** A sub-agent's own calls are the sub-agent's, not the turn's. */
 function toolCalled(live: LiveDigest, event: EventOf<'tool_call'>, at: number): When {
   if (event.parentToolUseId) return 'none'
   const turn = openTurn(live.digest)
@@ -281,7 +253,6 @@ function agentTaskSettled(live: LiveDigest, event: EventOf<'background_task_sett
   return 'now'
 }
 
-/** Claude streams a call's input after the call: the sub-agent's title is in it. */
 function subagentInputStreamed(live: LiveDigest, event: EventOf<'tool_call_update' | 'tool_call_complete'>): When {
   const subagent = event.toolId ? subagentOf(live.digest, event.toolId) : undefined
   if (!subagent || !event.toolInput || event.parentToolUseId) return 'none'
@@ -289,7 +260,6 @@ function subagentInputStreamed(live: LiveDigest, event: EventOf<'tool_call_updat
   return 'soon'
 }
 
-/** A sub-agent started in the background answers its launch at once and reports later. */
 function toolAnswered(live: LiveDigest, event: EventOf<'tool_result'>, at: number): When {
   const subagent = subagentOf(live.digest, event.toolUseId)
   if (!subagent || (event.parentToolUseId && !event.isSubagentReport) || event.isAsyncLaunch || subagent.status === 'stopped'
@@ -311,7 +281,6 @@ function replied(live: LiveDigest, event: EventOf<'assistant_message'>): When {
   return 'none'
 }
 
-/** A turn that did not complete stops the sub-agents still running in it. */
 function turnSettled(live: LiveDigest, event: EventOf<'turn_settled'>): When {
   const turn = openTurn(live.digest)
   if (turn) {
@@ -343,7 +312,6 @@ function subagentOf(digest: SessionDigest, toolId: string): DigestSubagent | und
   return digest.subagents.find((subagent) => subagent.id === toolId)
 }
 
-/** Buckets start at the turn's start, as the timeline's bars do, so a bucket never falls across two bars. */
 function countToolCall(turn: DigestTurn, at: number): void {
   const bucket = turn.startedAt + Math.floor(Math.max(0, at - turn.startedAt) / DIGEST_TOOL_BUCKET_MS) * DIGEST_TOOL_BUCKET_MS
   const last = turn.toolCalls.at(-1)

@@ -16,14 +16,12 @@
     visible = true,
     managed,
   }: {
-    /** The servers in the Settings host scope, the primary first (docs/plans/settings-scope.md). */
     serverIds: string[];
     store: HostRetentionStore;
     label: string;
     description: string;
     inputLabel: string;
     visible?: boolean;
-    /** The host policy's lock on this retention, on any of the servers. */
     managed?: ManagedSettingNote;
   } = $props();
   const states = $derived(serverIds.map((serverId) => store.states.get(serverId)));

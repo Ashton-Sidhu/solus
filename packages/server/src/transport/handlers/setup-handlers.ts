@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn as nodeSpawn, type ChildProcess } from 'c
 import { existsSync, mkdirSync, readdirSync } from 'fs'
 import { mkdir, readdir, rm } from 'fs/promises'
 import { homedir } from 'os'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
+import { basename, dirname, join } from 'path'
 import { z } from 'zod'
 import { AGENT_BIN, type AgentId, type CloneAuth, type CloneProtocol, type DispatchHistoryRoot, type GitCommitIdentity, type GithubDelegatedCredential, type HostCapabilities, type HostReadiness, type SetupAdoptProjectResult, type SetupAgent, type SetupAgentAuthCheckResult, type SetupCloneProjectRequest, type SetupCloneProjectResult, type SetupGithubRepo, type SetupGithubReposResult, type SetupLogEvent, type SetupSshAccessResult, type SetupStatusEvent, type SetupStepResult, type SetupStreamStep } from '@solus/contracts/types'
 import { providerLoginConnected, type LoginProbe } from '../../execution/seats/seat-login'
@@ -28,8 +28,9 @@ import { buildClient } from '../../providers/github/octokit'
 import { hasGithubCliScopes, parseGithubScopes } from '@solus/contracts/github-auth'
 import { PARAKEET_MODEL_DIR } from '../../model-downloader'
 import { getServerSettings, setProjectsBaseDirectory } from '../../host/settings'
-import { projectsRootFor, setupProjectsRoot } from '../../workspace'
-import { listProjects, recordProject } from '../../project-config/projects-manifest'
+import { memberFoldersFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
+import { isInsideRoot } from '../../paths'
+import { listProjects, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
 import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
 import { resolveProjectKey } from '../../project-config/project-config'
 import { expandHome } from '../../files/host-path'
@@ -57,7 +58,6 @@ import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 const MAX_SETUP_LOG_LINES = 1_000
-/** Probes must never hang the readiness rail; nothing here talks to the network. */
 const PROBE_TIMEOUT_MS = 2_000
 const SSH_COMMAND_TIMEOUT_MS = 10_000
 const GH_AUTH_TIMEOUT_MS = 10_000
@@ -75,7 +75,6 @@ const dispatchRepositorySchema = z.object({
   worktreePath: z.string().trim().min(1).optional(),
   baseBranch: z.string().trim().min(1).optional(),
   newWorktree: z.boolean().optional(),
-  // Base64 grows a file by a third.
   files: z.array(z.object({
     path: z.string().min(1),
     contentBase64: z.string().max(Math.ceil(COPIED_FILE_MAX_BYTES / 3) * 4),
@@ -133,10 +132,6 @@ export interface SetupHandlerDeps extends AgentAuthProbeDeps {
   projectsRoot?: () => string
   assertNewWorkAllowed?: () => void
   onActiveStepsChanged?: (count: number) => void
-  /**
-   * The caller's own provider seat answers "signed in" (provider-seats.md): a member
-   * of a managed host signs in to their seat, never to the host login.
-   */
   seats?: Pick<SeatStore, 'status'>
 }
 
@@ -147,28 +142,26 @@ export interface AgentAuthProbeDeps {
   hasAntigravityAuth?: () => Promise<boolean>
 }
 
-/** The provider each setup agent runs, and the step that installs it. */
 const SETUP_AGENTS = {
   claude: { provider: 'claude-code', installStep: 'install-claude' },
   codex: { provider: 'codex', installStep: 'install-codex' },
   agy: { provider: 'antigravity', installStep: 'install-agy' },
 } as const satisfies Record<SetupAgent, { provider: SeatProvider; installStep: SetupStreamStep }>
 
-/** The capability fields a host learns by probing itself; the handler list adds the rest. */
 export type ProbedHostCapabilities = Required<Pick<HostCapabilities,
   'headless' | 'desktopHandlers' | 'agents' | 'dictation' | 'platform' | 'version' | 'projectCount' | 'agentAuth' | 'gitAuth'>>
-  & Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet' | 'fileManager'>
+  & Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet' | 'fileManager' | 'memberFolders'>
 
 export interface CapabilityProbeOptions {
   headless: boolean
   desktopHandlers: boolean
   version: string
-  /** Who is asking: a member's pickers open on their own member folder (managed-hosts.md §3). */
   principal?: Principal
 }
 
 export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promise<ProbedHostCapabilities> {
   const projects = projectsVisibleTo(opts.principal, await listProjects().catch(() => []))
+  const memberFolders = memberFoldersFor(opts.principal)
   return {
     headless: opts.headless,
     desktopHandlers: opts.desktopHandlers,
@@ -189,20 +182,16 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
       github: await hasGithubAuth(),
     },
     ...projectsBaseDirectoryFor(opts.principal),
+    ...(memberFolders.length > 0 && { memberFolders }),
   }
 }
 
-/** Capability probes intentionally skip the launcher's cache. Off the main
- *  thread: the capability read is the renderer's first request, and a spawn
- *  that blocks here holds the first transcript page behind it. */
 export function whichAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
   if (!bin) return Promise.resolve(null)
-  // A Solus install is selected by a file, never put on PATH, so `which` cannot find it.
   const setupAgent = setupAgentSchema.safeParse(bin)
   const managed = setupAgent.success ? agentExecutables[setupAgent.data].binary : null
   if (managed) return Promise.resolve(managed)
-  // Windows has no `which`, and no member runs as another user there.
   if (process.platform === 'win32') return warmCliPath().then((path) => findOnPath(bin, path))
   return new Promise((resolve) => {
     const run = launchProcess('which', [bin])
@@ -212,7 +201,6 @@ export function whichAgentBinary(agentId: AgentId): Promise<string | null> {
   })
 }
 
-/** The host login is the owner's seat: the seat module owns the one honest probe for it. */
 export function hasClaudeAuth(succeeds?: LoginProbe): Promise<boolean> {
   return providerLoginConnected('claude-code', null, succeeds)
 }
@@ -229,19 +217,11 @@ export async function hasGithubAuth(): Promise<boolean> {
   return !!(await safeLoadGithubToken())
 }
 
-/**
- * Everything the "New project" dialog needs to decide whether a host can clone
- * and then push. Nothing here touches the network, so it stays cheap enough to
- * run every time the dialog opens.
- */
 export async function probeHostReadiness(
   hasCommand: (command: string) => boolean = commandExists,
   agentDeps: AgentAuthProbeDeps = {},
   projectsRoot: string = setupProjectsRoot(),
 ): Promise<HostReadiness> {
-  // Checked again on each probe: the user opens this after an install. Without
-  // git, the git config probes are not run, because the macOS stub would open
-  // the "Install developer tools" dialog for each one.
   const gitInstalled = isGitUsable({ recheck: true })
   const token = await safeLoadGithubToken()
   const ghCli = hasCommand('gh')
@@ -259,8 +239,6 @@ export async function probeHostReadiness(
       solusLogin: token?.login ?? null,
       solusScopes: token ? parseGithubScopes(token.scope) : undefined,
       ghCli,
-      // `gh auth status` reports on stderr either way, so only its exit code says
-      // whether the CLI actually holds credentials.
       ghAuthenticated: ghCli && probeSucceeds('gh', ['auth', 'status']),
     },
     ssh: { publicKeys: listSshPublicKeys() },
@@ -286,18 +264,10 @@ export function coerceSetupAgent(value: string): SetupAgent {
 
 
 
-/**
- * The projects folder as this principal's pickers and Settings see it: the
- * folder in use, never the raw setting, so a cloud member reads their own
- * `/data/projects/<their name>` and an unset host reads `~/projects`. The folder is
- * created here because this is how a client first learns of it, and a picker
- * that opens on a missing folder shows an error instead of a place.
- */
 export function projectsBaseDirectoryFor(
   principal: Principal | undefined,
 ): Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet'> {
   const root = projectsRootFor(principal)
-  // Best effort: an unwritable root still reports, and the picker says why.
   try { mkdirSync(root, { recursive: true }) } catch {}
   return {
     projectsBaseDirectory: root,
@@ -305,25 +275,14 @@ export function projectsBaseDirectoryFor(
   }
 }
 
-/**
- * The projects a listing shows this principal: a member sees their own member
- * folder only, so another person's checkout is never offered as theirs to open;
- * the owner and the host itself see every project.
- */
 export function projectsVisibleTo<T extends { path: string }>(principal: Principal | undefined, projects: T[], hostRoot = setupProjectsRoot()): T[] {
   if (principal?.kind !== 'org-member') return projects
-  const memberFolder = projectsRootFor(principal, hostRoot)
-  return projects.filter((project) => {
-    const inside = relative(memberFolder, resolve(project.path))
-    return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))
-  })
+  const roots = [projectsRootFor(principal, hostRoot), ...memberProjectPaths(principal.userId)]
+  return projects.filter((project) => roots.some((root) => isInsideRoot(root, project.path)))
 }
 
-/** What the setup domain lends the rest of the host. */
 export interface SetupDomain {
-  /** A Run on send's repository, made ready before its run starts (docs/run-on.md). */
   prepareDispatchCheckout: PrepareDispatchCheckout
-  /** The folder `prepareDispatchCheckout` copies to, known before the copy. */
   dispatchCheckoutPathOf: DispatchCheckoutPathOf
 }
 
@@ -333,14 +292,11 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
   const hasCommand = deps.hasCommand ?? commandExists
   const loadStoredGithubToken = deps.loadGithubToken ?? (() => githubCredentials().accountToken())
   const projectsRoot = deps.projectsRoot ?? setupProjectsRoot
-  /** The caller's own member folder beneath the host root (managed-hosts.md §3). */
   const projectsRootOf = (ctx: HandlerCtx) => projectsRootFor(ctx.principal, projectsRoot())
-  /** The last step of both cloning and adopting; returns the key both promise. */
   const registerProject = deps.registerProject ?? (async (path: string) => {
     await recordProject(path)
     return resolveProjectKey(path)
   })
-  /** The auth probes for the caller: their seat when the host has seats, else the host login. */
   const agentDepsFor = (ctx: HandlerCtx): AgentAuthProbeDeps => {
     const seats = deps.seats
     if (!seats) return deps
@@ -349,7 +305,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return { ...deps, hasClaudeAuth: () => connected('claude-code'), hasCodexAuth: () => connected('codex'), hasAntigravityAuth: () => connected('antigravity') }
   }
   const activeSteps = new Set<SetupStreamStep>()
-  /** The one path `clean: true` is allowed to delete: what this host's last clone left behind. */
   let lastFailedCloneDestination: string | null = null
 
   const eventSink = (clientId: string | undefined) => ({
@@ -408,8 +363,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return checkAgentAuth(setupAgent, agentDepsFor(ctx))
   })
 
-  // Signing an agent in is the seat connect (`seatConnectStart` and friends): the
-  // host login is the owner's seat, so the wizard and a member's row share one relay.
 
   server.register('setupListGithubRepos', async (): Promise<SetupGithubReposResult> => {
     if (!(await hasGithubAuth())) return { connected: false }
@@ -437,7 +390,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       currentIdentity().github(),
     ])
     if (!github) return readiness
-    // A member commits as their own GitHub account, never as the host's global config.
     const memberIdentity = github.kind === 'connected' ? { name: github.login, email: `${github.login}@users.noreply.github.com` } : null
     return { ...readiness, git: { ...readiness.git, identity: memberIdentity } }
   })
@@ -450,7 +402,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return installPackage('gh', 'install-gh', 'the GitHub CLI', ctx.clientId)
   })
 
-  /** The two packages Solus installs on a host, run the same way and reported on the same channel. */
   async function installPackage(
     pkg: InstallablePackage,
     step: SetupStreamStep,
@@ -495,15 +446,12 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const target = host?.trim() || 'github.com'
     if (!isValidCloneHost(target)) throw new Error('That is not a valid host name.')
 
-    // A code host answers the shell request with a greeting and a non-zero exit,
-    // so the greeting — not the exit code — is what says the key is accepted.
     let output = ''
     try {
       const run = launchProcess('ssh', [...sshConnectionOptions(), '-T', `git@${target}`])
       output = execFileSync(run.file, run.args, { encoding: 'utf8', env: run.env, timeout: SSH_COMMAND_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] })
       return { host: target, ok: true, message: output.trim() || `Connected to ${target}.` }
     } catch (err) {
-      // SAFETY: Node adds captured stdout and stderr to the Error thrown by execFileSync.
       const failure = err as { stdout?: string | Buffer; stderr?: string | Buffer; message?: string }
       output = [failure.stdout, failure.stderr].map((part) => part?.toString() ?? '').join('\n').trim()
       const ok = /successfully authenticated/i.test(output)
@@ -519,7 +467,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       throw new Error('Reconnect GitHub on this host to grant the scopes required by the gh CLI.')
     }
 
-    // `--with-token` reads stdin, so the token never becomes an argument.
     const run = launchProcess('gh', ['auth', 'login', '--with-token'])
     execFileSync(run.file, run.args, {
       input: `${token.accessToken}\n`,
@@ -541,26 +488,13 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return { ok: true } as const
   })
 
-  /**
-   * The one place a dispatch checkout's folder is decided: the caller's projects
-   * folder and the repository. Turn admission reads it before the copy, and the
-   * copy writes to it, so the two cannot disagree.
-   */
   const dispatchCheckoutPathOf: DispatchCheckoutPathOf = (repository, caller) => {
-    // The copy acts with the paired device's delegated token, so a send with no
-    // device is refused here, at admission, not later at the copy.
     requireDispatchDevice(caller.deviceId)
     const repoKey = cloneRepoKey(validateCloneUrl(dispatchRepositorySchema.parse(repository).cloneUrl).cloneUrl)
     if (!repoKey) throw new Error('The clone URL must name both an owner and repository.')
     return dispatchCheckoutPath(projectsRootFor(caller.principal, projectsRoot()), repoKey)
   }
 
-  /**
-   * The caller's dispatch checkout of a repository, made ready for a run: the
-   * checkout they have, or a new partial clone. Answers the folder the run
-   * starts in. The prompt that carries the repository was admitted already.
-   */
-  // Repository-only preparation avoids a second worktree before session code restore.
   // eslint-disable-next-line complexity
   const prepareDispatchCheckout: PrepareDispatchCheckout = async (repository, caller, progress, mode) => {
     const checkoutPath = dispatchCheckoutPathOf(repository, caller)
@@ -570,28 +504,17 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const credential = coerceDelegatedCredential(rawCredential)
     const parsed = validateCloneUrl(cloneUrl)
 
-    // Only the host's own work keeps an identity in checkout config (the paired
-    // device's helper and author); a member's processes act from their own home.
-    // A checkout a person made keeps their own config (docs/plans/dispatch-clone-folder.md).
     const configure = (path: string) => {
       if (credential && currentIdentity().isHost && isDispatchClone(path)) configureDelegatedCheckout(path, ownerKey, credential)
     }
     const choose = async (path: string): Promise<string> => {
-      // A checkout cloned with `--depth=1` before partial clones gets its full history once, here.
       await ensureFullHistory(path)
       if (mode === 'repository') return path
       if (worktreePath) return resolveDispatchWorktree(path, worktreePath)
-      // A new worktree is made from the repository, whatever branch the checkout holds.
       if (newWorktree) return path
-      // A dispatch that names no branch works on the default branch: in the
-      // checkout when it holds that branch, else where the branch is held.
       const branch = baseBranch ?? await getDefaultBranch(path)
       return (await checkouts!.ensureBranch(path, branch)).worktreePath ?? path
     }
-    // A clone Solus made gets the copied files and `.worktreeinclude` first, so
-    // a worktree made from it later copies them too; a worktree that exists
-    // already gets the ones it lacks. A person's own checkout gets none: the
-    // new worktree the run gets there is given them by the launcher.
     const prepare = async (path: string): Promise<string> => {
       if (files.length === 0) return choose(path)
       let written = isDispatchClone(path) ? await writeMissingCopiedFiles(path, files) : 0
@@ -628,13 +551,10 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const cloned = await cloneProject(request, projectsRootOf(ctx), eventSink(ctx.clientId), ctx.abortSignal
       ? { signal: ctx.abortSignal, onOutput: () => {} }
       : undefined)
-    // A clone into a folder that now holds two repositories makes that folder a container (docs/plans/codebases.md decision 14).
     await formContainerCodebases(cloned.path, ctx.actor)
     return cloned
   })
 
-  /** A clone into the caller's projects folder, or into the destination it names.
-   *  `progress` takes git's transfer lines and can stop the clone. */
   async function cloneProject(
     request: SetupCloneProjectRequest,
     hostProjectsRoot: string,
@@ -645,11 +565,8 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const { cloneUrl, name, destination, protocol, clean, credential: rawCredential, partialClone } = setupCloneProjectSchema.parse(request)
     const credential = coerceDelegatedCredential(rawCredential)
     const parsed = validateCloneUrl(cloneUrl)
-    // A member clones from their own home: over HTTPS, with their own connection.
     const actsAsMember = !currentIdentity().isHost
     const selectedProtocol = credential || actsAsMember ? 'https' : protocol
-    // GitHub HTTPS URLs start with HTTPS in automatic mode. The existing
-    // SSH-first order still applies to the other automatic requests.
     const githubHttpsFirst = !selectedProtocol
       && /^https:\/\/github\.com(?::443)?\//i.test(parsed.cloneUrl)
       && cloneRepoKey(parsed.cloneUrl) !== null
@@ -658,10 +575,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const step: SetupStreamStep = 'clone'
 
     return runExclusive(step, async () => {
-      // Only a directory this host's own clone left behind can be removed, so a
-      // stray `clean` can never delete a folder the user chose. It runs before the
-      // destination resolves: a retry that names no destination must land back on
-      // the original path, not beside the partial under a "-2" suffix.
       if (clean === true && lastFailedCloneDestination) {
         await rm(lastFailedCloneDestination, { recursive: true, force: true })
         lastFailedCloneDestination = null
@@ -724,8 +637,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
           }
         })
       } catch (error) {
-        // Name only a partial checkout this clone created, so `clean` can
-        // never delete a folder the user already owned.
         if (!targetExistedBeforeClone && existsSync(targetPath)) {
           lastFailedCloneDestination = targetPath
         }
@@ -746,11 +657,9 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     githubCredentials().delegate(ownerKey, credential)
     const helper = solusGitHelper(['--delegation', ownerKey])
     if (!helper) throw new Error('The Solus CLI was not found on this host, so git has nothing to ask for credentials.')
-    // Local config is shared by linked worktrees, so every dispatched worktree inherits the caller's identity and helper.
     setLocalGitConfig(checkoutPath, GITHUB_CREDENTIAL_KEY, helper)
     setLocalGitConfig(checkoutPath, 'user.name', credential.login)
     setLocalGitConfig(checkoutPath, 'user.email', `${credential.login}@users.noreply.github.com`)
-    // The GitHub API reads the owner from here, as git reads it from the helper.
     setLocalGitConfig(checkoutPath, DELEGATION_OWNER_CONFIG_KEY, ownerKey)
   }
 
@@ -771,9 +680,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     }
 
     try {
-      // Dispatch must never create a surprise merge on an unattended host.
-      // Fast-forward updates are automatic; dirty, divergent, or conflicted
-      // checkouts stop here with Git's own actionable error.
       await runAsync('git', ['pull', '--ff-only'], checkoutPath, { timeout: 120_000, env: { GIT_TERMINAL_PROMPT: '0' } })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -790,7 +696,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return adopted
   })
 
-  /** Record a checkout the host already has, refusing one whose origin is another repository. */
   async function adoptProject(path: string, cloneUrl: string | undefined): Promise<SetupAdoptProjectResult> {
     const rawPath = path.trim()
     if (!rawPath) throw new Error('A checkout path is required.')
@@ -814,11 +719,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return { path: checkoutPath, projectKey: await registerProject(checkoutPath) }
   }
 
-  /**
-   * A project from nothing: an empty folder in the caller's projects root (or the
-   * parent they chose), a git repository in it, and the project recorded. A name
-   * already taken is refused rather than suffixed — the user typed it.
-   */
   server.register('setupCreateProject', async (args, ctx): Promise<SetupAdoptProjectResult> => {
     const [request] = args
     const { name, parent } = setupCreateProjectSchema.parse(request)
@@ -828,7 +728,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     try {
       await initRepository(projectPath)
     } catch (err) {
-      // A retry must not find its own half-made folder "already exists".
       await rm(projectPath, { recursive: true, force: true })
       throw err
     }
@@ -857,7 +756,6 @@ function installStepForAgent(agent: SetupAgent): SetupStreamStep {
   return SETUP_AGENTS[agent].installStep
 }
 
-/** Readiness cares only about "can this host run the agent", so an unknown auth probe reads as not signed in. */
 async function agentReadiness(agent: SetupAgent, deps: AgentAuthProbeDeps = {}): Promise<HostReadiness['agents'][SetupAgent]> {
   const check = await checkAgentAuth(agent, deps)
   return { installed: check.installed, signedIn: check.installed && check.authenticated === true }
@@ -878,15 +776,6 @@ async function checkAgentAuth(agent: SetupAgent, deps: AgentAuthProbeDeps = {}):
   }
 }
 
-/**
- * Only dispatch checkouts need a device: a checkout belongs to the paired
- * device that asked for it (ADR-0011), so without one there is no path to write
- * to. The rest of setup does not — reaching a handler at all already means the
- * socket was admitted, and the handshake admits nobody the bind policy has not
- * already trusted. A loopback or trusted-network client connects tokenless by
- * design, so a blanket device check here rejects exactly the clients the policy
- * meant to let in.
- */
 function requireDispatchDevice(deviceId: string | undefined): string {
   if (!deviceId) throw new Error('Dispatch checkouts require a paired device. Pair this client with the host, then try again.')
   return deviceId
@@ -899,7 +788,6 @@ function coerceDelegatedCredential(value: GithubDelegatedCredential | undefined)
   return normalized.accessToken && normalized.login ? normalized : undefined
 }
 
-/** Git config values reach a shell-free execFile, but newlines would still corrupt the config file. */
 function coerceConfigValue(value: string, label: string): string {
   const trimmed = value.trim()
   if (!trimmed) throw new Error(`${label} is required.`)
@@ -909,9 +797,6 @@ function coerceConfigValue(value: string, label: string): string {
   return trimmed
 }
 
-/** `host/owner/repo` in lower case, independent of whether git stored SSH or
- *  HTTPS as origin. GitHub and GitLab names ignore case, and a client sends
- *  the key in lower case, so `Hello-World` and `hello-world` are one repository. */
 function cloneRepoKey(cloneUrl: string): string | null {
   const parts = parseCloneUrlParts(cloneUrl)
   if (!parts) return null
@@ -925,7 +810,6 @@ function setLocalGitConfig(checkoutPath: string, key: string, value: string): vo
   execFileSync(run.file, run.args, { env: run.env, timeout: PROBE_TIMEOUT_MS })
 }
 
-/** Runs a short read-only command and returns its trimmed output, or null if it can't. */
 function runProbe(command: string, args: string[]): string | null {
   try {
     const run = launchProcess(command, withBareRepositoryGuard(command, args))
@@ -941,7 +825,6 @@ function runProbe(command: string, args: string[]): string | null {
   }
 }
 
-/** For probes whose answer is the exit code rather than anything they print. */
 function probeSucceeds(command: string, args: string[]): boolean {
   try {
     const run = launchProcess(command, withBareRepositoryGuard(command, args))
@@ -956,7 +839,6 @@ function probeSucceeds(command: string, args: string[]): boolean {
   }
 }
 
-/** Both halves are required before a commit works, so a partial identity reads as none. */
 function readGitIdentity(): GitCommitIdentity | null {
   const name = runProbe('git', ['config', '--global', '--get', 'user.name'])
   const email = runProbe('git', ['config', '--global', '--get', 'user.email'])
@@ -983,7 +865,6 @@ async function safeLoadGithubToken(
 
 class SetupProcessExitError extends Error {}
 
-/** GitHub can return 404 for a private repo or a missing repo. Require a sign of rejected or missing credentials. */
 function isGithubHttpsAuthFailure(error: Error): boolean {
   if (!(error instanceof SetupProcessExitError)) return false
   return /^fatal: (?:Authentication failed for |could not read (?:Username|Password) for |unable to access .+: The requested URL returned error: 401$)/im.test(error.message)
@@ -1009,11 +890,8 @@ async function attemptClone(opts: {
   } = opts
   const cloneArgs = partialClone ? PARTIAL_CLONE_ARGS : []
   const auth = gitCommandAuth({ isHttps, token: token?.accessToken ?? null })
-  // Cloning into a basename from the parent keeps git's counting/receiving
-  // lines on the stream; a full destination path suppresses them.
   const spec: ProcessCommandSpec = {
     command: 'git',
-    // `--` keeps a destination folder named like `-x` from being read as an option.
     args: withBareRepositoryGuard('git', [...auth.args, 'clone', '--progress', ...cloneArgs, '--', attemptUrl, basename(targetPath)]),
     display: ['git clone --progress', ...cloneArgs, '--', attemptUrl, basename(targetPath)].join(' '),
   }
@@ -1032,7 +910,6 @@ async function attemptClone(opts: {
   return isHttps ? (token ? 'token' : 'anonymous') : 'ssh'
 }
 
-/** A destination that already holds files is never clobbered — the user chooses. */
 async function assertEmptyDestination(target: string): Promise<void> {
   const contents = await readdir(target).catch(() => null)
   if (contents === null) return
@@ -1041,10 +918,6 @@ async function assertEmptyDestination(target: string): Promise<void> {
   }
 }
 
-/**
- * A retry may remove only a destination that this clone created. An existing
- * empty folder can be reused only if the first attempt left it empty.
- */
 async function prepareDestinationForCloneRetry(
   target: string,
   existedBeforeClone: boolean,
@@ -1070,13 +943,9 @@ async function runSetupProcess(opts: {
   emitStatus(event: SetupStatusEvent): void
   emitLog(event: SetupLogEvent): void
   cwd?: string
-  /** Secrets belong here, never in `spec.args` — argv is world-readable. */
   env?: NodeJS.ProcessEnv
-  /** A fallback attempt is not a failed setup step until its final attempt fails. */
   emitFailureStatus?: boolean
-  /** Returns a user-facing error when a zero exit did not achieve the intended state. */
   verifySuccess?(): string | null
-  /** Takes the lines a process writes again in place, and stops the process. */
   progress?: RepositoryProgress
 }): Promise<SetupStepResult> {
   const {
@@ -1093,7 +962,6 @@ async function runSetupProcess(opts: {
   } = opts
   emitStatus({ step, status: 'running' })
 
-  // Waits for a member's GitHub connection, so their home's helper can answer a clone.
   const run = launchedProcess(await currentIdentity('a setup step').launchOptions({ FORCE_COLOR: '0', ...env }), spec.command, spec.args)
   const child = spawnProcess(run.file, run.args, {
     cwd,
@@ -1155,11 +1023,6 @@ async function runSetupProcess(opts: {
   })
 }
 
-/**
- * Splits a process's output into lines. With `onProgress`, a line that ends in
- * a carriage return goes there instead: git writes its transfer counts again in
- * place that way, so each one is an update and not a new line.
- */
 function createLineBuffer(onLine: (line: string) => void, onProgress?: (line: string) => void): LineBuffer {
   let buffered = ''
   let emitted = 0

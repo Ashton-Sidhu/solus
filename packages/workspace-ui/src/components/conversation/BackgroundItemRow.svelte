@@ -9,15 +9,8 @@
   import { conversationIsVisible } from "./lib/conversation-visibility";
   import { formatActivityDuration } from "./lib/activity-summary";
 
-  /**
-   * One item of a session's background work that the host keeps (an MCP task
-   * or a resource watch), on the row `BackgroundWorkRow` uses: the glyph,
-   * what runs, its state in the target, its actions, and on the rail the time
-   * since the start and the stop button. It knows nothing of the kind: `item` is all it reads.
-   */
   interface Props {
     item: BackgroundItem;
-    /** Resolves once the host took the request; the item's next state comes as data. */
     onAction: (actionId: string) => Promise<void>;
   }
   let { item, onAction }: Props = $props();
@@ -67,7 +60,6 @@
   {/if}
 {/snippet}
 
-<!-- The time since the start, then Stop, last on the rail as on `BackgroundWorkRow`. -->
 {#snippet railItems()}
   {#if elapsed}<span class="activity-rail-time">{elapsed}</span>{/if}
   {#if stopAction}
@@ -90,7 +82,6 @@
 >
   {#snippet glyph()}
     {#if item.state === "running"}
-      <!-- The Working dot mark: the row does not know what the work does. -->
       <span class="flex items-center text-(--solus-status-working)"><DotMatrix mark="working" /></span>
     {:else if item.state === "waiting"}
       <WaitingIcon aria-hidden="true" />

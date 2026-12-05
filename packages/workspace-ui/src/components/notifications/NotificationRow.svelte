@@ -5,24 +5,16 @@
   import { attributionLabel } from "@solus/contracts/user";
   import { notificationAge, notificationError, notificationHeadline } from "@solus/client-core/notifications/presentation";
 
-  /**
-   * One notification. The row opens its resource; the two trailing controls set
-   * read and archived. Both controls are disabled while the source is offline or
-   * a choice for this row is waiting for its answer.
-   */
   interface Props {
     notification: HubNotification;
     sourceLabel: string;
     openLabel: string;
     canChange: boolean;
-    /** Why the controls are disabled, when they are. */
     disabledReason?: string;
     now: number;
     onOpen: () => void;
     onSetRead: (read: boolean) => void;
     onSetArchived: (archived: boolean) => void;
-    /** The page's selection checkbox, a sibling of the button rather than a
-     *  child, so no interactive element nests inside another. */
     leading?: Snippet;
   }
   let { notification, sourceLabel, openLabel, canChange, disabledReason, now, onOpen, onSetRead, onSetArchived, leading }: Props = $props();

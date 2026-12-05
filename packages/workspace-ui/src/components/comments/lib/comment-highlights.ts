@@ -5,20 +5,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { PlanComment } from '@solus/contracts/types'
 import { textBetweenIdxToPos } from '../../plan/lib/comments'
 
-/**
- * Local comment threads, highlighted as decorations.
- *
- * A highlight is what this client shows, not what the document holds: it
- * never enters the document's JSON, its markdown, or its undo history, and a
- * shared document never carries one reader's threads.
- *
- * Each highlight is a `<mark data-plan-comment>` element, the element the rail
- * measures, hovers, and flashes.
- */
 
-/** A thread's state, which its highlight wears: amber is a human thread, sage a
- *  resolved one, dashed terracotta one Solus wrote. The styles live in the
- *  workspace stylesheet. Every state stays legible with the rail hidden. */
 type HighlightType = 'saved' | 'resolved' | 'solus'
 
 const HIGHLIGHT_CLASS = {
@@ -27,12 +14,9 @@ const HIGHLIGHT_CLASS = {
   solus: 'plan-comment-solus',
 } satisfies { [Type in HighlightType]: string }
 
-/** The part of a thread its highlight is drawn from. */
 export interface CommentAnchor {
   commentId: string
-  /** The selected text, found again in the document after a reload. */
   quote: string
-  /** Offset of the quote in the flattened text, to prefer the nearest match. */
   textOffset: number
   type: HighlightType
 }
@@ -73,8 +57,6 @@ function highlight(from: number, to: number, anchor: CommentAnchor): Decoration 
   }, { commentId: anchor.commentId, type: anchor.type })
 }
 
-/** The quote's range in the document: the match nearest its saved offset, or
- *  the first match. Blocks are joined by one space in the searched text. */
 function quoteRange(doc: ProseMirrorNode, anchor: CommentAnchor): { from: number; to: number } | null {
   if (!anchor.quote) return null
   const text = doc.textBetween(0, doc.content.size, ' ')
@@ -86,11 +68,6 @@ function quoteRange(doc: ProseMirrorNode, anchor: CommentAnchor): { from: number
   return from !== -1 && to > from ? { from, to } : null
 }
 
-/**
- * Highlights for `anchors`. A thread that already has a highlight keeps its
- * range, mapped through every edit since, so a refresh cannot move it back to
- * an old quote. Only a thread without one is found by its quote.
- */
 function place(doc: ProseMirrorNode, anchors: CommentAnchor[], current: DecorationSet): DecorationSet {
   const ranges = new Map<string, Decoration>()
   for (const decoration of current.find()) ranges.set(decoration.spec.commentId, decoration)
@@ -106,8 +83,6 @@ function place(doc: ProseMirrorNode, anchors: CommentAnchor[], current: Decorati
 
 function nextState(transaction: Transaction, previous: HighlightState): HighlightState {
   const change: HighlightChange | undefined = transaction.getMeta(commentHighlightsKey)
-  // A whole-document replacement (a reload, an agent's rewrite) maps every
-  // range to nothing, so each thread is found by its quote in the new text.
   const replaced = transaction.docChanged && transaction.getMeta('preventUpdate') === true
   const mapped = replaced
     ? DecorationSet.empty
@@ -147,8 +122,6 @@ export const CommentHighlights = Extension.create({
   addProseMirrorPlugins: () => [commentHighlightPlugin()],
 })
 
-/** The transaction that applies a highlight change: view state only, so it is
- *  never an undo step and never marks the document dirty. */
 export function commentHighlightTransaction(state: EditorState, change: HighlightChange): Transaction {
   return state.tr.setMeta(commentHighlightsKey, change).setMeta('addToHistory', false)
 }
@@ -166,7 +139,6 @@ function sameAnchors(left: CommentAnchor[], right: CommentAnchor[]): boolean {
   })
 }
 
-/** Highlight exactly these threads. A thread left out loses its highlight. */
 export function showCommentHighlights(editor: Editor, comments: PlanComment[]): void {
   const anchors = comments.map(commentAnchor)
   const previous = editor.isDestroyed ? undefined : commentHighlightsKey.getState(editor.state)
@@ -174,7 +146,6 @@ export function showCommentHighlights(editor: Editor, comments: PlanComment[]): 
   dispatchChange(editor, { kind: 'show', anchors })
 }
 
-/** Highlight a new thread over the exact selection it was written on. */
 export function addCommentHighlight(editor: Editor, from: number, to: number, comment: PlanComment): void {
   dispatchChange(editor, { kind: 'add', anchor: commentAnchor(comment), from, to })
 }
@@ -183,14 +154,7 @@ export function removeCommentHighlight(editor: Editor, commentId: string): void 
   dispatchChange(editor, { kind: 'remove', commentId })
 }
 
-/**
- * Document position of each highlighted thread — what the outline needs to say
- * which section a thread belongs to. Read from the plugin rather than from the
- * DOM, so it survives a heading being scrolled out of view.
- */
 export function commentHighlightPositions(editor: Editor | null): { id: string; pos: number }[] {
-  // Tiptap clears its state during destroy. A measurement queued with `tick`
-  // can still run during that teardown, so reject the stale editor first.
   if (!editor || editor.isDestroyed) return []
   const decorations = commentHighlightsKey.getState(editor.state)?.decorations.find() ?? []
   const seen = new Set<string>()

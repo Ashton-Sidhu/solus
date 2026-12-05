@@ -1,8 +1,6 @@
 import type { Message, QuestionAnswer } from '@solus/contracts/types'
 import { isQuestionTool, parseQuestionInput } from '@solus/contracts/question-history'
 
-/** Merge an accepted answer into its tool row when available. Codex can ask
- * without a tool row, so otherwise append an in-memory conversation receipt. */
 export function recordQuestionAnswer(messages: Message[], answer: QuestionAnswer, timestamp: number): void {
   if (messages.some((message) => message.questionAnswer?.questionId === answer.questionId)) return
   for (let index = messages.length - 1; index >= 0; index--) {

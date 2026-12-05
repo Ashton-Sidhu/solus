@@ -25,7 +25,6 @@ export function resolveProviderOptionDescriptors(input: {
   });
 }
 
-/** Spells out the Fast off the picker shows, or a provider such as Cursor applies its own default. */
 export function withImplicitFastModeSelection(
   selection: ModelSelection,
   providers: ReadonlyArray<{

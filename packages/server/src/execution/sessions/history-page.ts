@@ -28,13 +28,6 @@ export function readProviderHistoryCursor(scope: string, segments: HistorySegmen
   return cursor
 }
 
-/** Walk lineage from newest to oldest, `turnLimit` user turns at a time. A
- * provider ends its page early at a turn start once the page is full, and the walk
- * does not start an older segment once the page holds a full budget of rows or
- * bytes. Bytes are counted on the rows as returned. The page keeps the newest
- * rows, so one page holds less than two budgets.
- * A cursor is tied to the resolved lineage, so it cannot silently page another
- * session or a rewritten chain. */
 export async function loadHistoryPage(
   scope: string,
   segments: HistorySegment[],

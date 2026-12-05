@@ -17,12 +17,6 @@
   import type { SidebarRowActionId } from "./lib/sidebar-row-hover";
   import type { SidebarRowCommandId } from "./lib/sidebar-row-commands";
 
-  /**
-   * The hover actions of a session row, in the order the person chose
-   * (`sidebarRowActions`). The row passes only the actions it can offer now,
-   * so a snoozed row has Wake where another has Snooze. Every action is also
-   * on the row's context menu.
-   */
   interface Props {
     actions: readonly SidebarRowActionId[];
     onPin: () => void;
@@ -69,8 +63,6 @@
 </script>
 
 {#snippet button(id: SidebarRowActionId, icon: Snippet)}
-  <!-- Snooze is the one a narrow column drops: it is a move you make on a
-       row you are leaving alone, and it stays on the context menu. -->
   <button
     type="button"
     class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground {id === 'snooze' ? '@max-[15rem]:hidden' : ''}"
@@ -99,8 +91,6 @@
     {#snippet icon()}<ReopenIcon size={14} strokeWidth={2.5} />{/snippet}
     {@render button(id, icon)}
   {:else if id === "archive"}
-    <!-- Archive takes a row out of the column, on every device
-         (docs/plans/session-archive.md). -->
     {#snippet icon()}<XIcon size={14} strokeWidth={2.5} />{/snippet}
     {@render button(id, icon)}
   {:else if id === "rename"}

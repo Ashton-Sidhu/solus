@@ -3,9 +3,6 @@ import type { ChangedFileStat, IpcContext } from '@solus/contracts/types'
 import type { HostApi } from '@solus/client-core/host-api'
 import { filterFiles, orderedSelection } from './commit-composer'
 
-/** Ephemeral state for one open Commit composer: the changed-file list it
- *  fetched, the user's selection, and their draft message. Lives only as long
- *  as the modal is mounted — nothing here is durable or shared. */
 export class CommitComposerState {
   files = $state<ChangedFileStat[]>([])
   loading = $state(true)
@@ -34,8 +31,6 @@ export class CommitComposerState {
     else this.selected.add(path)
   }
 
-  /** Both act on what the search currently shows: with a query up, "Select all"
-   *  that reached past the visible rows would commit files the user cannot see. */
   selectAll(): void {
     for (const file of this.visibleFiles) this.selected.add(file.path)
   }
@@ -52,14 +47,12 @@ export class CommitComposerState {
     return this.visibleFiles.reduce((count, file) => count + (this.selected.has(file.path) ? 1 : 0), 0)
   }
 
-  /** The list header's checkbox: checked, clear, or mixed over the rows shown. */
   get visibleSelection(): 'all' | 'some' | 'none' {
     const count = this.visibleSelectedCount
     if (count === 0) return 'none'
     return count === this.visibleFiles.length ? 'all' : 'some'
   }
 
-  /** A mixed or clear header selects every shown row; a checked one clears them. */
   toggleVisible(): void {
     if (this.visibleSelection === 'all') this.selectNone()
     else this.selectAll()

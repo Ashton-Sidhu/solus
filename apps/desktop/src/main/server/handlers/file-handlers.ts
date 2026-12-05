@@ -74,16 +74,12 @@ const workspaceTargetRequestSchema = z.object({
 })
 
 export interface FileDeps {
-  /** The desktop workspace window used by dialogs and screenshots. */
   getWorkspaceWindow(): BrowserWindow | null
   hideAppWindow(): void
-  /** Used by takeScreenshot to restore + focus the window after capturing. */
   showAndFocusWorkspaceWindow(): void
   bumpScreenshotCounter(): number
   bumpPasteCounter(): number
-  /** Whether a capture can run now. Asks macOS for Screen Recording on first use. */
   ensureScreenCaptureAccess(): Promise<boolean>
-  /** Saved SSH forwards on this host, so remote terminal launches keep custom ports and keys. */
   forwardedHosts?: ForwardedHostLookup
 }
 
@@ -131,7 +127,6 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   server.register('openExternal', async (args) => {
     const [url, options] = args
     try {
-      // A web page, or a file link of a local editor such as vscode://file/...
       const target = /^https?:\/\//i.test(url) ? url : localEditorFileUrl(url) ?? remoteEditorFileUrl(url)
       if (!target) return false
       await shell.openExternal(target)
@@ -250,7 +245,6 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     const streamId = await startVoiceStream(ctx.clientId, () => {
       if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(true)
     }, voiceTranscriptionOptionsSchema.optional().parse(request))
-    // An active capture must keep consuming worklet packets while minimized.
     if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(false)
     return { streamId }
   })
@@ -372,7 +366,6 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
         log.warn('remote_open_unsupported_editor', { editorId: action.editorId })
         return false
       }
-      // A GUI editor runs here and reaches the host over SSH itself, with every folder in one window.
       if (editorArgs) return desktopPlatform.editors.open(app, editorArgs, await warmCliPath())
       const cwd = action.cwd && isValidRemotePath(action.cwd, isWindows) ? action.cwd : remoteDirName(action.filePaths[0], isWindows)
       remoteCommand = remoteExecCommand(cwd, [app.bin, ...(app.args ?? []), ...action.filePaths], isWindows)
@@ -400,8 +393,6 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
 
   server.register('detectEditors', async () => {
     log.info('rpc_detect_editors')
-    // Join boot's PATH probe; a cold capability read must not start a blocking
-    // login shell probe of its own. One path serves every editor and terminal.
     const cliPath = await warmCliPath()
 
     const editors = EDITOR_APPS

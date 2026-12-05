@@ -1,10 +1,5 @@
 import { z } from 'zod'
 
-/**
- * The Agent Client Protocol messages that the ACP backend reads
- * (https://agentclientprotocol.com, protocol version 1). Each object is loose:
- * an agent may add fields, and only the fields here are Solus's business.
- */
 
 export const ACP_PROTOCOL_VERSION = 1
 
@@ -37,11 +32,9 @@ export const configOptionSchema = z.looseObject({
 })
 export type AcpConfigOption = z.infer<typeof configOptionSchema>
 
-/** `session/new`, `session/resume`, and `session/load` all answer with the session's options. */
 export const sessionSetupResultSchema = z.looseObject({
   sessionId: z.string().optional(),
   configOptions: z.array(configOptionSchema).nullish(),
-  /** Every model with each effort as its own id (`gemini-4-neon-low`): agy reports a model's levels in its `thought_level` option only while it is selected. */
   models: z.looseObject({
     availableModels: z.array(z.looseObject({ modelId: z.string() })),
   }).nullish(),
@@ -54,11 +47,6 @@ export type AcpSessionSetupResult = z.infer<typeof sessionSetupResultSchema>
 
 export const STOP_REASONS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'] as const
 export type AcpStopReason = (typeof STOP_REASONS)[number]
-/**
- * A prompt's token counts (`PromptResponse.usage`). ACP leaves their meaning
- * open; agy's `inputTokens` leaves out cache reads, and its `outputTokens`
- * holds the thought tokens.
- */
 const promptUsageSchema = z.looseObject({
   inputTokens: z.number().nonnegative(),
   outputTokens: z.number().nonnegative(),
@@ -82,7 +70,6 @@ const toolCallContentSchema = z.union([
 ])
 export type AcpToolCallContent = z.infer<typeof toolCallContentSchema>
 
-/** A tool call as `tool_call` starts it and `tool_call_update` changes it: every field but the id may be absent from an update. */
 const toolCallFieldsSchema = z.looseObject({
   toolCallId: z.string(),
   title: z.string().nullish(),
@@ -134,7 +121,6 @@ export const requestPermissionSchema = z.looseObject({
 })
 export type AcpPermissionRequest = z.infer<typeof requestPermissionSchema>
 
-/** `elicitation/create`: a form for the person in one session. The form's schema is read by the MCP form rules. */
 export const elicitationRequestSchema = z.looseObject({
   sessionId: z.string(),
   mode: z.string(),

@@ -81,7 +81,6 @@ const WINDOW_OPTIONS = [
 
 const CHART_HEIGHT = 180;
 const WIDE_CHART_HEIGHT = 260;
-// Below this the page keeps the phone's single column.
 const WIDE_WIDTH = 600;
 const MAX_CONTENT_WIDTH = 1080;
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_LABEL[provider];
@@ -118,7 +117,6 @@ function UsageScreen(props: {
   const { view } = selection;
   const setView = (view: UsageView) => setSelection({ params: props.tabParam, view });
   const [measuredWidth, setWidth] = useState(0);
-  // A workspace pane knows its width in the render that resizes it; measuring lags a frame.
   const width = useWorkspaceSettledContentWidth() ?? measuredWidth;
   const wide = width >= WIDE_WIDTH;
   const [windowSelection, setWindowSelection] = useState(() => ({
@@ -419,7 +417,6 @@ function UsageUpdating({
   readonly children: ReactNode;
 }) {
   const reduceMotion = useReduceMotionEnabled();
-  // The delay keeps a quick refresh from flashing the content.
   const dimStyle = {
     opacity: dimmed ? 0.5 : 1,
     transitionProperty: "opacity",
@@ -459,9 +456,7 @@ function ChartCard(props: {
   readonly isPast24Hours: boolean;
   readonly timeZone: string;
   readonly height: number;
-  /** Replaces the summary when it sits beside the chart. */
   readonly title?: string;
-  /** Grows the chart past `height` to match a taller neighbouring column. */
   readonly fill?: boolean;
 }) {
   const { merged, metric } = props;
@@ -491,7 +486,6 @@ function ChartCard(props: {
       )}
 
       {props.fill ? (
-        // Absolute so the measured slot can shrink again when the neighbour gets shorter.
         <View
           className="flex-1"
           style={{ minHeight: props.height }}
@@ -560,7 +554,6 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
 function ProviderSection(props: {
   readonly merged: MergedUsage;
   readonly metric: UsageChartMetric;
-  /** Drops the share bar so the list fits beside the chart. */
   readonly compact: boolean;
 }) {
   const { merged, metric } = props;
@@ -568,7 +561,6 @@ function ProviderSection(props: {
   const gt = useGT();
   if (merged.providers.length === 0) return null;
 
-  // Hermes lacks toSorted.
   const ordered = [...merged.providers].sort((a, b) =>
     metric === "cost" ? b.costUsd - a.costUsd : b.totalTokens - a.totalTokens,
   );
@@ -728,8 +720,6 @@ function CostSection(props: { readonly merged: MergedUsage; readonly wide: boole
       value: categoryCost.output,
       color: colors.output,
     },
-    // Reported cost with no rates to split it, or from older servers. Below a
-    // cent it is rounding, not usage.
     {
       label: gt("Other", { $context: "cost category" }),
       value: categoryCost.unsplit >= 0.005 ? categoryCost.unsplit : 0,
@@ -844,7 +834,6 @@ function ModelsSection(props: {
   const gt = useGT();
   if (merged.models.length === 0) return null;
 
-  // Hermes lacks toSorted.
   const ordered = [...merged.models].sort((a, b) =>
     metric === "cost"
       ? b.costUsd - a.costUsd || b.totalTokens - a.totalTokens

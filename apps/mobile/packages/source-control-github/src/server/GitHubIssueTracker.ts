@@ -50,12 +50,10 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
-/** Issue statuses are a github.com preview; Enterprise Server rejects a query that names them. */
 const asksStatuses = (host: string) => host.toLowerCase() === "github.com";
 
 const isResponseError = Schema.is(GitHubRequestPolicy.GitHubApiResponseError);
 
-/** GitHub refused the status fields themselves, as it may for an account the preview skips. */
 const statusesRefused = (error: IssueTrackerError) =>
   isResponseError(error.cause) &&
   (error.cause.githubErrors ?? []).some((message) =>
@@ -64,7 +62,6 @@ const statusesRefused = (error: IssueTrackerError) =>
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 
-/** Quoted, so no character in it can start a qualifier of its own. */
 function quotedTerm(value: string): string {
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
@@ -199,7 +196,6 @@ export const make = Effect.gen(function* () {
   ) {
     const target = yield* issue(input, operation);
     const { owner, name, number } = target;
-    // REST issue endpoints also accept pull requests; resolve an Issue before writing.
     const result = yield* client
       .IssueNodeId({ owner, name, number })
       .pipe(graphql(input.host, operation));
@@ -208,7 +204,6 @@ export const make = Effect.gen(function* () {
     return { ...target, id: found.id, state: found.state, stateReason: found.stateReason };
   });
 
-  /** The repository's statuses and the issue's, or null on a host without them. */
   const issueStatuses = Effect.fn("GitHubIssueTracker.issueStatuses")(function* (
     input: { readonly host: string },
     owner: string,
@@ -224,7 +219,6 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // As sets: GitHub applies a name asked for twice once.
   const sameNames = (wanted: ReadonlyArray<string>, applied: ReadonlyArray<string>) => {
     const names = new Set(wanted.map((name) => name.trim().toLowerCase()));
     return (
@@ -275,8 +269,6 @@ export const make = Effect.gen(function* () {
       const repository = result.repository;
       const raw = repository?.issue;
       if (repository == null || raw == null) return yield* notFound("getIssue");
-      // Editing replaces labels and assignees, and a closing reference can sit past the first
-      // page. Finish their pages before handing the issue to a client.
       let labels = raw.labels;
       let assignees = raw.assignees;
       let closing = raw.closedByPullRequestsReferences;
@@ -476,7 +468,6 @@ export const make = Effect.gen(function* () {
           },
         })
         .pipe(Effect.mapError(fail("update")));
-      // Without triage access GitHub drops labels and assignees and still answers with success.
       const applied = decodeIssueMetadataJson(response.body);
       if (
         Result.isSuccess(applied) &&
@@ -499,8 +490,6 @@ export const make = Effect.gen(function* () {
         (yield* issueStatuses(input, owner, name, number, "setState"))?.planningStatuses,
       );
       const status = statuses.find((candidate) => candidate.name === input.state);
-      // Closing as a duplicate through a status needs the original issue, which nothing here
-      // names; closing it over REST leaves GitHub to pick the duplicate status.
       if (status !== undefined && status.category.key !== "duplicate") {
         return yield* client
           .SetIssueStatus({ issueId: id, statusId: status.id })
@@ -517,7 +506,6 @@ export const make = Effect.gen(function* () {
         return yield* invalid("setState", `A GitHub issue has no "${input.state}" state.`);
       }
       const reason = wanted.closeReason?.replace("-", "_");
-      // GitHub ignores `state_reason` unless the state changes, and would answer with success.
       if (reason !== undefined && state === "CLOSED" && stateReason?.toLowerCase() !== reason) {
         return yield* invalid(
           "setState",
@@ -545,7 +533,6 @@ export const make = Effect.gen(function* () {
         subjectId = target.id;
       } else {
         const { owner, name, number } = yield* issue(input, "setReaction");
-        // Node ids are global: prove the comment belongs to this issue before writing.
         const result = yield* client
           .IssueCommentScope({ owner, name, number, commentId: input.subjectId })
           .pipe(graphql(input.host, "setReaction"));

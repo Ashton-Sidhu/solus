@@ -25,33 +25,17 @@
     type ViewportPoint,
   } from "./lib/streamed-input";
 
-  /**
-   * The streamed browser surface: a canvas painting JPEG frames the host sends.
-   *
-   * This is what a client with no native `<webview>` — web, mobile — sees, and
-   * how any client will see a device target. It subscribes to frames only while
-   * its pane is visible, so a hidden pane streams nothing; the host produces
-   * frames only for subscribed clients, so "hidden panes cost nothing" holds end
-   * to end. Pointer and key input are mapped from the canvas to the guest's own
-   * viewport and forwarded — the light interaction a streamed surface allows,
-   * short of the desktop's full-fidelity native path.
-   */
 
   interface Props {
     pageKey: string;
     page: BrowserPage;
-    /** False while the pane is mounted but hidden. A hidden surface unsubscribes
-     *  so no frames cross the wire for a page no one is looking at. */
     active: boolean;
   }
 
   let { pageKey, page, active }: Props = $props();
-  /** The guest's own CSS viewport: the page's viewport divided by its zoom.
-   *  Input and ink are in the guest's coordinates. */
   const guestViewport = $derived(browserGuestViewport(page));
 
   let canvas = $state<HTMLCanvasElement | null>(null);
-  /** The focusable, keyboard-driven wrapper around the canvas. */
   let surface = $state<HTMLDivElement | null>(null);
   let textBridge = $state<HTMLInputElement | null>(null);
   let hasFrame = $state(false);
@@ -68,10 +52,6 @@
       selectOffer?.id === page.selectMenuId ? selectOffer : null,
   );
 
-  // One subscription per (canvas, page, visible). The painter belongs to the
-  // canvas; the subscription to the host. Tearing both down together is what
-  // makes a parked pane free. The pane's size is read once here and followed
-  // below, so a resize adjusts the stream rather than resubscribing.
   $effect(() => {
     const node = canvas;
     if (!node || !active) return;
@@ -110,8 +90,6 @@
     };
   });
 
-  // The host streams no more pixels than this pane can show. Zoom changes the
-  // pixel ratio and the measured size together, so the size re-runs this.
   $effect(() => {
     const caps = paneFrameCaps(canvasWidth, canvasHeight, window.devicePixelRatio);
     if (caps) watch?.setCaps(caps);
@@ -132,20 +110,6 @@
     );
   }
 
-  /**
-   * Marking a streamed page.
-   *
-   * The desktop `<webview>` is drawn on directly — the overlay injected into the
-   * guest sees the pointer itself. A canvas cannot be: it is a picture of the
-   * page, so a drag exists only here. The gesture is tracked and inked locally
-   * at frame rate. Box browsers use a latest-wins remote lane so the guest can
-   * outline the DOM elements currently included without queuing every pointer
-   * event; freehand still crosses only once, as one mark on release. The mark
-   * lands in the guest either way, which keeps it inside captures and prompts.
-   *
-   * `pick` and `erase` need none of this: they are a single point, and the
-   * `clickAt` the surface already sends reaches the overlay as a real press.
-   */
   const dragTool = $derived(
     page.annotationTool === "draw" ||
       page.annotationTool === "region"
@@ -153,14 +117,10 @@
       : null,
   );
   let strokePoints = $state<ViewportPoint[]>([]);
-  // The two ends of the box selection.
   let dragFrom = $state<ViewportPoint | null>(null);
   let dragTo = $state<ViewportPoint | null>(null);
   let regionBrowserSender: RegionBrowserSender | null = null;
 
-  // Remote clients need the guest to state which DOM elements the current box
-  // includes. Browser updates share one latest-wins lane, so latency can drop
-  // intermediate rectangles but can never let an old one overtake the commit.
   $effect(() => {
     const key = pageKey;
     const sender = new RegionBrowserSender(async (update) => {
@@ -181,10 +141,6 @@
     };
   });
 
-  /** The ink is plotted in the guest's own coordinates and let the `viewBox` do
-   *  the scaling — the canvas already shows that viewport stretched to its own
-   *  size, so the same mapping drawn twice is a second answer waiting to
-   *  disagree with the mark that gets committed. */
   const inkPath = $derived(
     strokePoints.length > 1
       ? strokePoints.map((point) => `${point.x},${point.y}`).join(" ")
@@ -207,10 +163,6 @@
         .catch(() => {});
       return;
     }
-    // A press that never moved is not a rectangle. Dropping it here is the same
-    // rule the guest's own pointer path applies, so a mistimed tap does not
-    // become an invisible entry in the prompt on one client and nothing on the
-    // other.
     if (rect && rect.width > 4 && rect.height > 4) {
       void regionBrowserSender?.commit(rect);
     } else {
@@ -223,8 +175,6 @@
     const point = viewportPoint(event);
     if (!point) return;
     event.preventDefault();
-    // The canvas keeps the gesture even when the pointer crosses the pane edge,
-    // so a stroke that runs off the page still ends where the user let go.
     if (event.currentTarget instanceof Element) {
       event.currentTarget.setPointerCapture(event.pointerId);
     }
@@ -262,15 +212,10 @@
 
   function onClick(event: MouseEvent) {
     if (page.basicAuthChallenge) return;
-    // A drag tool owns the pointer outright: forwarding the click that follows
-    // its release would press whatever the user just circled.
     if (dragTool) return;
     const point = viewportPoint(event);
     if (!point) return;
     surface?.focus();
-    // The surface can receive a hardware keyboard, but it cannot open a phone's
-    // soft keyboard. Focus a real input in the same tap gesture on touch-first
-    // clients, then forward its input below.
     if (window.matchMedia("(pointer: coarse)").matches) {
       textBridge?.focus({ preventScroll: true });
     }
@@ -301,21 +246,9 @@
     send({ kind: "scrollAt", x: point.x, y: point.y, deltaY: event.deltaY });
   }
 
-  /**
-   * Touch panning.
-   *
-   * A phone has no wheel, and the canvas takes `touch-none` so the browser will
-   * not scroll the pane instead — which left a streamed page unscrollable on the
-   * one client that most needs it. A drag is turned into the wheel deltas the
-   * guest already understands, so nothing new reaches the driver.
-   *
-   * A tap still becomes a click: the browser synthesizes one after a touch that
-   * did not move, and this never calls `preventDefault` on the start.
-   */
   let panFrom: { x: number; y: number } | null = null;
 
   function onTouchStart(event: TouchEvent) {
-    // A finger that is drawing is not a finger that is scrolling.
     if (dragTool) return;
     const touch = event.touches[0];
     panFrom = touch ? { x: touch.clientX, y: touch.clientY } : null;
@@ -325,8 +258,6 @@
     const touch = event.touches[0];
     if (dragTool || !panFrom || !touch || !canvas) return;
     const deltaY = panFrom.y - touch.clientY;
-    // A finger reports far more often than a scroll needs, and every frame is a
-    // round trip to the host.
     if (Math.abs(deltaY) < 4) return;
     const point = pointToViewport(
       touch.clientX,
@@ -339,8 +270,6 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    // Leave the desktop client's own shortcuts to it: a streamed keyboard is for
-    // typing into the page, not for hijacking the app's command chords.
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     if (isPrintableKey(event.key)) send({ kind: "insertText", text: event.key });
@@ -356,8 +285,6 @@
 
   function onTextKeydown(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    // Printable text arrives through `input`, including composition and mobile
-    // keyboard substitutions. Only named keys use the key path.
     if (isPrintableKey(event.key) || event.key === "Process") return;
     event.preventDefault();
     send({ kind: "press", key: event.key });
@@ -365,17 +292,6 @@
 </script>
 
 <div class="absolute inset-0">
-  <!-- role="application" belongs on the wrapper, not on the canvas: the canvas
-       is the paint target and ARIA gives it no interactive role to take. The
-       wrapper is the live view — driven by the pointer and keyboard handlers
-       rather than being a static image — and shares the canvas box exactly, so
-       the rects the handlers read off the canvas still line up.
-
-       The two ignores below are the compiler's role table, not a real defect:
-       aria-query types `application` as a window rather than a widget, so
-       Svelte reads it as non-interactive. `application` is precisely the role
-       for a surface that takes the keyboard itself, which is what this is —
-       every key goes to the guest page rather than to the client. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
@@ -419,10 +335,6 @@
     onkeydown={onTextKeydown}
   />
 
-  <!-- The gesture in progress, drawn here rather than waited for. The committed
-       mark comes back from the guest on the next read and this ink disappears
-       under it; what it buys is a stroke that follows the finger at frame rate
-       instead of at the speed of the network. -->
   {#if inkPath || inkRect}
     <svg
       class="pointer-events-none absolute inset-0 h-full w-full"
@@ -510,8 +422,6 @@
       </p>
     </div>
   {:else if !hasFrame}
-    <!-- The same wait the desktop guest shows, in the same shape: a streamed
-         page has nothing to paint until the first frame lands. -->
     <BrowserSkeleton label={page.label} />
   {/if}
 </div>

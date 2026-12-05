@@ -24,7 +24,6 @@ export function startManagedWorktreeCleanup(runtime: SessionRuntime, hasKnownSta
   let pending: Promise<void> | undefined
   let stopped = false
   const enabled = () => !stopped && getHostConfig().config.worktreeCleanupEnabled === true && hasKnownStanding()
-  // Wait while a turn or a checkout move could change which folders are in use.
   const checkoutMayChange = () => runtime.hasWorkForUpdate()
     || runtime.workspaceMoves.size > 0 || runtime.admittingTurns.size > 0 || runtime.sessionCheckouts.worktreeMoves.size > 0
   const timer = setInterval(() => {

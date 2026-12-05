@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The GitHub device-code prompt: the code to type at github.com, shown while
-   *  `connectProvider` polls. The code arrives mid-connect as a broadcast, so
-   *  this listens for it whenever it is mounted. Esc or Cancel aborts the poll. */
   import Icon from "@iconify/svelte";
   import { onMount } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
@@ -19,7 +16,6 @@
   const connections = connectionsStore;
   let modalEl = $state<HTMLDivElement | null>(null);
 
-  // Focus-trap the prompt modal so Esc reaches its keydown handler immediately.
   $effect(() => {
     if (connections.providerPrompt)
       Promise.resolve().then(() => modalEl?.focus());
@@ -29,7 +25,6 @@
     return connections.listenForProviderDeviceCodes();
   });
 
-  // The store swallows the expected cancellation rejection from connect().
   async function cancel() {
     await connections.cancelProviderConnect(serverId, session.ctx);
     requestInputFocus();
@@ -49,7 +44,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => !!connections.providerPrompt });
 </script>
 

@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/browser/BrowserTabMenu.tsx (MIT, see UPSTREAM.md).
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   DEVICE_PRESETS,
@@ -21,7 +20,6 @@ const APPEARANCES = [
   { id: "dark", title: "Dark" },
 ] as const satisfies ReadonlyArray<{ id: BrowserAppearance; title: string }>;
 
-/** One preset of each kind, as T3 offers, from the host's own catalog. */
 const PRESETS = (["phone", "tablet", "desktop"] as const).flatMap((group) => {
   const preset = DEVICE_PRESETS.find((candidate) => candidate.group === group);
   return preset
@@ -45,7 +43,6 @@ export function BrowserTabMenu({
   readonly hostId: string;
   readonly page: BrowserPage;
   readonly streaming: boolean;
-  /** The viewer's CSS size: "Fit to screen" asks the page to take it. */
   readonly viewerSize: { readonly width: number; readonly height: number } | null;
   readonly onPaste?: () => void;
 }) {
@@ -141,7 +138,6 @@ export function BrowserTabMenu({
     run("Could not close this browser tab", async () => {
       const result = await app.browser.close(hostId, browserPageId, force);
       if (result.closed) return;
-      // The host judges agent use at the moment of the close; the refusal names the work.
       Alert.alert("An agent is using this page", `Closing it stops ${result.agentUse.verb}.`, [
         { text: "Keep open", style: "cancel" },
         { text: "Close anyway", style: "destructive", onPress: () => close(true) },
@@ -193,7 +189,6 @@ export function BrowserTabMenu({
 
   return (
     <ControlPillMenu
-      // Remount when streaming changes, so an open menu never keeps offering the other state's actions.
       key={streaming ? "streaming" : "idle"}
       accessible
       accessibilityLabel="Browser tab options"

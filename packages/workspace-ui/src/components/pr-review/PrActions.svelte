@@ -6,7 +6,6 @@
   import type { MergeAction, MergeReadiness } from "./lib/merge-readiness";
   import type { PullRequest as IndexedPullRequest } from "../../contexts/prs/pull-request.svelte";
 
-  // Review Mode uses the rail's primary action because it has no PR header.
   let {
     pullRequest,
     detail,
@@ -18,7 +17,6 @@
     addressingComments = false,
     onAddressComments,
   }: {
-    /** The indexed pull request, which the host moves write through. */
     pullRequest: IndexedPullRequest;
     detail: PullRequest | null;
     readiness: MergeReadiness;
@@ -80,10 +78,5 @@
     </Button>
   {/if}
 
-  <!-- No footnote naming the merge method. The button itself reads "Merge pull
-       request" / "Squash and merge" / "Rebase and merge" and changes with the
-       method you pick in its own menu, so "Merges as a merge commit" restated
-       the control directly above it; the base branch it named is already the
-       right-hand ref in the meta band under the title. -->
 </div>
 {/if}

@@ -25,45 +25,28 @@ import type { AppAuthority } from './apps'
 
 const log = createLogger('apps', 'app-model-calls.ts')
 
-/**
- * An app's model calls (docs/plans/app-models.md): one request of the app's
- * code to a model, kept as a record in the app's data folder. A mutation or a
- * workflow step starts a call; the call runs as a bare, ephemeral provider run
- * whose only tools are the operations the request names and, with an output
- * schema, `submit_result`. The UI reads the record while it runs.
- */
 
-/** The calls of one app that run at once; the others wait in order. */
 const MAX_RUNNING_PER_APP = 2
-/** The records an app keeps, the newest first. */
 const MAX_RECORDS_PER_APP = 500
-/** A running call is written at most this often; its status changes are written at once. */
 const WRITE_EVERY_MS = 1000
 const RESULT_MAX_BYTES = 1024 * 1024
 const TOOL_RESULT_MAX_CHARS = 20_000
 const SUBMIT_TOOL = 'submit_result'
 const HOST_STOPPED = 'The host stopped during this call.'
 
-/** What a call needs of `Apps`. */
 export interface AppModelHost {
-  /** The app, when the authority may use it. */
   record(authority: AppAuthority, idOrSlug: string): Promise<AppRecord>
-  /** Runs one operation of the app as a tool of a call. */
   callOperation(appId: string, operation: string, input: StoredValue, caller: AppCaller, authority: null): Promise<StoredValue>
 }
 
 export interface AppModelCallsDeps {
   dispatcher: AgentDispatcher
-  /** The provider and model a model setting names. `resolveModelId` on a host. */
   resolveModel?: (modelId: string) => TextGenerationModelSelection
-  /** The folder of the apps' data. */
   root?: () => string
   now?: () => number
-  /** Where each call also writes its row of the app's call log. `modelCallLog` on a host. */
   callLog: ModelCallLog
 }
 
-/** What `submit_result` received; `given` is false until the model calls it. */
 interface SubmittedResult {
   value: StoredValue
   given: boolean
@@ -77,7 +60,6 @@ interface LiveCall {
   run: AgentRun | null
   waiters: ((record: AppModelCallRecord) => void)[]
   writtenAt: number
-  /** The writes of one call run in order: two at once would race on its file. */
   saving: Promise<void>
 }
 
@@ -91,7 +73,6 @@ export class AppModelCalls {
     return (this.deps.now ?? Date.now)()
   }
 
-  /** Writes a call's row of the call log. The record is what the call is: a row that fails to write is only logged. */
   private async logCall(step: 'begin' | 'end', record: AppModelCallRecord, version = 0): Promise<void> {
     const callLog = this.deps.callLog
     await (step === 'begin' ? callLog.begin(record, version) : callLog.end(record))
@@ -103,9 +84,7 @@ export class AppModelCalls {
     return join((this.deps.root ?? (() => join(dataDir(), 'apps', 'data')))(), appId, 'model-calls')
   }
 
-  // ─── Entries ───
 
-  /** What the app's code asks for (docs/plans/app-models.md §3). The runner refuses `start` and `cancel` in a query. */
   async hostRequest(app: AppRecord, descriptor: AppDescriptor, config: { readonly [name: string]: AppConfigValue }, method: string, input: StoredValue, caller: AppCaller): Promise<StoredValue> {
     switch (method) {
       case 'models.start':
@@ -126,7 +105,6 @@ export class AppModelCalls {
     }
   }
 
-  /** What the app's UI asks for: `@models/get` with the text it does not have yet, and `@models/cancel`. */
   async uiCall(app: AppRecord, operation: AppModelOperation, input: StoredValue): Promise<StoredValue> {
     const { id, textFrom } = parsed(appModelCallArgumentsSchema, input, 'model call id')
     if (operation === 'cancel') return jsonOf(viewOf(await this.cancel(app.id, id), 0))
@@ -147,9 +125,7 @@ export class AppModelCalls {
     return viewOf(await this.cancel((await this.host.record(authority, idOrSlug)).id, callId), 0)
   }
 
-  // ─── Commands ───
 
-  /** Makes the record of a call and queues it. The setting and the tools are checked here, so a mistake fails the code that started it. */
   async start(app: AppRecord, descriptor: AppDescriptor, config: { readonly [name: string]: AppConfigValue }, request: AppModelRequest, caller: AppCaller): Promise<AppModelCallRecord> {
     const field = descriptor.config.find((candidate) => candidate.name === request.setting)
     if (!field || field.type !== 'model') throw new Error(`This app has no model setting named ${request.setting}. Add it to \`config\` in app.ts with type: 'model'.`)
@@ -177,7 +153,6 @@ export class AppModelCalls {
     return record
   }
 
-  /** Waits for a call to end and answers its record. */
   async wait(appId: string, callId: string): Promise<AppModelCallRecord> {
     const call = this.live.get(callId)
     if (call) return new Promise((resolve) => call.waiters.push(resolve))
@@ -186,7 +161,6 @@ export class AppModelCalls {
     return record
   }
 
-  /** Stops a queued or running call. A call that ended stays as it ended. */
   async cancel(appId: string, callId: string): Promise<AppModelCallRecord> {
     const call = this.live.get(callId)
     if (!call || call.record.appId !== appId) {
@@ -201,16 +175,13 @@ export class AppModelCalls {
     return call.record
   }
 
-  // ─── Reads ───
 
-  /** One call; `textFrom` cuts the text that the reader already has. */
   async get(appId: string, callId: string, textFrom = 0): Promise<AppModelCallView | null> {
     const live = this.live.get(callId)
     const record = live && live.record.appId === appId ? live.record : await this.read(appId, callId)
     return record ? viewOf(record, textFrom) : null
   }
 
-  /** The newest calls, without their text. */
   async list(appId: string, options: { status?: AppModelCallRecord['status']; limit?: number } = {}): Promise<AppModelCallView[]> {
     const views: AppModelCallView[] = []
     for (const id of await this.ids(appId)) {
@@ -221,9 +192,7 @@ export class AppModelCalls {
     return views
   }
 
-  // ─── Lifecycle ───
 
-  /** At boot: a call that was queued or running when the host stopped cannot continue (decision 5). */
   async recover(): Promise<void> {
     const root = (this.deps.root ?? (() => join(dataDir(), 'apps', 'data')))()
     const appIds = await readdir(root).catch((): string[] => [])
@@ -239,10 +208,8 @@ export class AppModelCalls {
     }
   }
 
-  /** A version became active: nothing to do; a call keeps the descriptor it started with. */
   async activated(): Promise<void> {}
 
-  /** The app is gone: its calls stop. Its folder goes with the app's data. */
   async removed(app: AppRecord): Promise<void> {
     this.waiting.delete(app.id)
     for (const call of [...this.live.values()].filter((candidate) => candidate.app.id === app.id)) {
@@ -252,7 +219,6 @@ export class AppModelCalls {
     }
   }
 
-  // ─── The run ───
 
   private drain(appId: string): void {
     const running = [...this.live.values()].filter((call) => call.app.id === appId && call.record.status === 'running').length
@@ -291,7 +257,6 @@ export class AppModelCalls {
         chunked = true
         this.appendText(call, event.text)
       } else if (event.type === 'assistant_message' && !event.parentToolUseId) {
-        // A provider that streams no chunks gives its text as whole messages.
         if (!chunked) this.appendText(call, event.text)
         chunked = false
       } else if (event.type === 'task_complete') {
@@ -308,7 +273,6 @@ export class AppModelCalls {
         unattended: true,
         model: selection.model,
         reasoningEffort: request.effort,
-        // The run is unattended: a tool that would ask is declined. Its only tools are the app's.
         permissionMode: hostPolicies().forWork(organizationId).clampMode(selection.provider === 'codex' ? 'plan' : 'full-access'),
         persistence: 'ephemeral',
         service: SPAN_SERVICES.apps,
@@ -324,7 +288,6 @@ export class AppModelCalls {
     }
   }
 
-  /** The operations the request names, and `submit_result` when it asks for a shape. */
   private toolsFor(call: LiveCall, submit: (value: StoredValue) => void): AgentTool[] {
     const tools: AgentTool[] = call.request.tools.map((name) => {
       const operation = call.descriptor.operations.find((candidate) => candidate.name === name)
@@ -400,15 +363,12 @@ export class AppModelCalls {
     await this.prune(call.app.id).catch((pruneError) => log.warn('app_model_calls_prune_failed', { appId: call.app.id, error: String(pruneError) }))
   }
 
-  // ─── Records ───
 
-  /** Writes a live call: at once for a change of status or step, else at most every `WRITE_EVERY_MS`. */
   private async write(call: LiveCall, now = call.record.status !== 'running'): Promise<void> {
     if (!now && this.now() - call.writtenAt < WRITE_EVERY_MS) return
     call.writtenAt = this.now()
     call.saving = call.saving.then(() => this.save(call.record)).catch((error) => log.warn('app_model_call_write_failed', { appId: call.app.id, callId: call.record.id, error: String(error) }))
     await call.saving
-    // At most once a second while the model writes: a Manage page that shows the call reads it again.
     emitAppActivity(call.app.id, 'models')
   }
 
@@ -429,7 +389,6 @@ export class AppModelCalls {
     }
   }
 
-  /** The ids of an app's records, the newest first: an id is a ULID. */
   private async ids(appId: string): Promise<string[]> {
     const names = await readdir(this.folder(appId)).catch((): string[] => [])
     return names.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).sort().reverse()
@@ -447,14 +406,12 @@ const listOptionsSchema = z.object({
   limit: z.number().transform((limit) => Math.min(Math.max(Math.round(limit), 1), 100)).optional(),
 })
 
-/** The request, or an error that says in one line what is wrong with it: the app shows the message. */
 function parsed<Schema extends z.ZodType>(schema: Schema, input: StoredValue, what: string): z.output<Schema> {
   const result = schema.safeParse(input)
   if (result.success) return result.data
   throw new Error(`This is not a ${what} the host takes: ${z.prettifyError(result.error).replaceAll('\n', ' ')}`)
 }
 
-/** A view as the JSON a runner or a UI gets. */
 function jsonOf(view: AppModelCallView | null): StoredValue {
   return view === null ? null : z.json().parse(JSON.parse(JSON.stringify(view)))
 }

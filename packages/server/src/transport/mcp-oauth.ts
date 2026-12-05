@@ -28,30 +28,16 @@ import type { PairApprovals } from '../admission/pair-approvals'
 import { createTokenBucketRateLimiter } from './rate-limit'
 import { publicAddressNamedBy } from './web-page-requests'
 
-/**
- * The host's OAuth server for outside apps (plans/035 §10): metadata, client
- * registration, the consent page, the approval, and the token. The host is
- * also the resource server: its `/mcp` takes the tokens it issues here.
- */
 export interface McpOAuthOptions {
   pairApprovals?: PairApprovals
-  /**
-   * The request came through a proxy: the Solus tunnel, Tailscale Serve or Funnel,
-   * or the person's own ingress (plans/035 §0.8). Its caller is not on the host's
-   * network, so the owner is not asked: approve in Solus, or with a pairing code.
-   */
   proxied: boolean
   remoteAddress: string
   hostName: string
-  /** The doors of this server: a browser signed in to this host approves with its own credential. Absent, it cannot. */
   doors?: Doors
-  /** This origin serves the web client (not through the tunnel): the page links to its Approve a sign-in view. */
   servesWebClient?: boolean
 }
 
-/** Guessing a pairing code costs a request; a person types a few. */
 const codeAttempts = createTokenBucketRateLimiter(10, 60_000)
-/** Anyone who reaches the page can start a sign-in that waits in memory; a person starts a few. */
 const inSolusStarts = createTokenBucketRateLimiter(10, 60_000)
 
 const accessSchema = z.enum(['read', 'write', 'full'])
@@ -64,10 +50,8 @@ const authorizeSchema = z.object({
   state: z.string().max(1024).optional(),
 })
 const approveSchema = authorizeSchema.extend({
-  /** The access chosen on the page, for approval in the Solus app or as the signed-in person; a pairing code names its own. */
   access: accessSchema.optional(),
   pairing_code: z.string().max(16).optional(),
-  /** Approve in Solus: the sign-in waits for a person to approve it in their own client (plans/035 §0.5). */
   in_solus: z.literal(true).optional(),
 })
 const waitSchema = z.object({ requestId: z.string().min(1), waitToken: z.string().min(1), in_solus: z.literal(true).optional() })
@@ -80,12 +64,6 @@ const tokenSchema = z.object({
   code_verifier: z.string().min(43).max(128),
 })
 
-/**
- * The origin the app reached, so the metadata names the address the app used
- * (plans/035 §0.8): the Solus tunnel, Tailscale Serve and Funnel name it in
- * their headers; the person's own ingress is the `publicAddress` origin, https
- * even when the ingress sends no `X-Forwarded-Proto`.
- */
 export function publicOrigin(request: Request): string {
   const url = new URL(request.url)
   const ingress = publicAddressNamedBy({ host: request.headers.get('host') ?? url.host, 'x-forwarded-host': request.headers.get('x-forwarded-host') ?? undefined })
@@ -95,7 +73,6 @@ export function publicOrigin(request: Request): string {
   return `${proto}://${host}`
 }
 
-/** The protected resource's metadata (RFC 9728), which a 401 from `/mcp` names. */
 export function protectedResourceMetadata(request: Request): Response {
   const origin = publicOrigin(request)
   return Response.json({ resource: `${origin}/mcp`, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Solus' })
@@ -117,15 +94,8 @@ export function authorizationServerMetadata(request: Request): Response {
   })
 }
 
-/** Schemes that run or read something in the browser that holds the code, or that no app receives a code at. */
 const REFUSED_SCHEMES: ReadonlySet<string> = new Set(['javascript:', 'data:', 'file:', 'blob:', 'vbscript:', 'about:', 'filesystem:', 'ftp:', 'ws:', 'wss:'])
 
-/**
- * A redirect address an app may use, and the only kind the consent page sends
- * the browser to: https, http on this computer, or a private-use scheme of an
- * app on this computer (RFC 8252 §7.1, as Cursor's `cursor:`). Plain http to
- * another computer would carry the code in the open. No fragment (RFC 6749 §3.1.2).
- */
 export function allowedRedirect(uri: string): boolean {
   if (!URL.canParse(uri)) return false
   const url = new URL(uri)
@@ -139,18 +109,12 @@ function oauthError(error: string, description: string, status = 400): Response 
   return Response.json({ error, error_description: description }, { status })
 }
 
-/**
- * The sign-in a request describes, when its client is registered here and names
- * one of its redirect addresses. A client id is a signed copy of what the app
- * sent, so one made before a redirect rule changed is checked again here.
- */
 function signInOf(params: z.infer<typeof authorizeSchema>): Omit<AuthorizationRequest, 'access'> | null {
   const client = registeredClient(params.client_id)
   if (!client || !client.redirectUris.includes(params.redirect_uri) || !allowedRedirect(params.redirect_uri)) return null
   return { clientId: params.client_id, appName: client.name, app: appOfClient(client), redirectUri: params.redirect_uri, codeChallenge: params.code_challenge, state: params.state ?? null }
 }
 
-/** A request's body, parsed by its route's schema: JSON, or a form as OAuth's token and revoke routes take. Null when it does not parse. */
 async function parsedBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | null> {
   const type = request.headers.get('content-type') ?? ''
   try {
@@ -162,11 +126,6 @@ async function parsedBody<T>(request: Request, schema: z.ZodType<T>): Promise<T 
   }
 }
 
-/**
- * The consent page's own calls: JSON from its origin. A page on another site
- * cannot send JSON here without a preflight this host refuses, and a form post
- * is refused, so it cannot start an approval in the person's name.
- */
 function fromConsentPage(request: Request): boolean {
   const origin = request.headers.get('origin')
   return (request.headers.get('content-type') ?? '').includes('application/json') && (origin === null || origin === publicOrigin(request))
@@ -194,31 +153,6 @@ function authorize(request: Request, options: McpOAuthOptions): Response {
   return new Response(html, { headers: PAGE_HEADERS })
 }
 
-/**
- * The person a browser signed in to this host is, when they may connect an app
- * (one-click approval). The consent page reads this host's credential from its
- * own origin's storage and sends it as a bearer; nothing else sends one.
- *
- * Why this is safe against other sites:
- * - The credential is not ambient. No cookie is involved: a browser attaches
- *   nothing to a request by itself, and only a script on this origin can read
- *   the storage that holds the credential. A forged request from another site
- *   carries no credential, so it can only fail.
- * - Another site cannot send the header either. A cross-origin request with
- *   `Authorization` or a JSON body needs a preflight, and these routes answer
- *   no preflight (no CORS); `fromConsentPage` also refuses any other origin and
- *   any form post.
- * - The page cannot be framed (headers and its own check), and Approve stays
- *   off for 700 ms after the page shows or comes back to the front, so a click
- *   aimed at another page or window does not land on it. The page never
- *   approves without a click.
- * - It gives nothing new. The same credential, through the same door
- *   (`Doors.admitBearer`) and the same gate as `connectionsCreateAppPairingCode`,
- *   already makes a pairing code; this saves typing it. A host acting for a
- *   person (`act`) is an agent, not the person at the page, and is refused.
- * - The code goes only to the redirect address the client registered and this
- *   host checked (`allowedRedirect`), as with every other approval.
- */
 async function signedInApprover(request: Request, options: McpOAuthOptions): Promise<{ approver: AppApprover; name: string } | null> {
   const header = request.headers.get('authorization') ?? ''
   const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
@@ -226,7 +160,6 @@ async function signedInApprover(request: Request, options: McpOAuthOptions): Pro
   const admission = await options.doors.admitBearer(bearer, request.headers.get('solus-organization') ?? undefined).catch(() => null)
   if (!admission?.ok || admission.actingHostId) return null
   const principal = admission.principal
-  // The rule of making a pairing code: its permission, then who may approve.
   const permission = permissionOf('connectionsCreateAppPairingCode')
   if (!permission || await authorizePrincipal(principal, permission, null, { name: 'connectionsCreateAppPairingCode' })) return null
   const approver = appApproverOf(principal)
@@ -238,7 +171,6 @@ async function signedInApprover(request: Request, options: McpOAuthOptions): Pro
 
 const SIGNED_IN_REFUSED = 'This browser’s Solus sign-in cannot approve apps. Use a pairing code.'
 
-/** The person the page would approve as, so it shows "Approve as {name}" only when that approval works. */
 async function signedInName(request: Request, options: McpOAuthOptions): Promise<Response> {
   const signedIn = await signedInApprover(request, options)
   return signedIn ? Response.json({ name: signedIn.name }, { headers: { 'cache-control': 'no-store' } }) : Response.json({ error: SIGNED_IN_REFUSED }, { status: 403 })
@@ -261,17 +193,13 @@ async function approve(request: Request, options: McpOAuthOptions): Promise<Resp
     if (!codeAttempts.allow(options.remoteAddress)) return Response.json({ error: 'Too many attempts. Wait a minute.' }, { status: 429 })
     const spent = spendAppPairingCode(parsed.pairing_code)
     if (!spent) return Response.json({ error: 'That pairing code is not valid. Make a new one in Solus.' }, { status: 403 })
-    // The person's organization may allow only some apps (plans/035 §10).
     const denied = appAccessChecks().appDenial(signIn.app, spent.approver)
     if (denied) return Response.json({ error: denied }, { status: 403 })
-    // The code names the access, chosen by the person who made it.
     return Response.json({ redirect: approvedRedirect({ ...signIn, access: spent.access }, spent.approver) })
   }
-  // Pairing is local authorization: through a proxy, the owner is not asked.
   if (options.proxied || !options.pairApprovals) return Response.json({ error: 'Use a pairing code from Solus.' }, { status: 403 })
   if (!parsed.access) return Response.json({ error: 'Choose the access to give.' }, { status: 400 })
   const access = parsed.access
-  // Approval in the Solus app is the owner's.
   const denied = appAccessChecks().appDenial(signIn.app, { kind: 'owner' })
   if (denied) return Response.json({ error: denied }, { status: 403 })
   const checkCode = formatCheckCode((n) => randomInt(n))
@@ -285,13 +213,6 @@ async function approve(request: Request, options: McpOAuthOptions): Promise<Resp
   return Response.json({ requestId: started.request.requestId, waitToken: started.waitToken, checkCode, expiresAt: started.request.expiresAt })
 }
 
-/**
- * Approve in Solus: on every path, for the owner and members alike, because the
- * person signs in to their own client, not to this page. The page shows a check
- * code and a link with the sign-in's id; whoever decides it there gives the app
- * their own access (`connectionsDecideAppSignIn`). Starting one gives nothing:
- * only the page that holds its wait token gets the result.
- */
 function startInSolus(signIn: Omit<AuthorizationRequest, 'access'>, access: AuthorizationRequest['access'] | undefined, options: McpOAuthOptions): Response {
   if (!access) return Response.json({ error: 'Choose the access to give.' }, { status: 400 })
   if (!inSolusStarts.allow(options.remoteAddress)) return Response.json({ error: 'Too many attempts. Wait a minute.' }, { status: 429 })
@@ -301,7 +222,6 @@ function startInSolus(signIn: Omit<AuthorizationRequest, 'access'>, access: Auth
   return Response.json({ requestId: started.requestId, waitToken: started.waitToken, checkCode: started.checkCode, expiresAt: started.expiresAt, link, qrSvg: qrSvg(link) })
 }
 
-/** A QR code as inline SVG: dark on white with its quiet zone, whatever the page's colors, so a phone reads it. */
 function qrSvg(text: string): string {
   const qr = encodeQrByteMode(text)
   const quiet = 4
@@ -324,7 +244,6 @@ async function token(request: Request): Promise<Response> {
   if (!parsed) return oauthError('invalid_request', 'Send grant_type=authorization_code with code, redirect_uri, client_id, and code_verifier.')
   const signIn = redeemCode(parsed.code, parsed.client_id, parsed.redirect_uri, parsed.code_verifier)
   if (!signIn) return oauthError('invalid_grant', 'The code is not valid, was used, or does not match this client.')
-  // A policy may have changed since the approval.
   const denied = appAccessChecks().appDenial(signIn.app, signIn.approver)
   if (denied) return oauthError('access_denied', denied)
   const issued = issueAppToken(signIn.appName, signIn.app, signIn.access, signIn.approver)
@@ -334,7 +253,6 @@ async function token(request: Request): Promise<Response> {
 async function revoke(request: Request): Promise<Response> {
   const parsed = await parsedBody(request, z.object({ token: z.string().min(1) }))
   if (parsed) revokeAppToken(parsed.token)
-  // RFC 7009: an unknown token is not an error.
   return new Response(null, { status: 200 })
 }
 
@@ -357,12 +275,10 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-/** A value for an inline script: JSON that cannot close the script element. */
 function scriptValue(value: string | z.infer<typeof authorizeSchema>): string {
   return JSON.stringify(value).replace(/</g, '\\u003c')
 }
 
-/** No other site may show these pages in a frame, where a click aimed at its own page could land on Approve. */
 const PAGE_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'no-store',
@@ -374,7 +290,6 @@ function consentError(message: string): Response {
   return new Response(page('Solus', `<h1>Cannot connect</h1><p>${escapeHtml(message)}</p>`, ''), { status: 400, headers: PAGE_HEADERS })
 }
 
-/** The Solus mark (`resources/icon.iconset/icon_32x32@2x.png`), inline: the page loads nothing from another place. Its square fills 46 of its 64 pixels, so the page draws it at 56 px in a 40 px tile. */
 const SOLUS_MARK = 'data:image/png;base64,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'
 
 function page(title: string, main: string, script: string): string {
@@ -420,12 +335,6 @@ button.link{width:auto;padding:0;border:0;background:none;color:var(--fg);font-w
 </style></head><body><main>${main}</main>${script ? `<script>${script}</script>` : ''}</body></html>`
 }
 
-/**
- * The part of the consent page's script that approves as the person signed in
- * to this host in this browser: their credential for this host, from this
- * origin's storage, goes only to this host's own routes. The button shows once
- * the host says that credential may approve (`/oauth/mcp/approver`).
- */
 function signedInScript(hostId: string): string {
   return `const signedIn=(()=>{try{const list=JSON.parse(localStorage.getItem(${scriptValue(HOST_CREDENTIALS_KEY)})||'[]');const entry=Array.isArray(list)?list.find((e)=>e&&e.hostId===${scriptValue(hostId)}):null;return entry&&typeof entry.token==='string'?entry.token:''}catch{return ''}})();
 if(signedIn)post('/oauth/mcp/approver',{},signedIn).then((r)=>{if(!r.ok)return;approveAs.textContent='Approve as '+r.body.name;approveAs.hidden=false;for(const button of [inSolus,ask,usePairing])if(button)button.classList.remove('primary');
@@ -433,22 +342,12 @@ const code=$('codeEntry');code.append(usePairing);$('inSolusWait').after(code);$
 approveAs.onclick=async()=>{if(!armed||busy.has(approveAs))return;busy.add(approveAs);sync();const r=await post('/oauth/mcp/approve',{...request,access:access()},signedIn);if(r.ok)return go(r.body.redirect);status.textContent=r.body.error;busy.delete(approveAs);sync()};`
 }
 
-/** How long Approve stays off after the page shows or comes back to the front, so a click aimed at another window cannot land on it. */
 const ARM_DELAY_MS = 700
 
-/**
- * The consent page. `signedInHostId` is this host's id when a browser signed in
- * to it may approve as its person: the page looks for that host's credential in
- * its own origin's storage (`HOST_CREDENTIALS_KEY`, which the web client this
- * host serves writes) and, when the host accepts it, shows "Approve as {name}".
- * `webClientHostId` is this host's id when this origin serves the web client:
- * the waiting view links to its Approve a sign-in view (`?approveApp=&host=`).
- */
 function consentPage(signIn: Omit<AuthorizationRequest, 'access'>, hostName: string, params: z.infer<typeof authorizeSchema>, canAskInApp: boolean, signedInHostId: string | null, webClientHostId: string | null): string {
   const app = escapeHtml(signIn.appName)
   const initial = escapeHtml(Array.from(signIn.appName.trim())[0]?.toUpperCase() ?? '?')
   const place = redirectPlace(signIn.redirectUri)
-  // The main path is the code from Solus, or one click for a browser signed in to this host; the other paths open under "No code?".
   const main = `<div id="consent">
 <div class="marks"><div class="tile initial" role="img" aria-label="${app}, name set by the app" title="${app}: name set by the app">${initial}</div>
 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="var(--border)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -482,8 +381,6 @@ ${canAskInApp ? `<button id="ask" disabled>Ask the host owner</button><div id="c
 </div>
 </div>
 <div id="framed" hidden><h1>Open this page in its own window</h1><p>Solus does not approve a sign-in inside another page.</p></div>`
-  // The browser goes only to the redirect address this host checked (allowedRedirect): a redirect
-  // that names another place is not followed. Deny sends the app's own error back (RFC 6749 §4.1.2.1).
   const script = `const request=${scriptValue(params)};
 const denied=${scriptValue(deniedRedirect(signIn))};
 const $=(id)=>document.getElementById(id);

@@ -11,40 +11,15 @@
   import { portal } from "../portal";
   import { BottomSheet } from "../ui/bottom-sheet";
 
-  /** The hover peek: a transient card hanging off the row's title column.
-   *  Nothing is reserved and nothing is clicked — it exists only while the
-   *  pointer rests, and it reads; it never edits.
-   *
-   *  It is detached furniture, so it takes the app's popover surface — border,
-   *  fill and drop shadow together — rather than the flat ring the ledger's own
-   *  wells use. Without all three it lies flat against the rows behind it.
-   *
-   *  ── The sheet form ──
-   *  A finger cannot rest, so on a stacked pane there is no hover to hang this
-   *  off. The same card is raised from the bottom instead, with the row's title
-   *  restated (the sheet covers the row the card used to sit beside) and the
-   *  keyboard hint replaced by the button it was describing. It stays a
-   *  preview: dismissing returns to the ledger at the same scroll position, and
-   *  Open is the only thing in it that navigates. */
   interface Props {
     item: WorkspaceItem;
-    /** The row the card is anchored to. Null in the sheet, which is anchored to
-     *  the screen rather than to a row. */
     anchor?: HTMLElement | null;
-    /** The scroll area the card is clamped inside. Unused by the sheet. */
     ledger?: HTMLElement | null;
-    /** Active free-text query — the body shows the passage that matched. */
     query: string;
-    /** ⇧ held, or opened from the keyboard: the card takes pointer events. */
     pinned: boolean;
     variant?: "card" | "sheet";
-    /** Sheet only — the one thing in it that navigates. */
     onOpen?: () => void;
-    /** Sheet only. The record row drops the pin a pointer would have revealed,
-     *  so this sheet is where pinning and unpinning live on a phone. */
     onTogglePin?: () => void;
-    /** Sheet only. Absent where the reader may not delete the work, so the
-     *  slot stays empty rather than showing a dead control. */
     onDelete?: () => void;
     onClose?: () => void;
   }
@@ -66,8 +41,6 @@
 
   const KIND_LABELS = { doc: "Doc", artifact: "Artifact" } as const;
 
-  // The artifact's own text, loaded once the card is already open. Until it
-  // lands the ledger snippet stands in — a hover card never shows a spinner.
   let loadedContent = $state<{ id: string; content: string } | null>(null);
 
   $effect(() => {
@@ -93,13 +66,8 @@
   const outline = $derived(peekOutline(item, content));
   const statusLabel = $derived(rowStatus(item)?.label ?? "");
 
-  // ── Anchoring ──
-  // The card only; the sheet is positioned by the viewport and needs none of
-  // this, which is why the measurement is skipped rather than thrown away.
   let height = $state(0);
   const box = $derived.by(() => {
-    // Measured height decides whether the card flips, so it is a dependency of
-    // the box, not an afterthought applied to it.
     const h = height;
     void item.id;
     if (!anchor || !ledger) return { left: 0, top: 0, width: 0 };
@@ -109,14 +77,10 @@
       h,
     );
   });
-  /** Placed only once it has been measured — a card that paints below the row
-   *  and then flips above it reads as a glitch. */
   const placed = $derived(height > 0);
 </script>
 
 {#snippet peekBodyBlock()}
-  <!-- Kind · origin · age, then the review status word. The
-       title is not repeated — it is two pixels above, in the row. -->
   <div class="flex items-center gap-2 text-muted-foreground">
     <span class="text-xs font-normal uppercase">
       {KIND_LABELS[item.type]}
@@ -164,9 +128,6 @@
         </span>
       {/if}
     </div>
-    <!-- Text, not keycaps: keycaps at this size in a transient card read as
-         clickable, and nothing in here is. The sheet has a real button for
-         this instead, so it says nothing about keys it has none of. -->
     {#if variant === "card"}
       <span
         class="shrink-0 self-end text-muted-foreground opacity-75"
@@ -180,8 +141,6 @@
 {#if variant === "sheet"}
   <BottomSheet label={item.title} onClose={() => onClose?.()}>
     {#snippet header()}
-      <!-- The sheet covers the row it was raised from, so unlike the card it
-           has to say which artifact this is. -->
       <div class="text-workspace-chrome font-medium text-pretty text-foreground">
         {item.title}
       </div>
@@ -190,10 +149,6 @@
       {@render peekBodyBlock()}
     </div>
     {#snippet footer()}
-      <!-- Open is the row's tap, restored: the tap that would have opened the
-           artifact on a wide pane raised this sheet instead, so the sheet has to
-           carry it. Pin and delete flank it at the same height — the record row
-           has neither, and a state you can enter needs a way back out. -->
       <div class="flex gap-[9px]">
         <button
           type="button"
@@ -249,8 +204,6 @@
 {/if}
 
 <style>
-  /* Three lines, then it stops — the card is a reference to a page, not the
-     page. */
   .peek-body {
     display: -webkit-box;
     -webkit-line-clamp: 3;
@@ -258,8 +211,6 @@
     overflow: hidden;
   }
 
-  /* First open only. Swapping rows keeps the element mounted, so the card never
-     re-animates as the pointer walks the ledger. */
   .peek-in {
     animation: peek-pop 0.16s ease-out;
   }

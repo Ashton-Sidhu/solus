@@ -7,23 +7,12 @@ import { cloudOrganizationId } from '../../host/machine-kind'
 import { hostUserKey } from '../../host/host-user'
 import { session } from './schema'
 
-/**
- * The identity of a session: its row before and after the provider starts
- * (plans/029-fresh-database-baseline.md §4.2). The row is the birth. A claim
- * or an admission makes it with its owner and organization, and neither ever
- * changes after that first insert; `started_at` stays null until the first
- * report of provider facts (`session-records.ts`). There is no in-memory
- * record of a session that is not written yet: the row is read instead.
- */
 
-/** Who a session belongs to and where (docs/plans/access-model.md §2.2). */
 export interface SessionHome {
-  /** The person who started the session: its owner, stored as `created_by`. */
   ownerKey: string
   organizationId: string
 }
 
-/** What a row says about its session before any provider fact: its home, publication, and the two times. */
 export interface SessionIdentity extends SessionHome {
   publication: RecordPublication
   admittedAt: number | null
@@ -38,17 +27,14 @@ const identityRowSchema = z.object({
   started_at: z.number().nullable(),
 })
 
-/** The organization this machine's own records start in when nothing else named one: a managed machine's, else Local. */
 export function machineOrganizationId(): string {
   return cloudOrganizationId() ?? LOCAL_ORGANIZATION_ID
 }
 
-/** The home a row this machine makes for a session nobody started here gets: the host's user, in the machine's organization. */
 export function machineSessionHome(): SessionHome {
   return { ownerKey: hostUserKey(), organizationId: machineOrganizationId() }
 }
 
-/** The session's identity, started or not; null when no row names it. */
 export async function sessionIdentityOf(sessionId: string, db: Db = getDatabase()): Promise<SessionIdentity | null> {
   const row = identityRowSchema.nullish().parse(await db.get(sql`
     SELECT created_by, organization_id, publication, admitted_at, started_at FROM ${session} WHERE session_id = ${sessionId}
@@ -56,20 +42,12 @@ export async function sessionIdentityOf(sessionId: string, db: Db = getDatabase(
   return row ? { ownerKey: row.created_by, organizationId: row.organization_id, publication: row.publication, admittedAt: row.admitted_at, startedAt: row.started_at } : null
 }
 
-/** What a claim births a session with, beyond its home. */
 export interface SessionBirthOptions {
-  /** Born published: an organization session the Solus API admitted (organization-vms §3). */
   published?: boolean
-  /** The admission the API accepted, as the host records it: when, and for which host. */
   admittedAt?: number
   admittedHostId?: string
 }
 
-/**
- * The person who starts a session owns it: the first insert decides, and every
- * later writer keeps its owner and organization. A claim on a session that has
- * a row changes nothing. Answers whether it made the row.
- */
 export async function claimSessionOwner(sessionId: string, home: SessionHome, options: SessionBirthOptions = {}, db: Db = getDatabase()): Promise<boolean> {
   const now = Date.now()
   const result = await db.run(sql`
@@ -80,18 +58,10 @@ export async function claimSessionOwner(sessionId: string, home: SessionHome, op
   return result.changes > 0
 }
 
-/** The row every state writer needs: the session's, or one born with the machine's home. */
 export async function ensureSessionRow(sessionId: string, db: Db = getDatabase()): Promise<void> {
   await claimSessionOwner(sessionId, machineSessionHome(), {}, db)
 }
 
-/**
- * The Solus API's acceptance of a new organization session before its provider
- * starts (organization-vms §3). The admission id is the Solus session id, so it
- * is the row: the person whose run authority asked owns it, and the host is the
- * executor. Asking again answers the same admission; the same id for another
- * person or host is refused, so a retry cannot duplicate or re-own a session.
- */
 export interface SessionAdmission {
   organizationId: string
   admissionId: string
@@ -122,12 +92,6 @@ export async function readSessionAdmission(organizationId: string, admissionId: 
   return { organizationId, admissionId, hostId: row.admitted_host_id, ownerKey: row.created_by, createdAt: row.admitted_at }
 }
 
-/**
- * Admit, idempotently: the row is made published and owned by the person, or,
- * when a report of the same owner's session came first, its admission facts are
- * filled once. A row another person owns, or in another organization, is left
- * as it is and the admission is refused.
- */
 export async function admitSession(admission: Omit<SessionAdmission, 'createdAt'>): Promise<SessionAdmission> {
   const now = Date.now()
   await getDatabase().run(sql`

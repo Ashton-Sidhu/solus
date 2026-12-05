@@ -442,8 +442,7 @@ shows no people in the picker.
   discard" choice, and a stop while worktree setup runs. Check both.
 - `orchestration.targetStopped` must settle only the running exchange; queued
   orchestration messages stay queued.
-- Test: extend `tests/unit/queued-prompts.test.ts` or
-  `session-runtime-queue-author.test.ts`. Alice's turn runs and Bob's prompt
+- Alice's turn runs and Bob's prompt
   waits; Stop starts Bob's prompt, as Bob, on Bob's seat.
 
 **2. Chats stay private on attached machines (item 12, D14).**
@@ -453,7 +452,7 @@ shows no people in the picker.
   organization as today; add the organization grant only for a project session.
 - Check the Solus API side: session admission and runner intake must not add
   the organization grant to a chat.
-- Test: extend `tests/unit/organization-vm-records.test.ts`. On an attached
+- On an attached
   machine, B cannot list or open A's new chat, but can open A's new project
   session; after A shares the chat, B can.
 - Ask the plan 009 owner to correct §9.
@@ -466,8 +465,6 @@ shows no people in the picker.
   resource, or is refused.
 - `transport/handlers/worktree-handlers.ts`: with no client id,
   `git.actionProgressed` goes to the session's audience, not to every member.
-- Test: extend `tests/unit/presence-audience.test.ts` or add
-  `attention-audience.test.ts`.
 
 ### Stage 2 — Fixes people see first (parallel with stage 1)
 
@@ -487,7 +484,6 @@ ids, and no name when the person is not known. Test: the event reducer keeps
   Cloud origin.
 - Creator-or-admin edit rule in `admission/access-policy.ts`: after P7 stores
   the creator's user id. Until then, leave the rule as it is.
-- Test: `tests/unit/automations-store-hosts.test.ts`.
 
 **6. Seat notice in a shared session (item 9).** Mount `SeatNeededNotice` in the
 conversation view when the reader's seat for the session's provider is not
@@ -508,13 +504,10 @@ release makes it take effect.
   their account integration. It needs the acting person on each git call; the
   launch environment carries it. Confirm the delivery with the feature plan
   owner, who owns account integrations.
-- Test: `git-action-manager.test.ts` and `git-credential-entrypoint.test.ts`,
-  with two people on one checkout.
 
 **9. One clone per member and repository (item 8).** After step 8, because the
-device-keyed clone exists for the device's delegated credential.
-`project-config/dispatch-checkouts.ts` keys a member's clone by member and
-repository. Test: `dispatch-history-roots.test.ts`.
+device-keyed clone exists for the device's delegated credential. `project-config/dispatch-checkouts.ts` keys a member's clone by member and
+repository.
 
 ### Stage 4 — Conversation view, steps 2–4
 
@@ -729,15 +722,7 @@ Open check, on a real Sprite: that the `solus` user can open
 cannot, the host logs `sprite_hold_failed` once and does not hold; the boot
 script must then give `solus` access to the socket.
 
-Tests. Solus `sprite-activity`: busy for running, connecting, awaiting input
-and plan, not for idle, completed or rate-limited; the next due time skips
-paused and manual automations; the hold starts, renews and ends, and each
-change is reported once and renewed hourly; the hold starts ahead of a due
-automation; a machine that is not managed neither holds nor reports.
-solus-cloud `managed-hosts.test.ts` ("managed host activity"): a paused host
-is woken once, five to ten minutes before its automation; a stopped host is
-not woken; a busy host keeps running through a new release and restarts once
-it is idle; a stale busy report does not hold a restart.
+Tests.
 
 **Step 15 (item 10) — spike.** The host has two signals today. A refused
 delegation refresh calls `Delegations.onRevoked`, which stops the person's
@@ -775,14 +760,7 @@ minutes at most) can reconnect until the token expires, because the listener
 runs only when the standing changes. Their runs and automations still stop
 only through `onRevoked`, on the next delegation refresh.
 
-Tests. Solus `member-removal`: removal drops Bob's seats and ends his two
-sockets, and Cara and the local owner keep theirs; a standing without lists
-removes nobody; a person still in another shared organization keeps their
-seat and loses only that organization's socket; a host admin transfers a
-departed member's session and a member cannot; while the owner is still a
-member, the admin cannot; the gate passes a host admin and refuses a member.
-solus-cloud: the standing lists members of a shared organization only
-(`hosts.test.ts`, `managed-hosts.test.ts`).
+Tests.
 
 Checks run: the focused tests above; `tsc` for `packages/server` and
 `svelte-check` for solus-cloud show no error in the changed files; `oxlint`
@@ -790,7 +768,6 @@ shows only the complexity findings that were there before.
 
 Not exercised: no dev server or browser run, so there is no visual check on
 desktop, web or mobile.
-
 
 ### Stage 6 (steps 16 and 17) (2026-09-29)
 

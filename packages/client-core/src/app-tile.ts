@@ -1,14 +1,6 @@
 import type { AppSummary } from '@solus/contracts/apps'
 
-/**
- * The colour of an app's tile: its monogram in the sidebar, on the Overview, and
- * on mobile. The owner picks a hue from the palette (`appUpdate`); an app with no
- * pick takes a hue from its id, so it has the same colour on every client and
- * apps differ from each other. Each client draws the hue at its own lightness
- * for light and dark mode.
- */
 
-/** The hues the owner picks from, in the order the picker shows them. */
 export const APP_TILE_HUES = [
   { hue: 25, label: 'Red' },
   { hue: 55, label: 'Orange' },
@@ -28,7 +20,6 @@ export function appTileHue(app: Pick<AppSummary, 'id' | 'colorHue'>): number {
   return hash
 }
 
-/** The tile's one letter: the first character of the name, upper case. */
 export function appMonogram(name: string): string {
   return Array.from(name.trim())[0]?.toUpperCase() ?? '?'
 }

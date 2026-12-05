@@ -10,7 +10,6 @@ export function httpsSource(raw: string): string {
   return url.toString().replace(/\/+$/, '')
 }
 
-/** curl uses the host's proxy, NO_PROXY, and trusted CA settings on every runtime. */
 export async function downloadProviderFile(url: string, destination: string, metadata = false): Promise<void> {
   const env = hostCliEnv()
   if (!env.CURL_CA_BUNDLE && env.NODE_EXTRA_CA_CERTS) env.CURL_CA_BUNDLE = env.NODE_EXTRA_CA_CERTS
@@ -20,7 +19,6 @@ export async function downloadProviderFile(url: string, destination: string, met
       '--connect-timeout', '10', '--max-time', metadata ? '30' : '300', '--retry', '2', '--retry-delay', '1', '--retry-max-time', metadata ? '30' : '300',
       '--max-filesize', metadata ? '4194304' : '536870912', '--output', destination, '--url', httpsSource(url)],
     { env, timeout: metadata ? 95_000 : 905_000, maxBuffer: 64 * 1024, windowsHide: true }, (error) => {
-      // Raw curl output can contain a proxy credential. Never put it in a client event.
       if (!error) return resolve()
       if (error.code === 'ENOENT') return reject(new Error('curl is required for native agent downloads. Install curl on this host.'))
       const reason = downloadFailureReason(error.code ?? undefined)

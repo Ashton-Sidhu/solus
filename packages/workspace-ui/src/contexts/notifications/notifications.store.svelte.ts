@@ -37,22 +37,16 @@ export interface NotificationManagerDependencies {
   hostDisplay(serverId: string): NotificationHostDisplay
   isSessionFocused(serverId: string, sessionId: string): boolean
   openRoute(route: string): void
-  /** Read on every delivery, so a switch flipped in Settings applies at once. */
   preferences(): NotificationPreferences
 }
 
 const notificationAudio = new Audio(notificationSrc)
 notificationAudio.volume = 1.0
 
-/** The one condition delivery turns on. In front: the toast. In the
- *  background — hidden, minimized, or another app has focus: the sound and
- *  the system alert. Settings present the channels under those two headings. */
 function isSolusInFront(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus()
 }
 
-/** The one place a notification is decided. Every channel — sound, toast,
- * system alert — passes through the same event and channel switches. */
 class NotificationsStore {
   private activity = new BackgroundActivityTracker()
   private updateBadge: (sessionKeys: string[]) => void = () => {}
@@ -60,27 +54,16 @@ class NotificationsStore {
   private readonly snapshotRevisions = new Map<string, number>()
   private tracker = new AttentionNotificationTracker()
   private stopCurrent: (() => void) | null = null
-  /** Reactive so an effect that asks `wants` before `start` re-runs once the
-   *  shell has supplied the preferences. */
   private deps = $state.raw<NotificationManagerDependencies | null>(null)
-  /** The last words about sessions the user is not looking at, for the one
-   *  live region that speaks them. `count` changes on each announcement, so the
-   *  same words said twice in a row are spoken twice. */
   spoken = $state.raw({ text: '', count: 0 })
 
-  /** Whether an app notice (a toast raised outside a session) may be shown.
-   *  Singleton stores read this; they have no settings context of their own.
-   *  Before `start`, the defaults answer, and every notice is on. */
   wants(event: AppNoticeEvent): boolean {
     return (this.deps?.preferences() ?? DEFAULT_NOTIFICATION_PREFERENCES).events[event]
   }
 
-  /** Plays the sound for a session event while the window is hidden. */
   async playSound(sessionId: string, agentSessionId: string | null, trigger: NotificationSoundTrigger): Promise<void> {
     const preferences = this.deps?.preferences()
     if (!preferences || !shouldDeliverNotification(preferences, 'sound', notificationEventForSoundTrigger(trigger))) return
-    // The shell knows when its window is hidden to the tray; the document
-    // knows when another app is in front. Either is the background.
     if ((await localApi.isVisible()) && isSolusInFront()) return
     const row: NotificationSoundLog = {
       event: 'notification_sound_play_requested',
@@ -200,8 +183,6 @@ class NotificationsStore {
         })
       }
     }
-    // Applied even in front so the tracker records what it has seen; a session
-    // that needs you while Solus is in front is the toast's to announce.
     const candidates = this.tracker.applySnapshot(serverId, entries, deps.isSessionFocused)
     if (inFront) return
     for (const candidate of candidates) {
@@ -233,8 +214,6 @@ class NotificationsStore {
   }
 }
 
-/** The sidebar's status glyph for an attention kind, bound as a prop-less
- *  component because Sonner mounts a toast icon without props. */
 function attentionToastIcon(kind: AttentionKind): Component {
   const attention = attentionStateForKind(kind)
   return (internals) => SessionStatusGlyph(internals, { attention })
@@ -250,7 +229,6 @@ async function showBrowserNotification(
       body: request.body,
       tag: request.dedupKey,
       data: request,
-      // The Sound channel plays the Solus sound; the browser must not add its own.
       silent: true,
     })
     notification.onclick = () => {

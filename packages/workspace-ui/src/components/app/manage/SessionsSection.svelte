@@ -15,13 +15,6 @@
   import { appSessionRun, replyToAppSession, startAppSession } from "./lib/app-session-actions";
   import { adjacentAppSession, appSessionGroups, selectedAppSession } from "./lib/app-sessions";
 
-  /**
-   * The sessions linked to the app (docs/plans/apps.md §9.2): a plain list
-   * grouped by how each session stands, and one card with the selected
-   * session's last turn and a reply. New starts a session for the app in its
-   * project, linked to it. `session.statusChanged` moves a row between the
-   * groups as its run starts and ends.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
   const shell = getClientShellContext();
@@ -42,9 +35,7 @@
   );
   const groups = $derived(appSessionGroups(sessions ?? [], now));
 
-  /** The row the person chose; the first row until they choose. */
   let chosenSessionId = $state<string | null>(null);
-  /** The card starts a new session instead of showing one. */
   let isStartingNew = $state(false);
   const selected = $derived(selectedAppSession(groups, chosenSessionId));
   const selectedLink = $derived(sessions?.find((link) => link.sessionId === selected?.sessionId) ?? null);
@@ -55,7 +46,6 @@
     isStartingNew = false;
   }
 
-  /** Up and Down move through the rows, as in the sidebar. */
   async function handleListKeydown(event: KeyboardEvent) {
     const delta = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (delta === 0) return;
@@ -105,7 +95,6 @@
   </ManageSectionState>
 {:else}
   <div class="flex min-w-0 gap-5 @max-[48rem]/pane:flex-col" data-testid="app-sessions">
-    <!-- The list: plain on the page, never in the card. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <nav
       bind:this={list}

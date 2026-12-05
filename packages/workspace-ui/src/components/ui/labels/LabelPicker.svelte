@@ -13,14 +13,6 @@
     type LabelOption,
   } from "./label-picker";
 
-  /** The label row every record draws: its chips, then a `+` that opens one
-   *  searchable multi-select. A pull request hands in the host's labels with
-   *  their colours; a task hands in names alone and may create one from the
-   *  query. The picker owns the in-flight write, so a row cannot be toggled
-   *  twice before the host has answered.
-   *
-   *  The menu is the same surface every other picker in the app opens — the
-   *  task and provider pickers — so it reads as one control wherever it is. */
   let {
     labels,
     candidates,
@@ -34,18 +26,12 @@
   }: {
     labels: LabelOption[];
     candidates: LabelOption[];
-    /** The candidates are still being read; the menu says so. */
     loading?: boolean;
     loadFailed?: boolean;
-    /** Offer "Create …" for a query no label matches. */
     allowCreate?: boolean;
-    /** Which edge the chips and the menu hang from. */
     align?: "start" | "end";
-    /** The menu's accessible name, e.g. "Edit task labels". */
     menuLabel: string;
-    /** The menu opened; a lazy candidate read starts here. */
     onOpen?: () => void;
-    /** Absent when the viewer may not edit: chips only, no `+`. */
     onSet?: (names: string[]) => Promise<void> | void;
   } = $props();
 
@@ -54,8 +40,6 @@
   let mutation = $state(false);
 
   const selected = $derived(new Set(labels.map((label) => label.name.toLowerCase())));
-  // The list is narrowed here, not by the command primitive: the "Create …"
-  // row depends on the same query, and the two must agree on what matches.
   const options = $derived(labelPickerOptions(labels, candidates, query));
   const canCreate = $derived(allowCreate && canCreateLabel(labels, candidates, query));
 
@@ -121,10 +105,6 @@
             bind:value={query}
             placeholder={allowCreate ? "Search or create labels" : "Search labels"}
           />
-          <!-- The list is the scrollport and the search field stays put above
-               it: a name past the fold is reached by typing, so the field must
-               never scroll away. The ceiling is measured against the window by
-               the floating layer, less the search header. -->
           <Command.List
             class="max-h-[min(17.5rem,calc(var(--bits-popover-content-available-height,20rem)-3rem))] overflow-y-auto p-1.5"
           >

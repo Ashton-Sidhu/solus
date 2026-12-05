@@ -77,7 +77,6 @@ function IssueReactions(props: {
   readonly params: IssueParams;
   readonly reactions: ReadonlyArray<IssueReaction>;
   readonly canReact: boolean;
-  /** Absent reacts to the issue itself. */
   readonly subjectId?: string;
 }) {
   const target = issueTarget(props.params);
@@ -131,11 +130,9 @@ function IssueStateControl(props: {
   );
   if (!moves.length) return trigger;
   return (
-    // As wide as the trigger: iOS anchors the menu to this view, not to the text inside it.
     <View className="self-start">
       <Menu
         title={gt("Issue state")}
-        // The name is the id: unique within a workflow, and a NUL separator would end the native string.
         actions={moves.map((move) => ({ id: move.name, title: move.name }))}
         onPressAction={({ nativeEvent }) => {
           if (moves.some((move) => move.name === nativeEvent.event))
@@ -256,7 +253,6 @@ function LinkedPullRequests(props: {
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  // Only a git host's tracker shares its host with the change request it links.
   const sameHost = !props.openOnTracker && sourceControlClients.find(props.params.tracker) !== undefined;
   return (
     <View className="gap-2">
@@ -311,7 +307,6 @@ function LinkedPullRequests(props: {
   );
 }
 
-/** The threads this issue is linked to, most recently active first; hidden while there are none. */
 function LinkedThreads(props: { readonly params: IssueParams; readonly taskId: string }) {
   const gt = useGT();
   const openThread = useOpenThread();
@@ -470,7 +465,6 @@ function IssueLoadingBody() {
   );
 }
 
-// Selecting another issue reuses this route, so the draft, older comments and errors are keyed.
 export function IssueRouteScreen({ route }: StaticScreenProps<IssueParams>) {
   return <IssueRoute key={issueParamsKey(route.params)} params={route.params} />;
 }
@@ -484,7 +478,6 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const { layout } = useAdaptiveWorkspaceLayout();
   const composerBottomInset = useComposerBottomInset();
   const deviceType = useDeviceType();
-  // The thread screen's composer host: the same metrics, so the same reserved regions and insets.
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const [screenMetrics, setScreenMetrics] = useState<NativeLayoutMetrics | null>(null);
   const columnMetrics = useNativeColumnLayoutMetrics();
@@ -501,7 +494,6 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const { comments, nextCursor, loadingOlder, canLoadOlder } = useAtomValue(pager.view);
   const detail = detailQuery.data;
   const providerTaskId = detail?.providerTaskId;
-  // GitHub's detail carries the newest history; other providers read it here.
   const activityQuery = useEnvironmentQuery(providerTaskId && !detail?.firstActivity
     ? solusIssueActivity({ environmentId: target.environmentId, input: { taskId: providerTaskId, timelineOnly: detail?.timelineOnly } })
     : null);
@@ -604,7 +596,6 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
       return failure === null;
     }
     setMutationError(failure);
-    // The list beside this issue shows its state and comment count, and reads only when asked.
     if (failure === null) refreshIssueLists(target.environmentId);
     return failure === null;
   };
@@ -698,7 +689,6 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                         title: gt("Share…"),
                         icon: "square.and.arrow.up",
                         onPress: () =>
-                          // Android ignores `url`; iOS shows a `message` URL as plain text.
                           void Share.share(
                             Platform.OS === "ios" ? { url } : { message: url },
                           ).catch(() => undefined),
@@ -713,7 +703,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
           {!usesNativeWorkspaceColumns ? (
             <NativeLayoutObserver onChange={setScreenMetrics} />
           ) : null}
-          {/* Not a bare marker: Android wraps a refreshable scroll view, which the marker rejects. */}
+          { }
           <NativeScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
@@ -847,7 +837,6 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
           </NativeScrollView>
           {showComposer && providerTaskId ? (
             <KeyboardStickyView
-              // On the unfolded Duo the sidebar's search shares the keyboard; follow it only for ours.
               enabled={deviceType !== "duo-unfolded" || composerFocused}
               pointerEvents="box-none"
               style={{ position: "absolute", bottom: 0, left: 0, right: 0, top: 0 }}

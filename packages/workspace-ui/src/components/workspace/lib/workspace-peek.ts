@@ -1,20 +1,10 @@
 import type { WorkspaceItem } from './workspace-items'
 
-/** The transient hover card's contents and geometry. The card itself is markup;
- *  everything that decides *what* it says and *where* it sits lives here.
- *
- *  It reads a document it never renders: two sentences of prose and four lines
- *  of structure, extracted from the same markdown the editor would open. */
 
-// ─── Body ───
 
-/** Markdown reduced to the prose a reader would hear if they read it aloud —
- *  no fences, no bullets, no link URLs. */
 function plainText(markdown: string): string {
   return markdown
     .replace(/```[\s\S]*?```/g, ' ')
-    // Headings are structure, and the outline below already carries them —
-    // folding them into the prose makes the body open on the title.
     .replace(/^\s*#{1,6}\s+.*$/gm, ' ')
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
@@ -34,8 +24,6 @@ function clip(text: string, max: number): string {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-/** The window around a query hit — enough left context that the match reads in
- *  a sentence rather than at the very edge of the card. */
 function excerptAround(text: string, at: number, length: number): string {
   const start = Math.max(0, at - 90)
   const head = start === 0 ? '' : '…'
@@ -50,14 +38,6 @@ function firstSentences(text: string, count: number): string {
   return clip(sentences.slice(0, count).join(' '), BODY_MAX)
 }
 
-/**
- * The card's body: the first two sentences of the artifact, or — while a search
- * is running — the passage that actually matched, so the card answers the
- * question the query asked rather than restating the opening.
- *
- * Falls back to the ledger's own snippet until the content has loaded; a peek
- * never shows a spinner.
- */
 export function peekBody(item: WorkspaceItem, content: string | null, query: string): string {
   const text = content ? plainText(content) : item.snippet
   if (!text) return ''
@@ -69,10 +49,8 @@ export function peekBody(item: WorkspaceItem, content: string | null, query: str
   return firstSentences(text, 2)
 }
 
-// ─── Structure ───
 
 export type OutlineLine = { n: string; text: string }
-/** Four lines at most; a fifth and beyond collapse into `more`. */
 export type PeekOutline = { lines: OutlineLine[]; more: number }
 
 const OUTLINE_MAX = 4
@@ -92,13 +70,6 @@ function inlineText(text: string): string {
   )
 }
 
-/**
- * The document's own spine: its top heading level, or — for a document written
- * as a numbered list rather than sections — its steps.
- *
- * A lone top heading is the document's title, which the row above the card is
- * already showing, so the outline drops a level to find the structure under it.
- */
 function markdownOutline(markdown: string): string[] {
   const body = markdown.replace(/```[\s\S]*?```/g, '')
   const headings = [...body.matchAll(/^(#{1,6})\s+(.+)$/gm)].map((m) => ({
@@ -110,9 +81,6 @@ function markdownOutline(markdown: string): string[] {
     const deeper = headings.filter((h) => h.level > top)
     const spine = headings.filter((h) => h.level === top)
     if (spine.length > 1) return spine.map((h) => h.text)
-    // A lone top heading is the document's own title, which the row above the
-    // card is already showing. The structure is whatever sits under it — and if
-    // nothing does, the document has none.
     if (deeper.length) {
       const next = Math.min(...deeper.map((h) => h.level))
       return deeper.filter((h) => h.level === next).map((h) => h.text)
@@ -134,24 +102,14 @@ export function peekOutline(item: WorkspaceItem, content: string | null): PeekOu
   }
 }
 
-// ─── Geometry ───
 
-/** Card width the spec draws, and the gutter it keeps inside the ledger. */
 export const PEEK_WIDTH = 540
 const PEEK_GUTTER = 24
-/** The row's title column — the card hangs off the title it describes, not off
- *  the cursor. Glyph box (10px inset + 16px) plus the row's 11px gap. */
 const TITLE_COLUMN = 37
-/** Vertical overlap onto the row, so the card reads as an extension of it. */
 const ROW_OVERLAP = 2
 
 export type PeekBox = { width: number; left: number; top: number }
 
-/**
- * Anchor the card to its row: left edge at the title column, top overlapping
- * the row by 2px, flipped above when it would cross the bottom of the ledger.
- * Everything is clamped inside the ledger — the list never scrolls to make room.
- */
 export function peekBox(
   row: { top: number; bottom: number; left: number },
   ledger: { top: number; bottom: number; left: number; right: number },
@@ -164,8 +122,6 @@ export function peekBox(
   )
   const below = row.bottom - ROW_OVERLAP
   const above = row.top + ROW_OVERLAP - height
-  // Flip only when below overflows and above genuinely has more room — near the
-  // top of a short ledger, flipping trades one clipped edge for a worse one.
   const overflows = below + height > ledger.bottom
   const top = overflows && above >= ledger.top ? above : below
   return { width, left, top }

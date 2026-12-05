@@ -19,41 +19,16 @@
   } from "./sub-page-styles";
   import { underStrip } from "../lib/pane-strip";
 
-  /**
-   * The head of every sub page — a task, a pull request, an Insights turn, an
-   * automation. The list pages share one crumb line (`PageCrumbLine`); this is
-   * its counterpart one level down, so a reader moving from a task to a pull
-   * request to a turn finds the same row in the same order every time:
-   *
-   *   <page> / [trail…] / <leaf> [copy]   …   [actions] (stepper) (tools window)
-   *
-   * The page segment is the way back. The leaf is where you are; it is plain
-   * text unless the host supplies a control (the pull request's switcher).
-   * Actions are the page's chips and labelled controls; the stepper walks the
-   * list's order. The record's icon verbs (tools) and the window controls share
-   * the last pill, as on the review and pull request panes.
-   *
-   * Geometry comes from `sub-page-styles`, at the desktop and touch rungs;
-   * type comes from the shared chrome rung.
-   */
   interface Props {
     page: NavPage;
-    /** Back to the list. Absent where there is no list to go back to, as on a
-     *  shared report a guest opened from a link. */
     onOpenPage?: () => void;
     trail?: SubPageTrailSegment[];
-    /** Where you are, as text. */
     leaf?: string;
     leafTitle?: string;
-    /** Where you are, as a control — replaces `leaf`. */
     leafControl?: Snippet;
-    /** The record's own id, copied beside the leaf. */
     copyText?: string;
     copyTitle?: string;
-    /** The page's own chips and labelled controls, before the stepper. */
     actions?: Snippet;
-    /** The record's icon verbs: `PAGE_PILL_ICON_BTN` buttons that join the
-     *  window controls' pill. */
     tools?: Snippet;
     stepper?: SubPageStepper;
     onToggleMaximize?: () => void;
@@ -62,12 +37,7 @@
     restoreLabel?: string;
     onClose?: () => void;
     closeLabel?: string;
-    /** The band starts at the window's edge and has to clear its controls. A
-     *  band docked beside a list starts at its own edge instead, and drops the
-     *  page crumb and trail the list's head already shows. */
     clearsWindowControls?: boolean;
-    /** Draw the hairline under the band. A page whose body starts on the
-     *  background, like a task, reads its head by space alone. */
     divided?: boolean;
   }
 
@@ -98,20 +68,9 @@
     stepper?.position && stepper.total ? `${stepper.position} of ${stepper.total}` : "",
   );
   const hint = (key: string | undefined) => (key ? ` (${key})` : "");
-  // Under the companion strip the band is a second header row; at the full
-  // chrome height its centred 26px controls left a wide gap below the tabs.
   const isUnderStrip = underStrip();
 </script>
 
-<!-- One row, one height, one seam, whichever record it heads. The right
-     padding is the only thing that varies: a band that carries its own window
-     controls reaches the pane's edge, one that does not reserves the room the
-     floating PaneChrome cluster occupies.
-
-     At the record rung the band is 56px, because its controls already are: the
-     touch rung gives every button in here a 36–44px box, which did not fit the
-     40px band and overflowed it. Both insets are marked `!` so the desktop
-     pair above cannot win them back on a phone. -->
 <div
   class="workspace-titlebar flex {isUnderStrip()
     ? 'h-8 pointer-coarse:h-10'
@@ -122,9 +81,6 @@
     : 'pr-[max(0.875rem,var(--solus-pane-chrome-inset,0px))]'}"
 >
   <nav class="flex min-w-0 shrink items-center" aria-label="Location">
-    <!-- Docked beside its list, the band names the record and no more, the
-         way a pull request's review band does: the list's own head already
-         says which page this is, and the list is the way back. -->
     {#if clearsWindowControls}
     {#if onOpenPage}
       <ParentPageCrumb {page} onOpen={onOpenPage} />
@@ -160,10 +116,6 @@
 
   {#if actions}{@render actions()}{/if}
 
-  <!-- The queue walks the list's order. A phone has no room for a third
-       control group, and the switcher in the leaf
-       reaches the same rows — so the stepper stands down rather than pushing
-       the controls after it off the edge. -->
   {#if stepper}
     <div
       class="{PAGE_PILL_GROUP} @max-[30rem]/pane:hidden"
@@ -202,15 +154,6 @@
   {/if}
 
   {#if tools || hasWindowControls}
-    <!-- The record's verbs and the pane's controls share one pill, the way the
-         review and pull request panes group theirs. A plain group, not
-         ButtonGroup: that primitive squares the inner corners.
-
-         The window controls stand down at the record rung. A phone renders one
-         pane, so there is nowhere to swap to and no smaller state to restore
-         from; and the ✕ was the *last* control on a row that already
-         overflowed 393px, which made it the one that got clipped off the edge.
-         The parent crumb at the head of this row is the back control. -->
     <div
       class="{PAGE_PILL_GROUP} {tools ? '' : '@max-[30rem]/pane:hidden'}"
       role="group"

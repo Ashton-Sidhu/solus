@@ -42,7 +42,6 @@ type AnnotationDraft = Pick<InlineCommentDraft, 'filePath' | 'range' | 'editingC
 
 const DRAFT_META: Extract<AnnotationMeta, { kind: 'draft' }> = { kind: 'draft' }
 
-/** Own Svelte roots for the lifetime of their annotation, including file recycling. */
 export class DiffAnnotations {
   private roots = new Map<string, AnnotationRoot>()
   private metadata = new Map<string, AnnotationMeta>()
@@ -175,7 +174,6 @@ export class DiffAnnotations {
     }
     this.metadata = liveMetadata
 
-    // Let existing roots apply changed props before CodeView measures their height.
     await tick()
     if (revision !== this.revision) return
     this.updateFiles(view, paths, next)

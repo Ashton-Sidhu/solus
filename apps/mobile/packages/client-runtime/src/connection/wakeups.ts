@@ -26,7 +26,6 @@ export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean 
   return isApplicationActiveWakeup(reason);
 }
 
-// A brief app switch (the mobile probe) does not justify listing the whole account again.
 export function shouldRelistAccountAfterWakeup(reason: ConnectionWakeup): boolean {
   return (
     reason === "application-active" ||
@@ -35,7 +34,6 @@ export function shouldRelistAccountAfterWakeup(reason: ConnectionWakeup): boolea
   );
 }
 
-// Focus fires on every window switch; any wakeup would arm a running probe's silent-socket check.
 export function reachesConnectionSupervisor(reason: ConnectionWakeup): boolean {
   return reason !== "application-focused";
 }

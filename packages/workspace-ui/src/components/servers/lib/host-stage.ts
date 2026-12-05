@@ -3,12 +3,6 @@ import type { Footer } from '../../onboarding/lib/onboarding-model'
 import type { TimelineStepMarker, TimelineStepStatus } from '../../ui/timeline'
 import { hostOnboardingSteps, type OnboardingStepId, type PairingView } from './host-onboarding'
 
-/**
- * The setup of a new host as one timeline, drawn like first-run onboarding
- * (docs/plans/one-page-onboarding.md) without its projects: pair the host,
- * connect its agents, then GitHub. Everything here is pure, so the modal and
- * the tests read the same rules.
- */
 export type HostStageStep = 'pair' | 'agents' | 'github'
 
 export const HOST_STAGE_STEPS: readonly HostStageStep[] = ['pair', 'agents', 'github']
@@ -21,29 +15,22 @@ export interface HostStageEntry {
 }
 
 export interface HostStageInput {
-  /** The host is not paired yet: the pair step is open and the others wait. */
   isPairing: boolean
   pairingView: PairingView
   pairingBusy: boolean
   readiness: HostReadiness | null
-  /** The setup step that runs now, and the one whose last run failed. */
   runningStep: string | null
   failedStep: string | null
-  /** Steps the person left for later (Skip). */
   skipped: ReadonlySet<HostStageStep>
-  /** A done step the person opened again (Edit). */
   reopened: HostStageStep | null
 }
 
 export interface HostStage {
   entries: HostStageEntry[]
-  /** The one open step; null when each step is done or skipped. */
   open: HostStageStep | null
-  /** Each agent and GitHub that the host has, by readiness. */
   done: ReadonlySet<HostStageStep>
 }
 
-/** What runs after GitHub connects, with nothing to decide: it shows on the GitHub line. */
 const GITHUB_FOLLOW_THROUGH: readonly OnboardingStepId[] = ['credential-helper', 'gh-cli', 'gh-auth']
 
 export function hostStage(input: HostStageInput): HostStage {
@@ -68,35 +55,26 @@ export function hostStage(input: HostStageInput): HostStage {
       const marker = step === 'github' && hasGithubFailed ? 'failed' : step === 'github' && isGithubWorking ? 'spinner' : 'check'
       return { step, number, status: 'done', marker }
     }
-    // A skipped step folds like a done one, with its number: Edit opens it again.
     if (input.skipped.has(step)) return { step, number, status: 'done', marker: 'number' }
     return { step, number, status: 'next', marker: 'number' }
   })
   return { entries, open, done }
 }
 
-/**
- * A failed follow-through of GitHub (git credentials, the GitHub CLI, gh auth):
- * the step to run again, and why it failed, for the GitHub line.
- */
 export function githubFollowThroughFailure(readiness: HostReadiness | null, stepError: { step: string; message: string } | null | undefined): { id: OnboardingStepId; message: string } | null {
   if (!stepError) return null
   const step = hostOnboardingSteps({ readiness }).find((entry) => entry.automatic && entry.id === stepError.step)
   return step ? { id: step.id, message: `${step.label}: ${stepError.message}` } : null
 }
 
-/** The end of the header line. */
 export function hostStageProgress(open: HostStageStep | null): string {
   return open ? `Step ${HOST_STAGE_STEPS.indexOf(open) + 1} of ${HOST_STAGE_STEPS.length}.` : 'is ready.'
 }
 
 export interface HostStageCopyFacts {
   hostName: string
-  /** The pairing title and line while pairing (`onboardingHeading`). */
   pairing: { title: string; subtitle: string }
-  /** The agents signed in on the host, by name. */
   readyAgents: readonly string[]
-  /** Why GitHub's follow-through failed. */
   githubFailure: string | null
   isSkipped: boolean
 }
@@ -132,14 +110,9 @@ export interface HostStageFooterFacts {
   open: HostStageStep | null
   hostName: string
   done: ReadonlySet<HostStageStep>
-  /** The pair step's one action, by its pairing view; null while there is nothing to press. */
   pairingAction: { label: string; disabled: boolean } | null
 }
 
-/**
- * The footer: a hint, Skip (`esc`), and the one primary (`↵`). Skip leaves a
- * step for later; on the pair step it closes, because nothing comes before it.
- */
 export function hostStageFooter(facts: HostStageFooterFacts): Footer {
   switch (facts.open) {
     case 'pair':

@@ -9,11 +9,6 @@ import { Button } from "../../../src/components/ui/Button";
 
 type WorktreeOfferItem = Extract<TranscriptItem, { kind: "worktree_offer" }>;
 
-/**
- * The agent works in a worktree this session is not bound to
- * (docs/worktree-names.md, "Agent worktrees").
- * The state is the host's, so it is the same after a reload and on desktop.
- */
 export function WorktreeOfferCard(props: { readonly store: ConversationStore; readonly offer: WorktreeOfferItem }) {
   const text = worktreeOfferText(props.offer);
   const [busy, setBusy] = useState(false);

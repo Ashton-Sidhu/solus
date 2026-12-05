@@ -8,9 +8,6 @@ import { z } from "zod";
 
 const codeBlockLanguageSchema = z.string().nullable().catch(null);
 
-/** The grammars registered in lowlight.ts, plus Mermaid and a "plain" escape hatch. Kept
- *  here as a literal rather than read off lowlight so the picker shows stable
- *  labels rather than raw grammar aliases. */
 const LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
   { value: "", label: "plain" },
   { value: "bash", label: "bash" },
@@ -32,7 +29,6 @@ const LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
   { value: "yaml", label: "yaml" },
 ];
 
-/** Which live block a code block's language can turn into, if any. */
 function renderableBlockFor(language: string | null): "html" | "mermaid" | null {
   const fence = fenceLanguage(language ?? "");
   if (fence === "html") return "html";
@@ -46,17 +42,10 @@ function control(label: string, title: string): HTMLButtonElement {
   button.className = "doc-code-block__btn";
   button.textContent = label;
   button.title = title;
-  // Chrome, not content: a mousedown here must not move the caret into (or
-  // out of) the block the control acts on.
   button.addEventListener("mousedown", (e) => e.preventDefault());
   return button;
 }
 
-/**
- * The editor's code block is the shared code block (`.solus-code-block`): the
- * language and the controls sit in its head, where a filename would sit, so
- * focusing one adds no furniture. Focus shows as an accent ring.
- */
 export const DocCodeBlock = CodeBlockLowlight.extend({
   addNodeView() {
     return ({ node, editor, getPos }) => {
@@ -72,9 +61,6 @@ export const DocCodeBlock = CodeBlockLowlight.extend({
       const controls = document.createElement("div");
       controls.className = "doc-code-block__controls";
 
-      // Markdown carries no filename on a fence, so the language is both the
-      // resting caption and its picker. Mount the shared dropdown primitive here
-      // so it uses the same menu surface and rows as dropdowns elsewhere.
       const languageTarget = document.createElement("div");
       languageTarget.className = "solus-code-lang";
       const languagePicker = mount(CodeBlockLanguageSelect, {
@@ -102,10 +88,6 @@ export const DocCodeBlock = CodeBlockLowlight.extend({
         wrap.classList.toggle("doc-code-block__btn--on", on);
       });
 
-      // The reverse of the HTML and Mermaid blocks' "Show as code". An html
-      // fence the content test read as a snippet — or a fence the author
-      // marked `source` — is still something a reader may want to look at
-      // rather than read.
       const render = control("render", "Render this block");
       render.addEventListener("click", () => {
         const pos = getPos();
@@ -136,9 +118,6 @@ export const DocCodeBlock = CodeBlockLowlight.extend({
           .catch(() => {});
       });
 
-      // Only an html or mermaid fence earns it, and only where the schema has
-      // the node — the prompt editor and the task description share this view
-      // without it.
       const syncRender = () => {
         const kind = renderableBlockFor(codeBlockLanguageSchema.parse(currentNode.value.attrs.language));
         const show =
@@ -157,8 +136,6 @@ export const DocCodeBlock = CodeBlockLowlight.extend({
       pre.appendChild(code);
       dom.append(caption, pre);
 
-      // "Focused" means the caret is inside this block. NodeView.update only
-      // fires for content changes, so selection has to be watched separately.
       const syncFocus = () => {
         const pos = getPos();
         if (pos == null) return;
@@ -172,12 +149,6 @@ export const DocCodeBlock = CodeBlockLowlight.extend({
       return {
         dom,
         contentDOM: code,
-        // Clicks on the caption belong to the controls, never to the document.
-        // The focused class is view-only state. If ProseMirror observes that
-        // attribute change as document content, it dirties and redraws this
-        // node view, which can feed another selection update back into
-        // syncFocus. Structured blocks made that feedback loop pin Chromium's
-        // renderer without surfacing an application error.
         ignoreMutation: (mutation) =>
           caption.contains(mutation.target) ||
           (mutation.type === "attributes" && mutation.target === dom),

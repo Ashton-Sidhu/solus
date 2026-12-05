@@ -7,15 +7,10 @@
   import ReviewDecisionIcon from "./ReviewDecisionIcon.svelte";
   import { isVerdict, reviewerActivity } from "./lib/work-review";
 
-  // The reviewers of a work as a small avatar row. A current approval or
-  // change request sits on that reviewer's avatar as a badge in the pull
-  // request list's verdict color, so the mark names who gave it; hover lists
-  // who decided what, and when.
   let { reviewers, size = 16, max = 3, nameOf = (reviewer) => reviewer.displayName, class: className = "" }: {
     reviewers: WorkReviewerSummary[];
     size?: 14 | 16;
     max?: number;
-    /** The name to show; the host's stamped name unless the caller knows a newer one. */
     nameOf?: (reviewer: WorkReviewerSummary) => string;
     class?: string;
   } = $props();
@@ -25,8 +20,6 @@
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
-        <!-- Spaced rather than overlapped: a badge hangs past its avatar's rim
-             and must not slide under the next face. -->
         <span {...props} class="inline-flex shrink-0 items-center gap-1.5 {className}" data-testid="reviewer-avatars">
           {#each reviewers.slice(0, max) as reviewer (reviewer.reviewerId)}
             {#snippet verdict()}

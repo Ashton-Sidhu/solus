@@ -3,16 +3,6 @@ import type { SessionDraft } from '../../../contexts/workspace/session-draft.sve
 import { alignRunProvider } from '../../../contexts/workspace/run-config'
 import type { PickerSelection } from '../../pickers/lib/picker-selection'
 
-/**
- * The model chip's detached selection over a draft's run. A draft has no
- * session for the chip to edit, so the agent, model, and effort picked before
- * Send are written straight into the run the session will start with. Only its
- * location is the draft's own to change (`moveTo`); these fields are not.
- *
- * Both composers a draft can appear in — the workspace draft pane and the mobile
- * composer — read the draft through a getter, so the selection follows whichever
- * draft is on screen without being rebuilt.
- */
 export function draftModelSelection(
   draft: () => SessionDraft | null,
   defaultProvider: () => AgentId,

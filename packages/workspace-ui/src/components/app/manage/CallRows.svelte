@@ -26,22 +26,10 @@
   } from "./lib/activity";
   import { callState } from "./lib/states";
 
-  /**
-   * The call log as events (docs/plans/apps.md §9.2): one row for each call,
-   * with when it started to the millisecond and a document — the operation,
-   * its message, and a chip for each field of the columns. A model call has
-   * the sparkle in the state slot; a failed or running call has its mark.
-   * The Time and Duration heads set the order. A row opens the call in a
-   * sheet over the page. The arrow keys, or j and k, move between rows, and
-   * Enter opens one. The Activity section gives the log a toolbar; a run's
-   * log has none.
-   */
   interface Props {
     serverId: string;
     appId: string;
-    /** The newest first. */
     calls: readonly AppCallView[];
-    /** The webhooks of the app: a webhook caller goes by its declared name. */
     webhooks: AppWebhookView[];
     openCallId: string | null;
     onOpenRun?: (runId: string) => void;
@@ -50,25 +38,15 @@
     onToggleColumn?: (field: CallFieldName) => void;
     columns?: readonly CallFieldName[];
     order?: CallOrder;
-    /** The rows stand under the run they belong to. */
     groupByRun?: boolean;
-    /** The p95 of the calls in the query, which the sheet sets beside a call's duration. */
     p95Ms?: number | null;
-    /** The version that runs now. */
     liveVersion?: number | null;
-    /** The controls above the head. */
     toolbar?: Snippet;
-    /** What the list shows with no row in view; the plain table message without it. */
     noRows?: Snippet;
-    /** Drawn at the left of the rows on a wide pane, over them on a narrow one: the Fields list. */
     aside?: Snippet;
-    /** What the log says of its rows: how many, how many failed. */
     summary?: string;
-    /** The rows are an older answer, dimmed until the host answers the new query. */
     isStale?: boolean;
-    /** What the log says when it has no row. */
     empty?: string;
-    /** Asks the host for a larger read. Absent when the host holds no more calls than the log has. */
     onLoadMore?: () => void;
   }
   let {
@@ -100,7 +78,6 @@
 
   const withDay = $derived(spansMultipleDays(calls.map((call) => call.startedAt)));
   const ordered = $derived(orderedCalls(calls, order));
-  // An open call stays in view: a point of the chart, or j in the sheet, can open a call past the rows drawn.
   const openIndex = $derived(openCallId === null ? -1 : ordered.findIndex((call) => call.id === openCallId));
   const openCall = $derived(openIndex === -1 ? null : ordered[openIndex]);
   const shown = $derived(ordered.slice(0, Math.max(shownCount, openIndex + 1)));
@@ -111,7 +88,6 @@
     return list?.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`) ?? null;
   }
 
-  // Escape returns the keyboard to the row the sheet was open on, in view.
   async function closeSheet() {
     const callId = openCallId;
     openCallId = null;
@@ -173,7 +149,6 @@
       </button>
     </div>
 
-    <!-- The app disables selection at the root, so the rows opt back in: a reader must be able to drag an error out of the log. -->
     <div class={["flex min-w-0 flex-col select-text motion-safe:transition-opacity", isStale && "opacity-55"]} aria-busy={isStale}>
       {#each groups as group (group.runId ?? "")}
         {#if groupByRun}

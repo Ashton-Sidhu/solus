@@ -65,7 +65,6 @@ export function updateScheduledTaskEditor(
   });
 }
 
-/** The pending save lives with the draft so a new-task link cannot clear the task it writes. */
 export function setScheduledTaskEditorSaving(
   saving: boolean,
   defaultEditor: ScheduledTaskEditor | null,
@@ -79,10 +78,6 @@ export function setScheduledTaskEditorSaving(
   );
 }
 
-/**
- * A saved task is the new baseline. Without it a later new-task link reads the saved edits as
- * unsaved, keeps them under "New", and saving there would overwrite the task.
- */
 export function markScheduledTaskEditorSaved(): void {
   newTaskLinkAwaitsDiscard = false;
   const session = appAtomRegistry.get(scheduledTaskEditorSessionAtom);
@@ -100,17 +95,11 @@ export function readScheduledTaskEditor(
   return session ? session.current : defaultEditor;
 }
 
-/**
- * A new-task link starts a fresh editor, or a warm app reopens the last task's draft under
- * "New" and saves over it. Links parse before the open editor's removal guard runs, so
- * unsaved changes stay until the user discards them there.
- */
 export function takeScheduledTaskNewLink(
   state: PartialState<NavigationState> | undefined,
 ): PartialState<NavigationState> | undefined {
   if (findLinkedRoute(state, ["SettingsScheduledTaskNew"])) {
     const session = appAtomRegistry.get(scheduledTaskEditorSessionAtom);
-    // The open editor's removal guard refuses the link while the save is pending.
     if (session?.saving) return state;
     if (session && scheduledTaskEditorHasChanges(session.initial, session.current)) {
       newTaskLinkAwaitsDiscard = true;
@@ -121,7 +110,6 @@ export function takeScheduledTaskNewLink(
   return state;
 }
 
-/** Drops unsaved changes; a new-task link that waited on them then opens a fresh editor. */
 export function discardScheduledTaskEditor(): void {
   if (newTaskLinkAwaitsDiscard) {
     newTaskLinkAwaitsDiscard = false;

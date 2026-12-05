@@ -4,17 +4,9 @@
   import type { IssueLink } from "@solus/contracts/task-types";
   import ArtifactView from "../../artifact/ArtifactView.svelte";
 
-  /**
-   * The one artifact a task opens with. Everything else on the task stays a row
-   * in the linked table; this render is the one the reader asked to see first,
-   * so it is open rather than a disclosure they have to find.
-   */
   interface Props {
     link: IssueLink;
-    /** The work's HTML once loaded, null until then. Read from the store. */
     html: string | null;
-    /** False while the page is mounted but hidden. A hidden task page must not
-     *  keep a live frame: the pin is remembered, the iframe is not. */
     enabled: boolean;
     onOpen: (link: IssueLink) => void;
     onUnpin: (link: IssueLink) => void;

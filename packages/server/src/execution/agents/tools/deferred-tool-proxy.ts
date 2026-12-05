@@ -27,7 +27,6 @@ export const TOOL_SEARCH = 'tool_search'
 export const TOOL_CALL = 'tool_call'
 
 const MAX_SEARCH_RESULTS = 20
-// Antigravity caps inline MCP tool results around 10 KB; stay under it so schemas never truncate.
 export const MAX_PROXY_RESULT_BYTES = 8_000
 const MAX_QUERY_LENGTH = 500
 
@@ -60,7 +59,6 @@ export function parseToolCallProxy(input: ProxyToolInput): ParsedToolCallProxy {
   return { ok: true, name, arguments: parsed.data.arguments ?? {} }
 }
 
-/** What `tool_search` and `tool_call` tell the agent they reach. */
 export interface ProxyDescriptions {
   search: string
   query: string
@@ -73,7 +71,6 @@ const SESSION_PROXY: ProxyDescriptions = {
   call: 'Invoke any Solus or installed MCP server tool by exact name (find names and schemas with tool_search first).',
 }
 
-/** The `tool_search` and `tool_call` descriptors. */
 export function proxyTools(descriptions: ProxyDescriptions): Tool[] {
   return [
     ToolSchema.parse({
@@ -104,7 +101,6 @@ export function proxyTools(descriptions: ProxyDescriptions): Tool[] {
   ]
 }
 
-/** The `tools/list` descriptors for a deferred-proxy session: `alwaysLoad` tools plus `tool_search` and `tool_call`. */
 export function listedProxyTools(tools: AgentTool[], formatTool: (tool: AgentTool) => Tool): Tool[] {
   const direct = tools.filter((tool) => tool.alwaysLoad)
   const hasDeferred = tools.some((tool) => !tool.alwaysLoad)
@@ -112,7 +108,6 @@ export function listedProxyTools(tools: AgentTool[], formatTool: (tool: AgentToo
   return [...direct.map((tool) => formatTool(tool)), ...proxyTools(SESSION_PROXY)]
 }
 
-/** Stable key of the tool names `tools/list` publishes for a run: changes only when the listed catalog changes. */
 export function listedToolNamesKey(tools: readonly AgentTool[], deferProxy: boolean): string {
   if (tools.length === 0) return ''
   if (!deferProxy) return tools.map((tool) => tool.name).sort().join('\0')
@@ -143,7 +138,6 @@ function utf8Bytes(value: { tools: DeferredToolSearchEntry[] }): number {
   }
 }
 
-/** Searches enabled tools by query and packs matching schemas within the 8 KB inline result budget. */
 export function searchDeferredTools(tools: readonly AgentTool[], query: string): DeferredToolSearchEntry[] {
   const trimmed = query.trim().toLowerCase()
   const terms = trimmed.split(/[^a-z0-9]+/u).filter(Boolean)

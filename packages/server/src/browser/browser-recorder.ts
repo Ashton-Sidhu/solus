@@ -18,28 +18,11 @@ import {
   type BrowserRecordingSize,
 } from './surface-driver'
 
-/**
- * Browser recordings: one MP4 of one page, made on the host.
- *
- * A recording is a server-side frame watcher on the page (see
- * `BrowserRegistry.attachRecorder`), so the user, a phone, and an agent all
- * record the same way, and a recording continues when the page moves between
- * hosts. Each frame goes to the recording encoder, a Chromium page that owns
- * `MediaRecorder`. The finished MP4 goes into the asset store, where a task, a
- * pull request, or a prompt can use it.
- */
 
 const log = createLogger('browser', 'browser-recorder.ts')
 
 export const RECORDING_MAX_DURATION_MS = 5 * 60 * 1000
 
-/**
- * The size limit, less room for what the encoder has not reported yet.
- *
- * The encoder reports its size once a second, and stopping flushes the last
- * second. At the encoder's 1.2 Mbit/s ceiling a second is 150 KB; 2 MB is room
- * for rate control overshooting that many times over.
- */
 const SIZE_LIMIT_BYTES = MAX_VIDEO_UPLOAD_BYTES - 2 * 1024 * 1024
 
 type StoppedBy = NonNullable<BrowserRecordingRef['stoppedBy']>
@@ -47,12 +30,9 @@ type StoppedBy = NonNullable<BrowserRecordingRef['stoppedBy']>
 interface ActiveRecording {
   browserPageId: string
   sessionId?: string
-  /** The live page object. Kept after a close, so the file still names it. */
   page: BrowserPage
   state: BrowserRecordingState
   encoder: BrowserRecordingEncoder
-  /** Only the newest frame waits. A frame the encoder is too slow for is
-   *  replaced, not queued, so a slow encoder costs smoothness, not memory. */
   pending: Uint8Array | null
   pumping: Promise<void> | null
   cancelLimit: () => void
@@ -65,15 +45,12 @@ export interface BrowserRecorderDeps {
   store?: (bytes: Buffer) => Promise<{ id: string; size: number }>
   onStored?: (assetId: string, createdAt: number) => Promise<void>
   now?: () => number
-  /** Runs `run` after `ms`, and returns how to cancel it. */
   schedule?: (run: () => void, ms: number) => () => void
 }
 
 export class BrowserRecorder {
   private readonly active = new Map<string, ActiveRecording>()
   private readonly starting = new Map<string, Promise<BrowserRecordingState>>()
-  /** Recordings a limit or a close ended. The next stop returns the file, so
-   *  the user or agent who started it still gets it. */
   private readonly ended = new Map<string, { ownerKey: BrowserPage['ownerKey']; result: Promise<BrowserRecordingRef> }>()
   private readonly registry: BrowserRegistry
   private readonly encoderHost: () => BrowserRecordingEncoderHost | null
@@ -95,8 +72,6 @@ export class BrowserRecorder {
     })
   }
 
-  /** Start recording a page. Idempotent: a page already recording keeps its
-   *  recording, and the caller gets its state. */
   async start(browserPageId: string, startedBy: BrowserRecordingState['startedBy'], sessionId?: string): Promise<BrowserRecordingState> {
     const pending = this.starting.get(browserPageId)
     if (pending) return pending
@@ -117,8 +92,6 @@ export class BrowserRecorder {
     previous: Promise<BrowserRecordingRef> | null,
     sessionId?: string,
   ): Promise<BrowserRecordingState> {
-    // The last recording of this page is still being saved. A new one starts
-    // after it, so the two never share the page's stream.
     if (previous) await previous.catch(() => {})
     const page = this.registry.get(browserPageId)
     if (!page) throw new Error(`No browser page ${browserPageId}`)
@@ -164,10 +137,6 @@ export class BrowserRecorder {
     return state
   }
 
-  /**
-   * Stop and save. A page whose recording a limit or a close already ended
-   * answers with that recording, once.
-   */
   stop(browserPageId: string, ownerKey?: BrowserPage['ownerKey']): Promise<BrowserRecordingRef> {
     const recording = this.active.get(browserPageId)
     const ended = this.ended.get(browserPageId)
@@ -176,10 +145,7 @@ export class BrowserRecorder {
       return Promise.reject(new Error('Only the browser page owner can stop this recording.'))
     }
     if (recording) {
-      // A limit that is still saving answers here, so it is not answered twice.
       this.ended.delete(browserPageId)
-      // Publish the promise before detach emits pageChanged. A listener may
-      // request the result from inside that event.
       recording.stopping ??= Promise.resolve().then(() => this.finish(recording, undefined))
       return recording.stopping
     }
@@ -221,8 +187,6 @@ export class BrowserRecorder {
           const { recordedBytes } = await recording.encoder.frame(jpeg)
           if (recordedBytes >= SIZE_LIMIT_BYTES) this.stopForLimit(recording, 'size-limit')
         } catch (error) {
-          // One frame that did not decode is a skipped frame, not a failed
-          // recording.
           log.warn('browser_recording_frame_failed', {
             browserPageId: recording.browserPageId,
             message: error instanceof Error ? error.message : String(error),
@@ -286,7 +250,6 @@ export class BrowserRecorder {
   }
 }
 
-/** The encoder canvas: the recording caps, rounded to even numbers. */
 function recordingSize(page: BrowserPage): BrowserRecordingSize {
   const caps = recordingScreencastOptions(page.viewport)
   return {
@@ -297,7 +260,6 @@ function recordingSize(page: BrowserPage): BrowserRecordingSize {
 
 let recorder: BrowserRecorder | null = null
 
-/** One recorder per host, beside the one registry. */
 export function initBrowserRecorder(registry: BrowserRegistry): BrowserRecorder {
   recorder = new BrowserRecorder({ registry })
   return recorder

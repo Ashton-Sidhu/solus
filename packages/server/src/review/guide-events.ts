@@ -1,8 +1,6 @@
 import type { PrGuideStatusEvent, ReviewGuideStatusEvent } from '@solus/contracts/review'
 import type { HostEventPublisher } from '../transport/events/host-event-publisher'
 
-/** Every guide surface observes the same host job transitions; the PR list
- * also hears the ones for pull requests. */
 export function publishGuideStatus(events: HostEventPublisher, event: ReviewGuideStatusEvent): void {
   events.broadcast('review.guideStatusChanged', event)
   if (event.step) events.broadcast('review.progressChanged', { key: event.key, step: event.step })

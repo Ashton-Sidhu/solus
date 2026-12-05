@@ -15,10 +15,8 @@
   interface Props {
     attachment: Attachment;
     label: string;
-    /** Where the composer sends: the host a video without its own is on. */
     host: Pick<HostMediaRequest, "serverId" | "ctx">;
     onRemove: () => void;
-    /** Play the video in the lightbox. */
     onPlay: (request: HostMediaRequest) => void;
   }
 
@@ -38,8 +36,6 @@
   const media = new HostMediaUrl(() => request);
   let duration = $state<string | null>(null);
 
-  /** The poster is the video's own first frame: a muted, metadata-only load
-   *  and a tiny seek, instead of a generated thumbnail. */
   function showFirstFrame(event: Event & { currentTarget: HTMLVideoElement }) {
     const el = event.currentTarget;
     duration = formatVideoDuration(el.duration);
@@ -57,7 +53,6 @@
 
 <div class="relative size-14 flex-shrink-0">
   {#if upload?.status === "failed"}
-    <!-- The whole tile retries: on a phone it is the only target large enough. -->
     <button
       type="button"
       onclick={() => attachmentUploads.retry(attachment.id)}

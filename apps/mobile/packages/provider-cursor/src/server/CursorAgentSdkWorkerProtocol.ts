@@ -124,7 +124,6 @@ export type CursorWorkerRequest =
       readonly textGenerateId: number;
     }
   | {
-      /** Closes every session and exits the worker. */
       readonly id: number;
       readonly type: "close";
     }

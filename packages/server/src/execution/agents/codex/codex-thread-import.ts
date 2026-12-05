@@ -5,7 +5,6 @@ import type { CodexThreadReadResponse } from './codex-protocol'
 import { ensureImportedSessionLineage } from '../../../data/sessions/session-lineage'
 import { importThreadFiles, safeThreadPath, type ThreadImportRequest, type ThreadImportResult } from '../thread-import'
 
-/** Refresh the app-server projection after its rollout is current. This makes no model request. */
 export async function importCodexThread(request: ThreadImportRequest, home: string, client: CodexAppServerClient): Promise<ThreadImportResult> {
   request.signal?.throwIfAborted()
   const cwd = resolveHomePath(request.cwd)

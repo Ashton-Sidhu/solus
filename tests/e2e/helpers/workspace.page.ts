@@ -2,7 +2,6 @@ import type { Page, Locator } from '@playwright/test'
 
 const WORKSPACE = '[role="dialog"][aria-label="Workspace"]'
 
-/** Interactions with the Workspace page (the global docs ledger). */
 export class WorkspacePage {
   constructor(readonly page: Page) {}
 
@@ -38,18 +37,14 @@ export class WorkspacePage {
     return this.dialog.locator('[data-slot="empty-title"]')
   }
 
-  /** Every ledger row. */
   items(): Locator {
     return this.dialog.locator('[role="option"]')
   }
 
-  /** Delete sits at the row's outer edge, past status and time — far from the
-   *  pin, so a missed pin cannot destroy a document. */
   deleteButtons(): Locator {
     return this.dialog.getByRole('button', { name: 'Delete document' })
   }
 
-  /** Global undo toast shown after a delete (rendered at the app root). */
   undoToast(): Locator {
     return this.page.locator('[data-sonner-toast]').filter({ hasText: 'Document deleted' })
   }
@@ -66,9 +61,6 @@ export class WorkspacePage {
     return this.dialog.getByRole('button', { name: /^Filters/ })
   }
 
-  /** The hover peek — a transient card anchored to a row, portalled to the body
-   *  so it is never clipped by the ledger. It exists only while the pointer
-   *  rests on a row (380ms), so callers must hover first. */
   peek(): Locator {
     return this.page.getByTestId('workspace-peek')
   }

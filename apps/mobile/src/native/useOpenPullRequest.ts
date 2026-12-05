@@ -21,14 +21,12 @@ import { withKnownPullRequestSummary } from "../state/use-thread-pr";
 let linkNavigationId = 0;
 const nextLinkNavigationId = () => ++linkNavigationId;
 
-// Only the newest press may navigate once its lookups return, so a slow older one cannot cover it.
 let latestPress = 0;
 function takeLatestPress(): () => boolean {
   const press = ++latestPress;
   return () => press === latestPress;
 }
 
-// Avoid useRoute so layouts without route context can open any thread's pull requests.
 export function useNavigateToPullRequest(options?: { readonly replace?: boolean }) {
   const navigation = useNavigation();
   const projects = useProjects();
@@ -46,18 +44,15 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
     const scope = context ? hostQueryScope(context.environmentId) : null;
     const isCurrent = () =>
       isLatestPress() && (!context || scope === hostQueryScope(context.environmentId));
-    // Read at press time so a config push does not hand every link a new handler.
     const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     const destination =
       linkedPullRequestDestination(url, context) ??
       nativePullRequestDestination(url, context, projects, (id) => serverConfigs.has(id));
     if (!destination) {
-      // An issue link from the same text opens the issue; anything else leaves for the browser.
       const environmentId = context && EnvironmentId.make(context.environmentId);
       const issuesEnabled =
         environmentId !== null &&
         serverConfigs.get(environmentId)?.environment.capabilities.issues === true;
-      // Only a standalone tracker's link needs the bindings, whose read probes the tracker.
       const connections =
         issuesEnabled && isStandaloneIssueLink(url)
           ? await readTrackerConnections({ environmentId, input: {} })
@@ -89,7 +84,6 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
           else navigation.dispatch(StackActions.push("PullRequest", params));
           return true;
         }
-        // A dropped connection says nothing about what the link names; the browser knows.
         if (isAtomCommandInterrupted(preview)) return tryOpenWebLink(url, "pull-request");
       }
       const issueParams = {

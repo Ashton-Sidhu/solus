@@ -4,7 +4,6 @@ import type { KeyValueStore } from '../../platform/ports'
 
 const KEY = 'solus-diff-kind'
 
-/** One saved classification filter for every diff opened on this device. */
 export class DiffFilterPreference {
   readonly changes = new Listeners()
 

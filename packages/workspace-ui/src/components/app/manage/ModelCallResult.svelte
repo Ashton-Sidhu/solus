@@ -6,13 +6,8 @@
   import CopyButton from "../../ui/CopyButton.svelte";
   import { modelCallResultText } from "./lib/model-calls";
 
-  /**
-   * What a model call returned to the app (docs/plans/app-models.md §7): its
-   * fields laid out to read, or the JSON as it is. Copy gives the JSON.
-   */
   interface Props {
     result: NonNullable<AppModelCallView["result"]>;
-    /** The section's name, drawn beside the controls. */
     heading: Snippet;
   }
   let { result, heading }: Props = $props();

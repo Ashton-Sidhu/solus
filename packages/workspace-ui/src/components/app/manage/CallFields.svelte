@@ -3,13 +3,6 @@
   import type { AppCallTerm, AppCallView } from "@solus/contracts/apps";
   import { CALL_FIELDS, fieldValues, shareText, type CallField, type CallFieldName } from "./lib/activity";
 
-  /**
-   * The Fields list of the Activity section (docs/plans/apps.md §9.2), as a
-   * log explorer has it: the fields the rows show as columns, then the
-   * fields available. A field opens its most common values in the calls in
-   * view, each with its share; a value filters the log for itself or out of
-   * it. The button at the end of a field adds it to the columns or takes it out.
-   */
   interface Props {
     calls: readonly AppCallView[];
     columns: readonly CallFieldName[];

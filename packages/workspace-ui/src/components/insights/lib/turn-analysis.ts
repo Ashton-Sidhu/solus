@@ -19,19 +19,13 @@ import {
   type WaterfallRow,
 } from './waterfall'
 
-// What a turn's trace says about cost, waiting, and repetition — the readings a
-// person makes when they ask "why was this slow" or "why did this cost that".
-//
-// Everything here is derived from the trace the host already recorded. Nothing
-// is fetched, and nothing is a fact the emitter did not store: where a number is
-// an estimate it is named one, and where the record cannot answer the reading
-// says so instead of printing a zero.
-//
-// Pure and non-reactive: the panel reads these from `$derived`.
+
+
+
+
 
 export type FindingTone = 'info' | 'warning' | 'failure'
 
-/** What a finding is about; the card draws one icon per kind. */
 export type FindingKind =
   | 'failure'
   | 'denied'
@@ -41,26 +35,16 @@ export type FindingKind =
   | 'context-fill'
   | 'model-choice'
 
-/** One thing worth the reader's attention, pointing at the spans it is about. */
 export interface TurnFinding {
   id: string
   kind: FindingKind
   tone: FindingTone
   title: string
   detail: string
-  /** The spans the finding is about; the first is where a click lands. */
   spanIds: string[]
 }
 
-// ── Cache economics ──
 
-/**
- * The ratios a provider's list prices keep between the four token rates,
- * relative to a fresh input token. Anthropic prices every Claude model with the
- * same ratios; OpenAI's cache write is priced at the input rate. Holding the
- * ratios rather than the prices lets a turn that reports its own cost say what
- * its cache was worth without a price table that goes stale per model.
- */
 const CACHE_RATE_RATIOS = {
   'claude-code': { read: 0.1, write: 1.25, output: 5 },
   codex: { read: 0.1, write: 1, output: 5 },
@@ -77,23 +61,12 @@ export interface CacheEconomics {
   readTokens: number
   writeTokens: number
   freshInputTokens: number
-  /** Reads over everything the model was given as input. Null when nothing was. */
   hitRate: number | null
-  /** What the reads would have cost at the fresh-input rate, minus what they
-   *  did cost — an estimate from the turn's own reported cost. Null when the
-   *  turn reports no cost or the provider's rate ratios are unknown. */
   savedUsd: number | null
-  /** The premium paid to write cache over reading the same tokens fresh. */
   writePremiumUsd: number | null
-  /** What the estimate rests on, for the row's note. */
   basis: string
 }
 
-/**
- * The turn's own effective input rate, solved from its reported cost and the
- * provider's rate ratios: cost = fresh·r + read·(ratio·r) + write·(ratio·r) +
- * out·(ratio·r). One unknown, so one turn is enough.
- */
 function effectiveInputRateUsd(root: MetricsSpan): number | null {
   const cost = root.attrs.costUsd ?? null
   const ratios = ratiosFor(root.provider)
@@ -130,7 +103,6 @@ export function cacheEconomics(root: MetricsSpan): CacheEconomics | null {
   }
 }
 
-// ── Who the turn was waiting on ──
 
 export type WaitingParty = 'model' | 'tools' | 'user' | 'provider' | 'unrecorded' | 'solus'
 
@@ -140,7 +112,6 @@ export interface WaitingOn {
   color: string
   ms: number
   share: number
-  /** What the interval is made of. */
   detail: string
 }
 
@@ -159,7 +130,6 @@ function intervalOfRow(row: WaterfallRow): Interval {
   return { from: row.startOffsetMs, to: row.startOffsetMs + (row.durationMs ?? 0) }
 }
 
-/** Length of `a` not covered by any interval in `b`. */
 function lengthOutside(a: Interval[], b: Interval[]): number {
   const covered = unionLength(a)
   const overlap = unionLength(
@@ -172,22 +142,10 @@ function lengthOutside(a: Interval[], b: Interval[]): number {
   return Math.max(0, covered - overlap)
 }
 
-/** The kinds that are time spent waiting on a person. */
 export const USER_WAIT_KINDS = new Set(['permission_wait', 'question_wait'])
 
-/**
- * Where the turn's wall-clock went, by who was being waited on.
- *
- * The waterfall shows overlap; this answers the question the overlap hides.
- * Tools are counted only where no permission or question was pending inside
- * them, so a tool that sat behind a dialog charges the dialog to the user and
- * not to the tool. Gaps come from the server's coverage segments and are
- * kept separate from measured provider waits; they do not identify a cause.
- */
 export function waitingOn(view: TraceView): WaitingOn[] {
   const rows = view.rows.filter((row) => row.depth > 0)
-  // Only time inside the turn is charged: the queue wait before it is no
-  // share of the turn's wall clock.
   const turn = { from: 0, to: view.totalMs }
   const of = (kinds: string[]): Interval[] =>
     rows.filter((row) => kinds.includes(row.kind)).map((row) => clipInterval(intervalOfRow(row), turn))
@@ -238,30 +196,19 @@ export function waitingOn(view: TraceView): WaitingOn[] {
     .sort((a, b) => b.ms - a.ms)
 }
 
-// ── Repeated calls ──
 
 export interface RepeatedCall {
   tool: string
-  /** The detail every member shares — the command, the file. */
   detail: string
   spanIds: string[]
   totalMs: number
 }
 
-/** Longest a single field value gets in an input summary. */
 const SUMMARY_VALUE_CHARS = 32
 
-/** A tool input's top level. Only its plain values are printed; a nested
- *  object or list has no short form. */
 const toolInputFieldsSchema = z.record(z.string(), z.unknown())
 const plainValueSchema = z.union([z.string(), z.number(), z.boolean()])
 
-/**
- * A tool input with no command, path, or pattern, as `key: value` pairs. A raw
- * JSON head cut at a fixed length ends mid-string and names nothing; the pairs
- * name every field. Short values lead, because an id is the least telling
- * field and usually the longest.
- */
 export function inputSummary(input: string): string {
   try {
     const fields = toolInputFieldsSchema.safeParse(JSON.parse(input)).data ?? {}
@@ -275,14 +222,12 @@ export function inputSummary(input: string): string {
       .sort((a, b) => a.text.length - b.text.length)
     if (pairs.length > 0) return pairs.map((pair) => `${pair.key}: ${pair.text}`).join(' · ')
   } catch {
-    // Size-capped input can be unparseable; the head below is all there is.
   }
   const head = input.replace(/\s+/g, ' ').trim()
   return head.length > 80 ? `${head.slice(0, 79)}…` : head
 }
 
-// Older Codex traces kept the empty start payload instead of the completed input.
-// Missing input is not evidence that two web calls asked the same thing.
+
 const webCallIdentitySchema = z.object({
   query: z.string().optional(),
   action: z.object({
@@ -304,9 +249,6 @@ function hasWebCallIdentity(input: string): boolean {
   }
 }
 
-/** The same tool asked the same thing more than once. Whitespace inside the
- *  input is not a difference; a second `bun test` with an extra space is the
- *  retry it looks like. */
 export function repeatedCalls(spans: MetricsSpan[]): RepeatedCall[] {
   const groups = new Map<string, RepeatedCall>()
   for (const span of spans) {
@@ -329,23 +271,16 @@ export function repeatedCalls(spans: MetricsSpan[]): RepeatedCall[] {
     .sort((a, b) => b.spanIds.length - a.spanIds.length || b.totalMs - a.totalMs)
 }
 
-// ── Baselines ──
 
 export interface TurnBaseline {
   label: string
-  /** This turn's value, as printed. */
   value: string
-  /** The session's median for the other turns, as printed. Null with fewer
-   *  than two other turns — one neighbour is not a baseline. */
   sessionMedian: string | null
-  /** The median for the same model across the window's turns, as printed. */
   modelMedian: string | null
-  /** This turn over the session median; null when either is missing. */
   sessionRatio: number | null
   modelRatio: number | null
 }
 
-/** How many other turns a median needs before it is quoted as one. */
 export const BASELINE_MIN_SAMPLES = 2
 
 function median(values: number[]): number | null {
@@ -359,11 +294,6 @@ function ratio(value: number | null, base: number | null): number | null {
   return value == null || base == null || base <= 0 ? null : value / base
 }
 
-/**
- * This turn against two populations: its own session, and every turn on the
- * same model in the current window. A 54s turn is only slow beside a 20s
- * median, and the same number is read differently against each.
- */
 export function turnBaselines(
   root: MetricsSpan,
   session: MetricsSessionSummary | null,
@@ -422,11 +352,7 @@ export function turnBaselines(
   ]
 }
 
-// ── Errors first ──
 
-/** The span a failed turn should open on: the first failure below the root,
- *  preferring a tool or agent — the thing that was asked and refused — over a
- *  stream that failed because of it. Null when no child failed. */
 export function firstFailingSpanId(view: TraceView): string | null {
   const failed = view.rows.filter((row) => row.depth > 0 && row.status === 'error')
   if (failed.length === 0) return null
@@ -434,10 +360,7 @@ export function firstFailingSpanId(view: TraceView): string | null {
   return (asked ?? failed[0]).spanId
 }
 
-// ── Model choice ──
 
-/** Tools that read the workspace and change nothing. A turn made only of these
- *  did not need the model that is best at changing things. */
 export const READ_ONLY_TOOLS = new Set([
   'Read',
   'Grep',
@@ -454,24 +377,17 @@ export const READ_ONLY_TOOLS = new Set([
   'mcp__solus__search_sessions',
 ])
 
-/** A Bash command that only looks. Anything else is assumed to write. */
 const READ_ONLY_COMMAND = /^\s*(cat|ls|head|tail|wc|git\s+(status|log|diff|show|branch)|rg|grep|find|which|echo|pwd|bun\s+test)\b/
 
-/** Output past this is a turn that wrote something substantial — an answer, a
- *  plan — and the hint does not apply. */
 export const MODEL_HINT_MAX_OUTPUT_TOKENS = 1500
 
-/** Models where a cheaper tier exists and the hint is worth making. */
 const TOP_TIER_MODEL = /opus|fable|astra|pro/i
 
-/** The list-price ratio between the cheaper tier and the top tier — Sonnet to
- *  Opus. The estimate is a ratio because a price table goes stale per model. */
 export const CHEAPER_TIER_COST_RATIO = 0.2
 
 export interface ModelChoiceHint {
   title: string
   detail: string
-  /** What the same turn would have cost at the cheaper tier's ratio. */
   estimatedUsd: number | null
 }
 
@@ -481,8 +397,6 @@ function isReadOnlyCall(span: MetricsSpan): boolean {
   const input = asStringOrNull(span.attrs.input)
   if (!input) return false
   try {
-    // SAFETY: only the optional `command` field is read, and it is decoded
-    // before use, so any JSON object satisfies this shape.
     const fields = JSON.parse(input) as { command?: MetricsValue }
     const command = asStringOrNull(fields.command)
     return command != null && READ_ONLY_COMMAND.test(command)
@@ -491,11 +405,6 @@ function isReadOnlyCall(span: MetricsSpan): boolean {
   }
 }
 
-/**
- * A rule, not a model call: a top-tier model, only read-only tools, no edit, a
- * short answer. When all four hold the turn was a lookup, and a lookup is what
- * the cheaper tier is for. It never switches anything; it says what it saw.
- */
 export function modelChoiceHint(root: MetricsSpan, spans: MetricsSpan[]): ModelChoiceHint | null {
   if (!root.model || !TOP_TIER_MODEL.test(root.model)) return null
   const tools = spans.filter((span) => span.kind === 'tool_call')
@@ -517,7 +426,6 @@ export function modelChoiceHint(root: MetricsSpan, spans: MetricsSpan[]): ModelC
   }
 }
 
-// ── Estimated cost per span ──
 
 export interface KindCost {
   kind: string
@@ -527,13 +435,6 @@ export interface KindCost {
   share: number
 }
 
-/**
- * The turn's cost spread over the spans that consumed tokens — thinking and
- * streaming — by their share of that time. Providers report tokens per turn,
- * not per message, so this is an estimate and is labelled one wherever it is
- * printed. Tool calls carry no cost of their own here: their results are input
- * to the next model call, which is where the tokens land.
- */
 export function estimatedKindCosts(root: MetricsSpan, view: TraceView): KindCost[] {
   const cost = root.attrs.costUsd ?? null
   if (cost == null || cost <= 0) return []
@@ -556,29 +457,17 @@ export function estimatedKindCosts(root: MetricsSpan, view: TraceView): KindCost
     .sort((a, b) => b.usd - a.usd)
 }
 
-// ── Context growth ──
 
 export interface ContextGrowth {
-  /** Tokens the context held after this turn. */
   usedTokens: number
-  /** The window the turn ran in; null when the provider did not say. */
   windowTokens: number | null
-  /** usedTokens over the window, 0–1. Null without a window. */
   fill: number | null
-  /** The previous turn's fill in this session, when it recorded one. */
   previousUsedTokens: number | null
   deltaTokens: number | null
 }
 
-/** Past this fill the next turns pay for it: every one of them re-reads what
- *  is there, and compaction is near. */
 export const CONTEXT_FILL_WARNING = 0.8
 
-/**
- * Where the session's context stood after this turn and how far this turn
- * moved it. The turn that took the context from 40% to 80% is the one that
- * made the next three expensive, and nothing else on the page says so.
- */
 export function contextGrowth(root: MetricsSpan, session: MetricsSessionSummary | null): ContextGrowth | null {
   const usedTokens = root.attrs.contextUsedTokens ?? null
   if (usedTokens == null) return null
@@ -595,17 +484,11 @@ export function contextGrowth(root: MetricsSpan, session: MetricsSessionSummary 
   }
 }
 
-// ── The stat row, with its comparisons ──
 
-/** A ratio past this is the number a reader came to find. */
 export const BASELINE_WARNING_RATIO = 2
-/** A ratio under this is clearly better than usual. */
 export const BASELINE_GOOD_RATIO = 0.67
-/** The comparison meter runs from zero to this many times the median, so the
- *  median mark sits a third of the way along. */
 const BASELINE_METER_SPAN = 3
 
-/** The badge words, per figure: what "below" and "above" its median mean. */
 function baselineWords(label: string) {
   if (label === 'Duration') return { good: 'Fast', bad: 'Slow' }
   if (label === 'Cost') return { good: 'Cheap', bad: 'Costly' }
@@ -631,11 +514,6 @@ function comparisonNote(baseline: TurnBaseline): string | undefined {
   return parts.length ? parts.join(' · ') : undefined
 }
 
-/**
- * The stat row with every number placed against something: the session's
- * median and the model's, the dollars the cache was worth, the context fill
- * this turn left behind. A 54s turn is only slow beside a 20s median.
- */
 export function annotateStats(
   stats: TurnStat[],
   baselines: TurnBaseline[],
@@ -649,8 +527,6 @@ export function annotateStats(
       const ratio = baseline.sessionRatio ?? baseline.modelRatio
       if (ratio == null) return stat
       const slow = ratio >= BASELINE_WARNING_RATIO
-      // The comparison is the visible line: it is what says whether the
-      // figure is good. What the figure is made of moves to the tooltip.
       const median = baseline.sessionRatio != null ? 'session' : 'model'
       return {
         ...stat,
@@ -697,19 +573,14 @@ export function annotateStats(
   return annotated
 }
 
-// ── Subagents ──
 
 export interface SubagentRollup {
-  /** Spans nested under the run, the run itself excluded. */
   spanCount: number
   toolCallCount: number
-  /** Union of the nested spans' intervals. */
   activeMs: number
   errorCount: number
 }
 
-/** What an agent run holds, for its dock: the provider reports tokens per
- *  turn, so a subagent has no cost of its own to show, but it has a shape. */
 export function subagentRollup(view: TraceView, spanId: string): SubagentRollup | null {
   const index = view.rows.findIndex((row) => row.spanId === spanId)
   if (index === -1 || view.rows[index].kind !== 'agent_run') return null
@@ -727,7 +598,6 @@ export function subagentRollup(view: TraceView, spanId: string): SubagentRollup 
   }
 }
 
-// ── Findings ──
 
 function failureFinding(root: MetricsSpan, view: TraceView): TurnFinding | null {
   const failing = firstFailingSpanId(view)
@@ -770,7 +640,6 @@ function repeatFindings(trace: MetricsTurnTrace): TurnFinding[] {
   }))
 }
 
-/** Recorded waits on a person worth a line. Gaps stay in trace coverage. */
 const USER_WAIT_FINDING_SHARE = 0.2
 
 function waitFindings(view: TraceView): TurnFinding[] {
@@ -820,7 +689,6 @@ function contextFinding(root: MetricsSpan, session: MetricsSessionSummary | null
   }
 }
 
-/** What the reader should look at first, in the order they should look. */
 export function turnFindings(
   root: MetricsSpan,
   view: TraceView,
@@ -840,10 +708,7 @@ export function turnFindings(
   ].filter((finding): finding is TurnFinding => finding !== null)
 }
 
-// ── Export and links ──
 
-/** The trace as one JSON document: what the host recorded, plus the readings
- *  above, so a trace handed to someone carries its own analysis. */
 export function traceExportJson(trace: MetricsTurnTrace, view: TraceView, root: MetricsSpan): string {
   return JSON.stringify(
     {
@@ -876,7 +741,6 @@ export function traceExportJson(trace: MetricsTurnTrace, view: TraceView, root: 
   )
 }
 
-/** The file a trace export is saved as. */
 export function traceExportFileName(traceId: string): string {
   return `solus-trace-${traceId.slice(0, 8)}.json`
 }

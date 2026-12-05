@@ -36,8 +36,6 @@
     onClose={pane.close}
   />
 {/await}
-<!-- After the content: the header above is a window drag region, and a drag
-     rect later in the DOM would re-cover this cluster's no-drag holes. -->
 <PaneChrome
   onClose={pane.close}
   onToggleMaximize={pane.toggleMaximize}

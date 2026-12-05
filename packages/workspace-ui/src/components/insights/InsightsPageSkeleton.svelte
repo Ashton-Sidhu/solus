@@ -4,15 +4,11 @@
   import InsightsResultSkeleton from "./InsightsResultSkeleton.svelte";
 </script>
 
-<!-- Reset, then the close control the real header ends with. -->
 {#snippet windowControls()}
   <Skeleton class="h-6 w-14 rounded-md opacity-45" />
   <Skeleton class="size-6.5 rounded-full opacity-40" />
 {/snippet}
 
-<!-- Mirrors the Insights shell while its lazy module loads. The titlebar, the
-     console band, and the answer geometry stay in place, so the pane does not
-     settle twice after it opens. -->
 <div
   class="@container relative flex h-full w-full flex-col overflow-hidden bg-background text-insights-chrome text-foreground"
   role="status"
@@ -23,9 +19,6 @@
   <header
     class="workspace-titlebar box-content flex h-[31px] shrink-0 items-center pt-[42px] pb-[13px] pointer-coarse:h-9 @max-[30rem]/pane:h-11! @max-[30rem]/pane:pb-2.5!"
   >
-    <!-- The page's own crumb line, so the title is drawn by one component in
-         both states and does not change when the page replaces this shell.
-         "Turns" is what the page names its list before the first answer. -->
     <PageCrumbLine page="insights" trailingCrumb="Turns" actions={windowControls} />
   </header>
   </div>

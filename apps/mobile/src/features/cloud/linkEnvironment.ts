@@ -52,7 +52,6 @@ const isEnvironmentCloudApiError = Schema.is(
   ]),
 );
 
-// Live Activities need only agent activity, so a phone never starts a tunnel on the host.
 const PUBLISH_ONLY_PROVIDER_KIND = "manual" satisfies RelayManagedEndpointProviderKind;
 
 function cloudEnvironmentLinkError(
@@ -215,10 +214,8 @@ export const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
   );
 });
 
-// Linking can install the relay client and start a managed tunnel before it answers.
 const CLOUD_LINK_REQUEST_TIMEOUT_MS = 60_000;
 
-/** Links the supervised environment, signing its requests with this device's own credential. */
 export const linkEnvironmentToCloudWithPreference = Effect.fn(
   "linkEnvironment.linkEnvironmentToCloudWithPreference",
 )(function* (input: { readonly clerkToken: string; readonly liveActivitiesEnabled: boolean }) {
@@ -235,7 +232,6 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
       ? target.wsBaseUrl
       : httpBaseUrl.replace(/^http/, "ws");
   const relayUrl = yield* requireRelayUrl();
-  // Publishing is a host-local setting, so enable it before committing a link a retry would skip.
   yield* executeConnectedEnvironmentHttpRequest({
     group: "connect",
     method: "POST",

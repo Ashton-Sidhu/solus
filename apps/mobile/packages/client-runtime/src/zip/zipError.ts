@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 
-// No GT import: preview workers load this, and their errors cross `postMessage` as a code.
-// `zipErrorMessages.ts` holds the translatable text for each code.
+
 const CODES = [
   "file-too-large",
   "archive-too-many-entries",
@@ -33,7 +32,6 @@ const ENGLISH: Record<ZipErrorCode, string> = {
   "zip-directory-damaged": "This ZIP directory is damaged.",
 };
 
-/** A ZIP the preview limits reject; `message` stays English for logs. */
 export class ZipError extends Schema.TaggedError<ZipError>()("ZipError", {
   code: Schema.Literals(CODES),
 }) {

@@ -10,10 +10,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'host-list')
 
-/** One host record owns its listing and all host-to-host connection settings.
- * Credentials are keyed by this record in secure storage, never in the listing.
- * A forgotten record is a tombstone: a stale introduction cannot restore access.
- * Old independent SSH and introduction stores are deliberately not loaded. */
 const forwardSchema = z.object({
   sshTarget: z.string().min(1), identityFile: z.string().optional(),
   remotePort: z.number().int().positive(), localPort: z.number().int().positive().optional(),
@@ -34,7 +30,6 @@ export type HostIntroductionConnection = z.infer<typeof introductionSchema>
 const credentialsSchema = z.object({ forward: z.string().min(1).optional(), introduction: z.string().min(1).optional(), pairing: z.string().min(1).optional() })
 type HostCredentials = z.infer<typeof credentialsSchema>
 const changedListeners = new Set<() => void>()
-/** Tells listeners that what a host list read gives has changed, as a pairing's health does. */
 export function announceHostRecordsChanged(): void {
   for (const listener of changedListeners) listener()
 }
@@ -57,7 +52,7 @@ export function readHostRecords(): HostRecord[] {
     try {
       const parsed = recordSchema.safeParse(JSON.parse(row.listing))
       if (parsed.success) return [parsed.data]
-    } catch { /* An unreadable record cannot grant access. */ }
+    } catch {  }
     log.warn('host_record_unreadable', { hostId: row.id })
     return []
   })
@@ -70,7 +65,6 @@ export function findHostRecord(id: string): HostRecord | undefined {
   try { return recordSchema.safeParse(JSON.parse(listing)).data } catch { return undefined }
 }
 
-/** The client-safe catalog. Runtime settings and credentials never cross this interface. */
 export function readHostList(): HostListing[] {
   return readHostRecords().filter((record) => !record.forgotten).map((record) => record.listing)
 }
@@ -101,7 +95,6 @@ export function saveHostRecord(record: HostRecord): void {
   for (const listener of changedListeners) listener()
 }
 
-/** Only an explicit add may restore a forgotten record. Updating a channel cannot. */
 export function saveHostConnection(
   listing: HostListing,
   connection: { kind: 'forward'; settings: HostForward; token: string } | { kind: 'introduction'; settings: HostIntroductionConnection; token: string } | { kind: 'pairing'; settings: z.infer<typeof pairingSchema>; token: string },
@@ -128,7 +121,6 @@ export function saveHostConnection(
   saveHostRecord(record)
 }
 
-/** Remove a connection without deleting another way to reach this same host. */
 export function removeHostConnection(installationId: string, kind: keyof HostCredentials): void {
   const record = findHostRecord(installationId)
   if (!record) return
@@ -137,7 +129,6 @@ export function removeHostConnection(installationId: string, kind: keyof HostCre
   clearHostCredential(installationId, kind)
 }
 
-/** Keep the known machine when its access expires, so a host listing can ask for a new pairing. */
 export function clearHostCredential(installationId: string, kind: keyof HostCredentials): void {
   const { key, path } = credentialLocation(installationId)
   const credentials = secretStore().loadJson(key, path, credentialsSchema) ?? {}
@@ -151,7 +142,6 @@ export class HostListFullError extends Error {
   }
 }
 
-/** A client refresh changes only the listing; connection settings stay with the record. */
 export function putHostListing(listing: HostListing, mode?: HostListWriteMode): HostListing | void {
   const record = findHostRecord(listing.installationId)
   if (mode === 'rename') {
@@ -171,7 +161,6 @@ export function putHostListing(listing: HostListing, mode?: HostListWriteMode): 
   saveHostRecord({ ...record, listing, forgotten: false })
 }
 
-/** Forget is one operation for every channel. Listeners release only captured resources. */
 export function removeHostListing(id: string): boolean {
   const record = findHostRecord(id)
   if (!record) {

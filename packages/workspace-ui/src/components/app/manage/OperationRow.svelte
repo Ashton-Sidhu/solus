@@ -2,15 +2,8 @@
   import type { AppOperation, AppOperationAgentSetting, AppOperationMetrics } from "@solus/contracts/apps";
   import { appTime } from "../lib/app-view";
 
-  /**
-   * One operation in the list of the Operations section (docs/plans/apps.md
-   * §9.2): its name, its one line under it, and its calls of the last 24
-   * hours, the failed ones in the error colour. Chosen, the console beside
-   * the list runs it.
-   */
   interface Props {
     operation: AppOperation;
-    /** What agents may do with it; the row names it when it is not "run". */
     agentSetting: AppOperationAgentSetting;
     metrics: AppOperationMetrics | undefined;
     isChosen: boolean;

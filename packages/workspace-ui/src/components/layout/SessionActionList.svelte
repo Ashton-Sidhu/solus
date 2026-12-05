@@ -8,8 +8,6 @@
     onClose,
   }: {
     actions: readonly SessionAction[];
-    /** Called when the list should go away; the caller returns focus to the
-     *  prompt, where the draft is still intact. */
     onClose: () => void;
   } = $props();
 
@@ -49,7 +47,6 @@
     }
   }
 
-  // Leaving the list by pointer or Tab dismisses it, like any menu.
   function handleFocusOut(event: FocusEvent) {
     const next = event.relatedTarget;
     if (next instanceof Node && rootEl?.contains(next)) return;
@@ -82,8 +79,6 @@
   </div>
   <ul id={listId} role="listbox" aria-label="Session actions" class="m-0 grid list-none gap-px p-1.5">
     {#each matches as action, i (action.id)}
-      <!-- The combobox input owns the keyboard (arrows, Enter, Esc); a click
-           on an option is the pointer's way to the same choice. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
         id="{listId}-{action.id}"

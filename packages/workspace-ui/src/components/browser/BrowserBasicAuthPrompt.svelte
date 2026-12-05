@@ -26,7 +26,6 @@
         } : null,
       })) return;
     } catch {
-      // Show a fixed error. The credential reply stays in the host RPC.
     }
     failed = true;
     busy = false;

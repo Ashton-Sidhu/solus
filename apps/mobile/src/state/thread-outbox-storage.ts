@@ -18,7 +18,6 @@ function trackInFlightWrite(operation: Promise<void>): Promise<void> {
   return operation;
 }
 
-/** Waits for in-flight writes before app-update restart. */
 export async function flushThreadOutboxWrites(): Promise<void> {
   while (inFlightWrites.size > 0) {
     await Promise.allSettled(inFlightWrites);

@@ -42,7 +42,6 @@ export function editedTrigger(
   };
 }
 
-/** T3's time and repeat controls edit only fixed weekly schedules. Keep other cron expressions intact. */
 export function weeklySchedule(expr: string) {
   const parts = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5|[0-6](?:,[0-6])*)$/.exec(expr.trim());
   if (!parts || Number(parts[1]) > 59 || Number(parts[2]) > 23) return null;
@@ -50,7 +49,6 @@ export function weeklySchedule(expr: string) {
   return { hour: Number(parts[2]), minute: Number(parts[1]), days };
 }
 
-/** Send only what the editor changed so edits to other fields on another device survive. */
 export function automationEditPatch(
   saved: Pick<Automation, "name" | "enabled" | "trigger" | "action">,
   edit: {

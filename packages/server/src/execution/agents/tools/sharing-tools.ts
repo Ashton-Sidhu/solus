@@ -11,28 +11,18 @@ import {
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 import { asPerson } from './person-rpc'
 
-/**
- * The sharing tools (plans/035-cloud-machine-tools.md §11): who may open a session or
- * a work, and its share link. Each call is the RPC that the Share dialog sends, as the
- * person of the turn (`asPerson`), so the gate of a client's call applies: a guest or a
- * viewer cannot share. A person who is signed out can share too, so these tools are
- * not in the signed-in-only group.
- */
 
 const resourceField = z.object({
   kind: z.enum(['session', 'work']),
   id: z.string().min(1).max(200),
 }).optional().describe('This session when absent.')
 
-/** Roles an agent may give: never `custom`, which only the Share dialog makes. */
 const roleField = z.enum(['viewer', 'commenter', 'editor'])
 
 const SHARING_NOTE = 'Documents, decks, and artifacts are works (ids from list_works). People and team ids come from list_organization_members.'
 
-/** One subject; `shareSet` checks it against the contract. A flat object keeps the schema the model reads small. */
 const subjectField = z.object({ kind: z.enum(['user', 'team', 'organization']), id: z.string().min(1).max(200) })
 
-/** The resource a call names, or the session of the turn; null when there is neither. */
 function resourceOf(named: ShareResource | undefined, context: AgentToolContext): ShareResource | null {
   if (named) return named
   const sessionId = context.sessionId()
@@ -45,7 +35,6 @@ const json = <T>(value: T): AgentToolResult => ({ ok: true, text: JSON.stringify
 
 const endOf = (expiresAt: number | null): string => expiresAt === null ? 'never' : new Date(expiresAt).toISOString()
 
-/** The list as an agent reads it. The link's secret is never in it. */
 function sharingFacts(list: ShareList) {
   return {
     resource: list.resource,
@@ -87,11 +76,9 @@ export const shareAgentTool: AgentTool<typeof shareFields> = {
     if (!input.add?.length && !input.remove?.length) return Promise.resolve({ ok: false, text: 'Give add or remove.' })
     return asPerson('share', context, async (call) => {
       const current = await call('shareGet', { resource })
-      // `shareSet` replaces the whole list: every entry not named is written back as it is, custom actions included.
       const entries = new Map<string, ShareSetRequest['entries'][number]>(current.entries.map(({ subject, role, actions }) => [subjectKey(subject), actions ? { subject, role, actions } : { subject, role }]))
       for (const subject of input.remove ?? []) entries.delete(subjectKey(subject))
       for (const { subject, role } of input.add ?? []) entries.set(subjectKey(subject), { subject, role })
-      // No `link`: the link stays as it is.
       const written = await call('shareSet', { resource, entries: [...entries.values()] })
       const answer: ReturnType<typeof sharingFacts> & { note?: string } = sharingFacts(written)
       if (resource.kind === 'session' && input.add?.some((entry) => entry.role === 'commenter')) answer.note = 'On a session, commenter acts as viewer.'

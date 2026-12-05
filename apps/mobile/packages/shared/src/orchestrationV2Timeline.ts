@@ -32,14 +32,12 @@ function isOrchestrationV2SupersededInterrupt(input: {
     return false;
   }
 
-  // Show paired stop-then-steer results; hide legacy plain-steer results without matching requests.
   const hasMatchingRequest = input.items.some(
     (candidate) => candidate.type === "run_interrupt_request" && candidate.runId === item.runId,
   );
   return !hasMatchingRequest;
 }
 
-// A run that started received its queued input, even if recovery cancelled it later.
 function isHeldRun(run: TimelineRun): boolean {
   return run.status === "queued" || (run.status === "cancelled" && run.startedAt == null);
 }
@@ -58,8 +56,6 @@ export function isOrchestrationV2TurnItemVisible(input: {
     return false;
   }
 
-  // A steer can return to the queue before delivery. Keep its retained item out
-  // of conversation history until its run starts; cancelled undelivered inputs stay hidden.
   if (
     item.type === "user_message" &&
     item.inputIntent === "queued_turn" &&
@@ -120,4 +116,11 @@ export function createOrchestrationV2TurnItemVisibility(input: {
       !interruptRuns.has(item.runId)
     );
   };
+}
+
+const INTERIM_NARRATION_START_RE =
+  /^(?:now )?(?:let me(?!\s+know\b)|i(?:['’]ll| will| am|['’]m) (?:now |going to )?(?:check|read|look|inspect|run|search|edit|update|fix|test|verify|start|open|create|write|build|investigate|fetch|pull|push|commit|wait|watch|review|compare|trace|find|grep|scan|query|continue|proceed|try|clean|kill|stop)|i(?:['’]m| am) (?:now |still |currently )?(?:checking|reading|looking|inspecting|running|searching|editing|updating|fixing|testing|verifying|starting|opening|creating|writing|building|investigating|fetching|pulling|pushing|committing|waiting|watching|reviewing|comparing|tracing|finding|grepping|scanning|querying|continuing|proceeding|trying|cleaning|killing|stopping))\b/i;
+
+export function looksLikeInterimNarration(text: string): boolean {
+  return INTERIM_NARRATION_START_RE.test(text.trim());
 }

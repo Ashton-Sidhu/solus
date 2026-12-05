@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The organization's hosts and the host policy it assigned to each
-   *  (plans/030 §3, §7). A host whose settings another organization manages
-   *  names that organization and takes only a policy without host settings. */
   import { ChevronDown as CaretDownIcon } from "@lucide/svelte";
   import type { HostPolicySummary, PolicyHost } from "@solus/contracts/policy-api";
   import { requestInputFocus } from "../../../lib/inputFocus";
@@ -15,7 +12,6 @@
     hosts: readonly PolicyHost[];
     policies: readonly HostPolicySummary[];
     canManage: boolean;
-    /** The host whose assignment is in flight. */
     assigning: string | null;
     onAssign: (hostId: string, policyId: string | null) => void;
   }

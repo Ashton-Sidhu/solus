@@ -23,19 +23,10 @@ import type { PendingQuestion } from "../conversation/lib/transcript-model";
 export interface PendingSecretCardProps {
   readonly request: PendingQuestion;
   readonly responding: boolean;
-  /** False for a reader who may only view the session: an editor answers. */
   readonly mayDrive: boolean;
-  /** One value per secret, null for each declined one. */
   readonly onSubmit: (values: (string | null)[]) => Promise<void>;
 }
 
-/**
- * The private card of `request_secret` (docs/plans/webhooks.md §3.6): one field
- * per secret; the user saves or declines each one. A `file` secret is saved where
- * the agent's commands can read it, and the card says so. The values live only in this
- * card's state. They never go to the composer's draft or the transcript, and
- * they go to the host once. Keyed by the request, so the next card starts empty.
- */
 export function PendingSecretCard(props: PendingSecretCardProps) {
   const app = useApp();
   const prompts = secretRequestPrompts(props.request);

@@ -20,7 +20,6 @@ function isAgentAuthor(text: string): boolean {
   if (emailStart < prefix[0].length) return false;
   const email = text.slice(emailStart + 1, -1).toLowerCase();
   if (!AGENT_EMAILS.has(email)) return false;
-  // GitHub's generic noreply address is also used by people; require Copilot's name.
   return (
     email !== "noreply@github.com" ||
     /^(?:github )?copilot$/i.test(text.slice(prefix[0].length, emailStart).trim())

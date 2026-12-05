@@ -20,13 +20,8 @@ interface RepositoryAccess {
   allowMergeCommit: boolean
   allowSquashMerge: boolean
   allowRebaseMerge: boolean
-  /** The repository has GitHub's auto-merge switched on. */
   allowAutoMerge: boolean
-  /** GitHub's own pick for this viewer — the method its merge button starts
-   *  on. It becomes `defaultMergeMethod` when the base branch allows it. */
   defaultMergeMethod?: PrMergeMethod
-  /** What the base branch's rules leave of the repository's methods. Null
-   *  when no rule narrows them. */
   branchMergeMethods?: PrMergeMethod[] | null
 }
 
@@ -69,13 +64,6 @@ interface MergeMethodsResponse {
   } | null
 }
 
-/**
- * Which merges the repository allows. REST's `allow_*_merge` fields are only
- * filled for an admin — every other viewer reads `null`, which used to become
- * "all three allowed" and offered a merge commit on a squash-only repository.
- * GraphQL answers the same question for anyone who can read the repository, so
- * it is the source here. A failed query reaches the shared request policy.
- */
 async function mergeMethodSettings(
   client: GitHubClient,
   repo: RepoRef,
@@ -107,14 +95,10 @@ async function mergeMethodSettings(
     allowMergeCommit: restFallback.merge ?? true,
     allowSquashMerge: restFallback.squash ?? true,
     allowRebaseMerge: restFallback.rebase ?? true,
-    // Unlike the merge methods, auto-merge is off unless a repository turns it
-    // on, so an unknown answer does not offer a button the host would refuse.
     allowAutoMerge: restFallback.autoMerge ?? false,
   }
 }
 
-/** What GraphQL says about a repository that `githubPullRequestAccessFor`
- *  needs. A batched list read selects it beside the rows. */
 export interface GithubRepositoryFacts {
   viewerPermission: 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ' | null
   mergeCommitAllowed: boolean
@@ -124,15 +108,9 @@ export interface GithubRepositoryFacts {
   viewerDefaultMergeMethod?: string | null
 }
 
-/** The GraphQL selection for `GithubRepositoryFacts`. */
 export const GITHUB_REPOSITORY_FACTS_FIELDS =
   'viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod'
 
-/**
- * Keep repository facts that another read already paid for, so access for its
- * rows costs no `repos.get` and no merge-methods query. Nothing held is
- * replaced: a read in flight or already answered stays the answer.
- */
 export function rememberGithubRepositoryFacts(client: GitHubClient, repo: RepoRef, facts: GithubRepositoryFacts): void {
   let cache = repositorySettingsByClient.get(client)
   if (!cache) {
@@ -144,9 +122,7 @@ export function rememberGithubRepositoryFacts(client: GitHubClient, repo: RepoRe
   cache.set(key, Promise.resolve(githubRepositorySettings(facts)))
 }
 
-/** The repository settings that access is computed from, as GraphQL says them. */
 export function githubRepositorySettings(facts: GithubRepositoryFacts): RepositorySettings {
-  // REST's `permissions.triage` is true for triage and every role above it.
   const canWrite = facts.viewerPermission === 'ADMIN' || facts.viewerPermission === 'MAINTAIN' || facts.viewerPermission === 'WRITE'
   return {
     canWrite,
@@ -193,17 +169,11 @@ export async function githubPullRequestAccessFor(
   return githubPullRequestAccess({ viewer, author, ...await settings }, repo.host)
 }
 
-/** One active rule on a branch, as `GET /rules/branches/{branch}` lists it. */
 export interface GithubBranchMergeRule {
   type: string
   parameters?: { allowed_merge_methods?: string[] }
 }
 
-/**
- * The merge methods a branch's rules leave, or null when none narrows them.
- * Linear history — a ruleset's or classic protection's — forbids a merge
- * commit; a ruleset's pull request rule can name the methods outright.
- */
 export function branchMergeMethods(
   rules: GithubBranchMergeRule[],
   protectionRequiresLinearHistory: boolean,
@@ -225,11 +195,7 @@ export function githubPullRequestAccess(access: RepositoryAccess, host?: string)
     ? ['close', 'reopen', 'ready', 'draft']
     : []
   if (access.canWrite) lifecycle.unshift('merge')
-  // GitHub asks for write access to arm auto-merge or open a revert, the same
-  // bar as the merge itself.
   if (access.canWrite && access.allowAutoMerge) lifecycle.push('enable-auto-merge', 'disable-auto-merge')
-  // A stack merge is a merge of each layer, and approving the workflow runs
-  // of a fork asks for write access on GitHub too.
   if (access.canWrite) lifecycle.push('revert', 'merge-stack', 'approve-workflows')
   const supported: PrLifecycleAction[] = ['merge', 'close', 'reopen', 'ready', 'draft']
   if (access.allowAutoMerge) supported.push('enable-auto-merge', 'disable-auto-merge')
@@ -247,8 +213,6 @@ export function githubPullRequestAccess(access: RepositoryAccess, host?: string)
   const allowed = branchMethods
     ? repositoryMethods.filter((method) => branchMethods.includes(method))
     : repositoryMethods
-  // The server names the default, so every client starts on GitHub's own pick
-  // rather than guessing one from the list.
   const preferred = access.defaultMergeMethod
   const defaultMergeMethod = preferred && allowed.includes(preferred) ? preferred : allowed[0]
 
@@ -376,7 +340,6 @@ export async function listGithubReviewerCandidates(
   return [...users, ...teams]
 }
 
-/** What an auto-merge mutation leaves on the pull request. */
 export type PrAutoMergeUpdate = Pick<PullRequest, 'state' | 'draft' | 'updatedAt' | 'autoMergeEnabled' | 'autoMergeMethod'>
 
 interface GithubAutoMergeResult extends GithubLifecycleResult {
@@ -409,7 +372,6 @@ const UPDATE_BRANCH_MUTATION = `
   }
 `
 
-/** Bring the base into the head on GitHub, the host's "Update branch". */
 export async function updateGithubPullRequestBranch(
   client: GitHubClient,
   pullRequestId: string,
@@ -437,7 +399,6 @@ const GITHUB_MERGE_METHOD = {
   rebase: 'REBASE',
 } as const satisfies { [Method in PrMergeMethod]: string }
 
-/** GitHub's `auto_merge.merge_method` (REST) or `mergeMethod` (GraphQL). */
 export function githubAutoMergeMethod(method: string | null | undefined): PrMergeMethod | undefined {
   const lower = method?.toLowerCase()
   return lower === 'merge' || lower === 'squash' || lower === 'rebase' ? lower : undefined
@@ -451,15 +412,10 @@ function autoMergeUpdate(updated: GithubAutoMergeResult | undefined): PrAutoMerg
     draft: updated.isDraft,
     updatedAt: updated.updatedAt,
     autoMergeEnabled: updated.autoMergeRequest !== null,
-    // Always stated, so a disarm clears the method the read before it held.
     autoMergeMethod,
   }
 }
 
-/**
- * Arm auto-merge. The head the viewer saw rides along as `expectedHeadOid`, so
- * GitHub itself refuses to arm a merge of commits nobody looked at.
- */
 export async function enableGithubAutoMerge(
   client: GitHubClient,
   pullRequestId: string,
@@ -476,8 +432,6 @@ export async function enableGithubAutoMerge(
 
 const IMMEDIATELY_MERGEABLE = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE'])
 
-/** Match GitHub CLI and T3: a queue always waits, while --auto lands a ready
- * PR immediately. The target SHA guards both paths. */
 export async function mergeAgentPullRequest(
   client: GitHubClient, repo: RepoRef, pr: Pick<PullRequest, 'number' | 'headSha'>, method: PrMergeMethod, auto: boolean,
 ): Promise<PullRequest['state']> {
@@ -529,11 +483,6 @@ export async function revertGithubPullRequest(
   return { number: opened.number, url: opened.url }
 }
 
-/**
- * Say a refused write as the thing that did not happen, then what to check.
- * GitHub's own reason stays in the middle: it is usually the answer. A lapsed
- * credential passes through unchanged, because its own error opens sign-in.
- */
 export function githubWriteRefusal<E>(err: E, failure: string, hint: string): Error {
   if (err instanceof GitHubReauthRequiredError) return err
   const reason = err instanceof Error ? err.message.trim() : String(err)

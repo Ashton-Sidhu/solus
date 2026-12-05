@@ -1,21 +1,9 @@
 import type { PrViewedFile, PrViewedFileChange, PrViewedFileState, PrViewedFiles, RepoRef } from '@solus/contracts/providers'
 import type { GitHubClient } from './octokit'
 
-/**
- * GitHub's own record of which files the viewer marked viewed on a pull
- * request (`viewerViewedState`, `markFileAsViewed`, `unmarkFileAsViewed`).
- * Adapted from T3 Code (MIT, pingdotgg/t3code@e2e95a39d,
- * packages/source-control-github/src/server/gitHubPullRequestJson.ts).
- *
- * GitHub is the one record. It belongs to the GitHub account, so it agrees
- * with the github.com review page and with every client of every host that
- * signs in as that account. Solus keeps no copy.
- */
 
 const FILES_PER_PAGE = 100
-/** One read walks this many pages. More files than this is rare in a review. */
 const MAX_PAGES = 10
-/** Aliased mutations in one GraphQL document. */
 const CHANGES_PER_MUTATION = 50
 
 const VIEWED_FILES_QUERY = `
@@ -42,7 +30,6 @@ interface ViewedFilesResponse {
   } | null
 }
 
-/** A state GitHub adds later reads as unviewed: it is the state that asks the least. */
 function viewedStateOf(raw: string): PrViewedFileState {
   switch (raw.trim().toUpperCase()) {
     case 'VIEWED': return 'viewed'
@@ -79,11 +66,6 @@ const PULL_REQUEST_ID_QUERY = `
   }
 `
 
-/**
- * Mark and unmark files in as few requests as GitHub allows. GitHub has no
- * bulk form of the two mutations, so one document carries many aliased ones.
- * Only the last change to a path is sent.
- */
 export async function writeGithubViewedFiles(
   client: GitHubClient,
   repo: RepoRef,

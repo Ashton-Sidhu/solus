@@ -1,8 +1,3 @@
-/*
- * The words dictation has heard so far, drawn where the transcript will land.
- * Like the completion ghost it is a widget, not document text: it never enters
- * the value the composer emits, and the final transcript replaces it in place.
- */
 import { StateEffect, StateField, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { VoicePartial } from "@solus/contracts/voice-stream";
@@ -54,14 +49,12 @@ function previewAt(state: EditorState, partial: VoicePartial | null): Decoration
   const spoken = partial ? (partial.stable + partial.tentative).trim() : "";
   if (!partial || !spoken) return Decoration.none;
   const { from, to } = state.selection.main;
-  // The same separators `insertTranscript` adds, so the final text does not shift.
   const spaced = dictationInsertion(
     spoken,
     state.doc.sliceString(Math.max(0, from - 1), from),
     state.doc.sliceString(to, to + 1),
   );
   const stableEnd = spaced.indexOf(spoken) + partial.stable.trimStart().length;
-  // Side -1 keeps the caret after the words, and scrolling follows their end.
   const widget = new VoicePreviewWidget(spaced.slice(0, stableEnd), spaced.slice(stableEnd));
   return Decoration.set([Decoration.widget({ widget, side: -1 }).range(to)]);
 }

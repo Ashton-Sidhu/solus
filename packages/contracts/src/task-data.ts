@@ -31,7 +31,6 @@ export interface TaskProviderData {
   comments?: IssueComment[]
   historyCursor: string | null
   pullRequests: TaskProviderPullRequest[]
-  /** Capabilities are provider support, not permission to write. */
   capabilities: {
     history: boolean
     reactions: boolean
@@ -40,19 +39,14 @@ export interface TaskProviderData {
   }
   unavailableReason?: string
 }
-/** What an issue detail read also answers about the provider. The GitHub and
- *  Jira detail reads carry the newest page of history too, so their issue page
- *  needs no second read. */
 export type TaskProviderMetadata = Pick<
   TaskProviderData, 'author' | 'assignees' | 'commentsTruncated' | 'reactions' | 'pullRequests' | 'capabilities' | 'unavailableReason'
 > & Partial<Pick<TaskProviderData, 'events' | 'comments' | 'historyCursor'>>
 
-/** What GitHub's provider section supports. */
 export const GITHUB_PROVIDER_CAPABILITIES: TaskProviderData['capabilities'] = {
   history: true, reactions: true, multipleAssignees: true, templates: true
 }
 
-/** The provider section from a detail read that already carries history. */
 export function providerDataFromMetadata(metadata: TaskProviderMetadata): TaskProviderData {
   return {
     ...metadata,
@@ -75,7 +69,6 @@ export interface TaskTemplate {
   body: string
   labels?: string[]
   assignees?: string[]
-  /** Native forms must be completed on their provider. */
   url?: string
 }
 export interface TaskExternalIssue {

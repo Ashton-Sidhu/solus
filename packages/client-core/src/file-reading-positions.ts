@@ -1,4 +1,3 @@
-/** Recent positions are local to this app run. The limit is shared across files and sessions. */
 export class FileReadingPositions<T> {
   private readonly entries = new Map<string, T>()
 

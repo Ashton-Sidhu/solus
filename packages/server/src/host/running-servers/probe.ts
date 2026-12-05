@@ -5,7 +5,6 @@ const PROBE_TIMEOUT_MS = 1500
 const MAX_TITLE_BYTES = 16_384
 export type ProbeResult = { kind: 'http'; response: NonNullable<ServerEndpoint['response']>; protocol: 'http' | 'https' } | { kind: 'other' } | { kind: 'timeout' }
 
-/** Any HTTP status and content type count, including empty 401/404 responses. */
 export async function probeHttpServer(port: number, address = '127.0.0.1'): Promise<ProbeResult> {
   const http = await probe('http', port, address)
   return http.kind === 'other' ? probe('https', port, address) : http
@@ -31,7 +30,6 @@ function probe(protocol: 'http' | 'https', port: number, address: string, path =
     }
     const request = (protocol === 'http' ? httpRequest : httpsRequest)({
       hostname: address, port, path, method: 'GET',
-      // Local development certificates are often self-signed. This request never leaves the host.
       rejectUnauthorized: false,
       headers: { accept: '*/*' },
     }, (response) => {

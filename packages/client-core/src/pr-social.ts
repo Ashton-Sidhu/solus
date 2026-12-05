@@ -6,14 +6,6 @@ import type {
   PrReactions
 } from '@solus/contracts/pr-social'
 
-/**
- * The reaction writes of one pull request page. Reactions are read with the
- * pull request, its comments, and its threads; this owner only holds what a
- * write changed until a read catches up. A write shows at once, its answer
- * (the target's reactions after the write) replaces that, and a read whose
- * reactions differ from the ones the write began from wins, as it is newer.
- * Writes run one at a time.
- */
 export class PrReactionWrites {
   #overlays = new Map<string, Overlay>()
   #listeners = new Set<() => void>()
@@ -31,7 +23,6 @@ export class PrReactionWrites {
       this.#listeners.delete(listener)
     }
   }
-  /** Changes whenever what `shown` answers may have changed. */
   get version(): number {
     return this.#version
   }
@@ -46,14 +37,10 @@ export class PrReactionWrites {
     this.#overlays.clear()
     this.#listeners.clear()
   }
-  /** What to show for a target (`null` is the pull request itself), given
-   *  the reactions its last read carried. */
   shown(targetId: string | null, read: PrReactions | undefined): PrReactions | undefined {
     const overlay = this.#overlays.get(targetId ?? PULL_REQUEST)
     return overlay && overlay.base === reactionsSignature(read) ? overlay.value : read
   }
-  /** Adds the reaction when the viewer has not made it, and takes it back
-   *  when they have. A failed write rejects and puts back what was shown. */
   toggle(targetId: string | null, content: PrReactionContent, read: PrReactions | undefined): Promise<void> {
     const current = this.shown(targetId, read)
     if (!current) return Promise.resolve()
@@ -70,7 +57,6 @@ export class PrReactionWrites {
         if (generation !== this.#generation) return
         try {
           const value = await this.api().prReact({ repo: this.repo, number: this.number }, targetId, content, add)
-          // A later toggle of this target is still waiting; its look stands.
           if (generation === this.#generation && this.#overlays.get(key)?.token === token)
             this.#put(key, { base, value, token })
         } catch (error) {
@@ -84,10 +70,8 @@ export class PrReactionWrites {
   }
 }
 interface Overlay {
-  /** The read's reactions when the write began. */
   base: string
   value: PrReactions
-  /** Which toggle wrote this overlay. */
   token: object
 }
 const PULL_REQUEST = 'pull-request'
@@ -98,7 +82,6 @@ function reactionsSignature(reactions: PrReactions | undefined): string {
     .map((group) => `${group.content}:${group.count}:${group.viewerHasReacted ? 1 : 0}`)
     .join(' ')
 }
-/** The reactions as they will be once the write lands. */
 export function withReaction(reactions: PrReactions, content: PrReactionContent, add: boolean): PrReactions {
   const held = reactions.groups.find((group) => group.content === content)
   if (add === (held?.viewerHasReacted ?? false)) return reactions
@@ -123,7 +106,6 @@ export interface ShownReaction extends PrReaction {
   label: string
   name: string
 }
-/** The reactions someone made, in GitHub's order. */
 export function shownReactions(reactions: PrReactions | undefined): ShownReaction[] {
   return PR_REACTIONS.flatMap((choice) => {
     const group = reactions?.groups.find((item) => item.content === choice.content)
@@ -131,8 +113,6 @@ export function shownReactions(reactions: PrReactions | undefined): ShownReactio
   })
 }
 const NAMED_REACTORS = 3
-/** Who reacted, as GitHub says it: the viewer first, up to three names,
- *  then how many more. */
 export function reactionSummary(reaction: ShownReaction): string {
   const names = (reaction.viewerHasReacted ? ['You', ...reaction.actors] : reaction.actors).slice(
     0,

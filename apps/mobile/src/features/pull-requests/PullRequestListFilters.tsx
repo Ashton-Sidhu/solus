@@ -55,7 +55,6 @@ const resolveOptions = <Key extends string>(
   resolve: MessageResolver,
 ) =>
   Object.fromEntries(Object.entries<string>(options).map(([key, title]) => [key, resolve(title)]));
-// A 12dp inset keeps 16dp chips concentric with Android's 28dp ScreenContent corner.
 const ROW_STYLE =
   Platform.OS === "android"
     ? { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }
@@ -90,8 +89,7 @@ const sameProjectOrder = (previous: ProjectOrder, next: ProjectOrder) =>
     );
   });
 
-// Thread shells change on every agent tick, but the sidebar order they decide rarely does. The
-// equality check keeps the list screen, which builds these filters, from re-rendering on each tick.
+
 const sidebarProjectOrderFamily = Atom.family((mode: SidebarProjectGroupingMode) =>
   Atom.make((get) =>
     sortHomeProjectScopes({
@@ -122,14 +120,9 @@ function useProjectsInSidebarOrder<Project extends { id: string; environmentId: 
 export interface PullRequestFilterMenu {
   readonly actions: MenuProps["actions"];
   readonly onSelect: (id: string) => void;
-  /** Whether any filter, the environment, or a non-default sort is active. */
   readonly customized: boolean;
 }
 
-/**
- * Builds the filter pills and, on Android, the header's full filter menu. The list screen owns
- * the call so both the pills and the header it frames read the same menu.
- */
 export function usePullRequestListFilters(props: {
   readonly environments: readonly { id: string; label: string }[];
   readonly environmentId: string | null;
@@ -138,10 +131,8 @@ export function usePullRequestListFilters(props: {
   readonly onChange: (value: PullRequestListControls) => void;
   readonly authors: readonly string[];
   readonly labels: readonly string[];
-  /** Dot colors by lowercased label name, for the labels that have one. */
   readonly labelColors: Readonly<Record<string, string>>;
   readonly projects: readonly { id: string; title: string; environmentId: string }[];
-  /** Opens a picker that searches the host, for a label or author no loaded row carries. */
   readonly onSearch: (kind: "labels" | "authors") => void;
 }) {
   const { value } = props;
@@ -172,7 +163,6 @@ export function usePullRequestListFilters(props: {
         break;
       case "reset":
         props.onChange(DEFAULT_PR_LIST_CONTROLS);
-        // The Android header menu also holds the environment, so its reset clears that too.
         if (next === "environment") props.onEnvironmentChange(null);
         break;
       case "state":
@@ -363,7 +353,6 @@ export function usePullRequestListFilters(props: {
     ),
   ];
   const customized = count > 0 || value.sort !== "updated" || props.environmentId !== null;
-  // The Android header's filter button opens every filter.
   const headerMenu: PullRequestFilterMenu | null =
     Platform.OS === "android"
       ? {
@@ -424,7 +413,6 @@ export function usePullRequestListFilters(props: {
 }
 
 export function PullRequestListFilters(props: {
-  /** Android sidebar rows sit further in than full-width rows; the pills follow them. */
   readonly sidebar?: boolean;
   readonly filters: ReturnType<typeof usePullRequestListFilters>;
   readonly savedViewsMenu: ReactNode;
@@ -437,8 +425,6 @@ export function PullRequestListFilters(props: {
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ overflow: "visible" }}
-      // In the Android sidebar the first pill lines up with the rows' content instead
-      // (8dp row margin + 12dp padding).
       contentContainerStyle={
         props.sidebar && Platform.OS === "android"
           ? { ...ROW_STYLE, paddingHorizontal: 20 }

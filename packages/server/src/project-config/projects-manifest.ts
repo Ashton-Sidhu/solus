@@ -5,8 +5,6 @@ import type { ProjectEntry } from '@solus/contracts/types'
 import { projectRootOfPath } from '../git/task-folder-store'
 import { isChat } from '@solus/contracts/chat'
 
-/** A folder as the manifest records it. Its repository is read from Git when
- *  the folder is listed to a client (`listProjects` handler), not stored. */
 export type ManifestProject = Omit<ProjectEntry, 'repositoryKey'>
 import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
@@ -20,14 +18,11 @@ const log = createLogger('main', 'projects-manifest')
 
 const PROJECTS_DIR = path.join(solusDir(), 'projects')
 
-/** A session start moves a project's last use at most once in this interval,
- *  so a busy session does not send `projects.changed` on every turn. */
 const LAST_USE_INTERVAL_MS = 60_000
 
 type ProjectsListener = () => void
 const changedListeners = new Set<ProjectsListener>()
 
-/** Hear every change to this host's project list (`projects.changed`). */
 export function onProjectsChanged(listener: ProjectsListener): () => void {
   changedListeners.add(listener)
   return () => changedListeners.delete(listener)
@@ -75,8 +70,6 @@ async function readManifest(): Promise<ManifestProject[]> {
   return rows.map(fromRow)
 }
 
-/** No folder, a chat, or a host/member projects root: folders that hold
- *  projects and chats are never projects of their own. */
 export function isOutsideProjects(cwd: string): boolean {
   if (!cwd || cwd === '~' || isChat(cwd)) return true
   const folder = path.resolve(cwd)
@@ -85,9 +78,6 @@ export function isOutsideProjects(cwd: string): boolean {
     || (path.dirname(folder) === projectsRoot && isMemberFolder(basename(folder)))
 }
 
-/** Add the project of a folder to the list (docs/plans/project-model.md §2).
- *  The list keeps the project root, so a worktree or a subfolder adds its
- *  repository once. Adding a listed project again moves its last use. */
 export async function recordProject(cwd: string): Promise<void> {
   if (isOutsideProjects(cwd)) return
   const root = resolveProjectRoot(cwd)
@@ -101,17 +91,33 @@ export async function recordProject(cwd: string): Promise<void> {
   emitChanged()
 }
 
+export function addMemberProject(userId: string, cwd: string): void {
+  if (isOutsideProjects(cwd)) return
+  const root = resolveProjectRoot(projectRootOfPath(cwd))
+  if (isOutsideProjects(root)) return
+  getDb().prepare(`
+    INSERT INTO member_projects (user_id, path, added_at) VALUES (?, ?, ?)
+    ON CONFLICT(user_id, path) DO NOTHING
+  `).run(userId, root, Date.now())
+}
+
+export function memberProjectPaths(userId: string): string[] {
+  return z.array(z.object({ path: z.string() }))
+    .parse(getDb().prepare('SELECT path FROM member_projects WHERE user_id = ?').all(userId))
+    .map((row) => row.path)
+}
+
+export function removeMemberProject(userId: string, projectPath: string): boolean {
+  const removed = Number(getDb().prepare('DELETE FROM member_projects WHERE user_id = ? AND path = ?').run(userId, projectPath).changes) > 0
+  if (removed) emitChanged()
+  return removed
+}
+
 function holds(projectPath: string, folder: string): boolean {
   const inside = relative(projectPath, folder)
   return inside === '' || (inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))
 }
 
-/**
- * A session started in this folder: move the last use of the listed project
- * that is the folder or holds it (a worktree, a task folder, or a subfolder; §3). A folder
- * that is not listed stays off the list. Reads the stored paths, not Git, so a
- * launch never waits on a git process.
- */
 export function recordProjectUse(cwd: string): void {
   if (isOutsideProjects(cwd)) return
   const folder = projectRootOfPath(cwd)
@@ -128,28 +134,29 @@ export function recordProjectUse(cwd: string): void {
   if (Number(result.changes) > 0) emitChanged()
 }
 
-/** Take a folder's project off the list. Its tasks, sessions, and stored
- *  per-project data stay; adding the folder again lists it again. */
 export async function untrackProject(projectPath: string): Promise<void> {
   if (!projectPath) return
   let removed = 0
   withTx(() => {
     const db = getDb()
     removed = Number(db.prepare('DELETE FROM projects WHERE path = ? OR key = ?').run(projectPath, resolveProjectKey(projectPath)).changes)
+    db.prepare('DELETE FROM member_projects WHERE path = ?').run(projectPath)
   })
   if (removed > 0) emitChanged()
 }
 
-/** All known projects, most recently used first. Drops entries whose folder no longer exists. */
 export async function listProjects(): Promise<ManifestProject[]> {
   const manifest = await readManifest()
   const present = manifest.filter((project) => existsSync(project.path) && !isOutsideProjects(project.path))
   if (present.length !== manifest.length) {
     try {
       const remove = getDb().prepare('DELETE FROM projects WHERE key = ?')
+      const removeFromMembers = getDb().prepare('DELETE FROM member_projects WHERE path = ?')
       withTx(() => {
         for (const project of manifest) {
-          if (!existsSync(project.path) || isOutsideProjects(project.path)) remove.run(project.key)
+          if (existsSync(project.path) && !isOutsideProjects(project.path)) continue
+          remove.run(project.key)
+          removeFromMembers.run(project.path)
         }
       })
     } catch (err) {
@@ -159,7 +166,6 @@ export async function listProjects(): Promise<ManifestProject[]> {
   return present.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt) || a.folderName.localeCompare(b.folderName))
 }
 
-/** Remove a project from the manifest and delete its stored per-project data. */
 export async function deleteProject(projectPath: string): Promise<void> {
   if (!projectPath) return
   const projects = await readManifest()
@@ -167,13 +173,13 @@ export async function deleteProject(projectPath: string): Promise<void> {
   withTx(() => {
     const db = getDb()
     if (entry) {
-      // A task's edges go with it (plans/029 §5.1): no foreign key reaches a polymorphic endpoint.
       db.prepare(`DELETE FROM resource_links WHERE (source_kind = 'issue' AND source_id IN (SELECT id FROM issues WHERE project_key = ?))
         OR (target_kind = 'issue' AND target_key IN (SELECT id FROM issues WHERE project_key = ?))`).run(entry.key, entry.key)
       db.prepare('DELETE FROM issues WHERE project_key = ?').run(entry.key)
       db.prepare('DELETE FROM task_cache WHERE project_key = ?').run(entry.key)
     }
     db.prepare('DELETE FROM projects WHERE path = ?').run(projectPath)
+    db.prepare('DELETE FROM member_projects WHERE path = ?').run(projectPath)
   })
   emitChanged()
   if (entry) {

@@ -1,18 +1,8 @@
 import { DEVICE_PRESETS } from '@solus/contracts/browser-types'
 
-/**
- * The widths an artifact pane can hold its render to.
- *
- * Same catalogue the browser pane offers, reduced to what matters here: an
- * artifact has no viewport of its own, only a width, so two devices that are
- * 390 CSS pixels wide are one choice. `fit` is the pane's own width and is the
- * resting state — the frame is chrome-less by default and a fixed width is a
- * deliberate check, not a mode to live in.
- */
 export interface ArtifactWidthOption {
   value: string
   label: string
-  /** CSS pixels, or null for the pane's own width. */
   width: number | null
 }
 

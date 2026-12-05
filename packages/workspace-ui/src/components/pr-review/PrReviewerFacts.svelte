@@ -15,19 +15,6 @@
   import ReviewerVerdictIcon from "./ReviewerVerdictIcon.svelte";
   import { reviewerRingColor, reviewerRowAction, reviewerStateColor, reviewerStateLabel } from "./lib/reviewer-state";
 
-  /**
-   * The reviewers as one row of the facts list, for the pane too narrow to
-   * keep the rail's column. Avatars overlapped into one short stack as T3
-   * Code draws them, each in a ring of its verdict's colour, and the
-   * same two moves the rail's rows offer: the add-person glyph asks someone new, and
-   * each avatar opens a menu with the one thing you can do to that person —
-   * take a pending request back, or ask someone who has answered to look
-   * again. A menu rather than a hover control, because the narrow pane is as
-   * often a thumb as a pointer.
-   *
-   * Renders a `dt` and a `dd`, so it lives inside PrChangeFacts's list and
-   * shares its caption column.
-   */
   let {
     reviewers,
     loading,
@@ -49,8 +36,6 @@
     candidatesLoadFailed?: boolean;
     mutation?: string | null;
     onOpenMenu?: () => void;
-    /** Absent when the viewer may not touch review requests, which hides the
-     *  add control and the per-person menus rather than showing dead ones. */
     onRequest?: (login: string) => void;
     onRemove?: (reviewerId: string, kind?: 'user' | 'team') => void;
     onRetry?: () => void;
@@ -64,8 +49,6 @@
     if (open) onOpenMenu?.();
   }
 
-  /** The one action a reviewer's menu offers, and the handler that carries it
-   *  out — null when the viewer may not touch review requests. */
   function reviewerAction(reviewer: PrReviewer) {
     const action = reviewerRowAction(reviewer.state);
     const run = action.kind === "remove" ? onRemove : onRequest;
@@ -73,11 +56,6 @@
   }
 </script>
 
-<!-- The verdict as a ring around the avatar. Each reviewer has the same 20px
-     slot: a 2px ring, a 1.5px gap in the page colour, then a 13px face. The
-     gap keeps the ring apart from an avatar of the same colour, and the 1px
-     page-coloured edge outside keeps two overlapping rings apart. A pending
-     request has a faint neutral ring, so no avatar is a different size. -->
 {#snippet verdictAvatar(reviewer: PrReviewer)}
   <span
     class="grid size-5 shrink-0 place-items-center rounded-full bg-background shadow-[inset_0_0_0_2px_var(--ring-color),0_0_0_1px_var(--background)]"
@@ -108,8 +86,6 @@
       </button>
     {/if}
   {:else}
-    <!-- One tooltip over the whole stack names every reviewer and their
-         verdict, so the overlapped faces never need reading one by one. -->
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}

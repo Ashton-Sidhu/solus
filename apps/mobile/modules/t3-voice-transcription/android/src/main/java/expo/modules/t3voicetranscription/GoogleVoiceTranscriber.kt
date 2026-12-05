@@ -22,11 +22,9 @@ internal class VoiceTranscriptionException(
   cause: Throwable? = null
 ) : Exception(message, cause)
 
-// ML Kit reports every mode UNAVAILABLE for tags with Unicode extensions, which Android adds
-// for regional preferences such as the temperature unit (en-US-u-mu-celsius).
+
 internal fun speechLocale(systemLocale: Locale): Locale {
   val locale = systemLocale.stripExtensions()
-  // ML Kit accepts cmn-Hans-CN for Simplified Chinese, not zh-CN or zh-Hans-CN.
   val simplifiedChinese = locale.language == "zh" &&
     (locale.script == "Hans" || (locale.script.isEmpty() && locale.country == "CN"))
   return if (simplifiedChinese) Locale.forLanguageTag("cmn-Hans-CN") else locale
@@ -90,7 +88,6 @@ private suspend fun prepareModel(client: GoogleSpeechClient): Boolean = try {
   false
 }
 
-// Any probe failure for one mode means "try the next mode"; prepare surfaces the real error.
 private suspend fun checkModelSupport(client: GoogleSpeechClient): Int = try {
   client.checkStatus()
 } catch (_: GenAiException) {
@@ -113,7 +110,6 @@ internal suspend fun collectGoogleVoiceTranscript(
   var completed = false
   responses.collect { response ->
     when (response) {
-      // Separators between final utterances are supplied by the SDK.
       is SpeechRecognizerResponse.FinalTextResponse -> {
         text.append(response.text)
         partial = ""
@@ -125,7 +121,6 @@ internal suspend fun collectGoogleVoiceTranscript(
     }
   }
   requireCompleteAudio(completed) { "Speech recognition did not complete the recording." }
-  // Some sessions complete with a trailing partial instead of another final event.
   return text.append(partial).toString().trim()
 }
 
@@ -162,7 +157,6 @@ internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : 
           }
         )
       } finally {
-        // Stop inference before closing the SDK-owned descriptor, including cancellation.
         withContext(NonCancellable) { runCatching { recognizer.stopRecognition() } }
       }
     }

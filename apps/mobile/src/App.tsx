@@ -113,8 +113,7 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 markStart("app_module");
-// The splash fades into the list it held for, so the first screen does not cut in. The
-// setting is read long before the splash hides; Reduce Motion keeps the cut.
+
 const SPLASH_FADE_MS = 300;
 SplashScreen.setOptions({ fade: true, duration: SPLASH_FADE_MS });
 void AccessibilityInfo.isReduceMotionEnabled().then(
@@ -144,7 +143,6 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [Linking.createURL("/"), "solus://", "solus-dev://", "solus-preview://"],
   config: { initialRouteName: "Home" },
-  // An approve-app link opens a sheet over the current screen (`AppSignInCoordinator`), not a route.
   filter: (url: string) => !appSignInLinkOf(url) && shouldHandleAppLink(url, hasCloudPublicConfig()),
   getInitialURL: async () => {
     const url = await Linking.getInitialURL();
@@ -156,7 +154,6 @@ const appLinking = {
   ): ReturnType<typeof getActionFromState> => {
     const current = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
     return (
-      // Our router handles the selection; React Navigation's type only lists its own actions.
       (workspaceDetailLinkAction(state) as ReturnType<typeof getActionFromState>) ??
       pairingFormLinkAction(state, current) ??
       settingsLinkAction(state, current) ??
@@ -184,7 +181,6 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   resolvePendingNewTaskPromptLink(state);
   resolvePendingThreadPromptLink(state);
   if (!state) return;
-  // A launch that opens another route has no Home rows for the splash to wait for.
   if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
   setAgentNotificationPathname(workspaceLocationFromState(state).pathname);
   recordAppShortcutNavigationState(state);
@@ -214,8 +210,7 @@ disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.ho
   for (const dispose of appServiceDisposers) dispose();
 });
 
-// Cached shells are local reads that end in a fraction of this time; the limit keeps a failed
-// read, or a list that does not lay out, from holding the splash screen.
+
 const SPLASH_WAIT_MS = 1_500;
 
 function SplashScreenCoordinator() {
@@ -236,8 +231,6 @@ function SplashScreenCoordinator() {
     const canHide = splashCanHide({
       preferencesReady: isReady,
       shellCachesRead,
-      // Home holds the splash in a layout effect of the commit that gives it rows. That can be
-      // this commit, after this render read the store.
       homeRowsPending: homeRowsPending || launchSplashHomeRowsPending(),
       waitEnded,
     });
@@ -253,7 +246,6 @@ function SplashScreenCoordinator() {
 
 function QuickActionsLanguage() {
   const locale = useLocale();
-  // Shortcuts published before the catalog loaded are English.
   const publishedLocale = useRef(DEFAULT_LOCALE);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the launcher keeps quick action titles from the last publish, so a language switch republishes them
   useEffect(() => {
@@ -298,7 +290,7 @@ function AppContent() {
         <KeyboardProvider statusBarTranslucent>
           <SafeAreaProvider>
             <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
-            {/* native-stack needs the theme's dark flag to select dark native headers. */}
+            { }
             <GlobalVoiceInputControl>
               <NativeLayoutMetricsProvider>
                 <Navigation

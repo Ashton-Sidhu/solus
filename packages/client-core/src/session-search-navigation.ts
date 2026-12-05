@@ -5,7 +5,6 @@ const pending = new Map<string, SearchMessageRequest>()
 const listeners = new Set<() => void>()
 const keyOf = (serverId: string, sessionId: string) => `${serverId}\0${sessionId}`
 
-/** One pending navigation per conversation; views consume it only when they are visible. */
 export const sessionSearchNavigation = {
   request(serverId: string, sessionId: string, request: SearchMessageRequest) {
     if (pending.size >= 100) pending.delete(pending.keys().next().value!)

@@ -20,7 +20,6 @@ const storedRunsSchema = z.array(z.object({
 
 export interface StoredDeviceRun { run: DeviceRun; log: string; truncated: boolean }
 
-/** Latest app run per source and action, bounded and written atomically in the owned device directory. */
 export class DeviceRunState {
   private writes: Promise<void> = Promise.resolve()
   constructor(private readonly path: string) {}

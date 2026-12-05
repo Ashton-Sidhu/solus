@@ -21,7 +21,6 @@ const issueBindingsByRepository = new WeakMap<
   ReturnType<typeof sourceControlClients.issueBindings>
 >();
 
-/** The hosts and scopes a project's git-host tracker is bound to, the way the server resolves them. */
 function projectIssueBindings(project: LinkProject) {
   const identity = project.repositoryIdentity;
   if (identity == null) return [];
@@ -42,7 +41,6 @@ function linkAuthority(url: string): string | null {
   }
 }
 
-/** A host whose hostname does not name it, such as GitHub Enterprise Server, is vouched for by a project on it. */
 function parseIssueLink(
   url: string,
   authority: string | null,
@@ -70,21 +68,14 @@ function parseStandaloneIssueLink(url: string) {
   }
 }
 
-/** Whether `url` is a standalone tracker's issue link, which only bindings can resolve. */
 export function isStandaloneIssueLink(url: string): boolean {
   return parseStandaloneIssueLink(url) !== null;
 }
 
-/** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
   return text.includes(`${LINEAR_HOST}/`);
 }
 
-/**
- * A standalone tracker link resolves through the project bound to its scope, else any bound to
- * the tracker, and only through an account whose credential reaches the workspace it names: team
- * keys repeat across workspaces, so a link elsewhere stays an ordinary link.
- */
 function resolveStandaloneIssueLink<Project extends LinkProject>(
   url: string,
   projects: ReadonlyArray<Project>,
@@ -132,21 +123,12 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   };
 }
 
-/**
- * The reference an issue link resolves to, and the project it is read through: the project whose
- * tracker binding is that host and scope, else any project on the same tracker and host lending
- * its credentials for a read-only view. The same rule as the server's `IssueService.resolveUrl`,
- * applied on the client so a lookalike hostname matches no project and stays an ordinary link.
- */
 export function resolveIssueLinkTarget<Project extends LinkProject>(input: {
   readonly url: string;
-  /** The projects of the environment the link is read in. */
   readonly projects: ReadonlyArray<Project>;
   readonly preferredProjectId?: string | undefined;
-  /** The environment's standalone trackers and bindings; without them only git-host links resolve. */
   readonly trackers?: IssueTrackerConnectionList | undefined;
 }): { readonly project: Project; readonly ref: IssueRef } | null {
-  // A link names its server's port; a binding does only when its remote or web URL did.
   const authority = linkAuthority(input.url);
   const parsed = parseIssueLink(input.url, authority, input.projects);
   if (parsed === null)

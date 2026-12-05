@@ -3,14 +3,6 @@ import type { AgentConversationResultProjection } from '@solus/contracts/session
 import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
 
-/**
- * Agent cards for the native transcript: one card per other Solus session per
- * turn, holding this conversation's exchanges with it. The rules follow the
- * desktop card index (`workspace-ui/.../agent-conversation-cards.ts`): live,
- * the host's `agent_conversation_update`s drive a card; on reload, an
- * orchestration tool row opens an exchange at the state the host stamped on it
- * (`agentConversationResults`), and a `[session report]` turn settles it.
- */
 
 export interface AgentExchangeState {
   readonly messageId: string
@@ -20,16 +12,13 @@ export interface AgentExchangeState {
 export interface AgentItem {
   readonly kind: 'agent'
   readonly id: string
-  /** The other session, known from dispatch. */
   readonly sessionId: string
   readonly provider: AgentId | null
   readonly title: string
   readonly serverId?: string
   readonly reasoningEffort?: string
   readonly model: string | null
-  /** The newest message this conversation sent it. */
   readonly prompt: string
-  /** Its newest reply, or the saved update when the full report is still pending. */
   readonly reply: string | null
   readonly exchanges: readonly AgentExchangeState[]
   readonly startedAt: number
@@ -37,8 +26,6 @@ export interface AgentItem {
   readonly durationMs: number | null
 }
 
-/** The acting orchestration tools, for Claude (`mcp__solus__*`) and Codex (bare
- *  names). read/list/search only observe; they open no exchange. */
 export function isAgentConversationTool(name: string | undefined): boolean {
   return orchestrationToolOf(name) !== null
 }
@@ -53,7 +40,6 @@ const SETTLED_STATUS = {
   failed: 'failed',
 } satisfies Record<ExchangeOutcome, AgentExchangeStatus>
 
-/** A card reads as its newest open exchange, else its newest exchange. */
 export function agentCardStatus(item: Pick<AgentItem, 'exchanges'>): AgentExchangeStatus {
   for (let index = item.exchanges.length - 1; index >= 0; index -= 1) {
     const exchange = item.exchanges[index]!
@@ -62,8 +48,6 @@ export function agentCardStatus(item: Pick<AgentItem, 'exchanges'>): AgentExchan
   return item.exchanges.at(-1)?.status ?? 'dispatched'
 }
 
-/** Where the host said a rebuilt exchange stood when it read the page. One it
- *  no longer carries was lost to a restart, unless a later report settles it. */
 function progressStatus(progress: ExchangeProgress | undefined): AgentExchangeStatus {
   if (!progress) return 'lost'
   if (progress.state === 'settled') return SETTLED_STATUS[progress.outcome ?? 'completed']
@@ -82,14 +66,12 @@ interface Opening {
   timestamp: number
 }
 
-/** Where the model keeps cards: `add` puts a new card in the feed at the current position. */
 export interface AgentCardStore {
   get(id: string): AgentItem | undefined
   add(item: AgentItem): void
   update(item: AgentItem): void
 }
 
-// Fields degrade alone, so an unexpected value from a newer host drops that field, not the input.
 const startedSessionInputSchema = z.object({
   prompt: z.string().optional().catch(undefined),
   title: z.string().trim().min(1).optional().catch(undefined),
@@ -98,7 +80,6 @@ const startedSessionInputSchema = z.object({
   agent_provider: agentIdSchema.optional().catch(undefined),
 })
 
-/** A send_session or stop_session call names its session; a start_sessions call lists its sessions. */
 const sessionToolInputSchema = z.object({
   session_id: z.string().optional().catch(undefined),
   message: z.string().optional().catch(undefined),
@@ -114,16 +95,13 @@ const sessionToolInput = (input: string | undefined): z.infer<typeof sessionTool
 }
 
 export class AgentCards {
-  /** Session id → this turn's card. Cleared by every genuine user turn. */
   private readonly currentBySession = new Map<string, string>()
-  /** Exchange id → its card, so a late result lands in the card that sent it. */
   private readonly cardByExchange = new Map<string, string>()
   private nextCard = 0
   private nextExchange = 0
 
   constructor(private readonly store: AgentCardStore) {}
 
-  /** A genuine user turn: the next message per agent starts a fresh card. */
   closeTurn(): void {
     this.currentBySession.clear()
   }
@@ -136,7 +114,6 @@ export class AgentCards {
           title: update.title, model: update.model, reasoningEffort: update.reasoningEffort, serverId: update.serverId, timestamp: update.dispatchedAt,
         })
         return
-      // The session's id is known from dispatch; nothing on the card changes.
       case 'attached':
         return
       case 'accepted':
@@ -163,8 +140,6 @@ export class AgentCards {
     }
   }
 
-  /** One acting orchestration tool row from history, with one result for each
-   *  exchange it opened. */
   applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
     const input = sessionToolInput(toolInput)
     if (orchestrationToolOf(toolName) === 'stop_session') {
@@ -173,7 +148,6 @@ export class AgentCards {
     }
     if (isSessionStartTool(toolName)) {
       for (const result of results) {
-        // Each result names its place in the call's list of sessions.
         const session = result.item === undefined ? undefined : input.sessions?.[result.item]
         if (result.sessionId && session) this.openFromRow(result.sessionId, result, { prompt: session.prompt ?? '', title: session.title }, session, timestamp)
       }
@@ -201,11 +175,9 @@ export class AgentCards {
     })
     const messageId = card.exchanges.at(-1)!.messageId
     this.setExchange(card, messageId, progressStatus(result?.progress), result?.progress?.updateLine)
-    // A call that waited for its exchange carries the report no later turn does.
     if (result?.report) this.settleReport(result.report, timestamp)
   }
 
-  /** Settle the cards in a report row and identify it as internal turn input. */
   applyUserRow(text: string, timestamp: number): boolean {
     const items = parseOrchestrationItems(text)
     if (!items) return false
@@ -272,8 +244,6 @@ export class AgentCards {
   private settle(sessionId: string, settled: {
     messageId?: string; status: ExchangeOutcome; reply: string; durationMs?: number; settledAt: number; provider?: AgentId
   }): void {
-    // The card that sent it, else the agent's card this turn; a reply whose
-    // dispatch fell outside what is loaded still gets a card.
     const card = (settled.messageId ? this.cardFor(settled.messageId) : undefined)
       ?? this.latestOpenCard(sessionId)
       ?? this.open(sessionId, { messageId: settled.messageId, prompt: '', provider: settled.provider, timestamp: settled.settledAt })
@@ -291,7 +261,6 @@ export class AgentCards {
     })
   }
 
-  /** Stop keeps the queue, so a message still waiting will run. */
   private stop(sessionId: string): void {
     const card = this.latestCard(sessionId)
     if (!card) return
@@ -300,7 +269,6 @@ export class AgentCards {
     if (exchanges.some((exchange, index) => exchange !== card.exchanges[index])) this.store.update({ ...card, exchanges })
   }
 
-  /** `onlyOpen`: a late progress update never reopens a settled exchange. */
   private setStatus(messageId: string, status: AgentExchangeStatus, onlyOpen: boolean): void {
     const card = this.cardFor(messageId)
     if (!card) return

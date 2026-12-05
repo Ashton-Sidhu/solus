@@ -12,42 +12,24 @@ import {
 } from './result-columns'
 import { SERIES_COLOR_COUNT } from './span-palette'
 
-// The two chart forms a result can be read as, derived from the answer alone.
-//
-// A **trend** has a time column: one measure over time, one line per value of
-// the dimension the query grouped by. A **ranking** has none: one measure
-// across a categorical dimension, in the order the query asked for.
-//
-// Both take an optional measure column, because a result carries several and
-// the reader — not this file's preference order — has the last word on which
-// one is the answer.
-//
-// Pure and non-reactive: the page reads these from `$derived`.
+
+
+
+
+
 
 export interface TrendPoint {
-  /** Epoch ms — parsed from the bucket label when the query grouped time. */
   at: number
   value: number
   failed: boolean
-  /** The line this point belongs to, restated on the point so the tooltip and
-   *  the highlight can name it from the flattened cloud. Empty when the result
-   *  breaks down by nothing. */
   series: string
-  /** The one row this point stands for, where it stands for one: its drill
-   *  path. A bucketed aggregate is many rows, so it carries neither. */
   traceId?: string | null
   spanId?: string | null
 }
 
-/** One series: the rows sharing a value of the breakdown dimension. */
 export interface TrendLine {
-  /** The dimension value(s) this line stands for; empty when there is no
-   *  breakdown and the whole result is one line. */
   label: string
   points: TrendPoint[]
-  /** The runs of consecutive buckets, drawn as separate strokes. A bucket with
-   *  no row is absent from a `GROUP BY`, and a stroke across it would state a
-   *  continuity nobody measured. */
   segments: TrendPoint[][]
 }
 
@@ -55,16 +37,10 @@ export interface Trend {
   timeColumn: string
   valueColumn: string
   valueFormat: 'duration' | 'number'
-  /** Every measure the result carries, so the reader can chart another. */
   measures: string[]
-  /** Raw instants draw as a scatter; bucketed aggregates connect as a line. */
   mark: 'points' | 'line'
-  /** The column(s) the result breaks down by, named for the heading and the
-   *  legend. Null when every row belongs to one series. */
   seriesColumn: string | null
   lines: TrendLine[]
-  /** Series the palette had no hue for. Never silently dropped: the chart says
-   *  how many are only in the table. */
   hiddenSeries: number
 }
 
@@ -74,26 +50,18 @@ export interface RankingBar {
 }
 
 export interface Ranking {
-  /** The dimension the bars name, for the heading. */
   dimensionColumn: string
   valueColumn: string
   valueFormat: 'duration' | 'number'
   measures: string[]
   bars: RankingBar[]
-  /** Bars below the cut. Stated on the chart, never dropped in silence. */
   hiddenBars: number
 }
 
-/** How many series the categorical ramp has hues for. A generated seventh hue
- *  is not a colour anyone can name, so the extra series stay in the table. */
 export const MAX_TREND_SERIES = SERIES_COLOR_COUNT
 
-/** Bars past this are unreadable at the height a chart above a table can take,
- *  and the table below states every one of them anyway. */
 export const MAX_RANKING_BARS = 12
 
-/** The measure a chart draws: the reader's choice where they made one, else the
- *  first duration-like column, else the first numeric one. */
 function chooseMeasure(
   result: MetricsQueryResult,
   candidates: number[],
@@ -104,17 +72,6 @@ function chooseMeasure(
   return candidates.find((index) => result.columns[index].name.endsWith('_ms')) ?? candidates[0]
 }
 
-/**
- * How a result reads as a chart over time: one time column (raw `started_at`
- * instants, or a bucket label) against one measure, split into one line per
- * value of the breakdown dimension the query grouped by.
- *
- * The split is the point. `select day, model, sum(cost_usd) … group by day,
- * model` is two questions' worth of rows; one line through all of them connects
- * one model's Monday to another model's Tuesday and states a change nobody
- * measured. One measure, one axis; the others stay in the table, reachable
- * through `measures`.
- */
 export function trendChart(
   result: MetricsQueryResult | null,
   measure?: string,
@@ -153,13 +110,6 @@ export function trendChart(
   if (byLabel.size === 0) return null
 
   const mark: 'points' | 'line' = timeKind === 'epoch' ? 'points' : 'line'
-  // One value of the dimension is no breakdown at all — the whole answer is one
-  // line, and a legend of one entry is furniture.
-  //
-  // Past the ramp's hues a scatter stays *unsplit* rather than losing its tail:
-  // dropping observations is the one thing a cloud of observations must not do,
-  // and a scatter connects nothing, so it never misstated the dimension the way
-  // a line through mixed rows does. Only a line pays the hue cap.
   const split = byLabel.size > 1 && (mark === 'line' || byLabel.size <= SERIES_COLOR_COUNT)
   const byTime = (a: TrendPoint, b: TrendPoint): number => a.at - b.at
   const ranked = split
@@ -169,8 +119,6 @@ export function trendChart(
         points: points.sort(byTime),
         total: points.reduce((sum, point) => sum + point.value, 0),
       }))
-      // Biggest first decides which series the ramp can hold; the drawn ones
-      // are then ordered by name, so a series keeps its hue as the window moves.
       .sort((a, b) => b.total - a.total)
     : [{
         label: '',
@@ -198,20 +146,11 @@ export function trendChart(
   }
 }
 
-/**
- * How a result reads as a ranking: one measure across a categorical dimension,
- * with no time column to place it on.
- *
- * Most shipped presets are this shape — `select tool, count(*), sum(duration_ms)
- * … group by tool order by total_ms desc` — and a grid of numbers makes the
- * reader do the comparing that a bar length does for free.
- */
 export function rankingChart(
   result: MetricsQueryResult | null,
   measure?: string,
 ): Ranking | null {
   if (!result || result.rows.length === 0) return null
-  // A time column makes it a trend; this form is what is left over.
   if (result.columns.some(({ name }) => name === 'started_at' || TIME_BUCKET_COLUMNS.has(name))) {
     return null
   }
@@ -232,9 +171,6 @@ export function rankingChart(
   }
   if (bars.length < 2) return null
 
-  // The query's own order is kept: `order by total_ms desc` is the reader's
-  // ranking, and re-sorting by the drawn measure would answer a question they
-  // did not ask. Only the cut is ours.
   return {
     dimensionColumn: dimensions.map((index) => result.columns[index].name).join(' · '),
     valueColumn,
@@ -245,21 +181,6 @@ export function rankingChart(
   }
 }
 
-/**
- * The measure the query ranked by, inferred from the order its rows arrived in:
- * `order by total_ms desc` hands back rows already monotonic in `total_ms`.
- *
- * The result carries no `ORDER BY`, so this is the only trace of what the
- * question was about — and it beats "first numeric column", which charts the
- * `count(*)` that happens to be selected first.
- *
- * Several columns can be monotonic at once (a tool ranked by total time is
- * often ranked by its average too), and every one of them is consistent with
- * the order. The last wins, because a query lists the measure it ranks by last
- * — `select tool, count(*) as calls, avg(…), sum(…) as total_ms … order by
- * total_ms desc`. It is a reading of intent, not a fact, which is why the
- * heading names the measure it chose and offers the others.
- */
 function rankedMeasure(result: MetricsQueryResult, candidates: number[]): string | undefined {
   const monotonic = candidates.filter((index) => {
     const values = result.rows
@@ -272,25 +193,17 @@ function rankedMeasure(result: MetricsQueryResult, candidates: number[]): string
   return monotonic.length === 0 ? undefined : result.columns[monotonic[monotonic.length - 1]].name
 }
 
-/** Two observations are the fewest that can show a change, and a line needs
- *  two points in the same series to be drawn at all. Anything less is a number,
- *  and the table already states it. */
 export function isReadableTrend(trend: Trend): boolean {
   const total = trend.lines.reduce((sum, line) => sum + line.points.length, 0)
   if (total < 2) return false
   return trend.mark === 'points' || trend.lines.some((line) => line.points.length >= 2)
 }
 
-// ── Where a line breaks ──
 
 type NamedGrain = 'minute' | 'hour' | 'day' | 'week' | 'month'
 
-/** A bucket step, however it was learned: the grain the column names, or the
- *  spacing the points themselves show. */
 type BucketGrain = { named: NamedGrain } | { ms: number }
 
-/** The bucket a column name declares. `date` is the compiler's day bucket under
- *  another alias; `bucket` names no width, so it is inferred from the points. */
 const GRAIN_BY_COLUMN = new Map<string, NamedGrain>([
   ['minute', 'minute'],
   ['hour', 'hour'],
@@ -300,15 +213,6 @@ const GRAIN_BY_COLUMN = new Map<string, NamedGrain>([
   ['month', 'month'],
 ])
 
-/**
- * How wide one bucket is — the step a missing row would have occupied.
- *
- * The column name is authoritative where the compiler wrote it (`day`, `hour`,
- * …), because a calendar step is not a constant: a month is 28 to 31 days, and
- * a day across a DST change is 23 or 25 hours. A query that aliased its bucket
- * (`… as bucket`) leaves only the data, so the step is the most common gap
- * between consecutive points — which needs three of them to mean anything.
- */
 function bucketGrain(timeColumn: string, lines: { points: TrendPoint[] }[]): BucketGrain | null {
   const named = GRAIN_BY_COLUMN.get(timeColumn)
   if (named !== undefined) return { named }
@@ -325,9 +229,6 @@ function bucketGrain(timeColumn: string, lines: { points: TrendPoint[] }[]): Buc
   return modal ? { ms: modal[0] } : null
 }
 
-/** The instant the bucket after this one starts, by the calendar rather than by
- *  arithmetic — so a month step lands on the first, and a DST day is still one
- *  day. */
 function nextBucketStart(at: number, grain: BucketGrain): number {
   if ('ms' in grain) return at + grain.ms
   const next = new Date(at)
@@ -339,18 +240,6 @@ function nextBucketStart(at: number, grain: BucketGrain): number {
   return next.getTime()
 }
 
-/**
- * A line's points split into runs of consecutive buckets.
- *
- * A `GROUP BY` returns no row for a bucket nothing happened in, so a stroke
- * from one side of the hole to the other draws a continuity nobody measured.
- * The line is broken there instead. Filling the hole with zero would be a
- * different claim — right for a `count`, wrong for an average or a percentile —
- * and this cannot tell which it is holding.
- *
- * An inferred step is compared with slack, because "the most common gap" is a
- * measurement, not a promise; a named grain is exact.
- */
 export function lineSegments(points: TrendPoint[], grain: BucketGrain | null): TrendPoint[][] {
   if (grain === null || points.length < 2) return [points]
   const slack = 'ms' in grain ? 1.5 : 1

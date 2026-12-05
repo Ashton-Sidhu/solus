@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The open approval requests of one host (docs/plans/add-machine-card.md),
-   *  as rows of the host's pairing card: machines that ask to pair without a
-   *  code. The owner compares the check code with the one the other machine
-   *  shows, then approves or denies. A request expires on its own. Shown to a
-   *  principal with `host.local.reach`. */
   import { Monitor as MonitorIcon } from "@lucide/svelte";
   import { pairApprovalsStore } from "../../contexts";
   import { countdown } from "../../lib/countdown";

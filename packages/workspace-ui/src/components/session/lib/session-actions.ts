@@ -68,7 +68,6 @@ export async function setListedSessionArchived(
   }
 }
 
-/** Read the same lifecycle controls for an open conversation in both menus. */
 export function tabSessionLifecycleActions(workspace: WorkspaceContext, sidebar: SessionSidebarStore, tabId: string) {
   const session = workspace.sessionFor(tabId)
   if (!session) return null
@@ -87,7 +86,6 @@ export function tabSessionLifecycleActions(workspace: WorkspaceContext, sidebar:
     }
   }
 
-  // A completed shared session leaves the list, but its open tab can reopen it.
   const row = sidebar.rowForTab(tabId) ?? (state?.settledAt != null
     ? sidebar.allRows.find((candidate) => candidate.tabIds.includes(tabId))
     : undefined)

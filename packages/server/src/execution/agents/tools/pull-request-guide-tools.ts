@@ -14,14 +14,10 @@ import type { SessionRuntime } from '../../session-runtime'
 import type { AgentDispatcher } from '../agent-runner'
 import { environmentFields, pullRequestTool, targetFields, targetNumber, type ToolSession } from './pull-request-tools'
 
-/** What the PR guide tools reach on this host, set once at server start. */
 export interface PullRequestGuideToolHost {
-  /** The one owner of guide runs, which the `prGenerateGuides` RPC also uses. */
   guides: ReviewGuideJobs
   dispatcher: AgentDispatcher & Pick<SessionRuntime, 'seatForTurn'>
-  /** False on a host that runs no agents: PR guides are off there. */
   servesExecution(): boolean
-  /** The project folder of a session's run. A PR guide belongs to the project, as on the PR page. */
   projectOf(sessionId: string): string | undefined
 }
 
@@ -35,13 +31,7 @@ function guideHost(): PullRequestGuideToolHost {
   return host
 }
 
-/**
- * The session part of a guide request, as the PR page sends it: the project,
- * with no checkout of its own. A guide is about the pull request, not about
- * this session, so the context names no session.
- */
 async function guideSession(session: ToolSession): Promise<SessionCtx> {
-  // An outside app has no session: its project is the one it named.
   const project = (session.sessionId && guideHost().projectOf(session.sessionId)) || session.cwd
   const record = session.sessionId ? await getSessionRecord(recordScopeOf(session.principal), session.sessionId) : null
   return {
@@ -53,11 +43,6 @@ async function guideSession(session: ToolSession): Promise<SessionCtx> {
   }
 }
 
-/**
- * A full guide request context. A guide run reads the review choices from the
- * host's copy of the person's preferences, not from the context, and it reads
- * no status bar.
- */
 function guideContext(session: SessionCtx): IpcContext {
   return {
     session,
@@ -69,20 +54,17 @@ function guideContext(session: SessionCtx): IpcContext {
   }
 }
 
-/** One PR of a write: its run, or why none started. */
 function startResult(start: PrGuideStart) {
   if ('error' in start) return start
   const { number, joined, instructionsDropped, status } = start
   return instructionsDropped ? { number, joined, instructionsDropped, ...runState(status) } : { number, joined, ...runState(status) }
 }
 
-/** A run's state as the agent reads it. */
 function runState(event: ReviewGuideStatusEvent) {
   const { status, headSha, baseSha, step, error, generatedAt } = event
   return { status, headSha, baseSha: baseSha ?? null, step: step ?? null, error: error ?? null, generatedAt: generatedAt ?? null }
 }
 
-/** The guide without its hunks: the diff is long, and `pull_request_read` with `include: ["diff"]` reads it. */
 function guideBody(guide: ReviewGuide) {
   return {
     title: guide.title, summary: guide.summary, headSha: guide.headSha, baseSha: guide.baseSha, generatedAt: guide.generatedAt ?? null,
@@ -128,7 +110,6 @@ const guideWrite = pullRequestTool(
     const actor = actorFor(session.principal)
     const request: PrGuideRequest = {
       dispatcher,
-      // Guides run on the requester's own provider login, as their turns do.
       seatFor: (agent) => dispatcher.seatForTurn(actor, agent),
       ctx: guideContext(await guideSession(session)),
       repo: session.repo,

@@ -8,25 +8,15 @@ interface SessionMetaHosts {
   apiFor(serverId: string): Pick<HostApi, 'getSessionInfos'>
 }
 
-/** A session's metadata as one host answered it, and the runner the answer named. */
 export interface SessionRecordMeta {
   meta: SessionMeta | null
-  /** The account host id of the runner that holds the transcript, as a workspace
-   *  service's record names it; null from a host, or when the record names none. */
   runnerHostId: string | null
 }
 
-/** Hears each session metadata that a host answered, with the host it came from. */
 export type SessionMetaReadListener = (serverId: string, meta: SessionMeta) => void
 
 const metaReadListeners = new Set<SessionMetaReadListener>()
 
-/**
- * Hear every session metadata the batching reader gets from a host. A store
- * that keeps facts from session info (the session repository head of each
- * host, docs/plans/portable-sessions.md §9) learns them here, from the reads
- * that already happen, and makes no request of its own.
- */
 export function onSessionMetaRead(listener: SessionMetaReadListener): () => void {
   metaReadListeners.add(listener)
   return () => metaReadListeners.delete(listener)
@@ -74,7 +64,6 @@ class SessionMetaReader {
     for (let index = 0; index < sessionIds.length; index++) {
       const sessionId = sessionIds[index]
       const answered = results[index] ?? null
-      // The workspace service answers the runner in `serverId`; stamping names the host read from.
       const runnerHostId = isSolusApiId(serverId) ? answered?.serverId ?? null : null
       const meta = stampSessionMeta(answered, serverId)
       if (meta) for (const listener of metaReadListeners) listener(serverId, meta)
@@ -94,7 +83,6 @@ function readerFor(hosts: SessionMetaHosts): SessionMetaReader {
   return reader
 }
 
-/** The host is client identity, so stamp it where host data enters the client. */
 export function stampSessionMeta(
   meta: SessionMeta | null,
   serverId: string,
@@ -111,7 +99,6 @@ export function stampSessionMetas(
   return sessions
 }
 
-/** Read one session from one named host. Errors are a normal negative probe. */
 export async function readSessionMeta(
   serverId: string,
   sessionId: string,
@@ -120,7 +107,6 @@ export async function readSessionMeta(
   return (await readerFor(hosts).read(serverId, sessionId)).meta
 }
 
-/** Read one session from one named host, with the runner a workspace service's record names. */
 export function readSessionRecordMeta(
   serverId: string,
   sessionId: string,

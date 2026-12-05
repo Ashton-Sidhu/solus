@@ -50,11 +50,8 @@ export interface NativeReviewDiffRow {
   readonly commentText?: string;
   readonly commentRangeLabel?: string;
   readonly commentSectionTitle?: string;
-  /** A notice drawn in the warning colors. */
   readonly tone?: "warning";
-  /** A notice that reports taps through `onPressNotice`. */
   readonly actionable?: boolean;
-  /** Where a cut line's note starts in `content`. */
   readonly noteStart?: number;
 }
 
@@ -102,10 +99,8 @@ export interface NativeReviewDiffStyle {
   readonly fileHeaderPathRightPadding?: number;
   readonly fileHeaderCountColumnWidth?: number;
   readonly fileHeaderCountGap?: number;
-  /** Family names as React Native takes them; a system family name selects the platform font. */
   readonly codeFontFamily?: string;
   readonly uiFontFamily?: string;
-  /** Android only: bundled families register one file per name, so bold needs its own. */
   readonly uiBoldFontFamily?: string;
   readonly codeFontSize?: number;
   readonly codeFontWeight?: string;
@@ -139,7 +134,6 @@ export interface NativeReviewDiffViewProps extends ViewProps {
   readonly themeJson: string;
   readonly styleJson?: string;
   readonly rowHeight: number;
-  /** Android ignores this and measures the widest row. */
   readonly contentWidth: number;
   readonly initialRowIndex?: number;
   readonly initialFileId?: string;
@@ -147,7 +141,6 @@ export interface NativeReviewDiffViewProps extends ViewProps {
   readonly bounces?: boolean;
   readonly refreshing?: boolean;
   readonly nativeViewRef?: Ref<NativeReviewDiffViewHandle>;
-  /** Shown over the blank surface until rows for `contentResetKey` are drawn; defaults to a spinner. */
   readonly loadingFallback?: ReactNode;
   readonly onPullToRefresh?: (event: NativeSyntheticEvent<Record<string, never>>) => void;
   readonly onDebug?: (event: NativeSyntheticEvent<Record<string, unknown>>) => void;
@@ -249,14 +242,12 @@ function useNativeReviewDiffPayload(
       void Promise.resolve()
         .then((): Promise<void | boolean> | undefined => {
           if (cancelled) return;
-          // Fabric can apply the contentResetKey prop after this call, so rows carry the key.
           return method === "setRowsJson"
             ? view.setRowsJson(payload, resetKey ?? "")
             : view[method](payload);
         })
         .then((accepted) => {
           if (cancelled) return;
-          // This promise resolves after native decode, reset validation, and merge.
           if (method === "setTokensPatchJson" && accepted !== true) {
             throw new Error("Native token patch was not accepted");
           }
@@ -277,7 +268,6 @@ function useNativeReviewDiffPayload(
         });
     };
 
-    // Expo registers native tags after Fabric attaches refs; dispatch next frame.
     frame = requestAnimationFrame(dispatch);
 
     return () => {
@@ -346,7 +336,6 @@ function NativeReviewDiffContent(
   } = props;
   const nativeRef = useRef<NativeReviewDiffViewRef>(null);
   const contentResetKey = props.contentResetKey ?? "";
-  // Native clears its rows on every key change, so each change waits for its own rows-decoded.
   const [readiness, setReadiness] = useState({ key: contentResetKey, ready: false });
   if (readiness.key !== contentResetKey) setReadiness({ key: contentResetKey, ready: false });
   useNativeReviewDiffPayload(
@@ -365,7 +354,6 @@ function NativeReviewDiffContent(
   const reportedMountRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the native surface mount to the debug callback once per mount
   useEffect(() => {
-    // Effect replay keeps the same native content; only a new mount loses tokens.
     if (reportedMountRef.current) return;
     reportedMountRef.current = true;
     onDebugRef.current?.({
@@ -430,7 +418,6 @@ function NativeReviewDiffContent(
         onRowsFailure();
       }
       if (message === "rows-decoded") {
-        // Builds that predate the key in this event still need the loading state cleared.
         const decodedKey = event.nativeEvent.contentResetKey;
         setReadiness((current) =>
           typeof decodedKey !== "string" || current.key === decodedKey
@@ -443,7 +430,6 @@ function NativeReviewDiffContent(
     ref: nativeRef,
   });
   /* oxlint-enable react/refs */
-  // Always wrapped, so a caller toggling `loadingFallback` never remounts the native view.
   return createElement(
     View,
     { style: props.style },

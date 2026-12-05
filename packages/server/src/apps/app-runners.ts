@@ -14,74 +14,48 @@ import type { StoredValue } from './app-storage'
 
 const log = createLogger('apps', 'app-runners.ts')
 
-/**
- * The runners (docs/plans/apps.md §6): one child process for each app, started
- * on the first call or when a version becomes active, stopped when idle. This
- * class owns every runner's lifecycle; the caller decides whether a call may
- * run at all. A runner with a call or a run in progress does not stop for
- * idle.
- */
 
 const IDLE_MS = 5 * 60_000
 const CALL_TIMEOUT_MS = 60_000
-/** How long a run may say nothing before its first step starts, and between two steps. */
 export const RUN_QUIET_MS = 75_000
-/** A start applies the version's new migrations, so it has more time than a call. */
 const START_TIMEOUT_MS = 60_000
 const STDERR_TAIL_CHARACTERS = 2000
 const MAX_RESULT_BYTES = 1024 * 1024
 
-/** What one app's runner runs: the backend of one version, under its permissions. */
 export interface AppRun {
   appId: string
-  /** The version this run is for. Different versions of one app keep runners of their own so a pinned workflow finishes on its version. */
   version?: number
-  /** Changes when the runner must start again: another version, other secrets, or another config. */
   signature: string
-  /** The backend module: CommonJS for Node. */
   code: string
-  /** The build's protocol: what `ctx` holds (§6.3). */
   protocol: AppProtocol
   permissions: AppPermissions
-  /** The app's data folder: its database and its app files are here, and the runner may always read and write it. */
   appFolder: string
-  /** The app's own `files/` folder, with no records. */
   filesDir: string
   secrets: { [name: string]: string }
-  /** The config values the app runs with: each declared field, with its value or its default. */
   config: { [name: string]: AppConfigValue }
   migrations: AppMigration[]
-  /** The operations the descriptor declares. The kind here decides the database a call gets. */
   operations: { name: string; kind: 'query' | 'mutation' }[]
-  /** The workflows the descriptor declares. */
   workflows: string[]
 }
 
-/** A call or a run in progress, as its host side sees it. */
 export interface AppExecution {
-  /** Gives the execution this much more time from now. A run has no fixed length: each step sets how long the next silence may be. */
   extend(ms: number): void
 }
 
-/** What the host does for one call or one run while it is in progress. */
 export interface AppRunnerHost {
-  /** One request of the app for what the host owns: an integration tool, an app file's record, a step's receipt, a workflow control. */
   request(method: string, input: StoredValue, execution: AppExecution): Promise<StoredValue>
   log(line: AppLogLine): void
   span(span: AppSpan): void
 }
 
-/** One call of an operation. */
 export interface AppRunnerCall {
   name: string
   input: StoredValue
   caller: AppCaller
-  /** How long the call may take; the default when absent. */
   timeoutMs?: number
   host: AppRunnerHost
 }
 
-/** A step's receipt as a run that starts again reads it. */
 export interface AppRunnerStep {
   name: string
   state: 'running' | 'done' | 'failed' | 'sleeping'
@@ -90,7 +64,6 @@ export interface AppRunnerStep {
   wakeAt: number | null
 }
 
-/** One execution of a workflow's function, from its top. */
 export interface AppRunnerWorkflow {
   workflow: string
   runId: string
@@ -99,7 +72,6 @@ export interface AppRunnerWorkflow {
   host: AppRunnerHost
 }
 
-/** A signal a call or a step emitted. */
 export interface AppEmittedSignal {
   name: string
   payload: StoredValue
@@ -107,16 +79,12 @@ export interface AppEmittedSignal {
 
 export interface AppRunnerResult {
   value: StoredValue
-  /** The call changed the app's database. */
   changed: boolean
-  /** What the call emitted. Empty for a call that failed. */
   signals: AppEmittedSignal[]
-  /** A run only: its function waits for a long sleep, and the host starts it again when the time comes. */
   suspended: boolean
 }
 
 export interface AppRunnersOptions {
-  /** The Node that runs a runner. Electron and Bun hosts use Node from the host's PATH. */
   node?: string
   idleMs?: number
   callTimeoutMs?: number
@@ -138,7 +106,6 @@ const runnerMessageSchema = z.discriminatedUnion('type', [
 
 type RunnerLoad = Pick<AppRun, 'code' | 'protocol' | 'appFolder' | 'filesDir' | 'secrets' | 'config' | 'migrations' | 'operations' | 'workflows'> & { network: string[] }
 
-/** What the host writes to a runner, one object on each line. */
 type RunnerRequest =
   | ({ type: 'load' } & RunnerLoad)
   | { type: 'call'; id: number; name: string; input: StoredValue; caller: AppCaller }
@@ -146,7 +113,6 @@ type RunnerRequest =
   | { type: 'reply'; id: number; ok: true; value: StoredValue }
   | { type: 'reply'; id: number; ok: false; message: string }
 
-/** An operation failed inside the app: the message is the app's own, for its caller. */
 export class AppOperationError extends Error {
   constructor(message: string, readonly changed: boolean, readonly appStack: string | null = null) {
     super(message)
@@ -162,12 +128,10 @@ interface PendingCall {
   execution: AppExecution
 }
 
-/** `*` is every path; any other entry is a host path, with `~` as the home folder. */
 function hostPath(entry: string): string {
   return entry === '*' ? '*' : resolveHomePath(entry)
 }
 
-/** Node's arguments for a runner: the permission model with the app's paths. A path it may write, it may read. */
 export function runnerArguments(permissions: AppPermissions, appFolder: string, hasNetworkPermission: boolean): string[] {
   const write = [appFolder, ...permissions.files.write.map(hostPath)]
   const read = [...write, ...permissions.files.read.map(hostPath)]
@@ -175,7 +139,6 @@ export function runnerArguments(permissions: AppPermissions, appFolder: string, 
     '--permission',
     ...read.map((path) => `--allow-fs-read=${path}`),
     ...write.map((path) => `--allow-fs-write=${path}`),
-    // A Node with the network permission refuses every socket without this. The runner checks each host itself.
     ...(hasNetworkPermission && permissions.network.length > 0 ? ['--allow-net'] : []),
     '--max-old-space-size=512',
     '-e',
@@ -183,7 +146,6 @@ export function runnerArguments(permissions: AppPermissions, appFolder: string, 
   ]
 }
 
-/** What a runner's process gets of the environment: enough to run, and no token of the host's. */
 function runnerEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { NODE_NO_WARNINGS: '1', HOME: homedir(), TMPDIR: tmpdir() }
   for (const name of ['PATH', 'LANG', 'TZ', 'SystemRoot', 'USERPROFILE']) {
@@ -194,7 +156,6 @@ function runnerEnvironment(): NodeJS.ProcessEnv {
 }
 
 class Runner {
-  /** Settles when the backend loaded: with the migrations this start applied. */
   readonly ready: Promise<string[]>
   private readonly pending = new Map<number, PendingCall>()
   private nextId = 1
@@ -202,7 +163,6 @@ class Runner {
   private readonly startedAt = Date.now()
   private rssBytes: number | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
-  /** Why this runner was stopped, from the moment it was told to stop. */
   private stopReason: string | null = null
   private hasEnded = false
 
@@ -226,7 +186,6 @@ class Runner {
       else settle?.resolve(applied)
       settle = null
     }
-    // A caller that never awaits `ready` (the runner was replaced first) must not leave a rejection unhandled.
     this.ready.catch(() => {})
 
     this.stderr = new StderrTail(child.stderr?.setEncoding('utf8') ?? null, STDERR_TAIL_CHARACTERS)
@@ -236,7 +195,6 @@ class Runner {
         try {
           message = runnerMessageSchema.parse(JSON.parse(line))
         } catch {
-          // Not a line of the protocol: the app wrote to stdout itself.
           return
         }
         if (message.type === 'ready') started(null, message.applied)
@@ -255,23 +213,19 @@ class Runner {
     child.on('error', (error) => this.ended(`The app's backend could not start: ${error.message}`, started))
     child.on('exit', () => this.ended(this.exitReason(), started))
     child.stdin?.on('error', () => {
-      // The process ended with a write in flight; its exit says why.
     })
     this.send({ type: 'load', ...load })
     this.restartIdleTimer()
   }
 
-  /** False from the moment the runner is told to stop: a new call needs a new runner. */
   get isRunning(): boolean {
     return this.stopReason === null && !this.hasEnded
   }
 
-  /** True when no operation or workflow is currently in flight on this runner. */
   get isIdle(): boolean {
     return this.pending.size === 0
   }
 
-  /** The runner's state for the app's owner. */
   get status(): AppRuntimeView {
     return { running: this.isRunning, startedAt: this.startedAt, inFlight: this.pending.size, rssBytes: this.rssBytes }
   }
@@ -281,7 +235,6 @@ class Runner {
     return this.execute(call.host, timeoutMs, `The operation ${call.name} did not answer in ${Math.round(timeoutMs / 1000)} seconds.`, (id) => ({ type: 'call', id, name: call.name, input: call.input, caller: call.caller }))
   }
 
-  /** Runs a workflow's function from its top. The host gives it more time each time a step starts (`AppExecution.extend`). */
   run(run: AppRunnerWorkflow): Promise<AppRunnerResult> {
     return this.execute(run.host, RUN_QUIET_MS, `The run of ${run.workflow} did nothing for too long.`, (id) => ({ type: 'run', id, workflow: run.workflow, runId: run.runId, input: run.input, steps: run.steps }))
   }
@@ -292,7 +245,6 @@ class Runner {
     this.idleTimer = null
     const id = this.nextId++
     return new Promise<AppRunnerResult>((resolve, reject) => {
-      // An execution that never answers may hold the whole process: stop it, so the next call starts clean.
       const late = () => this.stop(lateReason)
       const pending: PendingCall = {
         resolve, reject, host, timer: setTimeout(late, timeoutMs),
@@ -309,7 +261,6 @@ class Runner {
     })
   }
 
-  /** Stops the process this runner started. Calls in flight fail with `reason`. */
   stop(reason = 'The app\'s backend was stopped.'): void {
     if (!this.isRunning) return
     this.stopReason = reason
@@ -321,7 +272,6 @@ class Runner {
     this.child.stdin?.write(`${JSON.stringify(message)}\n`)
   }
 
-  /** The app asked for what the host owns: the call it belongs to says who answers. */
   private async answer(id: number, callId: number | null, method: string, input: StoredValue): Promise<void> {
     const call = callId === null ? undefined : this.pending.get(callId)
     if (!call) {
@@ -382,26 +332,22 @@ export class AppRunners {
 
   constructor(private readonly options: AppRunnersOptions = {}) {}
 
-  /** Starts the app's runner for this run and waits until its backend loaded. Answers the migrations the start applied. */
   async start(run: AppRun): Promise<string[]> {
     return (await this.runnerFor(run)).ready
   }
 
-  /** Runs one operation. Starts the app's runner when it has none for this run. */
   async call(run: AppRun, call: AppRunnerCall): Promise<AppRunnerResult> {
     const runner = await this.runnerFor(run)
     await runner.ready
     return runner.call(call, this.options.callTimeoutMs ?? CALL_TIMEOUT_MS)
   }
 
-  /** Runs a workflow's function from its top. Starts the app's runner when it has none for this run. */
   async runWorkflow(run: AppRun, workflow: AppRunnerWorkflow): Promise<AppRunnerResult> {
     const runner = await this.runnerFor(run)
     await runner.ready
     return runner.run(workflow)
   }
 
-  /** The state of an app's runners; an app with no process now is not running. */
   status(appId: string): AppRuntimeView {
     let running = false
     let startedAt: number | null = null
@@ -418,14 +364,12 @@ export class AppRunners {
     return { running, startedAt, inFlight, rssBytes }
   }
 
-  /** Stops every runner of an app, if it has any: the app was stopped, or it is gone. */
   stop(appId: string, reason?: string): void {
     for (const runner of this.runners.values()) {
       if (runner.appId === appId) runner.stop(reason)
     }
   }
 
-  /** Stops idle runners of an app for versions other than `keepVersion`, while letting busy pinned-version runners finish. */
   stopIdle(appId: string, keepVersion?: number, reason?: string): void {
     for (const runner of this.runners.values()) {
       if (runner.appId === appId && runner.version !== keepVersion && runner.isIdle) runner.stop(reason)
@@ -440,7 +384,6 @@ export class AppRunners {
     return this.options.node ?? appNode()
   }
 
-  /** Whether the runner's Node has the network permission, asked of that Node once. */
   private hasNetworkPermission(): Promise<boolean> {
     this.networkPermission ??= new Promise((resolve) => {
       const probe = launchedProcess({ env: runnerEnvironment() }, this.node(), ['-p', 'process.allowedNodeEnvironmentFlags.has("--allow-net")'])
@@ -453,7 +396,6 @@ export class AppRunners {
     const key = run.version === undefined ? run.appId : `${run.appId}:v${run.version}`
     const current = this.runners.get(key)
     if (current?.signature === run.signature && current.isRunning) return current
-    // Another build, other secrets, or another config for this slot: the old process must not answer for them.
     current?.stop('The app changed. Call it again.')
     const launch = launchedProcess({ env: runnerEnvironment() }, this.node(), runnerArguments(run.permissions, run.appFolder, await this.hasNetworkPermission()))
     const raced = this.runners.get(key)

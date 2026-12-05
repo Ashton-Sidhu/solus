@@ -8,22 +8,6 @@ import extractZip from 'extract-zip'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
 
-/**
- * The Chromium a standalone server drives, pinned to one Chrome for Testing
- * build rather than the revision that playwright-core happens to bundle.
- *
- * The headless shell never loads Chrome's CRLSet, so it blocks a certificate
- * only through Chromium's compiled-in SPKI blocklist. Do not pin below
- * 156.0.8078.70: earlier builds trust the compromised eMudhra intermediate CAs
- * (crrev.com/c/8627687). Playwright 1.63 bundles 153, and no Playwright release
- * bundles a fixed build yet.
- *
- * To update the pin, choose a version that has a chrome-headless-shell zip for
- * every platform below (the Chrome for Testing JSON at
- * https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json,
- * or the bucket itself), download each zip, and replace the version and every
- * byte count and SHA-256. docs/linux-browser.md has the commands.
- */
 export const PINNED_CHROMIUM_VERSION = '157.0.8103.38'
 const ARCHIVES = {
   linux64: { bytes: 128_168_542, sha256: 'deafffa74660b34853a4119c361fd427ac8c9fcb62db51ddb8a797cd83a4ba2d' },
@@ -42,7 +26,6 @@ export interface PinnedChromiumRelease {
   url: string
   bytes: number
   sha256: string
-  /** The executable's path inside the zip. */
   executable: string
 }
 
@@ -53,14 +36,12 @@ function chromePlatform(platform: string, arch: string): ChromePlatform | null {
     case 'darwin':
       return arch === 'arm64' ? 'mac-arm64' : arch === 'x64' ? 'mac-x64' : null
     case 'win32':
-      // There is no Windows arm64 build; Windows on Arm runs the x64 one under emulation.
       return arch === 'ia32' ? 'win32' : arch === 'x64' || arch === 'arm64' ? 'win64' : null
     default:
       return null
   }
 }
 
-/** The pinned build for a host, or null where Chrome for Testing has none. */
 export function pinnedChromiumRelease(platform: string, arch: string): PinnedChromiumRelease | null {
   const chrome = chromePlatform(platform, arch)
   if (!chrome) return null
@@ -80,13 +61,11 @@ const DOWNLOAD_TIMEOUT_MS = 15 * 60_000
 
 interface PinnedChromiumDeps {
   release: PinnedChromiumRelease
-  /** Holds one directory per version; everything else in it is Solus's to remove. */
   root: string
   fetch(url: string, init: { signal: AbortSignal }): Promise<Response>
   extract(zipPath: string, directory: string): Promise<void>
 }
 
-/** One download per host. A failure is not kept: the next `ensure` tries again. */
 export class PinnedChromium {
   private installing: Promise<string> | null = null
 
@@ -96,7 +75,6 @@ export class PinnedChromium {
     return this.deps.release.version
   }
 
-  /** The executable if this host already has the pinned build. */
   installed(): string | null {
     const executable = join(this.deps.root, this.deps.release.version, this.deps.release.executable)
     try {
@@ -107,7 +85,6 @@ export class PinnedChromium {
     }
   }
 
-  /** The executable, downloaded and checked first if this host does not have it. */
   ensure(): Promise<string> {
     const executable = this.installed()
     if (executable) return Promise.resolve(executable)
@@ -118,7 +95,6 @@ export class PinnedChromium {
   private async install(): Promise<string> {
     const { release, root } = this.deps
     await mkdir(root, { recursive: true })
-    // Staging shares the root's filesystem, so publishing is one rename.
     const staging = await mkdtemp(join(root, '.install-'))
     try {
       const archive = join(staging, 'download.zip')
@@ -136,7 +112,6 @@ export class PinnedChromium {
     } finally {
       await rm(staging, { recursive: true, force: true })
     }
-    // Older pins and stale staging directories are ~250 MB each.
     for (const name of await readdir(root)) {
       if (name !== release.version) await rm(join(root, name), { recursive: true, force: true }).catch(() => {})
     }
@@ -148,7 +123,6 @@ export class PinnedChromium {
   private async download(archive: string): Promise<void> {
     const { release } = this.deps
     const controller = new AbortController()
-    // A host with no route to the bucket must fail in seconds, not in 15 minutes.
     let timer = setTimeout(() => controller.abort(), RESPONSE_TIMEOUT_MS)
     try {
       const response = await this.deps.fetch(release.url, { signal: controller.signal })
@@ -165,7 +139,6 @@ export class PinnedChromium {
           done(null, chunk)
         },
       })
-      // SAFETY: Node and the DOM describe the same WHATWG response stream with distinct type identities.
       const source = Readable.fromWeb(response.body as import('stream/web').ReadableStream<Uint8Array>)
       await pipeline(source, check, createWriteStream(archive, { flags: 'wx', mode: 0o600 }))
       if (received !== release.bytes || hash.digest('hex') !== release.sha256) {
@@ -182,7 +155,6 @@ export class PinnedChromium {
 
 let hostChromium: PinnedChromium | null | undefined
 
-/** This host's pinned build, or null where Chrome for Testing has none. */
 export function pinnedChromium(): PinnedChromium | null {
   if (hostChromium !== undefined) return hostChromium
   const release = pinnedChromiumRelease(process.platform, process.arch)
@@ -198,15 +170,6 @@ export function pinnedChromium(): PinnedChromium | null {
 
 let launchDownloadFailed = false
 
-/**
- * The executable a launch passes to Playwright: the pinned build, downloaded
- * on first use. `undefined` means Playwright's own Chromium, which still trusts
- * the compromised CAs. That is the fallback only for a host where Chrome for
- * Testing has no build or the download failed, so the browser keeps working
- * there. After one failed download, launches do not try again until the
- * process restarts or an administrator selects Install browser, so an offline
- * host does not wait on every page.
- */
 export async function chromiumExecutable(): Promise<string | undefined> {
   const pinned = pinnedChromium()
   if (!pinned) return undefined

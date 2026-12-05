@@ -22,8 +22,6 @@ async function main(): Promise<void> {
   const target = parseTarget(process.argv.slice(2))
   const targetName = `${target.platform}-${target.arch}`
   if (!SUPPORTED_TARGETS.has(targetName)) throw new Error(`Unsupported server target: ${targetName}`)
-  // The zip comes from Windows' own tar (bsdtar), and npm runs through the
-  // downloaded node.exe. A CI runner on Windows packages this target.
   if (target.platform === 'win32' && process.platform !== 'win32') {
     throw new Error('Package the win32-x64 server on Windows.')
   }
@@ -55,7 +53,6 @@ async function main(): Promise<void> {
 
     const out = join(releaseDir, `solus-server-${target.headless ? 'headless-' : ''}${targetName}.${target.platform === 'win32' ? 'zip' : 'tar.gz'}`)
     rmSync(out, { force: true })
-    // The zip lists the top-level names, not `.`, so no entry starts with `./`.
     if (target.platform === 'win32') await run(windowsTar(), ['-a', '-c', '-f', out, '-C', staging, ...readdirSync(staging)])
     else await run('tar', ['--no-xattrs', '-czf', out, '-C', staging, '.'])
     writeSha256Sums(releaseDir)
@@ -78,7 +75,6 @@ export function parseTarget(args: string[]): Target {
     else if (arg.startsWith('--arch=')) arch = normalizeArch(arg.slice('--arch='.length))
     else throw new Error(`Unknown package-server option: ${arg}`)
   }
-  // docs/plans/windows.md §6: Solus builds and tests win32-x64 only.
   if (platform === 'win32' && arch !== 'x64') {
     throw new Error(`Solus builds the Windows server for x64 only; Windows on ARM (win32-${arch}) is not supported.`)
   }
@@ -114,7 +110,6 @@ async function installNodeRuntime(target: Target, staging: string): Promise<void
   chmodSync(join(binDir, 'node'), 0o755)
 }
 
-/** The schema fingerprint of a release: the generated baselines of every schema (docs/database-schema.md). */
 function storageHash(): string {
   const hash = createHash('sha256').update(String(SERVER_STORAGE_EPOCH))
   for (const schema of ['sqlite', 'postgres', 'metrics']) {
@@ -124,7 +119,6 @@ function storageHash(): string {
   return hash.digest('hex')
 }
 
-/** The verified Node archive for `name`, written beside the staging folder. */
 async function downloadNodeArchive(staging: string, name: string): Promise<string> {
   const baseUrl = `https://nodejs.org/dist/v${NODE_VERSION}`
   const shasums = await fetchText(`${baseUrl}/SHASUMS256.txt`)
@@ -140,12 +134,6 @@ async function downloadNodeArchive(staging: string, name: string): Promise<strin
   return archive
 }
 
-/**
- * Windows Node is a zip with `node.exe` at its root. npm from the same zip
- * goes to the work folder: `installFileFinder` runs it through this node.exe,
- * because `npm` on a Windows PATH is a `.cmd` shim that spawn cannot start
- * without a shell.
- */
 async function installWindowsNodeRuntime(staging: string): Promise<void> {
   const nodeName = `node-v${NODE_VERSION}-win-x64`
   const archive = await downloadNodeArchive(staging, `${nodeName}.zip`)
@@ -153,17 +141,10 @@ async function installWindowsNodeRuntime(staging: string): Promise<void> {
   await run(windowsTar(), ['-xf', archive, '-C', dirname(staging), '--strip-components=1', `${nodeName}/node_modules/npm`])
 }
 
-/** Windows' own bsdtar, which reads and writes zip. Git's GNU tar can come first on PATH and cannot. */
 function windowsTar(): string {
   return join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
 }
 
-/**
- * The server bundle and the migrations it reads beside itself
- * (packages/server/src/db/migration-files.ts) are one unit: a bundle laid over an
- * older release with that release's `drizzle` folder runs its new queries against
- * the old schema, and the column a migration adds never exists.
- */
 export async function buildServerBundle(staging: string): Promise<void> {
   const outdir = join(staging, 'libexec', 'server')
   mkdirSync(outdir, { recursive: true })
@@ -173,13 +154,11 @@ export async function buildServerBundle(staging: string): Promise<void> {
   cpSync(join(repoRoot, 'packages', 'server', 'drizzle'), drizzle, { recursive: true })
 }
 
-/** Compile the standalone runtime and CLI from source without Electron or a client build. */
 export async function buildHeadless(staging: string): Promise<void> {
   await buildServerBundle(staging)
   await buildCliBundle(staging)
 }
 
-/** One self-contained CommonJS file for Node; the cloud application bundles the record service the same way (scripts/build-record-service.ts). */
 export async function bundleServerEntry(entry: string, outfile: string): Promise<void> {
   await run(esbuildBin(), [
     entry,
@@ -202,8 +181,6 @@ export async function bundleServerEntry(entry: string, outfile: string): Promise
     '--external:electron',
     '--external:electron-updater',
     '--external:@ff-labs/fff-node',
-    // Optional: the preview host resolves it at runtime, and a server installed
-    // without it simply reports that it cannot render a preview page.
     '--external:playwright-core',
     '--external:*.node',
   ])
@@ -233,24 +210,6 @@ export function copyClient(staging: string, headless: boolean, clientDir = join(
   cpSync(clientDir, join(staging, 'libexec', 'client'), { recursive: true })
 }
 
-/**
- * Ship the preview host's browser driver with the server.
- *
- * Preview is a feature of the standalone server, so the code that renders a
- * preview page belongs in the release rather than being something an operator
- * has to remember to install. It is copied rather than bundled because
- * `playwright-core` resolves its own files and spawns its own processes at
- * runtime — esbuild would flatten it into something that cannot find itself,
- * which is why the server bundle keeps it external.
- *
- * It lands beside the bundle so Node's ordinary upward `node_modules` lookup
- * from `libexec/server/standalone.js` finds it with no path configuration.
- *
- * The browser binaries are deliberately *not* here: they are ~170 MB per
- * platform, they are downloaded for the host that will run them, and they live
- * outside the install directory so a redeploy does not discard them. Without
- * the matching browser binary, opening a browser page fails at launch.
- */
 function copyPreviewBrowserDriver(staging: string): void {
   const source = join(repoRoot, 'node_modules', 'playwright-core')
   if (!existsSync(source)) {
@@ -259,16 +218,6 @@ function copyPreviewBrowserDriver(staging: string): void {
   cpSync(source, join(staging, 'libexec', 'server', 'node_modules', 'playwright-core'), { recursive: true })
 }
 
-/**
- * Ship the file finder and the image worker's decoder and encoder.
- *
- * Its native library comes in a package per platform, and the repo holds only
- * the one for the machine that packages the release. So npm fetches the
- * target's packages, at the versions this repo locks, and they land beside the
- * bundle as `playwright-core` does. A Linux release targets glibc. The
- * repo's patch to `@ff-labs/fff-node` only resolves paths inside an Electron
- * `app.asar`, so the standalone server does not need it.
- */
 async function installServerDependencies(target: Target, staging: string, workDir: string): Promise<void> {
   const installDir = join(workDir, 'server-dependencies')
   mkdirSync(installDir, { recursive: true })
@@ -289,8 +238,6 @@ async function installServerDependencies(target: Target, staging: string, workDi
   cpSync(join(installDir, 'node_modules'), join(staging, 'libexec', 'server', 'node_modules'), { recursive: true })
 }
 
-/** The server links these into the state dir on boot, so they must ship where
- *  bundledResourcesDir() looks: `$SOLUS_INSTALL_DIR/resources`. */
 function copyBundledPlugins(staging: string): void {
   cpSync(join(repoRoot, 'resources', 'plugins'), join(staging, 'resources', 'plugins'), { recursive: true })
 }
@@ -334,13 +281,6 @@ esac
 `)
 }
 
-/**
- * The `.cmd` forms of the two launchers above. `%~dp0` is this file's folder.
- * `setlocal` keeps SOLUS_INSTALL_DIR out of the caller's console. There is no
- * `chcp 65001`: it changes the code page of the whole console after the
- * launcher ends, and Node writes UTF-8 to a pipe and Unicode to a console
- * without it. CRLF, because cmd.exe misreads labels in a file with LF only.
- */
 function writeWindowsLaunchers(binDir: string): void {
   const head = [
     '@echo off',
@@ -369,7 +309,6 @@ function crlf(lines: string[]): string {
   return `${lines.join('\r\n')}\r\n`
 }
 
-/** A managed host's boot on its Sprite (packaging/managed-host/sprite-boot.sh), run from the release it ships in. */
 function copyManagedBoot(staging: string): void {
   const managedDir = join(staging, 'libexec', 'managed')
   mkdirSync(managedDir, { recursive: true })
@@ -378,7 +317,6 @@ function copyManagedBoot(staging: string): void {
   chmodSync(boot, 0o755)
 }
 
-/** The server finds it at `libexec/native/resource-monitor` under SOLUS_INSTALL_DIR. */
 function installResourceMonitor(target: Target, staging: string): void {
   if (!buildResourceMonitor(target)) return
   cpSync(RESOURCE_MONITOR_OUTPUT, join(staging, 'libexec', 'native', 'resource-monitor'), { recursive: true })
@@ -443,20 +381,16 @@ async function fetchBytes(url: string): Promise<Buffer> {
 
 async function run(command: string, args: string[]): Promise<void> {
   const child = spawn(command, args, { stdio: 'inherit' })
-  // SAFETY: Node emits `exit` with `(code, signal)`; the first element is the exit code
-  // or null when the child was killed by a signal.
   const [code] = await once(child, 'exit') as [number | null]
   if (code !== 0) throw new Error(`${command} exited with status ${code}`)
 }
 
 function esbuildBin(): string {
-  // Bun links the binary as esbuild.exe on Windows.
   const bin = join(repoRoot, 'node_modules', '.bin', process.platform === 'win32' ? 'esbuild.exe' : 'esbuild')
   if (!existsSync(bin)) throw new Error('esbuild binary not found; run bun install first')
   return bin
 }
 
-// scripts/push-dev.ts imports the bundle step without packaging a release.
 if (import.meta.main) {
   main().catch((err) => {
     console.error(err instanceof Error ? err.message : String(err))

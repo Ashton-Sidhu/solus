@@ -9,30 +9,16 @@ import { organizationSelection } from '../connections/organization-selection.sto
 import { isSolusApiId } from '@solus/contracts/uplink'
 import { RUN_GRAPH_WINDOW } from './run-graph-window'
 
-// Renderer-side cache + RPC wrapper for automations. Mirrors WorksStore: the UI
-// reads reactive state here and calls these methods, which forward to the same
-// main-process automation service the agent tools use. A human-made and an
-// agent-made automation are therefore indistinguishable downstream.
+
+
 export class AutomationsStore {
-  /**
-   * The person's execution preferences (plans/018 §6), captured on a create and on
-   * an edit of what the automation does, so it runs the same while no client is
-   * open. The workspace supplies them.
-   */
   executionPreferences: () => ExecutionPreferences = () => ({})
   items = $state<Automation[]>([])
-  /** Run history per automation id, loaded lazily when a row is expanded. */
   runs = new SvelteMap<string, AutomationRun[]>()
-  /** The newest runs of every automation, newest first, for the list's graphs.
-   *  Loaded with the list once the page shows them (`showRunGraphs`), and
-   *  kept current by run events. */
   recentRuns = new SvelteMap<string, AutomationRunPoint[]>()
-  /** The Automations page asked for run graphs; a list load without it, such
-   *  as at startup or for a schedule card, does not read them. */
   private showsRunGraphs = false
   loading = $state(false)
   loaded = $state(false)
-  /** Which host stores, schedules, and runs each known automation. */
   private hostByAutomationId = new SvelteMap<string, string>()
   private loadedServerIds = new SvelteSet<string>()
   private loadingServerIds = new SvelteSet<string>()
@@ -42,11 +28,8 @@ export class AutomationsStore {
   private revisions = new Map<string, number>()
   private hostLoads = new Map<string, Promise<void>>()
 
-  /** A soft-deleted row awaiting its undo window. Hidden from `items` but not yet
-   *  deleted on disk; filtered out of `loadAll` so a refresh can't resurrect it. */
   private pendingDelete: { automation: Automation; index: number } | null = null
 
-  /** Mounted schedule cards share one host subscription and reconnect load. */
   watchHost(serverId: string): () => void {
     const hostId = serverConnections.resolveId(serverId)
     let watch = this.hostWatches.get(hostId)
@@ -70,7 +53,6 @@ export class AutomationsStore {
     }
   }
 
-  /** The automations this window shows: Local ones, the selected organization's, and every one of a personal host (organization-scope §2, plans/031 rule 1). */
   get visibleItems(): Automation[] {
     const activeOrganizationId = organizationSelection.activeOrganizationId
     return this.items.filter((automation) => recordVisibleInWindow(automation.organizationId, activeOrganizationId, this.hostByAutomationId.get(automation.id)))
@@ -80,7 +62,6 @@ export class AutomationsStore {
     return this.itemsForHosts([serverId])
   }
 
-  /** The automations stored on any of these machines, merged into one list. */
   itemsForHosts(serverIds: readonly string[]): Automation[] {
     const resolvedServerIds = new Set(serverIds.map((serverId) => serverConnections.resolveId(serverId)))
     return this.visibleItems.filter((automation) => resolvedServerIds.has(this.hostByAutomationId.get(automation.id) ?? ''))
@@ -94,13 +75,10 @@ export class AutomationsStore {
     return this.loadingServerIds.has(serverConnections.resolveId(serverId))
   }
 
-  /** A machine is still reading its first list. */
   isInitialLoadingHosts(serverIds: readonly string[]): boolean {
     return serverIds.some((serverId) => !this.hasLoadedHost(serverId) && this.isLoadingHost(serverId))
   }
 
-  /** The Automations page shows each automation's run graph: read them for
-   *  the hosts already loaded, and with every later list load. */
   showRunGraphs(): void {
     if (this.showsRunGraphs) return
     this.showsRunGraphs = true
@@ -109,13 +87,10 @@ export class AutomationsStore {
     }
   }
 
-  /** Load one machine, or every connected host. */
   loadAll(serverId?: string): Promise<void> {
     return this.loadHosts(serverId === undefined ? serverConnections.serverIds() : [serverId])
   }
 
-  /** Load the named machines. Each host is read once at a time, whoever asks:
-   *  a load of every host and a load of one host share that host's read. */
   async loadHosts(scope: readonly string[]): Promise<void> {
     await Promise.all(scope.map((serverId) => this.loadHost(serverConnections.resolveId(serverId))))
     this.loaded = true
@@ -136,10 +111,6 @@ export class AutomationsStore {
     return load
   }
 
-  /** A host without the automations capability answers nothing. The Solus API
-   *  holds no automations, so it is not asked. Another host's capabilities are
-   *  read beside its list, not before it: the list request does not wait a
-   *  round trip for them. */
   private async readHost(serverId: string): Promise<void> {
     if (isSolusApiId(serverId)) return
     const startedRevision = this.revision
@@ -149,10 +120,8 @@ export class AutomationsStore {
       const api = serverConnections.apiFor(serverId)
       const read = Promise.all([
         api.automationList(),
-        // A host older than this client has no run graphs; the list still loads.
         this.showsRunGraphs ? api.automationRecentRuns(RUN_GRAPH_WINDOW).catch((): AutomationRunPoint[] => []) : null,
       ])
-      // A host without the capability fails the list read; that answer is not an error.
       read.catch(() => {})
       const capabilities = await serverConnections.capabilitiesFor(serverId)
       if (capabilities.automations !== true) return
@@ -173,8 +142,6 @@ export class AutomationsStore {
       if (runsByAutomation) this.recentRuns.set(automation.id, runsByAutomation.get(automation.id) ?? [])
       if (automation.id !== pendingId) this.upsert(automation)
     }
-    // Only a host that answered can confirm deletion of its own rows. A
-    // failed host cannot evict another host's automations from the union.
     for (let index = this.items.length - 1; index >= 0; index--) {
       const automation = this.items[index]
       if (this.hostByAutomationId.get(automation.id) !== serverId) continue
@@ -187,7 +154,6 @@ export class AutomationsStore {
     }
   }
 
-  /** The run graphs of one host's automations, read apart from its list. */
   private async readRecentRuns(serverId: string): Promise<void> {
     const startedRevision = this.revision
     const runs = await serverConnections.apiFor(serverId).automationRecentRuns(RUN_GRAPH_WINDOW).catch((): AutomationRunPoint[] => [])
@@ -206,15 +172,12 @@ export class AutomationsStore {
     return id ? this.hostByAutomationId.get(id) ?? null : null
   }
 
-  /** An automation the store has not placed yet falls back to the default host. */
   private apiForAutomation(id: string): HostApi {
     const serverId = this.hostByAutomationId.get(id) ?? serverConnections.defaultServerId()
     if (!serverId) throw new Error('Primary Solus connection has not been registered')
     return serverConnections.apiFor(serverId)
   }
 
-  /** Replace one automation in-place (or append) without reassigning the array,
-   *  so only the changed row's derived state invalidates. */
   private upsert(a: Automation): void {
     this.revisions.set(a.id, ++this.revision)
     const i = this.items.findIndex((x) => x.id === a.id)
@@ -222,10 +185,6 @@ export class AutomationsStore {
     else this.items[i] = a
   }
 
-  /** Apply a pushed `automation.changed` event from the host. This is how the UI
-   *  learns about background activity (scheduler fires, run transitions, agent
-   *  tool saves) without polling; RPC-initiated mutations also echo here, which
-   *  the upsert absorbs idempotently. */
   applyChange(serverId: string, event: AutomationsChangedEvent): void {
     if (event.kind === 'deleted') {
       this.revisions.set(event.automationId, ++this.revision)
@@ -237,21 +196,17 @@ export class AutomationsStore {
       this.hostByAutomationId.delete(event.automationId)
       return
     }
-    // Don't resurrect a row the user just soft-deleted (its undo window is
-    // still open; commit/restore owns its fate).
     if (this.pendingDelete?.automation.id === event.automation.id) return
     this.hostByAutomationId.set(event.automation.id, serverId)
     this.upsert(event.automation)
     if (event.kind === 'run-started' || event.kind === 'run-updated' || event.kind === 'run-finished') {
       this.applyRecentRun(event.run)
       const existing = this.runs.get(event.automation.id)
-      if (!existing) return // history not loaded for this row; loaded lazily on demand
+      if (!existing) return
       this.runs.set(event.automation.id, upsertById(existing, event.run, 'start'))
     }
   }
 
-  /** Place one run in its automation's graph: replaced where it already is,
-   *  otherwise added as the newest, with the oldest dropped past the window. */
   private applyRecentRun({ id, automationId, startedAt, finishedAt, status }: AutomationRun): void {
     const point: AutomationRunPoint = { id, automationId, startedAt, finishedAt, status }
     const existing = this.recentRuns.get(automationId) ?? []
@@ -271,17 +226,12 @@ export class AutomationsStore {
     if ((await serverConnections.capabilitiesFor(serverId)).automations !== true) {
       throw new Error('Automations are not supported on this host')
     }
-    // The host records who made it from the admitted caller.
     const created = await serverConnections.apiFor(serverId).automationCreate(name, action, enabled, trigger, executionPreferences)
     this.hostByAutomationId.set(created.id, serverId)
     this.upsert(created)
     return created
   }
 
-  /** A new automation on the same host that does what the source does: its name,
-   *  action, schedule, and captured preferences. It starts paused, so a copied
-   *  schedule does not run twice before anyone edits it. Run history and the star
-   *  stay with the source. */
   async clone(id: string): Promise<Automation> {
     const source = this.get(id)
     const serverId = this.hostByAutomationId.get(id) ?? serverConnections.defaultServerId()
@@ -294,7 +244,6 @@ export class AutomationsStore {
     id: string,
     patch: { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger },
   ): Promise<void> {
-    // An edit of what it does or when re-captures the editor's preferences; a rename or toggle keeps the snapshot.
     const edits = patch.action !== undefined || patch.trigger !== undefined
     const updated = await this.apiForAutomation(id).automationUpdate(id, edits ? { ...patch, executionPreferences: this.executionPreferences() } : patch)
     if (updated) this.upsert(updated)
@@ -310,8 +259,6 @@ export class AutomationsStore {
     if (updated) this.upsert(updated)
   }
 
-  /** Soft-delete: hide the row immediately but defer the on-disk delete until the
-   *  undo toast commits. Captures the row + index so undo can restore it in place. */
   softRemove(id: string): boolean {
     const index = this.items.findIndex((a) => a.id === id)
     if (index === -1) return false
@@ -320,7 +267,6 @@ export class AutomationsStore {
     return true
   }
 
-  /** Undo a soft-delete: re-insert the captured row at its original position. */
   restorePending(): void {
     const p = this.pendingDelete
     if (!p) return
@@ -328,7 +274,6 @@ export class AutomationsStore {
     this.items.splice(Math.min(p.index, this.items.length), 0, p.automation)
   }
 
-  /** Commit a soft-delete: permanently delete from disk and drop run history. */
   async commitPending(): Promise<void> {
     const p = this.pendingDelete
     if (!p) return
@@ -339,14 +284,11 @@ export class AutomationsStore {
     this.hostByAutomationId.delete(p.automation.id)
   }
 
-  /** Trigger a run now and refresh the row + its run history. */
   async runNow(id: string): Promise<void> {
     await this.apiForAutomation(id).automationRun(id)
     await Promise.all([this.refreshOne(id), this.loadRuns(id)])
   }
 
-  /** Cancel the in-flight run for an automation, then refresh so the row reflects
-   *  the terminal 'cancelled' status (the cancel resolves once the run settles). */
   async cancel(id: string): Promise<void> {
     await this.apiForAutomation(id).automationCancel(id)
     await Promise.all([this.refreshOne(id), this.loadRuns(id)])

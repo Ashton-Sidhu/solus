@@ -10,12 +10,6 @@
   import SinceReviewMarker from "../pr-review/SinceReviewMarker.svelte";
   import type { DiffReviewThread } from "./lib/interdiff-annotations";
 
-  // A GitHub PR review thread rendered inline in the diff, anchored at its line.
-  // Distinct from DiffInlineComment (an editable local draft): this is an existing
-  // conversation pulled from the host — author(s), body, resolved/outdated state.
-  // When reply/resolve callbacks are supplied (PR review surface) it gains the
-  // same reply + resolve affordances as the Activity tab, mutating the shared
-  // thread object so both surfaces stay in sync.
   let {
     thread,
     collapsed = false,
@@ -24,9 +18,6 @@
     onSetCollapsed,
   }: {
     thread: DiffReviewThread;
-    /** Whether the resolved thread is collapsed to its summary bar. Owned by the
-     *  host (DiffStream) so toggling re-measures the diff layout, and so the
-     *  state survives file recycling without remounting the comment. */
     collapsed?: boolean;
     onReply?: (threadId: string, body: string) => Promise<ReviewComment>;
     onToggleResolve?: (threadId: string, resolved: boolean) => Promise<void>;
@@ -74,8 +65,6 @@
     try {
       await onToggleResolve(thread.id, next);
       thread.isResolved = next;
-      // Collapse on resolve, re-open on unresolve. Routed through the host so the
-      // diff re-measures and reflows around the changed annotation height.
       onSetCollapsed?.(thread.id, next);
     } catch (err) {
       toasts.error("Couldn't update thread", {
@@ -90,8 +79,6 @@
 {#if thread.reviewContext === "interdiff-match"}
   <SinceReviewMarker {thread} />
 {:else}
-<!-- The card sits inside the diff's light DOM, which is set in the code font.
-     Conversation is prose, so the card restates the UI face. -->
 <div
   class="mx-3 my-2 rounded-xl border border-border/70 bg-background p-3 font-[family-name:var(--solus-font-family)] text-sm leading-normal text-foreground shadow-sm"
 >
@@ -101,8 +88,6 @@
     {:else}
       <CircleIcon class="size-3.5 shrink-0" />
     {/if}
-    <!-- Only a resolved thread folds; the host owns that state so the diff
-         re-measures around the changed height. -->
     {#if thread.isResolved && onSetCollapsed}
       <button
         type="button"
@@ -133,9 +118,6 @@
   </div>
 
   {#if !(thread.isResolved && collapsed)}
-    <!-- Each comment hangs from an avatar in a gutter, with a hairline between
-         comments: a long bot comment otherwise runs into the next author's
-         row, and the thread reads as one message. -->
     <div class="mt-3 divide-y divide-border/60">
       {#each thread.comments as comment (comment.id)}
         <article class="flex min-w-0 gap-2.5 py-3 first:pt-0 last:pb-1">
@@ -157,7 +139,6 @@
       {/each}
     </div>
 
-    <!-- Reply aligns with the comment bodies, past the avatar gutter. -->
     {#if onReply}
       {#if replying}
         <CommentComposer

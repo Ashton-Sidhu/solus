@@ -11,10 +11,6 @@
   import { toasts } from "../../lib/toasts";
   import * as DropdownMenu from "../ui/dropdown-menu";
 
-  /** Saved views, as one group of the Filters menu: each view applies its
-   *  search, filters and sort; the field at the end saves the current ones
-   *  under a name, or renames a view. The same choices as the mobile app's
-   *  saved views menu. */
   let {
     filters,
     onApply,
@@ -75,7 +71,6 @@
           <DropdownMenu.Item class="pr-16 pointer-coarse:pr-20" onSelect={() => onApply(view.filters)}>
             <span class="min-w-0 flex-1 truncate">{view.name}</span>
           </DropdownMenu.Item>
-          <!-- Beside the row, not inside it: a menu item holds no other control. -->
           <span
             class="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 group-hover/view-row:opacity-100 group-focus-within/view-row:opacity-100 pointer-coarse:opacity-100"
           >

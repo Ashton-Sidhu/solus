@@ -34,7 +34,6 @@ const taskCommentPayloadSchema = z.object({
   originSessionId: z.string().optional(),
 })
 
-/** `status` is a status category or the name of a column, as `update_issue_status` takes it. */
 const taskStatusPayloadSchema = z.object({
   status: z.string(),
   actor: attributionSchema.optional(),
@@ -43,23 +42,9 @@ const statusCategorySchema = z.enum(['open', 'active', 'done'])
 
 const issueIdPayloadSchema = z.object({ issueId: z.string() })
 
-/**
- * Foreign tasks on the execution host: the per-session snapshot a dispatched
- * prompt shipped (see docs/plans/dispatch-parity.md). The snapshot is the only
- * task state this host has — the host that reads the task is another machine — so the packet
- * renders from it and `read_issue` answers from it.
- *
- * Reads see the agent's own undelivered writes: a recorded op is applied to the
- * held snapshot immediately, and a fresh snapshot (re-shipped with every
- * prompt) is overlaid with whatever ops are still pending in the outbox, so the
- * view converges no matter which of delivery or re-shipment happens first.
- */
 
 const snapshotsBySession = new Map<string, IssueSnapshot>()
 
-/** Hold (or replace) a session's shipped snapshot, overlaid with its still-
- *  pending outbox ops. Null clears — a prompt that shipped no snapshot must not
- *  leave a previous task's state answering reads. */
 export function setForeignTaskSnapshot(sessionId: string, snapshot: IssueSnapshot | null): void {
   if (!snapshot) {
     snapshotsBySession.delete(sessionId)
@@ -69,9 +54,6 @@ export function setForeignTaskSnapshot(sessionId: string, snapshot: IssueSnapsho
   for (const op of pendingOutboxOpsFor('tasks', snapshot.details.task.id)) {
     applyOpToSnapshot(overlaid, op)
   }
-  // Works ops are keyed by work id, so the task's are found through payload:
-  // a still-pending create/update must stay visible on the fresh snapshot the
-  // owner host rendered before the op drained.
   for (const op of pendingOutboxOpsForDomain('works')) {
     const payload = issueIdPayloadSchema.safeParse(op.payload)
     if (payload.success && payload.data.issueId === snapshot.details.task.id) applyWorkOpToSnapshot(overlaid, op)
@@ -79,25 +61,17 @@ export function setForeignTaskSnapshot(sessionId: string, snapshot: IssueSnapsho
   snapshotsBySession.set(sessionId, overlaid)
 }
 
-/** The session's foreign task, when `taskId` names it. A non-matching id is not
- *  this session's task and answers nothing — foreign reads are scoped to the
- *  one task the dispatch carried. */
 export function foreignTaskFor(sessionId: string | undefined, taskId: string): IssueSnapshot | null {
   if (!sessionId) return null
   const snapshot = snapshotsBySession.get(sessionId)
   return snapshot && snapshot.details.task.id === taskId ? snapshot : null
 }
 
-/** The content-bearing linked items the session's snapshot shipped — the only
- *  copies of those works and plans this host has. Read-only: the rows live on
- *  the task's host. */
 export function foreignLinkedItemsFor(sessionId: string | undefined): IssueLinkedItemSnapshot[] {
   if (!sessionId) return []
   return snapshotsBySession.get(sessionId)?.linked ?? []
 }
 
-/** One shipped item by kind and key, when the session's snapshot carries it.
- *  `scope` narrows plans to their owning session; works pass none. */
 export function foreignLinkedItemFor<K extends IssueLinkedItemSnapshot['kind']>(
   sessionId: string | undefined,
   kind: K,
@@ -109,22 +83,16 @@ export function foreignLinkedItemFor<K extends IssueLinkedItemSnapshot['kind']>(
   ) ?? null
 }
 
-/** Every link the session's foreign task carries (all kinds) — how PR and
- *  automation tools answer for targets whose rows live on the task's host. */
 export function foreignTaskLinksFor(sessionId: string | undefined): IssueLink[] {
   if (!sessionId) return []
   return snapshotsBySession.get(sessionId)?.details.links ?? []
 }
 
-/** The session's foreign task id, when a dispatch shipped one — the marker
- *  work tools use to route writes through the outbox instead of local stores. */
 export function foreignTaskIdFor(sessionId: string | undefined): string | null {
   if (!sessionId) return null
   return snapshotsBySession.get(sessionId)?.details.task.id ?? null
 }
 
-/** Fold a just-recorded works op into the held snapshot so the agent reads its
- *  own create/update back before the courier delivers it. */
 export function applyWorkOpToForeignTask(sessionId: string | undefined, op: OutboxOp): void {
   if (!sessionId) return
   const snapshot = snapshotsBySession.get(sessionId)
@@ -139,7 +107,6 @@ function applyWorkOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
     const parsed = workCreatePayloadSchema.safeParse(op.payload)
     if (!parsed.success) return
     const payload: WorkCreateOpPayload = parsed.data
-    // A copy the owner shipped means the create already landed there.
     if (existing) return
     snapshot.linked.push({
       kind: 'work',
@@ -156,9 +123,6 @@ function applyWorkOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
     const parsed = workUpdatePayloadSchema.safeParse(op.payload)
     if (!parsed.success) return
     const payload: WorkUpdateOpPayload = parsed.data
-    // A copy already past the op's version shows its result or a later body:
-    // the op was delivered, or will be refused. Only a copy at that version
-    // takes it, advancing the way the owner will (an equal body does not).
     if (existing.contentVersion !== payload.expectedContentVersion) return
     if (existing.content !== payload.content) existing.contentVersion = payload.expectedContentVersion + 1
     existing.content = payload.content
@@ -166,13 +130,10 @@ function applyWorkOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
   }
 }
 
-/** Forget a session's snapshot when the session itself is torn down. */
 export function clearForeignTaskSnapshot(sessionId: string): void {
   snapshotsBySession.delete(sessionId)
 }
 
-/** Fold a just-recorded op into the held snapshot so the agent reads its own
- *  write back before delivery. */
 export function applyOpToForeignTask(sessionId: string | undefined, op: OutboxOp): void {
   if (!sessionId) return
   const snapshot = snapshotsBySession.get(sessionId)
@@ -200,8 +161,6 @@ function applyOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
     const parsed = taskStatusPayloadSchema.safeParse(op.payload)
     if (!parsed.success) return
     const payload: TaskSetStatusOpPayload = parsed.data
-    // The owner host makes the move on the provider. Until its answer ships
-    // back, the agent reads the status it asked for.
     const category = statusCategorySchema.safeParse(payload.status.trim().toLowerCase())
     if (category.success) snapshot.details.task.category = category.data
     else snapshot.details.task.state = { name: payload.status, category: snapshot.details.task.state.category }

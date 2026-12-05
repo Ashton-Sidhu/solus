@@ -13,22 +13,6 @@
   import { isMermaidFence, mermaidRenderMode, preloadMermaid } from "./lib/mermaid-block";
   import { isMarkdownFence } from "./lib/markdown-fence";
 
-  /**
-   * The `code` renderer for a reply: a fenced block, rendered as the thing it
-   * is. Almost every fence is code. An html fence carrying its own styles,
-   * behaviour, or document is a page, and renders live. A mermaid fence is a
-   * diagram, and draws. A Markdown fence stays source, with a Preview that
-   * renders it in place as the reply would.
-   *
-   * Order matters and the easy implementation gets it wrong. While the message
-   * streams, a fence is source no matter what it holds — swapping to a frame
-   * per token would rebuild an iframe at the rate the model writes. Only once
-   * the closing delimiter arrives does the content decide.
-   *
-   * `raw` and `lang` come from the markdown token: `lang` is the whole info
-   * string, so `html render` reaches us intact and the highlighter never sees
-   * the directive.
-   */
   interface Props {
     text: string;
     lang?: string;
@@ -52,15 +36,11 @@
     return "code";
   });
 
-  // A streaming mermaid fence will close in a moment; have the chunk warm by then.
   $effect(() => {
     if (mode === "code" && isMermaidFence(lang)) preloadMermaid();
   });
 
-  // A snippet the reader chose to render. Not remembered: the reverse is the
-  // Source action we hand the block, and neither outlives the message on screen.
   let rendered = $state(false);
-  // A Markdown fence the reader previews. Local for the same reason.
   let previewsMarkdown = $state(false);
 </script>
 
@@ -89,8 +69,6 @@
 {/snippet}
 
 {#if guide}
-  <!-- Reserve the guide's viewport before the lazy renderer loads so opening
-       the transcript can measure its end on the first layout. -->
   <SandboxFrame>
     <div class="not-prose flex h-[min(70vh,52rem)] w-full min-w-0 flex-col overflow-hidden [.artifact-frame.expanded_&]:h-full">
       {#await import("./InlineReviewGuide.svelte") then module}
@@ -123,8 +101,6 @@
     {/snippet}
   </CodeBlock>
 {:else}
-  <!-- One block from the first token: a Markdown fence that settles gains its
-       Preview without the block mounting again. -->
   <CodeBlock
     {text}
     lang={language}

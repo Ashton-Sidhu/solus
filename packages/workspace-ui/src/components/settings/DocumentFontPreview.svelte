@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** A document's heading and a paragraph, in the prose style at the
-   *  document's own face and size (`.doc-shell-root .solus-doc-editor`). */
   import { DOCUMENT_PREVIEW } from "./lib/font-preview-samples";
 </script>
 

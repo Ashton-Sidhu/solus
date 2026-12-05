@@ -1,20 +1,13 @@
 import type { ResponseStreamingMode } from '@solus/contracts/settings'
 import type { NormalizedEvent } from '@solus/contracts/types'
 
-// Groups a burst of finished paragraphs into one delivery. A longer interval
-// holds back a short paragraph that is already finished, and the reader sees
-// the reply stall.
+
 const DELIVERY_INTERVAL_MS = 100
 const MAX_BUFFERED_CHARS = 24_000
-// An ATX heading, or a line of only bold text, which models often use as a heading.
 const SECTION_TITLE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\*\*(?:[^*]|\*(?!\*))+\*\*:?$)/
-// An unindented ATX heading ends the paragraph above it without a blank line.
-// A bold line would continue that paragraph instead.
+
 const TOP_LEVEL_HEADING = /^#{1,6}(?:[ \t]|$)/
 
-/** Only terminated lines count. Blank lines inside a fence belong to its code.
- * A section title holds the boundary until a content line follows it, so a
- * title never lands alone above a block that is still streaming. */
 export function splitResponseText(text: string) {
   let fence: { marker: string; indent: number } | undefined
   let boundary = 0
@@ -55,13 +48,10 @@ interface BufferedResponse {
   parentToolUseId?: string
 }
 
-/** Delivery state is owned by the host, independently of which clients watch it.
- * A mode change takes effect at the next response segment. */
 export class ResponseTextBuffer {
   private sessions = new Map<string, Map<string, BufferedResponse>>()
 
   append(sessionId: string, event: TextChunk, mode: ResponseStreamingMode, now: number): NormalizedEvent[] {
-    // Buffered mode preserves the existing child-agent stream.
     if (mode === 'buffered' && event.parentToolUseId && !this.sessions.get(sessionId)?.has(event.parentToolUseId)) return [event]
     let entries = this.sessions.get(sessionId)
     if (!entries) this.sessions.set(sessionId, entries = new Map())

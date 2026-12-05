@@ -1,4 +1,3 @@
-// Adapted from T3 Code's ActivityKit bridge (MIT, see UPSTREAM.md).
 import {
   getAgentLiveActivities,
   startAgentLiveActivity,
@@ -29,7 +28,6 @@ function handleOf(
         receivedUpdate = true;
         listener(pushToken);
       });
-      // A restored activity may already have a token. A later rotation takes precedence.
       void activity.getPushToken().then(
         (token) => {
           if (listening && !receivedUpdate && token) listener(token);

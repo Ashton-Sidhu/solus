@@ -60,7 +60,6 @@ function fileChipMetadata(target: FileChipTarget) {
     : null;
 }
 
-/** Use literal resolved paths so encoded filename characters are not decoded twice. */
 export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) {
   const metadata = fileChipMetadata(target);
   return metadata

@@ -7,7 +7,6 @@ function scopeKey(scope: DiffSummaryScope): string {
   return scope.kind === 'session' ? 'session' : `turn:${scope.index}`
 }
 
-/** One summary a card asked for, waiting for the end of the tick. */
 interface QueuedSummary {
   sessionId: string
   summaryKey: string
@@ -16,28 +15,16 @@ interface QueuedSummary {
   scope: DiffSummaryScope
 }
 
-/**
- * Per-file add/remove counts for a session or one of its turns.
- *
- * Counts live in git, so they come from `diffStats`. Session summaries refresh
- * when their changed-file set moves; immutable turn summaries fetch once and
- * stay, because every settled turn in the transcript keeps its own card. The
- * cards of a conversation mount together: the summaries asked in one tick go
- * to the host as one `diffStatsBatch`.
- */
 export class DiffSummaryStore {
   private stats = $state<Record<string, Record<string, ChangedFileStat[]>>>({})
   private fetchedKey: Record<string, string> = {}
   private inFlight = new Set<string>()
-  /** By tab: the summaries asked this tick. */
   private readonly queued = new Map<string, QueuedSummary[]>()
 
   statsFor(sessionId: string, scope: DiffSummaryScope): ChangedFileStat[] {
     return this.stats[sessionId]?.[scopeKey(scope)] ?? []
   }
 
-  /** Keyed by the conversation whose changes these are. Two views of one session
-   *  are looking at the same diff, so they share one cache entry and one fetch. */
   refresh(
     session: WorkspaceContext,
     sessionId: string,
@@ -78,11 +65,9 @@ export class DiffSummaryStore {
         ? one(chunk[0]!)
         : api.diffStatsBatch(ctx, chunk.map(({ scope }) => ({ scope })))
           .then((answers) => chunk.forEach((summary, index) => this.keep(summary, answers[index] ?? [])))
-          // A host older than `diffStatsBatch` answers each card on its own.
           .catch(() => Promise.allSettled(chunk.map(one)))
       void read
         .catch(() => {
-          /* best-effort: session summaries fall back to paths with no counts */
         })
         .finally(() => { for (const { cacheKey } of chunk) this.inFlight.delete(cacheKey) })
     }

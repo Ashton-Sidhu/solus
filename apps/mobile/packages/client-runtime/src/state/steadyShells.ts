@@ -7,27 +7,15 @@ import { presentConnectionState } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentShellState, EnvironmentShellStatus } from "./shell.ts";
 
-/**
- * How long fresh rows wait for environments that are still connecting. Each environment
- * gets its server data at its own time, and a list that follows each one moves once per
- * environment; within this time they move together.
- */
-const STEADY_SHELL_RELEASE_WINDOW_MS = 2_000;
+export const STEADY_SHELL_RELEASE_WINDOW_MS = 250;
 
 export interface SteadyShellInput<S = OrchestrationV2ShellSnapshot> {
   readonly environmentId: EnvironmentId;
   readonly snapshot: S | null;
-  /**
-   * The snapshot's server sequence. It moves with new server data and with nothing else, and
-   * it comes from the snapshot itself: a second atom could be one update behind the rows.
-   */
   readonly serverSequence: number | null;
   readonly status: EnvironmentShellStatus;
-  /** The shell state's generation: it grows with each server snapshot. */
   readonly generation: number;
-  /** The connection is up or on its first attempt, so fresh rows can come soon. */
   readonly connecting: boolean;
-  /** How many times the user moved or removed a row of this environment. */
   readonly rowActions: number;
 }
 
@@ -35,28 +23,18 @@ interface SteadyShell<S> {
   readonly shown: S | null;
   readonly shownSequence: number | null;
   readonly shownGeneration: number;
-  /** The rows were shown while live, so each live change shows at once. */
   readonly following: boolean;
-  /** The rows hold a server snapshot of the connection that is synchronizing. */
   readonly caughtUp: boolean;
-  /** The `rowActions` count when the rows last showed while live. */
   readonly rowActions: number;
 }
 
 export interface SteadyShellsState<S = OrchestrationV2ShellSnapshot> {
   readonly shells: ReadonlyMap<EnvironmentId, SteadyShell<S>>;
-  /** When held rows show at the latest; null while none wait. */
   readonly releaseAt: number | null;
 }
 
 export const EMPTY_STEADY_SHELLS_STATE: SteadyShellsState<never> = { shells: new Map<EnvironmentId, SteadyShell<never>>(), releaseAt: null };
 
-/**
- * Decides which snapshot of each environment a thread list shows. New server rows wait for
- * a complete state (a server snapshot, live, or disconnected), then show with every other
- * environment that has one: at once when no other owes its rows, else when the window ends.
- * Returns `previous` itself when nothing changes.
- */
 export function stepSteadyShells<S>(
   previous: SteadyShellsState<S>,
   inputs: ReadonlyArray<SteadyShellInput<S>>,
@@ -99,12 +77,8 @@ export function stepSteadyShells<S>(
       continue;
     }
     const newSnapshot = input.generation > current.shownGeneration;
-    // Without new server data the change is local (cached links, rows loaded on demand), and
-    // an environment that shows nothing (its cache is not read yet) has nothing to hold back.
     const local =
       current.shown === null || (input.serverSequence === current.shownSequence && !newSnapshot);
-    // The hold stops changes the user did not cause. After the user moves or removes a row,
-    // the environment's rows follow the live data until it is live.
     const userActed = input.rowActions !== current.rowActions;
     if (local || userActed || (input.status === "live" && current.following)) {
       const caughtUp = synchronizing && (current.caughtUp || newSnapshot);
@@ -113,7 +87,6 @@ export function stepSteadyShells<S>(
       waiting.push(input);
       shells.set(input.environmentId, current);
     } else {
-      // Events that a synchronizing environment replays are complete only when it is live.
       keep(input, { ...current, following: false }, current);
     }
   }
@@ -137,11 +110,6 @@ export function stepSteadyShells<S>(
   return unchanged ? previous : { shells, releaseAt };
 }
 
-/**
- * Snapshots for lists that arrange threads across environments; see `stepSteadyShells`.
- * Point reads (a thread's own shell, route checks) keep the live snapshot, where a row
- * that the server just sent must not look missing.
- */
 export function createSteadyShellAtoms<E>(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly snapshotAtom: (
@@ -157,7 +125,6 @@ export function createSteadyShellAtoms<E>(input: {
     // @effect-diagnostics-next-line globalDate:off - The release window is wall-clock time.
     return Date.now();
   };
-  // Outlives the atom's rebuilds, and its unmount while no list is on screen.
   let state: SteadyShellsState = EMPTY_STEADY_SHELLS_STATE;
   const stateAtom = Atom.make((get) => {
     const inputs: Array<SteadyShellInput> = [];
@@ -168,7 +135,6 @@ export function createSteadyShellAtoms<E>(input: {
         get(input.connectionStateAtom(environmentId)),
         () => AVAILABLE_CONNECTION_STATE,
       );
-      // An enabled environment starts out connecting, before its supervisor reports.
       const phase =
         connection === AVAILABLE_CONNECTION_STATE
           ? "connecting"
@@ -179,7 +145,6 @@ export function createSteadyShellAtoms<E>(input: {
         serverSequence: snapshot?.snapshotSequence ?? null,
         status: shell.status,
         generation: shell.generation,
-        // A retry after a failure can take minutes, so it is not waited for until it connects.
         connecting: phase === "connecting" || phase === "connected",
         rowActions: get(input.rowActionsAtom(environmentId)),
       });
@@ -199,7 +164,6 @@ export function createSteadyShellAtoms<E>(input: {
     ).pipe(Atom.withLabel(`steady-shell-snapshot:${environmentId}`)),
   );
 
-  // Reads the live snapshots too, so it is current when a handler reads it once.
   const holdingAtom = Atom.make((get) => {
     const { shells } = get(stateAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
@@ -209,9 +173,7 @@ export function createSteadyShellAtoms<E>(input: {
   }).pipe(Atom.withLabel("steady-shells-holding"));
 
   return {
-    /** The snapshot a thread list shows for an environment. */
     snapshotAtom,
-    /** True while a list shows rows older than the server data the client holds. */
     holdingAtom,
   };
 }

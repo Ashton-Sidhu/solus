@@ -1,4 +1,3 @@
-// Isolated SQLite cost study. No provider calls, live data, or application imports.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,9 +18,7 @@ function summarize(values) {
   return { p50: percentile(.5), p95: percentile(.95), p99: percentile(.99), max: percentile(1) }
 }
 
-// A typed turn nobody else depends on makes no call, so only the routed path
-// is measured: a delegated child turn through the parent's durable result row
-// (insert before launch; settle + result in one commit).
+
 function measure(reusePrepared) {
   const directory = mkdtempSync(join(tmpdir(), 'solus-exchange-benchmark-'))
   const db = new DatabaseSync(join(directory, 'benchmark.sqlite'))

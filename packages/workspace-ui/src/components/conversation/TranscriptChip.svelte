@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** The only tinted thing on a transcript card. The kicker states the type, so a
-   *  chip is free to carry state and nothing else — one word, never a dot. */
   type ChipState =
     | "neutral"
     | "positive"

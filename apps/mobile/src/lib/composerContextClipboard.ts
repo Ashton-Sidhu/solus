@@ -73,7 +73,6 @@ export function writeComposerContextClipboard(
   return nativeClipboard().writeContextClipboard(text, encoded);
 }
 
-/** Attaches context metadata to the current clipboard entry while preserving rich representations. */
 export function attachComposerContextClipboard(
   text: string,
   fragment: ComposerContextClipboardFragment,
@@ -97,13 +96,11 @@ export async function importComposerContextClipboard(
   signal: AbortSignal,
   existingContextCount = 0,
   destinationEnvironmentId?: EnvironmentId,
-  /** The machines the destination links to, whose threads its agent can read too. */
   linkedEnvironments: ReadonlyMap<EnvironmentId, string> = new Map(),
   findRetainedAttachment?: (source: EnvironmentId, id: string) => DraftComposerAttachment | undefined,
 ) {
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
-  // A thread link becomes a chip only where this agent can read its machine; others stay links.
   const threads = threadLinkContextReferences(
     input.text,
     copied?.records ?? [],
@@ -167,7 +164,6 @@ export async function importComposerContextClipboard(
         failures.push(record.name);
       }
     }
-    // The last copy can be cancelled after its own check; a cancelled import must not return files nobody will release.
     checkAborted(signal);
     return {
       text: imported.text,

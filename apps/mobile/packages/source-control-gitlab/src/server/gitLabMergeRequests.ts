@@ -23,7 +23,6 @@ export interface NormalizedGitLabMergeRequestRecord {
   readonly isCrossRepository?: boolean;
   readonly headRepositoryNameWithOwner?: string | null;
   readonly headRepositoryOwnerLogin?: string | null;
-  /** Set when a cross-repository MR names its source project only by id. */
   readonly unresolvedSourceProjectId?: number;
 }
 

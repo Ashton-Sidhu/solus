@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * One action of the Atlassian CLI's setup. The setup shows in Settings (the
-   * connect dialog and the server's row) and in a conversation's connect card,
-   * and each has its own buttons: `compact` is the card's.
-   * `main`: the one action that moves the step on. `plain`: another action of
-   * the step. `quiet`: a way out, such as Cancel.
-   */
   import type { Snippet } from "svelte";
   import { Button } from "../../ui/button";
   import TranscriptCardAction from "../../conversation/TranscriptCardAction.svelte";

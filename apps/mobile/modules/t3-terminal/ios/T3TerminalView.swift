@@ -22,8 +22,7 @@ private enum GhosttyRuntime {
   }
 }
 
-/// While a text field is first responder, iPadOS may consume presses before pressesBegan.
-/// Priority UIKeyCommands capture terminal shortcuts before the text-input system handles them.
+
 private enum TerminalHardwareKeyEncoder {
   private static let controlInputs = "abcdefghijklmnopqrstuvwxyz@[\\]^_-? "
 
@@ -110,14 +109,11 @@ private enum TerminalHardwareKeyEncoder {
   }
 }
 
-/// Ghostty callbacks can fire during deinit and hop to main after it, so they must not retain the view.
 private final class TerminalViewRef {
   weak var view: T3TerminalView?
 }
 
 private enum TerminalInputSequence {
-  /// Terminal Enter is carriage return. Sending line feed instead is Ctrl+J,
-  /// which raw-mode TUIs may interpret as the literal J key.
   static let carriageReturn = "\r"
 
   static func normalizingReturn(_ input: String) -> String {
@@ -139,22 +135,18 @@ private final class TerminalInputField: UITextField {
     action: #selector(handleHardwareKeyCommand(_:))
   )
 
-  // While an IME composes, arrows, Tab and Escape pick or cancel candidates instead.
   override var keyCommands: [UIKeyCommand]? {
     markedTextRange == nil ? Self.hardwareKeyCommands : nil
   }
 
   override func deleteBackward() {
-    // Backspace edits marked or committed field text first; the field diff sends that DEL.
     if markedTextRange == nil, !hasText {
       onDeleteBackward?()
     }
     super.deleteBackward()
   }
 
-  // System pastes must bypass typed input to preserve paste encoding and chunking.
   override func paste(_ sender: Any?) {
-    // Commit an in-progress composition first so it reaches the PTY ahead of the paste.
     if markedTextRange != nil {
       unmarkText()
       sendActions(for: .editingChanged)
@@ -238,12 +230,9 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     didSet {
       guard captureRequest > 0, captureRequest != oldValue else { return }
       let text = readViewportText() ?? ""
-      // Android joins snapshot rows with "\n" and trims each row's trailing whitespace, so do
-      // the same here: identical terminal content must capture identically on both platforms.
       let normalized = text.split(separator: "\n", omittingEmptySubsequences: false)
         .map { row -> String in
           var line = String(row)
-          // Kotlin's trimEnd only strips ASCII whitespace; match it exactly.
           while let last = line.last, last.isASCII && last.isWhitespace { line.removeLast() }
           return line
         }
@@ -261,9 +250,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     }
   }
 
-  // Expo sets a batch's props in no fixed order, so the buffer waits for the whole batch:
-  // output fed before the same batch's sharedGrid lands would be drawn, and clipped, at the
-  // previous grid.
   var initialBuffer: String = "" {
     didSet {
       hasPendingBuffer = true
@@ -271,9 +257,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   }
   private var hasPendingBuffer = false
 
-  // The PTY grid shared by every attached client, or empty before the server reports one.
-  // The surface draws this grid so its wrapping and cursor match the PTY; the view's own
-  // fit still goes out through onResize.
   var sharedGrid: [Int] = [] {
     didSet {
       guard oldValue != sharedGrid else { return }
@@ -289,7 +272,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     }
   }
 
-  /// A React Native family name; `ui-monospace` selects the system monospace font.
   var fontFamily: String = "ui-monospace" {
     didSet {
       guard oldValue != fontFamily else { return }
@@ -357,7 +339,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
 
     applyTheme()
     clipsToBounds = true
-    // The real scale arrives with the window; layoutSubviews corrects it.
     contentScaleFactor = traitCollection.displayScale
 
     terminalViewport.clipsToBounds = true
@@ -456,7 +437,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   }
 
   public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-    // Return during a composition commits it; that is not Enter.
     guard textField.markedTextRange == nil else { return false }
     emitInput(TerminalInputSequence.carriageReturn)
     resetInputField()
@@ -525,10 +505,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     }
   }
 
-  // Korean keyboards build a syllable by replacing the committed character before the cursor,
-  // so the field keeps what was sent and each change goes out as DELs plus the new suffix.
-  // Scalars, not Characters: a Thai or Indic mark joins the previous grapheme, and resending
-  // that grapheme after one DEL would leave its base twice in a code-point line editor.
   @objc
   private func handleInputEditingChanged() {
     guard inputField.markedTextRange == nil else { return }
@@ -538,10 +514,8 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     let commonCount = zip(fieldScalars, sentScalars).prefix { $0.0 == $0.1 }.count
     let unsent = String(String.UnicodeScalarView(sentScalars.dropFirst(commonCount)))
     let added = String(String.UnicodeScalarView(fieldScalars.dropFirst(commonCount)))
-    // Some software keyboards deliver Return as an inserted newline instead of textFieldShouldReturn.
     emitInput(String(repeating: "\u{7F}", count: unsent.count) + TerminalInputSequence.normalizingReturn(added))
     sentInput = text
-    // A Hangul syllable never spans whitespace; past the cap, keep the last character to compose onto.
     if text.last?.isWhitespace == true {
       resetInputField()
     } else if text.count > 64 {
@@ -554,7 +528,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   @objc
   private func handleViewportLongPress(_ gesture: UILongPressGestureRecognizer) {
     guard gesture.state == .began else { return }
-    // Freeze the text the user pressed on; output keeps streaming while the menu is open.
     menuText = readViewportText().flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     guard menuText != nil || canPaste else { return }
     editMenuInteraction.presentEditMenu(
@@ -567,8 +540,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     menuFor configuration: UIEditMenuConfiguration,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
-    // The hidden input field would otherwise add actions such as Scan Text or Writing Tools.
-    // Keep the system Paste command: unlike a custom action, it reads without a paste prompt.
     var children: [UIMenuElement] = Self.pasteCommand(in: suggestedActions).map { [$0] } ?? []
     if let text = menuText {
       children.append(
@@ -631,7 +602,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
 
   @objc
   private func handleInputEditingDidBegin() {
-    // A composition abandoned by losing focus must not reach the PTY with the next keystroke.
     resetInputField()
     textInputModeDidChange()
   }
@@ -655,8 +625,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     var runtimeConfig = ghostty_runtime_config_s(
       userdata: Unmanaged.passUnretained(callbackRef).toOpaque(),
       supports_selection_clipboard: false,
-      // The io thread queues app messages (titles, bells) in a bounded mailbox. Unless the main
-      // thread drains it, the io thread blocks and the next feed or surface free hangs the app.
       wakeup_cb: { userdata in
         guard let userdata else { return }
         let ref = Unmanaged<TerminalViewRef>.fromOpaque(userdata).takeUnretainedValue()
@@ -673,7 +641,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
       surfaceCreationFailed = true
       return
     }
-    // Creation proceeds without the file, as before; font_size is also set on the surface config.
     _ = loadThemeConfig(into: config)
     ghostty_config_finalize(config)
     defer { ghostty_config_free(config) }
@@ -721,7 +688,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     setNeedsLayout()
   }
 
-  // Font and theme change in place: a new surface would replay output and re-answer its queries.
   private func applyConfigInPlace() {
     guard let app, let surface else {
       resetSurface()
@@ -734,7 +700,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     ghostty_app_set_color_scheme(app, appearance.ghosttyColorScheme)
     ghostty_surface_set_color_scheme(surface, appearance.ghosttyColorScheme)
     tickApp()
-    // Without the file, the config lacks font-size and would reset the surface to defaults.
     if loaded {
       ghostty_surface_update_config(surface, config)
     }
@@ -743,7 +708,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   }
 
   private func destroySurface() {
-    // Unblock the io thread before ghostty_surface_free joins it.
     tickApp()
     if let surface {
       ghostty_surface_set_write_callback(surface, nil, nil)
@@ -754,9 +718,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     }
     surface = nil
     app = nil
-    // Ghostty adds its IOSurface layer to the viewport on iOS but never removes it on
-    // free, leaving the last frame on screen under the next surface's layer. The
-    // viewport has no subviews, so every sublayer belongs to a freed surface.
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     terminalViewport.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
@@ -864,8 +825,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
     let fitted = ghostty_surface_size(surface)
     let fittedCols = max(1, Int(fitted.columns))
     let fittedRows = max(1, Int(fitted.rows))
-    // Trimming whole cells keeps ghostty's padding, and the surface can only shrink
-    // within the view, so a stale larger grid falls back to the fitted one.
     var surfaceWidth = width
     var surfaceHeight = height
     if sharedGrid.count == 2, sharedGrid[0] > 0, sharedGrid[1] > 0 {
@@ -913,8 +872,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   }
 
   private func updateContentScale() {
-    // The trait collection follows the scene the view is in, which matters once
-    // iPhone apps run resizable and on external displays; UIScreen.main does not.
     let scale = traitCollection.displayScale
     if contentScaleFactor != scale {
       contentScaleFactor = scale
@@ -974,7 +931,6 @@ public final class T3TerminalView: ExpoView, UITextFieldDelegate, UIEditMenuInte
   }
 
   private func writeThemeConfigFile() -> String? {
-    // Ghostty finds fonts by CoreText family name, which for the system face is a hidden ".SF" name.
     let family = terminalMonoFont(family: fontFamily, size: fontSize).familyName
     let configContents =
       "\(themeConfig)\nfont-family = \"\(family)\"\nfont-size = \(String(format: "%g", Double(fontSize)))\n"

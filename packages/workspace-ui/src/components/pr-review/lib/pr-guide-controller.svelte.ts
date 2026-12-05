@@ -16,8 +16,6 @@ interface PrGuideOptions {
   getAgent: () => Required<Pick<ReviewGuideRequestOptions, 'agent' | 'model' | 'reasoningEffort'>>
 }
 
-/** Pane-local content backed by the shared host guide job. All commands name
- * the PR explicitly, so the active conversation cannot change their scope. */
 export class PrGuideController {
   readonly loader: GuideLoader
   private loadedGeneration = ''
@@ -86,8 +84,6 @@ export class PrGuideController {
     }
   }
 
-  /** A same-HEAD rewrite is still new content. Consume the saved generation,
-   * rather than skipping it just because a previous guide is already open. */
   async syncSaved(event: ReviewGuideStatusEvent): Promise<void> {
     if (this.loader.loading || (event.status !== 'ready' && event.status !== 'outdated')) return
     const generation = `${this.options.getServerId()}:${event.key}:${event.generatedAt ?? event.generationId ?? event.updatedAt}`

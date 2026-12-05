@@ -143,8 +143,7 @@ const settingsPage = () => pageRoute({ itemStyle: "standard" });
 
 const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBrandHeaderOptions();
 
-// Resolved in the rendered Navigator's screenOptions so each header title follows the UI language;
-// route options stay plain objects because registerPresentedRoutes reads them at load.
+
 const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
@@ -202,8 +201,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   ConnectionsNew: msg("Add Environment"),
 };
 
-// Thread settings keep the Duo's vertical bar so cancel, search, filter and confirm sit in the
-// rail. The picker stack spans the sheet so its header reaches the rail, and insets its content.
+
 const THREAD_SETTINGS_ROUTE = sheetRoute({
   detent: "full",
   header: "none",
@@ -211,8 +209,7 @@ const THREAD_SETTINGS_ROUTE = sheetRoute({
   spansRail: true,
 });
 
-// Search sheets push on Android like the branch picker; a formSheet there leaves the list's
-// header peeking above it once the keyboard opens.
+
 const SEARCH_SHEET_ROUTE = sheetRoute({ detent: 0.75, android: "card", itemStyle: "editor" });
 
 const SETTINGS_SCREENS = {
@@ -234,7 +231,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/environments/:environmentId",
     options: settingsPage(),
   }),
-  // Old links to New threads and Agent behavior open Threads, which absorbed them.
   SettingsEnvironmentNewThreads: createNativeStackScreen({
     screen: routeBody(SettingsThreadsRouteScreen, SolusSessionSettings),
     linking: "settings/new-threads",
@@ -403,8 +399,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/diagnostics",
     options: settingsPage(),
   }),
-  // These params snapshot the tap time, local filters, and freshly aggregated pools.
-  // A linking path would round-trip them as URL query strings and preserve stale values.
   SettingsUsageAccount: createNativeStackScreen({
     screen: UsageAccountSettings,
     options: settingsPage(),
@@ -436,7 +430,6 @@ const SETTINGS_SCREENS = {
   }),
 };
 
-// iOS 26 header morphing requires one UINavigationBar; nested stacks make the whole screen slide.
 const THREAD_LINKING_PREFIX = "threads/:environmentId/:threadId";
 
 export function workspaceLocationFromState(state: NavigationState) {
@@ -470,8 +463,6 @@ function RootStackLayout(props: {
       .slice(0, props.state.index + 1)
       .filter((route) => !isWorkspaceOverlayRoute(route.name)),
   );
-  // The flow follows the draft route even while a pushed Thread covers it, so
-  // its state lives exactly as long as the route.
   const draftRoute = props.state.routes.findLast(isDraftThreadRoute);
   const draftRouteOnTop =
     draftRoute !== undefined &&
@@ -554,7 +545,6 @@ function NotFoundScreen() {
 const RootStackConfig = createWorkspaceStackNavigator({
   initialRouteName: "Home",
   UNSTABLE_router: workspaceDetailRouter,
-  // React Navigation calls layouts inline; compiled components would share the navigator's memo cache.
   layout: (props) => <RootStackLayout {...props} />,
   screenOptions: { headerShown: false },
   screens: {
@@ -806,7 +796,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: LinkedThreadSheet,
       options: sheetRoute({ detent: 0.9, android: "fullScreen" }),
     }),
-    // Maximized from the inspector, like ThreadInspectorFullscreen.
     LinkedThreadFullscreen: createNativeStackScreen({
       screen: LinkedThreadSheet,
       options: modalRoute({ header: "glass", itemStyle: "editor", duoMinimize: "onScrollUp" }),
@@ -894,7 +883,7 @@ function ScreenRenderFallback(props: RenderFailureProps & { readonly routeName: 
   const exit = navigation.canGoBack()
     ? { label: gt("Go back"), onPress: () => navigation.goBack() }
     : props.routeName === "Home"
-      ? // Home itself failed, and the Settings list renders inside it; open a Settings page.
+      ?
         {
           label: gt("Open settings"),
           onPress: () => openSettings(navigation, DEFAULT_SETTINGS_PAGE),
@@ -933,8 +922,6 @@ export const RootStack = RootStackConfig.with(function AdaptiveRootStack({ Navig
               : resolve(ROUTE_TITLES[route.name]);
         return {
           ...(title === undefined ? {} : { title }),
-          // In release builds react-native-screens decides the iOS status bar style, and its
-          // "auto" style can follow the phone's appearance instead of the app's theme.
           ...(Platform.OS === "ios" ? { statusBarStyle: theme.dark ? "light" : "dark" } : {}),
           ...(Platform.OS === "android"
             ? {

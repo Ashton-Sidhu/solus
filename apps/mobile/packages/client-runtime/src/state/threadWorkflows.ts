@@ -30,7 +30,6 @@ export interface QueuedThreadRun {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly messageId: Message["id"];
   readonly context?: Message["context"];
-  /** Carries the attribution a sent message shows: automation, agent sender, or guest. */
   readonly message?: Message;
 }
 
@@ -39,7 +38,6 @@ export interface ThreadQueueWorkflowState {
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
   readonly canPromoteToSteer: boolean;
-  /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
 }
@@ -48,11 +46,6 @@ export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Ru
   return projection.runs.findLast((run) => ACTIVE_RUN_STATUSES.has(run.status)) ?? null;
 }
 
-/**
- * A successfully finished provider turn remains in `waiting` while its
- * checkpoint is captured. Keep that newest turn available for merge-back
- * instead of falling through to an older fully checkpointed run.
- */
 export function resolveLatestMergeBackRun(projection: Projection): Run | null {
   const latestProviderFinishedRun = projection.runs.reduce<Run | null>(
     (latest, run) =>
@@ -119,7 +112,6 @@ export function threadCanSteer(
   },
 ): boolean {
   const turns = projection && resolveThreadProviderSession(projection)?.capabilities.turns;
-  // A steer submitted before the session attaches can wait for its provider turn.
   if (turns && !supportsSteering(turns)) return false;
   return !compactionBlocksSteering({
     compactCommandIsActive: input.compactCommandIsActive,
@@ -139,9 +131,6 @@ export function threadSupportsProviderHandoff(projection: Projection | null | un
   if (resolveActiveThreadRun(projection) !== null) return false;
   if (projection.thread.historyOrigin === "v1_import" || projection.runs.length === 0) return true;
 
-  // Detaching a stopped session removes it from the projection. The server still
-  // hands off from saved app history, which needs the source provider thread but
-  // not its native ref.
   return projection.providerThreads.some(
     (thread) =>
       thread.id === projection.thread.activeProviderThreadId &&
@@ -196,7 +185,6 @@ export function deriveThreadQueueWorkflowState(
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     return {
       run,
-      // A queued guest message shows the guest's words; the agent still gets the attributed text.
       text: message?.context?.guest?.text ?? message?.text ?? resolve(msg("Queued message")),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
@@ -231,9 +219,6 @@ export function canForkProjectedAssistantItem(input: {
     return false;
   }
   if (input.capabilities === undefined) {
-    // Historical and inherited rows may outlive their provider-session record.
-    // Keep the portable server-side fallback available when capability evidence
-    // is absent; a known incapable provider is rejected below.
     return true;
   }
   const capabilities = input.capabilities;

@@ -101,8 +101,6 @@ export function PullRequestMergeControls(props: {
     : gt("Merge unavailable");
   const nextAction =
     pr.state === "closed" ? "reopen" : pr.state === "open" && pr.isDraft ? "ready" : null;
-  // States the button itself names, instead of a reason line under it. Draft and
-  // closed offer their way forward when the viewer can take it.
   const status: {
     label: string;
     icon: AppSymbolName;
@@ -152,7 +150,6 @@ export function PullRequestMergeControls(props: {
                   ? { label: gt("Checking stack…"), icon: PullRequestGlyph.merged }
                   : null;
   const autoAction = pr.autoMergeEnabled ? "disable-auto-merge" : "enable-auto-merge";
-  // A stack auto-merge request on this layer also covers the open layers below it.
   const stackAutoMerge =
     stack.stack !== null &&
     stack.supportsStackActions &&
@@ -186,11 +183,9 @@ export function PullRequestMergeControls(props: {
       input: {
         ...target.input,
         action,
-        // A merge lands the head on screen and refuses one that moved; a stack pins its other layers.
         ...(action !== "disable-auto-merge" && shownHeadSha
           ? { expectedHeadSha: shownHeadSha }
           : {}),
-        // A cancel needs no pinned heads, so it keeps the stack scope even while the stack refreshes.
         ...(stack.stack &&
         ((action === "enable-auto-merge" && stackAutoMerge) ||
           (action === "disable-auto-merge" &&
@@ -229,7 +224,6 @@ export function PullRequestMergeControls(props: {
                 : {}),
       },
     });
-    // A stack can partly merge before the provider reports a failure.
     if (!AsyncResult.isSuccess(response)) refreshDetail();
     refreshActivity();
     stack.refresh();
@@ -246,7 +240,6 @@ export function PullRequestMergeControls(props: {
     }
   };
   const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
-    // The overview refreshes on focus, so the alert merges the head it was opened on.
     const shownHeadSha = pr.headSha;
     const title =
       action === "merge"

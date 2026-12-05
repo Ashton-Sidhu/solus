@@ -1,12 +1,6 @@
 import { toasts } from '../../lib/toasts'
 import { clearLiveWorks, unsentLiveWorks } from './work-live-offline'
 
-/**
- * Before this device forgets a host (or, with no host, every host), ask when
- * works still hold edits only this device has. Answers true when it asked:
- * `proceed` then runs only if the reader chooses to delete them. With nothing
- * unsent it deletes the device copies it knows and answers false.
- */
 export function askBeforeDiscardingUnsent(serverId: string | undefined, proceed: () => void): boolean {
   const unsent = unsentLiveWorks(serverId)
   if (unsent.length === 0) {

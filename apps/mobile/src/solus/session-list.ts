@@ -19,12 +19,7 @@ import { toThreadShell, type SessionRow } from "./session";
 export type SessionListThread = EnvironmentThreadShell & {
   automationName?: string | null;
   fallbackProject?: { title: string; workspaceRoot: string };
-  /** The codebase of the session (docs/plans/codebases.md). The row shows the
-   *  codebase's badge, not the mark of one of its projects. Absent for a
-   *  codebase that was deleted or that the phone has not read: the row shows
-   *  its project, as a session with no codebase does (decision 5). */
   codebase?: { mark: CodebaseMark };
-  /** The live facts the row's state mark reads (docs/plans/session-state-marks.md). */
   agentActivity?: AgentActivity;
   starting?: true;
   hostAway?: true;
@@ -37,7 +32,6 @@ const attentionStatus = {
   failed: "failed",
 } as const;
 
-// A session record contains PR summaries. Branch details arrive when the PR opens.
 function sessionPullRequestLinks(links: readonly SessionPullRequestLink[]): ThreadPullRequestLink[] {
   return links.flatMap((link) => {
     if (link.missing) return [];
@@ -84,7 +78,6 @@ export function createSessionListProjection(
       since: number | undefined;
       viewedAt: number | null;
       projectPath: string;
-      /** The codebase the row was drawn from: null while the phone has not read it, undefined for a session with none. */
       codebase: Codebase | null | undefined;
       hostLinks: readonly SessionPullRequestLink[] | undefined;
       shell: SessionListThread;
@@ -115,7 +108,6 @@ export function createSessionListProjection(
     automationNames?: ReadonlyMap<string, ReadonlyMap<string, string>>,
     projectsByHost?: ReadonlyMap<string, ReadonlySet<string>>,
     changedPositions?: readonly number[],
-    /** Hosts past their grace and not ready since: their live states are not current. */
     awayHosts?: ReadonlySet<string>,
   ) => {
     const projectRow = ({ hostId, record, key }: (typeof rows)[number]) => {
@@ -138,7 +130,6 @@ export function createSessionListProjection(
       const execution = reported && (!saved || reported.revision >= saved.revision) ? reported : saved;
       const live = execution ? sessionExecutionStatus(execution) : facts.liveStatus?.get(key);
       const attention = facts.attention?.get(key);
-      // Mobile rows show a waiting permission and a plan to approve as one Approval.
       const approval = execution ? execution.awaitingApproval === true
         : facts.awaitingApprovals?.has(key) === true || attention?.kind === "needs_approval";
       const liveStatus = live === "awaiting_input" && approval
@@ -147,8 +138,6 @@ export function createSessionListProjection(
       const agentActivity = facts.agentActivity?.get(key);
       const hostAway = awayHosts?.has(hostId) === true;
       const since = execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? facts.statusSince?.get(key) ?? attention?.since;
-      // A session this one started that waits on the person shows as Input
-      // on this row: mobile rows have one mark for a request.
       const pendingQuestion = execution ? execution.hasPendingQuestion === true || execution.delegatedRequest !== undefined : live === undefined
         ? record.hasPendingQuestion === true
         : facts.pendingQuestions?.has(key) === true;

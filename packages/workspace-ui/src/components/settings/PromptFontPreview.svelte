@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The box you write prompts in: the input bar's own editor, under the same
-   *  face, size, leading, and weight variables `InputBar.svelte` sets on its
-   *  well, so typing here feels exactly like typing there. The draft is local
-   *  and goes nowhere. */
   import { PlainTextEditor } from "../ui/plain-text-editor";
   import { PROMPT_PREVIEW } from "./lib/font-preview-samples";
 

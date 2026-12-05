@@ -16,7 +16,6 @@ export function Wip() {
   );
 }
 
-// Keep the URL parameters of the upstream route, including on saved deep links.
 export function routeBody<Props>(
   _original: ComponentType<Props>,
   Body: ComponentType,

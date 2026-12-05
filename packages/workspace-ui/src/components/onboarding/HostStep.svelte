@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * Step 2 of a web client that a host serves (one-page-onboarding decision 13):
-   * the page's server. It connects with no step in most cases. When it asks for a
-   * code, it pairs here with the order of everywhere else: without a code first
-   * (shown in grey after it fails, as the reason), then SSH where a paired server
-   * can run it, then a code. Add a computer installs another one (decision 11).
-   */
   import { ArrowLeft as BackIcon, Check as CheckIcon, LoaderCircle as SpinnerIcon, X as TriedIcon } from "@lucide/svelte";
   import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
@@ -20,14 +13,10 @@
   const target = $derived(pairing.isEmbedded ? pairing.pairingTarget : null);
   const hasTriedWithoutCode = $derived(pairing.pairingView !== "connecting");
 
-  // WHY $effect: the scan is a subscription that follows the list on screen. Discovery scans
-  // through the connected server while "Found on your network" shows, and stops after.
   $effect(() => {
     if (store.isAddingComputer && store.isPageHostConnected) return serversStore.showNearby();
   });
 
-  // WHY $effect: when the page's server finishes pairing on this step, move straight on to
-  // Agents without making the person click Continue again.
   $effect(() => {
     if (pageHost.address && store.isPageHostConnected && !store.isAddingComputer && !target) {
       onconnected?.();

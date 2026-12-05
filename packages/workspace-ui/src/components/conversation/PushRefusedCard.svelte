@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Another host pushed this session first, so the cloud refused this host's
-   * push (docs/plans/portable-sessions-cloud.md answer 3.4). Nothing is lost:
-   * Fork keeps this machine's turns as a new session, and "Use the newer copy"
-   * makes this host current with the cloud.
-   */
   import { Button } from "../ui/button";
 
   interface Props {

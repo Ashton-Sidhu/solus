@@ -26,20 +26,15 @@ import { pairApprovalsStore } from '../connections/pair-approvals.store.svelte'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { byRecentActivity, createSessionHistoryWarmer } from '../workspace/session-history-warming'
 
-/** Ignore expected connection gaps while still surfacing unrelated read failures. */
 export function logConnectionReadError(operation: string, error: Parameters<typeof String>[0]): void {
   if (error instanceof TransportDisconnectedError) return
   console.error(`${operation} failed`, error)
 }
 
-/** Refresh theme from the client device. Theme is client state, not host state. */
 export function refreshTheme(setSystemTheme: (isDark: boolean) => void): void {
   setSystemTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
 }
 
-/** Refresh host metadata and persisted conversations independently. Transcript
- * restore must not wait for the broader start() payload: a slow or failed host
- * metadata read must not leave a materialized session looking empty. */
 export function refreshRuntime(
   session: WorkspaceContext,
   sidebarStore: SessionSidebarStore,
@@ -49,7 +44,6 @@ export function refreshRuntime(
 
   void session.bootstrap.bootstrapRuntimeTabs()
     .then(() => {
-      // A host whose connection came up during the restore read its pins already.
       void sidebarStore.loadPinnedSessions({ unreadOnly: true })
       void sessionListStore.load()
     })
@@ -57,11 +51,6 @@ export function refreshRuntime(
 
 }
 
-/**
- * Clear references to machines that are gone (`reconcileMachineReferences`),
- * only once the known hosts are authoritative: the host list and the directory
- * both answered.
- */
 function reconcileGoneMachines(session: WorkspaceContext): void {
   if (!knownHostsAreAuthoritative()) return
   reconcileMachineReferences(
@@ -78,7 +67,6 @@ function reconcileGoneMachines(session: WorkspaceContext): void {
           run: tabSession.run,
           close: () => session.closeTab(tabId),
           copyHostIds: sessionListStore.hostTurnsFor(tabSession.id).entries.filter((turn) => turn.syncedTurn > 0).map((turn) => turn.serverId),
-          // The host's checkout is not known here; the run host names it once it is current.
           runOn: (serverId: string) => session.runHosts.change(tabId, openFolder(tabSession.run.location, { serverId, path: '~' })),
         }]
       }),
@@ -100,34 +88,24 @@ export function initializeRuntime(
     void historyWarmer.warm(serverId, byRecentActivity(records))
   })
   refreshRuntime(session, sidebarStore)
-  // Restored tabs and drafts may name a machine a previous load saw deleted.
   reconcileGoneMachines(session)
-  // The known hosts changed: a host the list or the directory named now, or dropped.
   let knownHostsKey = ''
   const stopCatalog = hostCatalog.onChange(() => {
-    // The directory can change whether an organization saves its sessions in Solus Cloud: its rows then move to their new source.
     sessionListStore.readChangedSources()
     if (!knownHostsAreAuthoritative()) return
     const key = hostCatalog.hosts().map((host) => host.id).join('\n')
     if (key === knownHostsKey) return
     knownHostsKey = key
     reconcileGoneMachines(session)
-    // A tab on a host that was missing before the list and the directory answered
-    // waited; the open one restores now, the rest when they are selected.
     if (session.activeTabId) session.bootstrap.prioritizeTabHydration(session.activeTabId)
   })
-  // Pins federate across hosts, so a host that connects after boot has to
-  // contribute its own rows too — not only the hosts present at bootstrap.
   const stopProviderInstances = subscribeAllHosts('provider-instances.changed', (serverId) => {
     if (hosts.runOn?.id === serverId) void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('provider settings refresh', error))
   })
-  // On a host with seats, an agent is available once this person connects it: the
-  // default agent and the composers that have begun nothing follow.
   const stopSeats = subscribeAllHosts('host.seatChanged', (serverId) => {
     if (hosts.runOn?.id === serverId) void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('seat refresh', error))
   })
   const stopConnections = serverConnections.onConnectionCreated((connection) => {
-    // A forgotten host is released to a gone connection: its tabs and rows leave with it.
     if (connection.presence === 'gone') {
       historyWarmer.cancel(connection.serverId)
       sessionHistoryCache.forgetHost(connection.serverId)
@@ -139,11 +117,8 @@ export function initializeRuntime(
     void sessionListStore.loadConnected(connection.serverId)
   })
 
-  // A person's settings on their hosts (docs/plans/personal-settings-source.md): signed out, the
-  // home host is their source; signed in, every host takes the account's copy.
   const personal = session.settings.personal
   const homeHostId = () => personalSettingsHomeId({ deviceHostId: serverConnections.deviceHostId(), defaultServerId: serverConnections.defaultServerId() })
-  // While Settings is open, the copy on screen is the settings host's (docs/plans/settings-sync-hosts.md decision 7).
   const shownHostId = () => personal.settingsHostId ?? homeHostId()
   const personalHosts = new PersonalSettingsHosts({
     readyHosts: () => serverConnections.serverIds()
@@ -155,7 +130,6 @@ export function initializeRuntime(
     adoptHostCopy: (settings) => personal.adoptHostCopy(settings),
     storage: localStorage,
   })
-  // The agent profile list follows the same rule (ADR 0007 decision 6); signed in, its hosts pull it (`agentProfileStore`).
   const profile = agentProfileLocalStore
   const isReady = (serverId: string) => serverConnections.readinessFor(serverId).readiness === 'ready'
   const profileHome = agentProfileHomeHost({
@@ -174,10 +148,8 @@ export function initializeRuntime(
   const stopPersonalHosts = serverConnections.onReadinessChange(refreshPersonalHosts)
   const stopPersonalPrimary = serverConnections.onPrimaryChange(refreshPersonalHosts)
   const stopSettingsHost = personal.onSettingsHostChange(refreshPersonalHosts)
-  // Signed out, a change on a synced host goes to the person's other synced hosts (docs/plans/settings-sync-hosts.md).
   const stopSettingsSync = settingsSyncStore.start({ isSignedIn: () => personal.isSignedIn, homeHostId, mayWriteHostConfig: (hostId) => hosts.get(hostId).me.may('host.admin') })
   const stopPersonalChanges = personal.onChange((change, origin) => {
-    // Signed in, the person's own change goes to the account (`accountSyncStore`), and the hosts follow it.
     if (origin !== 'local' || personal.isSignedIn) return
     personalHosts.recordLocalChange(change)
     settingsSyncStore.personalChanged(personalHosts.homeHostId, change)
@@ -192,43 +164,29 @@ export function initializeRuntime(
     settingsSyncStore.refresh()
   })
   const stopPersonalHostEvents = subscribeAllHosts('personalDocument.changed', (serverId, payload) => {
-    // The Sync settings switch is `settingsSyncStore`'s.
     if (payload.kind === 'settings') personalHosts.hostChanged(serverId)
     else if (payload.kind === 'agent-profile') profileHome.hostChanged(serverId)
   })
   refreshPersonalHosts()
 
-  // The durable send outbox drains when a host's supervisor reports live:
-  // queued work survives a dead host and delivers on the next session.
   const stopReadiness = serverConnections.onReadinessChange((serverId, readiness) => {
     if (readiness !== 'ready') return
     void sendOutbox.drain(serverId, (record) => session.dispatch.redeliverOutboxPrompt(serverId, record))
-    // A window that booted with no machine (the account origin) reads the
-    // agents once one connects; a no-op while the Run on host is unchanged.
+    void sessionListStore.sendQueued(serverId)
     void session.lifecycle.readRunOnAgents()
       .catch((error) => logConnectionReadError('agent list initialization', error))
-    // A draft's checkout read while this host was away could not answer.
     session.drafts.rereadStartTargets(serverId)
-    // Work left on a gone machine while there was nowhere to move it moves now.
     reconcileGoneMachines(session)
-    // A shown conversation whose transcript read failed while its host was away
-    // reads again now (docs/plans/host-readiness.md); a loaded one is left as it is.
     session.loadShownConversations()
-    // A session opened from the cloud on this host shows its conversation once this host has it.
     session.runHosts.hostReady(serverId)
   })
 
-  // A new notice can be a session shared with the reader: the list reads again,
-  // and its new share brings the row and the toast (docs/plans/shared-with-you.md §5).
   const stopUnreadRose = notificationHubStore.onUnreadRose(() => { void sessionListStore.load() })
 
-  // A host that dropped because it froze says so when it comes back.
   const stopStallToasts = startHostStallToasts()
 
-  // A machine that asks to pair with a host this client owns says so (docs/plans/add-machine-card.md).
   const stopPairApprovals = pairApprovalsStore.start()
 
-  // Hosts skip watch-fired freshness work while no client is foregrounded.
   startActivityLeaseHeartbeat()
   return () => {
     historyWarmer.stop()
@@ -252,7 +210,6 @@ export function initializeRuntime(
   }
 }
 
-/** Detect reconnect edges after the first ready state has been observed. */
 export function createReconnectDetector(
   initialReadiness: HostReadiness,
 ): (readiness: HostReadiness) => boolean {

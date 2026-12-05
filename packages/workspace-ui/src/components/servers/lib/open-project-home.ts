@@ -1,13 +1,7 @@
 import type { RecentProject } from '@solus/contracts/types'
 import type { CloneIntent } from './clone-url'
 
-/**
- * Home's rows in render order. Recents and actions are one list because ↑↓
- * walks them as one: the dialog holds a single index into this array, and the
- * headings between the groups are drawn around it rather than into it.
- */
 export type HomeRow =
-  /** A clone URL recognised in the search box, offered before anything else. */
   | { key: string; kind: 'clone'; seed: string; repoName: string }
   | { key: string; kind: 'recent'; project: RecentProject }
   | { key: string; kind: 'action'; action: HomeAction }
@@ -17,7 +11,6 @@ export type HomeAction = 'new' | 'browse' | 'github' | 'clone-url'
 export function homeRows(options: {
   intent: CloneIntent
   recents: RecentProject[]
-  /** False when this client has no GitHub sign-in to offer the picker at all. */
   githubAvailable: boolean
 }): HomeRow[] {
   const rows: HomeRow[] = []

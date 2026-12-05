@@ -1,11 +1,5 @@
 <script lang="ts">
   import FileIcon from "../../ui/file-icon/FileIcon.svelte";
-  /**
-   * Settings → Agent profile → Files: the files of each provider home that are
-   * not a skill — subagents, commands, and prompts, copied from a computer.
-   * Listed, not edited: each can be removed, which takes it off every host.
-   * Nothing when the profile holds none; a long list shows a page.
-   */
   import { Trash2 } from "@lucide/svelte";
   import { agentProfileKeyOf, type AgentProfileKey } from "@solus/contracts/agent-profile";
   import { agentProfileLocalStore } from "../../../contexts";
@@ -28,7 +22,6 @@
     requestInputFocus();
   }
 
-  // One fold per provider group.
   let expanded = $state<Record<string, boolean>>({});
 
   function toggleExpanded(provider: string) {

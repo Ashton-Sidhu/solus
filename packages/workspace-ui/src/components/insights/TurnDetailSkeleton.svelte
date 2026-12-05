@@ -1,14 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /**
-   * The turn detail's silhouette: the identity block, the waterfall card, and
-   * the attributes rail beside it.
-   *
-   * The open turn lives in the route's params, so it survives the pane it was
-   * read in — moving the console across re-reads the trace, and this is what
-   * stands in while that happens.
-   */
   const waterfallRows = [92, 64, 78, 45, 83, 38, 70];
 </script>
 
@@ -39,9 +31,6 @@
           <Skeleton class="h-2 w-full rounded-full opacity-40" />
         </div>
 
-        <!-- The waterfall's own shape: each bar starts where its parent left
-             off, so the placeholder staggers its offsets rather than drawing a
-             stack of equal rows that the real plot would then rearrange. -->
         <div class="flex flex-col gap-2 px-5 pt-3 pb-4">
           {#each waterfallRows as width, index (index)}
             <div class="flex items-center gap-3">

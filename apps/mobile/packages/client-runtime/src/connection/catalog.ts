@@ -24,10 +24,6 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
     wsBaseUrl: Schema.String,
     learned: Schema.optionalKey(Schema.Literal(true)),
     authorization: Schema.optionalKey(Schema.Literal("t3-connect")),
-    /**
-     * "tailscale" on a learned route the server found on its Tailscale
-     * interface. A bare 100.64.0.0/10 address could belong to any VPN.
-     */
     network: Schema.optionalKey(Schema.Literal("tailscale")),
   },
 ) {}
@@ -64,7 +60,6 @@ export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnect
   },
 ) {}
 
-/** A token bound to this device's DPoP key, which the host renews while the device uses it. */
 export class DpopConnectionCredential extends Schema.TaggedClass<DpopConnectionCredential>()(
   "DpopConnectionCredential",
   {
@@ -107,7 +102,6 @@ export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionR
   {
     target: SshConnectionTarget,
     profile: SshConnectionProfile,
-    /** The token from pairing over SSH, which later connects reuse. */
     credential: BearerConnectionCredential,
   },
 ) {}
@@ -119,12 +113,6 @@ export const ConnectionRegistration = Schema.Union([
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
 
-/**
- * The primary stays on same-origin cookie auth
- * (`PrimaryConnectionRegistration`); secondary local backends live on a
- * separate loopback origin and authenticate with a bearer token minted from
- * their bootstrap credential (`BearerConnectionRegistration`).
- */
 export const PlatformConnectionRegistration = Schema.Union([
   PrimaryConnectionRegistration,
   BearerConnectionRegistration,

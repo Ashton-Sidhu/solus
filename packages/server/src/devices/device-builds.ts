@@ -12,19 +12,12 @@ import { boundedDetail, type DeviceCommandRunner } from './device-process'
 
 const log = createLogger('devices', 'device-builds.ts')
 
-/**
- * App builds an agent hands to Solus, and how one goes onto a device
- * (plan 016, a first part of S02). Building stays with the agent; Solus
- * records the output, installs it and opens it. Signing is the project's own:
- * a device build must already be signed for development.
- */
 
 const MAX_BUILDS = 20
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 const LAUNCH_TIMEOUT_MS = 60_000
 const APP_ID = /^[A-Za-z0-9._-]{1,255}$/
 
-/** A build plus where its bytes are on this host. The path never leaves the host. */
 export interface StoredDeviceBuild extends DeviceBuild {
   path: string
 }
@@ -44,7 +37,6 @@ const storedBuildSchema = z.object({
 })
 
 export interface DeviceBuildStoreDeps {
-  /** builds.json under the device root. */
   path: string
   run: DeviceCommandRunner
   assetsDir?: string
@@ -60,7 +52,6 @@ export class DeviceBuildStore {
     this.builds = this.load()
   }
 
-  /** Newest first, without host paths. A build whose output is gone is not offered. */
   list(): DeviceBuild[] {
     return this.builds.filter(hasOutput).map(({ path: _path, ...build }) => ({ ...build, lastInstall: build.lastInstall ? { ...build.lastInstall } : null }))
   }
@@ -71,7 +62,6 @@ export class DeviceBuildStore {
     return build
   }
 
-  /** Record a build output: an iOS `.app` bundle or an Android `.apk`. */
   async add(path: string, sessionId: string, appIdHint?: string): Promise<StoredDeviceBuild> {
     const info = await stat(path).catch(() => null)
     if (!info) throw new DeviceDomainError('invalid_request', `No build output at ${basename(path)}.`)
@@ -109,9 +99,7 @@ export class DeviceBuildStore {
     } else {
       throw new DeviceDomainError('invalid_request', 'Pass the build output: an iOS .app bundle or an Android .apk file.')
     }
-    // The same output built again replaces its older entry.
     const replaced = this.builds.filter((candidate) => candidate.path === build.path)
-    // Entries whose output is gone are dropped, so they never take a place in the list.
     this.builds = [build, ...this.builds.filter((candidate) => candidate.path !== build.path && hasOutput(candidate))]
     const evicted = this.builds.splice(MAX_BUILDS)
     await this.save()
@@ -120,7 +108,6 @@ export class DeviceBuildStore {
     return build
   }
 
-  /** Forget a build a person deleted, and the copies Solus owns. Agent and project outputs stay on disk. */
   async remove(buildId: string): Promise<void> {
     const build = this.get(buildId)
     this.builds = this.builds.filter((candidate) => candidate.buildId !== buildId)
@@ -129,7 +116,6 @@ export class DeviceBuildStore {
     log.info('device_build_removed', { buildId })
   }
 
-  /** Delete the stored APK or the Run app copy of an entry that left the list, unless another entry still uses it. */
   private async discardOutput(old: StoredDeviceBuild): Promise<void> {
     if (old.assetId && old.path === storedAssetPath(old.assetId, this.deps.assetsDir) && !this.builds.some((candidate) => candidate.assetId === old.assetId)) await unlink(old.path).catch(() => {})
     const owned = ownedRunOutputDirectory(old.path, dirname(this.deps.path))
@@ -168,7 +154,6 @@ export class DeviceBuildStore {
   }
 }
 
-/** Only copies created by Run app are removed. Agent and project outputs stay intact. */
 function ownedRunOutputDirectory(path: string, root: string): string | null {
   const directory = dirname(path)
   const runId = basename(directory)
@@ -176,7 +161,6 @@ function ownedRunOutputDirectory(path: string, root: string): string | null {
   return directory === join(root, 'outputs', runId) ? directory : null
 }
 
-/** Whether the output a build names is still on this host. */
 function hasOutput(build: StoredDeviceBuild): boolean {
   return existsSync(build.path)
 }
@@ -190,7 +174,6 @@ async function directorySize(path: string): Promise<number> {
   return total
 }
 
-/** The commands that put a build on a device and open it, in order. */
 export function installCommands(build: StoredDeviceBuild, device: DeviceSummary, launch: boolean): { install: [string, string[]]; launch: [string, string[]] | null } {
   const appId = launch ? build.appId : null
   if (device.platform === 'android') {
@@ -211,7 +194,6 @@ export function installCommands(build: StoredDeviceBuild, device: DeviceSummary,
   }
 }
 
-/** A failed install in words a person can act on. Unknown failures keep their first line. */
 export function explainInstallFailure(output: string, device: DeviceSummary): string {
   const rules: [RegExp, string][] = [
     [/developer mode/i, `Turn on Developer Mode on ${device.name}: Settings → Privacy & Security → Developer Mode.`],
@@ -229,7 +211,6 @@ export function explainInstallFailure(output: string, device: DeviceSummary): st
   return `The install on ${device.name} failed: ${boundedDetail(output, 200) || 'no output'}`
 }
 
-/** Install a build and open it. Throws a domain error a person or agent can act on. */
 export async function installBuild(run: DeviceCommandRunner, build: StoredDeviceBuild, device: DeviceSummary, launch: boolean): Promise<{ launched: boolean }> {
   if (!(await stat(build.path).catch(() => null))) {
     throw new DeviceDomainError('invalid_request', `The output of ${build.name} is no longer on this host. Build it again.`)

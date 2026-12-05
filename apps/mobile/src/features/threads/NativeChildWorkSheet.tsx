@@ -19,7 +19,6 @@ const stepLabel = (type: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** Read-only view of what a provider-native subagent's children did. Mount only while open. */
 export function NativeChildWorkSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;

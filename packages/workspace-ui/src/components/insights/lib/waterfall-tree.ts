@@ -1,41 +1,24 @@
 import { labelForKind } from './span-palette'
 import { barExtent, unionLength, type Interval, type WaterfallRow } from './waterfall'
 
-// The waterfall's rows, folded into the groups a reader actually asks about.
-//
-// A turn's span list is flat and long: a dozen tool calls, a thinking span per
-// segment, a response stream per segment. Drawn one row per span it is a wall
-// that answers no question. Here a *run* of consecutive siblings of one kind
-// becomes a single lane — every member still drawn on it, on the same time
-// axis, so the shape of the turn survives the fold — and the lane opens when
-// the reader wants the individual spans.
-//
-// The fold is by run rather than by kind because the waterfall is a picture of
-// sequence. A turn that thought, called three tools, thought again and called
-// five more reads as four rows in that order; pooling by kind would collapse it
-// into "thinking, then tools" and lose the alternation the reader came for.
-//
-// Pure and non-reactive.
 
-/** A run forms a lane only from this many. A lone span is worth less as a
- *  group header than as itself. */
+
+
+
+
+
+
+
 export const GROUP_FROM = 2
 
 export interface WaterfallGroup {
-  /** Stable across renders: parent span, kind, and the run's place in the
-   *  parent's sequence. */
   id: string
   spanKind: string
   label: string
   color: string
-  /** Direct members, the spans the lane draws. */
   memberCount: number
-  /** Members plus everything nested under them — what the fold hides. */
   spanCount: number
-  /** Distinct member names, most frequent first: "Bash ×4, Read ×2". Empty
-   *  when every member shares one name, which the label already says. */
   detail: string
-  /** Union of member intervals. Overlapping tools are counted once. */
   totalMs: number
   share: number
   startOffsetMs: number
@@ -58,9 +41,6 @@ export interface GroupNode {
 
 export type WaterfallNode = SpanNode | GroupNode
 
-/** Rebuilds the parent/child tree from the depth-first rows and their depth.
- *  The rows already resolved dropped parents onto the root, so this reads the
- *  tree the chart is meant to show rather than the raw parent ids. */
 function treeFromRows(rows: WaterfallRow[]): RawNode[] {
   const roots: RawNode[] = []
   const stack: RawNode[] = []
@@ -95,8 +75,6 @@ function intervalOfRow(row: WaterfallRow): Interval {
   return { from: row.startOffsetMs, to: row.startOffsetMs + (row.durationMs ?? 0) }
 }
 
-/** The names in a lane, most frequent first. Two at most: the label column is
- *  narrow, and the point is a hint at what is inside, not a manifest. */
 function memberDetail(members: RawNode[]): string {
   const counts = new Map<string, number>()
   for (const member of members) {
@@ -110,17 +88,6 @@ function memberDetail(members: RawNode[]): string {
   return rest > 0 ? `${shown.join(', ')}, +${rest}` : shown.join(', ')
 }
 
-/**
- * What a lane calls itself.
- *
- * The kind label answers "what sort of work is folded here", which is the right
- * question for tools or thinking — every member is the same sort of thing and
- * the individual names are already on the bars. A dispatch step is different:
- * its name is an identifier in Solus's own source, and a reader opening this
- * fold is on their way to that code. Naming the lane after its kind puts
- * "Dispatch steps" at every level of the dispatch tree, which distinguishes no
- * level from any other, so a step lane names its members instead.
- */
 function laneLabel(kind: string, members: RawNode[]): string {
   if (kind !== 'internal.dispatch_step') return labelForKind(kind)
   const names = members.map((member) => member.row.span?.name ?? member.row.kind)
@@ -128,14 +95,6 @@ function laneLabel(kind: string, members: RawNode[]): string {
   return names.length > 3 ? `${shown}, +${names.length - 3}` : shown
 }
 
-/**
- * Consecutive siblings of one kind, in the order the turn ran them.
- *
- * A run, not every span of that kind under the parent: the waterfall exists to
- * show sequence, so thinking → three tools → thinking → five tools stays four
- * rows in that order. Pooling both thinking spans into one lane would read as
- * "the turn thought, then called tools", which is not what happened.
- */
 function runsOfKind(children: RawNode[]): RawNode[][] {
   const runs: RawNode[][] = []
   for (const child of children) {
@@ -157,8 +116,6 @@ function groupChildren(parentSpanId: string, children: RawNode[], totalMs: numbe
       continue
     }
     const kind = members[0].row.kind
-    // The run's place in the sequence keeps the id unique when a parent runs
-    // the same kind more than once.
     const id = `${parentSpanId}::${kind}::${position}`
     const groupMs = unionLength(members.map((member) => intervalOfRow(member.row)))
     nodes.push({
@@ -192,8 +149,6 @@ function toSpanNode(node: RawNode, totalMs: number): SpanNode {
   }
 }
 
-/** The whole trace as nodes: the turn root, with every level of its children
- *  folded into per-kind lanes. */
 export function buildWaterfallTree(rows: WaterfallRow[], totalMs: number): WaterfallNode[] {
   return treeFromRows(rows).map((node) => toSpanNode(node, Math.max(1, totalMs)))
 }
@@ -205,7 +160,6 @@ export interface SpanLine {
   row: WaterfallRow
   expandable: boolean
   expanded: boolean
-  /** Spans folded under this one, all levels. Zero when it has no children. */
   hiddenCount: number
 }
 
@@ -226,11 +180,6 @@ function hiddenUnder(nodes: WaterfallNode[]): number {
   )
 }
 
-/** The visible rows, given which lanes and spans the reader has opened. An
- *  expanded group keeps its header line so the fold stays reversible.
- *
- *  The turn root is the trace, not a fold inside it: it is always open, and it
- *  offers no disclosure of its own. */
 export function flattenTree(
   nodes: WaterfallNode[],
   expanded: ReadonlySet<string>,
@@ -259,7 +208,6 @@ export function flattenTree(
   return lines
 }
 
-/** Limit the preview to the turn and its first lanes. Opened lanes keep all their rows. */
 export function previewLineCount(lines: WaterfallLine[], limit: number): number {
   let topLevelCount = 0
   for (const [index, line] of lines.entries()) {
@@ -271,31 +219,16 @@ export function previewLineCount(lines: WaterfallLine[], limit: number): number 
 }
 
 export interface LineActivation {
-  /** Line to fold or unfold, or null when the line has nothing under it. */
   toggleId: string | null
-  /** Span whose detail the click opens, or null for a lane. */
   selectSpanId: string | null
 }
 
-/**
- * What activating a line does — the one place the caret's promise is kept.
- *
- * A line that draws a disclosure caret opens on a click, whether it is a lane
- * or a span with children: `setup` folds its dispatch steps exactly as a lane
- * folds its members, and a caret that answers only to the arrow keys is a
- * control the reader cannot find. A fold is all such a line does: `setup` is a
- * container for the steps under it, and a dock that opens on the container
- * says only what its children say better. Only a leaf span — the measurement
- * itself — opens its detail.
- */
 export function activation(line: WaterfallLine): LineActivation {
   if (line.type === 'group') return { toggleId: line.id, selectSpanId: null }
   if (line.expandable) return { toggleId: line.id, selectSpanId: null }
   return { toggleId: null, selectSpanId: line.row.spanId }
 }
 
-/** Every id that can open. What "Expand all" sets. The turn root is not one:
- *  it is always open. */
 export function expandableIds(nodes: WaterfallNode[]): string[] {
   const ids: string[] = []
   const walk = (level: WaterfallNode[], depth: number): void => {
@@ -313,8 +246,6 @@ export function expandableIds(nodes: WaterfallNode[]): string[] {
   return ids
 }
 
-/** Ids to open so one span is on screen — how a deep link lands inside a fold.
- *  Empty when the span is not in this trace. */
 export function pathToSpan(nodes: WaterfallNode[], spanId: string): string[] {
   const walk = (level: WaterfallNode[], ancestors: string[], depth: number): string[] | null => {
     for (const node of level) {
@@ -324,7 +255,6 @@ export function pathToSpan(nodes: WaterfallNode[], spanId: string): string[] {
         continue
       }
       if (node.row.spanId === spanId) return ancestors
-      // The root is always open, so it never belongs on the path.
       const found = walk(node.children, depth > 0 ? [...ancestors, node.id] : ancestors, depth + 1)
       if (found) return found
     }
@@ -334,9 +264,7 @@ export function pathToSpan(nodes: WaterfallNode[], spanId: string): string[] {
 }
 
 export interface WaterfallBar {
-  /** Unique per bar; the chart keys each layer's data on it. */
   id: string
-  /** The band the bar sits in — a line id, not a span id. */
   lineId: string
   spanId: string
   label: string
@@ -345,14 +273,9 @@ export interface WaterfallBar {
   durationMs: number | null
   from: number
   to: number
-  /** An open group's lane still draws its members, quietly: the lane is a
-   *  summary of the rows now listed under it, not a second copy of them. */
   faded: boolean
 }
 
-/** A span's colour on the plot. Kind decides the hue, except for a failure,
- *  which wears the reserved status colour so it reads at a glance from a
- *  folded lane. */
 function barColor(row: WaterfallRow): string {
   return row.status === 'error' ? 'var(--failure)' : row.color
 }
@@ -373,13 +296,6 @@ function barOf(row: WaterfallRow, lineId: string, totalMs: number, faded: boolea
   }
 }
 
-/**
- * Every bar the plot draws, for the lines currently visible.
- *
- * A group lane draws one bar per member rather than a merged block: members
- * overlap in the same hue anyway, and one bar per span keeps every span
- * hoverable and clickable without opening the lane first.
- */
 export function barsForLines(
   lines: WaterfallLine[],
   nodes: WaterfallNode[],
@@ -399,8 +315,6 @@ export function barsForLines(
   const bars: WaterfallBar[] = []
   for (const line of lines) {
     if (line.type === 'span') {
-      // The turn root is the track the rest of the trace sits inside, so it is
-      // drawn as quietly as an opened lane rather than as another span.
       bars.push(barOf(line.row, line.id, totalMs, line.depth === 0))
       continue
     }

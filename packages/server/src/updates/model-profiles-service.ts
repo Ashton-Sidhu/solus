@@ -13,18 +13,12 @@ import { nextDailyRunAt, previousDailyRunAt } from './daily-schedule'
 
 const log = createLogger('model-profiles', 'model-profiles-service.ts')
 
-/** The file on `main` is the published list: merging a change to it releases a model. */
 export const MODEL_PROFILES_URL = 'https://raw.githubusercontent.com/Ashton-Sidhu/solus/main/packages/contracts/src/model-profiles.json'
-/** The host asks GitHub once a day, at 15:00 in New York. */
 export const MODEL_PROFILES_CHECK_HOUR = 15
 export const MODEL_PROFILES_CHECK_TIME_ZONE = 'America/New_York'
-/** A laptop that sleeps through 15:00 checks within this long of waking. */
 const MAX_TIMER_MS = 60 * 60_000
-/** A picker open asks for the list no more often than this. */
 export const ON_DEMAND_CHECK_MIN_AGE_MS = 5 * 60_000
 
-/** Downloads the published list. A list this build cannot read is refused: a
- *  newer Solus may publish a field or effort level this one does not know. */
 export async function downloadModelProfiles(): Promise<ModelProfiles> {
   const url = process.env.SOLUS_MODEL_PROFILES_URL || MODEL_PROFILES_URL
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
@@ -40,21 +34,13 @@ const cachedModelProfilesSchema = z.object({ fetchedAt: z.number(), profiles: mo
 type CachedModelProfiles = z.infer<typeof cachedModelProfilesSchema>
 
 interface ModelProfilesServiceDeps {
-  /** Where the last published list is kept, so a restart without a network keeps it. */
   cachePath: string
   download(): Promise<ModelProfiles>
   publish(status: ModelProfilesStatus): void
-  /** A downloaded list differs from the one in effect. */
   onProfilesChanged?: () => void
   now?: () => number
 }
 
-/**
- * The host's model list (`docs/model-profiles.md`). It starts on the list its
- * build shipped with, puts the cached published list in effect at boot, and
- * replaces it with the one on GitHub each day. A list this build cannot read is
- * refused and the list in effect stays.
- */
 export class ModelProfilesService {
   status: ModelProfilesStatus = bundledStatus(null)
   private readonly now: () => number
@@ -66,7 +52,6 @@ export class ModelProfilesService {
     this.now = deps.now ?? Date.now
   }
 
-  /** Synchronous up to the network: the cached list is in effect before the host serves a turn. */
   start(): void {
     this.stopped = false
     const cached = this.readCache()
@@ -83,16 +68,10 @@ export class ModelProfilesService {
     this.timer = null
   }
 
-  /** Downloads the published list now. */
   check(): Promise<ModelProfilesStatus> {
     return this.run(false)
   }
 
-  /**
-   * Downloads the published list when the host last asked more than five
-   * minutes ago. A model picker asks on each open; GitHub's raw CDN caches
-   * the file for about that long, so a sooner download finds nothing new.
-   */
   checkIfStale(): Promise<ModelProfilesStatus> {
     if (this.pending) return this.pending
     const lastAsked = this.status.checkedAt ?? this.status.fetchedAt ?? -Infinity
@@ -100,11 +79,6 @@ export class ModelProfilesService {
     return this.run(false)
   }
 
-  /**
-   * Drops the cached list and downloads the published one. When the download
-   * fails the host goes back to the list its build shipped with: the cache is
-   * gone either way, which is what clearing it means.
-   */
   refresh(): Promise<ModelProfilesStatus> {
     return this.run(true)
   }
@@ -138,7 +112,6 @@ export class ModelProfilesService {
     return this.pending
   }
 
-  /** Checks when the last 15:00 has passed since the host last asked, then sleeps until the next one. */
   private tick(): void {
     if (this.stopped) return
     const now = this.now()
@@ -161,7 +134,6 @@ export class ModelProfilesService {
       const cached = cachedModelProfilesSchema.safeParse(JSON.parse(raw))
       if (cached.success) return cached.data
     } catch {}
-    // A cache written by a newer Solus, or a damaged one: the bundled list is safer.
     log.warn('model_profiles_cache_ignored', { cachePath: this.deps.cachePath })
     return null
   }

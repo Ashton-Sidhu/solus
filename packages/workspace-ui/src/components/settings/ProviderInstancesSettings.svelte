@@ -20,7 +20,6 @@
   let displayName = $state("");
   const statusInterval = $derived(view.snapshot?.healthCheckSeconds ?? 0);
   let showShared = $state(false);
-  // Until the person picks a tab, show the default Claude instance, then any instance.
   const selected = $derived(
     view.snapshot?.instances.find((instance) => instance.id === selectedId)
       ?? view.snapshot?.instances.find((instance) => instance.id === view.snapshot?.selected["claude-code"])
@@ -31,7 +30,6 @@
     return untrack(() => providerInstancesStore.watch(hostId));
   });
   $effect(() => {
-    // Google Antigravity's sign-in is its seat's, so its instance has no status of its own.
     const id = showShared || selected?.provider === "antigravity" ? undefined : selected?.id;
     const seconds = statusInterval;
     if (id) return untrack(() => client.watchStatus(id, seconds));
@@ -65,7 +63,6 @@
     </form>
   {/if}
   {#if view.snapshot}
-    <!-- One tab per instance: the underlined tab names whose settings sit below it. -->
     <div class="flex items-end gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]" aria-label="Provider instances">
       {#each view.snapshot.instances as instance (instance.id)}
         <button type="button" aria-current={!showShared && selected?.id === instance.id ? "page" : undefined} onclick={() => { selectedId = instance.id; showShared = false; }}
@@ -87,7 +84,6 @@
       <ProviderInstancesAdvanced snapshot={view.snapshot} {client} saving={view.saving} />
     {:else if selected}
       {@const canSelect = view.snapshot.selected[selected.provider] !== selected.id}
-      <!-- A built-in instance has its provider's id. -->
       {@const canRemove = selected.id !== selected.provider}
       {#if canSelect || canRemove}
         <div class="flex justify-end gap-2">

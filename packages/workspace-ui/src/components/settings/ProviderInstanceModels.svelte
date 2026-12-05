@@ -3,7 +3,6 @@
   import { MODEL_PROFILES, REASONING_EFFORT_LABELS, type ModelProfile } from "@solus/contracts/types";
   import { instanceModelCatalog, changeModelPreference, modelNeighbor } from "@solus/contracts/provider-instance-models";
   import { providerDefaultModel } from "@solus/contracts/provider-model-settings";
-  import { AUTO_MODEL_ID } from "@solus/contracts/model-routing";
   import type { ProviderInstance } from "@solus/contracts/provider-instances";
   import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, Star } from "@lucide/svelte";
   import { getSettingsContext, getWorkspaceContext } from "../../contexts";
@@ -13,7 +12,6 @@
   import { Switch } from "../ui/switch";
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-  // `offered`: the models the agent offered this account, when it reports them; they replace the published list.
   let { instance = $bindable(), offered }: { instance: ProviderInstance; offered?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
   const workspace = getWorkspaceContext();
@@ -26,14 +24,11 @@
   const catalog = $derived(instanceModelCatalog(instance, true, offered));
   const order = $derived(catalog.models.map((model) => model.id));
   const shown = $derived(catalog.models.filter((model) => `${model.label} ${model.id}`.toLowerCase().includes(query.toLowerCase())));
-  // The same two groups as the model picker: current models, then legacy models behind a disclosure.
   const isLegacy = (id: string) => catalog.modelProfiles[id]?.isLegacy === true;
   const current = $derived(shown.filter((model) => !isLegacy(model.id)));
   const legacy = $derived(shown.filter((model) => isLegacy(model.id)));
-  // The model new sessions start with: the personal provider default, else the built-in one.
   const defaultModelId = $derived(providerDefaultModel(instance.provider, settings.defaultModels[instance.provider], catalog.modelProfiles));
   let legacyOpen = $state(false);
-  /** The personal default saves at once, as in the default model menu. A hidden model returns to the picker with it. */
   function makeDefault(id: string) {
     if (instance.hiddenModels.includes(id)) instance = changeModelPreference(instance, id, "visibility", offered);
     workspace.config.setDefaultModel(instance.provider, id);
@@ -99,7 +94,6 @@
       {#if !custom}
         <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" disabled={model.id === defaultModelId && !hidden} title={model.id === defaultModelId && !hidden ? "The default model stays in the model picker" : hidden ? "Show in model picker" : "Hide from model picker"} aria-label="{hidden ? 'Show' : 'Hide'} {model.label} {hidden ? 'in' : 'from'} the model picker" aria-pressed={hidden} onclick={() => (instance = changeModelPreference(instance, model.id, "visibility", offered))}>{#if hidden}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</Button>
       {:else}
-        <!-- A custom model is always in the picker; the gap keeps every row's menu in one column. -->
         <span class="size-7 shrink-0 pointer-coarse:size-11" aria-hidden="true"></span>
       {/if}
       <DropdownMenu.Root>
@@ -153,17 +147,6 @@
       </form>
     {/if}
     <div class="divide-y divide-border">
-      {#if "auto".includes(query.trim().toLowerCase())}
-        <!-- Auto is not a model: it picks one from the first prompt, so it can only be the default. -->
-        <div class="flex min-w-0 items-center gap-1 py-3">
-          <div class="min-w-0 flex-1">
-            <span class="flex min-w-0 items-center gap-2 text-sm text-foreground"><span class="truncate">Auto</span></span>
-            <span class="block truncate text-sm text-muted-foreground">Picks a model from the first prompt. Configure it in Sessions.</span>
-          </div>
-          {@render defaultButton(AUTO_MODEL_ID, "Auto")}
-          <span class="w-31 shrink-0 pointer-coarse:w-47" aria-hidden="true"></span>
-        </div>
-      {/if}
       {#each current as model (model.id)}{@render modelRow(model)}{/each}
     </div>
     {#if legacy.length}

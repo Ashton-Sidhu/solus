@@ -11,14 +11,12 @@ import { STATE_GLYPHS, type StateMark } from "./state-marks";
 import { dotMarkShowsElapsedTime } from "./threadListV2";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 
-// DM Sans has no tabular figures, so a ticking timer in it reflows the row every second.
 const TABULAR_DURATION_STYLE = {
   fontFamily: Platform.OS === "ios" ? "System" : "sans-serif",
   fontWeight: "700",
   fontVariant: ["tabular-nums"],
 } as const;
 
-/** The elapsed time beside a working mark, in the host's clock. */
 export function StateMarkDuration(props: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: string | null;
@@ -41,10 +39,6 @@ export function StateMarkDuration(props: {
   );
 }
 
-/**
- * A state mark in a card: a dot mark with its time, or a line glyph with its
- * word. The card names the state for speech; this view is not read.
- */
 export function StateMarkView(props: {
   readonly mark: StateMark;
   readonly environmentId: EnvironmentId;

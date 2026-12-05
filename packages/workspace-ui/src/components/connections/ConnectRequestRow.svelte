@@ -1,18 +1,4 @@
 <script lang="ts">
-  /**
-   * One service the agent asked for, as a row of the connect card: the
-   * service's mark, its name, one line on why, and the action at the right —
-   * drawn like a row of the agent conversation card. A sign-in that needs more
-   * than one button (a running flow, a code, an OAuth client, a key) opens
-   * under the row, indented to the name.
-   *
-   * An integration's form is the Settings row's own connect form, so a sign-in
-   * started here shows the same state there. A server that needs an OAuth
-   * client shows the row's client form first, so the owner never leaves the
-   * conversation (docs/plans/mcp-integrations.md §13.2). A server that runs
-   * the Atlassian CLI (docs/plans/atlassian-cli-server.md §13) has no sign-in
-   * of that kind: Connect starts its setup, and its steps open under the row.
-   */
   import { localApi } from "@solus/client-core/local-api";
   import { untrack } from "svelte";
   import Icon from "@iconify/svelte";
@@ -33,10 +19,10 @@
   import { connectRequestCopy, customServerSteps } from "./lib/connect-card-copy";
   import { connectsInOneLine } from "./lib/connect-card-layout";
   import { connectRequestStatus } from "./lib/connect-request-status";
+  import { commandLineText } from "@solus/contracts/integrations/command-server";
 
   interface Props {
     request: ConnectRequest;
-    /** "Set up with an agent": the card closes and a new chat opens with this prompt. */
     onhandoff: (prompt: string) => void;
   }
 
@@ -51,12 +37,10 @@
   const setupHandoff = $derived(integrationId ? mcpStore.integrations.setupHandoff(serverId, integrationId) : null);
   const integrationNeedingClient = $derived(integrationId ? mcpStore.integrations.integrationNeedingClient(serverId, integrationId) : null);
   const integration = $derived(integrationId ? hostState?.integrations?.find((item) => item.id === integrationId) : undefined);
-  /** The server runs Atlassian's CLI: its connect is a setup in steps. */
   const cliIntegrationId = $derived(isCliIntegration(integration) ? integrationId : null);
   const cliSetupState = $derived(cliIntegrationId ? mcpStore.cliSetups.states.get(serverId) : undefined);
   const isOneLine = $derived.by(() => {
     if (!integrationId) return false;
-    // A setup of the CLI that runs, or that waits for the person, shows its steps.
     if (cliIntegrationId && (!cliSetupIsIdle(cliSetupState?.setup ?? null) || !!cliSetupState?.pending || !!cliSetupState?.error)) return false;
     return connectsInOneLine({
       connectionsStatus: hostState?.connectionsStatus,
@@ -66,19 +50,22 @@
     });
   });
   const accountConnectionsUrl = $derived(request.kind === "account" ? request.accountConnectionsUrl : undefined);
-  /** A server added by its address in this card: the address, then the sign-in, on one timeline. */
   const addSteps = $derived(
     request.kind === "custom-server" ? customServerSteps(undefined) : request.kind === "integration" && request.addedUrl ? customServerSteps(request.addedUrl) : null,
   );
-  const hasBody = $derived(!connected && (!!addSteps || (!isOneLine && !accountConnectionsUrl)));
+  const needsApproval = $derived(integrationId ? !!hostState?.facts.get(integrationId)?.needsApproval : false);
+  const approvalCommand = $derived(needsApproval && integration?.launch ? commandLineText(integration.launch) : null);
+  const needsValues = $derived(
+    needsApproval && integrationId !== null && integration?.auth.kind === "env" && hostState?.connections.get(integrationId)?.status !== "connected",
+  );
+  const approvalError = $derived(needsApproval && integrationId ? hostState?.processes.errorOf(integrationId) : undefined);
+  const hasBody = $derived(!connected && (needsApproval || !!addSteps || (!isOneLine && !accountConnectionsUrl)));
 
-  // The one-line row mounts no connect form, so it reads the host itself.
   $effect(() => {
     if (request.kind === "account") return;
     const hostId = serverId;
     return untrack(() => mcpStore.integrations.watch(hostId));
   });
-  // The row reads the setup of the CLI before its steps show, to know whether one runs.
   $effect(() => {
     const id = cliIntegrationId;
     if (!id) return;
@@ -109,11 +96,19 @@
     <span class="min-w-0 flex-1">
       <span class="block truncate text-xs font-medium text-(--solus-text-primary)">{copy.name}</span>
       <span class="block truncate text-[0.6875rem] leading-relaxed text-muted-foreground">
-        {connected ? "Connected" : copy.purpose}
+        {connected ? "Connected" : needsApproval ? "Approve the command of this project to use its tools." : copy.purpose}
       </span>
     </span>
     <span class="flex shrink-0 items-center gap-1.5">
-      {#if !connected}
+      {#if !connected && needsApproval && integrationId}
+        <TranscriptCardAction
+          kind="filled"
+          disabled={hostState?.isDisconnected || needsValues || hostState?.processes.isStarting(integrationId)}
+          onclick={() => void hostState?.processes.start(integrationId)}
+        >
+          Approve and start
+        </TranscriptCardAction>
+      {:else if !connected}
         {#if setupHandoff}
           <TranscriptCardAction kind="ghost" onclick={() => onhandoff(setupHandoff.prompt)}>Set up with an agent</TranscriptCardAction>
         {/if}
@@ -134,10 +129,19 @@
     </span>
   </div>
   {#if hasBody}
-    <!-- Indented to the name: the 24px mark and the 10px gap. -->
     <div class="flex min-w-0 flex-col gap-2 pt-2 pl-[2.125rem] text-transcript-meta">
-      <!-- Connect waits for the client, so the row shows one step at a time. -->
-      {#if addSteps}
+      {#if needsApproval && request.kind === "integration"}
+        <p class="text-muted-foreground">This command runs on the host of this session. Read it before you approve it.</p>
+        {#if approvalCommand}
+          <code class="block rounded-sm bg-muted px-1.5 py-1 font-mono break-all text-(--solus-text-primary)">{approvalCommand}</code>
+        {/if}
+        {#if needsValues}
+          <IntegrationConnectForm {serverId} integrationId={request.integrationId} integrationName={request.integrationName} compact />
+        {/if}
+        {#if approvalError}
+          <p role="alert" class="text-(--solus-status-error)">{approvalError}</p>
+        {/if}
+      {:else if addSteps}
         <StepRail steps={addSteps}>
           {#snippet detail(step)}
             {#if step.state === "current"}

@@ -9,7 +9,6 @@ const bodySchema = z.object({ content: z.string().nullable(), content_hash: z.st
 const workSchema = bodySchema.extend({ id: z.string(), organization_id: z.string() })
 const revisionSchema = bodySchema.extend({ rev: z.number() })
 
-/** Adopt a bounded number of legacy local records. Git acceptance clears history bodies later. */
 export async function migrateLocalWorkHistory(database: () => Db, adapter: GitWorkStorage): Promise<number> {
   const candidates = z.object({ id: z.string() }).array().parse(await database().all(sql`
     SELECT w.id FROM ${works} w LEFT JOIN ${workStorage} s ON w.id = s.work_id

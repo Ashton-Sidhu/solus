@@ -88,7 +88,6 @@
   const treeHint = comboHint("files-pane.toggle-tree");
 
   interface Props {
-    /** The host the files are on, which signs the URLs media loads from. */
     serverId: string;
     api: HostApi;
     ctx: IpcContext;
@@ -101,7 +100,6 @@
   }
 
   let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onClose }: Props = $props();
-  /** Creating, renaming, deleting, and editing files is the host's to give (permissions.md): a guest reads them. */
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
@@ -122,25 +120,15 @@
     const content = markdownSurfaceRef?.currentContents() ?? selectedContents;
     void session.saveFileAsWork({ serverId, cwd: root || cwd, path: selectedPath }, content);
   }
-  // Under the companion strip there is no floating cluster to reserve room for.
   const isUnderStrip = underStrip();
 
-  // Only the Files row in the environment section, and its ⌥⇧; binding, ask for
-  // the tree. Every other way in — a code span, the file picker, a search hit, a
-  // diff symbol — names one file, and that file is what the user came to read.
   let treeCollapsed = $state(Boolean(requestedFile?.path));
 
   const TREE_MIN_WIDTH = 192;
   const TREE_MAX_WIDTH = 480;
-  // Keep at least this much room for the editor when clamping the tree width.
   const EDITOR_MIN_WIDTH = 280;
   const TREE_WIDTH_KEY = "solus-files-tree-width";
   let panelWidth = $state(0);
-  // The tree and the file it opens are two columns; below 30rem of *pane* they
-  // cannot both be read, so the split turns vertical. `panelWidth` is this
-  // pane's own box, already bound below — the window it sits in was never the
-  // question, and a 380px files pane on a 27" display used to get the
-  // two-column answer.
   const stacked = $derived(isStackedPane(panelWidth));
   let treeWidth = $state(
     clampTreeWidth(Number(localStorage.getItem(TREE_WIDTH_KEY)) || 256),
@@ -161,11 +149,6 @@
   const treeDefaultSize = $derived(
     panelWidth > 0 ? pixelsToPercent(treeWidth, panelWidth) : 32,
   );
-  // PaneForge re-derives the group's layout from every pane's `defaultSize`
-  // whenever a pane's constraints change — and the constraints below all move
-  // with `panelWidth`, which settles a frame after mount. So the collapsed
-  // state has to be readable here; collapsing imperatively is undone by the
-  // next recompute. A zero default validates to `collapsedSize`.
   const treePaneSize = $derived(
     treeCollapsed ? 0 : stacked ? 35 : treeDefaultSize,
   );
@@ -173,8 +156,6 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let root = $state("");
-  // Everything the tree draws: indexed files plus the folders no file reveals.
-  // Folder entries carry a trailing slash, which is how the tree tells them apart.
   let treePaths = $state<string[]>([]);
   const filePaths = $derived(treePaths.filter((path) => !isFolderPath(path)));
   const symbols = new FileSymbols(() => ({ api, ctx, cwd: root || cwd, path: selectedPath }));
@@ -189,7 +170,6 @@
   let selectedPositionKey = $state("");
   let selectedPage = $state<FilePreviewPage | null>(null);
   let fileLoading = $state(false);
-  // The first open continues the load skeleton. Later switches delay theirs.
   let hasShownFile = $state(false);
   let selectedNonText = $state<NonTextFile | null>(null);
   let fileError = $state<string | null>(null);
@@ -203,9 +183,6 @@
   let treeHost: HTMLDivElement | undefined = $state();
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
-  // The row the user picked, which is where the header's create buttons act.
-  // `null` means nothing is picked and they act on the project root — the pane
-  // opens a file on its own, so the open file is not evidence of a choice.
   let pickedPath = $state<string | null>(null);
   const newEntryDirectory = $derived(
     pickedPath ? creationDirectoryFor(pickedPath, isFolderPath(pickedPath)) : "",
@@ -216,8 +193,6 @@
     selectedPath ? isMarkdownFile(selectedPath) : false,
   );
   const isSelectedHtml = $derived(selectedPath ? isHtmlFile(selectedPath) : false);
-  // The open file's pill shows only when one of its actions does: an empty
-  // pill would still paint its shadow.
   const hasFileActions = $derived(
     (saveState === "conflict" && !!selectedPath)
       || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
@@ -307,8 +282,6 @@
     void selectMarkdownView(markdownViewMode === "rendered" ? "source" : "rendered");
   }
 
-  // Clamp the tree width to its bounds, but never so wide that the editor falls
-  // below EDITOR_MIN_WIDTH once the pane's own width is known.
   function clampTreeWidth(width: number) {
     const ceiling =
       panelWidth > 0
@@ -326,10 +299,6 @@
 
   function handleTreeLayout(layout: number[]) {
     if (stacked || layout.length !== 2 || panelWidth <= 0) return;
-    // The tree is the trailing pane, as it is in the diff panel. A collapsing
-    // one reports its way down to zero here before `onCollapse` flips the flag,
-    // and clamping those frames would persist the minimum over the width the
-    // user chose — so take a width only while the pane still has one.
     const width = percentToPixels(layout[1], panelWidth);
     if (width < TREE_MIN_WIDTH) return;
     treeWidth = clampTreeWidth(width);
@@ -409,13 +378,9 @@
       selectedContents = result.contents;
       htmlContents = result.contents;
       htmlSourceMounted = htmlViewMode === "source";
-      // A file too large to load whole is served as a prefix; editing it would
-      // save the truncation back over the original.
       selectedReadOnly = result.isReadOnly;
       selectedTruncated = result.truncated === true;
       selectedPage = result.page ?? null;
-      // Half a document previews as a broken page. Both surfaces fall back to
-      // the bytes that actually arrived.
       if (selectedTruncated || selectedPage) {
         markdownViewMode = "source";
         htmlViewMode = "source";
@@ -427,9 +392,6 @@
     hasShownFile = true;
     if (focusEditor && result.ok && result.kind === "text") {
       await tick();
-      // Pierre restores its row focus after selection closes the tree search.
-      // Wait until that commit finishes or it can take focus back from the
-      // editor, for both pointer clicks and Enter from the search field.
       requestAnimationFrame(() => {
         if (generation !== fileLoadGeneration) return;
         if (isMarkdownFile(path)) markdownSurfaceRef?.focus();
@@ -445,9 +407,6 @@
     void openFile(filePaths[next]);
   }
 
-  // The tree notifies selection listeners synchronously from inside `select()`
-  // and `deselect()`, so this flag reliably marks the resulting callback as the
-  // pane's own bookkeeping rather than a row the user picked.
   let isSyncingTreeSelection = false;
 
   function syncTreeSelection(path: string) {
@@ -484,12 +443,6 @@
     return result.ok;
   }
 
-  /**
-   * Create the entry under a placeholder name, then hand the user its rename
-   * input. Deferring the write until they commit a name looks tidier but leaves
-   * the row describing nothing: the tree treats an unchanged name as a no-op and
-   * never reports it, so the row would survive with no file behind it.
-   */
   async function startCreate(directory: string, kind: FileTreeEntryKind) {
     if (!treeInstance) return;
     const placeholder = placeholderEntryPath(directory, kind, new Set(treePaths));
@@ -502,12 +455,9 @@
     addTreePath(treePaths, placeholder);
     treeInstance.add(placeholder);
     if (kind === "file") void openFile(placeholder);
-    // `startRenaming` expands the ancestors it needs, so the input is on screen.
     treeInstance.startRenaming(placeholder);
   }
 
-  // The tree has already moved the row by the time this runs, so a failed disk
-  // write has to put it back rather than merely report itself.
   function handleTreeRename(event: FileTreeRenameEvent) {
     void commitTreeRename(
       canonicalTreePath(event.sourcePath, event.isFolder),
@@ -523,7 +473,6 @@
 
     const moved = renameTreePath(treePaths, source, destination);
     renameTreePath(linkedDirectories, source, destination);
-    // The open file keeps its buffer and simply answers to the new path.
     const followed = selectedPath ? moved.find((entry) => entry.from === selectedPath) : undefined;
     if (followed) selectedPath = followed.to;
     if (pickedPath === source) pickedPath = destination;
@@ -535,8 +484,6 @@
     treeInstance?.remove(path, isFolder ? { recursive: true } : undefined);
     const removed = selectedPath !== null
       && (selectedPath === path || (isFolder && selectedPath.startsWith(path)));
-    // A pick naming something deleted would send the next create into a folder
-    // that is gone, so it falls back to the project root.
     if (pickedPath !== null && (pickedPath === path || pickedPath.startsWith(path))) {
       pickedPath = null;
     }
@@ -567,14 +514,11 @@
 
   function closeContextMenu() {
     contextMenu = null;
-    // The tree keeps its row in a "menu open" state until it is told otherwise.
     const close = closeTreeContextMenu;
     closeTreeContextMenu = null;
     close?.({ restoreFocus: false });
   }
 
-  /** Right-click plus a per-row button. Touch has no right-click and no hover,
-   *  so on a phone the button is the only way in and has to stay on screen. */
   function treeComposition(): FileTreeCompositionOptions {
     return {
       contextMenu: {
@@ -611,8 +555,6 @@
         const item = next ? tree.getItem(next) : null;
         const isDirectory = item?.isDirectory() === true;
         if (next && !isSyncingTreeSelection) pickedPath = canonicalTreePath(next, isDirectory);
-        // A directory row click already toggles expansion natively; only clear
-        // the directory's selection so the open file keeps its highlight.
         if (isDirectory) {
           item?.deselect();
           if (selectedPath) syncTreeSelection(selectedPath);
@@ -657,10 +599,6 @@
     treeInstance = tree;
   }
 
-  // Clicking the tree's empty space unpicks the current row, which is the only
-  // way back to the project root once a row has been picked. The listener goes
-  // on the host rather than the markup because rows live in the tree's shadow
-  // DOM: the click is composed, so the row is found in the composed path.
   function unpickOnBackgroundClick(event: MouseEvent) {
     const onRow = event
       .composedPath()
@@ -683,8 +621,6 @@
     return () => host.removeEventListener("click", unpickOnBackgroundClick);
   });
 
-  // Re-clamp when the pane itself resizes so a stored width can't squeeze the
-  // editor below its floor on a narrower pane.
   $effect(() => {
     if (panelWidth <= 0) return;
     const clamped = clampTreeWidth(treeWidth);
@@ -695,9 +631,6 @@
     const targetApi = api;
     const targetCwd = cwd;
     if (!targetApi || !targetCwd) return;
-    // The IPC context contains window and settings state. Neither changes the
-    // filesystem target, so do not let an unrelated context update reload the
-    // tree. A different host or directory still starts a fresh load.
     untrack(() => {
       closeContextMenu();
       root = "";
@@ -725,17 +658,12 @@
       mountTree();
       return;
     }
-    // Identity, not contents: a mutation the tree performed itself is written
-    // back into `treePaths` in place, and re-seeding the tree from it would
-    // throw away the row's expansion and rename state for nothing.
     if (renderedTreePaths !== treePaths) {
       renderedTreePaths = treePaths;
       treeInstance.resetPaths(treePaths);
     }
   });
 
-  // The row's menu button has to become permanent when the pane crosses into a
-  // touch layout, where nothing hovers it into view.
   $effect(() => {
     const composition = treeComposition();
     treeInstance?.setComposition(composition);
@@ -752,7 +680,6 @@
 {#snippet saveAsWorkIcon()}<FileTextIcon strokeWidth={1.5} class="size-4" />{/snippet}
 {#snippet fileTreeIcon()}<FileTreeIcon strokeWidth={1.5} class="size-4" />{/snippet}
 
-<!-- One button in the file toolbar pill. -->
 {#snippet treeAction(label: string, onclick: () => void, icon: Snippet, hint?: string, pressed?: boolean)}
   <TooltipUI.Root>
     <TooltipUI.Trigger>
@@ -774,15 +701,10 @@
   </TooltipUI.Root>
 {/snippet}
 
-<!-- The raised pane cluster here is two 1.625rem pills (maximize, close),
-     0.375rem apart, plus the 0.625rem right inset and one more gap. -->
 <div
   class={`flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) ${isUnderStrip() ? "" : "pointer-fine:[--solus-pane-chrome-inset:4.625rem]"} ${bordered ? "border-l border-(--solus-container-border)" : ""}`}
   bind:clientWidth={panelWidth}
 >
-  <!-- In-content path line on the shared chrome centreline: the file actions
-       sit at its right end and the pane's close lives in the floating
-       PaneChrome cluster, which the right gutter reserves room for. -->
   <div
     class="workspace-titlebar flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
@@ -828,8 +750,6 @@
         </div>
       {/if}
     </div>
-    <!-- The open file's actions and its view share one pill, the same shape
-         as the file tree's pill beside it. -->
     {#if hasFileActions}
       <div role="group" aria-label="Open file actions" class={PAGE_PILL_GROUP}>
         {#if saveState === "conflict" && selectedPath}
@@ -865,8 +785,6 @@
         {/if}
       </div>
     {/if}
-    <!-- A plain group, not ButtonGroup: that primitive squares the inner
-         corners and joins borders, and a pill wants neither. -->
     <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
       {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
         {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
@@ -986,8 +904,6 @@
     --trees-accent-override: var(--solus-accent);
     --trees-border-color-override: var(--solus-container-border);
     --trees-selected-fg-override: var(--solus-text-primary);
-    /* Neutral, like the sidebar's active row: the accent no longer marks a
-       selection. Hover is a lighter wash so the open file still stands out. */
     --trees-selected-bg-override: var(--solus-surface-hover);
     --trees-selected-focused-border-color-override: transparent;
     --trees-focus-ring-color-override: var(--solus-accent);

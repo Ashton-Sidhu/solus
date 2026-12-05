@@ -23,7 +23,6 @@ const REMOTE_LOGIN_EXEC_SCRIPT = [
 
 const REMOTE_LOGIN_SHELL_SCRIPT = 'cd "$1" && exec "${SHELL:-/bin/sh}" -l'
 
-/** Argv to open or resume a provider CLI inside a terminal. */
 export function agentTerminalArgv(agentId: AgentId, sessionId: string | null): string[] {
   const agentBin = AGENT_BIN[agentId] ?? 'claude'
   if (!sessionId) return [agentBin]
@@ -31,18 +30,15 @@ export function agentTerminalArgv(agentId: AgentId, sessionId: string | null): s
   return [agentBin, '--resume', sessionId]
 }
 
-/** Single-quoted command string for the local terminal shell. */
 export function localShellCommand(argv: readonly string[], platform: NodeJS.Platform = process.platform): string {
   const quote = platform === 'win32' ? powerShellLiteral : quoteRemoteArg
   return argv.map((arg, index) => (index === 0 && /^[A-Za-z0-9._/-]+$/.test(arg) ? arg : quote(arg))).join(' ')
 }
 
-/** Remote POSIX command that opens the user's login shell in `cwd`. */
 export function remotePosixShellCommand(cwd: string): string {
   return ['sh', '-c', quoteRemoteArg(REMOTE_LOGIN_SHELL_SCRIPT), '_', quoteRemoteArg(cwd)].join(' ')
 }
 
-/** Remote POSIX command that loads the user's login PATH, enters `cwd`, and runs `argv`. */
 export function remotePosixExecCommand(cwd: string, argv: readonly string[]): string {
   return [
     'sh',
@@ -54,23 +50,16 @@ export function remotePosixExecCommand(cwd: string, argv: readonly string[]): st
   ].join(' ')
 }
 
-/**
- * Interactive PowerShell command for a remote Windows OpenSSH host. Uses
- * `-EncodedCommand` so cmd.exe and PowerShell default shells parse it identically,
- * without `-NonInteractive` or `-NoProfile` so interactive TUIs and user PATH work.
- */
 function interactivePowerShellCommand(script: string, stayOpen: boolean): string {
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   const flags = stayOpen ? ['-NoLogo', '-NoExit', '-EncodedCommand', encoded] : ['-NoLogo', '-EncodedCommand', encoded]
   return ['powershell', ...flags].join(' ')
 }
 
-/** Remote Windows command that opens an interactive PowerShell session in `cwd`. */
 export function remoteWindowsShellCommand(cwd: string): string {
   return interactivePowerShellCommand(`Set-Location -LiteralPath ${powerShellLiteral(cwd)}`, true)
 }
 
-/** Remote Windows command that enters `cwd` and runs `argv` interactively in PowerShell. */
 export function remoteWindowsExecCommand(cwd: string, argv: readonly string[]): string {
   const call = `& ${argv.map(powerShellLiteral).join(' ')}`
   return interactivePowerShellCommand(`Set-Location -LiteralPath ${powerShellLiteral(cwd)}; if ($?) { ${call} }`, false)
@@ -92,17 +81,10 @@ export function isValidRemotePath(path: string, isWindows: boolean): boolean {
   return isAbsoluteHostPath(path) && isWindowsHostPath(path) === isWindows
 }
 
-/** A remote path as a URL path: a Windows drive path becomes `/C:/...`. */
 function remoteUrlPath(path: string, isWindows: boolean): string {
   return isWindows ? `/${path.replaceAll('\\', '/')}` : path
 }
 
-/**
- * The arguments that make a GUI editor's own command open folders on an SSH
- * host in one window. A link names one folder; the command takes each of them.
- * VS Code and Cursor read a path whose name has an extension as a file, so each
- * folder ends with `/`. Null for an editor with no SSH form.
- */
 export function remoteEditorFolderArgs(
   editorId: EditorId,
   target: SshTarget,
@@ -121,7 +103,6 @@ export function remoteEditorFolderArgs(
   return null
 }
 
-/** Local terminal command that runs `remoteCommand` on `target` with an interactive TTY. */
 export function sshTerminalCommand(
   target: SshTarget,
   remoteCommand: string,
@@ -142,7 +123,6 @@ function validFallbackTarget(fallback: RemoteSshFallback): SshTarget | null {
   return target
 }
 
-/** Resolves the SSH target from saved forwards first (keeping port and identityFile), else from fallback. */
 export function resolveRemoteSshTarget(
   installationId: string,
   os: HostOperatingSystem | undefined,

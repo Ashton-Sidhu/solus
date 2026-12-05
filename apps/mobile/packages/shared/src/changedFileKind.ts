@@ -48,7 +48,6 @@ const GENERATED_NAME =
 const GENERATED_DIRS = new Set(["__generated__", "_generated", "generated"]);
 
 const MOCK_NAME = /(\.snap$|\.(mocks?|fixtures?|stubs?|fakes?)\.[^.]+$)/i;
-// Case-sensitive after the prefix: `MockClock.ts` is a mock, `Mockup.ts` is not.
 const MOCK_PREFIX = /^([Mm]ocks?|[Ff]ixtures?|[Ss]tubs?|[Ff]akes?)([-_.A-Z]|$)/;
 const MOCK_DIRS = new Set([
   "__fixtures__",
@@ -65,7 +64,6 @@ const MOCK_DIRS = new Set([
 
 const TEST_NAME =
   /(\.(test|spec|e2e|eval|stories)\.[^.]+$|_(test|spec)\.[^.]+$|^test_.+\.py$|^conftest\.py$|^(vitest|jest)\.setup\.[^.]+$)/i;
-// Case-sensitive: `FooTest.java` is a test class, `Latest.java` is not.
 const CLASS_TEST_NAME = /(Tests?|Spec)\.(java|kt|kts|scala|groovy|cs|php|swift|m)$/;
 const TEST_DIRS = new Set([
   "__tests__",
@@ -80,14 +78,8 @@ const TEST_DIRS = new Set([
 ]);
 
 const DOCS_NAME = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
-// Plain-text files that tools read as config or input, not prose.
 const NOT_DOCS_NAME = /^(requirements.*|constraints.*|CMakeLists|robots|llms)\.txt$/i;
 
-/**
- * Sorts a changed file by its path alone, using common naming conventions. Lockfiles and build
- * output count as generated, and test support (mocks, fixtures, snapshots) is kept apart from the
- * tests themselves, and prose (Markdown, plain text) is its own kind, so a reviewer can see how much of a change is logic.
- */
 export function isTestChangedFile(path: string): boolean {
   const kind = classifyChangedFile(path);
   return kind === "tests" || kind === "mocks";

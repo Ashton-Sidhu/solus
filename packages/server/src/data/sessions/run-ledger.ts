@@ -7,17 +7,6 @@ import { getDb, withTx } from '../../db'
 import { asyncQuestionStore } from './async-questions'
 import { agentIdSchema } from '@solus/contracts/types'
 
-/**
- * The run ledger: the one durable source for the lifecycle of a run on this
- * host. A queue entry is a run that has not started. An exchange is a run that
- * another session started. An active run is the restart receipt of a run that
- * is still going. All three live in the host SQLite file, so one transaction
- * can change them together (docs/plans/orchestration-queue.md).
- *
- * The ledger stores records only. Live promises, tools, timers, provider
- * callbacks, credentials, and permission grants stay in the process. Records
- * are host-local execution state, never mirrored domain data.
- */
 
 const inputFields = z.object({
   provider: agentIdSchema, agentSessionId: z.string().nullable(),
@@ -36,8 +25,6 @@ const optionFields = z.object({
   queueComposer: queuedComposerSchema.optional(),
 })
 
-/** The host wrote these run payloads after admission. Validate the execution
- * fields without stripping task packets or other optional provider context. */
 export const savedRunInputSchema = z.custom<SessionRunInput>((value) => inputFields.safeParse(value).success)
 const savedOptions = z.custom<PromptOptions>((value) => optionFields.safeParse(value).success)
 
@@ -64,10 +51,8 @@ export const restartRunSchema = z.object({
   queueId: z.string().optional(),
   clientPromptId: z.string().optional(),
   prompt: z.string(),
-  /** What to send again. Held only while the provider has certainly not got the prompt. */
   options: savedOptions.optional(),
   backgroundTools: z.array(z.object({ toolId: z.string(), name: z.string() })).max(32),
-  /** More tools started than `backgroundTools` holds, so the list is incomplete. */
   moreToolsRunning: z.boolean().optional(),
 })
 export type RestartRun = z.infer<typeof restartRunSchema>
@@ -85,19 +70,16 @@ const exchangeFields = {
   dispatchedAt: z.number(), settledAt: z.number().optional(),
   outcome: z.enum(['completed', 'failed', 'interrupted']).optional(),
   outputsText: z.string(),
-  /** The bounded report the sender's model reads. */
   reportText: z.string().optional(),
   deliveryState: deliveryStateSchema.optional(),
   deliveryQueueId: z.string().optional(),
 }
 export const savedExchangeSchema = z.object({
   ...exchangeFields,
-  /** The complete reply. The report keeps only its bounded head. */
   reply: z.string().optional(),
 })
 export type SavedExchange = z.infer<typeof savedExchangeSchema>
 
-/** Closed receipts keep a thirty-day retry window without growing forever. */
 const CLOSED_RECEIPT_MS = 30 * 86_400_000
 
 export class RunLedger {
@@ -108,7 +90,6 @@ export class RunLedger {
     this.activeRuns = new ActiveRuns()
   }
 
-  /** Called after a committed queue write moved reports into a queued prompt. */
   onReportsQueued(listener: (exchangeIds: string[], queueId: string) => void): void {
     this.reportsQueuedListeners.push(listener)
   }
@@ -118,9 +99,6 @@ export class RunLedger {
       .map((row) => savedQueueEntrySchema.parse(JSON.parse(z.object({ payload: z.string() }).parse(row).payload)))
   }
 
-  /** Replaces one session's queue. A prompt that carries reports takes over
-   *  their delivery in the same transaction, so the queue position and the
-   *  report delivery state never disagree after a crash. */
   saveQueue(sessionId: string, entries: readonly SavedQueueEntry[]): void {
     const queued: Array<{ exchangeIds: string[]; queueId: string }> = []
     withTx(() => {
@@ -143,7 +121,6 @@ export class RunLedger {
     }
   }
 
-  /** Active exchanges and undelivered results stay as long as needed. */
   loadExchanges(now = Date.now()): SavedExchange[] {
     const db = getDb()
     db.prepare(`DELETE FROM run_exchanges WHERE state = 'settled' AND delivery_state IN ('accepted', 'disposed')
@@ -162,17 +139,12 @@ export class RunLedger {
     })
   }
 
-  /** Writes every record in one transaction, or none. */
   saveExchanges(records: readonly SavedExchange[]): void {
     const parsed = records.map((record) => savedExchangeSchema.parse(record))
     withTx(() => { for (const record of parsed) writeExchange(record) })
   }
 }
 
-/** Restart receipts. Each session keeps only its current run. Delivery is
- * claimed before queueing. One runtime owns these rows: its snapshot avoids SQL
- * reads on live events, and a changed receipt is still written synchronously
- * before work proceeds. */
 export class ActiveRuns {
   private readonly runs = new Map<string, { run: RestartRun; payload: string }>()
 
@@ -213,7 +185,6 @@ export class ActiveRuns {
       WHERE session_id = ? AND run_id = ? AND state != 'delivering'`)
       .run(payload, Date.now(), run.sessionId, run.runId)
     if (Number(result.changes) !== 1) {
-      // Another claimant may have changed the receipt. Read it again.
       this.reload()
       return false
     }

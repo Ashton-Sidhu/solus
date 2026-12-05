@@ -11,12 +11,6 @@
   import StateIcon from "./StateIcon.svelte";
   import type { VersionActions } from "./lib/version-actions.svelte";
 
-  /**
-   * The deploy history: what ran when, the newest first. Each deploy, each
-   * rollback and roll forward with who did it and the version it moved from,
-   * and each build that failed. A rollback opens the source change it made:
-   * the revision it left against the revision it went back to.
-   */
   interface Props {
     serverId: string;
     appId: string;
@@ -36,7 +30,6 @@
       {@const comparesRevisions = event.previousRevision !== null && event.previousRevision !== event.version.revision}
       <li class="flex min-w-0 flex-col gap-2.5 border-t border-[var(--hairline)] px-1 py-3.5 first:border-t-0" data-testid="app-deploy-event" data-kind={event.kind}>
         <div class="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
-          <!-- What happened, as its mark: a build in progress and a build that failed take the state mark; a deploy, a rollback, and a roll forward take their kind, in ink. -->
           <span class="mt-0.5 flex shrink-0 text-muted-foreground">
             {#if event.kind === "failed"}
               <StateIcon state="failed" label="The build failed" />

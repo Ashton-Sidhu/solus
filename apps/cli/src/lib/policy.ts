@@ -1,8 +1,3 @@
-/**
- * `solus policy check` and `solus policy show` (plans/030 §7): validate a
- * `policy.json` before it is installed, and tell an administrator whether the
- * running host loaded the installed MDM policy.
- */
 import { readFileSync } from 'fs'
 import { z } from 'zod'
 import type { PolicyDocument, ProviderLaunchPin } from '@solus/contracts/policy'
@@ -12,7 +7,6 @@ import type { RuntimePaths } from './runtime'
 
 type Log = (line: string) => void
 
-/** Prints what the policy in `file` does, or why it is refused. Returns the exit code. */
 export function checkPolicyFile(file: string, log: Log): number {
   let text: string
   try {
@@ -35,7 +29,6 @@ export function checkPolicyFile(file: string, log: Log): number {
   return 0
 }
 
-/** A plain summary of what a valid document locks and limits. */
 export function describePolicy(document: PolicyDocument): string[] {
   const lines = [`Organization: ${document.organization.name}`]
   if (document.name) lines.push(`Name: ${document.name}`)
@@ -67,7 +60,6 @@ export function describePolicy(document: PolicyDocument): string[] {
   return lines
 }
 
-/** Environment values can hold tokens, so only their names are printed. */
 function describeLaunchPin(pin: ProviderLaunchPin): string {
   const parts: string[] = []
   if (pin.environment?.length) parts.push(`environment ${pin.environment.map((entry) => entry.name).join(', ')}`)
@@ -80,7 +72,6 @@ function formatValue(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-/** The `policy` field of `connectionsGetServerInfo`; parsed, because an older host does not send it. */
 const hostPolicyInfoSchema = z.object({
   mdmFingerprint: z.string().nullable(),
   mdmSource: z.string().nullable(),
@@ -90,7 +81,6 @@ export type HostPolicyInfo = z.infer<typeof hostPolicyInfoSchema>
 
 export interface PolicyShowDeps {
   readInstalled(): Promise<MdmPolicy | null>
-  /** The running host's report, or null when the host does not report policy. Throws when no host runs. */
   readHost(): Promise<HostPolicyInfo | null>
 }
 
@@ -105,7 +95,6 @@ export function systemPolicyShowDeps(paths: RuntimePaths): PolicyShowDeps {
   }
 }
 
-/** Prints the installed MDM policy and what the running host enforces. Returns the exit code. */
 export async function showPolicy(deps: PolicyShowDeps, log: Log): Promise<number> {
   let installed: MdmPolicy | null
   let exitCode = 0

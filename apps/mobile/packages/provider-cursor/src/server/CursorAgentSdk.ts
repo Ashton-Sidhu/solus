@@ -51,7 +51,6 @@ export function cursorSdkFailureMessage(error: CursorAgentSdkRunnerError): strin
     : `Cursor Agent SDK ${error.method} failed: ${reason}`;
 }
 
-// The SDK maps backend details to codes like PRO_USER_USAGE_LIMIT or RATE_LIMITED, without a status.
 const CURSOR_USAGE_LIMIT_CODE =
   /^(?:resource_exhausted|rate_limited(?:_changeable)?|\w*_usage_limit|\w*_rate_limit(?:_exceeded)?)$/i;
 
@@ -98,21 +97,13 @@ export interface CursorAgentSdkSendInput<Error> {
   readonly message: string | SDKUserMessage;
   readonly options?: Omit<SendOptions, "onDelta">;
   readonly onDelta?: (update: InteractionUpdate) => Effect.Effect<void, Error>;
-  /** Runs `agent.summarize()` instead, which takes no message or options. */
   readonly summarize?: boolean;
-  /** Runs `agent.resume()`: Cursor's ResumeAction from the latest checkpoint, with no message. */
   readonly resume?: boolean;
-  /**
-   * Runs, in order, when a background shell this agent starts from now on starts and when it
-   * ends, which is often long after the run.
-   */
   readonly onBackgroundShell?: (event: CursorBackgroundShellEvent) => Effect.Effect<void>;
-  /** Runs as the SDK enters each slow step of preparing the run, before the run starts. */
   readonly onStartupPhase?: (phase: string) => Effect.Effect<void>;
 }
 
 interface CursorBackgroundShellRef {
-  /** The shell id Cursor gave the agent. */
   readonly id: string;
   readonly pid: number | undefined;
   readonly command: string;
@@ -122,10 +113,8 @@ export type CursorBackgroundShellEvent =
   | (CursorBackgroundShellRef & { readonly type: "started"; readonly stop: () => void })
   | (CursorBackgroundShellRef & {
       readonly type: "ended";
-      /** Killed by the agent or by `stop`, rather than exiting by itself. */
       readonly stopped: boolean;
       readonly exitCode: number | undefined;
-      /** The file Cursor logs the shell's output to. */
       readonly outputPath: string | undefined;
     });
 
@@ -134,7 +123,6 @@ export interface CursorAgentSdkRun {
   readonly agentId: string;
   readonly wait: Effect.Effect<RunResult, CursorAgentSdkRunnerError>;
   readonly cancel: Effect.Effect<void, CursorAgentSdkRunnerError>;
-  /** Absent on test doubles that never steer. The live runner always sets it. */
   readonly steer?: (text: string) => Effect.Effect<SteerAckOutcome, CursorAgentSdkRunnerError>;
 }
 
@@ -143,7 +131,6 @@ export interface CursorContextUsage {
   readonly maxTokens: number;
 }
 
-// The SDK types a checkpoint as `unknown`; Cursor keeps the conversation's context fill on it.
 const CursorCheckpoint = Schema.Struct({
   tokenDetails: Schema.Struct({ usedTokens: NonNegativeInt, maxTokens: NonNegativeInt }),
 });
@@ -155,22 +142,12 @@ export interface CursorAgentSdkSession {
     input: CursorAgentSdkSendInput<Error>,
   ) => Effect.Effect<CursorAgentSdkRun, CursorAgentSdkRunnerError>;
   readonly listMessages: Effect.Effect<ReadonlyArray<AgentMessage>, CursorAgentSdkRunnerError>;
-  /** Context fill at the latest checkpoint, if Cursor saved one. Absent on test doubles. */
   readonly readContextUsage?: Effect.Effect<
     CursorContextUsage | undefined,
     CursorAgentSdkRunnerError
   >;
-  /**
-   * Whether a run (the latest when omitted) saved a checkpoint of its own. Cursor keeps a stopped
-   * run only from its first checkpoint on; before that the conversation lacks the run's request.
-   */
   readonly runCheckpointed?: (runId?: string) => Effect.Effect<boolean, CursorAgentSdkRunnerError>;
-  /**
-   * Rewinds the conversation to just before the run after `runId`, as `cursor-agent` /rewind does.
-   * The open agent keeps its old conversation in memory, so reopen it before the next send.
-   */
   readonly rewindAfterRun?: (runId: string) => Effect.Effect<void, CursorAgentSdkRunnerError>;
-  /** False once an out-of-process worker has terminated or started closing; absent on in-process sessions. */
   readonly isAlive?: () => boolean;
   readonly close: Effect.Effect<void, CursorAgentSdkRunnerError>;
 }
@@ -190,7 +167,6 @@ export class CursorAgentSdkRunner extends Context.Service<
       input: CursorAgentSdkOpenInput,
     ) => Effect.Effect<CursorAgentSdkSession, CursorAgentSdkRunnerError>;
     readonly assertComplete: Effect.Effect<void, CursorAgentSdkRunnerError>;
-    /** Absent on in-process test doubles; the out-of-process runner provides it. */
     readonly textGenerate?: (
       input: CursorAgentSdkTextGenerateInput,
     ) => Effect.Effect<RunResult, CursorAgentSdkRunnerError>;
@@ -466,8 +442,7 @@ interface CursorShellStreamOutput {
   };
 }
 
-// The SDK reports shell-output-delta only for user-started shell commands, so
-// patches/@cursor__sdk@1.2.0.patch publishes agent shell output on this hook.
+
 const SHELL_STREAM_OUTPUT_HOOK = Symbol.for("@cursor/sdk.shellStreamOutput");
 const shellStreamListeners = new Set<(output: CursorShellStreamOutput) => void>();
 
@@ -501,8 +476,7 @@ function isDisposableCursorLocalStore(value: unknown): value is DisposableCursor
   );
 }
 
-// T3 persists its own event log and never tails SDK run_events; skipping per-delta SQLite
-// run_events writes avoids synchronous BEGIN IMMEDIATE write locks and multi-GB index.db bloat.
+
 export function withNoopCursorRunEvents(store: CursorLocalStore): CursorLocalStore {
   if (
     typeof store !== "object" ||
@@ -553,8 +527,7 @@ interface CursorBackgroundShell {
   };
 }
 
-// The SDK names no step while it prepares a run, which can take minutes, so the @cursor/sdk patch
-// calls this hook as it enters each one. The hook is global: async context finds the send.
+
 const STARTUP_PHASE_HOOK = Symbol.for("@cursor/sdk.startupPhase");
 const startupPhaseListener = new NodeAsyncHooks.AsyncLocalStorage<(phase: string) => void>();
 
@@ -566,8 +539,7 @@ function listeningForStartupPhases<A>(listener: (phase: string) => void, start: 
   return startupPhaseListener.run(listener, start);
 }
 
-// The SDK kills an agent's background shells when its run ends and reports their exit to no one.
-// The @cursor/sdk patch offers each new one to this hook; true keeps it past the run.
+
 const BACKGROUND_SHELL_HOOK = Symbol.for("@cursor/sdk.backgroundShell");
 const backgroundShellListeners = new Map<string, (event: CursorBackgroundShellEvent) => void>();
 
@@ -605,7 +577,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
 ) {
   const sdk = yield* CursorSdk.CursorSdk;
 
-  // Prime with cursorsandbox before any Full access run; the SDK caches sandbox support per process.
   const sandboxSupportPrimeStarted = yield* Ref.make(false);
   const sandboxSupportPrimed = yield* Deferred.make<void>();
   const primeCursorSandboxSupport = Effect.fn("CursorAgentSdkRunner.primeSandboxSupport")(
@@ -634,8 +605,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
     },
   );
 
-  // Ref-count one SqliteLocalAgentStore per workspace so concurrent sessions share a single
-  // index.db handle while still disposing handles, page caches, and FDs once the last one closes.
   interface WorkspaceStoreLease {
     readonly store: DisposableCursorLocalStore;
     readonly wrapped: CursorLocalStore;
@@ -710,7 +679,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
         },
       });
 
-      // Cursor uses cwd for both execution and store lookup; a moved thread keeps its original store.
       const cwd =
         typeof input.options.local?.cwd === "string"
           ? input.options.local.cwd
@@ -885,8 +853,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
               (error) =>
                 Effect.gen(function* () {
                   abandonedRunRecoveryAvailable = false;
-                  // Local stores list runs oldest first, so the active run is on the
-                  // last page and every page has to be read to reach it.
                   let activeRun: Run | undefined;
                   let cursor: string | undefined;
                   do {
@@ -1074,7 +1040,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
         }).pipe(
           Effect.map((checkpoint) => {
             const usage = Option.getOrUndefined(decodeCursorCheckpoint(checkpoint))?.tokenDetails;
-            // An unset protobuf message reads as zeros.
             return usage === undefined || usage.maxTokens === 0 ? undefined : usage;
           }),
         ),
@@ -1151,8 +1116,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
                   if (!(bytes instanceof Uint8Array)) {
                     throw new Error(`Cursor checkpoint ${anchor} is missing.`);
                   }
-                  // Checkpoints are content-addressed, so re-saving the anchor's bytes moves the
-                  // agent's head back to that exact root, like cursor-agent's latestRootBlobId reset.
                   await checkpointStore.saveCheckpoint(agent.agentId, { toBinary: () => bytes });
                 },
                 catch: (cause) => runnerError(cause, "agent.rewind"),
@@ -1170,7 +1133,6 @@ export const makeCursorAgentSdkRunner = Effect.fn("makeCursorAgentSdkRunner")(fu
           Effect.andThen(
             Effect.try({
               try: () => {
-                // A resumed session may already listen for this agent.
                 if (backgroundShellListeners.get(agent.agentId) === shellListener) {
                   backgroundShellListeners.delete(agent.agentId);
                 }

@@ -1,5 +1,4 @@
-// A stand-in for the Atlassian CLI binary in unit tests. The first argument
-// picks what it does; each answer has the shape the real `twg` 1.4.8 gives.
+
 import { appendFileSync, writeFileSync } from 'node:fs'
 
 const [mode, ...rest] = process.argv.slice(2)
@@ -28,7 +27,6 @@ switch (mode) {
     process.stdout.write(JSON.stringify(rest))
     break
   case 'hang':
-    // Writes its PID so the test can see that the process is gone.
     writeFileSync(rest[0], String(process.pid))
     setInterval(() => {}, 1000)
     break

@@ -5,7 +5,6 @@ export { RunningServers, runningServerTunnelUrl } from './running-servers/runnin
 export type { RunningServersScope, RunningServersSource, RunningServersStoreState } from './running-servers/controller'
 export type { RunningServersRow } from './running-servers/running-servers'
 
-/** Keep the working folder first, using the current checkout of every session folder. */
 export function runningServerFolderPaths(
   workingDirectory: string | null | undefined,
   folders: readonly { path: string; granted: boolean }[] = [],

@@ -9,40 +9,23 @@ import { hosts, serversStore } from '../../contexts'
 import { isMissingIdentityFile, sshAddOutcome, sshAddRequest } from './lib/add-over-ssh'
 import { messageFor } from './lib/setup-rpc'
 
-/** `form` waits on the person; `running` waits on the host; `done` shows the result. */
 export type AddOverSshPhase = 'form' | 'running' | 'done'
 
-/**
- * "Add a machine over SSH" for a machine that was not discovered (docs/plans/host-routes.md
- * D6). The SSH runs on this client's own machine when it has one (the desktop), else on
- * the host the client is connected to (web): that host holds the SSH keys and the forward.
- * The form is the SSH tab of the add-host dialog, which `serversStore` opens and closes.
- */
 class AddOverSshStore {
   sshTarget = $state('')
   identityFile = $state('')
   password = $state('')
   phase = $state<AddOverSshPhase>('form')
-  /** The steps of the add in flight, as the host reports them. */
   progress = $state<SshAddProgress[]>([])
-  /** The inline error of the form, or empty. */
   error = $state('')
-  /** What the add did, once it is done. */
   resultMessage = $state('')
-  /** SSH refused the key, so the password field is the next thing to fill. */
   isPasswordRequested = $state(false)
-  /** The host has no file at the identity file path: the message shows at that field. */
   identityFileError = $state('')
-  /** Other users can read the key, so SSH refuses it. Fix permissions sends the same add with the fix. */
   keyPermissions = $state<{ identityFile: string; message: string } | null>(null)
-  /** Bumped per attempt so an answer to a closed or superseded attempt is dropped. */
   private attempt = 0
-  /** The host a host's own settings page named; null for this client's default. */
   private chosenHostId = $state<string | null>(null)
-  /** The draft belongs to the open dialog. False after a close, so the next open starts clean. */
   private hasDraft = false
 
-  /** The host the SSH runs on, or null when this client has no host. */
   get sshHostId(): string | null {
     return this.chosenHostId ?? (hosts.device ?? hosts.runOn)?.id ?? null
   }
@@ -52,13 +35,11 @@ class AddOverSshStore {
     return (hostId && serversStore.hostFor(hostId)?.label) || 'the connected host'
   }
 
-  /** Why a password cannot go to the host that runs SSH; empty when it can. */
   get passwordIssue(): string {
     const hostId = this.sshHostId
     return hostId && !serverConnections.hasEncryptedConnection(hostId) ? unencryptedPasswordMessage(this.sshHostName) : ''
   }
 
-  /** The add as a setup card, once it has started; null before. */
   get statusCard(): StatusCardState | null {
     if (this.progress.length === 0 && this.phase !== 'running') return null
     return sshAddStatusCard(this.progress, {
@@ -73,18 +54,15 @@ class AddOverSshStore {
     return this.phase === 'form' && !!this.sshTarget.trim() && !!this.sshHostId
   }
 
-  /** Opens the add-host dialog on its SSH tab. `sshHostId` names the host that runs the SSH and holds the forward; omitted, this client's default. */
   open(sshHostId: string | null = null): void {
     this.startDraft(sshHostId)
     serversStore.openAddServer('', 'ssh')
   }
 
-  /** The dialog switched to the SSH tab: keep the draft of this open, or start one. */
   ensureDraft(): void {
     if (!this.hasDraft) this.startDraft(null)
   }
 
-  /** The dialog closed. An add in flight still lands: the host finishes it, and its host is saved. */
   releaseDraft(): void {
     this.hasDraft = false
     this.password = ''
@@ -106,7 +84,6 @@ class AddOverSshStore {
     this.keyPermissions = null
   }
 
-  /** `fixIdentityFilePermissions`: the person chose Fix permissions for the key of this add. */
   async submit(fixIdentityFilePermissions = false): Promise<void> {
     const hostId = this.sshHostId
     if (!this.canSubmit || !hostId) return
@@ -143,7 +120,6 @@ class AddOverSshStore {
     }
   }
 
-  /** Shows what one answer of the host means: the result, a password to ask for, a key to fix, or an error. */
   private async settle(result: SshAddResult, hostId: string): Promise<void> {
     const outcome = sshAddOutcome(result, {
       sshHostIsThisMachine: hostId === hosts.device?.id,
@@ -151,14 +127,12 @@ class AddOverSshStore {
     })
     switch (outcome.kind) {
       case 'save-forwarded':
-        // Narrowed by the outcome: only a forwarded answer is saved here.
         if (result.status === 'forwarded') await serversStore.savePairedServer(serverFromSshAdd(result, null))
         break
       case 'ask-password':
         this.isPasswordRequested = true
         break
       case 'key-permissions':
-        // Nothing was sent: the form offers Fix permissions, then the same add again.
         this.keyPermissions = { identityFile: outcome.identityFile, message: outcome.message }
         this.phase = 'form'
         return
@@ -172,14 +146,12 @@ class AddOverSshStore {
     this.phase = 'form'
   }
 
-  /** The host checks the key before SSH runs, so a missing key is the message of the key's field. */
   private showFailure(message: string): void {
     if (this.identityFile.trim() && isMissingIdentityFile(message)) this.identityFileError = message
     else this.error = message
     this.phase = 'form'
   }
 
-  /** The same add again, with the host's fix of the key first: one request. */
   async fixKeyPermissions(): Promise<void> {
     if (!this.keyPermissions || this.phase !== 'form') return
     await this.submit(true)

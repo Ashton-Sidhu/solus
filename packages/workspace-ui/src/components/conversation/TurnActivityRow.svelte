@@ -24,38 +24,18 @@
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
 
-  /**
-   * §16 — one row per turn, and never two. The live row and the summary row are
-   * the same row: it rewrites itself in place when the turn ends, so a running
-   * indicator and a finished summary can never appear stacked. §17's failure is
-   * the one ending it takes on itself, keeping the row's geometry and adding the
-   * complete error, retry context, and one button.
-   *
-   * A stop and a no-reply are not endings this row describes — they are events
-   * that closed the turn, and TurnEndDivider reports them after the turn's
-   * content. So the row keeps summarising and disclosing the work either way:
-   * being stopped never costs the reader the transcript of what ran.
-   */
   interface Props {
     turn: Turn;
-    /** This turn is the tail of the transcript and the session is still on it. */
     live: boolean;
-    /** Session lifecycle label while no tool is reporting more specific work. */
     activityLabel?: string;
-    /** The setup step that runs now. It speaks before the lifecycle label. */
     setupLabel?: string;
     providerStartup?: ProviderStartup | null;
     turnStart?: TurnStartKind | null;
     expanded: boolean;
-    /** A command this turn launched into the background and is still running.
-     *  This row owns the spinner whenever the turn's tail is not a tool group —
-     *  which is the usual shape once the agent has replied and gone quiet. */
     backgroundWait?: BackgroundWait | null;
-    /** Retries past the first; printed on the rail beside the run time. */
     attempt?: number;
     onToggle: () => void;
     onRetry?: () => void;
-    /** The outputs strip of the folded turn. */
     strip?: Snippet;
   }
 
@@ -74,27 +54,16 @@
     strip,
   }: Props = $props();
 
-  // Three states, because a stop and a no-reply say nothing about the work the
-  // row reports — the run did what it did, and then it was cut short. Their
-  // divider states the ending below, in the order the two things happened.
   const rowState = $derived(
     live ? "live" : turn.end?.kind === "failed" ? "failed" : "done",
   );
-  // The error is part of the failed row now, not hidden detail. Only actual
-  // activity beneath the row earns a disclosure caret.
   const canExpand = $derived(hasVisibleTurnBody(turn));
   const kinds = $derived(activityKinds(turn.tools));
 
-  // A running sub-agent is a wait, not the row's subject — `backgroundWait`
-  // names it.
   const runningTool = $derived(
     turn.tools.find((t) => t.toolStatus === "running" && !t.subMessages),
   );
-  // A request in flight with nothing back yet is waiting, not working — §12's
-  // distinction survives the merge into this row: dots, not a spinner, and the
-  // label holds still because nothing is happening.
   const waiting = $derived(live && !runningTool);
-  // The agent's own logo while it starts; Replay has none, so it keeps the dots.
   const startupMark = $derived(providerMark(providerStartup?.provider));
 
   let now = $state(Date.now());
@@ -114,9 +83,6 @@
     durationMs === null ? "" : formatActivityDuration(durationMs),
   );
 
-  // The background wait is this row's last answer, not its first: a running
-  // foreground tool is the more immediate thing to say. So it speaks in the
-  // gaps — exactly where the row used to claim it was planning.
   const showsBackgroundWait = $derived(
     live &&
       !runningTool &&
@@ -162,8 +128,6 @@
     return paths.size;
   });
 
-  // §17 — the same words on whichever surface fired, so there is one retry
-  // pattern to learn.
   const RETRY_LABEL = "Retry from your message";
 </script>
 
@@ -212,9 +176,6 @@
     {:else if rowState === "done"}
       Worked{duration ? " for " : ""}<span class="turn-figure">{duration}</span>
     {:else}
-      <!-- The error belongs inside this failed surface; the disclosure only
-           controls visible activity that led to it. Retry semantics already
-           live on the button, so the card does not repeat them. -->
       <span class="turn-lines">
         <span class="turn-ended-label">Failed</span>
         {#if turn.end?.detail}
@@ -229,7 +190,6 @@
     {/if}
   {/snippet}
 
-  <!-- §16 — the rail counts, it never narrates. -->
   {#snippet rail()}
     {#if attempt > 1}
       <span>attempt {attempt}</span>
@@ -241,7 +201,6 @@
 </ActivityRow>
 
 <style>
-  /* The duration is the one figure worth scanning in a finished turn. */
   .turn-figure {
     color: var(--solus-text-primary);
   }
@@ -272,8 +231,6 @@
     text-wrap: pretty;
   }
 
-  /* §17's other surface takes the same ghost control as the divider's, sized for
-     the row's action slot. */
   .turn-action {
     display: inline-flex;
     flex-shrink: 0;

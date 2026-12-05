@@ -8,8 +8,6 @@ function readConfig(cwd: string, key: string): Promise<string> {
   })
 }
 
-/** Find a published tip using the local remote-tracking refs. Branch deletion
- * can remove its pushRemote config, so check all remotes. */
 export async function findPublishedWorktreeRef(cwd: string, branch: string): Promise<string | null> {
   const [remoteList, branchPushRemote, defaultPushRemote] = await Promise.all([
     runAsync('git', ['remote'], cwd),
@@ -22,7 +20,6 @@ export async function findPublishedWorktreeRef(cwd: string, branch: string): Pro
     if (!remotes.delete(remote)) continue
     const prefix = `refs/remotes/${remote}/`
     candidates.add(prefix + branch)
-    // A remote-qualified local name can be published without that remote's prefix.
     if (branch.startsWith(`${remote}/`)) candidates.add(prefix + branch.slice(remote.length + 1))
   }
   if (!candidates.size) return null
@@ -35,7 +32,6 @@ export async function findPublishedWorktreeRef(cwd: string, branch: string): Pro
   }
   if (!commitsByRef.size) return null
 
-  // Drop tips already contained in another tip before applying remote and name priority.
   const commits = [...new Set(commitsByRef.values())]
   const independent = commits.length === 1 ? commits : (await runAsync('git', ['merge-base', '--independent', ...commits], cwd)).split('\n')
   const tips = new Set(independent)

@@ -37,12 +37,6 @@
     type SidebarTooltipItemId,
   } from "./lib/sidebar-row-hover";
 
-  /**
-   * What a session row shows under the pointer, in the Session rows dialog:
-   * its hover actions and the lines of its tooltip, each a lane of the items
-   * that show, in order, and a lane of the hidden ones. The preview's rows
-   * show both on hover.
-   */
   const settings = getSettingsContext();
   const actions = $derived(sidebarRowActionsOf(settings.sidebarRowActions));
   const tooltipItems = $derived(sidebarTooltipItemsOf(settings.sidebarTooltipItems));

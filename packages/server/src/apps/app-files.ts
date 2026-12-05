@@ -7,13 +7,6 @@ import { countFiles, deleteFile, insertFile, listFiles, loadFile, type AppFileRe
 import { emitAppActivity, emitAppDataChanged } from './app-events'
 import type { AppStorage, StoredValue } from './app-storage'
 
-/**
- * App files (docs/plans/apps.md §4.3): the files an app holds. A record names
- * each one; its bytes are in the app's `blobs/` folder by the record's id, so
- * no name a person gave is a path on the host. A UI sends a file in parts
- * through its bridge, because one call is small on every transport. The
- * backend writes a file itself and then asks for its record (`add`).
- */
 
 const UPLOAD_IDLE_MS = 10 * 60_000
 const MAX_NAME_LENGTH = 255
@@ -38,7 +31,6 @@ interface Upload {
   timer: ReturnType<typeof setTimeout>
 }
 
-/** A name as a record keeps it: the last segment of what was given, with no control character. */
 function cleanName(name: string): string {
   const base = name.replaceAll('\\', '/').split('/').pop() ?? ''
   const cleaned = [...base].filter((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127).join('').trim().slice(0, MAX_NAME_LENGTH)
@@ -69,7 +61,6 @@ export class AppFiles {
     return record ? viewOf(record) : null
   }
 
-  /** One call of a UI on the app's files (§5). `by` is the kind of the caller: a person in a UI here. */
   async call(appId: string, operation: AppFileOperation, input: StoredValue, by: AppCallerKind): Promise<StoredValue> {
     switch (operation) {
       case 'begin': return this.begin(appId, beginSchema.parse(input))
@@ -83,7 +74,6 @@ export class AppFiles {
     }
   }
 
-  /** The record of a file the backend wrote itself into `blobs/<id>`. */
   async add(appId: string, input: StoredValue, by: AppCallerKind): Promise<AppFileView> {
     const file = addSchema.parse(input)
     if (!ID.test(file.id)) throw new Error('This is not the id of an app file.')
@@ -104,7 +94,6 @@ export class AppFiles {
     this.changed(appId)
   }
 
-  /** Stops every upload in progress: the host stops. */
   dispose(): void {
     for (const uploadId of this.uploads.keys()) void this.abandon(uploadId)
   }
@@ -120,7 +109,6 @@ export class AppFiles {
     return viewOf(record)
   }
 
-  /** A UI that lists the files reads again, and so does the Files section of the Manage page. */
   private changed(appId: string): void {
     emitAppDataChanged(appId)
     emitAppActivity(appId, 'files')

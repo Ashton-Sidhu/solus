@@ -1,4 +1,3 @@
-/** Use Settings' viewport-sized focus boundary without changing toast offsets. */
 class ToastSurface {
   target = $state<HTMLElement | null>(null)
 

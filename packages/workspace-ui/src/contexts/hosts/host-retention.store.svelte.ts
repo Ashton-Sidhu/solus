@@ -2,7 +2,6 @@ import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { settingsSyncStore } from '../app/settings-sync.store.svelte'
 
-/** The host config keys that hold a number of days to keep something. */
 type RetentionKey = 'archivedAutomationRetentionDays' | 'unfiledRecordingRetentionDays'
 
 interface RetentionState {
@@ -16,7 +15,6 @@ export class HostRetentionStore {
   states = new SvelteMap<string, RetentionState>()
   private watches = new Map<string, { count: number; stop: () => void }>()
 
-  /** `subject` names what is kept, for errors: "archive retention". */
   constructor(private readonly key: RetentionKey, private readonly subject: string) {}
 
   watch(serverId: string): () => void {

@@ -1,7 +1,6 @@
 import type { ProviderDriverKind, ServerProviderCompatibilityAdvisory } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-/** Rates a detected provider version against the host's compatibility policy. */
 export type ProviderCompatibilityLookup = (
   driver: ProviderDriverKind,
   version: string,
@@ -9,7 +8,6 @@ export type ProviderCompatibilityLookup = (
 
 export const noCompatibilityPolicy: ProviderCompatibilityLookup = () => Effect.undefined;
 
-/** The one message for a version the policy rates `broken`; `action` names how it is updated. */
 export function brokenVersionDetail(input: {
   readonly name: string;
   readonly version: string;

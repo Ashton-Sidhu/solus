@@ -1,8 +1,6 @@
 import { createLowlight } from "lowlight";
-// Curated grammar set instead of lowlight's full `common` bundle (~37 langs).
-// These cover the languages that actually show up in chat, plans, and docs;
-// trimming the set cuts bundle weight, registration cost, and resident grammar
-// memory for every surface that highlights code.
+
+
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
 import cpp from "highlight.js/lib/languages/cpp";

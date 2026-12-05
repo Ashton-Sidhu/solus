@@ -25,7 +25,6 @@ interface UpdateServiceDeps {
   now?: () => number
 }
 
-/** Schedules host checks and publishes each agent module's status. */
 export class UpdateStatusService {
   readonly status: HostUpdateStatus
   readonly agents: Readonly<Record<SetupAgent, AgentSoftware>>
@@ -104,14 +103,12 @@ export class UpdateStatusService {
     return this.pending
   }
 
-  /** Refresh the target before installation, independent of provider checks and the manual check limit. */
   refreshServer(): Promise<void> {
     if (!this.canCheck() || this.deps.install === 'desktop' || this.deps.install === 'source') return Promise.resolve()
     if (!this.pendingServerCheck) this.pendingServerCheck = this.checkHost().finally(() => { this.pendingServerCheck = null })
     return this.pendingServerCheck
   }
 
-  /** A changed model list can require a newer agent before the next schedule. */
   async refreshProviders(): Promise<void> {
     if (!this.canCheck()) return
     await Promise.all(Object.values(this.agents).map((agent) => agent.check()))

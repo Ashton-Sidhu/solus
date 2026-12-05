@@ -2,16 +2,6 @@
   import type { Snippet } from "svelte";
   import type { ListSelection } from "./list-selection.svelte";
 
-  /**
-   * The bar that floats over a list while a selection is held: the count, Clear,
-   * and the page's own actions.
-   * ── The record rung (`@max-[30rem]/pane`) ──
-   * One line of controls is a desktop pill. At 393px it was wider than the pane,
-   * so it clipped at both edges and painted over the row underneath with no
-   * inset for the home indicator. The ladder: the count and Clear take a line of
-   * their own, and the actions wrap rather than clip. A control that does not
-   * fit gets its own line; it never loses its label.
-   */
   interface Props {
     selection: ListSelection;
     children: Snippet;
@@ -27,9 +17,6 @@
     role="toolbar"
     aria-label="Bulk actions"
   >
-    <!-- `contents` keeps the wide pill one flat line; at the rung this
-         becomes the header line, with Clear held to the right by the
-         `order-last` that also puts it at the end of the pill. -->
     <div
       class="contents @max-[30rem]/pane:flex @max-[30rem]/pane:items-center @max-[30rem]/pane:justify-between"
     >

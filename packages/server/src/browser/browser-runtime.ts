@@ -9,11 +9,9 @@ import { browserWebviewHost } from './surface-driver'
 
 interface BrowserRuntime {
   cli: string
-  /** Launch once. No `executablePath` means Playwright's own Chromium. */
   verify(executablePath?: string): Promise<void>
 }
 
-/** The part of `PinnedChromium` the installer uses. */
 interface PinnedBrowser {
   version: string
   installed(): string | null
@@ -23,7 +21,6 @@ interface PinnedBrowser {
 interface BrowserRuntimeDeps {
   native(): boolean
   load(): Promise<BrowserRuntime | null>
-  /** Null where Chrome for Testing has no build for this host. */
   pinned: PinnedBrowser | null
   run(command: string, args: string[]): Promise<void>
   platform: string
@@ -77,7 +74,6 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
-/** One job per host, independent of RPC timeouts and client connections. */
 export class BrowserRuntimeInstaller {
   private state: BrowserRuntimeStatus | null = null
   private checking: Promise<BrowserRuntimeStatus> | null = null
@@ -116,13 +112,11 @@ export class BrowserRuntimeInstaller {
         await runtime.verify()
         return { phase: 'ready', message: 'Chromium is ready on this host.' }
       }
-      // Playwright's own Chromium does not count: it trusts revoked CAs (pinned-chromium.ts).
       const executable = pinned.installed()
       if (!executable) throw new Error('The pinned Chromium is not installed.')
       await runtime.verify(executable)
       return { phase: 'ready', message: `Chromium ${pinned.version} is ready on this host.` }
     } catch {
-      // Keep the last install failure so a reconnect explains what went wrong.
       return this.state?.phase === 'failed' ? { ...this.state } : {
         phase: 'missing', message: 'Install Chromium to view browser pages from this host.',
       }
@@ -157,7 +151,6 @@ export class BrowserRuntimeInstaller {
         this.state = { phase: 'installing', message: `Downloading Chromium ${pinned.version}…` }
         executable = await pinned.ensure()
       }
-      // The pinned build needs Playwright's Linux libraries, not its browser.
       manualCommand = pinned
         ? `${quote(this.deps.node)} ${quote(runtime.cli)} install-deps chromium`
         : withPath(`${quote(this.deps.node)} ${quote(runtime.cli)} install --with-deps chromium`)
@@ -175,7 +168,6 @@ export class BrowserRuntimeInstaller {
           if (this.deps.platform !== 'linux') throw error
           this.state = { phase: 'installing', message: 'Installing Linux browser libraries…' }
           const args = [runtime.cli, 'install-deps', 'chromium']
-          // Never open a password prompt on the host's invisible stdin.
           if (this.deps.isRoot) await this.deps.run(this.deps.node, args)
           else await this.deps.run('sudo', ['-n', '--', this.deps.node, ...args])
           await runtime.verify(executable)

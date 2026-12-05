@@ -208,7 +208,6 @@ export interface MuseAdapterV2Options {
   readonly createHost?: typeof createMuseSdkHost;
   readonly requestTimeoutMs?: number;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
-  /** Receives every account-wide usage report, whichever session's host sent it. */
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
   readonly continuationRequests?: {
     readonly offer: (
@@ -256,7 +255,6 @@ interface PendingRequest {
   shown: boolean;
 }
 
-// Muse 1.4.4 cannot read/subscribe to inline child sessions; retain prompt, root status, and result here.
 interface ChildContext {
   readonly childSessionId: string;
   readonly childThreadId: ThreadId;
@@ -272,7 +270,6 @@ const nativeRef = (nativeId: string) => ({
   nativeId,
   strength: "strong" as const,
 });
-/** The roster lists a child under its turn item's native id, so readers can pair the two. */
 const backgroundTaskId = (item: MuseItem) =>
   item.kind === "subagent" ? item.childSessionId || item.subagentId || item.itemId : item.itemId;
 const recordSchema = Schema.Record(Schema.String, Schema.Unknown);
@@ -285,7 +282,6 @@ const INFORMATIONAL_NOTIFICATIONS = new Set([
   "usage/changed",
 ]);
 const TOOLS_WITH_NATIVE_ROWS = new Set(["write_todos", "request_user_input", "workflow"]);
-// Reminder children and other runtime items can start while the model is still retrying.
 const MODEL_OUTPUT_KINDS = new Set(["agentMessage", "reasoning", "toolCall"]);
 const responseAnswerSchema = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 
@@ -320,7 +316,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Muse Code does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
-      // Native realpath also corrects filesystem case, which Muse validates.
       const requestedCwd = input.runtimePolicy.cwd ?? providerHost.paths.cwd;
       const cwd = yield* museCanonicalPath(requestedCwd);
       const workspaceRoot = yield* museWorkspaceRoot(cwd);
@@ -352,7 +347,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       let hostEpoch = 0;
       let closed = false;
       let broken = false;
-      // Only idle host failures can be retried on this runtime.
       let relaunchable = false;
       let nativeSessionId: string | undefined;
       let thread: OrchestrationV2ProviderThread | undefined;
@@ -412,7 +406,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         }).pipe(
           Effect.timeout(options.requestTimeoutMs ?? 30_000),
           Effect.catchTags({
-            // The enclosing operation owns the span for this inline handler.
             TimeoutError: Effect.fnUntraced(function* (cause) {
               yield* eventPermit.withPermits(1)(failHost(cause));
               return yield* protocolError(`Muse ${method} timed out; its host was closed`, cause);
@@ -426,7 +419,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         session = {
           ...session,
           status,
-          // lastError is the thread banner, so it gets the failure item's bounded, redacted text.
           lastError:
             lastError === null ? null : makeProviderFailure({ message: lastError }).message,
           updatedAt: yield* DateTime.now,
@@ -507,7 +499,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               nodeId: turn.input.rootNodeId,
               itemOrdinal: base.ordinal,
               failure: makeProviderFailure({
-                // Clients show only the failure message, so a waiting row carries its delay.
                 message:
                   status === "running"
                     ? `${row.cause}. Retrying in ${formatDuration(row.retry.retryDelayMs ?? 0)}.`
@@ -520,12 +511,10 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               status,
               updatedAt: time,
             }),
-            // The shared helper keys one row per turn; a long Muse turn can retry several times.
             id: base.id,
           },
         });
       });
-      // Muse sends no recovered event, so model output or the turn's end closes open retry rows.
       const settleRetries = Effect.fnUntraced(function* (
         turn: ActiveTurn,
         status: "completed" | "interrupted",
@@ -789,7 +778,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         item: MuseItem,
         terminal?: OrchestrationV2TurnItem["status"],
       ) {
-        // Muse's skill-reminder child runs on every model step; it is housekeeping, not work.
         if (item.kind === "userMessage" || item.kind === "reminderChild") return;
         if (
           item.kind === "toolCall" &&
@@ -815,8 +803,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                     : "failed",
             });
           const running = observedChildren.has(item.itemId);
-          // Muse reveals a subagent's ids over several revisions, so a running child is
-          // relisted whenever the id its turn item carries moves.
           const listed = thread?.pendingBackgroundTasks?.some(
             (task) => task.taskId === backgroundTaskId(item),
           );
@@ -907,7 +893,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         for (const [index, child] of [...latest.values()].entries()) {
           const time = yield* DateTime.now;
           const base = baseItem(turn, `${item.itemId}:agent:${child.childId}`, time);
-          // Muse marks a failed attempt with `failureKind`, even when its terminal is `completed`.
           const status: OrchestrationV2TurnItemStatus =
             child.terminal === "completed" && child.failureKind === undefined
               ? "completed"
@@ -921,10 +906,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                       ? "pending"
                       : "running";
           const settled = status !== "running" && status !== "pending";
-          // Children are re-sent on every workflow change; keep each one's first end time.
           const endKey = `${item.itemId}:${child.childId}:${child.attempt}`;
           if (settled && !agentEndedAt.has(endKey)) agentEndedAt.set(endKey, time);
-          // Later revisions drop the label; keep the last one seen.
           if (child.label?.trim()) agentTitles.set(endKey, child.label.trim());
           const title = agentTitles.get(endKey) || `Agent ${index + 1}`;
           const result = child.failureReason ?? child.failureKind ?? null;
@@ -1059,7 +1042,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             yield* publishItem(turn, item, item.status === "inProgress" ? status : undefined);
         }
         turn.dirty.clear();
-        // A failed turn has its own failure row; its retry rows only record that retrying stopped.
         yield* settleRetries(turn, status === "completed" ? "completed" : "interrupted");
         for (const entry of pending.values())
           if (entry.request.providerTurnId !== null) yield* resolvePending(entry, "cancelled");
@@ -1141,7 +1123,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const failHost = Effect.fnUntraced(function* (cause: unknown) {
         if (closed || broken) return;
         hostEpoch++;
-        // Registration can replace the host while failure events are consumed.
         const failed = host;
         const turn = active;
         broken = true;
@@ -1176,7 +1157,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const approval = entry.native.value;
         const choice = decision && museApprovalChoices(approval).get(decision);
         if (!choice) return yield* protocolError("Muse did not offer this approval decision");
-        // Recorded first: Muse can settle the approval before it acknowledges the command.
         entry.response = { decision };
         yield* request("approval/decide", {
           approvalId: approval.approvalId,
@@ -1196,11 +1176,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         yield* emit({ type: "turn_item.updated", driver: MUSE_PROVIDER, turnItem: entry.item });
         yield* updateSession("waiting");
       });
-      /**
-       * A workflow child's approval is runless: the turn that started the workflow
-       * may end long before the child asks, and T3 keeps a runless request on the
-       * thread until Muse settles it.
-       */
       const publishRequest = Effect.fnUntraced(function* (native: PendingRequest["native"]) {
         const child = native.type === "approval" && native.value.subagentOrigin !== undefined;
         const turn = child ? undefined : active;
@@ -1326,7 +1301,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   required: true,
                 })),
               };
-        // Muse does not propagate allowAll to workflow children; T3 answers for them.
         const autoApprove = child && input.runtimePolicy.runtimeMode === "full-access";
         const entry: PendingRequest = {
           native,
@@ -1341,7 +1315,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           yield* decideApproval(entry, "accept").pipe(
             Effect.catch(() =>
               Effect.gen(function* () {
-                // Native updates may settle or replace this entry while the RPC is in flight.
                 if (!closed && !broken && pending.get(requestId) === entry)
                   yield* showRequest(entry);
               }).pipe(eventPermit.withPermits(1)),
@@ -1400,7 +1373,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       });
       const handleNotification = Effect.fnUntraced(function* (method: string, data: unknown) {
         const params = yield* decode(recordSchema, data);
-        // usage/changed is account-wide and carries no session ID.
         if (method === "usage/changed") {
           latestSubscriptionUsage = yield* decode(MuseSubscriptionUsage, params);
           if (options.onUsageLimits) {
@@ -1448,7 +1420,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             return;
           }
         }
-        // Child approvals use their own run IDs and can outlive turns; bypass turn routing.
         if (params.subagentOrigin !== undefined && method.startsWith("approval/"))
           return yield* handleRequestEvent(method, params, undefined);
         if (
@@ -1478,7 +1449,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               });
           }
         }
-        // Muse compacts the latest run, which can be the held wake; its compaction item ends this turn.
         if (
           wake &&
           active?.nativeId !== wake.nativeId &&
@@ -1557,7 +1527,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           case "turn/completed": {
             if (turn.compact) return;
             const result = yield* decode(MuseTurnCompleted, params);
-            // A joined Muse turn ending does not end this run; its own turn does.
             if (result.turnId !== turn.nativeId) break;
             if (result.usage) {
               const usage = result.usage;
@@ -1732,13 +1701,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             const retry = yield* decode(MuseRetryScheduled, params);
             const cause =
               retry.httpStatus === undefined ? retry.errorKind : `HTTP ${retry.httpStatus}`;
-            // A chain's first retry opens a row; its later attempts update that row.
             const index =
               retry.attempt > 1 ? turn.retries.findLastIndex((row) => row.method === method) : -1;
             const row: MuseRetryRow = {
               method,
               nativeId: turn.retries[index]?.nativeId ?? `retry:${retry.sourceRange.first.id}`,
-              // Muse counts the first request as attempt 1; T3 counts retries.
               retry: {
                 attempt: retry.attempt,
                 maxAttempts: Math.max(1, retry.maxAttempts - 1),
@@ -1804,13 +1771,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           threadId: input.threadId,
           env: environment,
         });
-        // Finalizers run in reverse order: reap detached work after closing the host.
         const scopeUnit = launch.unit;
         const stopScope =
           scopeUnit === undefined ? Effect.void : yield* Effect.cached(agentScope.stop(scopeUnit));
         yield* Scope.addFinalizer(scope, stopScope);
         const processExited = yield* Deferred.make<ProcessExit>();
-        // Observe raw exit before acquisition: inherited stdout can also block startup cleanup.
         yield* Deferred.await(processExited).pipe(Effect.andThen(stopScope), Effect.forkIn(scope));
         const created = yield* Effect.acquireRelease(
           createMuseSdkHostEffect(
@@ -1845,8 +1810,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 try: () => created.close(),
                 catch: (cause) => new MuseSdkError({ operation: "close", cause }),
               });
-              // SDK shutdown sends SIGKILL after 10s + 2s, but inherited pipes can
-              // keep its close promise pending. Let the scope reap those holders.
               yield* (
                 scopeUnit === undefined
                   ? close
@@ -1956,7 +1919,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           const config = mcpSession
             ? {
                 mcpServers: {
-                  // Muse's required default fails runs if T3 tools are unreachable; make them optional.
                   "t3-code": {
                     transport: "streamableHttp",
                     mode: "optional",
@@ -2174,7 +2136,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             lastRunOrdinal: turnInput.runOrdinal,
           });
           yield* updateSession("running");
-          // Compaction cannot join a running wake, so the wake stays held for its continuation.
           const held = compact ? undefined : wake;
           if (held) wake = undefined;
           if (continuation && !held) return yield* finish(turn, "completed");
@@ -2185,7 +2146,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         if (continuation) return;
         yield* Effect.gen(function* () {
           if (compact) {
-            // The turn's terminal reports a declined compaction; only a broken host fails the command.
             const declined = yield* request("session/compact", {}, true, nativeId).pipe(
               Effect.flatMap((value) => decode(MuseCompactResult, value)),
               Effect.map((result) =>
@@ -2221,7 +2181,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",
-                // Resumed sessions retain old roots; pin edits to the current checkouts.
                 workspaceRoots: [workspaceRoot, ...extraWorkspaceRoots],
                 ifBusy: "queue",
                 ...(effort ? { reasoningEffort: effort } : {}),
@@ -2299,7 +2258,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         providerSession: session,
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,
-        // A running workflow or a held Muse turn keeps the host: idle release must wait.
         hasPendingBackgroundWork: Effect.sync(
           () => observedChildren.size > 0 || wake !== undefined,
         ),
@@ -2383,7 +2341,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         interruptTurn: Effect.fn("MuseAdapter.interruptTurn")(
           function* (args) {
             const turn = active;
-            // Recovering an ended turn is done unless Muse still runs work Stop cannot end.
             if (
               !turn &&
               args.requestRuntimeRestart === true &&
@@ -2417,7 +2374,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               );
               return;
             }
-            // Muse runs a joined turn first, so Stop must end it too.
             for (const joined of turn.joined)
               yield* request("turn/interrupt", { turnId: joined }).pipe(Effect.ignore);
             yield* request("turn/interrupt", { turnId: turn.nativeId });
@@ -2511,7 +2467,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 }),
             ),
           ),
-        // Muse rejects completed-turn forks with InvalidCut; use portable handoff without rewinding.
         rollbackThread: (args) =>
           Effect.fail(
             new ProviderAdapter.ProviderAdapterRollbackThreadError({

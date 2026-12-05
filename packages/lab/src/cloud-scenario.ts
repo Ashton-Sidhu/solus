@@ -4,8 +4,6 @@ import { personaForHost } from './personas'
 import { scenario, type ScenarioContext, type ScenarioDefinition } from './scenario'
 import { bootLabSolusApi, createLabDatabase, type SolusApiEngine } from './solus-api'
 
-/** Resource permissions belong to the Solus API. Run their matrix on each database
- * engine, with every persona a member: the Solus API admits no host owner. */
 export function cloudScenario(name: string, run: (ctx: ScenarioContext) => Promise<void>): ScenarioDefinition {
   return scenario(name, async (parent) => {
     async function prove(engine: SolusApiEngine, databaseUrl?: string): Promise<void> {

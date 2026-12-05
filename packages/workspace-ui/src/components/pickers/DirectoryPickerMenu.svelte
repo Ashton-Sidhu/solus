@@ -16,11 +16,8 @@
   interface Props {
     x: number;
     y: number;
-    /** The row the menu opened on; null when it opened on the folder itself. */
     entry: DirectoryEntry | null;
-    /** Set when the browsed host is this machine, so a file manager can show it. */
     fileManagerName: string | null;
-    /** The picker's own layer. The body sits under it, so a menu there opens hidden. */
     portalTarget: HTMLElement | null;
     onNewFolder: () => void;
     onRename: (entry: DirectoryEntry) => void;

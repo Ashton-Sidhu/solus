@@ -1,11 +1,7 @@
-// CI status for a project's pull requests.
-//
-// The check runs of the pull requests a surface shows in full: a review pane,
-// the git rail, a linked pull request. A list row reads its pull request's own
-// `checksState` and asks for nothing here. An open review pane asks PR sync to
-// keep its pull request's check runs fresh (`wantReview`), and what changes
-// arrives with `pr.changed`. Keyed by project, because what arrives is a
-// repository's answer.
+
+
+
+
 
 import type { HostApi } from '@solus/client-core/host-api'
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
@@ -29,8 +25,6 @@ export class PrChecksStore {
       .find((item) => item.number === number)?.summary
   }
 
-  /** This pull request's checks from any project of its repository, for a
-   *  surface that holds identity but no host context — a sidebar row. */
   summaryIn(serverId: string, repositoryKey: string, number: number): PrChecksSummary | undefined {
     for (const project of this.prs.projectsReading(serverId, repositoryKey)) {
       const summary = this.byProject.get(project.key)?.checks.find((item) => item.number === number)?.summary
@@ -43,22 +37,16 @@ export class PrChecksStore {
     return this.byProject.get(projectPrsKey(serverId, ctx))?.loadFailed ?? false
   }
 
-  /** Read the check runs of a pull request that no review pane keeps fresh:
-   *  the git rail's branch holds a branch interest, which carries no checks. */
   async load(api: HostApi, serverId: string, ctx: IpcContext, numbers: number[]): Promise<void> {
     if (numbers.length === 0) return
     const repo = await this.prs.get(api, serverId, ctx).repository()
     this.byProject.set(projectPrsKey(serverId, ctx), await api.prChecks(repo, numbers))
   }
 
-  /** Keep one pull request's check runs fresh while a surface shows them: a
-   *  review pane, or the pull request group of the git rail. */
   wantReview(api: HostApi, serverId: string, ctx: IpcContext, number: number): () => void {
     return this.prs.want(api, serverId, ctx, [{ kind: 'review', number }])
   }
 
-  /** File changed check runs in every checkout of that repository: two
-   *  worktrees of one repository see the same CI. */
   private merge(projects: ProjectPrs[], changed: NumberedPrChecksSummary[]): void {
     for (const project of projects) {
       const held = this.byProject.get(project.key)

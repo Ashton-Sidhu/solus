@@ -24,7 +24,6 @@
   let { tabId }: Props = $props();
 
   const session = getWorkspaceContext();
-  // The open edit lives here, outside the #each, so it outlives its entry.
   let edit = $state<QueueEdit | null>(null);
   let queueError = $state('');
   const sess = $derived(session.sessionFor(tabId));
@@ -37,8 +36,6 @@
     untrack(() => { void session.queue.ensure(source).catch(reportError); });
   });
   const isRateLimited = $derived(sess?.status === "rate_limited");
-  // The held prompt carries the window it was queued against, which survives a
-  // reconnect that drops rateLimitInfo.
   const rateLimitType = $derived(
     sess?.rateLimitInfo?.rateLimitType ??
       prompts.find((prompt) => prompt.rateLimitType)?.rateLimitType,
@@ -48,8 +45,6 @@
       prompts.find((prompt) => prompt.releaseAt)?.releaseAt,
   );
 
-  // One timer for the whole queue rather than one per held prompt. It must not
-  // read `now`, or every tick would tear down and re-arm its own interval.
   let now = $state(Date.now());
   const hasCountdown = $derived(isRateLimited && !!resetsAt);
   const onScreen = conversationIsVisible();
@@ -62,8 +57,6 @@
     queuedCaption(prompts, { isRateLimited, resetsAt, rateLimitType, now }),
   );
 
-  // The entry can leave while it is edited: its run started, or another client
-  // removed it. End the edit and keep what was typed when the composer is empty.
   $effect(() => {
     const open = edit;
     if (!open || open.busy || prompts.some((prompt) => prompt.queueId === open.source.queueId)) return;
@@ -97,7 +90,6 @@
     catch (error) { reportError(error instanceof Error ? error : new Error(String(error))); void session.queue.refresh(tabId); }
   }
 
-  /** The queue's single escape: release everything the limit is holding. */
   async function handleSendNow() {
     await sendRateLimitedNow(
       session.apiFor(tabId),
@@ -127,10 +119,6 @@
 
 </script>
 
-<!-- §1a — the bubbles are the queue. Each held prompt keeps its place in the
-     transcript, and one caption under the last one carries
-     the count, the cause, the live clock and the escape. The block owns its own
-     top margin so the held prompts read as one object, not as n messages. -->
 {#if prompts.length > 0 || sess?.queueHeld}
   <div class="text-transcript-meta flex flex-col pt-[0.8125rem] pb-1.5">
     {#each prompts as prompt (`outbound-${prompt.clientPromptId}`)}
@@ -153,7 +141,6 @@
           suggestedBy={prompt.suggestedBy}
           actions={prompt.queueId ? queueActions : undefined}
         />
-        <!-- ↑ Send now | ✎ ✕ — Send now shows only when it can send; a guest's suggestion has no ✎. -->
         {#snippet queueActions()}
           {#if !prompt.held && sess && isSteerableStatus(sess.status)}
             <button type="button" onclick={() => change({ kind: 'steer', queueId: prompt.queueId!, revision: prompt.revision ?? 0 })} class="flex cursor-pointer items-center gap-1 text-transcript-meta text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11"><ArrowUpIcon size={13} aria-hidden="true" />Send now</button>
@@ -163,7 +150,6 @@
           <button type="button" onclick={() => handleRemove(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--destructive) focus-visible:text-(--destructive) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Remove queued message" title="Remove"><XIcon size={13} /></button>
         {/snippet}
         {#if prompt.queueId && (model || prompt.held)}
-          <!-- The model this prompt runs with, named and marked as the picker shows it. -->
           <div class="mt-1 flex items-center justify-end gap-1.5 text-(--solus-text-tertiary)">
             {#if model}
               <ProviderMark mark={model.mark} size={11} />

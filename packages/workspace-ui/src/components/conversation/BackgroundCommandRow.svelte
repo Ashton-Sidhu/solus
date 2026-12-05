@@ -8,11 +8,6 @@
   import HostNoticeRow from "./HostNoticeRow.svelte";
   import { TerminalOutput } from "../ui/terminal-output";
 
-  /** A background command's wake as a host notice: a terminal, the command,
-   *  and how it ended — "bun test · exit 1". The output tail opens from the
-   *  row as the terminal showed it (`TerminalOutput`), never as markdown: a
-   *  test runner's `#` and `*` are output, not headings and emphasis, its
-   *  colours are kept, and so is every line break. */
   let { message, skipMotion = false }: { message: Message; skipMotion?: boolean } = $props();
 
   const wake = $derived(backgroundCommandWake(message.content));

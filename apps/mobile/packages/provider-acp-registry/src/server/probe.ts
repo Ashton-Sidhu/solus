@@ -49,12 +49,10 @@ const MAX_DESCRIPTION_LENGTH = 1_024;
 const MAX_COMMAND_LINE_LENGTH = 2_048;
 const PROBE_TIMEOUT_MS = 60_000;
 const COMMAND_ADVERTISEMENT_GRACE = "500 millis";
-// Agents that fetch their catalog after session setup (Qoder CLI, OpenCode)
-// settle it in seconds, not milliseconds; commands arrive much sooner.
+
 const MODEL_ADVERTISEMENT_GRACE = "5 seconds";
 const PROBE_SESSION_DELETE_TIMEOUT = "5 seconds";
 const MODEL_DISCOVERY_BATCH_TIMEOUT = "30 seconds";
-// Large catalogs list well over a hundred models; batches let the picker fill in as they finish.
 const MODEL_DISCOVERY_BATCH_SIZE = 24;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -64,10 +62,6 @@ const boundedText = (value: string, maximumLength: number): string =>
 const boundedOpaqueValue = (value: string, maximumLength: number): string | undefined =>
   value.length > 0 && value === value.trim() && value.length <= maximumLength ? value : undefined;
 
-/**
- * The session's reasoning option with the levels a model advertises in `_meta`, in the
- * shape Grok uses. Null when the model has none, undefined when it says nothing.
- */
 function advertisedReasoningEffort(
   option: EffectAcpSchema.SessionConfigOption | undefined,
   meta: Readonly<Record<string, unknown>> | null | undefined,
@@ -127,7 +121,6 @@ function normalizeModels(
     seen.add(id);
     models.push(normalizedModel(id, candidate));
   }
-  // Keep the running model visible even when its advertised position exceeds the cap.
   if (currentModelId !== null && models.length === MAX_MODELS && !seen.has(currentModelId)) {
     const current = candidates.find((candidate) => candidate.id === currentModelId);
     if (current !== undefined) {
@@ -213,8 +206,6 @@ export interface AcpRegistryLiveConfiguration {
   readonly currentModelId: string | null;
   readonly configOptions: AcpRegistryProbeResult["configOptions"];
   readonly modelOptionIds?: NonNullable<AcpRegistryProbeResult["modelOptionIds"]>;
-  // A single model from an explicit select is the agent's deliberate catalog
-  // (e.g. an entitlement change), not a cold-start placeholder.
   readonly modelsFromModelSelect?: boolean;
 }
 
@@ -376,15 +367,7 @@ export function acpRegistryProbeFailure(
   });
 }
 
-/**
- * Agents report model-specific options only for the session's current model, so the
- * probe opens each requested model once in its session to read them.
- */
 export interface AcpRegistryModelDiscovery {
-  /**
-   * Publishes the probe result with what discovery has learned so far and answers the models
-   * still to open, in priority order; asked again after each batch until none are left.
-   */
   readonly onProbed: (
     result: AcpRegistryConfigurationProbeResult,
   ) => Effect.Effect<ReadonlyArray<string>>;
@@ -423,8 +406,6 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
     const offered = new Set(flattenSelectChoices(modelOption.options).map(({ value }) => value));
     const attempted = new Set([originalModelId]);
     const discoverBatches = Effect.gen(function* () {
-      // Each answer is a bounded batch; asking again after it publishes progress and
-      // continues, and every model is tried at most once per probe.
       while (true) {
         const modelIds = (yield* discovery.onProbed(result))
           .filter((modelId) => !attempted.has(modelId) && offered.has(modelId))
@@ -445,18 +426,14 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
                   ? discovery.onDiscovered(configuration)
                   : Effect.void;
               }),
-              // A model the agent refuses keeps no options; the rest still count.
               Effect.ignore,
             ),
           { discard: true },
         ).pipe(Effect.timeoutOption(MODEL_DISCOVERY_BATCH_TIMEOUT));
-        // An agent too slow for one batch is left for a later probe.
         if (Option.isNone(finished)) return;
       }
     });
     yield* discoverBatches.pipe(
-      // Some agents save the selected model as the user's default. A switch that timed out
-      // may still have landed while the runtime reports the original, so always resend.
       Effect.ensuring(
         Effect.suspend(() =>
           attempted.size === 1
@@ -484,7 +461,6 @@ const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekP
       launcherArgs.some((arg, index) => arg === "--profile" && launcherArgs[index + 1] === "acp");
     if (!usesAcpProfile) return spawn;
 
-    // DeepSeek persists session/new before any prompt and does not advertise session/delete.
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dsh-acp-probe-" });
@@ -524,7 +500,6 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
     const pty = yield* Effect.serviceOption(PtyAdapter.PtyAdapter);
 
     const openSession = Effect.gen(function* () {
-      // Resolution may install packages; bound it by the probe deadline.
       const resolved = yield* catalog
         .resolve(input.settings, input.cwd, input.environment)
         .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
@@ -645,8 +620,6 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         );
       }
       const started = startResult.success;
-      // Agents that persist sessions (OpenCode) would otherwise keep one empty session per probe.
-      // The runtime only sends session/delete when the agent advertises it.
       yield* Effect.addFinalizer(() =>
         runtime
           .deleteSession(started.sessionId)
@@ -671,7 +644,6 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         { concurrency: "unbounded" },
       );
 
-      // config_option_update replaces the full option set, so an empty notice is authoritative.
       const liveConfiguration = normalizeAcpRegistryLiveConfiguration(
         (yield* Ref.get(configOptionsRef)) ?? (yield* runtime.getConfigOptions),
         (yield* runtime.getModeState) ?? parseSessionModeState(started.sessionSetupResult),
@@ -713,7 +685,6 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         slashCommands: session.commands.slashCommands,
         skills: session.commands.skills,
       };
-      // Runs in the probe session before it is deleted, outside the setup deadline.
       if (input.modelDiscovery !== undefined) {
         yield* discoverAcpRegistryModelOptions(
           session.runtime,

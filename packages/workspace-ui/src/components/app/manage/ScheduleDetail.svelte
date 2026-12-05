@@ -9,19 +9,11 @@
   import { scheduleLastRunLine, scheduleNextRunText, scheduleRunSummary, scheduleRunTime } from "./lib/schedules";
   import { triggerClockText, triggerParts, upcomingRow } from "./lib/schedule-calendar";
 
-  /**
-   * The schedule the calendar selected, plain under it: its name and the
-   * mutation it runs, Pause or Turn on, and Run now; its trigger as large
-   * parts with the plain words of it; how its last run ended (an error
-   * callout when it failed); its next runs, with no rules between them; and
-   * its recent runs, each of which opens its call.
-   */
   interface Props {
     serverId: string;
     appId: string;
     schedule: AppScheduleView;
     lane: AppScheduleLane | undefined;
-    /** The newest first. */
     runs: AppCallView[];
     appStopped: boolean;
     isBusy: boolean;

@@ -3,12 +3,6 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('webhooks', 'webhook-events.ts')
 
-/**
- * The webhook events a server broadcasts (docs/plans/webhooks.md §5):
- * `webhook.changed` and `webhook.delivery`. A delivery event is a short summary,
- * never the body. A delivery comes with no client in the loop, so push is the
- * only way a client learns about it without reading again.
- */
 
 type Listener<T> = (event: T) => void
 

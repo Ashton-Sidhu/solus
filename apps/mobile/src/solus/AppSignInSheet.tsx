@@ -21,13 +21,7 @@ import { OutsideAppLogo } from "./OutsideAppLogo";
 import { FactList } from "./OutsideAppsSection";
 import { solus, useSolusWorkspace } from "./runtime";
 
-/**
- * Approves an outside app's sign-in on the phone (plans/035 §0.5). The camera opens
- * the sign-in page's `solus://approve-app` link here; "Approve a sign-in" on Sharing &
- * access opens the code entry. `solus.appSignIns` keeps
- * the one sign-in on screen.
- */
-// The link that started the app opens once, not again when the coordinator mounts again.
+
 let isInitialLinkRead = false;
 
 export function AppSignInCoordinator() {
@@ -95,7 +89,6 @@ function AppSignInBody(props: { readonly state: Exclude<AppSignInState, { kind: 
   );
 }
 
-/** The check code from the app's sign-in page. */
 function CodeEntry(props: { readonly error: string | null }) {
   const [code, setCode] = useState("");
   const submit = () => solus.appSignIns.submitCode(code);

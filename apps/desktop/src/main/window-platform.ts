@@ -10,7 +10,6 @@ export function isWayland(env: NodeJS.ProcessEnv = process.env): boolean {
   return process.platform === 'linux' && (env.XDG_SESSION_TYPE === 'wayland' || Boolean(env.WAYLAND_DISPLAY))
 }
 
-/** Wayland does not expose a global pointer position to applications. */
 export function initialWindowBounds(desktopScreen: DesktopScreen, wayland = isWayland()): Electron.Rectangle | Pick<Electron.Rectangle, 'width' | 'height'> {
   const display = wayland
     ? desktopScreen.getPrimaryDisplay()

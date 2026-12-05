@@ -2,7 +2,6 @@ import type { BrowserLoadState } from '@solus/contracts/browser-types'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { NO_GUEST_CRASHES, planGuestRecovery, type GuestRecoveryState } from './guest-recovery'
 
-/** The physical lifecycle of one desktop `<webview>` surface. */
 export type NativeSurfacePhase =
   | 'absent'
   | 'mounting'
@@ -17,33 +16,18 @@ export interface NativeSurfaceRect {
   top: number
   width: number
   height: number
-  /** A maximized pane is fixed above the normal workspace. */
   layer: 'workspace' | 'maximized'
 }
 
-/** One stage's right to present a page's single native surface. */
 export interface NativeSurfacePresentation {
-  /** False once another stage has claimed this page. */
   present(rect: NativeSurfaceRect): boolean
-  /** Keep the guest alive, but move it offscreen. */
   park(): void
   release(): void
 }
 
-/**
- * Owns the complete renderer-side lifecycle of native browser surfaces.
- *
- * The server owns durable browser-page state. This coordinator owns the
- * physical Electron guest: mounting, first load, presentation, parking, crash
- * replacement, and final removal. Pane components state intent through
- * `mount` and `claimPresentation`; they never use visibility as guest lifetime.
- */
 export class NativeSurfaceCoordinator {
-  /** Pages whose app-root webview must exist, including parked pages. */
   mountedKeys = new SvelteSet<string>()
-  /** The one visible frame for each page. Absence means offscreen park. */
   rects = new SvelteMap<string, NativeSurfaceRect>()
-  /** Observable lifecycle used for atomic picker-to-page handoff. */
   phases = new SvelteMap<string, NativeSurfacePhase>()
 
   #mountedKeys = new Set<string>()
@@ -70,7 +54,6 @@ export class NativeSurfaceCoordinator {
     return this.#publishedPainted.has(key)
   }
 
-  /** Ensure a guest exists. Mounting does not make it visible. */
   mount(key: string): void {
     if (this.#mountedKeys.has(key)) return
     this.#mountedKeys.add(key)
@@ -78,13 +61,11 @@ export class NativeSurfaceCoordinator {
     this.#setPhase(key, 'mounting')
   }
 
-  /** The Electron guest is attached and the host can begin its blank-first load. */
   attached(key: string): void {
     if (!this.#mountedKeys.has(key) || this.#painted.has(key)) return
     this.#setPhase(key, 'loading')
   }
 
-  /** Fold Electron load reports into the physical surface lifecycle. */
   reported(key: string, loadState: BrowserLoadState): void {
     if (!this.#mountedKeys.has(key)) return
     if (loadState === 'ready') {
@@ -97,11 +78,9 @@ export class NativeSurfaceCoordinator {
       this.#setPhase(key, 'failed')
       return
     }
-    // Later navigation keeps the last painted page visible, like a browser.
     if (!this.#painted.has(key)) this.#setPhase(key, 'loading')
   }
 
-  /** Claim where this page is shown. The newest visible stage wins. */
   claimPresentation(key: string): NativeSurfacePresentation {
     this.mount(key)
     const owner = Symbol(key)
@@ -124,7 +103,6 @@ export class NativeSurfaceCoordinator {
     }
   }
 
-  /** A guest died. Re-create it within the bounded recovery budget. */
   recoverAfterCrash(key: string, now: number): 'retrying' | 'exhausted' {
     const plan = planGuestRecovery(this.#crashes.get(key) ?? NO_GUEST_CRASHES, now)
     if (!plan) {
@@ -140,18 +118,15 @@ export class NativeSurfaceCoordinator {
     return 'retrying'
   }
 
-  /** Explicit user retry starts a fresh crash budget and a fresh guest. */
   reload(key: string): void {
     this.#crashes.delete(key)
     this.#remount(key)
   }
 
-  /** A replacement teardown must not release the newly attached surface. */
   isReplacing(key: string): boolean {
     return this.#remounting.delete(key)
   }
 
-  /** Close guests only when their server-authoritative pages are gone. */
   retain(keys: ReadonlySet<string>): void {
     for (const key of this.#mountedKeys) {
       if (keys.has(key)) continue
@@ -219,8 +194,6 @@ export class NativeSurfaceCoordinator {
   }
 
   #setPhase(key: string, phase: NativeSurfacePhase): void {
-    // Commands run inside renderer effects. Their mutation path must never read
-    // the reactive map it writes, or the effect subscribes to its own output.
     if (this.#phaseByKey.get(key) === phase) return
     this.#phaseByKey.set(key, phase)
     this.phases.set(key, phase)

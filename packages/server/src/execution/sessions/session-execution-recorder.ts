@@ -22,7 +22,6 @@ export class SessionExecutionRecorder {
     const phase = sessionExecutionPhaseSchema.safeParse(event.status)
     this.update(event.sessionId, '', (previous) => {
       if (event.status === 'idle' && runId && previous.current?.runId === runId) {
-        // A rate-limit release allows the held prompt to resume with its same id.
         if (previous.current.phase === 'rate_limited') {
           return { current: null, lastTurn: previous.lastTurn, hasPendingQuestion: event.hasPendingQuestion, delegatedRequest: event.delegatedRequest }
         }
@@ -82,8 +81,6 @@ export class SessionExecutionRecorder {
 
 function settle(previous: State, runId: string, outcome: SessionTurnOutcome, endedAt: number): State | undefined {
   if ((previous.lastTurn?.runId === runId && previous.current?.runId !== runId) || (previous.lastTurn && previous.lastTurn.endedAt > endedAt)) return
-  // Another turn can start before the former turn's settlement event arrives.
-  // Keep the new turn open and record the outcome of the earlier turn.
   const owned = previous.current?.runId === runId ? previous.current : null
   return {
     ...previous,

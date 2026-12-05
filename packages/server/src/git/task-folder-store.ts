@@ -5,22 +5,10 @@ import { worktreeProjectRoot } from '@solus/contracts/types'
 import { getDb } from '../db'
 import { isInsideRoot } from '../paths'
 
-/**
- * The record of each task folder on this host (docs/plans/codebases.md §7):
- * the `task_folders` host table. `task-folders.ts` owns each change of a task
- * folder and writes here; a reader asks `findTaskFolderContaining`.
- */
 
-/** A task folder as this host records it. */
 export interface TaskFolderRecord extends TaskFolder {
-  /** The codebase of the session that made it. Null for a session with no codebase. */
   codebaseId: string | null
-  /**
-   * The session that the task folder was made for. Null until the creation
-   * ends, so a creation that the host did not finish names no session.
-   */
   sessionId: string | null
-  /** Epoch milliseconds. */
   createdAt: number
 }
 
@@ -60,12 +48,6 @@ function fromRow(row: z.infer<typeof rowSchema>): TaskFolderRecord {
   }
 }
 
-/**
- * The task folder that is, or holds, `path`. The name of the folder is the
- * mark (`taskFolderRootOf`), so only one ancestor of `path` can be a root. It
- * is compared with both spellings of each root: the one Solus made, and the
- * one after links are resolved, which a process reports.
- */
 export function findTaskFolderContaining(path: string): TaskFolderRecord | null {
   const root = taskFolderRootOf(path)
   if (!root) return null
@@ -73,21 +55,11 @@ export function findTaskFolderContaining(path: string): TaskFolderRecord | null 
   return row ? fromRow(row) : null
 }
 
-/**
- * The project folder that `path` belongs to. A worktree inside its repository
- * answers the repository (`worktreeProjectRoot`). A task folder path answers
- * the folder that its place stands in for: the repository of the worktree that
- * holds it, else the working member of the task folder. Each other path, and a
- * path in a task folder that has no record, is its own answer.
- *
- * It reads the host table, not Git, so a reader on a hot path does not wait.
- */
 export function projectRootOfPath(path: string): string {
   const root = taskFolderRootOf(path)
   if (!root) return worktreeProjectRoot(path)
   const record = findTaskFolderContaining(path)
   if (!record) return path
-  // The record has the spelling Solus made. `path` can have the one after links are resolved.
   const place = record.root + path.slice(root.length)
   const holder = record.repositories
     .filter((repository) => isInsideRoot(repository.worktreePath, place))
@@ -95,16 +67,13 @@ export function projectRootOfPath(path: string): string {
   return holder?.repositoryPath ?? record.primaryRepositoryPath
 }
 
-/** Each task folder of this host, the oldest first. */
 export function listTaskFolders(): TaskFolderRecord[] {
   return z.array(rowSchema).parse(getDb().prepare(`SELECT ${COLUMNS} FROM task_folders ORDER BY created_at, root`).all()).map(fromRow)
 }
 
-/** Write the record of a task folder. A record with the same root is replaced. */
 export function putTaskFolder(record: TaskFolderRecord): void {
   let realRoot = record.root
-  // The folder can be gone when the record of a partly removed task folder is written again.
-  try { realRoot = realpathSync(record.root) } catch { /* the spelling Solus made is the only one */ }
+  try { realRoot = realpathSync(record.root) } catch {  }
   getDb().prepare(`
     INSERT INTO task_folders (root, real_root, codebase_id, session_id, anchor, primary_path, primary_repository_path, primary_is_worktree, branch, repositories, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -118,7 +87,6 @@ export function putTaskFolder(record: TaskFolderRecord): void {
   )
 }
 
-/** Delete the record of a task folder. Nothing there is not an error. */
 export function removeTaskFolderRecord(root: string): void {
   getDb().prepare('DELETE FROM task_folders WHERE root = ?').run(root)
 }

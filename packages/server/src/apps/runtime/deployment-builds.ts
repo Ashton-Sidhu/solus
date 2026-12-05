@@ -4,14 +4,6 @@ import { dirname, join } from 'node:path'
 import { dataDir } from '../../platform/paths'
 import { AppRepositories, type AppFile } from '../app-repository'
 
-/**
- * Where a deployment keeps the builds it received (docs/plans/app-deploy.md
- * §5.1). A deployment has no source and no git: Solus keeps the repository and
- * sends each built version. So the builds here are folders, one for each
- * version, and the Apps service reads them as it reads the build commits of a
- * host's repository. Each other method of a repository is a source method, and
- * a deployment refuses it.
- */
 
 const BUILD_ID = /^[a-f0-9]{40}$/
 
@@ -19,7 +11,6 @@ function assertBuildId(id: string): void {
   if (!BUILD_ID.test(id)) throw new Error('Invalid app build reference.')
 }
 
-/** A path a build may hold: relative, with no empty, `.`, or `..` segment. */
 function assertFilePath(path: string): void {
   if (!path || path.startsWith('/') || path.includes('\0') || path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
     throw new Error(`An app file has a path a build cannot hold: ${path}`)
@@ -48,7 +39,6 @@ export class DeploymentBuilds extends AppRepositories {
     return join(this.buildsRoot(), repository, build)
   }
 
-  /** Keeps the files of one version. The answer names the build: it is the same for the same files of the same version. */
   override async commitBuild(repository: string, build: { number: number; revision: string; files: readonly AppFile[]; at: number }): Promise<string> {
     const hash = createHash('sha256').update(`${build.number}\0`)
     for (const file of [...build.files].sort((a, b) => a.path.localeCompare(b.path))) {
@@ -57,7 +47,6 @@ export class DeploymentBuilds extends AppRepositories {
     }
     const id = hash.digest('hex').slice(0, 40)
     const folder = this.folder(repository, id)
-    // Written beside its place and moved there, so a process that stops in between leaves no half build.
     const scratch = `${folder}.incoming`
     await rm(scratch, { recursive: true, force: true })
     for (const file of build.files) {
@@ -80,7 +69,6 @@ export class DeploymentBuilds extends AppRepositories {
     return (await filesUnder(this.folder(repository, commit), folder))
   }
 
-  /** A deployment has no revision: its source is in Solus. */
   override async hasRevision(): Promise<boolean> {
     return false
   }

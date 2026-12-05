@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The badge of a codebase (docs/plans/codebases.md §9, "Badge"): its
-   *  letters or emoji on its colour, on a second card, so it reads as more
-   *  than one project. The parent sets the size. */
   import { FolderGit2 as CodebaseIcon } from "@lucide/svelte";
   import type { CodebaseMark } from "@solus/contracts/codebase-badge";
   import { CODEBASE_BADGE_STYLES } from "../../lib/codebase-badge-styles";
@@ -17,8 +14,6 @@
       {#if mark.emoji}
         <span class="text-[length:70cqh] leading-none">{mark.emoji}</span>
       {:else}
-        <!-- Sized against the card, so one badge reads at 13px and at 48px;
-             trimmed to its capitals so flex centres the ink, not the line box. -->
         <span class="text-[length:52cqh] leading-none font-bold tracking-tight [text-box:trim-both_cap_alphabetic]">{mark.letters}</span>
       {/if}
     </span>

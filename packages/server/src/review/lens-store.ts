@@ -12,12 +12,8 @@ import type {
 import { dataDir } from '../platform/paths'
 import { readJson, reviewGuidePath, writeJsonAtomic } from './review-store'
 
-// One record per review target: the current lens, one previous version for
-// Restore, and the comments of each version (docs/plans/review-lenses.md).
-// The transitions below are pure so the rules are testable without a disk.
 
-/** A root of its own: a lens key is a guide key, so sharing the guide
- * directory would put `<branch>.json` guides and lenses in one namespace. */
+
 export function lensPath(address: ReviewLensAddress, root = join(dataDir(), 'review-lenses')): string {
   return reviewGuidePath(address.repoRoot, address.key, root)
 }
@@ -30,10 +26,6 @@ export function writeLensRecord(address: ReviewLensAddress, record: ReviewLensRe
   return writeJsonAtomic(lensPath(address), record, `review-lens ${address.key}`, canCommit)
 }
 
-/** Record a new lens. The current version becomes the previous one; the old
- * previous version is dropped. A new lens starts with no comments, because
- * pins on a different render point at nothing. A lens edit keeps the current
- * comments and resolves the ones it applied. */
 export function commitLens(
   record: ReviewLensRecord | null,
   lens: ReviewLens,
@@ -49,7 +41,6 @@ export function commitLens(
   return next
 }
 
-/** Swap the current lens and the previous version. Restore is its own reverse. */
 export function restoreLens(record: ReviewLensRecord, now: number): ReviewLensRecord | null {
   if (!record.previous) return null
   return { version: 1, current: record.previous, previous: record.current, updatedAt: now }
@@ -82,7 +73,6 @@ export function changeLensComments(
       break
     case 'delete':
       nextComments = update(change.commentId, (comment) => {
-        // The PR copy would be orphaned: nothing here could retract it later.
         if (comment.posted?.kind === 'conversation') throw new Error('Retract the pull-request comment before you delete it.')
         return null
       })
@@ -95,7 +85,6 @@ export function changeLensComments(
   return withCurrent(record, { ...record.current, comments: nextComments }, now)
 }
 
-/** A comment posted to the pull request, or taken back (`post: null`). */
 export function markLensCommentPosted(
   record: ReviewLensRecord,
   commentId: string,
@@ -117,8 +106,6 @@ function withCurrent(record: ReviewLensRecord, current: ReviewLensVersion, now: 
   return { ...record, current, updatedAt: now }
 }
 
-/** The PR body for a posted lens comment: the reader on the code host has no
- * lens, so the pinned text travels with the comment. */
 export function lensCommentPostBody(comment: ReviewLensComment, lensTitle: string): string {
   const lines: string[] = []
   const quote = comment.quote?.trim()

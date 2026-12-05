@@ -5,7 +5,6 @@ const MAX_ACTIVE = 32
 const MAX_ACTIVE_PER_ACTOR = 8
 const MAX_PER_MINUTE_PER_ACTOR = 300
 
-/** Bounds concurrent and per-minute work per actor; the global cap protects the connection pool. */
 export class WorkspaceRequestBudgets {
   private readonly minute = createTokenBucketRateLimiter(MAX_PER_MINUTE_PER_ACTOR, 60_000)
   private readonly active = new Map<string, number>()

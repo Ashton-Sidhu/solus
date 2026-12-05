@@ -10,27 +10,16 @@
     placeCommentCard,
   } from "../artifact/lib/artifact-comments";
 
-  /**
-   * Lens comments over the render: the pins, the composer where a new pin was
-   * dropped, and the card of the one open comment. A lens comment has no
-   * replies; it has a way to the pull request instead (docs/plans/review-lenses.md).
-   * The layer lets pointer events through to the render until the pin tool is
-   * armed; then it takes the next click as a pin.
-   */
   interface Props {
     comments: ReviewLensComment[];
     armed: boolean;
     draftPin: { x: number; y: number } | null;
     openCommentId: string | null;
-    /** Absent on a target that is not a pull request. */
     pullRequest?: {
       canPost: boolean;
       postReason?: string;
-      /** Why this comment cannot become a draft line comment, or null. */
       draftRefusal: (comment: ReviewLensComment) => string | null;
-      /** False once the draft was sent with a review or removed in the diff. */
       hasDraft: (draftId: string) => boolean;
-      /** The patch a line is checked against has loaded. */
       diffReady: boolean;
     };
     busy: boolean;
@@ -280,12 +269,7 @@
             Delete
           </Button>
           {#if pullRequest && !openComment.posted && !confirmingPost}
-            <!-- One action. A comment on a real line in the diff joins the pending
-                 review; anything else is a public conversation comment, so that
-                 path asks first. While the diff loads, the line cannot be checked. -->
             {@const refusal = pullRequest.draftRefusal(openComment)}
-            <!-- The card's one primary action, so it takes the accent; the
-                 other actions stay ghost. -->
             {#if openComment.codeAnchor && !pullRequest.diffReady}
               <Button size="xs" class="ml-auto" disabled title="The diff is still loading.">
                 <PostIcon data-icon="inline-start" aria-hidden="true" />

@@ -70,7 +70,7 @@ def check(status):
 
 backend = BackendParams()
 bind("backend_init_params_init", [c.POINTER(BackendParams)], None)(c.byref(backend))
-backend.mask = 1  # Register only CPU, even if the package includes Vulkan.
+backend.mask = 1
 check(bind("init_backends_ex", [c.POINTER(BackendParams)])(c.byref(backend)))
 load = bind("model_load_file", [c.c_char_p, c.c_void_p, c.POINTER(c.c_void_p)])
 free_model = bind("model_free", [c.c_void_p], None)
@@ -101,7 +101,6 @@ model = c.c_void_p()
 check(load(os.fsencode(options.model), None, c.byref(model)))
 try:
     for threads in thread_counts:
-        # One excluded warm-up for each setting; sessions rotate as in Solus/Hex.
         for repeat in range(options.repeats + 1):
             params = SessionParams()
             init_params(c.byref(params))

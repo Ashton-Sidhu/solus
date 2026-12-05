@@ -33,7 +33,6 @@ async function jobAtHead(client: GitHubClient, repo: RepoRef, check: CheckItem, 
 
 const httpStatus = z.object({ status: z.number() })
 
-/** Auth/rate errors reach the shared credential policy rather than looking like an absent log. */
 export function isCheckAccessFailure(error: Parameters<typeof githubRateLimitOf>[0]): boolean {
   const status = httpStatus.safeParse(error)
   return !!githubRateLimitOf(error) || (isGithubCredentialAccessFailure(error) && status.data?.status !== 404)
@@ -69,7 +68,6 @@ export async function readActionsCheckLog(
   }).catch(async (error) => {
     if (isCheckAccessFailure(error)) throw error
     const detail = error instanceof Error ? error.message : String(error)
-    // The check-run id from the PR rollup is authoritative, including for a job that never started.
     const runId = /^\d+$/.test(check.id) ? Number(check.id) : id
     return { fallback: await annotationsForLog(client, repo, runId, detail) }
   })

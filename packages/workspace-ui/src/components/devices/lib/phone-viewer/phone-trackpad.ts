@@ -1,9 +1,6 @@
-// Adapted from T3 Code `apps/web/src/components/device/phoneTrackpad.ts` (MIT, pingdotgg/t3code@77823bd102).
-// Solus: no pinch. T3's phone viewport does not pass one either; a pinch only
-// stops the browser from zooming the page.
+
 import { phoneWheelNavigation, type createPhoneInteraction } from "./phone-interaction";
 
-/** Canvas-local, non-passive listeners turn wheel and trackpad swipes into orbit and consume browser zoom. */
 export function bindPhoneTrackpad(
   canvas: Pick<
     HTMLCanvasElement,
@@ -26,7 +23,6 @@ export function bindPhoneTrackpad(
   };
   const wheel = (event: WheelEvent) => {
     consume(event);
-    // Ctrl-wheel is a trackpad pinch: consumed so the page does not zoom.
     if (event.ctrlKey) {
       endOrbit();
       return;
@@ -43,11 +39,9 @@ export function bindPhoneTrackpad(
     if (navigation && interaction.navigate(navigation)) {
       orbitActive = true;
       if (orbitTimer) clearTimeout(orbitTimer);
-      // Browsers without a release signal still return to a useful view.
       orbitTimer = setTimeout(endOrbit, 1200);
     }
   };
-  // Safari reports a trackpad pinch as gesture events rather than Ctrl-wheel.
   const gesture = (event: Event) => {
     consume(event);
     endOrbit();

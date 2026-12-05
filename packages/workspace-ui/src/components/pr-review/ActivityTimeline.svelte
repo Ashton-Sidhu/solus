@@ -49,12 +49,6 @@
   } from "./lib/activity-data";
   import { TIMELINE_WINDOW_PAGE, windowTimeline } from "../../lib/timeline-window";
 
-  // The activity timeline proper: the opened event plus commits, review
-  // threads, and conversation interleaved by time on one hairline spine.
-  // Every event is a row on the spine. A comment or review has its author's
-  // avatar as the node and no box (a verdict is the badge beside the name);
-  // a review thread is the one boxed card; commit runs demote to small
-  // tertiary nodes that collapse when long.
   let {
     events,
     diffPatch = null,
@@ -74,37 +68,20 @@
     onResolve,
     onDeleteComment,
   }: {
-    /** Already filtered by the host; thread events keep the parent's object
-     *  identity (PrThreadCard mutates reply/resolve in place — the Diff tab
-     *  renders the same objects). */
     events: ActivityEvent[];
-    /** Full PR patch for comment-centered inline diff context. */
     diffPatch?: string | null;
-    /** Commits/comments still loading — renders ghost rows on the spine. */
     loading?: boolean;
-    /** A commit, comment, or thread read did not answer. The spine says so in
-     *  the row those events would fill, and offers the retry. */
     loadFailed?: boolean;
     onRetry?: () => void;
-    /** A header filter is active, so an empty list means "nothing matches". */
     filtered?: boolean;
-    /** PR author, the opened event's subject and commit-author fallback. */
     authorName: string;
-    /** When the PR opened (ms); null until `detail` resolves. */
     openedAt: number | null;
-    /** Connected provider identity. Only this author's issue comments can be deleted. */
     viewerLogin: string;
     deletingCommentIds: ReadonlySet<string>;
-    /** False while the tab is mounted but hidden, so an opened artifact card
-     *  holds no live frame nobody can see. */
     artifactsEnabled?: boolean;
-    /** Jump to a thread's / file's location in the Diff tab. */
     onJump?: (path: string, line: number | null) => void;
-    /** Open the diff scoped to one commit's changes. */
     onOpenCommit?: (commit: PrCommit) => void;
     onReply: (threadId: string, body: string) => Promise<ReviewComment>;
-    /** Answer a top-level comment or review body from the page's composer.
-     *  Absent while the viewer cannot post, so the card offers no reply. */
     onReplyToComment?: (comment: PrCommentActivityItem) => void;
     onResolve: (threadId: string, resolved: boolean) => Promise<void>;
     onDeleteComment: (commentId: string) => Promise<void>;
@@ -112,9 +89,6 @@
 
   const threadDiffHunks = $derived(reviewThreadDiffHunks(diffPatch, events));
 
-  // Which commit runs are expanded past their preview, keyed by event key.
-  // Mutated in place ($state proxies are deeply reactive); stale keys from a
-  // previous PR are harmless — its runs simply start collapsed again.
   const expandedRuns = $state<Record<string, boolean>>({});
 
   function expandRun(key: string) {
@@ -122,28 +96,17 @@
     requestInputFocus();
   }
 
-  // Which comment bodies are folded away to their header row, keyed the same
-  // way. Bodies start open — a CI bot's screenful is worth folding once you've
-  // read it, but nothing here is hidden by default. Focus stays on the toggle
-  // rather than returning to the composer: it is the control you press again to
-  // undo the fold.
   const collapsedComments = $state<Record<string, boolean>>({});
 
   function toggleComment(key: string) {
     collapsedComments[key] = !collapsedComments[key];
   }
 
-  // Folded threads the reader opened, keyed by thread id. Held here rather
-  // than in PrThreadCard so a thread the reader opened stays open when the
-  // timeline window or a filter remounts its card.
   const unfoldedThreads = $state<Record<string, boolean>>({});
 
-  // How many events of a long timeline's folded middle the reader revealed.
-  // The feed remounts for another pull request, so this starts at zero there.
   let revealedCount = $state(0);
   const timelineWindow = $derived(windowTimeline(events, revealedCount));
 
-  /** One live frame at a time: the artifact card the reader has open. */
   let openArtifactWorkId = $state<string | null>(null);
 
   function toggleArtifact(workId: string) {
@@ -155,8 +118,6 @@
   }
 </script>
 
-<!-- The fold control: quiet until the row is hovered or the body is already
-     folded, so a read-through timeline shows no chrome at all. -->
 {#snippet collapseToggle(key: string, author: string)}
   {@const collapsed = collapsedComments[key] ?? false}
   <Button
@@ -178,9 +139,6 @@
   </Button>
 {/snippet}
 
-<!-- Reply, in the same quiet register as delete: the conversation is flat
-     on the host, so the answer is written in the page's composer, quoting
-     this comment (see ActivityFeed). -->
 {#snippet replyButton(comment: PrCommentActivityItem)}
   <Button
     type="button"
@@ -220,8 +178,6 @@
       event.commits,
       expandedRuns[activityEventKey(event)] ?? false,
     )}
-    <!-- Commit runs keep the spine's node size and type; the muted colour
-         alone demotes them. Long runs collapse behind a quiet expander. -->
     <TimelineStep layout="activity" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
       {#snippet glyph()}
         <GitCommitIcon size={12} weight="bold" />
@@ -244,16 +200,9 @@
             <TooltipUI.Content value={formatAbsoluteTimestamp(event.ts)} />
           </TooltipUI.Root>
         </p>
-        <!-- Sha + message only — the run header already credits the author,
-             and repeating the name at the row's far edge reads orphaned.
-             Plain rows, not chips: a run of commits is a list to scan, and
-             a ringed card per commit outweighed the comments around it. -->
         <ul class="mt-1 flex flex-col" role="list">
           {#each preview.visible as commit (commit.sha)}
             <li>
-              <!-- Each row opens the diff scoped to that commit. Raw
-                   button by the list-row rule; the hover wash and the
-                   message's step to foreground say it is pressable. -->
               <button
                 type="button"
                 class="group/commit -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2.5 overflow-hidden rounded-md px-2 py-1 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -301,9 +250,6 @@
       </p>
     </TimelineStep>
   {:else if event.kind === "artifact"}
-    <!-- A render linked to a task on this pull request, collapsed at the
-         moment it was linked. The node is the artifact glyph; the card
-         below it opens the live frame in place. -->
     <TimelineStep layout="activity" tone="accent">
       {#snippet glyph()}
         <ArtifactIcon size={12} />
@@ -333,10 +279,6 @@
       </div>
     </TimelineStep>
   {:else if event.kind === "thread"}
-    <!-- A thread stays on the spine beside its node, open or folded: the
-         card is the only box on the timeline, so it sits in the content
-         column like any other event. One row for both shapes, so the card
-         never remounts and keeps its reply draft and diff state. -->
     <TimelineStep layout="activity" tone={event.thread.isResolved ? "positive" : undefined} class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
       {#snippet glyph()}
         {#if event.thread.isResolved}
@@ -367,10 +309,6 @@
     {@const hasBody = hasVisibleBody(event.comment.body)}
     {@const hasContent = hasBody || event.threads.length > 0}
     {@const contentOpen = hasContent && !collapsedComments[eventKey]}
-    <!-- A comment or review is one event on the spine, with no box: the
-         author's avatar is its node, the name line reads like a commit
-         row's, and the body runs in the content column. Only its review
-         threads are boxed. -->
     <TimelineStep layout="activity" tone="avatar" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
       {#snippet glyph()}
         <PrAvatar
@@ -398,17 +336,11 @@
               </TooltipUI.Trigger>
               <TooltipUI.Content value={formatAbsoluteTimestamp(ts)} />
             </TooltipUI.Root>
-            <!-- A comment-only review is stored as `COMMENTED`; on a card
-                 that is already a comment the badge says nothing. Only a
-                 state that changes the review's standing gets one. -->
             {#if event.comment.kind === "review" && event.comment.reviewState && event.comment.reviewState !== "COMMENTED"}
               <span class="inline-flex">
                 <PrReviewStateBadge state={event.comment.reviewState} />
               </span>
             {/if}
-            <!-- How many inline threads the review was submitted with: the
-                 nested list below is the detail, this is the count that stays
-                 when the card folds. -->
             {#if event.threads.length > 0}
               <span class="text-muted-foreground tabular-nums">
                 {event.threads.length} {event.threads.length === 1 ? "thread" : "threads"}
@@ -431,22 +363,13 @@
           {/if}
         </div>
         {#if contentOpen && hasBody}
-          <!-- 13px, a step under the page's body: a timeline holds many
-               comments, and a long bot report should not read as a page. -->
           <div class="mt-1 [&_.prose]:[--prose-size:calc(0.8125rem*var(--solus-font-scale,1))]">
             <CommentMarkdown source={event.comment.body} lineBreaks />
           </div>
         {/if}
-        <!-- An approval with no words still takes reactions, so the bar is
-             not tied to a body; it folds with the comment. -->
         {#if !collapsedComments[eventKey]}
           <PrReactionBar targetId={event.comment.id} reactions={event.comment.reactions} />
         {/if}
-        <!-- The review's inline threads, nested as the host nests them: each
-             the same card a lone thread gets on the spine, stacked under the
-             review's body, so one act of review reads as one event.
-             They are the same thread objects the Diff tab renders, and reply
-             and resolve mutate them in place. -->
         {#if contentOpen && event.threads.length > 0}
           <div class="mt-3 flex flex-col gap-3">
             {#each event.threads as thread (thread.id)}
@@ -469,11 +392,6 @@
     </TimelineStep>
   {/if}
 {/snippet}
-<!-- The spine: a 1px rail under 22px nodes, so every row's content column
-     starts 30px in (node + gap) and the rail runs through the node centers.
-     Every node is opaque — the muted wash is mixed over the page background
-     rather than laid over it — so the rail stops at a node's edge instead of
-     showing through it. -->
 <ol
   class="relative flex flex-col gap-6"
   role="list"
@@ -483,9 +401,6 @@
     aria-hidden="true"
   ></span>
 
-  <!-- Opened event: fixed first row, never filtered out. Nodes are neutral
-       discs throughout — the glyph's tint carries the state, so the spine
-       reads as one material instead of a column of coloured badges. -->
   <TimelineStep layout="activity" tone="accent" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
     {#snippet glyph()}
       <GitPullRequestIcon size={13} />
@@ -510,8 +425,6 @@
   </TimelineStep>
 
   {#if loadFailed}
-    <!-- The failure sits on the spine in the row the events would have
-         filled, rather than as a banner over the page. -->
     <TimelineStep layout="activity">
       {#snippet glyph()}
         <CircleAlertIcon size={13} />
@@ -530,7 +443,6 @@
       </p>
     </TimelineStep>
   {:else if loading}
-    <!-- Ghost rows share the spine so loading reads as the timeline filling in. -->
     {#each [0, 1, 2] as ghost (ghost)}
       <TimelineStep layout="activity" ariaHidden>
         {#snippet glyph()}
@@ -549,9 +461,6 @@
       {@render eventRow(event)}
     {/each}
     {#if timelineWindow.hiddenCount > 0}
-      <!-- The folded middle of a long timeline: one row on the spine that
-           reveals it a page at a time. Focus stays on it, because it is the
-           control the reader presses again. -->
       <TimelineStep layout="activity">
         {#snippet glyph()}
           <EllipsisIcon size={13} />

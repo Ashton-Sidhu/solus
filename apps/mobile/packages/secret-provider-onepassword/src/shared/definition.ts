@@ -4,10 +4,6 @@ import * as Schema from "effect/Schema";
 
 const ACCOUNT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/**
- * Any value `op --account` accepts: shorthand, sign-in address, account ID, or user ID.
- * It is passed to the CLI as an argument, so it can never start with `-`.
- */
 export const OnePasswordAccount = Schema.String.check(
   Schema.isMaxLength(253),
   Schema.makeFilter((value: string) =>
@@ -23,8 +19,7 @@ export const OnePasswordSecretProviderConfig = Schema.Struct({
 });
 export type OnePasswordSecretProviderConfig = typeof OnePasswordSecretProviderConfig.Type;
 
-// 1Password secret reference syntax: names outside this charset must be written as item ids.
-// It also keeps `{{`, `}}`, and line breaks out of the `op inject` template the server builds.
+
 const NAME = String.raw`[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]*[A-Za-z0-9._-])?`;
 const REFERENCE = new RegExp(
   String.raw`^op://${NAME}(?:/${NAME}){2,3}(?:\?[a-z-]+=[A-Za-z0-9_-]+)?$`,

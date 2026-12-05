@@ -1,17 +1,3 @@
-/**
- * The guest-link proof (docs/plans/multiplayer-sharing.md §4.2): a share link opened
- * in a browser lands a visitor with no account on the one shared resource, through a
- * workspace service ticket door, and loses it the moment the link is regenerated.
- *
- * The Lab issuer stands in for Solus cloud. A small origin serves the built web client
- * at `/`, as the account origin does. A guest is admitted by the link secret alone
- * (docs/adr/0001-standard-authentication.md §2.3): there is no guest token to mint.
- * Nothing here touches `~/.solus`.
- *
- *   bun lab build && bun scripts/lab-guest-proof.ts
- *
- * Screenshots land in `.solus-local/artifacts/guest-*.png`.
- */
 import { spawnSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -40,7 +26,6 @@ const MIME = new Map([
 ])
 const addressSchema = z.object({ port: z.number().int().positive() })
 
-/** The account origin in miniature: the bundle at `/`, and `/v1` closed to a visitor with no account. */
 function startOrigin(): Promise<{ server: Server; origin: string }> {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
@@ -50,7 +35,6 @@ function startOrigin(): Promise<{ server: Server; origin: string }> {
       response.end('{"error":"unauthorized"}')
       return
     }
-    // The bundle at the root, with the SPA fallback the account origin has.
     const relative = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '')
     let file = join(APP_DIR, relative)
     if (!existsSync(file) || statSync(file).isDirectory()) file = join(APP_DIR, 'index.html')

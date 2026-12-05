@@ -6,12 +6,6 @@
   import * as Carousel from "../../ui/carousel";
   import RecentArtifactCard from "./RecentArtifactCard.svelte";
 
-  /**
-   * A "Recently viewed" row, as a section of its own with no card around it:
-   * at the top of the Threads surface (docs/plans/session-artifacts.md
-   * decision 17) and of the Workspace page (docs/workspace-page.md). Its
-   * label folds it; it scrolls sideways, and the arrows page through it.
-   */
   let {
     items,
     serverIdOf,
@@ -19,16 +13,13 @@
     onOpen,
   }: {
     items: readonly Item[];
-    /** The host that holds an item's files and pictures. */
     serverIdOf: (item: Item) => string;
-    /** Which still of an artifact the cards show. */
     isDark: boolean;
     onOpen: (item: Item) => void;
   } = $props();
 
   let open = $state(true);
 
-  // The ages read in minutes, so the row moves once a minute and never faster.
   let now = $state(Date.now());
   $effect(() =>
     messageTimestampClock.subscribe((value) => {
@@ -40,9 +31,7 @@
 </script>
 
 <Carousel.Root opts={options} class="min-w-0" data-testid="recent-artifacts">
-  <!-- A section with no card around it: its label, as the cards below draw theirs, heads it. -->
   <section aria-label="Recently viewed">
-    <!-- The arrows sit beside the label, not inside its button. -->
     <div class="flex h-8 min-w-0 items-center gap-1 pointer-coarse:h-11">
       <h3 class="m-0 min-w-0 flex-1 font-normal">
         <button
@@ -67,15 +56,12 @@
         <Carousel.Next class="static size-6 border-0 bg-transparent shadow-none pointer-coarse:tap-area" />
       </div>
     </div>
-    <!-- Closed, the row stays mounted and leaves the tab order when the body has shut. -->
     <div
       class="grid transition-[grid-template-rows] duration-[380ms] ease-(--ease-premium) motion-reduce:transition-none {open
         ? 'grid-rows-[1fr]'
         : 'grid-rows-[0fr]'}"
     >
       <div class="min-h-0 overflow-hidden px-1 {open ? '' : 'invisible [transition:visibility_0s_380ms]'}">
-        <!-- Room on every side of each card for its hairline, hover ring, and focus outline (2px, offset 2px),
-             which the scroller would otherwise clip: the content starts 4px in, and the last card keeps 4px after it. -->
         <Carousel.Content class="-ms-1.5 py-1.5">
           {#each items as item (recentArtifactKey(item.artifact))}
             <Carousel.Item class="basis-auto ps-2.5 last:pe-1">

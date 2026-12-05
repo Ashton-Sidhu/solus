@@ -22,7 +22,6 @@ const log = createLogger('server', 'session-repository-routes')
 export interface SessionRepositoryRoutes {
   database: Db
   storage: RepositoryProvider | null
-  /** The code bundles of the same repositories (docs/plans/session-storage.md §6). The same switch makes both. */
   code: ObjectStore | null
   shares: ShareManager
   changed(scope: SessionCloudScope, sessionId: string, facts: ReturnType<typeof sessionRepositoryFacts>): Promise<void>
@@ -91,14 +90,12 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
       if (!row && access === 'read') return c.json({ code: 'no_repository' }, 404)
       if (!row) row = await createSessionRepository(service!.database, admitted.scope, sessionId, admitted.ownerUserId, service!.storage.storageScope)
       if (row.storage_scope !== service!.storage.storageScope) return c.json({ code: 'storage_unavailable' }, 503)
-      // The API makes the key from the admitted scope and session, so a host cannot name an object of another session.
       const url = await service!.code.signedUrl(sessionCodeKey(admitted.scope, sessionId, sha256), access, { bytes, sha256 })
       log.info('session_code_url_issued', { cloudScope: admitted.scope, sessionId, access, bytes, codeStorageScope: service!.code.storageScope })
       return c.json({ url, expiresAt: new Date(Date.now() + OBJECT_URL_TTL_SECONDS * 1000).toISOString() } satisfies SessionCodeUrlResponse)
     } finally { release() }
   })
 
-  // The local store has no other server: this API receives and serves its objects. The signed token in the query is the credential.
   if (service.code instanceof LocalObjectStore) {
     const local = service.code
     const keyOf = (c: Context<E>) => new URL(c.req.url).pathname.slice(LOCAL_OBJECT_PATH.length + 1).split('/').map(part => {

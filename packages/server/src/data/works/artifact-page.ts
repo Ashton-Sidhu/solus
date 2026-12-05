@@ -5,23 +5,15 @@ import type { RecordScope } from '../../admission/principal'
 import { createPageAssetUrl, writeAssetBytes } from '../assets/assets'
 import { Work } from './work'
 
-/**
- * One saved artifact version as a page a phone loads from a signed URL
- * (`docs/plans/mobile-artifact-pages.md`). The page is the sandbox document
- * the host measured the version in, so the phone's frame fits it.
- */
 
 const LIGHT_THEME_CSS = sandboxThemeCss(false, (variable) => SOLUS_THEME_SNAPSHOT.light[variable])
 const DARK_THEME_CSS = sandboxThemeCss(true, (variable) => SOLUS_THEME_SNAPSHOT.dark[variable])
 
 const escapeScriptString = (value: string) => JSON.stringify(value).replace(/</g, '\\u003c')
 
-// The T3 phone client sends its theme in the URL fragment before the first
-// paint, and later as an MCP Apps host-context message
-// (`apps/mobile/packages/shared/src/htmlRender.ts`). This bridge applies both
-// over the light theme the document starts with, and switches the base Solus
-// theme stylesheet so `--solus-*` tokens follow dark mode too. In a top-level
-// page, a link opens a new window, which the phone gives to its browser.
+
+
+
 const PHONE_BRIDGE = `<script>(function(){
   var d = document, s = d.createElement("style");
   var lightCss = ${escapeScriptString(LIGHT_THEME_CSS)};
@@ -65,7 +57,6 @@ export function artifactPageDocument(html: string): string {
   return wrapSandboxDocument(viewport + PHONE_BRIDGE + html, LIGHT_THEME_CSS)
 }
 
-/** The body of one saved version of an artifact work in `scope`, or null when it has none. */
 async function artifactVersionBody(scope: RecordScope, workId: string, contentVersion: number): Promise<string | null> {
   const work = await Work.find(scope, workId)
   if (work?.type !== 'artifact') return null
@@ -74,8 +65,6 @@ async function artifactVersionBody(scope: RecordScope, workId: string, contentVe
   return revision ? (await work.revision(revision.revisionId)).content : null
 }
 
-/** Signs a URL for the page of the artifact version `attachmentId` names, or
- *  answers null when the id names no artifact version. */
 export async function createArtifactPageUrl(scope: RecordScope, attachmentId: string): Promise<AssetCreateUrlResult | null> {
   const version = readArtifactPageAttachmentId(attachmentId)
   if (!version) return null

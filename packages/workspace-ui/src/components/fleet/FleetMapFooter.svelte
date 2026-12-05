@@ -10,28 +10,18 @@
   import { REACH_STYLES } from "./lib/fleet-reach";
   import { ROUTE_WIRE_STYLES } from "./lib/fleet-routes";
 
-  /** Below the map, at one height of two short lines, so pointing at a host never moves the page:
-   *  the host under the pointer and its route, the found machine under it and
-   *  how to add it, or a short legend. Each line in the legend is drawn as the map
-   *  draws it, dash and all. The height fits the host and its route; the legend
-   *  sits in its middle. For a host it also gives why it does not answer and the
-   *  one fix, and every other route with what it does now. */
   interface Props {
     machine: FleetMachine | null;
     found: FoundMachine | null;
     colorMode: TileColorMode;
-    /** The routes of `machine`, each with its state. */
     routes: Array<{ url: string; kind: RouteKind; state: RouteState | null; stateText: string | null }>;
-    /** Does the one action of the host's problem: retry, start, or pair again. */
     onFix: (machine: FleetMachine) => void;
   }
 
   let { machine, found, colorMode, routes, onFix }: Props = $props();
-  /** The route in use is in the hops; the others follow it with their state. */
   const otherRoutes = $derived(routes.filter((route) => route.state !== "in-use" && route.stateText));
 
   const hops = $derived(machine ? routeHops(machine) : []);
-  /** The lines of the legend: the common route states, and the line between your hosts. */
   const legendLines = [
     { label: "In use", ...ROUTE_WIRE_STYLES["in-use"], width: 2 },
     { label: "Standby", ...ROUTE_WIRE_STYLES.standby },

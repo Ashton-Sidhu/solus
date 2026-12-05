@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text as SystemText, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -59,16 +59,13 @@ const icons: Record<WorktreeSetupStage["status"], AppSymbolName> = {
   warning: "exclamationmark.triangle",
 };
 
-/** The feed owns whether the details sheet is open, so it survives the card turning into a chip or summary. */
 interface SetupDetailsControl {
   readonly detailsOpen: boolean;
   readonly onOpenDetails: () => void;
 }
 
 export function WorktreeSetupCard(props: WorktreeSetupCardProps & SetupDetailsControl) {
-  // Once the agent has the turn, running setup is a chip on the live Working row.
   if (worktreeSetupHandedOff(props)) {
-    // As on web, only a setup that went wrong stays in view.
     return setupWentWrong(props.snapshot) ? <WorktreeSetupSummaryRow {...props} /> : null;
   }
   return <WorktreeSetupHeaderCard {...props} />;
@@ -96,12 +93,12 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
     <View accessibilityLabel={gt("Worktree setup")} className="py-1">
       <View className="min-h-11 flex-row items-center gap-2 border-b border-border px-1">
         <HeaderLabel label={label} active={running && !detailsOpen} failed={failed} />
-        <Text
+        <SystemText
           className="text-2xs text-foreground-secondary"
           style={{ fontVariant: ["tabular-nums"] }}
         >
           {elapsed(snapshot.startedAt, snapshot.endedAt, now, messages)}
-        </Text>
+        </SystemText>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Worktree setup details")}
@@ -142,12 +139,10 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
   );
 }
 
-/** True once the agent has the turn; the turn's fold row then carries the setup instead of the card. */
 export function worktreeSetupHandedOff(props: WorktreeSetupCardProps): boolean {
   return props.turnStarted && worktreeSetupAgentStarted(props.snapshot);
 }
 
-/** The card's state on the turn's fold row: setup still running, or a failure to look at. */
 export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const gt = useGT();
   const scriptName = props.snapshot.setupScript?.name ?? gt("Setup script");
@@ -178,10 +173,6 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetai
   );
 }
 
-/**
- * Setup that ended after the agent took the turn, as one row under the prompt, like web's
- * collapsed summary. Tapping it opens the details.
- */
 function setupWentWrong(snapshot: WorktreeSetupSnapshot): boolean {
   return (
     snapshot.phase === "failed" ||
@@ -216,18 +207,17 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
       <Text numberOfLines={1} className="flex-1 text-sm text-danger-foreground">
         {label}
       </Text>
-      <Text
+      <SystemText
         className="text-2xs text-foreground-secondary"
         style={{ fontVariant: ["tabular-nums"] }}
       >
         {elapsed(snapshot.startedAt, snapshot.endedAt, now, messages)}
-      </Text>
+      </SystemText>
       <SymbolView name="chevron.right" size={10} tintColorClassName="accent-icon-muted" />
     </Pressable>
   );
 }
 
-/** The one setup details sheet, opened from the card, the chip, or the summary row. */
 export function WorktreeSetupDetails(
   props: WorktreeSetupCardProps & { readonly onClose: () => void },
 ) {
@@ -235,8 +225,7 @@ export function WorktreeSetupDetails(
   return <SetupDetailsSheet {...props} now={now} />;
 }
 
-/** Holds the card's place until the server publishes the first setup snapshot. */
-// Same rows the first snapshot brings, so the card keeps its height when that snapshot lands.
+
 const PREPARING_STAGES: ReadonlyArray<WorktreeSetupStage> = WORKTREE_SETUP_STAGE_ORDER.filter(
   (id) => id !== "agent",
 ).map((id) => ({
@@ -443,12 +432,12 @@ function StageRow({
         </Text>
       ) : null}
       {stage.status !== "pending" && stage.status !== "skipped" ? (
-        <Text
+        <SystemText
           className="text-2xs text-foreground-secondary"
           style={{ fontVariant: ["tabular-nums"] }}
         >
           {elapsed(stage.startedAt, stage.endedAt, now, m)}
-        </Text>
+        </SystemText>
       ) : null}
     </View>
   );

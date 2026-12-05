@@ -49,15 +49,12 @@ function enrichedStyle(
   fontScale: number,
 ): MarkdownStyle {
   const monospace = style.monoFontFamily;
-  // Android only bolds fallback glyphs when the bold family is asked for at a bold weight (app.config.ts).
   const boldFontWeight = "bold";
-  // A callout (`> [!NOTE]`) takes the Solus palette in place of GitHub's.
   const callouts = SOLUS_CALLOUT_COLORS[dark ? "dark" : "light"];
   const admonition = (kind: CalloutKind) => ({
     color: callouts[kind].label,
     backgroundColor: callouts[kind].background,
   });
-  // Keep the radius modest: iOS clips square table-cell borders without stroking the corner arcs.
   const block = {
     marginTop: 4,
     marginBottom: 12,
@@ -170,7 +167,6 @@ function enrichedStyle(
       ...body,
       bulletColor: style.mutedColor,
       markerColor: style.mutedColor,
-      // The bullet is centred on the gap's edge and scales with the system text size; the gap must too.
       gapWidth: 12 * fontScale,
     },
     thematicBreak: { color: style.dividerColor, height: 1, marginTop: 8, marginBottom: 8 },
@@ -194,10 +190,6 @@ function enrichedStyle(
   };
 }
 
-/**
- * Diagram and math fences, as web draws them, and code enriched-markdown cannot colour.
- * Diagrams and math stay native until the library reports them complete; fallback code keeps one block throughout.
- */
 function codeBlockElement(
   block: MarkdownCodeBlock,
   textStyle: SelectableMarkdownTextProps["textStyle"],
@@ -216,7 +208,6 @@ function codeBlockElement(
   if (renderer.kind === "math") {
     return block.isComplete ? (
       <EnrichedMarkdownText
-        // A blank line would end the paragraph, and so the math, early.
         markdown={`$$\n${block.code.replace(/\n\s*\n/g, "\n").trim()}\n$$`}
         markdownStyle={markdownStyle}
         md4cFlags={{ latexMath: true }}
@@ -250,7 +241,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
-  // The library fills in {n}, {content} and {speech} itself when VoiceOver or TalkBack speaks.
   const accessibilityLabels = useMemo<AccessibilityLabels>(
     () => ({
       list: {
@@ -271,7 +261,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
-  // The library's built-in selection menu items default to English labels.
   const selectionMenuConfig = useMemo<TextSelectionMenuConfig>(
     () => ({
       copy: { label: gt("Copy", { $context: "verb" }) },
@@ -315,8 +304,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => enrichedTextLinkRegex(props.skills, props.models),
     [props.skills, props.models],
   );
-  // Recognized text links are added as the text is drawn, so
-  // onLinksChange never reports them. Joined so a streaming tick keeps the value.
   const textLinkKey = useMemo(
     () =>
       textLinkRegex
@@ -407,8 +394,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         : style.paragraph,
     };
   }, [props.textStyle, props.textAlign, themeAppearance, fontScale]);
-  // Link variants change as a message streams. The code renderer reads only the base style, so
-  // it stays the same function and the library keeps its rendered blocks.
   const markdownStyle = useMemo(
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],

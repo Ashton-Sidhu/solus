@@ -24,17 +24,8 @@ import type { AgentProfileHostRow } from "./use-agent-profile";
 
 const SERVER_ICON = "point.3.connected.trianglepath.dotted";
 
-/**
- * The one Atlassian entry of the agent profile screen
- * (docs/plans/atlassian-cli-server.md, decision 1). It opens a sheet with the
- * two connection methods: the Rovo MCP server, which is added as each server
- * at an address is, or the Atlassian CLI, which Solus installs and signs in
- * on the chosen host. For a host that has the CLI server, the sheet shows its
- * setup or its connection.
- */
 export function AtlassianConnection(props: {
   readonly host: AgentProfileHostRow | null;
-  /** Today's add of a server at an address (`useAgentProfile`). Answers why when it could not. */
   readonly addServer: (address: string) => Promise<string | null>;
 }) {
   if (!props.host) {
@@ -92,7 +83,6 @@ function AtlassianSheet(props: {
 }) {
   const { cli } = props;
   const insets = useSafeAreaInsets();
-  // These stay while the host is read again after a reconnect, which unmounts the steps.
   const flowRef = useRef<SetupFlow>({ continuesSetup: false, opensAtCode: false });
   const [usesApiToken, setUsesApiToken] = useState(false);
   const [openedCode, setOpenedCode] = useState<string | null>(null);
@@ -126,7 +116,6 @@ function AtlassianSheet(props: {
             return props.addServer(address);
           }}
           onAtlassianCli={() => {
-            // The tap asks for the whole setup: the sign-in follows the install, and its code opens Atlassian.
             flowRef.current = { continuesSetup: true, opensAtCode: true };
             return cli.add();
           }}
@@ -169,10 +158,8 @@ function AtlassianSheet(props: {
 
 type ConnectionMethod = "rovo" | "cli";
 
-/** The first view: how the one Atlassian entry connects. */
 function MethodChoice(props: {
   readonly hostName: string;
-  /** Each answers why when it could not, else null. */
   readonly onRovoServer: () => Promise<string | null>;
   readonly onAtlassianCli: () => Promise<string | null>;
   readonly onDone: () => void;
@@ -188,7 +175,6 @@ function MethodChoice(props: {
     );
     setIsBusy(false);
     setError(failure);
-    // The Rovo MCP server is in the profile now. The CLI server shows its setup in this sheet.
     if (failure === null && method === "rovo") props.onDone();
   };
   return (
@@ -241,14 +227,12 @@ function MethodChoice(props: {
   );
 }
 
-/** The server with a complete setup: its facts, the Rovo commands switch, and the sign-out. */
 function ConnectedServer(props: {
   readonly cli: AtlassianCli;
   readonly setup: AtlassianCliSetup;
   readonly hostName: string;
 }) {
   const { cli, setup } = props;
-  /** The switch as the person set it, until the host answers. */
   const [rovoCommands, setRovoCommands] = useState<boolean | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isChangingSite, setIsChangingSite] = useState(false);

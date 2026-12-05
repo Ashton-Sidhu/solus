@@ -3,19 +3,9 @@ import { chromiumExecutable } from './pinned-chromium'
 import { openScriptEncoder, type EncoderPageValue } from './recording-encoder-script'
 import { setBrowserRecordingEncoderHost, type BrowserRecordingEncoderHost } from './surface-driver'
 
-/**
- * The recording encoder on a standalone server: one Playwright Chromium.
- *
- * Separate from the browser that hosts pages, because that one is a set of
- * persistent profiles with the user's logins in them, and an encoder page has no
- * business there. It starts with the first recording and closes with the last,
- * so a server that never records never pays for a second browser.
- */
 
 const log = createLogger('browser', 'recording-encoder-playwright.ts')
 
-/** The Playwright surface this file uses. Declared, not imported: the package
- *  is optional (see `playwright-host.ts`). */
 interface EncoderPage {
   evaluate(expression: string): Promise<EncoderPageValue>
   close(): Promise<void>
@@ -30,8 +20,6 @@ export interface EncoderChromium {
   launch(options: { executablePath?: string; headless: boolean; args: string[] }): Promise<EncoderBrowser>
 }
 
-/** Register the encoder when this host has Playwright. Returns the disposer, or
- *  null when there is nothing to register. */
 export async function registerPlaywrightRecordingEncoderHost(
   chromium: EncoderChromium | null = null,
 ): Promise<(() => Promise<void>) | null> {
@@ -46,11 +34,9 @@ export async function registerPlaywrightRecordingEncoderHost(
 }
 
 export interface PlaywrightEncoderPool extends BrowserRecordingEncoderHost {
-  /** Close the browser, whatever is still open on it. */
   close(): Promise<void>
 }
 
-/** One browser, one blank page per recording, reference-counted. */
 export function playwrightEncoderPool(
   chromium: EncoderChromium,
   executable: () => Promise<string | undefined> = chromiumExecutable,
@@ -89,8 +75,6 @@ export function playwrightEncoderPool(
           },
         )
       } catch (error) {
-        // A launch that failed is forgotten with the last release, so the next
-        // recording tries again.
         await page?.close().catch(() => {})
         await release()
         throw error

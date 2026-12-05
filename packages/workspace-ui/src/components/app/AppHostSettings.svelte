@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A host's settings for its published apps (docs/plans/app-deploy.md §8.2):
-   *  the Tailscale auth key that the sidecar of a copy joins the tailnet with.
-   *  A value is never read back: the row says only that the host has one. */
   import { untrack } from "svelte";
   import { appsStore } from "../../contexts/apps/apps.store.svelte";
   import { Button } from "../ui/button";
@@ -15,7 +12,6 @@
     const hostId = serverId;
     untrack(() => void appsStore.loadPublishPlaces(hostId));
   });
-  /** Undefined until the host answers, and for a host that does not publish apps. */
   const places = $derived(appsStore.publishPlacesFor(serverId));
 
   let draft = $state("");

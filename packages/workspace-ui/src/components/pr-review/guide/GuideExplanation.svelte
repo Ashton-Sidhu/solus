@@ -4,8 +4,6 @@
   import type { GuideSection } from "@solus/contracts/review";
   import { attentionLabel } from "./lib/guide-data";
 
-  // The "why" column of a guide section: the agent's explanation, then the one
-  // call the reviewer must make here, when the section has one.
   let { section }: { section: GuideSection } = $props();
 </script>
 

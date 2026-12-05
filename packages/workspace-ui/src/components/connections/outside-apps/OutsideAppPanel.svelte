@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** What an open row of "Use Solus from your other apps" shows. A connected
-   *  app: a facts card for each of its sign-ins, "Connect again", and
-   *  Disconnect. Any other app: the gate until the host has an address the app
-   *  reaches, then how to connect it (`OutsideAppConnect`). The host has no
-   *  call that changes an app's access, so a new level is a new sign-in. */
   import { untrack } from "svelte";
   import type { OutsideAppGuide } from "@solus/contracts/outside-apps";
   import { connectionsStore } from "../../../contexts";
@@ -18,9 +13,7 @@
   interface Props {
     serverId: string;
     hostName: string;
-    /** Null for Another MCP app. */
     guide: OutsideAppGuide | null;
-    /** The app's sign-ins that still have access, newest first. */
     grants: readonly AppGrant[];
     onHostComputer: boolean;
   }
@@ -43,7 +36,6 @@
   }));
   const testSource = $derived(!showsFacts && gate.kind === "checking" ? gate.testSource : null);
 
-  // The gate tests the chosen address before the app's code shows.
   $effect(() => {
     const source = testSource;
     if (source) untrack(() => void connectionsStore.testAppAddress(serverId, source));

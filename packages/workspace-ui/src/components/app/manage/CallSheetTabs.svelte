@@ -2,11 +2,6 @@
   import { Braces as JsonIcon, Rows3 as AroundIcon, Search as SearchIcon, Sheet as FieldsIcon, Waypoints as TraceIcon } from "@lucide/svelte";
   import { CALL_SHEET_TAB_LABELS, type CallSheetTab } from "./lib/call-sheet";
 
-  /**
-   * The tabs of the call sheet, as type: the open tab in ink at weight 600,
-   * the others tertiary. No pill and no underline. On Fields, "Find a field"
-   * narrows the rows.
-   */
   interface Props {
     tabs: readonly CallSheetTab[];
     tab: CallSheetTab;

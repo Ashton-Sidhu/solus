@@ -51,92 +51,48 @@
   import ParentPageCrumb from "../ui/list-page/ParentPageCrumb.svelte";
 
   interface Props {
-    /** Document title. Shown in the header's title cluster (alongside the pane
-     *  tab and the document's own H1), and drives the aria-label and rename. */
     title: string;
-    /** Where the document lives, shown in mono ahead of the title (e.g. the
-     *  project it is stored in). Omitted when there is nothing above it. */
     breadcrumb?: string;
-    /** The way back to the Workspace page this document was opened from. It
-     *  leads the header's crumb; absent for a surface with no page above it. */
     onOpenWorkspace?: () => void;
-    /** When set, the header title becomes a click-to-rename button. */
     onRenameTitle?: (title: string) => void;
-    /** Markdown content rendered in the editor (also the source for Copy). */
     content: string;
     placeholder?: string;
-    /** Split-pane documents keep the outline folded until it is needed. */
     minimizeOutline?: boolean;
-    /** Consumer-specific class on the editor, used to own its content width/typography. */
     editorClass: string;
     extraExtensions?: AnyExtension[];
-    /** The chip a work puts on a person mention. The node is always in the
-     *  document schema; without this view it shows the saved name. */
     personReferenceView?: Node;
 
-    /** Keybinding scope pushed while mounted, and the close/save/copy ids within it. */
     scope: Scope;
     bindings: { close: BindingId; save: BindingId; copy: BindingId; find?: BindingId; pinOutline?: BindingId };
 
     readOnly?: boolean;
-    /** A work edited live: the editor binds to the shared doc, the host writes
-     *  the body, and the header shows the live status instead of saves. */
     live?: LiveEditorBinding | null;
     onSave: (md: string) => void | Promise<void>;
-    /** Fires true when there are unsaved edits, false once saved. Lets the host
-        decide whether an agent update can safely refresh the editor. */
     onDirtyChange?: (dirty: boolean) => void;
-    /** Escape, unless `onEscape` is set. */
     onClose: () => void;
-    /** Escape key. Defaults to onClose; consumers override for escalating dismissal. */
     onEscape?: () => void;
 
-    /** Test/aria hooks (differ per consumer). */
     rootTestId?: string;
     scrollAriaLabel?: string;
 
-    /** Marker class on the root, so consumers can scope responsive overrides of
-        shared shell elements (header, root sizing) to their own instances. */
     rootClass?: string;
 
-    /** Starts a comment on the current selection. Provided by surfaces that
-     *  have comments; the bubble's Comment action appears only with it. */
     onCommentSelection?: () => void;
-    /** Whether the current selection can actually anchor a comment (the host
-     *  owns that rule — e.g. a minimum length). Gates the Comment action so it
-     *  is never offered as a button that would do nothing. */
     canCommentSelection?: boolean;
-    /** Hands the selected text to the surface's agent. Works only. */
     onAskSolus?: (selectedText: string) => void;
 
-    /** Document position of each comment thread's mark. Drives the outline's
-     *  per-section thread counts; surfaces without comments omit it. */
     threadAnchors?: { id: string; pos: number }[];
-    /** Width of the margin the `rail` snippet draws threads in, as a CSS
-     *  length. Reserved in the page block whether or not threads are showing,
-     *  so toggling them never moves the prose. Omitted by surfaces with no
-     *  threads at all — they get no margin and centre on the measure alone. */
     railWidth?: string;
-    /** Pane width below which the margin stops being a column, in px. The
-     *  measure is protected before the margin is: past this the rail folds away
-     *  and its surface is told so, rather than the prose shrinking to keep it. */
     railFoldBelow?: number;
 
-    /** Called after the shell wires the editor, so consumers can add listeners. */
     onEditorReady?: (editor: Editor) => void;
-    /** Bindable so consumers can drive editor-coupled features (e.g. comments). */
     tiptapEditor?: Editor | null;
     scrollContainer?: HTMLDivElement | null;
 
-    /** Surface-specific status rendered in the header's action cluster (e.g.
-     *  the plan's revision picker). */
     documentMeta?: Snippet;
-    /** Surface-specific actions rendered at the right end of the header. */
     documentActions?: Snippet<[{
       copied: boolean;
       copy: () => void;
-      /** Defined only when the title is renameable — flips the header's title
-       *  cluster into the rename input. */
       startRename?: () => void;
     }]>;
     rail?: Snippet<[{ folded: boolean }]>;
@@ -189,12 +145,8 @@
     onOpen: (workId: string) => session.openWork(workId),
     onOpenSecondary: (workId: string) => session.openWork(workId),
   };
-  // The document schema's block views. The editor reads them once, when it
-  // builds its schema from the document model's list.
   const documentBlocks = {
     personReference: untrack(() => personReferenceView),
-    // A node view is mounted outside the component tree, so it reads the theme
-    // through this getter rather than the settings context.
     artifactEmbed: createArtifactEmbedExtension({ ...embedOptions, isDark: () => theme.isDark }),
     htmlBlock: createHtmlBlockExtension({ isDark: () => theme.isDark }),
     mermaidBlock: createMermaidBlockExtension(),
@@ -212,20 +164,7 @@
     void session.worksStore.loadAll();
   });
 
-  // Pane width, not window width: a narrow split pane on a wide monitor has to
-  // fold its margin too, or the measure pays for a rail nobody can read.
   let shellWidth = $state(0);
-  // A secondary pane can be phone-sized while the client viewport is wide.
-  // Use the pane's real width for the compact action row so an iPad landscape
-  // split does not crush the title under a desktop-width toolbar.
-  //
-  // 48rem is the canonical pane rung (lib/pane-width.ts), and it is also the
-  // floor the standard header actually fits in: nothing in that row shrinks, so
-  // once the surface's own verbs plus the reserve for the pane's floating chrome
-  // cluster exceed the pane, the row overflows and the reserve slides off the
-  // right edge — which is how a published document's wider chip ("Update",
-  // "Upstream changed") ended up under the maximize and close buttons. Below the
-  // rung the compact row takes over, which scrolls instead of overflowing.
   const compactToolbar = $derived(shellWidth > 0 && shellWidth < 48 * 16);
   const railFolded = $derived(
     railWidth !== "0px" && shellWidth > 0 && shellWidth < railFoldBelow,
@@ -237,12 +176,9 @@
   let stateVersion = $state(0);
   let didFocusScrollContainer = $state(false);
   let findOpen = $state(false);
-  // Mobile: overflow ("⋯") formatting menu + soft-keyboard inset.
   let overflowOpen = $state(false);
   let keyboardInset = $state(0);
 
-  // Track the on-screen keyboard via visualViewport so the editor can scroll the
-  // caret clear of it (touch only; a no-op on desktop where the viewport is static).
   $effect(() => {
     if (!runtime.isTouchDevice) return;
     const vv = window.visualViewport;
@@ -251,8 +187,6 @@
     const onChange = () => {
       const next = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       keyboardInset = next;
-      // Only pull the caret up when the keyboard first opens — typing handles the
-      // rest. Leaves manual scrolling (e.g. reading) untouched.
       if (next > 0 && prev === 0) requestAnimationFrame(ensureCaretVisible);
       prev = next;
     };
@@ -265,7 +199,6 @@
     };
   });
 
-  /** Keep the caret above the soft keyboard while typing near the page bottom. */
   function ensureCaretVisible() {
     const vv = window.visualViewport;
     if (!tiptapEditor || !scrollContainer || !vv || keyboardInset <= 0) return;
@@ -277,12 +210,9 @@
         scrollContainer.scrollTop += caret.bottom - (visibleBottom - margin);
       }
     } catch {
-      /* coordsAtPos can throw on a transient position; ignore. */
     }
   }
 
-  // Double-click to rename, like the session crumb. The field commits on
-  // Enter or blur and cancels on Escape (`SessionNameInput`).
   let renaming = $state(false);
   function startRename() {
     if (!onRenameTitle) return;
@@ -298,9 +228,6 @@
 
   const showSaving = $derived(hasPendingSave || isSaving);
 
-  // Live word count for the document's byline. Driven off stateVersion, which
-  // is bumped once per frame on every edit — so it updates live as you type
-  // (a 500ms timer made it lag and never settle during continuous typing).
   const wordCount = $derived.by(() => {
     void stateVersion;
     const trimmed = tiptapEditor?.state.doc.textContent.trim();
@@ -308,7 +235,6 @@
   });
   const byline = $derived(bylineContent(wordCount));
 
-  // Toolbar undo/redo affordance — re-read on each batched stateVersion bump.
   const canUndo = $derived.by(() => {
     void stateVersion;
     return tiptapEditor?.can().undo() ?? false;
@@ -319,36 +245,19 @@
   });
 
   let tocHeadings = $state<PlanHeading[]>([]);
-  // Heading positions belong to the rich editor. The raw markdown view has no
-  // place for them to land, so every outline surface leaves with it.
   const hasOutline = $derived(editorMode === "rich" && tocHeadings.length >= 2);
-  // Presence only — the rail's width collapse is a container query on the pane,
-  // so a narrow split pane on a wide monitor drops it too.
   const showTocRail = $derived(hasOutline);
   let activeHeadingPos = $state<number | null>(null);
   const threadCounts = $derived(
     countThreadsByHeading(threadAnchors, tocHeadings.map((h) => h.pos)),
   );
 
-  // Held open by the reader; released only by the same shortcut.
   let outlinePinned = $state(false);
-  // Held open while a keyboard jump is settling, so the reader can see where
-  // they landed before the labels dissolve.
   let outlineJumping = $state(false);
-  // The full contents stay visible at the top in a floating document, then
-  // fold to measure bars as soon as the reader scrolls into the document.
-  // Split-pane documents stay minimized so the outline does not consume the
-  // narrow pane's visual space; hover, pinning, and keyboard jumps can still
-  // reveal it on demand.
   let outlineAtTop = $state(true);
-  // A narrow pane on a wide monitor has no margin for the panel to unfold into.
   const outlineHasMarginRoom = $derived(
     hasOutlineMarginRoom(shellWidth),
   );
-  // The fit rule's other half. Where the panel cannot render beside the prose
-  // it does not render over it either: the gutter keeps its at-rest bars, and
-  // hovering one names that section alone. The header only takes the contents
-  // back when only the compact overview fits, so every heading stays reachable.
   const contentsOpensFromHeader = $derived(
     hasOutline && !outlineHasMarginRoom,
   );
@@ -356,15 +265,11 @@
   $effect(() => {
     if (!contentsOpensFromHeader) contentsPopoverOpen = false;
   });
-  // The reading viewport's height. The margin rail sticks to the top of the
-  // scroll region, so it needs the viewport's height rather than the
-  // document's — a sticky element cannot get that from its own parent.
   let scrollHeight = $state(0);
   let outlineJumpTimer: ReturnType<typeof setTimeout> | null = null;
   let tocTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressScrollSpy = false;
   let suppressScrollSpyTimer: ReturnType<typeof setTimeout> | null = null;
-  // P2: coalesce per-transaction toolbar-state invalidation to one rAF tick.
   let statePending = false;
 
   function keepSavedStatusFresh() {
@@ -395,15 +300,6 @@
     };
   });
 
-  /**
-   * ⌥1…⌥9 jump to the nth section, and hold the outline open long enough for
-   * the reader to see where the jump landed.
-   *
-   * Nine digits would be nine manifest entries per shell scope, so this rides
-   * on the root element instead of the global keybinding registry: it fires
-   * only while focus is inside this document, which is the same gate the
-   * scope would have given it.
-   */
   function handleSectionJump(e: KeyboardEvent) {
     if (!hasOutline || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const index = sectionJumpIndex(e.code, tocHeadings.length);
@@ -415,9 +311,6 @@
     scrollToHeading(tocHeadings[index].pos);
   }
 
-  // Heading scroll-spy: choose the heading whose top is closest above the
-  // viewport. P5: coalesce to one rAF per frame so a fast scroll doesn't run
-  // N coordsAtPos layout reads per scroll event.
   $effect(() => {
     if (!scrollContainer || !tiptapEditor || tocHeadings.length === 0) return;
     let scrollPending = false;
@@ -446,7 +339,6 @@
       activeHeadingPos = active;
     };
     const handler = () => {
-      // Fold immediately rather than waiting for the scroll-spy's next frame.
       if (!minimizeOutline && scrollContainer) outlineAtTop = scrollContainer.scrollTop <= 1;
       if (scrollPending) return;
       scrollPending = true;
@@ -457,9 +349,6 @@
     return () => scrollContainer?.removeEventListener("scroll", handler);
   });
 
-  // A pane is one keyboard surface beside others, not a modal over the whole
-  // workspace. Keep its shortcuts ahead of the global scope without blocking
-  // unrelated global actions such as Settings.
   useScope(() => scope, { exclusive: false, pre: true });
   useKeybinding(() => bindings.close, () => {
     if (contentsPopoverOpen) contentsPopoverOpen = false;
@@ -469,8 +358,6 @@
   useKeybinding(() => bindings.save, () => flushSave());
   useKeybinding(() => bindings.copy, () => handleCopy());
   useKeybinding(() => bindings.find!, () => { findOpen = true; }, { enabled: () => !!bindings.find });
-  // One shortcut, whichever contents this width has: the gutter panel when it
-  // fits beside the prose, the header popover when it does not.
   useKeybinding(
     () => bindings.pinOutline!,
     () => {
@@ -480,8 +367,6 @@
     { enabled: () => !!bindings.pinOutline && hasOutline },
   );
 
-  // P2: one batched bump per frame instead of a queueMicrotask bump per
-  // transaction (the toolbar's ~17 isActive reads only need to refresh once).
   function bumpState() {
     if (statePending) return;
     statePending = true;
@@ -505,23 +390,15 @@
     onEditorReady?.(editor);
   }
 
-  // Content set programmatically (streaming load, revision switch) goes through
-  // setContent({ emitUpdate: false }) in DocumentEditor, so the "update" handler
-  // above never fires. Re-extract directly off the content prop so the TOC
-  // tracks externally-set content instead of waiting for a manual edit.
   $effect(() => {
     void content;
     const editor = tiptapEditor;
     if (!editor) return;
-    // Defer past this flush so DocumentEditor's value-sync effect has applied
-    // setContent before we read the doc (effect ordering isn't guaranteed).
     void tick().then(() => {
       tocHeadings = extractHeadings(editor);
     });
   });
 
-  // Cheap synchronous signal on each edit — mark dirty immediately. The actual
-  // (debounced, serialized) save arrives via handleEditorChange.
   function handleEditorInput() {
     if (keyboardInset > 0) requestAnimationFrame(ensureCaretVisible);
     if (readOnly || live) return;
@@ -532,24 +409,18 @@
   }
 
   function handleEditorChange(md: string) {
-    // Already debounced inside the editor (off the keystroke hot path).
     if (readOnly || live) return;
     void saveContent(md);
   }
 
-  /** Flush any pending debounced save immediately (save keybinding + consumers). */
   export async function flushSave() {
-    // A live doc's edits are the host's to write; nothing waits here.
     if (live) return;
-    // Drop the editor's pending debounced emit; we serialize current content
-    // here. getCurrentMarkdown is mode-aware (rich serialized OR raw textarea).
     editorRef?.cancelPendingEmit();
     const md =
       editorRef?.getCurrentMarkdown() ?? tiptapEditor?.getMarkdown() ?? content;
     await saveContent(md);
   }
 
-  // Copy the *live* editor content, not the (possibly stale, pre-save) prop.
   export function getCurrentMarkdown(): string {
     return (
       editorRef?.getCurrentMarkdown() ?? tiptapEditor?.getMarkdown() ?? content
@@ -575,12 +446,8 @@
       saveFailed = false;
       lastSavedAt = Date.now();
       savedStatusNow = lastSavedAt;
-      // An edit made while this save was in flight is still unsaved.
       if (!hasPendingSave) onDirtyChange?.(false);
     } catch (err) {
-      // Keep the dirty flag on failure — clearing it would let the host treat
-      // unsaved edits as clean (and an agent refresh clobber them). The header
-      // shows a retry affordance and any further edit re-arms the save.
       saveFailed = true;
       toasts.error("Couldn't save document", {
         description: err instanceof Error ? err.message : String(err),
@@ -590,8 +457,6 @@
     }
   }
 
-  /** Hand the selected prose to the surface's agent. Reads the live selection
-   *  rather than tracking it, so it can't go stale between click and send. */
   function handleAskSolus() {
     const editor = tiptapEditor;
     if (!editor) return;
@@ -604,8 +469,6 @@
     if (!tiptapEditor || !scrollContainer) return;
     const coords = tiptapEditor.view.coordsAtPos(pos);
     const containerTop = scrollContainer.getBoundingClientRect().top;
-    // The header sits above the scroll region now, so this is plain breathing
-    // room rather than clearance for an overlay.
     const headroom = 24;
     activeHeadingPos = pos;
     suppressScrollSpy = true;
@@ -664,9 +527,6 @@
 {/snippet}
 
 {#snippet contentsTrigger()}
-  <!-- The contents, where there is no margin to unfold it into. It hangs off
-       the document's own name rather than becoming a permanent button: the
-       header still holds only where you are and whether it saved. -->
   <button
     type="button"
     class="doc-shell-contents-btn"
@@ -708,18 +568,12 @@
   onkeydown={handleSectionJump}
   class="doc-shell-root {rootClass} relative [container:doc-shell/inline-size] flex h-full flex-col overflow-hidden bg-(--solus-container-bg)"
 >
-  <!-- The pane's own chrome (PaneChrome) holds close, so the shell has none. -->
-  <!-- Header, full-bleed above the TOC rail and the text column so it never
-       overlays the reading measure. It holds only what stays visible at every
-       width: where you are, whether it saved, and the surface's own actions.
-       Formatting is not here — it lives at the selection. -->
+
   <header
     class="workspace-titlebar doc-shell-toolbar relative flex shrink-0 items-center"
     class:doc-shell-toolbar--compact={compactToolbar}
   >
     {#if !compactToolbar}
-    <!-- Left: where you are, and whether it saved. Nothing else earns a
-         permanent seat on this side. -->
     <div class="doc-shell-title-cluster flex min-w-0 items-center gap-2.5">
       {#if onOpenWorkspace}
         <span class="-ml-[7px] flex shrink-0 items-center">
@@ -742,11 +596,7 @@
 
     <div class="min-w-4 flex-auto"></div>
 
-    <!-- Right: verbs only. Word count moved to the document's own byline and
-         find is ⌘F — neither is a button here any more. -->
     <div class="doc-shell-header-actions flex shrink-0 items-center gap-1.5">
-      <!-- The editor's own controls share one pill, the same shape as the
-           document actions' pill beside them. -->
       <div role="group" aria-label="Editor controls" class={PAGE_PILL_GROUP}>
         {@render voiceControl()}
         <Button
@@ -761,12 +611,6 @@
       {@render toolbarActions()}
     </div>
     {:else}
-    <!-- Compact pane: the document's own actions, and formatting behind "⋯".
-         Nine formatting glyphs spent all 393px of the row, so Copy, Publish
-         and the comment count were pushed into a horizontal scroll nobody
-         discovers. The same constraint applies to a narrow secondary split.
-         Formatting is the thing with a second home (the overflow, and the
-         selection bar on a range); the document's actions have none. -->
     <div class="doc-shell-toolbar-row flex items-center gap-1">
       {#if renaming}
       {@render renameField()}
@@ -821,9 +665,6 @@
         aria-label="Close contents"
         onclick={() => (contentsPopoverOpen = false)}
       ></button>
-      <!-- Dropped from the breadcrumb into the toolbar's empty band. It is
-           the same panel the gutter would have shown, so there is one
-           contents in the product, reached two ways. -->
       <div
         class="doc-outline-popover"
         role="dialog"
@@ -870,10 +711,7 @@
       </div>
     {/if}
 
-    <!-- Scroll region and footer share one column, so a footer composer lines up
-         under the text column without having to guess the rails' widths. -->
-    <!-- The byline hangs off the document's own H1 (index.css), so it rides
-         in as the `content` of a pseudo-element rather than as chrome. -->
+
     <div
       class="doc-shell-column flex min-w-0 flex-1 flex-col"
       style:--solus-doc-byline={byline}
@@ -889,12 +727,6 @@
       role="region"
       aria-label={scrollAriaLabel}
     >
-      <!-- The page: text and its margin threads, one centered block, the way
-           a marked-up sheet of paper is one object. The threads live *inside*
-           the scroll region so the page's scrollbar stays out at the pane
-           edge instead of drawing a rule between the prose and its margin —
-           the rail then sticks to the top of the viewport so cards can hold
-           their anchors' lines while the text moves under them. -->
       <div class="doc-shell-page" class:doc-shell-page-source={editorMode === "raw"} style:--doc-viewport-h="{scrollHeight}px">
       <DocumentEditor
         bind:this={editorRef}
@@ -922,8 +754,6 @@
     </div>
   </div>
 
-  <!-- On a touch device the bubble uses its compact touch controls instead
-       of desktop formatting actions. -->
   <SelectionBubble
     editor={tiptapEditor}
     {readOnly}
@@ -936,9 +766,6 @@
 {@render overlays?.()}
 
 <style>
-  /* The caret that turns the document's name into the contents trigger. It
-     borrows the header button's own geometry so it reads as part of the title
-     cluster rather than as another action. */
   .doc-shell-contents-btn {
     display: flex;
     align-items: center;
@@ -966,35 +793,19 @@
     outline-offset: 0.0625rem;
   }
 
-  /* 262px — the gutter panel's own width, so the two contents are the same
-     object in two places. It hangs under the breadcrumb, in the band the
-     toolbar leaves empty, and never over the measure. */
   .doc-outline-popover {
     position: absolute;
     top: calc(100% - 0.25rem);
     left: 0.75rem;
     z-index: 44;
-    /* Opened deliberately rather than unfolded under the pointer, so it is not
-       bound by the gutter's fit rule and can take the room a long contents
-       wants. It still never outgrows the pane it is anchored in.
-       No height: the outline declares its own, and a wrapper taller than its
-       card would swallow clicks meant for the document under it. */
     width: min(20rem, calc(100% - 1.5rem));
   }
 
-  /* Header — full-bleed above the rail and the text column. It sits *on* the
-     page rather than over it (the scroll region is a sibling below, not
-     underneath), so there is no rule and no blur to separate them: the chrome
-     and the paper are one surface, and only the type says which is which. */
   .doc-shell-toolbar {
     height: var(--solus-chrome-row-h, 2.5rem);
     padding-left: max(1.375rem, var(--solus-chrome-lead-inset, 0px));
   }
-  /* Where the document lives, in the same mono face as the section numerals. */
-  /* Shrinkable, unlike the rest of its cluster: where the document lives is the
-     first thing worth giving up when the row runs out of width, and a rigid
-     12rem here was the left cluster's real floor — it pushed the surface's
-     actions past the pane instead of yielding to them. */
+
   .doc-shell-breadcrumb {
     min-width: 0;
     max-width: 12rem;
@@ -1030,9 +841,6 @@
     outline-offset: 0.125rem;
     border-radius: 0.25rem;
   }
-  /* The microphone is the input bar's control, so the header fits it to the
-     pill's items from here rather than changing it everywhere. Its recording
-     states keep their own fills. */
   .doc-shell-voice :global(.rc-bar-mic) {
     width: 1.75rem;
     height: 1.75rem;
@@ -1047,42 +855,23 @@
     background: var(--muted);
   }
   .doc-shell-header-actions {
-    /* Reserve the room the pane's floating chrome cluster occupies so the
-       right-hand document actions never slide under it. Falls back to the
-       floating modal's own corner close when there is no pane around us. */
     padding-right: max(0.875rem, var(--solus-pane-chrome-inset, 3.25rem));
   }
-  /* No rule between the rail and the column: the ticks are a margin mark on the
-     same page, not a sidebar. Overflow stays visible so the outline can unfold
-     over the text — the ticks do their own scrolling inside. */
   .doc-shell-toc-sleeve {
     position: relative;
     z-index: 20;
   }
-  /* The page — text and its margin threads as one centered block, the width of
-     the reading measure plus the margin the threads live in. The rail width is
-     reserved whether or not threads are showing, so hiding them never slides
-     the prose sideways. 7rem is the editor's own side gutters at the top step
-     of the ladder; below that the block is flexing and the cap never binds. */
   .doc-shell-page {
     display: flex;
     align-items: flex-start;
     width: min(100%, calc(var(--solus-doc-measure) + 7rem + var(--solus-doc-rail-w, 0px)));
     margin-inline: auto;
   }
-  /* The editor's own `width: 100%` would resolve against the whole page block
-     — margin included — so it has to yield to the flex share instead. */
   .doc-shell-page > :global(.solus-doc-editor-wrap) {
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
   }
-  /* Source markdown is code, not prose. A reading measure exists to stop the
-     eye losing its place across a long line of running text; source has line
-     numbers, hard wrapping and structure doing that job already, so the same
-     cap only forces tables, link-heavy lines and long code to wrap early and
-     wastes the pane. The column's own side gutter is kept so the first
-     character stays put when toggling between the two views. */
   .doc-shell-page-source {
     width: 100%;
     padding-inline: var(--solus-doc-pad-x);
@@ -1129,7 +918,6 @@
     outline: 0.125rem solid var(--solus-accent-border);
     outline-offset: 0.0625rem;
   }
-  /* Find & replace floats top-right over the editor, clear of the TOC rail. */
   .doc-find-sleeve {
     position: absolute;
     top: 0.75rem;
@@ -1147,62 +935,21 @@
     top: 0.0625rem;
     margin-left: -0.0313rem;
   }
-  /* Pane-width ladder. There is no longer a bank of formatting buttons to shed
-     by priority — that was the whole reason the old bar broke first in split
-     view. What is left is what the design keeps visible at every width: where
-     you are, whether it saved, and the surface's own actions. Only the rail
-     steps down, and an 88px rail of ticks survives widths the old labelled one
-     could not. Driven off the shell container, so a narrow split pane on a wide
-     monitor steps down too. */
   @container doc-shell (max-width: 45rem) {
     .doc-shell-toc-sleeve {
       display: none;
     }
   }
 
-  /* Exactly one element in the document scrolls, and this is it — the margin
-     rail is a layer inside it rather than a second pane, so the bar rides the
-     viewport's right edge, past the rail, and never draws a rule between the
-     prose and its threads. The gutter is reserved so a bar appearing on a long
-     document can't nudge the rail sideways. */
   .doc-shell-scroll {
     scrollbar-gutter: stable;
   }
-  /* The app-wide hairline bar in index.css draws the thumb; the gutter above is
-     the only thing this surface needs on top of it. */
 
-  /* The compact row is chosen by the pane's own width, so its layout has to be
-     too. All of this used to sit behind the window's 767px query, which never
-     fires for a narrow split pane on a desktop window: the row then laid out
-     with no scroll and no room reserved for the pane's floating chrome cluster,
-     so the trailing actions — Publish among them — rendered underneath the
-     cluster, which took every click.
-
-     The header is the strip here: no title cluster (the pane tab already shows
-     it), just the row — but it keeps the standard chrome row's height rather
-     than sizing itself off that row. `height: auto` made the compact header 42px
-     against the standard row's 40px, and against the mac workspace's 52px titlebar,
-     so crossing the rung while dragging a pane narrower jumped the whole
-     document 10px. The header is one height at every width now, and only the
-     row inside it changes. */
   .doc-shell-toolbar--compact {
     display: flex;
     height: var(--solus-chrome-row-h, 2.5rem);
     padding-left: 0;
   }
-  /* Scrollable formatting strip (Notion/Docs pattern). Only the compact branch
-     renders this row, so it needs no state class of its own.
-     The chrome cluster's room is a margin, not padding: padding lives *inside*
-     the scrollport, so the moment the row overflows — one extra verb, or the
-     wider chip a published document carries — the reserve scrolls out of view
-     and the trailing actions come to rest under the maximize and close buttons.
-     A margin takes the room off the scrollport itself, so it cannot be spent.
-     The raised pills each cast a 10px drop shadow. Packed 2px apart, those
-     shadows ran together into one grey band behind the row, and the
-     scrollport, which also clips on the block axis, cut that band off at a
-     hard edge. The pills keep the standard header's 6px gap, so each shadow
-     stays its own; the row fills the header's height, so the clip falls where
-     the shadow has faded; and the end padding gives the last shadow room. */
   .doc-shell-toolbar-row {
     flex: 1;
     align-self: stretch;
@@ -1218,7 +965,6 @@
   .doc-shell-toolbar-row::-webkit-scrollbar {
     display: none;
   }
-  /* Overflow ("⋯") formatting menu — anchored under the header. */
   .doc-shell-overflow-backdrop {
     position: fixed;
     inset: 0;
@@ -1239,16 +985,12 @@
   }
 
   @media (max-width: 767px) {
-    /* A phone is always compact, so there is no rung to cross and no jump to
-       avoid — the row sizes the header again, and its 40px touch targets get
-       their own breathing room back. */
     .doc-shell-toolbar--compact {
       height: auto;
     }
     .doc-shell-toolbar-row {
       padding-block: 0.375rem;
     }
-    /* Real touch targets, and the menu grid that sizes off them. */
     .doc-shell-toolbar-btn {
       width: 2.5rem;
       height: 2.5rem;

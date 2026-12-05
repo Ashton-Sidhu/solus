@@ -61,7 +61,7 @@ export function TaskEditor({
       task?.action.reasoningEffort ??
       (model
         ? selectModel(provider, model, solus.personal.runSettings())
-        : newSessionModel(provider, solus.personal.runSettings(), undefined, false)
+        : newSessionModel(provider, solus.personal.runSettings())
       ).reasoningEffort,
   );
   const [fastMode, setFastMode] = useState(task?.action.fastMode ?? false);

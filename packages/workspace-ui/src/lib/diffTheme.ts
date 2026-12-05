@@ -1,10 +1,5 @@
-/** Stack used for any monospace text inside the diff panel chrome and content. */
 export const MONO_FONT = 'var(--solus-code-font-family)'
 
-/**
- * Shared @pierre/diffs unsafeCSS — themes the shadow-DOM diff component to match
- * Solus's design tokens. Used by both `<Diff>` and `DiffStream`'s CodeView.
- */
 export const DIFFS_THEME_CSS = `
   :host {
     /* Keep Pierre's color-mix base opaque, but do not paint it on the normal
@@ -389,12 +384,6 @@ export const DIFFS_THEME_CSS = `
   }
 `
 
-/**
- * Find-in-diff highlight rules. Appended to the CodeView `unsafeCSS` so they
- * land inside every diff shadow root (Svelte `<style>` can't cross the boundary,
- * and the highlighted text nodes live in the shadow tree). The `--solus-diff-find*`
- * tokens are defined on :root/.dark in index.css and inherit through the host.
- */
 export const DIFF_FIND_HIGHLIGHT_CSS = `
   ::highlight(solus-diff-find) {
     background-color: var(--solus-diff-find-bg);

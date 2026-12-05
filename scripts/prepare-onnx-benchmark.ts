@@ -2,9 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-// Preserve the pre-change worker's inference code. Only model/runtime paths
-// and function exports differ; no live model cache or Solus data is loaded.
-// Usage: bun scripts/prepare-onnx-benchmark.ts BASE_REF OUTPUT_DIRECTORY
+
 const [baseRef, outputDirectory] = process.argv.slice(2);
 if (!baseRef || !outputDirectory)
   throw new Error("Expected BASE_REF and OUTPUT_DIRECTORY");

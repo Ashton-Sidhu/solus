@@ -10,19 +10,9 @@
   import TaskContextMenu from "../TaskContextMenu.svelte";
   import type { PickerRowMenu } from "./lib/picker-row-menu";
 
-  /**
-   * The menu of a row's own actions: a task's, or a session's.
-   *
-   * Every move here is the same one the sidebar's row menu makes, on the same
-   * store calls, so a task looks identical whichever surface changed it. The
-   * search stays open for status and archive — they are edits to a row you
-   * are still choosing between — and the parent closes it for anything that
-   * navigates.
-   */
   interface Props {
     menu: PickerRowMenu | null;
     sessionsFor: (task: Issue) => SidebarSessionChild[];
-    /** Where the menus portal, so they paint above the search's scrim. */
     portalTarget: HTMLElement | null;
     onStart: (task: Issue) => void;
     onResume: (task: Issue) => void;
@@ -44,7 +34,6 @@
     }
   }
 
-  /** Only a draft can be deleted (`Task.canDelete`). */
   function deleteTask(task: Issue): void {
     const pending = session.issuesStore.softRemove([task.id]);
     if (!pending.length) return;
@@ -57,8 +46,6 @@
     });
   }
 
-  /** Archive a conversation the hosts listed, or return it to the list
-   *  (docs/plans/session-archive.md). Its row keeps its place, with its mark. */
   function archiveActions(conversation: SessionMeta | null) {
     const serverId = conversation?.serverId;
     if (!conversation || !serverId) return {};

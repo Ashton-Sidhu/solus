@@ -21,7 +21,6 @@ public final class T3KeyboardCommandsView: ExpoView {
 
   public override var canBecomeFirstResponder: Bool { true }
 
-  // This responder handles hardware shortcuts, so reclaiming it must not show a software keyboard.
   public override var inputView: UIView? { shortcutInputView }
 
   public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {

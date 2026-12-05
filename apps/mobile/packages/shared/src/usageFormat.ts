@@ -15,7 +15,6 @@ const CURRENCY = new Intl.NumberFormat("en-US", {
 
 const INTEGER = new Intl.NumberFormat("en-US");
 
-// Clients pass their UI locale; English (and the server, which passes none) keeps en-US.
 function formatLocale(locale: string | undefined): string {
   return locale === undefined || locale === "en" ? "en-US" : locale;
 }
@@ -67,7 +66,6 @@ export function usageSourceMessages(
         key,
         Math.max(malformedBySource.get(key) ?? 0, source.malformedRecords),
       );
-      // Servers also append this warning to message; retain any preceding read failure.
       const warning = formatMalformedUsageWarning(source.malformedRecords);
       if (message?.endsWith(warning)) message = message.slice(0, -warning.length).trim();
     }
@@ -95,7 +93,6 @@ export function formatTokens(value: number): string {
   if (Math.abs(Math.round(value)) < 1e3) return INTEGER.format(Math.round(value));
   let scaled = value / 1e3;
   let unit = 0;
-  // Choose the unit after rounding, so 999,999 reads 1M rather than 1000K.
   while (Math.abs(Number(trim(scaled))) >= 1e3 && unit < TOKEN_SUFFIXES.length - 1) {
     scaled /= 1e3;
     unit += 1;
@@ -194,17 +191,12 @@ function hourOptions(hour12: boolean): Intl.DateTimeFormatOptions {
 
 function formatHour(formatter: Intl.DateTimeFormat, date: Date, hour12: boolean): string {
   if (hour12) return formatter.format(date);
-  // Rolling buckets can start between whole hours, but their labels always name the hour.
   return formatter
     .formatToParts(date)
     .map((part) => (part.type === "hour" ? `${part.value}:00` : part.value))
     .join("");
 }
 
-/**
- * Repeated wall-clock hours during a fall-back transition include their short zone name so the
- * two distinct buckets remain distinguishable.
- */
 export function formatHourShort(
   hourStart: string,
   timeZone?: string,
@@ -326,7 +318,6 @@ export function makeWindow(
       untilTime: untilTime.toISOString(),
     };
   }
-  // Use calendar arithmetic in UTC; fixed millisecond subtraction crosses DST days incorrectly.
   const [year = 0, month = 1, dayOfMonth = 1] = untilDay
     .split("-")
     .map((part) => Number.parseInt(part, 10));

@@ -18,14 +18,10 @@ import {
   intervalComplement,
 } from './trace-timing'
 
-// ─── Session and turn rollups ───
-//
-// Child spans record only observed intervals and may overlap (parallel or
-// nested tools), so rollups use interval unions and derive Provider wait
-// from the root turn minus the union — never from synthetic spans.
-//
-// A span's texts are `span_texts` rows (`span-table.ts`). The trace view reads
-// them back into `attrs`, so a client sees one attribute bag as before.
+
+
+
+
 
 interface SpanTextRow {
   span_id: string
@@ -33,13 +29,11 @@ interface SpanTextRow {
   text: string
 }
 
-/** The texts of every span of one trace, by span id. */
 function traceTexts(traceId: string): Map<string, Array<{ name: string; text: string }>> {
   const rawRows: unknown = getMetricsDb().prepare(`
     SELECT span_texts.span_id, span_texts.name, span_texts.text FROM span_texts
     WHERE span_texts.span_id IN (SELECT span_id FROM spans WHERE trace_id = ?)
   `).all(traceId)
-  // SAFETY: the SELECT names exactly the columns `SpanTextRow` declares.
   const rows = rawRows as SpanTextRow[]
   const bySpan = new Map<string, Array<{ name: string; text: string }>>()
   for (const row of rows) {
@@ -75,7 +69,6 @@ interface SpanRow {
   duration_ms: number | null
   status: string
   attrs: string
-  /** Absent from a statement that does not select it. */
   host_id?: string | null
 }
 
@@ -90,14 +83,10 @@ interface LogEventRow {
   attrs: string
 }
 
-/** The one boundary where the stored JSON blob becomes typed attributes. The
- *  emitter writes it from the same registry the read type is declared from. */
 function parseAttrs(raw: string): MetricsSpanAttrs {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (Object.prototype.toString.call(parsed) !== '[object Object]') return {}
-    // SAFETY: `spans.attrs` is written only by the session emitter, from the
-    // registry that `MetricsSpanAttrs` declares the read side of.
     return parsed as MetricsSpanAttrs
   } catch {
     return {}
@@ -131,8 +120,6 @@ function toLogEvent(row: LogEventRow): MetricsLogEvent {
   try {
     const parsed: unknown = JSON.parse(row.attrs)
     if (Object.prototype.toString.call(parsed) === '[object Object]') {
-      // SAFETY: `log_events.attrs` is written only by the structured logger
-      // exporter, which accepts the same scalar values this contract declares.
       attrs = parsed as MetricsLogEvent['attrs']
     }
   } catch {}
@@ -148,7 +135,6 @@ function toLogEvent(row: LogEventRow): MetricsLogEvent {
   }
 }
 
-/** Total length covered by the union of possibly-overlapping intervals. */
 export function intervalUnionLength(intervals: Array<[number, number]>): number {
   const sorted = intervals
     .filter(([start, end]) => end > start)
@@ -169,7 +155,6 @@ export function intervalUnionLength(intervals: Array<[number, number]>): number 
   return total
 }
 
-/** The turn attributes that record an offset from the turn's own start. */
 type TurnBoundaryAttr =
   | 'timeToFirstActivityMs'
   | 'timeToFirstProviderEventMs'
@@ -222,9 +207,6 @@ function categoryAt(input: {
   return 'provider_wait'
 }
 
-/** Root turn intervals left after blocking spans and thinking lead-ins.
- *  Lifecycle boundaries split the remaining provider wait into locations a
- *  user can inspect. */
 export function gapSegments(root: MetricsSpan, children: MetricsSpan[]): MetricsGapSegment[] {
   if (root.endedAt === null) return []
   const attributedChildren = effectiveTraceSpans(root, children)
@@ -271,14 +253,10 @@ export function gapSegments(root: MetricsSpan, children: MetricsSpan[]): Metrics
   })
 }
 
-/** One turn's full span tree for the waterfall, ordered `(started_at, span_id)`,
- *  each span's texts back in its `attrs`. */
 export function turnTrace(traceId: string): MetricsTurnTrace {
   const rawRows: unknown = getMetricsDb().prepare(`
     SELECT * FROM spans WHERE trace_id = ? ORDER BY started_at, span_id
   `).all(traceId)
-  // SAFETY: `SELECT *` over `spans` returns that table's columns, which `SpanRow`
-  // names one-for-one.
   const rows = rawRows as SpanRow[]
   const texts = traceTexts(traceId)
   const spans = rows.map((row) => {
@@ -290,8 +268,6 @@ export function turnTrace(traceId: string): MetricsTurnTrace {
     SELECT trace_id, span_id, occurred_at, level, name, tag, file, attrs
     FROM log_events WHERE trace_id = ? ORDER BY occurred_at, event_id
   `).all(traceId)
-  // SAFETY: the SELECT names every `LogEventRow` column one-for-one, and the
-  // writer constrains `level` to `MetricsLogLevel`.
   const logEvents = (rawLogRows as LogEventRow[]).map(toLogEvent)
   const root = spans.find((span) => span.kind === SPAN_KINDS.turn && span.parentSpanId === null)
   const rawChildren = root ? spans.filter((span) => span !== root) : []
@@ -310,8 +286,6 @@ export function turnTrace(traceId: string): MetricsTurnTrace {
   }
 }
 
-/** Characters of a turn's ask the rollup carries. A row shows one truncated
- *  line, and a 200-turn session must not send 200 whole prompts to say so. */
 const SUMMARY_PROMPT_CHARS = 200
 
 function summaryPrompt(prompt: string | null): string | null {
@@ -320,18 +294,13 @@ function summaryPrompt(prompt: string | null): string | null {
   return line.length > SUMMARY_PROMPT_CHARS ? `${line.slice(0, SUMMARY_PROMPT_CHARS)}…` : line
 }
 
-/** Root-turn rollup for session surfaces. Turn numbers are display ordinals
- *  over `(started_at, span_id)` — computed here, never persisted. */
 export function sessionSummary(sessionId: string): MetricsSessionSummary {
-  // The prompt is a `span_texts` row; the row's own line of it is all a summary shows.
   const rawRows: unknown = getMetricsDb().prepare(`
     SELECT spans.*, prompt_text.text AS prompt FROM spans
     LEFT JOIN span_texts AS prompt_text ON prompt_text.span_id = spans.span_id AND prompt_text.name = 'prompt'
     WHERE kind = ? AND session_id = ?
     ORDER BY started_at, span_id
   `).all(SPAN_KINDS.turn, sessionId)
-  // SAFETY: `spans.*` returns that table's columns, which `SpanRow` names
-  // one-for-one, and the join adds the one named `prompt` column.
   const rows = rawRows as Array<SpanRow & { prompt: string | null }>
 
   const rowsWithAttrs = rows.map((row) => ({ row, attrs: parseAttrs(row.attrs) }))

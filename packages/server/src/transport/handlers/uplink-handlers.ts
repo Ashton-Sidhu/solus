@@ -5,17 +5,12 @@ import type { HostRegistrar } from '../../host/host-registration'
 import type { SolusServer } from '../server'
 import { registerAndLink, type UplinkLinkManager } from '../uplink/link'
 
-/** Local diagnostics and enrollment for organization cloud machines. */
 export interface UplinkHandlerDeps {
   registrar: HostRegistrar
   manager: UplinkLinkManager
   prepareRoute: () => Promise<void>
   status: () => UplinkStatus
   selfTest: () => Promise<HostSelfTest>
-  /**
-   * This call made the server a cloud machine, and nobody owns it now: the connections that
-   * it admitted as its owner before, the caller's included, must end after the answer went out.
-   */
   onBecameCloudMachine: () => void
 }
 

@@ -41,9 +41,7 @@ Solus has no users. No compatibility layer is necessary.
 
 "Before" is the state that this plan found. "Test" means a test proved the
 row then; "Code" means it was found by code reading. Each row is the same on
-both kinds of host now, unless the last column says otherwise. The proof now
-is `tests/unit/session-exchange-parity.test.ts`, which runs each scenario two
-times: with the session on the sender's host, and on another host.
+both kinds of host now, unless the last column says otherwise.
 
 ### Start
 
@@ -238,21 +236,10 @@ the calls that a client makes, as before.
 
 ## 8. Tests
 
-- `tests/unit/session-exchange-parity.test.ts`: each scenario two times (the
-  session on the sender's host, and on another host), then the cases of a
-  host that is not there: a connection that came back, an exchange the other
-  host does not hold, and a restart of each host.
-- `tests/unit/organization-vm-records.test.ts`: the real handlers of the
-  session host with the real session role: the run carries the exchange, the
-  update goes to the calling client only, a refused start ends the exchange,
-  and a read after a reconnect moves the updates to the new client. The run
+- The run
   carries the place under the sender, and a place under a session of this
   host is refused.
-- `tests/unit/session-identity.test.ts`: a session whose parent is on
-  another host is recorded under that parent, with no delegation.
-- `tests/unit/session-remote-messages.test.ts`: what goes to the other host
-  with a start and a message: files, the codebase record, the organization,
-  the exchange and its sender.
+
 - The existing orchestration tests did not change in what they assert. They
   run on the split classes.
 

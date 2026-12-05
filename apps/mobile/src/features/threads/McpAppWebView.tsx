@@ -51,16 +51,11 @@ import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
 
-// Android exposes `ReactNativeWebView` to every frame, so a frame nested in the
-// app could post to React Native directly. The outer page therefore wraps what
-// it relays with a secret only it holds, and React Native drops anything else.
-// The relay also attests activation; the sandboxed app cannot set that flag.
+
+
 function outerDocument(src: string, allow: string, secret: string) {
   const attribute = (value: string) =>
     value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  // The frame's window outlives its document, so the relay trusts only the port the app
-  // document's bootstrap sends first, and relays a message once that document confirms it is
-  // alive. Servers without the bootstrap keep the plain window relay.
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body{margin:0;height:100%;background:transparent}iframe{border:0;display:block;width:100%;height:100%}</style></head>
 <body><iframe id="app" sandbox="allow-scripts allow-forms" allow="${attribute(allow)}"></iframe>
@@ -95,14 +90,12 @@ const confirm = (title: string, message: string, action: string) =>
         { text: m(msg("Cancel")), style: "cancel", onPress: () => resolve(false) },
         { text: action, onPress: () => resolve(true) },
       ],
-      // Android dismisses earlier alerts when showing another; decline dismissed requests to release their slots.
       { cancelable: true, onDismiss: () => resolve(false) },
     );
   });
 
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 
-// The feed omits tool input and output; the app needs both.
 function storedToolCall(
   item: { readonly type: string; readonly input?: unknown; readonly output?: unknown } | null,
 ) {
@@ -114,7 +107,6 @@ function storedToolCall(
   };
 }
 
-/** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
 export function ThreadMcpApp(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -130,13 +122,9 @@ export function ThreadMcpApp(props: {
   const gt = useGT();
   const [height, setHeight] = useState(MCP_APP_INLINE_MAX_HEIGHT);
   const [documentKey, setDocumentKeyState] = useState(0);
-  // The view keeps its first URL: a re-minted one would reload the app.
   const [uri, setUri] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [navigatedAway, setNavigatedAway] = useState(false);
-  // Equal app content must retain its reference to preserve the live document host.
-  // A different app needs a new document even when its asset URL is unchanged,
-  // so the WebView key moves on with the document key, not only the URL.
   const [app, setApp] = useState(props.app);
   if (!mcpAppReferencesEqual(app, props.app)) {
     setApp(props.app);
@@ -180,7 +168,6 @@ export function ThreadMcpApp(props: {
     }
     setLoaded(false);
     setHeight(MCP_APP_INLINE_MAX_HEIGHT);
-    // Use the asset query's refreshed token when creating a replacement view.
     if (asset._tag === "Success") setUri(asset.url);
     setGeneration(1);
   };
@@ -220,7 +207,6 @@ export function ThreadMcpApp(props: {
   const updateModelContext = useAtomCommand(mcpAppEnvironment.updateModelContext, {
     reportFailure: false,
   });
-  // Read current context per message without rebuilding the host and losing its session.
   const conversation = useThreadShell(
     scopeThreadRef(props.environmentId, props.conversationThreadId),
   );
@@ -240,14 +226,11 @@ export function ThreadMcpApp(props: {
     navigation,
   };
   const latest = useRef(live);
-  // The attached WebView owns its host; state lets the tool-call effect pair
-  // a host only with an atom from a render after that host existed.
   const [host, setHost] = useState<McpAppHost | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resends host context to the MCP app host after commits that change theme, insets, tool or size
   useEffect(() => {
     const previous = latest.current;
     latest.current = live;
-    // Building the context is not free, so resend only when one of its inputs changed.
     if (
       previous.theme !== live.theme ||
       previous.insets !== live.insets ||
@@ -259,9 +242,6 @@ export function ThreadMcpApp(props: {
       host?.updateHostContext();
     }
   });
-  // The host sends the call once the app initializes, so a stored item that
-  // lands late still reaches it. A completed call can arrive under a new
-  // revision, which is a new atom, so the host follows the current one.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the MCP host to the current tool call
   useEffect(() => {
     if (host === null) return;
@@ -275,13 +255,8 @@ export function ThreadMcpApp(props: {
     );
   }, [host, detailAtom]);
   const userActive = useRef(false);
-  // Teardown completions check this so a replaced document's late callback is ignored.
   const currentHost = useRef<McpAppHost | null>(null);
 
-  // Each WebView document gets its own host: the view is keyed by document,
-  // restart generation and URL, and a changed app re-attaches this callback.
-  // Any other identity change would tear the host down, so per-render values
-  // are read through `latest`, never captured.
   const attachWebView = (view: WebView<object> | null) => {
     if (view === null) return;
     const reloadInline = () => {
@@ -369,7 +344,6 @@ export function ThreadMcpApp(props: {
         return result.value;
       },
       openLink: async (url) => {
-        // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of T3.
         if (
           !(await confirm(
             m(msg("Open a link from {server}?", { server: app.server })),
@@ -418,7 +392,6 @@ export function ThreadMcpApp(props: {
       },
       requestDisplayMode: async (mode) => {
         const current = latest.current.props;
-        // receive dispatches synchronously; read activation before awaiting teardown.
         if (
           mode === "fullscreen" &&
           (!userActive.current ||
@@ -429,9 +402,7 @@ export function ThreadMcpApp(props: {
         }
         if (mode === "fullscreen" && current.displayMode !== "fullscreen") {
           await documentHost.teardown();
-          // A crash restart or reload during the wait already replaced this document.
           if (currentHost.current !== documentHost) return "inline";
-          // Approval arrival or navigation during the wait requires reloading inline.
           const navigation = latest.current.navigation;
           if (latest.current.awaitingUser || !navigation.isFocused()) {
             reloadInline();
@@ -514,7 +485,6 @@ export function ThreadMcpApp(props: {
     currentHost.current = documentHost;
     return () => {
       if (currentHost.current === documentHost) currentHost.current = null;
-      // An unmount cannot wait: the request goes out before the view does.
       void documentHost.teardown();
       setHost((current) => (current === documentHost ? null : current));
     };
@@ -587,7 +557,6 @@ export function ThreadMcpApp(props: {
           nestedScrollEnabled
           decelerationRate={webViewDecelerationRate}
           originWhitelist={["*"]}
-          // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
           onShouldStartLoadWithRequest={(request) =>
             Platform.OS === "android" ||
             request.isTopFrame === false ||

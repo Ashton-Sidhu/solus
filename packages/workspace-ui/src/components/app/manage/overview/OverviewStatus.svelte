@@ -9,12 +9,6 @@
   import { nextScheduleRun, scheduleNextText } from "../lib/overview";
   import StateIcon from "../StateIcon.svelte";
 
-  /**
-   * The right column under the last 24 hours, a plain list of facts: the live
-   * version, a build in progress, agent access (a switch), the next schedule,
-   * and the work in progress. Then the schedules with their next run. A row
-   * with more to see opens its section.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;

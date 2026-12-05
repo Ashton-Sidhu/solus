@@ -4,24 +4,12 @@ import { createLogger } from '../logger'
 
 const log = createLogger('integrations', 'discovery.ts')
 
-/**
- * The servers found on this host and on each other host it reaches for the
- * caller (docs/plans/mcp-first-class.md §8.9). This host's own list starts
- * first, so it does not wait for the list of hosts. Each host's answer is
- * published as soon as it comes; a slow or absent host holds back only its
- * own. Another host gets the plain `integrationFoundList` on its `RemoteHost`
- * connection, with its user files only: the project is a path on this host,
- * and that host asks no further.
- */
 export async function discoverMcpServers(input: {
   discoveryId: string
-  /** This host's name, for its group. */
   selfLabel: string
   refresh: boolean
-  /** This host's list for the caller. */
   local(): Promise<FoundServerList>
   hosts: Pick<RemoteHosts, 'list' | 'connect'>
-  /** Null: this host reaches no other host for the caller. */
   reach: ReachRequest | null
   publish(event: IntegrationDiscoveredEvent): void
 }): Promise<IntegrationDiscovery> {

@@ -92,7 +92,6 @@ function formatOpenCodeProbeError(input: {
   const lower = detail?.toLowerCase() ?? "";
 
   if (input.isExternalServer) {
-    // Bare auth-code digits can be part of the endpoint's port or path.
     if (
       /(?:^|\s)(?:status(?:\s+code)?(?:\s*[:=]\s*|\s+)|http(?:\/\d(?:\.\d)?)?\s+)(?:401|403)\b/.test(
         lower,
@@ -160,7 +159,6 @@ function formatOpenCodeProbeError(input: {
   };
 }
 
-// The status check owns the span; keep handled failures visible without adding another span.
 const logDiscoveryFailure = Effect.fnUntraced(function* (input: {
   readonly phase: "version" | "inventory" | "models";
   readonly isExternalServer: boolean;
@@ -216,7 +214,6 @@ function inferDefaultVariant(
   return undefined;
 }
 
-/** Without an inferable default, a Default choice lets the user go back to sending no variant. */
 function openCodeVariantDescriptors(
   providerID: string,
   variants: ReadonlyArray<string>,
@@ -312,17 +309,12 @@ interface OpenCodeRelease {
   readonly family?: string | undefined;
   readonly released?: number | undefined;
   readonly deprecated?: boolean | undefined;
-  /** Base input and output price, which a model size keeps when it is renamed. */
   readonly price?: string | undefined;
 }
 
 export const openCodePrice = (cost: { readonly input: number; readonly output: number }) =>
   `${cost.input}/${cost.output}`;
 
-/**
- * `claude-opus-5` and `claude-opus-5-5` are one release line; `gemini-4-carbon` is another.
- * A parameter count such as `8b` or `70b` names a size, so it stays in the line.
- */
 const releaseLine = (id: string) =>
   id
     .toLowerCase()
@@ -330,11 +322,6 @@ const releaseLine = (id: string) =>
     .map((token) => (/^\d+(\.\d+)?[bm]$/.test(token) ? token : token.replace(/[\d.]+/g, "")))
     .join("");
 
-/**
- * One OpenCode family can hold several model sizes, such as Gemini 4 Carbon and Hydrogen.
- * A release is legacy when deprecated, or when its family in the same sub-provider has a
- * newer active release whose id differs only in version or that is sold at the same price.
- */
 function markOpenCodeLegacy(
   entries: ReadonlyArray<{
     readonly model: ServerProviderModel;
@@ -420,7 +407,6 @@ function flattenOpenCodeModels(
   return markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
-/** Undefined when OpenCode lists no models, so callers can keep the catalog they have. */
 export function openCodeProviderModels(
   settings: Pick<OpenCodeSettings, "customModels">,
   catalog: Pick<OpenCodeRuntime.OpenCodeInventory, "providerList" | "agents">,
@@ -533,7 +519,6 @@ export interface OpenCode2Model extends OpenCodeRelease {
   readonly variants: ReadonlyArray<{ readonly id: string }>;
 }
 
-// Sub-provider names distinguish overlapping catalog entries.
 function subProviderLabelFor(input: {
   readonly providerID: string;
   readonly providerName?: string;
@@ -558,7 +543,6 @@ const catalogFingerprint = (models: ReadonlyArray<OpenCode2Model>) =>
     .toSorted()
     .join("\n");
 
-// A cold OpenCode 2.2.5 503s model reads for about a minute while its location plugins activate.
 const PLUGIN_ACTIVATION_DEADLINE = "2 minutes";
 
 const isServiceUnavailable = Schema.is(ServiceUnavailableError);
@@ -567,7 +551,6 @@ const isActivatingPlugins = (error: unknown): boolean =>
     ? isActivatingPlugins(error.cause)
     : isServiceUnavailable(error) && error.service === "plugin";
 
-/** A cold server can list a partial catalog; two agreeing reads reduce that startup race. */
 const settleOpenCode2Catalog = <E>(
   list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
   first?: ReadonlyArray<OpenCode2Model>,
@@ -604,8 +587,6 @@ export const makeOpenCode2ModelLoader = <E>(
           }),
         ),
       );
-      // The first read can include a cold server start, so only settling shares the budget.
-      // Each retry borrows the managed server, so retries well inside its idle TTL keep it alive.
       return tracked.pipe(
         Effect.retry({ while: isActivatingPlugins, schedule: Schedule.spaced("1 second") }),
         Effect.timeoutOption(PLUGIN_ACTIVATION_DEADLINE),
@@ -626,7 +607,6 @@ export const makeOpenCode2ModelLoader = <E>(
           latest.length > 0 ? Effect.succeedSome(latest) : Effect.fail(error),
         ),
         Effect.map((loaded) => {
-          // Fresh progress may still be partial, but a warm cache must not freeze slow catalogs.
           if (loaded._tag === "Some") lastLoaded = loaded.value;
           else if (latest.length > 0) lastLoaded = latest;
           return lastLoaded;
@@ -635,7 +615,6 @@ export const makeOpenCode2ModelLoader = <E>(
     });
   });
 
-/** None when the reads fail or never agree, so a partial catalog never passes for a settled one. */
 export const readSettledOpenCode2Catalog = <E>(
   list: Effect.Effect<ReadonlyArray<OpenCode2Model>, E>,
   environment?: NodeJS.ProcessEnv,
@@ -647,7 +626,6 @@ export const readSettledOpenCode2Catalog = <E>(
     Effect.orElseSucceed(() => Option.none<ReadonlyArray<OpenCode2Model>>()),
   );
 
-// The registry keeps this many per-directory snapshots; older directories need no watch.
 const WATCHED_DIRECTORIES = 16;
 
 interface WatchedCatalog {
@@ -655,11 +633,6 @@ interface WatchedCatalog {
   previous: string | undefined;
 }
 
-/**
- * OpenCode serves a startup snapshot until discovery ends and only `model.updated` says when, so
- * no wait proves a catalog complete. The watch re-reads after each followed read and each change
- * while the server's event stream lasts, borrowing nothing so a managed server still idles out.
- */
 export const makeOpenCode2CatalogWatch = Effect.fn(
   "OpencodeProviderStatus.makeOpenCode2CatalogWatch",
 )(function* (environment?: NodeJS.ProcessEnv) {
@@ -690,21 +663,13 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
         watched.previous = fingerprint;
         return changed(catalog);
       }),
-      // A stopped server fails every read; that must not discard the catalog it had listed.
       Effect.retry({ times: 3, schedule: Schedule.spaced("1 second") }),
-      // Nothing else bounds this read, and one that hangs would hold every later change.
       Effect.timeout("30 seconds"),
       Effect.ignore,
     );
   return {
-    /** The newest machine catalog the watch read; undefined when the last check knows better. */
     changes: SubscriptionRef.changes(latest),
-    /** Directories whose catalog no longer matches the one their scan was given. */
     rescans: Stream.fromQueue(rescans),
-    /**
-     * Call beside each catalog read. `read` must not borrow the server. A `directory` read
-     * reports the catalog its scan settled on, if any, and is rescanned once that changes.
-     */
     follow: <E, SE>(
       server: string,
       subscribe: Effect.Effect<Stream.Stream<{ readonly type: string }, SE>, E, Scope.Scope>,
@@ -747,7 +712,6 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
             { concurrency: 4, discard: true },
           ),
         );
-        // A new server lists its startup snapshot first; nothing else reads it unless a check did.
         const settleMachine = Effect.suspend(() => {
           const machine = watching.machine;
           return machine === undefined
@@ -766,13 +730,11 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
             events.pipe(
               Stream.filter((event) => event.type === "model.updated"),
               Stream.merge(Stream.fromQueue(reads), { haltStrategy: "left" }),
-              // OpenCode announces one change as a burst of events.
               Stream.debounce("250 millis"),
               Stream.runForEach(() => rereadAll),
               Effect.ignore,
             ),
           ),
-          // Unwatched, a catalog kept from an earlier server would override every later check.
           Effect.catch(() => SubscriptionRef.set(latest, undefined)),
           Effect.scoped,
           Effect.ensuring(
@@ -789,7 +751,6 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
 const openCode2ReadyMessage = (version: string, count: number) =>
   `OpenCode ${version} lists ${count} model${count === 1 ? "" : "s"}.`;
 
-/** A catalog read after the check reports the same health the check would have. */
 export const withOpenCode2Catalog = (
   snapshot: ServerProvider,
   settings: Pick<OpenCodeSettings, "customModels">,
@@ -818,10 +779,6 @@ export interface OpenCode2Workspace {
   }>;
 }
 
-/**
- * Runs `onScanned` for each location whose scan ends, which OpenCode announces once, after loading
- * the location, as `command.updated` plus `skill.updated`.
- */
 export const followOpenCode2Scans = <E>(
   events: Stream.Stream<
     { readonly type: string; readonly location?: { readonly directory?: string } | undefined },
@@ -845,11 +802,6 @@ export const followOpenCode2Scans = <E>(
   );
 };
 
-/**
- * Until its scan ends a location lists only built-ins, even once the server lists it as loaded,
- * and nothing but the scan's end tells the two apart. Unless the caller saw that scan end, read to
- * boot the location, wait for its scan (`scanned` must listen before `read`), and read again.
- */
 export const loadOpenCode2Workspace = Effect.fn("OpencodeProviderStatus.loadOpenCode2Workspace")(
   function* <E>(
     read: Effect.Effect<OpenCode2Workspace, E>,
@@ -898,7 +850,6 @@ export function openCode2CommandsToServerProviderSlashCommands(
   return slashCommands;
 }
 
-// OpenCode has no reviewer; Auto asks like Supervised.
 const OPENCODE_2_PRESENTATION = {
   ...OPENCODE_PRESENTATION,
   showInteractionModeToggle: true,
@@ -1109,7 +1060,6 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
     readonly serverPassword?: string;
     readonly version: string;
   }) {
-    // Preserve the helper's version even when its inventory request fails.
     version = server.version;
     return yield* openCodeRuntime.loadOpenCodeInventory(
       openCodeRuntime.createOpenCodeSdkClient({
@@ -1143,7 +1093,6 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
       ),
     ),
   );
-  // The server that answered can differ from the CLI the probe ran.
   const refusedServer = version === probed.version ? undefined : yield* refuseBroken(version);
   if (refusedServer !== undefined) return { ...refusedServer, ...installedVersion };
   if (inventoryExit._tag === "Failure") {

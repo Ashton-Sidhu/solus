@@ -1,41 +1,28 @@
 import type { OnboardingFlow, OnboardingStep, SetupChoice } from './onboarding-model'
 import type { TimelineStepStatus } from '../../ui/timeline'
 
-/** What the timeline says about the world, for the words of each step. */
 export interface StepCopyFacts {
   flow: OnboardingFlow
   choice: SetupChoice
-  /** The signed-in account's email, when there is one. */
   email: string | null
-  /** "Mac" on macOS, else "computer": the word for this machine in the copy. */
   machineNoun: string
-  /** Agents ready to take a turn, by name, and the ones still to set up. */
   readyAgentNames: string[]
   laterAgentNames: string[]
   projectNames: string[]
   machine: { isWorking: boolean; summary: string }
-  /** The host step: the page's host, by its name. */
   pageHostName: string
-  /** The host step: whether the page's host is connected. */
   isPageHostConnected?: boolean
-  /** The host step pairs a host now. */
   isPairingPageHost: boolean
   repository: string | null
-  /** Steps that opened folded, because nothing was left to do in them. */
   folded: ReadonlySet<OnboardingStep>
 }
 
 export interface StepCopy {
   title: string
   detail: string
-  /** The word on a folded step's action. */
   editLabel: 'Edit' | 'Change'
 }
 
-/**
- * The agents a folded step names. Their state is the step's check mark, never a word
- * such as "connected" or "ready".
- */
 function agentsDetail(facts: StepCopyFacts): string {
   const ready = facts.readyAgentNames
   if (ready.length === 0) return 'Not set up yet'
@@ -44,7 +31,6 @@ function agentsDetail(facts: StepCopyFacts): string {
   return `${andList(ready)}${later}`
 }
 
-/** "A", "A and B", "A, B and C". */
 function andList(names: readonly string[]): string {
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
@@ -102,7 +88,6 @@ const accountCopy: CopyOf = (status) => {
 }
 
 const hostCopy: CopyOf = (status, facts) => {
-  // A paired host is the step's check mark; one that is not yet says so, since the mark cannot.
   if (status === 'done') return { title: facts.pageHostName, detail: facts.isPageHostConnected === false ? 'Not paired yet' : '', editLabel: 'Edit' }
   if (status === 'open' && facts.isPairingPageHost) {
     return { title: `Pair with ${facts.pageHostName}`, detail: `Confirm this browser with ${facts.pageHostName} to continue.`, editLabel: 'Edit' }
@@ -130,12 +115,10 @@ const COPY = {
   code: codeCopy,
 } satisfies Record<OnboardingStep, CopyOf>
 
-/** The title and the line under it, for a step in the given status. */
 export function stepCopy(step: OnboardingStep, status: TimelineStepStatus, facts: StepCopyFacts): StepCopy {
   return COPY[step](status, facts)
 }
 
-/** The open step 1 while the browser sign-in runs (decision 3). */
 export const SIGNING_IN_COPY = {
   title: 'Signing in to Solus Cloud',
   detail: 'Finish in your browser, then come back here. New to Solus? You can create an account there.',

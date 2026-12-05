@@ -73,7 +73,6 @@ const SORTS = {
   updated: msg("Recently updated"),
   created: msg("Newest", { $context: "sort order" }),
 } as const satisfies Record<IssueListSort, string>;
-// A 12dp inset keeps 16dp chips concentric with Android's 28dp ScreenContent corner.
 const FILTER_ROW_STYLE =
   Platform.OS === "android"
     ? { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }
@@ -83,7 +82,6 @@ function choices<Value extends string>(
   options: Readonly<Record<Value, string>>,
   selected: Value,
   resolve: MessageResolver,
-  /** Prefixes the ids, for a menu that holds more than one set of choices. */
   field?: string,
 ) {
   return (Object.entries(options) as Array<[Value, string]>).map(([id, title]) => ({
@@ -106,7 +104,6 @@ export function IssuesScreen(
   props: {
     readonly sidebar?: boolean;
     readonly selectedIssueKey?: string | null;
-    /** Places the list under a header of the caller's (the Android toolbar). */
     readonly renderFrame?: (filters: PullRequestFilterMenu | null, list: ReactNode) => ReactNode;
   } = {},
 ) {
@@ -118,7 +115,6 @@ export function IssuesScreen(
   const projects = useProjects();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
-  // UIKit insets the list by its column's safe area, which this context can report as 0.
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
@@ -174,7 +170,6 @@ export function IssuesScreen(
   const scopedTargets = useHostQueryTargets(targets);
   const listKey = JSON.stringify(scopedTargets);
   const activeListKey = useRef<string | null>(null);
-  // Keep late continuations out of a list that changed scope, filters or route.
   useLayoutEffect(() => {
     activeListKey.current = listKey;
     return () => { activeListKey.current = null; };
@@ -185,7 +180,6 @@ export function IssuesScreen(
   const moreFailure = [...held.values()].find((page) => page.moreFailure)?.moreFailure ?? null;
   const needsRetry = continuable.some(([, page]) => page.moreFailed);
   const loadMore = async (retry = false) => {
-    // With nothing to continue, the spinner and new pages would only re-fire onEndReached forever.
     if (loading.current || continuable.length === 0 || (needsRetry && !retry)) return;
     loading.current = true;
     setLoadingMore(true);
@@ -231,7 +225,6 @@ export function IssuesScreen(
     row.solusPlanningStatus === planningStatus).sort(issueOrder(sort));
   const filterScopes = issueFilterScopes(held, projects);
   const notices = [
-    // An environment that failed while another answered: its issues are missing from the rows.
     ...(entries.length > 0 && list.error ? [list.error] : []),
     ...groups.flatMap((group) => [
       ...(group.tracker.configured
@@ -290,7 +283,6 @@ export function IssuesScreen(
     sort !== "updated" ||
     labels.length > 0 ||
     assignee !== null;
-  // The Android header's filter button opens every filter, as the pull request list's does.
   const headerMenu: PullRequestFilterMenu | null =
     Platform.OS === "android"
       ? {
@@ -369,7 +361,6 @@ export function IssuesScreen(
           <RefreshControl
             refreshing={list.isPending && list.answers.length > 0}
             onRefresh={list.refresh}
-            // The list already accounts for the navigation header in its content inset.
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
           />
         }
@@ -401,7 +392,6 @@ export function IssuesScreen(
             sidebar={sidebar}
           />
         )}
-        // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
@@ -590,7 +580,6 @@ export function IssuesScreen(
               />
             </View>
           ) : continuable.length > 0 ? (
-            // A filtered page can be too short to scroll, which leaves nothing to reach the end of.
             <View className="items-center py-4">
               <Button
                 label={gt("Load more")}

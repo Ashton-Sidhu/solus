@@ -1,24 +1,12 @@
-// Pure, non-reactive helpers for the task composer: the "Create another"
-// preference, the last source chosen, due-date quick presets, and roving-focus
-// keyboard navigation for the property pickers.
-// Kept out of the .svelte file per the renderer guidelines so the component stays
-// markup + thin handlers.
+
+
 import type { IssueSource } from '@solus/contracts/task-sources'
 
-/** Which optional fields the composer shows for a source. */
 export interface TaskComposerFields {
   labels: boolean
-  /** Priority and due date. */
   planning: boolean
 }
 
-/**
- * The fields a source can take on a new task. The composer hides a field the
- * provider would drop, rather than take the input and lose it:
- * a GitHub Project creates a draft item, which has a title and a body only; a
- * new GitHub issue is on no Project, so it has no priority or due date field;
- * a Jira issue takes all of them.
- */
 export function composerFieldsFor(kind: IssueSource['kind'] | undefined): TaskComposerFields {
   switch (kind) {
     case 'github-repo':
@@ -35,7 +23,6 @@ export function composerFieldsFor(kind: IssueSource['kind'] | undefined): TaskCo
 
 const ANOTHER_KEY = 'solus:task-composer-create-another'
 
-/** "Create another" is a sticky preference so rapid-entry users keep it on. */
 export function loadCreateAnother(): boolean {
   try {
     return localStorage.getItem(ANOTHER_KEY) === '1'
@@ -48,14 +35,11 @@ export function saveCreateAnother(on: boolean): void {
   try {
     localStorage.setItem(ANOTHER_KEY, on ? '1' : '0')
   } catch {
-    // ignore
   }
 }
 
 const LAST_SOURCE_KEY = 'solus:task-composer-last-source'
 
-/** The source of the person's last new task on this device: the composer's
- *  hint when nothing on screen names a source (`inferIssueSourceKey`). */
 export function loadLastTaskSource(): string | null {
   try {
     return localStorage.getItem(LAST_SOURCE_KEY)
@@ -68,7 +52,6 @@ export function saveLastTaskSource(sourceKey: string): void {
   try {
     localStorage.setItem(LAST_SOURCE_KEY, sourceKey)
   } catch {
-    // ignore
   }
 }
 
@@ -81,12 +64,10 @@ interface DuePreset {
   iso: string
 }
 
-/** Linear-style quick due-date options, relative to today. */
 export function dueDatePresets(): DuePreset[] {
   const today = new Date()
   const tomorrow = new Date(today)
   tomorrow.setDate(today.getDate() + 1)
-  // Upcoming Saturday (today if it already is one).
   const weekend = new Date(today)
   weekend.setDate(today.getDate() + ((6 - today.getDay() + 7) % 7))
   const nextWeek = new Date(today)
@@ -99,8 +80,6 @@ export function dueDatePresets(): DuePreset[] {
   ]
 }
 
-/** Arrow-key roving focus between the option buttons inside an open picker
- *  popover. Options are tagged with [data-pick-item]; focus wraps at both ends. */
 export function pickerKeydown(e: KeyboardEvent, container: HTMLElement | null): void {
   if (!container || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
   const items = Array.from(container.querySelectorAll<HTMLElement>('[data-pick-item]'))
@@ -114,8 +93,6 @@ export function pickerKeydown(e: KeyboardEvent, container: HTMLElement | null): 
   next.focus()
 }
 
-/** On open, land focus on the selected option (or the first) so the picker is
- *  immediately keyboard-drivable. */
 export function focusFirstItem(container: HTMLElement | null): void {
   if (!container) return
   const target =
@@ -124,7 +101,6 @@ export function focusFirstItem(container: HTMLElement | null): void {
   target?.focus()
 }
 
-/** Normalize a free-typed label and reject blanks/dupes (case-insensitive). */
 export function addLabel(labels: string[], raw: string): string[] {
   const label = raw.trim()
   if (!label) return labels
@@ -132,8 +108,6 @@ export function addLabel(labels: string[], raw: string): string[] {
   return [...labels, label]
 }
 
-/** Suggestions = known project labels not already chosen, filtered by the typed
- *  query. Capped so the popover never runs away. */
 export function labelSuggestions(known: string[], selected: string[], query: string): string[] {
   const q = query.trim().toLowerCase()
   const chosen = new Set(selected.map((l) => l.toLowerCase()))

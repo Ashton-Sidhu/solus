@@ -11,9 +11,6 @@ import {
 import type { HostApi } from '@solus/client-core/host-api'
 import { stampSessionMeta } from '@solus/client-core/session-meta'
 
-/** The slice of one host's RPC surface a preview needs. A history entry names
- *  the host that holds it, so a session on another machine previews from there
- *  rather than returning an empty body from this one. */
 export interface PreviewHost {
   serverId: string
   loadSessionPreview: HostApi['loadSessionPreview']
@@ -25,8 +22,6 @@ interface PreviewLoaderDeps {
   hostFor(serverId: string): PreviewHost
 }
 
-/** A search hit to open the preview on: which host holds the session, and
- *  which indexed message the words were found in. */
 export interface PreviewHitTarget {
   target?: import('@solus/contracts/session-search').SessionSearchTarget
   serverId: string
@@ -34,38 +29,16 @@ export interface PreviewHitTarget {
   messageId: number
 }
 
-/** The two ends of a transcript, and how long it is. */
 interface TranscriptEnds {
   snapshot: PreviewExtraction
   totalMessages: number
 }
 
-/** Messages either side of a hit. One each way: the turn the words answer
- *  and the turn that answers them, without the pane becoming a transcript. */
 const HIT_WINDOW_RADIUS = 1
 
-/**
- * Owns the async loading of the session preview body shown beside the picker.
- * Title/byline/time-ago are pure derivations of the selected entry and live in
- * the component; this only manages the message body, which needs imperative
- * loading (debounce, cache, in-flight cancellation).
- *
- *  - Open entries render their live messages on the next frame.
- *  - History entries hit a cache, else debounce a backend fetch.
- *  - A search hit loads its window and the transcript's ends together, so the
- *    pane can show the opening, the passage, and the last reply in order.
- *
- * A monotonic sequence guards every async path so a stale load can never apply
- * over a newer selection. `shouldApply()` is the caller's final check (still
- * selected, scope unchanged) evaluated after the fetch resolves.
- */
 export class PreviewLoader {
   snapshot = $state<PreviewExtraction | null>(null)
-  /** The passage a search hit sits in, when the preview was opened on one.
-   *  Set beside `snapshot` when the ends were read, alone when they were not. */
   hitWindow = $state<LoadedHitWindow | null>(null)
-  /** Everything in the transcript, shown or collapsed. The phone's peek names
-   *  the size of the conversation it is showing two messages of. */
   messageCount = $state<number | undefined>(undefined)
   loading = $state(false)
 
@@ -82,7 +55,6 @@ export class PreviewLoader {
     this.#hitCache.clear()
   }
 
-  /** Cancel any in-flight load and blank the body. */
   reset() {
     this.#cancelPending()
     this.#seq++
@@ -121,8 +93,6 @@ export class PreviewLoader {
     return `${serverId}:${entry.meta.provider}:${entry.meta.projectPath}:${entry.meta.sessionId}`
   }
 
-  /** The transcript's ends without asking a host: a live tab's messages, or a
-   *  durable session already read this visit. Null when a read is needed. */
   #cachedEnds(entry: PickerEntry): TranscriptEnds | null {
     if (entry.kind === 'open') {
       return {
@@ -136,8 +106,6 @@ export class PreviewLoader {
     return cached ? endsOf(cached) : null
   }
 
-  /** The transcript's ends from the host that holds them. Null for an entry
-   *  with no host to ask. */
   async #loadEnds(entry: PickerEntry, ctx: IpcContext): Promise<TranscriptEnds | null> {
     const cached = this.#cachedEnds(entry)
     if (cached) return cached
@@ -153,14 +121,6 @@ export class PreviewLoader {
     return endsOf(result)
   }
 
-  /**
-   * Open the preview on a search hit: the message the words were found in and
-   * its neighbours, from the host's index, beside the transcript's ends from
-   * `source` — the session's ordinary preview — so the pane reads opening,
-   * match, last reply. The index can have moved on since the search that named
-   * the message; when it no longer has it, the ends alone are shown, so the
-   * pane is never blank for a session that exists.
-   */
   showHit(
     hit: PreviewHitTarget,
     source: PickerEntry | null,
@@ -196,7 +156,6 @@ export class PreviewLoader {
               this.#hitCache.set(windowKey, loaded)
               return loaded
             }),
-          // A host that cannot give the ends still leaves the window to show.
           source ? this.#loadEnds(source, ctx).catch(() => null) : Promise.resolve(null),
         ])
         if (seq === this.#seq && shouldApply()) {
@@ -238,8 +197,6 @@ export class PreviewLoader {
       return
     }
 
-    // History entries are host-stamped where host data enters the client; an
-    // entry that somehow lost its stamp has no host to preview from.
     const metaServerId = entry.meta.serverId
     if (!metaServerId) {
       this.#seq++
@@ -261,9 +218,6 @@ export class PreviewLoader {
     this.#blank()
     this.#debounce = setTimeout(async () => {
       try {
-        // Refresh single-session metadata (e.g. a `/rename` since the cached
-        // scan) alongside the preview body. `dir` is the real cwd, not the
-        // encoded folder. Never let a metadata failure block the preview.
         const host = this.deps.hostFor(metaServerId)
         const [result, info] = await Promise.all([
           host.loadSessionPreview(

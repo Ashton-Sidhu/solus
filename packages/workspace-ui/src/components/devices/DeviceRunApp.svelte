@@ -18,7 +18,6 @@
   const workspace = getWorkspaceContext();
   const pickerId = $props.id();
   const conversation = $derived(sessionId ? workspace.sessions.byId[sessionId]?.run : undefined);
-  // Build choices belong to the host, not to this conversation.
   const runApp = $derived(runApps.for(serverId));
   const conversationFolder = $derived(checkoutPlace(conversation)?.path);
   const conversationProjectPath = $derived(conversationFolder && conversationFolder !== '~' && !isChat(conversationFolder) ? conversationFolder : null);
@@ -28,7 +27,6 @@
   const branchState = $derived(devicesStore.branches.get(branchKey));
   const branchError = $derived(devicesStore.branchErrors.get(branchKey));
   const selectedBranch = $derived(view.branch || branchState?.defaultBranch || '');
-  /** True until the host accepts the request. */
   let starting = $state(false);
   let error = $state<string | null>(null);
   const projects = $derived(projectsStore.projectsFor(serverId).filter((project) => !isChat(project.path)));

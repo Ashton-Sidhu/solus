@@ -1,7 +1,5 @@
 <script lang="ts">
-  /** The Safari compass. Apple publishes no logo file, so this draws its dial and needle. */
   let { class: className = "" }: { class?: string } = $props();
-  // Gradient ids are document-global: each mark on screen needs its own.
   const uid = $props.id();
 </script>
 

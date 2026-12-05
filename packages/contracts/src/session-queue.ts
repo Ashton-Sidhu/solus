@@ -5,12 +5,9 @@ import { agentIdSchema } from './types'
 export interface QueueAttachment extends Pick<Attachment, 'id' | 'type' | 'name' | 'mimeType' | 'size'> {
   hostPath?: string
   dataUrl?: string
-  /** The exact text context for this file, including design annotations. */
   context?: string
 }
 
-/** Editor text and the mobile composer's versioned context. The host treats
- * the serialized context as display data; prompt and file operations use their own fields. */
 export const queuedComposerSchema = z.object({
   text: z.string().max(1_000_000),
   contextJson: z.string().max(16_000_128),

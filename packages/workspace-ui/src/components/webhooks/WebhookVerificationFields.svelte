@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The verification settings of a webhook (docs/plans/webhooks.md §3.7): plain
-   *  fields with no defaults. The secret is never read back from the host. */
   import { ShieldAlert as ShieldAlertIcon } from "@lucide/svelte";
   import { Input } from "../ui/input";
   import { Textarea } from "../ui/textarea";
@@ -23,7 +21,6 @@
     disabled = false,
   }: {
     verification: VerificationDraft;
-    /** A saved webhook with this scheme: an empty secret field keeps its secret. */
     hasStoredSecret?: boolean;
     disabled?: boolean;
   } = $props();

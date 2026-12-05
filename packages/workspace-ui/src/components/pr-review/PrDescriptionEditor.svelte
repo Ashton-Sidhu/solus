@@ -6,8 +6,6 @@
   import { codeHostMentionSource, getCodeHostMentions } from "../mentions/lib/code-host-mentions";
   import MentionPickerMenu from "../mentions/MentionPickerMenu.svelte";
 
-  // The pull request description, edited in place. `@` names a GitHub account
-  // and writes `@login`, the same as in the comments below it.
   let { value, onValueChange }: { value: string; onValueChange: (markdown: string) => void } = $props();
 
   let documentEditor = $state<DocumentEditor | null>(null);
@@ -20,7 +18,6 @@
       })
     : null;
 
-  /** The markdown now, with no wait for the debounced `onValueChange`. */
   export function getCurrentMarkdown(): string {
     return documentEditor?.getCurrentMarkdown() ?? value;
   }

@@ -7,28 +7,18 @@ export type AddOutcome =
   | { state: "failed"; message: string };
 
 export interface AddSeveralState {
-  /** The installation ids of the found hosts that Add sends a request to. */
   selected: ReadonlySet<string>;
   outcomes: ReadonlyMap<string, AddOutcome>;
-  /** The check code each selected host shows while its request waits. */
   checkCode: string | null;
   isRunning: boolean;
 }
 
-/** Sends one approval request to a host with the shared check code; throws why it failed. */
 export type PairByApproval = (
   host: DiscoveredServer,
   checkCode: string,
   signal: AbortSignal,
 ) => Promise<void>;
 
-/**
- * Adds several nearby hosts at once, as desktop's
- * `AddSeveral` does: one approval request to each, all with the same check code,
- * so the person approves each one on its own machine. Each request ends on its
- * own. An added host leaves the selection; a host that fails stays selected with
- * its error, so Add tries it again. The state of one Nearby hosts list.
- */
 export class AddSeveral {
   readonly changes = new Listeners();
   private state: AddSeveralState = {
@@ -49,7 +39,6 @@ export class AddSeveral {
     this.set({ selected });
   }
 
-  /** Selects every host that is not added yet, or none when all of them are selected. */
   toggleAll(hosts: readonly DiscoveredServer[]): void {
     const open = hosts.filter(
       (host) => this.state.outcomes.get(host.installationId)?.state !== "added",
@@ -68,7 +57,6 @@ export class AddSeveral {
     if (this.state.isRunning || !chosen.length) return;
     const controller = new AbortController();
     this.controller = controller;
-    // The code shows before the requests go, so the person can compare it on each machine.
     const checkCode = this.makeCheckCode();
     const outcomes = new Map(this.state.outcomes);
     for (const host of chosen) outcomes.set(host.installationId, { state: "waiting" });
@@ -100,7 +88,6 @@ export class AddSeveral {
     }
   }
 
-  /** Stops every request that still waits; leaving the list stops them too. */
   stop(): void {
     this.controller?.abort();
   }

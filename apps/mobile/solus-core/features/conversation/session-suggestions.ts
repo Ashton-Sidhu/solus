@@ -3,15 +3,8 @@ import type { IpcContext } from '@solus/contracts/types'
 import type { HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 
-/**
- * One session's suggestions on the phone (docs/plans/custom-roles.md §7): what a
- * guest proposed, read from the host and again on `session.suggestionsChanged`.
- * The phone is a member's or the owner's, never a link guest's, so it decides
- * suggestions; it does not make them.
- */
 export class SessionSuggestionsFeed {
   list: readonly SessionSuggestion[] = []
-  /** The suggestion a Send or Dismiss is waiting on. */
   deciding: string | null = null
   readonly changes = new Listeners()
   private read = 0
@@ -35,7 +28,6 @@ export class SessionSuggestionsFeed {
     this.changes.notify()
   }
 
-  /** Send runs the suggestion as this person's own turn; dismiss removes it and its files. */
   async decide(suggestionId: string, decision: SuggestionDecision): Promise<boolean> {
     if (this.deciding) return false
     this.deciding = suggestionId

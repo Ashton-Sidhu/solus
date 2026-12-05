@@ -15,8 +15,6 @@ internal class TerminalEnterListener(
     val isHardwareEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER ||
       event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
     if (isImeSend || (isHardwareEnter && !isKeyUp)) sendEnter()
-    // An unconsumed Enter key-up makes a single-line TextView move focus to
-    // the next view, so the terminal stops receiving keys.
     return isImeSend || isHardwareEnter
   }
 }

@@ -541,7 +541,7 @@ Four things make this need fewer calls and fewer mistakes:
 
 ### 12.6 Tests
 
-In `tests/unit/integrations/`. The catalog tests use a small fixture cut from
+The catalog tests use a small fixture cut from
 the real 1.4.8 index. The run tests use a fake binary: a script in a temporary
 directory that prints what the test tells it to.
 
@@ -727,7 +727,6 @@ An error of one field stays under that field, as in the other MCP forms.
 A platform with no asset gives `install: failed: unsupported`, and the dialog
 offers the Rovo MCP server only.
 
-
 ## 14. Windows (1 December 2026)
 
 Tested with `twg` 1.4.8 on Windows 11 x64, from Node with `shell: false` and
@@ -829,9 +828,6 @@ What the Windows code does differently:
 
 ### Proof
 
-- Unit tests in `tests/unit/integrations/atlassian-cli-*.test.ts`: the command
-  rule, the run and its environment, the install, the tools, the login screen
-  and driver, the setup record, and the server in the gateway.
 - With the real `twg` 1.4.8 on macOS: the command index (683 commands, 734
   with Rovo commands), `whoami` with no sign-in, a usage error, and the login
   driver up to the code and a cancel, with no process left.

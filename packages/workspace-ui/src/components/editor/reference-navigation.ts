@@ -15,9 +15,6 @@ interface ReferenceNavigationScope {
   tabId: () => string | undefined
 }
 
-/** Default navigation for references inside an editor. An editor may override
- * any callback, but the product default always preserves the composing surface
- * and opens the reference in the companion pane. */
 export function createReferenceNavigation(
   session: WorkspaceContext,
   scope: ReferenceNavigationScope,
@@ -29,8 +26,6 @@ export function createReferenceNavigation(
     openWork(workId: string, title?: string): void {
       void session.openWorkModal(workId, title)
     },
-    /** A pull request of another folder of the session opens from that folder,
-     *  and the review checks that it is the repository the chip names. */
     openPr(pr: PrReferenceToken): void {
       const folder = pr.cwd ?? scope.workingDirectory()
       void session.prReview.openPullRequest({ number: pr.number, title: pr.title, ...(pr.repo && { expectedRepo: pr.repo }) }, {
@@ -47,8 +42,6 @@ export function createReferenceNavigation(
           scope.tabId() ?? session.focusedChatTabId ?? session.activeTabId,
       })
     },
-    /** A session, task, automation, or host chip opens what the same chip
-     *  opens in a message (`MarkdownLink`), on the composer's own host. */
     openLink(href: string, title: string): void {
       const serverId = runHost(session.sessionFor(scope.tabId() ?? session.focusedChatTabId ?? session.activeTabId)?.run)
       const route = routeForHref(href, { title, serverId })

@@ -5,21 +5,12 @@ import { LabClient } from '../src/client'
 import { ORGANIZATION_ID, personaForHost } from '../src/personas'
 import { expectOk, scenario } from '../src/scenario'
 
-/**
- * A machine with managed compute joins as every machine does
- * (plans/034-one-cloud-machine-kind.md §3): the control plane gives it a link code in
- * its environment, the server enrolls with it before it listens, and then links itself
- * at the address the control plane has. The ticket is an organization's, so the
- * machine is a cloud machine (§2): it trusts nobody by network position. The Lab issuer
- * plays the control plane; the host under test is the real server booted with that code.
- */
 const registrationRecordSchema = z.object({
   registration: z.object({ hostId: z.string(), generation: z.number(), organizationId: z.string().optional(), hasManagedCompute: z.boolean().optional() }),
 })
 const linkRecordSchema = z.object({ desired: z.string(), reach: z.string().optional(), tunnel: z.object({ hostname: z.string(), proxiedPort: z.number() }) })
 const cloudMachineRecordSchema = z.object({ organizationId: z.string(), hasManagedCompute: z.boolean().optional() })
 
-/** A record of the host's data directory, or null when it is absent or not of this shape. */
 function recordOf<T>(dataDir: string, file: string, schema: z.ZodType<T>): T | null {
   const path = join(dataDir, file)
   return existsSync(path) ? schema.safeParse(JSON.parse(readFileSync(path, 'utf8'))).data ?? null : null
@@ -61,7 +52,6 @@ export default scenario('managed machine: enrolled at boot with its link code, l
   ctx.step('each member gets a workspace of their own beneath the host root (§3)')
   const bobPaths = await bob.rpc('start')
   const alicePaths = await alice.rpc('start')
-  // A member folder is the member's name and the start of their account id (commit 010992d89).
   ctx.check('bob\'s default project path is his own directory', basename(bobPaths.projectPath).startsWith('bob-'), bobPaths.projectPath)
   ctx.check('and it is his home on this host', bobPaths.homePath === bobPaths.projectPath, bobPaths.homePath)
   ctx.check('the organization owner gets a different one', alicePaths.projectPath !== bobPaths.projectPath, alicePaths.projectPath)

@@ -3,15 +3,11 @@
   import { Button } from "../button";
   import { cn } from "../../../lib/tw";
 
-  /** One icon button on the floating bar. The label is its tooltip too, and
-   *  names the key that does the same. */
   interface Props {
     label: string;
     icon: typeof Play;
     iconClass?: string;
-    /** A toggle that is on. */
     pressed?: boolean;
-    /** The width rung below which the bar drops this control. */
     class?: string;
     onclick: () => void;
   }

@@ -103,7 +103,7 @@ Decision 1 is approved by the user. Decisions 2–6 are proposed implementation 
    profile tab keeps only content. Mobile mirrors this as an Account screen. Grilled
    and decided with the maintainer on 2026-10-12.
 
-10. **The source of personal settings — ADR 0007, 2026-11-24:** replaces decision 2
+10. **The source of personal settings — 2026-11-24:** replaces decision 2
    and the rule that the local profile on each client is the source of personal
    settings (§3.5, §5). Signed out, each host keeps each person's settings in its
    database, and a client reads and writes them through its home host. Signed in,
@@ -197,7 +197,6 @@ does not automatically make it organization-managed or agent-writable.
 | `activeAgent` | Personal | Preferred provider for new work; availability remains a host capability. |
 | `defaultPermissionMode` | Personal | Personal default for new sessions. An organization `permissionMode` rule can override and lock the effective mode. |
 | `notifications` | Personal | Sync each `channels` and `events` preference. OS permission and delivery availability remain device state. |
-| `modelRouting` | Personal | The `ui`, `general`, `exploration`, and `structured` model choices follow the person. Resolve availability at execution. |
 | `defaultModels` | Personal | Per-provider defaults for the person's new work. |
 | `modelOptionsByProvider` | Personal | Per-provider/model `reasoningEffort`, `contextWindow`, and `fastMode`. Preserve unavailable choices without changing them on sync. |
 | `handoffHistoryTokens` | Personal | How much context the person's handoff should use. Capture for the operation. |
@@ -296,7 +295,7 @@ Use its existing local choice as migration input; do not keep a second independe
 synced theme. OS appearance, OS reduced-motion/text scaling, notification permission,
 microphone permission and downloaded model state remain device/host capability state.
 
-Provider login, API keys, OAuth tokens, TypeSafe credentials, OTEL header secrets,
+Provider login, API keys, OAuth tokens, OTEL header secrets,
 installed editors/terminals, code-intelligence packages, and voice model downloads are
 not portable user preferences. Retain their existing vault/install owners. A Settings
 page may expose these operations without adding them to any generic settings patch.
@@ -499,7 +498,7 @@ new API paths in `SITE_API_ROUTES` and its tests. No import from solus-cloud int
 
 ## 5. Personal sync lifecycle
 
-> **2026-11-24.** [ADR 0007](../docs/adr/0007-personal-settings-source.md) replaced the
+> **2026-11-24.** The personal settings model replaced the
 > rule below that the local profile is the source. Signed out, the home host is the
 > source; signed in, the account is. The statements about the anonymous local profile
 > as a source are history.
@@ -635,16 +634,14 @@ revert, or overwrite other work. No PR or deployment is authorized.
 
 ### Stage 1 — Contract and ownership
 
-Create `packages/contracts/src/settings.ts` and tests
-`tests/unit/settings-resolution.test.ts`. Define exhaustive field ownership, portable
+Define exhaustive field ownership, portable
 schemas, policy schemas, effective-source metadata, and pure resolution. Preserve the
 approved organization scope in execution work. Keep host-only secrets out by type
 and runtime schema. Implement the ownership split in §3.5; keep the field inventory
 exhaustive against both existing tables. Add capability declarations where existing
 connections expose them.
 
-Verify: `bun test tests/unit/settings-resolution.test.ts` and
-`bun run --cwd packages/contracts check` pass. Tests must fail when a newly added host
+Tests must fail when a newly added host
 field lacks an ownership decision or a secret enters a sync payload.
 
 ### Stage 2 — Cloud storage and authorized API
@@ -659,21 +656,14 @@ Tests use `src/lib/server/db/pglite.ts` and its migrated disposable database. Ma
 existing Effect service style in `host-policy.ts`. Never run a migration against the
 configured live `DATABASE_URL` for verification.
 
-Verify from solus-cloud: `bun run test -- src/lib/server/settings src/server/routing.test.ts`
-and `bun run check` pass. If Uplink changed, run `bun run contracts:sync` then
-`bun run test -- src/lib/shared/uplink.test.ts`; the copy must match Solus exactly.
-
 ### Stage 3 — Shared sync and authenticated adapters
 
-Create `packages/client-core/src/settings-sync.ts` and
-`tests/unit/settings-sync.test.ts`. Use injected ports and deterministic clocks. Add
+Use injected ports and deterministic clocks. Add
 narrow typed desktop account methods through main/preload and local-api, using
-`AccountSession.cloudRequest`; do not expose an arbitrary authenticated fetch bridge.
-Add cookie web and bearer native adapters using the existing account owners. Wire
+`AccountSession.cloudRequest`; do not expose an arbitrary authenticated fetch bridge. Add cookie web and bearer native adapters using the existing account owners. Wire
 account lifecycle, origin keys, cancellation, refresh, and browser-tab notifications.
 
-Verify: `bun test tests/unit/settings-sync.test.ts` and
-`bun run --cwd packages/client-core check` pass. No connected execution host is needed
+No connected execution host is needed
 to sync preferences or edit authorized organization settings.
 
 ### Stage 4 — Enforcement and migration
@@ -690,9 +680,7 @@ upload secrets, delete host files, or seed one user's cloud profile from another
 shared host settings. Keep legacy host settings readable for rollback; new clients stop
 mirroring personal edits into them. Document the minimum host version for new behavior.
 
-Verify new `tests/unit/organization-settings-enforcement.test.ts` and
-`tests/unit/settings-migration.test.ts`, then the related existing host-config,
-settings-context-tiers, host-organizations, and turn-organization tests. Update tests
+Update tests
 that encoded the old host ownership, without weakening remaining operator boundaries.
 
 ### Stage 5 — Settings UI on all clients
@@ -703,12 +691,8 @@ app. Extend shared page navigation and native `SettingsScreen.tsx`, route types,
 integration, appearance and host-setting screens. Update existing preference consumers,
 not just the settings form. Cloud console remains a second editor of the same records.
 
-Verify focused new UI/store tests in `tests/unit/settings-sync-ui.test.ts` and
-`tests/unit/native-mobile-settings-sync.test.ts` (logic and navigation tests), then
-`bun run --cwd packages/workspace-ui check` and `bun run --cwd apps/mobile check`.
 These checks do not prove rendered Svelte or native appearance. Arrange one explicit
-integrated visual verification pass on desktop, web, iOS, and Android before completion.
-Do not start a server or use computer control without the requested permission.
+integrated visual verification pass on desktop, web, iOS, and Android before completion. Do not start a server or use computer control without the requested permission.
 
 ### Stage 6 — Documentation and release gates
 
@@ -727,8 +711,7 @@ current owning rule/check rather than inventing a command. Never run root `bun r
 
 ## 9. Required behavior tests
 
-Use `tests/unit/host-config.test.ts` for temporary host data; use cloud's PGlite helper
-for migrations and concurrency. Test behavior through real handlers where practical.
+Test behavior through real handlers where practical.
 
 | Area | Required proof |
 | --- | --- |

@@ -7,21 +7,10 @@ import { dataDir } from '../../platform/paths'
 
 const log = createLogger('main', 'uplink-connector')
 
-/**
- * Runs `cloudflared tunnel run` for an organization cloud machine.
- * The run token travels only in the child's environment — never argv, never a log
- * line — and the process is restarted with bounded backoff for as long as the link
- * is desired. It is also restarted when its `/ready` check keeps reporting no edge
- * connection, and it moves to HTTP/2 when QUIC keeps stalling (constants below).
- * What the connector observes stays on this host: it is the Access tab's
- * status line, nothing more.
- */
 
-/** What the connector knows now, for the host's self-test. */
 export interface ConnectorFacts {
   isInstalled: boolean
   isRunning: boolean
-  /** Edge connections registered now. */
   readyConnections: number
   protocol: 'auto' | 'http2'
 }
@@ -31,11 +20,9 @@ export type ConnectorObservation =
   | { observed: 'offline' }
   | { observed: 'error'; error: string }
 
-/** The one `spawn` signature the connector uses; a test can wrap the real one. */
 export type SpawnLike = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
 
 export interface ConnectorDeps {
-  /** Absolute path of the `cloudflared` binary, or null when none is installed. */
   resolveBinary: () => string | null
   onObservation: (observation: ConnectorObservation) => void
   spawnImpl?: SpawnLike
@@ -43,10 +30,8 @@ export interface ConnectorDeps {
   clearTimeoutFn?: typeof clearTimeout
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
-  /** Answers the readiness check; only the HTTP status is read. */
   fetchReady?: (url: string, signal: AbortSignal) => Promise<{ status: number }>
   now?: () => number
-  /** The environment the child inherits; also where an explicit transport choice is read. */
   env?: NodeJS.ProcessEnv
 }
 
@@ -54,41 +39,21 @@ const RESTART_BASE_MS = 1_000
 const RESTART_MAX_MS = 30_000
 const STOP_GRACE_MS = 3_000
 
-/**
- * `cloudflared` resolves the edge only at start. After a network or VPN change it
- * can keep running with zero connections, and `/ready` answers 503. After this many
- * 503s in a row (about three minutes) the child is stopped and the restart path
- * starts a fresh one. Each watchdog restart that is not followed by a ready answer
- * doubles the count, up to about thirty minutes, so a host that is really offline
- * does not restart every few minutes. Only an explicit 503 counts: a failed request
- * says nothing about the tunnel.
- */
 const READY_INTERVAL_MS = 30_000
 const READY_REQUEST_TIMEOUT_MS = 5_000
 const NOT_READY_CHECKS_BEFORE_RESTART = 6
 const NOT_READY_CHECKS_MAX = 60
 const METRICS_PATTERN = /\bStarting metrics server on (127\.0\.0\.1:\d+)\/metrics\b/
 
-/**
- * Some networks register QUIC and then drop it again and again through idle
- * timeouts. This many stall lines in the window switch the connector to HTTP/2 for
- * the life of this connector. The count survives registrations and restarts,
- * because a registration resets cloudflared's own fallback.
- */
 const QUIC_STALL_PATTERN = /\btimeout: no recent network activity\b/
 const QUIC_STALLS_BEFORE_HTTP2 = 30
 const QUIC_STALL_WINDOW_MS = 5 * 60_000
 
-/**
- * `cloudflared` keeps several edge connections at once (four by default) and names
- * each by `connIndex`. The tunnel carries traffic while at least one is registered.
- */
 const REGISTERED_PATTERN = /Registered tunnel connection.*connIndex=(\d+)/i
 const UNREGISTERED_PATTERN = /Unregistered tunnel connection.*connIndex=(\d+)/i
 
 export const CLOUDFLARED_BINARY = 'cloudflared'
 
-/** The explicit override, Solus-managed binary, or a system binary. */
 export function resolveCloudflaredBinary(env: NodeJS.ProcessEnv = process.env): string | null {
   const override = env.SOLUS_CLOUDFLARED?.trim()
   if (override && existsSync(override)) return override
@@ -124,10 +89,8 @@ export class CloudflaredConnector {
     }
   }
 
-  /** Idempotent: a running connector with the same token is left alone. */
   start(token: string): void {
     if (this.child && this.token === token) return
-    // stop() clears the token, so the new token is set after it starts.
     const stopped = this.child ? this.stop() : null
     this.token = token
     this.restartAttempt = 0
@@ -169,7 +132,6 @@ export class CloudflaredConnector {
     if (!token) return
     const binary = this.deps.resolveBinary()
     if (!binary) {
-      // Looked up again on every attempt, so installing it later needs no re-link.
       this.deps.onObservation({ observed: 'error', error: 'cloudflared is not installed on this host' })
       this.scheduleRestart()
       return
@@ -207,7 +169,6 @@ export class CloudflaredConnector {
       this.registeredConnections.clear()
       this.stopReadinessWatch()
       log.info('cloudflared_exited', { code, signal })
-      // A deliberate stop resolves through stop(); anything else is a crash to recover from.
       if (this.stopping || this.token !== token) return
       this.deps.onObservation({ observed: 'offline' })
       this.scheduleRestart()
@@ -240,7 +201,6 @@ export class CloudflaredConnector {
     }
   }
 
-  /** A child that never logs its metrics address is not polled. */
   private watchReadiness(child: ChildProcess, readyUrl: string): void {
     this.stopReadinessWatch()
     const setIntervalFn = this.deps.setIntervalFn ?? setInterval
@@ -249,7 +209,6 @@ export class CloudflaredConnector {
     const timer = setIntervalFn(() => {
       void fetchReady(readyUrl, AbortSignal.timeout(READY_REQUEST_TIMEOUT_MS)).then(
         ({ status }) => {
-          // The answer can arrive after this child was stopped or replaced.
           if (this.readyTimer !== timer || this.child !== child) return
           if (status === 200) {
             notReadyChecks = 0
@@ -280,7 +239,6 @@ export class CloudflaredConnector {
   }
 
   private noteQuicStall(child: ChildProcess): void {
-    // An explicit transport in the environment is the operator's choice.
     if (this.useHttp2 || (this.deps.env ?? process.env).TUNNEL_TRANSPORT_PROTOCOL !== undefined) return
     const now = (this.deps.now ?? Date.now)()
     this.quicStalls = this.quicStalls.filter((at) => now - at < QUIC_STALL_WINDOW_MS)
@@ -289,7 +247,6 @@ export class CloudflaredConnector {
     this.useHttp2 = true
     this.quicStalls = []
     log.warn('cloudflared_quic_fallback_http2', { pid: child.pid ?? null, stalls: QUIC_STALLS_BEFORE_HTTP2 })
-    // The exit path restarts the child, now with `--protocol http2`.
     child.kill('SIGTERM')
   }
 

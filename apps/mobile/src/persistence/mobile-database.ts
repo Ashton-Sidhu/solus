@@ -137,12 +137,19 @@ const makeAvailable = Effect.gen(function* () {
 
   yield* Effect.tryPromise({
     try: async () => {
-      await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
       const schema = await database.getFirstAsync<{ readonly user_version: number }>(
         "PRAGMA user_version",
       );
-      await database.withExclusiveTransactionAsync(async (transaction) => {
-        await transaction.execAsync(`
+      const hasTable =
+        (schema?.user_version ?? 0) >= DATABASE_SCHEMA_VERSION
+          ? await database.getFirstAsync<{ readonly name: string }>(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'client_cache'",
+            )
+          : null;
+      if (!hasTable) {
+        await database.execAsync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+        await database.withExclusiveTransactionAsync(async (transaction) => {
+          await transaction.execAsync(`
               CREATE TABLE IF NOT EXISTS client_cache (
                 environment_id TEXT NOT NULL,
                 kind TEXT NOT NULL,
@@ -162,9 +169,12 @@ const makeAvailable = Effect.gen(function* () {
                 updated_at INTEGER NOT NULL
               );
             `);
-      });
-      if ((schema?.user_version ?? 0) < DATABASE_SCHEMA_VERSION) {
-        await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
+        });
+        if ((schema?.user_version ?? 0) < DATABASE_SCHEMA_VERSION) {
+          await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
+        }
+      } else {
+        await database.execAsync("PRAGMA foreign_keys = ON;");
       }
     },
     catch: databaseError("migrate"),
@@ -203,7 +213,6 @@ const makeAvailable = Effect.gen(function* () {
       (environmentId, kind, cacheKey, schemaVersion, payload) =>
         Effect.tryPromise({
           try: async () => {
-            // Bound offline PR caches to 32 MiB and 256 responses per environment; reject huge diffs that would evict everything.
             if (
               kind === "pull-request" &&
               new TextEncoder().encode(payload).length > 4 * 1024 * 1024

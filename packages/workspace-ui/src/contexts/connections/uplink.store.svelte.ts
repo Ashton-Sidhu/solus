@@ -22,7 +22,6 @@ class UplinkStore {
       const status = await serverConnections.apiFor(serverId).uplinkStatus()
       if (this.statusByServer.get(serverId) === before) this.statusByServer.set(serverId, status)
     } catch {
-      // The host can be offline while the share dialog is open.
     }
   }
 }

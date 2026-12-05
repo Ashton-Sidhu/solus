@@ -27,24 +27,7 @@ const workUpdatePayloadSchema = z.object({
   expectedContentVersion: z.number().int().min(0),
 })
 
-/**
- * Owner-side writes for `works` outbox ops (ADR-0007): a dispatched session's
- * works belong to its task's host, and these land them there. Registered on
- * every host — any host can own tasks and their works — and on the workspace
- * service, where a runner's ops land in the runner's organization
- * (cloud-service-model.md §16).
- *
- * Both verbs survive redelivery through the receipt that commits with them
- * (`applied_ops` on a host, the runner cursor on the workspace service): an op
- * already applied is answered without running again. `create` also skips a
- * row that already exists. `update` names the content version its agent read;
- * a work that moved past it refuses the op for good, so the courier
- * dead-letters it instead of overwriting a newer body. The create also links the work to its task — the one the op
- * names, or the one its session works when the op asks — so the next snapshot
- * re-ship carries it back to the execution host. That link write is best effort
- * (the work outliving a deleted task is correct, not a failure).
- */
-/** A stale version will be refused on every retry. */
+
 async function permanentOnRefusal<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write()
@@ -98,8 +81,6 @@ export function registerWorkOutboxApplier(): void {
     }
     if (op.name === 'update') {
       const parsed = workUpdatePayloadSchema.safeParse(op.payload)
-      // An op recorded without the version its agent read cannot be checked,
-      // and the current version is not a substitute for it.
       if (!parsed.success) throw new PermanentApplyError(`The update of work ${op.resourceId} names no content version it read.`)
       const payload: WorkUpdateOpPayload = parsed.data
       const work = await Work.find(organizationId, op.resourceId)
@@ -115,8 +96,6 @@ export function registerWorkOutboxApplier(): void {
       }))
       return
     }
-    // An unknown verb is a version-skew problem a retry may fix once this host
-    // updates, so it is deliberately not permanent.
     throw new Error(`Unknown works outbox op "${op.name}".`)
   })
 }

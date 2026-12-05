@@ -6,18 +6,8 @@
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
   import ArtifactRail from "../artifact/ArtifactRail.svelte";
 
-  /**
-   * An `.html` file rendered in the same sandboxed frame agent HTML runs in.
-   *
-   * The frame has no origin, so a relative `src` or `href` inside the file
-   * resolves against nothing and will not load. That is expected: this is a
-   * preview of one document, not a served site, and reaching back into the
-   * project's filesystem to satisfy it would be a different feature.
-   */
   interface Props {
     contents: string;
-    /** A truncated read is half a document; the caller keeps source in that
-     *  case, and this component is not mounted. */
     title: string;
   }
 
@@ -49,7 +39,6 @@
   {#if !saved}
     <span class="sr-only">{title}</span>
   {/if}
-  <!-- Once saved, the rail is the frame's header, with the frame's controls in its row. -->
   <SandboxFrame html={contents} header={saved ? rail : undefined}>
     {#snippet actions()}
       {#if !saved}

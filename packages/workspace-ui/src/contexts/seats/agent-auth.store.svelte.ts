@@ -4,12 +4,9 @@ import { localApi } from '@solus/client-core/local-api'
 import type { AgentAuthMcpTarget, AgentAuthTarget } from '@solus/contracts/agent-auth'
 import { toasts } from '../../lib/toasts'
 
-/** One Claude Design or MCP server sign-in, shown in the conversation that asked for it. */
 export interface AgentAuthFlowView {
   serverId: string
-  /** The conversation, or the id of the draft that asked: its session takes that id. */
   sessionId: string
-  /** What is being signed in to: "Claude Design" or the MCP server's name. */
   title: string
   phase: 'starting' | 'waiting' | 'external' | 'done' | 'failed'
   url?: string
@@ -18,12 +15,6 @@ export interface AgentAuthFlowView {
   message?: string
 }
 
-/**
- * `/design-login` and `/mcp login` (docs/plans/agent-auth-commands.md): the host
- * runs the sign-in in the caller's seat, this store opens the link on this device,
- * relays what the browser hands back, and hears the end on `host.agentAuthFinished`.
- * It listens only while a flow is shown.
- */
 class AgentAuthStore {
   flow = $state<AgentAuthFlowView | null>(null)
   private attempt = 0
@@ -40,7 +31,6 @@ class AgentAuthStore {
     this.listen()
     try {
       const result = await serverConnections.apiFor(serverId).agentAuthStart(target)
-      // A newer command or a dismiss superseded this one; the host ends the old flow.
       if (attempt !== this.attempt || !this.flow) return
       if (result.state === 'signed-in') {
         this.flow.phase = 'done'
@@ -56,7 +46,6 @@ class AgentAuthStore {
         this.flow.flowId = result.flowId
         this.flow.input = result.input
       }
-      // The sign-in happens in the browser on this device, never on the host.
       void localApi.openExternal(result.url)
     } catch (error) {
       if (attempt !== this.attempt || !this.flow) return
@@ -76,7 +65,6 @@ class AgentAuthStore {
     }
   }
 
-  /** Ends a waiting flow on the host, then closes the card. */
   async cancel(): Promise<void> {
     const flow = this.flow
     this.dismiss()
@@ -91,7 +79,6 @@ class AgentAuthStore {
     this.stopListening = null
   }
 
-  /** `/mcp logout`: answers with the host's own words. */
   async signOut(serverId: string, target: AgentAuthMcpTarget): Promise<string> {
     try {
       return (await serverConnections.apiFor(serverId).agentAuthSignOut(target)).message

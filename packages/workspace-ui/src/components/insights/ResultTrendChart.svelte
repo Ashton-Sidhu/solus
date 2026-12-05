@@ -15,41 +15,13 @@
   import { axisInstantFormat, formatClock, formatDayClock, formatMeasure } from "./lib/format";
   import { colorForSeries } from "./lib/span-palette";
 
-  /**
-   * One measure over time, as one line per series — the "over time" half of a
-   * span-grained or grouped answer.
-   *
-   * Raw instants draw as a scatter (they are observations, not a continuous
-   * quantity); bucketed aggregates connect as a line through their points. One
-   * measure, one axis — a second measure belongs in the table below, never on a
-   * second y scale. A result that grouped by a dimension draws one line per
-   * value of it: a single line through rows that differ in that dimension
-   * states a change nobody measured. Everything else wears its series hue, in
-   * the ramp's fixed order.
-   *
-   * Two or more series always carry a legend, so identity is never colour
-   * alone. Hit detection is `quadtree` — the nearest point to the cursor rather
-   * than the nearest x — because a scatter's answer to "what is that outlier"
-   * has to survive two observations sharing a minute, and because with several
-   * lines the nearest x is ambiguous by construction.
-   *
-   * Failed points wear the art ramp's own negative rather than `--failure`; see
-   * VolumeChart. Where a point stands for one row, it also carries that row's
-   * drill path, so the outlier the eye found is one click from its detail.
-   */
   interface Props {
     lines: TrendLine[];
     mark: "points" | "line";
     valueFormat: "duration" | "number";
-    /** Series the palette had no hue for; stated rather than dropped in silence. */
     hiddenSeries?: number;
-    /** Hue for a result with one series — the span kind's fixed colour where the
-     *  grain names one. Ignored once the answer breaks into several. */
     color?: string;
-    /** Names the quantity in the tooltip: "duration", "turns", … */
     valueLabel?: string;
-    /** Opens the row behind a point. Absent for bucketed aggregates, which
-     *  stand for many rows and so have nothing single to open. */
     onSelect?: (point: TrendPoint) => void;
   }
 
@@ -75,20 +47,12 @@
   const points = $derived(series.flatMap((line) => line.points));
   const colorByLabel = $derived(new Map(series.map((line) => [line.label, line.color])));
 
-  // Query order is whatever the SQL said, so the extent is computed, not read
-  // off the ends.
   const from = $derived(points.reduce((min, point) => Math.min(min, point.at), Infinity));
   const to = $derived(points.reduce((max, point) => Math.max(max, point.at), -Infinity));
   const spansDays = $derived(to - from > 24 * 60 * 60 * 1000);
 
-  /** The chart family's own negative, not the cold `--failure` red the buttons
-   *  and status pills use. See VolumeChart for why. */
   const FAILED_COLOR = "var(--solus-art-negative)";
 
-  /** Explicit tick values rather than a count: d3 rounds a linear domain to
-   *  neat numbers, and a neat number of epoch milliseconds is an arbitrary
-   *  instant. Four evenly spaced instants across the extent name the window the
-   *  chart actually draws. */
   const timeTicks = $derived(
     [0, 1, 2, 3].map((step) => Math.round(from + ((to - from) / 3) * step)),
   );
@@ -101,14 +65,10 @@
     return spansDays ? formatDayClock(at) : formatClock(at);
   }
 
-  /** The axis has no room for a full timestamp on a multi-day extent; the
-   *  tooltip names the exact instant. */
   const formatTick = $derived(axisInstantFormat(to - from));
 </script>
 
 {#if split}
-  <!-- Always present at two or more series: the hue alone does not say which
-       model, and the reader should not have to hover to find out. -->
   <ul class="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 pl-11.5" aria-label="Series">
     {#each series as line (line.label)}
       <li class="flex items-center gap-1.5 text-insights-summary text-muted-foreground">
@@ -162,8 +122,6 @@
           format={(value: unknown) => formatTick(Number(value))}
           classes={{ tickLabel: "text-insights-summary tabular-nums fill-[var(--muted-foreground)]" }}
         >
-          <!-- The end labels sit on the extent itself, so centred they hang half
-               a timestamp off the plot and get cut by the card. -->
           {#snippet tickLabel({ props, index }: { props: TextProps; index: number })}
             <Text
               {...props}
@@ -177,10 +135,6 @@
         </Axis>
         {#each series as line (line.label)}
           {#if mark === "line"}
-            <!-- One stroke per run of consecutive buckets. A bucket nothing
-                 happened in returns no row, and a stroke across the hole would
-                 draw a continuity nobody measured; the dot for each end of the
-                 run stays, so an isolated bucket still shows. -->
             {#each line.segments as segment, index (index)}
               {#if segment.length > 1}
                 <Spline
@@ -193,9 +147,6 @@
               {/if}
             {/each}
           {/if}
-          <!-- A ring in the surface colour, not a stroke around the mark: it is
-               what keeps a dot legible where it crosses its own line or another
-               series, and it enlarges the hover target with it. -->
           <Points
             data={line.ok}
             r={mark === "line" ? 3 : 3.5}
@@ -206,8 +157,6 @@
             <Points data={line.failed} r={3.5} fill={FAILED_COLOR} class="stroke-2 stroke-(--card)" />
           {/if}
         {/each}
-        <!-- The hovered observation, restated: a ring the cursor cannot cover,
-             and the lines to the axes that say which instant and value it is. -->
         <Highlight
           axis="both"
           lines={{ class: "stroke-[var(--hairline-strongest)]" }}

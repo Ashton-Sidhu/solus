@@ -4,7 +4,6 @@ import { View } from "react-native";
 import { NativeThemeHost } from "./NativeThemeHost.android";
 import { useControlTheme } from "./useControlTheme";
 
-/** The enclosing radio row owns selection, touch and accessibility. */
 export function RadioIndicator({ selected }: { readonly selected: boolean }) {
   const { colors, systemColorsActive } = useControlTheme();
   return (

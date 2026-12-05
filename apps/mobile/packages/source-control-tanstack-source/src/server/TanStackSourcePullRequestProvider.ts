@@ -36,7 +36,6 @@ const CAPABILITIES: PullRequestCapabilities = {
   updateMethods: ["merge", "rebase"],
   search: true,
   stacks: true,
-  // A merge lands every layer below it on its own; there is no separate stack action.
   stackActions: false,
   reactions: false,
   labels: true,
@@ -47,19 +46,15 @@ const CAPABILITIES: PullRequestCapabilities = {
     resolve: true,
     verdicts: ["approve", "request-changes", "comment"],
   },
-  // Source lists no collaborators to pick from; reviewers are requested by username.
   reviewers: { request: true, listCandidates: false },
   edit: { changeRequest: true, comment: true },
 };
 
 const PAGE_LIMIT = 5;
 const VIEWER_TTL = Duration.minutes(5);
-/** Runs of a pull request are listed newest first, a page at a time. */
 const CI_RUNS_LIMIT = 30;
 const CI_RUN_PAGES = 3;
-/** Runs at one head whose jobs are read, re-runs included. */
 const MAX_CI_RUNS = 12;
-/** Strips the terminal colour codes CI logs keep. */
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
 
 const LogSteps = Schema.Array(Schema.Struct({ lines: Schema.Int }));
@@ -171,7 +166,6 @@ export const make = Effect.gen(function* () {
           : [],
       comment: pull.locked !== true,
       resolve: true,
-      // Source refuses an author's approval and request for changes, as GitHub does.
       verdicts: authored ? ["comment"] : ["approve", "request-changes", "comment"],
       requestReviewers: open,
       labels: true,
@@ -180,10 +174,6 @@ export const make = Effect.gen(function* () {
     };
   };
 
-  /**
-   * The Source CI jobs of every run at `headSha`, by job id, so each check links to its run and
-   * log and a re-run's jobs group with the ones they replace. Runs come newest first.
-   */
   const readCiJobs = Effect.fn("TanStackSourcePullRequestProvider.readCiJobs")(function* (
     operation: string,
     input: PullRef,
@@ -206,7 +196,6 @@ export const make = Effect.gen(function* () {
       );
       const atHead = listed.items.filter((run) => run.headSha === headSha);
       runs.push(...atHead);
-      // Runs of older heads follow the head's own, so a page past them ends the search.
       if (listed.next === null || (atHead.length === 0 && runs.length > 0)) break;
       cursor = listed.next;
     }
@@ -247,7 +236,6 @@ export const make = Effect.gen(function* () {
           { path: `${base}/check-runs?${new URLSearchParams({ sha: headSha })}` },
           Json.SourceCheckRuns,
         ),
-        // Without its run a job still shows; it just links to no log.
         readCiJobs(operation, input, headSha).pipe(
           Effect.orElseSucceed(() => new Map<string, Json.SourceCiJob>()),
         ),
@@ -284,7 +272,6 @@ export const make = Effect.gen(function* () {
   });
 
   const listState = (state: PullRequestListState) =>
-    // Source lists open or closed rows; closed ones include the merged.
     state === "all"
       ? (["open", "closed"] as const)
       : state === "open"
@@ -356,13 +343,11 @@ export const make = Effect.gen(function* () {
             },
             keep: (pull) => input.state !== "merged" || pull.state === "merged",
           });
-        // The service ends a listing at a page without rows, so a page a filter emptied reads on.
         let listing = yield* readListing(input.cursor?.resumeAfter);
         for (let scans = 1; listing.items.length === 0 && listing.next !== null; scans++) {
           if (scans >= PAGE_LIMIT) break;
           listing = yield* readListing(listing.next);
         }
-        // List rows name no base, which the list shows, so each delivered row is read in full.
         const details = yield* Effect.forEach(
           listing.items,
           (pull) => readPull("listChangeRequests", { ...input, number: pull.number }),
@@ -472,7 +457,6 @@ export const make = Effect.gen(function* () {
       function* (input) {
         const stack = yield* readStack("getChangeRequestStack", input);
         if (stack.members.length < 2) return null;
-        // The stack names no states; a merged layer leaves it, so the rest are open.
         return Json.toStack(stack, input, new Map());
       },
     ),
@@ -539,7 +523,6 @@ export const make = Effect.gen(function* () {
           "TanStack Source has no diff for this pull request right now.",
         );
       const sections = Json.patchSections(diff.patch);
-      // Files the cut-off patch leaves out still show, as counts.
       const omittedFileStats = (files?.files ?? [])
         .filter((file) => !sections.has(file.path))
         .map((file) => ({
@@ -669,7 +652,6 @@ export const make = Effect.gen(function* () {
             });
           const logs = `${base}/ci/runs/${encodeURIComponent(job.runId)}/jobs/${encodeURIComponent(job.job)}/logs`;
           return Effect.gen(function* () {
-            // The first line's answer names every step's line count, so the tail is one more read.
             const head = yield* api
               .response({
                 host: input.host,
@@ -692,7 +674,6 @@ export const make = Effect.gen(function* () {
             const tail = tailLogLines(text.replace(ANSI, ""), input.tailLines);
             return { ...check, log: tail.log, truncated: tail.truncated || from > 1, detail: null };
           }).pipe(
-            // Sign-in and rate-limit failures fail the call; the rest are this check's.
             Effect.catchIf(
               (error) => error.reason !== "unauthenticated" && error.reason !== "rate-limited",
               (error) =>

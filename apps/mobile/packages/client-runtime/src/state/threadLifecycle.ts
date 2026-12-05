@@ -50,7 +50,6 @@ export function createOptimisticThreadLifecycle(
     }),
   );
 
-  // Until the durable snapshot catches up, an older pending update can still replace what shows.
   const pendingThreadIdsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get): ReadonlySet<ThreadId> =>
@@ -84,7 +83,6 @@ export function createOptimisticThreadLifecycle(
           };
           const remove = () =>
             registry.update(pending, (current) => current.filter((item) => item !== update));
-          // Stays applied after the reply until a snapshot at or past its sequence replaces it.
           const confirm = (sequence: number) => {
             update.sequence = sequence;
             registry.update(pending, (current) => [...current]);

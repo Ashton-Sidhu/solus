@@ -6,11 +6,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import BackgroundItemRow from "./BackgroundItemRow.svelte";
 
-  /**
-   * The session's resource watches (docs/plans/mcp-first-class.md §11.5),
-   * where its background work shows, beside the MCP task rows: one row each,
-   * with Stop while it is live.
-   */
   interface Props {
     tabId: string;
     watches: readonly ResourceWatch[];

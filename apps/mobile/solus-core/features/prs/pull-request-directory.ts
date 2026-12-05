@@ -14,29 +14,17 @@ import { retainDetail, retainListing } from './lib/pull-request-retain'
 import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { HostReads, IDLE, settle, shownValue, UNREACHABLE, type LoadState, type Settled } from './pull-request-reads'
 
-/**
- * Pull requests of every host's projects, read through the host (plan 017
- * stage 5). The host owns the GitHub credential and finds each repository
- * from the project folder; the phone names folders, never `owner/repo`. One
- * project that cannot be read does not hide the others, and one part of a
- * pull request that cannot be read does not hide the rest.
- */
 
 export type ProjectPullRequests =
-  /** `cursor` is where the next page starts; null when there is none. A
-   *  pull request's checks are its own `checksState`. */
   | { kind: 'page'; projectPath: string; folderName: string; prs: PullRequest[]; hasMore: boolean; page: number; cursor: string | null }
   | { kind: 'unavailable'; projectPath: string; folderName: string; reason: PrUnavailableReason }
   | { kind: 'error'; projectPath: string; folderName: string; message: string }
 
 export interface HostPullRequests {
   projects: ProjectPullRequests[]
-  /** The GitHub account the host acts as; null when it did not say. */
   viewerLogin: string | null
 }
 
-/** What the host narrows: the state, and the code host's search text
- *  (qualifiers included, as in `label:bug fix`). */
 export interface PullRequestListFilter {
   state: NonNullable<PrFilter['state']> | 'merged'
   query: string
@@ -45,36 +33,20 @@ export interface PullRequestListFilter {
 export const DEFAULT_PULL_REQUEST_LIST_FILTER: PullRequestListFilter = { state: 'open', query: '' }
 
 export interface PullRequestDetail {
-  /** The pull request with its commits and reviewers: the host reads both
-   *  for the overview, so a separate read would ask twice. */
   overview: PullRequestOverview
   comments: PrConversationItem[]
-  /** Inline review threads, for the diff and the Activity tab. */
   threads: ReviewThread[]
   files: ChangedFileStat[]
   checks: PrChecksSummary | null
-  /** The GitHub stack it is in; null when in none or the read failed. */
   stack: PrStack | null
-  /** The workflow runs that wait for approval. Read only for an open pull
-   *  request on a host that can approve them;
-   *  absent otherwise, and in a device copy from an older version. */
   workflowRuns?: PrPendingWorkflowRuns
-  /** Parts the host could not read; the rest still shows. */
   missing: MissingDetailPart[]
-  /** Parts the host is still reading, with nothing older to show. A part
-   *  here is unknown, not empty. `overview` means the pull request is the
-   *  list's row, so its commits and reviewers are not read yet. `checks`
-   *  waits for PR sync, so a finished read can still name it. Absent when
-   *  every part is read. */
   reading?: DetailPart[]
 }
 
 export type MissingDetailPart = 'comments' | 'threads' | 'files' | 'checks' | 'workflowRuns'
 export type DetailPart = MissingDetailPart | 'overview' | 'stack'
 
-/** A focus that comes back within this time does not read again: PR sync
- *  pushes the pull requests and checks the screen wants kept fresh, and says
- *  when a list must be read again (`listChanged`). */
 export const FOCUS_FRESH_MS = 30_000
 
 export interface PullRequestRef {
@@ -87,19 +59,14 @@ export function detailKey(ref: PullRequestRef): string {
   return `${ref.hostId}\u0000${ref.projectPath}\u0000${ref.number}`
 }
 
-/** The viewed files' own key: a read of them must not make a detail read of
- *  the same pull request stale. */
 function viewedKey(ref: PullRequestRef): string {
   return `${detailKey(ref)}\u0000viewed`
 }
 
-/** The repository a notification names, as a project's `repositoryKey`
- *  writes it: lowercase `host/owner/repo`. */
 export function notificationRepositoryKey(pr: Pick<NotificationPr, 'host' | 'owner' | 'repo'>): string {
   return `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase()
 }
 
-/** A project with no repository key has no remote to read pull requests from. */
 export function projectsWithPullRequests(projects: readonly ProjectEntry[]): ProjectEntry[] {
   return projects.filter((project) => project.repositoryKey !== null)
 }
@@ -117,15 +84,12 @@ function projectKey(hostId: string, projectPath: string): string {
   return `${hostId}\u0000${projectPath}`
 }
 
-/** The repository a scope names when the scope is a repository key
- *  (`host/owner/repo`); null for a project folder. */
 function repositoryOfScope(scope: string): RepoRef | null {
   if (!isRepositoryKey(scope)) return null
   const match = /^([^/]+)\/([^/]+)\/([^/]+)$/.exec(scope)
   return match ? { host: match[1]!, owner: match[2]!, repo: match[3]! } : null
 }
 
-/** The answers a detail read has so far. */
 interface DetailAnswers {
   overview?: PullRequestOverview
   comments?: Settled<PrConversationItem[]>
@@ -136,12 +100,6 @@ interface DetailAnswers {
   workflowRuns?: Settled<PrPendingWorkflowRuns | null>
 }
 
-/**
- * The detail as far as it is read: each answered part, else the part shown
- * now (an earlier read, the device copy, or this read's own partial answer),
- * else empty and named in `reading`. Null while there is no pull request to
- * show: no overview, nothing shown, and no list row.
- */
 export function composeDetail(answers: DetailAnswers, shown: PullRequestDetail | null, listed: PullRequest | null): PullRequestDetail | null {
   const overview = answers.overview ?? shown?.overview ?? (listed ? { pullRequest: listed, commits: [], reviewers: [] } : null)
   if (!overview) return null
@@ -176,22 +134,18 @@ export function composeDetail(answers: DetailAnswers, shown: PullRequestDetail |
   return detail
 }
 
-/** Whether a pushed pull request is no older than the one shown. */
 function isNotOlder(next: PullRequest, shown: PullRequest): boolean {
   return Date.parse(next.updatedAt) >= Date.parse(shown.updatedAt)
 }
 
-/** Whether the list's state filter shows a pull request in this state. */
 function stateShows(state: PullRequestListFilter['state'], pr: PullRequest): boolean {
   return state === 'all' || (state === 'open' ? pr.state === 'open' : pr.state !== 'open')
 }
 
-/** What one project's screens ask PR sync on the host to keep fresh. */
 interface ProjectInterest {
   hostId: string
   projectPath: string
   byScreen: Map<symbol, readonly PrInterest[]>
-  /** The set last sent; undefined when the host does not have it. */
   sent?: string
 }
 
@@ -201,28 +155,16 @@ export class PullRequestDirectory {
   private readonly hosts = new Map<string, LoadState<HostPullRequests>>()
   private readonly details = new Map<string, LoadState<PullRequestDetail>>()
   private readonly viewed = new Map<string, LoadState<PrViewedFiles>>()
-  /** The filter of each list key. */
   private readonly listFilters = new Map<string, PullRequestListFilter>()
-  /** When each list and detail key was last read in full. */
   private readonly readAt = new Map<string, number>()
-  /** The repository (`host/owner/repo`) of each project, by `projectKey`. */
   private readonly repositories = new Map<string, string>()
-  /** The repository the host reads each project's pull requests with
-   *  (`prRepository`), by `projectKey`. The host asks Git, not GitHub, and is
-   *  asked once for each project. */
   private readonly repoRefs = new Map<string, Promise<RepoRef>>()
   private readonly interests = new Map<string, ProjectInterest>()
-  /** The checks PR sync reported for a review interest, by `detailKey`: a
-   *  detail read takes them from here, since it reads none itself. */
   private readonly checksHeard = new Map<string, Settled<PrChecksSummary>>()
-  /** Pull requests a session links, as PR sync pushed them while a card
-   *  wanted them, by host, repository (`host/owner/repo`), and number. */
   private readonly linked = new Map<string, PullRequest>()
   private readonly unsent = new Set<ProjectInterest>()
   private sending = false
-  /** The `pr.changed` subscription of each host's current connection. */
   private readonly listening = new Map<string, { connection: HostConnection; stop: () => void }>()
-  /** How many screens show the list now. */
   private listsShown = 0
   private readonly reads: HostReads
 
@@ -236,34 +178,21 @@ export class PullRequestDirectory {
 
   listFilter = (): PullRequestListFilter => this.filter
 
-  /** Changes what the host lists. Each filter has its own reads; the caller
-   *  loads the hosts it shows after this. */
   setListFilter(filter: PullRequestListFilter): void {
     this.filter = filter
     this.changes.notify()
   }
 
-  /** The host's listing for the current list filter. */
   hostOf = (hostId: string): LoadState<HostPullRequests> => this.hosts.get(listKey(hostId, this.filter)) ?? IDLE
 
   detailOf = (ref: PullRequestRef): LoadState<PullRequestDetail> => this.details.get(detailKey(ref)) ?? IDLE
 
-  /** The files the person marked viewed, as the code host keeps them. */
   viewedOf = (ref: PullRequestRef): LoadState<PrViewedFiles> => this.viewed.get(viewedKey(ref)) ?? IDLE
 
-  /** Every host the Pull Requests tab shows, read at the same time. With
-   *  `freshFor`, a host read in full within that many milliseconds is skipped. */
   async loadHosts(hostIds: readonly string[], options: { freshFor?: number } = {}): Promise<void> {
     await Promise.all(hostIds.map((hostId) => this.loadHost(hostId, options)))
   }
 
-  /**
-   * The first page of every project of a host, in one host call. Each row
-   * carries its own check state, so the rows show whole as the host lists
-   * them; the account follows. The listing
-   * starts with the projects shown before while the host names its projects,
-   * and is read again only when those differ.
-   */
   async loadHost(hostId: string, options: { freshFor?: number } = {}): Promise<void> {
     const filter = this.filter
     const key = listKey(hostId, filter)
@@ -286,7 +215,6 @@ export class PullRequestDirectory {
       const viewerRead = earlyViewer ?? viewerFor(paths[0]!)
       const names = new Map(projects.map((project) => [project.path, project.folderName]))
       const rows = listings.map((listing) => this.listedProject(listing, names))
-      // Every project refused for want of GitHub: that is the host's state, not a project's.
       const errors = rows.filter((project) => project.kind === 'error')
       if (errors.length > 0 && errors.length === rows.length && errors.every((project) => isGithubAuthError(project.message))) {
         throw new Error(errors[0]!.message)
@@ -297,12 +225,10 @@ export class PullRequestDirectory {
     if (this.hosts.get(key)?.kind === 'loaded') this.readAt.set(key, Date.now())
   }
 
-  /** The next page of one project, added below the pages already shown. */
   async loadMore(hostId: string, projectPath: string): Promise<void> {
     const filter = this.filter
     await this.reads.read(this.hosts, listKey(hostId, filter), hostId, `list:${filter.state}:${filter.query}`, async (connection, previous) => {
       const project = previous?.projects.find((candidate) => candidate.projectPath === projectPath)
-      // A copy kept on the device by an older version has no cursor to continue from.
       if (!previous || project?.kind !== 'page' || !project.hasMore || !project.cursor) throw new Error('There are no more pull requests to read.')
       const next = await connection.api.prList(this.context(projectPath), hostFilter(filter), project.page + 1, project.cursor)
       const known = new Set(project.prs.map((pr) => pr.number))
@@ -320,28 +246,12 @@ export class PullRequestDirectory {
     }, { retain: retainListing })
   }
 
-  /**
-   * One pull request with its conversation, threads, and files. Only the pull
-   * request itself is required; a missing part is named. Each part shows as
-   * soon as it is read, and the list's row shows the pull request until the
-   * host answers, so no slow part holds back the rest. With `freshFor`, a
-   * detail read in full within that many milliseconds is not read again.
-   *
-   * The checks are not read here: the screen's review interest makes PR sync
-   * read them, and they arrive with its answer or with `pr.changed`. Until
-   * then they are `reading`; when the interest fails, `missing`.
-   *
-   * A read joins a read of the same pull request on the wire — the stacked
-   * screens of one pull request ask together when the host connects again —
-   * unless `force`: a person's refresh, or a read after a write.
-   */
   async loadDetail(ref: PullRequestRef, options: { freshFor?: number; force?: boolean } = {}): Promise<void> {
     const key = detailKey(ref)
     if (this.isFresh(key, this.details, options.freshFor)) return
     await this.reads.read(this.details, key, ref.hostId, `detail:${ref.projectPath}:${ref.number}`, async (connection, previous, show) => {
       const listed = previous ? null : this.listedPullRequest(ref)
       const answers: DetailAnswers = {}
-      // What shows now: `previous`, a device copy that came after it, or this read's last part.
       const shown = () => shownValue(this.details.get(key) ?? IDLE)
       const compose = () => composeDetail({ ...answers, checks: this.checksHeard.get(key) }, shown(), listed)
       const answered = () => {
@@ -375,18 +285,11 @@ export class PullRequestDirectory {
     if (this.details.get(key)?.kind === 'loaded') this.readAt.set(key, Date.now())
   }
 
-  /** The viewed state of a pull request's files on the code host. Only a host
-   *  whose pull request has `capabilities.viewedFiles` answers it. */
   async loadViewed(ref: PullRequestRef): Promise<void> {
     await this.reads.read(this.viewed, viewedKey(ref), ref.hostId, `viewed-files:${ref.projectPath}:${ref.number}`, async (connection) =>
       connection.api.prViewedFiles(await this.prRef(ref, connection)), { retain: keepEqual })
   }
 
-  /**
-   * Where a notification's pull request can be read on this device: the first
-   * of `hostIds` with a project of that repository. A notification names the
-   * repository, never a folder, so the folder is found on the host.
-   */
   async locate(pr: NotificationPr, hostIds: readonly string[]): Promise<PullRequestRef | null> {
     const key = notificationRepositoryKey(pr)
     for (const hostId of hostIds) {
@@ -399,12 +302,6 @@ export class PullRequestDirectory {
     return null
   }
 
-  /**
-   * Ask PR sync on the host to keep a project's pull requests fresh while a
-   * screen shows them (docs/plans/pr-sync.md). The host answers what it knows
-   * now, and later changes arrive as `pr.changed`. The screens of one project
-   * send one set; releasing the last one tells the host to stop.
-   */
   want(hostId: string, projectPath: string, interests: readonly PrInterest[]): () => void {
     const key = projectKey(hostId, projectPath)
     let interest = this.interests.get(key)
@@ -422,21 +319,13 @@ export class PullRequestDirectory {
     }
   }
 
-  /** Keep a pull request a session links fresh while a card shows it. The
-   *  host reads a `host/owner/repo` scope as that repository. */
   wantLinked(hostId: string, repository: string, number: number): () => void {
     return this.want(hostId, repository, [{ kind: 'pull-request', number }])
   }
 
-  /** What PR sync last pushed for a pull request a card wants; null before it answers. */
   linkedOf = (hostId: string, repository: string, number: number): PullRequest | null =>
     this.linked.get(`${projectKey(hostId, repository)}\u0000${number}`) ?? null
 
-  /**
-   * The list is on a screen until the returned function is called. While it
-   * is, a host that says a repository's list changed is read again; after,
-   * the next focus reads it (docs/plans/pr-sync.md §3.4).
-   */
   showList(): () => void {
     this.listsShown += 1
     let shown = true
@@ -461,18 +350,10 @@ export class PullRequestDirectory {
     this.changes.notify()
   }
 
-  /** The context a call about a project's pull requests sends. */
   context(projectPath: string): IpcContext {
     return projectContext(projectPath, this.organizationId())
   }
 
-  /**
-   * The repository of a project's pull requests, as the host spells it. A
-   * scope that is a repository key names its repository. For a project
-   * folder, the host answers from its Git remote; the answer is kept, so the
-   * host is asked once for each project. A failed answer is not kept. A read
-   * gives the connection it reads through; the call can wait in its queue.
-   */
   repository = (hostId: string, projectPath: string, connection = this.connectionFor(hostId)): Promise<RepoRef> => {
     const named = repositoryOfScope(projectPath)
     if (named) return Promise.resolve(named)
@@ -486,7 +367,6 @@ export class PullRequestDirectory {
     return asked
   }
 
-  /** The pull request a ref names, with its project's repository. */
   async prRef(ref: PullRequestRef, connection = this.connectionFor(ref.hostId)): Promise<PrRef> {
     return { repo: await this.repository(ref.hostId, ref.projectPath, connection), number: ref.number }
   }
@@ -497,7 +377,6 @@ export class PullRequestDirectory {
     return readAt !== undefined && map.get(key)?.kind === 'loaded' && Date.now() - readAt < freshFor
   }
 
-  /** One project of a listing. */
   private listedProject(listing: PrProjectListing, names: Map<string, string>): ProjectPullRequests {
     const projectPath = listing.projectRoot
     const folderName = names.get(projectPath) ?? projectPath
@@ -509,7 +388,6 @@ export class PullRequestDirectory {
     return { kind: 'error', projectPath, folderName, message: listing.error }
   }
 
-  /** The pull request as a list of this host shows it, to show before its detail is read. */
   private listedPullRequest(ref: PullRequestRef): PullRequest | null {
     for (const [key, state] of this.hosts) {
       if (!key.startsWith(`${ref.hostId}\u0000`)) continue
@@ -520,7 +398,6 @@ export class PullRequestDirectory {
     return null
   }
 
-  /** Send changed interests after the current task, so screens that focus together cost one call each. */
   private send(interest: ProjectInterest): void {
     this.unsent.add(interest)
     if (this.sending) return
@@ -551,20 +428,14 @@ export class PullRequestDirectory {
     const reviewKeys = Array.from(byJson.values()).flatMap((entry) =>
       entry.kind === 'review' ? [detailKey({ hostId: interest.hostId, projectPath: interest.projectPath, number: entry.number })] : [])
     try {
-      // A repository scope has no checkout, so the host drops its branch interests.
       const checkout = repositoryOfScope(interest.projectPath) ? undefined : this.context(interest.projectPath)
       const repo = await this.repository(interest.hostId, interest.projectPath, connection)
       const known = await connection.api.prSetInterest(repo, Array.from(byJson.values()), checkout)
       this.repositories.set(key, known.repo)
-      // A failure heard before is not the answer now; PR sync reads the checks.
       for (const detail of reviewKeys) if (this.checksHeard.get(detail)?.ok === false) this.checksHeard.delete(detail)
       this.applyChange(interest.hostId, known)
     } catch {
-      // A project with no repository has nothing to keep fresh; a lost
-      // connection sends again when it is accepted.
       interest.sent = undefined
-      // No checks come for these pull requests, so a detail that waits for
-      // them names them missing. Checks heard before still show.
       let changed = false
       for (const detail of reviewKeys) {
         if (this.checksHeard.get(detail)?.ok) continue
@@ -580,9 +451,6 @@ export class PullRequestDirectory {
     }
   }
 
-  /** One `pr.changed` subscription for each host connection. A host forgets
-   *  a connection's interest when it drops, so an accepted connection sends
-   *  every interest of that host again. */
   private listen(hostId: string, connection: HostConnection): void {
     if (this.listening.get(hostId)?.connection === connection) return
     this.listening.get(hostId)?.stop()
@@ -597,18 +465,10 @@ export class PullRequestDirectory {
     this.listening.set(hostId, { connection, stop: () => { stopChanged(); stopAccepted() } })
   }
 
-  /**
-   * Files what PR sync reports in every list and detail of this host that
-   * shows the repository: a newer pull request replaces the one shown, and
-   * new checks replace old ones. A list without a search also gets a new
-   * pull request its state filter shows. Nothing is read again.
-   */
   private applyChange(hostId: string, change: PrSyncChange): void {
     if (change.listChanged) this.listChanged(hostId, change.repo)
     if (change.pullRequests.length === 0 && change.checks.length === 0) return
     const pushed = new Map(change.pullRequests.map((pr) => [pr.number, pr]))
-    // A card wants its pull request by repository, so a push for that
-    // repository is the card's.
     const linkedProject = projectKey(hostId, change.repo)
     let changed = false
     if (this.interests.has(linkedProject)) {
@@ -621,7 +481,6 @@ export class PullRequestDirectory {
       }
     }
     const checks = new Map(change.checks.map((entry) => [entry.number, entry.summary]))
-    // Kept for a detail read that has nothing on screen yet to patch.
     for (const [key, repo] of this.repositories) {
       if (!key.startsWith(`${hostId}\u0000`) || repo !== change.repo) continue
       for (const [number, summary] of checks) this.checksHeard.set(`${key}\u0000${number}`, { ok: true, value: summary })
@@ -639,13 +498,11 @@ export class PullRequestDirectory {
           const prs = [...added, ...project.prs].map((pr) => {
             const next = pushed.get(pr.number)
             const shown = next && isNotOlder(next, pr) ? next : pr
-            // Checks of another head say nothing about this one.
             const summary = checks.get(shown.number)
             return summary && summary.headSha === shown.headSha ? { ...shown, checksState: combinedChecksState(summary) } : shown
           })
           return { ...project, prs }
         })
-        // A push equal to what shows (PR sync answers an interest with what it knows) changes nothing.
         return touched ? retainListing({ ...listing, projects }, listing) : listing
       })
       if (next !== state) {
@@ -663,7 +520,6 @@ export class PullRequestDirectory {
         const isNewer = pr !== undefined && isNotOlder(pr, shown)
         if (!isNewer && !summary) return detail
         const next = { ...detail }
-        // A pushed row carries no reactions; only a detail read does, so the shown ones stay.
         if (isNewer) next.overview = { ...detail.overview, pullRequest: pr.reactions === undefined && shown.reactions ? { ...pr, reactions: shown.reactions } : pr }
         if (summary) {
           next.checks = summary
@@ -682,8 +538,6 @@ export class PullRequestDirectory {
     if (changed) this.changes.notify()
   }
 
-  /** Each listing of this host that shows the repository is no longer fresh.
-   *  In the one on screen, the projects of that repository are read again now. */
   private listChanged(hostId: string, repo: string): void {
     let isShownStale = false
     for (const [key, state] of this.hosts) {
@@ -697,11 +551,6 @@ export class PullRequestDirectory {
     if (isShownStale && this.listsShown > 0) void this.reloadRepository(hostId, repo)
   }
 
-  /**
-   * Read again only the projects of the shown listing that read this
-   * repository, in one `prListProjects` for their folders. The host's other
-   * projects, its project list, and its account stay as they are.
-   */
   private async reloadRepository(hostId: string, repo: string): Promise<void> {
     const filter = this.filter
     const key = listKey(hostId, filter)
@@ -722,7 +571,6 @@ export class PullRequestDirectory {
   }
 }
 
-/** A detail that still waits for its checks, with them named missing instead. */
 function checksMissing(detail: PullRequestDetail): PullRequestDetail {
   if (!detail.reading?.includes('checks')) return detail
   const next: PullRequestDetail = { ...detail, missing: [...detail.missing, 'checks'] }
@@ -732,7 +580,6 @@ function checksMissing(detail: PullRequestDetail): PullRequestDetail {
   return next
 }
 
-/** The state with what it shows replaced; the same state when nothing changed. */
 function patchShown<T>(state: LoadState<T>, patch: (value: T) => T): LoadState<T> {
   if (state.kind === 'loaded') {
     const value = patch(state.value)

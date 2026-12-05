@@ -39,7 +39,6 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
   },
 };
 
-/** @public */
 export function cursorUsageWindowDetails(
   id: string,
   pool: LimitPool,
@@ -55,7 +54,6 @@ export function cursorUsageWindowDetails(
   };
 }
 
-/** @public */
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
   resolve: MFunctionType = mFallback,
@@ -65,7 +63,6 @@ export function collectExternalUsageLinks(
   );
 }
 
-/** @public */
 export function limitsNotice(
   limits: ServerProviderUsageLimits,
   resolve: MFunctionType = mFallback,
@@ -79,7 +76,6 @@ export function limitsNotice(
   return limits.windows.length === 0 ? resolve(msg("No limits reported.")) : null;
 }
 
-/** @public */
 export function collectLimitNotices(
   presentations: LimitPresentations,
   resolve: MFunctionType = mFallback,
@@ -87,13 +83,11 @@ export function collectLimitNotices(
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
   const notices = new Set<string>();
-  // A failed hub read needs no notice when another report already shows the account's row.
   const failedAccounts = unshownFailedHubAccounts(presentations);
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
-      // A bare unsupported means the account has no limits; an external usage link shows its message.
       if (
         limits?.unavailable?.reason === "unsupported" &&
         (!limits.unavailable.message || limits.externalUsage)
@@ -127,7 +121,6 @@ export function collectLimitNotices(
   return [...notices];
 }
 
-/** @public */
 export function formatDuration(ms: number, resolve: MFunctionType = mFallback): string {
   const remaining = Math.max(0, ms);
   const days = Math.floor(remaining / DAY);
@@ -138,7 +131,6 @@ export function formatDuration(ms: number, resolve: MFunctionType = mFallback): 
   return resolve(msg("{minutes}m", { minutes }));
 }
 
-/** @public */
 export function resetCreditChoices(
   credits: ServerProviderResetCredits,
   input: ProviderConsumeResetCreditInput,
@@ -206,10 +198,6 @@ export function resetCreditChoices(
   ];
 }
 
-/**
- * `full` reads "resets in 2h 5m", `in` reads "in 2h 5m", `refill` reads "↻ 2h 5m".
- * @public
- */
 export function formatResetsIn(
   window: ServerProviderUsageWindow,
   now: number,

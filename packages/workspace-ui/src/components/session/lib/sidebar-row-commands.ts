@@ -3,13 +3,8 @@ import { requestInputFocus } from '../../../lib/inputFocus'
 import { toasts } from '../../../lib/toasts'
 import type { SidebarSession } from './sidebar-rows'
 
-/** The hover actions that run here, not through a handler the row already had. */
 export type SidebarRowCommandId = 'markUnread' | 'stop' | 'openBeside' | 'fork'
 
-/**
- * Runs one of the optional hover actions of a session row
- * (`sidebarRowActions`), the same command its context menu runs.
- */
 export async function runSidebarRowCommand(workspace: WorkspaceContext, row: SidebarSession, id: SidebarRowCommandId): Promise<void> {
   const tabId = row.tabIds[0] ?? null
   switch (id) {

@@ -1,8 +1,5 @@
-# The pull request reads behind `GitHubSourceControlProvider`. `PullRequestsByHead` is batched
-# with `GraphQLResolver.aliased`, which repeats it under an alias per lookup, so the lookups a
-# branch sweep makes together share one request and a missing repository fails only its own.
 
-# The pull request fields every read selects.
+
 fragment PullRequestNode on PullRequest {
   number
   title
@@ -33,8 +30,6 @@ query PullRequestsByHead(
   $first: Int!
 ) {
   repository(owner: $owner, name: $name) {
-    # `gh pr list` orders the same way, so a head with more matches than the limit keeps the
-    # same rows.
     pullRequests(
       headRefName: $head
       states: $states

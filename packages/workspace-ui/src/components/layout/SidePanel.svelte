@@ -6,41 +6,26 @@
   import * as Sidebar from "../ui/sidebar";
 
   interface Props {
-    /** Omit to leave the header as a bare action row. */
     title?: string;
     side?: "left" | "right";
     open?: boolean;
     width?: number;
-    /** Fill a parent-owned resizable pane instead of owning pixel geometry. */
     managedWidth?: boolean;
-    /** Dissolve the panel's own surface: no gutter, no radius, no seam, so the
-     *  neighbouring view reads as running under it. The panel's content
-     *  supplies whatever shape it needs (the project rail floats cards on it). */
     flush?: boolean;
     isElevated?: boolean;
     minWidth?: number;
     maxWidth?: number;
-    /** Closed, the panel keeps its leading column on screen: the parent sizes
-     *  the pane to that column, and the panel clips at its right edge. */
     staysAsColumn?: boolean;
-    /** Disable width interpolation while a pointer directly controls the panel. */
     isResizing?: boolean;
     onAction?: () => void;
     actionIcon?: Component<{ size?: number }>;
     actionTooltip?: string;
     actionAriaLabel?: string;
     background?: string;
-    /** Sits at the start of the header's action row. On macOS it starts one
-     *  gap after the native window buttons. */
     headerLeading?: Snippet;
     headerActions?: Snippet;
-    /** The header sits on a picture that is dark in both themes, so its
-     *  controls read light. */
     headerOnDark?: boolean;
-    /** Painted over the panel's surface and under all of its content. The
-     *  snippet positions itself against the panel. */
     backdrop?: Snippet;
-    /** The theme hook on the panel's outer element (`data-slot`). */
     region?: string;
     children: Snippet;
   }
@@ -75,9 +60,6 @@
   );
   const shell = getClientShellContext();
   const panelBg = $derived(background ?? `var(${panelColorVar})`);
-  // Horizontal space the shell's gutter steals from a fixed-width root. A
-  // managed root uses 100% because percentages already resolve against the
-  // shell's content box; subtracting this again would double its right inset.
   const gutter = $derived(flush ? 0 : 8);
 </script>
 
@@ -110,21 +92,12 @@
     style:--side-panel-bg={panelBg}
   >
     {#if backdrop}
-      <!-- Beneath the content, in the root's own stacking context, so the
-         backdrop can fade without painting over the rows. -->
       <div class="side-panel-backdrop pointer-events-none absolute inset-0 -z-1">
         {@render backdrop()}
       </div>
     {/if}
     <Sidebar.Provider {open}>
       <Sidebar.Root {side} collapsible="none" class="bg-transparent">
-        <!-- Skipped entirely when the panel has no chrome of its own — the
-             flush project rail hands its controls to the shared chrome row.
-             The padding is symmetric so a 1.5rem control centres exactly on
-             --solus-chrome-row-h, which is what puts this collapse button on
-             the same line and at the same size as the project rail's. Where the
-             window's controls are inset over this corner the grid rule below
-             takes the padding over and centres it on them instead. -->
         {#if title || headerLeading || headerActions || onAction}
           <Sidebar.Header
           class="side-panel-header flex-row items-center gap-2 {open
@@ -194,8 +167,6 @@
     background: transparent;
     overflow: hidden;
     visibility: visible;
-    /* visibility flips instantly (0s, no delay) when reopening, so the panel is
-       hit-testable/paintable the moment it starts expanding. */
     transition:
       width 240ms cubic-bezier(0.2, 0, 0, 1),
       min-width 240ms cubic-bezier(0.2, 0, 0, 1),
@@ -233,10 +204,6 @@
     padding-right: 0;
     opacity: 0;
     pointer-events: none;
-    /* Collapsed panels leave the layout/paint/animation world entirely: spinners
-       stop animating and reactive rows stop repainting once hidden. The delay
-       matches the width transition so the collapse animation still plays fully
-       before visibility snaps off. */
     visibility: hidden;
     transition:
       width 240ms cubic-bezier(0.2, 0, 0, 1),
@@ -247,17 +214,10 @@
   }
 
   .side-panel-root {
-    /* Pinned to the open width (set from the shell) so the panel's contents
-       lay out exactly once and are simply clipped by the shell's overflow
-       while it animates width — instead of reflowing the whole tree (rows,
-       ellipsis, footer) on every frame of the collapse/reopen. */
     width: var(--panel-root-width, 100%);
     height: 100%;
   }
 
-  /* A panel that stays as a column drops its surface when it closes: no
-     card, no backdrop, only the column on the pane's own background. The
-     surface fades on the pane's curve, so the change has no step. */
   .side-panel-root {
     transition:
       background-color 240ms cubic-bezier(0.2, 0, 0, 1),
@@ -287,9 +247,6 @@
     transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  /* A closed panel that stays as a column clips its header controls. They
-     fade as the pane narrows, and hide once the panel has closed, so Tab
-     cannot reach a control off screen. */
   :global(.side-panel-header--clipped) {
     opacity: 0;
     visibility: hidden;
@@ -317,9 +274,6 @@
 
   :global(.side-panel-header--mac-left.side-panel-header--untitled) {
     padding-bottom: 0;
-    /* The untitled session header has no second label row. Pull its list into
-       half of that unused space while the collapse control stays centred on
-       the traffic lights. */
     margin-bottom: calc(0px - var(--side-panel-window-inset) - 0.625rem);
   }
 
@@ -336,10 +290,6 @@
   :global(.side-panel-header--mac-left .side-panel-leading) {
     grid-column: 1;
     grid-row: 1;
-    /* Start 1.25rem after the native window buttons, so the leading content
-       reads as its own thing and not as a fourth button. The header's own
-       left padding and the panel's inset are already between them and this
-       box. */
     margin-left: max(
       0px,
       calc(
@@ -363,8 +313,6 @@
     );
   }
 
-  /* The header's controls take their colours from these tokens, so a header
-     on a dark picture re-points them and every control follows. */
   :global(.side-panel-header--on-dark) {
     --solus-text-primary: #fff;
     --solus-text-tertiary: rgb(255 255 255 / 0.72);

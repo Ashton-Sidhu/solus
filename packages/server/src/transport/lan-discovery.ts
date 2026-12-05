@@ -16,7 +16,6 @@ import {
 } from '@solus/contracts/lan-discovery'
 import { hostOperatingSystem } from '../platform/host-operating-system'
 
-/** A managed host's boot (packaging/managed-host) and the workspace service have no local network to announce themselves on. */
 export function isLanDiscoveryDisabled(
   env: { SOLUS_TEST_MODE?: string; SOLUS_NO_LAN_DISCOVERY?: string; SOLUS_API?: string } = process.env,
 ): boolean {

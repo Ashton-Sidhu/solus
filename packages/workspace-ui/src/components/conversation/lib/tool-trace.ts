@@ -6,7 +6,6 @@ function toolTraceStatus(tool: Message): 'Running' | 'Failed' | 'Completed' {
   return 'Completed'
 }
 
-/** Plain-text export of the same observable child events shown in the pane. */
 export function subagentTranscriptText(messages: Message[]): string {
   return messages
     .map((message) => {

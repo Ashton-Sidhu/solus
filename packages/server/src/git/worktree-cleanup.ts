@@ -28,7 +28,6 @@ export async function isTaskFolderStandInLink(path: string, linksFrom: StandInLi
   return hostPathKey(actual) === hostPathKey(expected)
 }
 
-/** A task folder can also contain files outside its worktrees. Keep the whole folder if it does. */
 export async function hasTaskFolderFiles(folder: string, checkouts: ReadonlySet<string>, linksFrom: StandInLinks | null): Promise<boolean> {
   if (!(await lstat(folder)).isDirectory()) return true
   for (const entry of await readdir(folder, { withFileTypes: true })) {
@@ -40,7 +39,6 @@ export async function hasTaskFolderFiles(folder: string, checkouts: ReadonlySet<
   return false
 }
 
-/** Read only registered, unlocked linked worktrees with an attached branch. */
 export async function readCleanupHead(checkout: Checkout, olderThan: number): Promise<CleanupHead | null> {
   const { repositoryPath, worktreePath } = checkout
   const [folder, gitFile, listing] = await Promise.all([
@@ -66,13 +64,11 @@ export async function readCleanupHead(checkout: Checkout, olderThan: number): Pr
     git(worktreePath, 'ls-files', '-v', '--stage'),
   ])
   if (status || actualHead !== sha || actualBranch !== `refs/heads/${branch}` || projectGit !== checkoutGit) return null
-  // The index can hide local edits. Git may also require force to remove submodules.
   if (/^(?:S |[a-z] |. 160000 )/m.test(index)) return null
   if ((await readdir(gitOutputPath(worktreePath, gitDirectory))).some((entry) => gitOperationFiles.has(entry))) return null
   return { branch, sha, device: folder.dev, inode: folder.ino }
 }
 
-/** A primary checkout must be integrated. A sibling may also be fully pushed. */
 export async function eligibleCleanupHead(checkout: Checkout, olderThan: number, allowPushed: boolean): Promise<CleanupHead | null> {
   const head = await readCleanupHead(checkout, olderThan)
   if (!head) return null

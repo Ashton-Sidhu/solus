@@ -1,17 +1,3 @@
-/**
- * Code block benchmark: a transcript that mounts many code blocks after the
- * tokenizer has loaded, the usual case once a session has shown one block.
- *
- * Run with: bun tests/benchmarks/code-block.ts
- *
- * The script bundles `CodeBlock.svelte` on Svelte's real client runtime into
- * one HTML page and prints its path. Open the page in Chromium: it mounts the
- * blocks for several rounds and prints the medians on the page and in
- * `window.results`. jsdom is no stand-in here: its HTML parser costs more than
- * the lexer, so only a browser gives render numbers. `CODE_BLOCK_SOURCE` names
- * another component source to measure, for a before-and-after comparison.
- * No benchmark touches live Solus data or starts the app.
- */
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compile } from 'svelte/compiler'
@@ -19,7 +5,6 @@ import { compile } from 'svelte/compiler'
 const BLOCKS = 150
 const ROUNDS = 7
 const root = new URL('../../', import.meta.url)
-// Inside node_modules, so the bundler resolves the component's bare imports.
 const cache = new URL('node_modules/.cache/', root).pathname
 mkdirSync(cache, { recursive: true })
 const directory = mkdtempSync(join(cache, 'solus-code-block-bench-'))
@@ -95,7 +80,6 @@ writeFileSync(entry, `
 const bundle = await Bun.build({ entrypoints: [entry], target: 'browser', format: 'esm' })
 if (!bundle.success) throw new Error(bundle.logs.map((log) => log.message).join('\n'))
 const page = join(directory, 'code-block.html')
-// A bundled grammar can contain "</script>", which would end the inline script early.
 const script = (await bundle.outputs[0]!.text()).replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--')
 writeFileSync(page, `<!doctype html><html><body><script type="module">${script}</script></body></html>`)
 console.log(page)

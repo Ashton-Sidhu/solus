@@ -19,11 +19,9 @@ import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(30);
-/** GitHub's secondary limits penalize concurrent bursts. */
 const CONCURRENCY = 8;
 const REQUEST_HEADERS = { "x-github-api-version": "2022-11-28", "user-agent": "t3code" };
 
-/** Pin requests to this host's credential across account switches. Keep it out of RPCs/cache keys. */
 export const PinnedGitHubCredential = Context.Reference<{
   readonly host: string;
   readonly token: Redacted.Redacted<string>;
@@ -70,7 +68,6 @@ export class GitHubApiNotFoundError extends Schema.TaggedError<GitHubApiNotFound
     host: Schema.String,
     operation: Schema.String,
     githubErrors: Schema.optionalKey(Schema.Array(Schema.String)),
-    /** The source of the credential the refused request carried, when known. */
     credential: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
   },
 ) {
@@ -152,11 +149,6 @@ function retryAtFrom(
   return Number.isFinite(reset) && reset > now ? reset : undefined;
 }
 
-/**
- * HTTP 200 GraphQL rate limits use RATE_LIMITED or untyped errors with quota headers. A 403 is a
- * limit only when its quota, body or GraphQL errors name one (older hosts say "abuse detection
- * mechanism"): a proxy in front of GitHub Enterprise can refuse with `Retry-After` alone.
- */
 export function isRateLimited(input: {
   readonly status: number;
   readonly headers: Readonly<Record<string, string | undefined>>;
@@ -192,7 +184,6 @@ export type GitHubAnswer<A> = {
   | {
       readonly _tag: "Ok";
       readonly value: A;
-      /** GitHub left part of the answer out as not found or forbidden for this credential. */
       readonly withheld?: boolean;
     }
   | { readonly _tag: "RateLimited" | "Unauthorized" | "NotFound" }
@@ -202,21 +193,14 @@ export type GitHubAnswer<A> = {
 export interface GitHubRequest {
   readonly host: string;
   readonly operation: string;
-  /** The quota the request spends: `core` for REST, `graphql` for GraphQL. */
   readonly resource: string;
   readonly allowReserve: boolean;
-  /** Covers sending and reading the answer. Defaults to 30 seconds. */
   readonly timeout?: Duration.Input | undefined;
 }
 
-/** REST/GraphQL share credentials, slots, quota reserves and host-wide pauses. */
 export class GitHubRequestPolicy extends Context.Service<
   GitHubRequestPolicy,
   {
-    /**
-     * send receives auth/version headers and the source of the credential they carry; its
-     * failures pass through unchanged.
-     */
     readonly request: <A, E, R>(
       input: GitHubRequest,
       send: (
@@ -224,15 +208,10 @@ export class GitHubRequestPolicy extends Context.Service<
         source: GitHubCredentials.GitHubCredentialSource | undefined,
       ) => Effect.Effect<GitHubAnswer<A>, E, R>,
     ) => Effect.Effect<A, E | GitHubApiError, R>;
-    /**
-     * The credential requests to `host` use: a token saved in Settings, else the app sign-in,
-     * else `GH_TOKEN` or `gh`. `personal` skips the app, for repositories it cannot reach.
-     */
     readonly credential: (
       host: string,
       options?: { readonly personal?: boolean },
     ) => Effect.Effect<GitHubHeldCredential, GitHubApiError>;
-    /** The app sign-in's own credential, whatever else outranks it; none when not signed in. */
     readonly appCredential: (
       host: string,
     ) => Effect.Effect<Option.Option<GitHubHeldCredential>, GitHubAppSignIn.GitHubAppSessionError>;
@@ -249,10 +228,6 @@ interface ChosenCredential extends GitHubHeldCredential {
   readonly fromApp: boolean;
 }
 
-/**
- * The app reaches only repositories where it is installed. A not-found or "not accessible by
- * integration" answer to its token is worth one more try with the user's own credential.
- */
 function refusedToApp<A>(answer: GitHubAnswer<A>): boolean {
   switch (answer._tag) {
     case "NotFound":
@@ -269,7 +244,6 @@ function refusedToApp<A>(answer: GitHubAnswer<A>): boolean {
   }
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const credentials = yield* GitHubCredentials.GitHubCredentials;
   const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
@@ -323,7 +297,6 @@ export const make = Effect.gen(function* () {
     }
     if (personal) return yield* personalCredential(host);
     const app = yield* Effect.result(appCredential(host));
-    // An app session that cannot refresh right now steps aside for the user's own credential.
     if (Result.isFailure(app)) {
       return yield* personalCredential(host).pipe(Effect.mapError(() => app.failure));
     }
@@ -340,7 +313,6 @@ export const make = Effect.gen(function* () {
       })),
     );
 
-  // The REST/GraphQL transport span owns request and quota metadata.
   const request: GitHubRequestPolicy["Service"]["request"] = Effect.fnUntraced(function* <A, E, R>(
     input: GitHubRequest,
     send: (
@@ -355,11 +327,8 @@ export const make = Effect.gen(function* () {
       "github.operation": input.operation,
     });
     const scope = yield* SourceControlRateLimit.CredentialScope;
-    // A refusal pauses the whole host, whichever quota it spent: the key PullRequestService
-    // records its own backoff under.
     const key = { provider: SourceControlProviderKind.make("github"), host };
 
-    // Settlement annotates the request span with status and rate-limit attributes.
     const settle = Effect.fnUntraced(function* (
       lease: number,
       answer: GitHubAnswer<A>,
@@ -387,7 +356,6 @@ export const make = Effect.gen(function* () {
           });
         }
         case "Unauthorized":
-          // The source may hold a newer token than the one that was refused.
           yield* appSignIn.invalidate(host, Redacted.value(held.token));
           yield* credentials.invalidate(host);
           return yield* new GitHubApiAuthenticationError(context);
@@ -405,7 +373,6 @@ export const make = Effect.gen(function* () {
       }
     });
 
-    /** One send under `held`; `Retry` hands an app-refused request to the user's credential. */
     const attempt = (held: ChosenCredential) =>
       slots
         .withPermit(
@@ -423,8 +390,6 @@ export const make = Effect.gen(function* () {
                   }),
                 ),
               );
-            // One deadline covers the headers and the body: a host that answers headers and then
-            // stalls must not hold a shared slot for undici's own five-minute body timeout.
             const answer = yield* send(
               { ...REQUEST_HEADERS, authorization: `Bearer ${Redacted.value(held.token)}` },
               held.source,
@@ -449,12 +414,10 @@ export const make = Effect.gen(function* () {
             return { _tag: "Done", value: yield* settle(lease, answer, held) } as const;
           }),
         )
-        // The rate-limit scope follows the credential, so a pause on one account never blocks another.
         .pipe(
           Effect.provideService(SourceControlRateLimit.CredentialScope, scope || held.fingerprint),
         );
 
-    // Only an app credential is handed on, so this runs at most twice.
     let held = yield* choose(host, false);
     while (true) {
       const outcome = yield* attempt(held);

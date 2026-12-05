@@ -14,18 +14,10 @@
   import { TASK_LIST_ROW_HEIGHT, TASK_LIST_SPLIT_ROW_HEIGHT, type TaskRowSpec } from "./lib/tasks-list-view";
   import TaskListRow from "./TaskListRow.svelte";
 
-  /**
-   * The grouped task list of the Tasks page: one section for each column of
-   * the view on screen, virtualised. One row at every width, in the pull
-   * request row's shape; beside an open task it is taller and sheds facts by
-   * its own width (see `TaskListRow`).
-   */
   interface Props {
     groups: ListGroupSpec<TaskRowSpec>[];
     height: number;
-    /** The list is the rail beside an open task. */
     split: boolean;
-    /** The page's multi-select: each row draws its checkbox from it. */
     selection: ListSelection;
     selectedKey: string | null;
     taskFor: (taskId: string) => Issue | undefined;

@@ -1,46 +1,65 @@
 <script lang="ts">
-  /** The Solus mark behind the new-tab home, drawn large in halftone dots and
-   *  cut by the bottom right corner of the pane, in the colours of the sky
-   *  scene. It is one painted box: the scene's two colours as a gradient, shown
-   *  only where three masks agree (the dots, the shape of the mark, and a fade
-   *  at the top). So it costs no elements for the dots. A change of scene
-   *  moves the two colours to the new scene's over `--solus-sky-fade`; nothing
-   *  else animates. The composer clears its own ground over it (`draft-clearing`
-   *  in SessionDraftPane), so the clearing follows the composer's real box. The dots keep one size at every pane
-   *  size; only the mark grows. The colours go over the page's own background,
-   *  so the mark follows the theme (docs/plans/sidebar-places-and-sky.md). */
   import type { SkyScene } from "../../lib/sky-scene";
+  import { getDraftMarkSpan } from "./lib/draft-mark-span.svelte";
 
-  let { scene }: { scene: SkyScene } = $props();
+  let { scene, placement = "pane" }: { scene: SkyScene; placement?: "pane" | "rail" } = $props();
+
+  const span = getDraftMarkSpan();
 </script>
 
-<div class="draft-mark pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-  <div class="draft-mark-art absolute inset-0" data-scene={scene}></div>
-</div>
+{#if placement === "pane"}
+  <div
+    class="pointer-events-none absolute inset-0 overflow-hidden"
+    aria-hidden="true"
+    {@attach (element) => span?.attachPane(element)}
+  >
+    <div
+      class="draft-mark absolute"
+      style:left="{span?.paneBox?.left ?? 0}px"
+      style:top="{span?.paneBox?.top ?? 0}px"
+      style:width={span?.paneBox ? `${span.paneBox.width}px` : "100%"}
+      style:height={span?.paneBox ? `${span.paneBox.height}px` : "100%"}
+    >
+      <div class="draft-mark-art absolute inset-y-0 left-0" data-scene={scene}></div>
+    </div>
+  </div>
+{:else}
+  <div
+    class="pointer-events-none absolute inset-0"
+    aria-hidden="true"
+    {@attach (element) => span?.attachRail(element)}
+  >
+    {#if span?.railBox}
+      <div
+        class="draft-mark absolute"
+        style:left="{span.railBox.left}px"
+        style:top="{span.railBox.top}px"
+        style:width="{span.railBox.width}px"
+        style:height="{span.railBox.height}px"
+      >
+        <div class="draft-mark-art absolute inset-y-0 left-0" data-scene={scene}></div>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 <style>
-  /* A size container, so the art can take its size from the smaller of the
-     pane's width and height. It holds only the art. */
   .draft-mark {
     container-type: size;
   }
 
   .draft-mark-art {
-    /* The mark is about half of the pane's width, held to its height so a
-       short pane does not fill with it. */
-    --draft-mark-size: clamp(22rem, min(54cqw, 118cqh), 62rem);
-    /* Registered as colours in workspace.css, so they interpolate. */
+    --draft-mark-size: clamp(17rem, min(43cqw, 56cqh), 49rem);
+    --draft-mark-bleed: calc(var(--draft-mark-size) * 0.083);
+    right: calc(0px - var(--draft-mark-bleed));
     transition:
       --draft-mark-near var(--solus-sky-fade) ease-in-out,
       --draft-mark-far var(--solus-sky-fade) ease-in-out;
-    background: linear-gradient(
-      to right,
-      var(--draft-mark-near) 15%,
-      var(--draft-mark-far) 85%
-    );
-    /* Top to bottom: the fade under the pane's header, the halftone dots, and
-       the mark (resources/tray-master.svg). The result is the dots, inside the
-       mark, under the fade. */
+    background:
+      linear-gradient(to right, var(--draft-mark-near) 15%, var(--draft-mark-far) 85%)
+        0 0 / calc(100% - var(--draft-mark-bleed)) 100% no-repeat,
+      linear-gradient(var(--draft-mark-far), var(--draft-mark-far))
+        right 0 top 0 / var(--draft-mark-bleed) 100% no-repeat;
     mask-image:
       linear-gradient(to bottom, transparent, black 3rem),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13.856'%3E%3Ccircle r='1.7'/%3E%3Ccircle cx='8' r='1.7'/%3E%3Ccircle cx='4' cy='6.928' r='1.7'/%3E%3Ccircle cy='13.856' r='1.7'/%3E%3Ccircle cx='8' cy='13.856' r='1.7'/%3E%3C/svg%3E"),
@@ -49,19 +68,14 @@
       auto,
       0.5rem 0.866rem,
       var(--draft-mark-size) var(--draft-mark-size);
-    /* The corner cuts the mark: a little of it is past the right edge, and
-       more of it is below the bottom edge. */
     mask-position:
       0 0,
       0 0,
-      right calc(var(--draft-mark-size) * -0.083) bottom
-        calc(var(--draft-mark-size) * -0.22);
+      right 0 bottom calc(var(--draft-mark-size) * -0.13);
     mask-repeat: no-repeat, repeat, no-repeat;
     mask-composite: intersect, intersect, add;
   }
 
-  /* `near` is the colour toward the sidebar's sky and `far` is the colour
-     toward the corner, where most of the mark is. */
   .draft-mark-art[data-scene="dawn"] {
     --draft-mark-near: color-mix(in oklch, #d97757 50%, transparent);
     --draft-mark-far: color-mix(in oklch, #d4af6a 50%, transparent);

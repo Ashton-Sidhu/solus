@@ -51,6 +51,7 @@ import { integrationIcons } from '../../integrations/integration-icons'
 import { attachResource } from '../../integrations/resource-attach'
 import { resourceListsOf } from '../../integrations/resource-lists'
 import { RUN_LIST_TIMEOUT_MS, integrationsForRun } from '../../integrations/integration-tools'
+import { syncAllProjectServers } from '../../integrations/project-servers'
 import { uploadBucketId } from './attachment-handlers'
 import { createLogger } from '../../logger'
 import { projectRootOf, resolveIntegrationPlace, runPlaceOf } from '../../integrations/integration-places'
@@ -60,33 +61,18 @@ import type { SolusServer } from '../server'
 
 const log = createLogger('integrations', 'integration-handlers.ts')
 
-/**
- * An integration as the actor reads it, with their role on it (docs/plans/access-model.md
- * §2.7). An integration is personal, so only its owner holds a role on it (§2.3, D3).
- * It carries its server's icon when the host has one.
- */
-function forReader(actor: Actor, integration: Integration): Integration {
+function forReader(actor: Actor, integration: Integration, store: Pick<IntegrationStore, 'projectServerName'>): Integration {
   const role = roleOf(actor, { kind: 'integration', id: integration.id, organizationId: integration.organizationId, ownerKey: integration.ownerKey, acl: [] })
   const icon = integrationIcons.get(integration.id)
-  return icon ? { ...integration, role, icon } : { ...integration, role }
+  const reader: Integration = icon ? { ...integration, role, icon } : { ...integration, role }
+  if (store.projectServerName(integration.id) !== null) reader.projectServer = true
+  return reader
 }
 
-/**
- * A command runs as code on the host, as the OS user of the Solus server: only
- * a person with `host.admin` adds one or changes its command or names
- * (docs/plans/mcp-first-class.md §7.2). The gateway checks the same rule at a
- * start (`command-admission.ts`).
- */
 function requireHostAdmin(principal: Principal): void {
   if (!mayRunCommands(principal)) throw new Error(COMMAND_CHANGE_REFUSAL)
 }
 
-/**
- * A server's auth after a new address, scopes, or header names; undefined when
- * none changes it. A new address is probed again. Headers are the person's
- * choice, not the probe's, so a new address keeps them and only has to be
- * reached; an `oauth` server keeps the scopes the person chose.
- */
 async function serverAuthAfter(existing: Integration, request: Pick<IntegrationUpdateRequest, 'url' | 'scopes' | 'headerNames'>, oauth: IntegrationWritesDeps['oauth']): Promise<IntegrationAuth | undefined> {
   const { url, scopes, headerNames } = request
   let auth: IntegrationAuth | undefined
@@ -104,7 +90,6 @@ async function serverAuthAfter(existing: Integration, request: Pick<IntegrationU
   return auth
 }
 
-/** A place a client named, as this host resolves it. A guest's folder must be in the guest's scope. */
 async function placeFor(place: IntegrationPlace, ctx: { principal: Principal }): Promise<IntegrationPlaceKeys> {
   if ('projectPath' in place) assertPathInScope('integrationUpdate', ctx.principal, place.projectPath)
   return resolveIntegrationPlace(ctx.principal, place)
@@ -114,38 +99,23 @@ function requireStdio(integration: Integration): void {
   if (integration.kind !== 'stdio') throw new Error(`${integration.name} is not a command.`)
 }
 
-/**
- * Integrations (docs/plans/mcp-integrations.md §12): the remote MCP servers this
- * host knows. Every one is its creator's own: reads take the caller's record
- * scope and answer the caller's records only; a new integration starts in the
- * caller's organization for new records. Every write tells the gateway and sends `integration.changed`.
- */
 export function registerIntegrationHandlers(server: SolusServer, deps: {
   store: IntegrationStore
   catalog: IntegrationCatalog
   gateway: IntegrationGateway
   events: HostEventPublisher
-  /** Per-person sign-in (§4). Every handler runs in the caller's acting scope, so `currentPersonKey()` is the caller. */
   connectionStore: IntegrationConnectionStore
   connections: IntegrationConnections
-  /** Per-person sign-in, and the owner's OAuth client with its secret. */
   oauth: IntegrationOAuth
   getServerInfo(): { host: string; port: number }
-  /** The one writer of integration records; Found writes through the same one. */
   writes: IntegrationWrites
-  /** The MCP servers in this host's config files (docs/plans/mcp-first-class.md §8). */
   found: FoundServers
-  /** The other hosts this host reaches for a caller, for the found servers of each (§8.9). Absent: this host only. */
   remote?: { hosts: Pick<RemoteHosts, 'list' | 'connect' | 'connectTo'>; reachOf(principal: Principal): ReachRequest | null }
-  /** This host's name, for its group of discovered servers. */
   hostLabel?(): string
-  /** Whether a server on this host's loopback runs (§9.3). Absent where the host does not follow its running servers. */
   local?: Pick<LocalMcpServers, 'reachable'>
-  /** The setup of the `cli` integrations on this host (docs/plans/atlassian-cli-server.md §13). */
   cliSetups: AtlassianCliSetups
 }): void {
   const { store, catalog, gateway, events, connectionStore, connections, oauth, writes, cliSetups } = deps
-  /** The caller's connection to another of their hosts, reached as `start_sessions` reaches it. */
   const remoteHostFor = async (principal: Principal, hostId: string): Promise<RemoteHost> => {
     const reach = deps.remote?.reachOf(principal)
     if (!deps.remote || !reach) throw new Error('This host reaches no other host for you.')
@@ -155,7 +125,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   }
   const requireIntegration = (id: string, actor: Actor) => {
     const integration = store.get(id, recordScopeOf(actor.principal))
-    if (!integration || forReader(actor, integration).role !== 'owner') throw new Error('That integration is no longer on this host.')
+    if (!integration || forReader(actor, integration, store).role !== 'owner') throw new Error('That integration is no longer on this host.')
     return integration
   }
 
@@ -163,20 +133,20 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
 
   server.register('integrationProbe', (args) => probeAddress(integrationProbeRequestSchema.parse(args[0]).url))
 
-  server.register('integrationList', (_args, ctx) => {
+  server.register('integrationList', async (_args, ctx) => {
+    await syncAllProjectServers(ctx.actor)
     const integrations = store.list(recordScopeOf(ctx.principal), ownerKeyOf(ctx.actor))
     void clearClientDocumentMarks(integrations)
-    return integrations.map((integration) => forReader(ctx.actor, integration))
+    return integrations.map((integration) => forReader(ctx.actor, integration, store))
   })
 
   server.register('integrationGet', (args, ctx) => {
     const integration = store.getOwned(integrationIdRequestSchema.parse(args[0]).id, recordScopeOf(ctx.principal), ownerKeyOf(ctx.actor))
-    return integration && forReader(ctx.actor, integration)
+    return integration && forReader(ctx.actor, integration, store)
   })
 
   server.register('integrationCreate', async (args, ctx) => {
     const request = integrationCreateRequestSchema.parse(args[0])
-    // A server is its creator's own, on every host (D3); the host's own work adds none.
     const owner = ownerKeyOf(ctx.actor)
     if (owner === null) throw new Error('An integration belongs to a person, and this connection acts for none.')
     if (request.projectPath && request.codebaseId) throw new Error('A new server is available in one project or one codebase, not both.')
@@ -191,34 +161,33 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
       integration = writes.addCommand(ctx.principal, owner, request, place?.kind === 'codebase' ? { codebase: { codebaseId: place.codebaseId, codebaseName: place.name } } : {})
     }
     writes.replaceSameName(integration, ctx.principal)
-    return forReader(ctx.actor, integration)
+    return forReader(ctx.actor, integration, store)
   })
 
   server.register('integrationUpdate', async (args, ctx) => {
     const request = integrationUpdateRequestSchema.parse(args[0])
     const { id, name, url, oauthClient, disabledTools } = request
     const existing = requireIntegration(id, ctx.actor)
-    // The switch of a place and the move go alone (docs/plans/project-mcp-servers.md).
     if (request.inPlace) {
       const place = await placeFor(request.inPlace.place, ctx)
       const key = place.kind === 'project' ? { projectKey: place.projectKey } : { codebaseId: place.codebaseId }
-      return forReader(ctx.actor, writes.switchIn(existing, key, request.inPlace.enabled, ctx.principal))
+      return forReader(ctx.actor, writes.switchIn(existing, key, request.inPlace.enabled, ctx.principal), store)
     }
     if (request.availableIn) {
       const to = request.availableIn === 'all_projects' ? null : newRecordPlaceOf(await placeFor(request.availableIn, ctx))
-      return forReader(ctx.actor, await writes.move(existing, to, ctx.principal))
+      return forReader(ctx.actor, await writes.move(existing, to, ctx.principal), store)
     }
     if (request.idleStop !== undefined) {
       requireStdio(existing)
-      return forReader(ctx.actor, writes.changeIdleStop(existing, request.idleStop, ctx.principal))
+      return forReader(ctx.actor, writes.changeIdleStop(existing, request.idleStop, ctx.principal), store)
     }
     const commandChanged = request.launch !== undefined || request.envNames !== undefined
     const serverChanged = url !== undefined || oauthClient !== undefined || request.scopes !== undefined || request.headerNames !== undefined
     if (existing.kind === 'stdio' ? serverChanged : commandChanged) throw new Error(`${existing.name} cannot take that change: a command has a launch and names, a server an address.`)
-    if (commandChanged) return forReader(ctx.actor, writes.changeCommand(existing, request, ctx.principal))
+    if (commandChanged) return forReader(ctx.actor, writes.changeCommand(existing, request, ctx.principal), store)
     let auth = await serverAuthAfter(existing, request, oauth)
     if (oauthClient !== undefined) auth = await oauth.withOwnerClient({ ...existing, auth: auth ?? existing.auth }, oauthClient)
-    return forReader(ctx.actor, writes.changeServer(existing, { name, url, auth, disabledTools }, ctx.principal))
+    return forReader(ctx.actor, writes.changeServer(existing, { name, url, auth, disabledTools }, ctx.principal), store)
   })
 
   server.register('integrationRemove', async (args, ctx) => {
@@ -229,7 +198,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     return { removed: await writes.remove(integration, ctx.principal) }
   })
 
-  // The keys of a project or a codebase on this host (docs/plans/project-mcp-servers.md decision 11).
   server.register('integrationPlace', (args, ctx) => placeFor(integrationPlaceSchema.parse(args[0]), ctx))
 
   server.register('integrationTools', (args, ctx) => {
@@ -246,7 +214,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     try {
       facts = await gateway.facts(id)
     } catch (error) {
-      // Nothing listens on its port: the row says Not running, not the refused connection (§9.3).
       if (reachable !== 'not-running') throw error
       facts = { era: null, instructions: null, capabilities: { prompts: false, resources: false, resourceSubscribe: false, tasks: false } }
     }
@@ -268,14 +235,12 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     return { stopped: await gateway.stopProcess(id) }
   })
 
-  // Found servers (docs/plans/mcp-first-class.md §8): a project's files only where the caller may read that project.
   server.register('integrationFoundList', (args, ctx) => {
     const request = integrationFoundListRequestSchema.parse(args[0] ?? {})
     if (request.projectPath) assertPathInScope('integrationFoundList', ctx.principal, request.projectPath)
     return deps.found.list(ctx.principal, ownerKeyOf(ctx.actor), request)
   })
 
-  // This host and each other host it reaches for the caller; each list comes as an event to this client (§8.9).
   server.register('integrationDiscover', (args, ctx) => {
     const request = integrationDiscoverRequestSchema.parse(args[0])
     if (request.projectPath) assertPathInScope('integrationDiscover', ctx.principal, request.projectPath)
@@ -290,7 +255,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     })
   })
 
-  // An action on another host goes there through this one, as the caller; a project is a path here, so it does not go (§8.9).
   server.register('integrationFoundAdd', async (args, ctx) => {
     const request = integrationFoundAddRequestSchema.parse(args[0])
     if (request.hostId) {
@@ -301,10 +265,9 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const owner = ownerKeyOf(ctx.actor)
     if (owner === null) throw new Error('An integration belongs to a person, and this connection acts for none.')
     const result = await deps.found.add(ctx.principal, owner, request)
-    return result.kind === 'saved' ? { ...result, integration: forReader(ctx.actor, result.integration) } : result
+    return result.kind === 'saved' ? { ...result, integration: forReader(ctx.actor, result.integration, store) } : result
   })
 
-  // A test and a change of a found server (mcp-first-class.md §8.8): `host.admin` at the door.
   server.register('integrationFoundTest', async (args, ctx) => {
     const request = integrationFoundTestRequestSchema.parse(args[0])
     if (request.hostId) {
@@ -325,7 +288,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     return deps.found.change(ctx.principal, request)
   })
 
-  // MCP prompts as slash commands (mcp-first-class.md §10): the caller's own servers, with the caller's connection.
   server.register('integrationPromptList', (args, ctx) => {
     const { projectPath, codebaseId } = integrationPromptListRequestSchema.parse(args[0] ?? {})
     return integrationPromptList(gateway, ctx.actor, projectPath, codebaseId)
@@ -336,11 +298,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     return integrationPromptText(gateway, ctx.actor, requireIntegration(request.integrationId, ctx.actor), request)
   })
 
-  /**
-   * The caller's MCP resources (§11.4): of one integration, or of each one that
-   * joins a run in `projectPath`. A server that does not answer in 10 seconds,
-   * or fails, is left out. A list starts no command.
-   */
   server.register('integrationResourceList', async (args, ctx): Promise<IntegrationResourceLists> => {
     const request = integrationResourceListRequestSchema.parse(args[0] ?? {})
     const integrations = request.integrationId ? [requireIntegration(request.integrationId, ctx.actor)] : await integrationsForRun(deps, ctx.actor, await runPlaceOf(ctx.principal, request.projectPath, request.codebaseId))
@@ -378,14 +335,8 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     return personKey === null ? [] : connectionStore.list(personKey)
   })
 
-  /**
-   * The probe saw a registration endpoint, but the sign-in found the server
-   * will not register Solus. The record says so now, so every client shows the
-   * client form and "Set up with an agent" instead of a sign-in that cannot work.
-   */
   async function needsOwnerClient(integration: Integration): Promise<void> {
     if (integration.auth.kind !== 'oauth' || integration.auth.registration === 'client-required') return
-    // A server that reads Client ID Metadata Documents refused because Solus's is not confirmed yet: the mark is taken back with it.
     const awaitsClientDocument = integration.auth.registration === 'metadata-document' && !(await oauth.clientDocumentConfirmed())
     const auth: IntegrationAuth = { ...integration.auth, registration: 'client-required' }
     if (awaitsClientDocument) auth.awaitsClientDocument = true
@@ -394,13 +345,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     void events.broadcast('integration.changed', { integrationId: integration.id, change: 'updated' })
   }
 
-  /**
-   * The marks made while Solus's Client ID Metadata Document was not confirmed
-   * go once the host confirms it: the record reads `metadata-document` again,
-   * and every client shows Connect in place of the client form. Read when a
-   * person lists their servers, so a deploy of the document reaches the record
-   * with no step of theirs; the document's own cache limits the reads.
-   */
   async function clearClientDocumentMarks(integrations: Integration[]): Promise<void> {
     const marked = integrations.filter((integration) => integration.auth.kind === 'oauth' && integration.auth.awaitsClientDocument)
     if (marked.length === 0 || !(await oauth.clientDocumentConfirmed())) return
@@ -420,17 +364,14 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     switch (integration.auth.kind) {
       case 'none':
         return { kind: 'connected' as const, connection: connections.connectAnonymous(integration, user) }
-      // Its setup has steps of its own; the client reads and drives them with `integrationCliSetup`.
       case 'cli':
         return { kind: 'cli' as const, integrationId: integration.id }
       case 'bearer':
         return { kind: 'token' as const, integrationId: integration.id }
-      // A server's headers are given as a command's values are: the card asks for one value for each name.
       case 'env':
       case 'headers':
         return { kind: 'env' as const, integrationId: integration.id, names: integration.auth.names }
       case 'oauth': {
-        // The person's Solus GitHub connection is the credential: no sign-in here (§13.1).
         if (new IntegrationSignIn(integration).usesSolusGithub) {
           return { kind: 'connected' as const, connection: await connections.connectFirstParty(integration, user) }
         }
@@ -468,11 +409,9 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const user = requirePersonKey()
     switch (request.action) {
       case 'read':
-        // A person who opens the setup is the moment the daily check for a newer CLI is made.
         void cliSetups.checkForUpdate()
         break
       case 'install':
-        // The download goes on after this answer; its states arrive as `integration.cliSetupChanged`.
         void cliSetups.install(user)
         break
       case 'sign-in':

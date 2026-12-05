@@ -26,14 +26,6 @@ import { OutsideAppConnectSheet } from "./OutsideAppConnectSheet";
 import { OutsideAppLogo } from "./OutsideAppLogo";
 import { solus } from "./runtime";
 
-/**
- * The directory of outside apps on Sharing & access (plans/035 §10): each cloud
- * app with its logo, who makes it, and **Connect**, or **Connected** for an app
- * that still has access. Connect opens `OutsideAppConnectSheet`; a connected
- * app opens its facts and Disconnect. Shown to each person who uses the host: the
- * app acts as the person who connects it. Only the owner reads the grants, so only
- * the owner sees Connected.
- */
 export function OutsideAppsSection(props: { readonly hostId: string; readonly hostName: string }) {
   const { hostId, hostName } = props;
   const access = useListened(solus.hostAccess.changes, () => solus.hostAccess.stateOf(hostId));
@@ -53,7 +45,6 @@ export function OutsideAppsSection(props: { readonly hostId: string; readonly ho
         ? cloudAppAddress(appAddressesOf(access.appEndpoint)) !== null
         : null,
   });
-  // A disconnected app leaves the sheet: its row has no grants to show.
   const managed = rows.find((row) => row.key === managing && row.status === "connected") ?? null;
   return (
     <>
@@ -88,7 +79,6 @@ export function OutsideAppsSection(props: { readonly hostId: string; readonly ho
   );
 }
 
-/** "Approve a sign-in": the check code of an app's sign-in page, for a sign-in started elsewhere. */
 export function ApproveSignInSection(props: { readonly hostId: string }) {
   const access = useListened(solus.hostAccess.changes, () =>
     solus.hostAccess.stateOf(props.hostId),
@@ -157,7 +147,6 @@ function AppRow(props: {
   );
 }
 
-/** A connected app: when it signed in, when it last used the host, what it can do, and Disconnect. */
 function ConnectedAppSheet(props: {
   readonly hostId: string;
   readonly row: OutsideAppRow;
@@ -217,7 +206,6 @@ function ConnectedAppSheet(props: {
   );
 }
 
-/** Label and value rows in one card, as the manage and approval sheets show them. */
 export function FactList(props: { readonly facts: readonly { label: string; value: string }[] }) {
   return (
     <View className="overflow-hidden rounded-xl border border-border-subtle bg-card">
@@ -241,7 +229,6 @@ export function FactList(props: { readonly facts: readonly { label: string; valu
   );
 }
 
-/** The section while the host's answer loads, or why it could not be read. */
 function OutsideAppsPending(props: { readonly error: string | null }) {
   return (
     <SettingsSection title="Apps">

@@ -8,9 +8,6 @@ import { probeOutput, type TerminalApps } from '@solus/desktop-main/terminal-lau
 
 const log = createLogger('terminal-launcher', 'darwin-terminal.ts')
 
-/** Read the process tree once for all attached clients, and walk up to the
- *  `.app` bundle that draws one. Starting a separate `ps` for each parent made
- *  terminal inspection slow on deep shell trees. */
 async function attachedBundle(clientPids: readonly number[]): Promise<string | null> {
   const output = await probeOutput('/bin/ps', ['-axo', 'pid=,ppid=,comm='], 2000)
   if (output === null) return null
@@ -32,13 +29,10 @@ async function attachedBundle(clientPids: readonly number[]): Promise<string | n
   return null
 }
 
-/** Terminal apps on macOS: found by bundle, started with `open` or AppleScript. */
 export const macTerminalApps: TerminalApps = {
   async attachedApp(clientPids) {
     const bundle = await attachedBundle(clientPids)
     if (!bundle) return null
-    // Basename minus `.app` is the app's own display name, which covers the
-    // terminals Solus cannot launch itself — Warp attaches like any other.
     return {
       name: basename(bundle, '.app'),
       id: TERMINAL_APPS.find((app) => app.macAppBundle === basename(bundle))?.id ?? null,
@@ -53,7 +47,6 @@ export const macTerminalApps: TerminalApps = {
     }
   },
 
-  // Settings lists only installed apps, and the system terminal is always there.
   available: async (id) => terminalApp(id),
 
   async start(app, command) {
@@ -74,6 +67,5 @@ export const macTerminalApps: TerminalApps = {
     }
   },
 
-  // "Default Terminal" is a role; on macOS the app has a name of its own.
   displayName: (app) => (app.id === 'default-terminal' ? 'Terminal' : app.name),
 }

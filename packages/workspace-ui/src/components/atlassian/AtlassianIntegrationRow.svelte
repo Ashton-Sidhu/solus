@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Atlassian on the Integrations page. Connect opens the sign-in in a
-   *  dialog, so the page stays a list of rows; the page reads the status. */
   import { Ellipsis } from "@lucide/svelte";
   import { atlassianStore } from "../../contexts/atlassian/atlassian.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -21,15 +19,11 @@
       : "Read and write Jira issues.",
   );
 
-  // A browser sign-in in flight holds a loopback port on the host, so closing
-  // the dialog releases it.
   function dialogClosed() {
     if (atlassianStore.awaitingBrowser(serverId)) void atlassianStore.cancelBrowserWait(serverId);
     atlassianStore.clearFailure(serverId);
   }
 
-  // Disconnect drops Solus's copy of the grant. Revoking it at Atlassian is a
-  // separate, deliberate act in the user's account.
   async function disconnect() {
     await atlassianStore.disconnect(serverId);
     requestInputFocus();

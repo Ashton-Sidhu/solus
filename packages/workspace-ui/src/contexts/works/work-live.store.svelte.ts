@@ -1,11 +1,6 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { LiveHost, WorkLiveDoc } from './work-live-doc.svelte'
 
-/**
- * The pane's hold on a live doc. Release it when the pane unmounts. The doc
- * arrives once its code loads: Yjs, and Tiptap for a document, load with the
- * first open work, not with the workspace.
- */
 export interface WorkLiveLease {
   readonly live: Promise<WorkLiveDoc>
   release(): void
@@ -24,17 +19,11 @@ function liveHost(serverId: string): LiveHost {
   }
 }
 
-/**
- * The works open live in this window, one `WorkLiveDoc` per host and work,
- * shared by every pane that shows it and reference-counted, so two panes on one
- * work edit one doc (docs/plans/work-review-and-live-editing.md, phase 3b).
- */
 export class WorkLiveStore {
   private readonly held = new Map<string, { live: Promise<WorkLiveDoc>; refs: number }>()
 
   constructor(private readonly options: { title: (workId: string) => string }) {}
 
-  /** `onLocalEdit` hears the reader's own edits (the presence roster's "editing"). */
   acquire(serverId: string, workId: string, onLocalEdit?: () => void): WorkLiveLease {
     const key = `${serverId}\u0000${workId}`
     let entry = this.held.get(key)
@@ -42,7 +31,6 @@ export class WorkLiveStore {
       const live = this.open(serverId, workId, onLocalEdit)
       entry = { live, refs: 0 }
       this.held.set(key, entry)
-      // A failed load is not kept: the next open tries again.
       live.catch(() => { if (this.held.get(key) === entry) this.held.delete(key) })
     }
     entry.refs += 1

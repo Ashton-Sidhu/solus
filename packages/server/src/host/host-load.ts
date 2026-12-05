@@ -13,30 +13,18 @@ import {
 } from '@solus/contracts/host-resources'
 import { cpuUtilizationBetween, readAvailableMemory, readCpuCounters, readDiskSpace, type CpuCounters } from './host-resources'
 
-/**
- * Machine load warnings (docs/host-load-warnings.md). The grading is adapted
- * from T3 Code `HostResources.ts` (MIT, see resources/licenses/t3code-resource-monitor.txt):
- * only stalling counts, a busy machine is working as intended.
- */
 
-/** What one sample could read. Null is "could not read", never "calm". */
 export interface HostLoadSample {
-  /** Linux PSI `memory full avg10`: the percent of time every task waited for memory. */
   memoryFull: number | null
-  /** macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical. */
   darwinMemoryLevel: number | null
-  /** Linux PSI `cpu some avg60`: a minute, so a build's burst is not an overload. */
   cpuSome: number | null
-  /** The one-minute load average per CPU, where PSI is missing. */
   loadPerCpu: number | null
   diskAvailableBytes: number | null
   diskTotalBytes: number | null
   cpuCount: number
-  /** 0 to 1 over the whole machine since the previous sample; null for the first one. */
   cpuUtilization: number | null
 }
 
-/** Memory in use is read only while memory is severe: on macOS it costs a process. */
 export interface HostMemorySample {
   availableBytes: number | null
   totalBytes: number
@@ -44,11 +32,9 @@ export interface HostMemorySample {
 
 export type SevereKinds = ReadonlySet<HostLoadKind>
 
-/** A cause is left only well below where it was entered, so the warning does not flicker. */
 const EXIT_RATIO = 0.4
 const GiB = 1024 ** 3
 
-/** The free space under which a disk is severe: 5 GiB, or 5 % of a smaller disk. */
 export function diskWarnBelowBytes(totalBytes: number): number {
   return Math.min(5 * GiB, totalBytes * 0.05)
 }
@@ -57,8 +43,6 @@ function holds(wasSevere: boolean, value: number, threshold: number): boolean {
   return value >= (wasSevere ? threshold * EXIT_RATIO : threshold)
 }
 
-/** The severe causes after one sample. A cause with nothing readable keeps its
- *  state: a failed read is no evidence that the problem ended. */
 export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample): Set<HostLoadKind> {
   const next = new Set<HostLoadKind>()
   const was = (kind: HostLoadKind) => previous.has(kind)
@@ -83,12 +67,8 @@ export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample): 
   return next
 }
 
-/** Sampling stops while no client watches. After a longer gap a problem may
- *  have cleared and returned unseen, so each severe cause starts a new episode. */
 export const EPISODE_GAP_MS = 30_000
 
-/** The episode start of each severe cause: kept while it stays severe and
- *  sampling continued, else this sample's time. */
 export function nextSevereSince(
   previous: HostLoad['severeSince'],
   severe: SevereKinds,
@@ -102,7 +82,6 @@ export function nextSevereSince(
   return since
 }
 
-/** Up to about an eighth coarser, so a slowly filling disk does not push an update every sample. */
 export function roundCoarsely(bytes: number): number {
   if (!Number.isFinite(bytes) || bytes <= 0) return 0
   const step = 2 ** Math.max(20, Math.floor(Math.log2(bytes)) - 3)
@@ -136,16 +115,10 @@ function cpuReading(sample: HostLoadSample): HostCpuReading | undefined {
     utilization: sample.cpuUtilization === null ? null : Math.round(sample.cpuUtilization * 20) / 20,
     cpuCount: sample.cpuCount,
     waitingPercent: sample.cpuSome === null ? null : roundTo(sample.cpuSome, 5),
-    // The load average stands in only where PSI is missing.
     loadPerCpu: sample.cpuSome === null && sample.loadPerCpu !== null ? roundTo(sample.loadPerCpu, 0.5) : null,
   }
 }
 
-/**
- * The readings behind each severe cause, rounded so that a reading that moves
- * a little sends no event. A cause that this sample could not read keeps its
- * previous reading, as it keeps its state.
- */
 export function loadReadings(
   severe: SevereKinds,
   sample: HostLoadSample,
@@ -157,11 +130,9 @@ export function loadReadings(
     disk: severe.has('disk') ? (diskReading(sample) ?? previous?.disk) : undefined,
     cpu: severe.has('cpu') ? (cpuReading(sample) ?? previous?.cpu) : undefined,
   }
-  // A calm cause is absent, not undefined, so equal loads compare equal.
   return Object.fromEntries(Object.entries(next).filter(([, reading]) => reading !== undefined))
 }
 
-/** One value of a PSI file line, such as `avg10` of `full`. */
 export function psiValue(text: string, line: 'some' | 'full', field: 'avg10' | 'avg60'): number | null {
   const value = new RegExp(`^${line} .*\\b${field}=([0-9.]+)`, 'm').exec(text)?.[1]
   return value === undefined ? null : Number(value)
@@ -176,8 +147,6 @@ function sysctlMemoryLevel(): Promise<number | null> {
   })
 }
 
-/** CPU use is the difference of two counter reads. A gap longer than an
- *  episode gap is not a current reading, so it gives none. */
 function createHostLoadSampler(): () => Promise<HostLoadSample> {
   let last: { at: number; counters: CpuCounters } | null = null
   return async () => {
@@ -202,7 +171,6 @@ async function sampleHostLoad(): Promise<Omit<HostLoadSample, 'cpuCount' | 'cpuU
     process.platform === 'darwin' ? sysctlMemoryLevel() : null,
     readDiskSpace(),
   ])
-  // Windows has no load average and reports 0, which a running machine never shows elsewhere.
   const load = loadavg()[0]
   return {
     memoryFull: psiValue(memoryPsi, 'full', 'avg10'),
@@ -221,7 +189,6 @@ export interface HostLoadWatchDeps {
   readMemory?: () => Promise<HostMemorySample>
   publish: (clientIds: string[], load: HostLoad) => void
   now?: () => number
-  /** Calls `tick` every `ms` until the answer is called. */
   every?: (tick: () => void, ms: number) => () => void
 }
 
@@ -231,10 +198,6 @@ function every(tick: () => void, ms: number): () => void {
   return () => clearInterval(timer)
 }
 
-/**
- * Samples the machine every 5 s while a client watches, and tells the watchers
- * when a severe cause starts or ends. With no watcher it reads nothing.
- */
 export class HostLoadWatch {
   private readonly watchers = new Set<string>()
   private severe: SevereKinds = new Set()
@@ -252,7 +215,6 @@ export class HostLoadWatch {
     this.now = deps.now ?? Date.now
   }
 
-  /** Start or keep watching. Idempotent; answers the load now. */
   async watch(clientId: string): Promise<HostLoad> {
     this.watchers.add(clientId)
     if (this.stopTimer) return this.pending ?? this.load

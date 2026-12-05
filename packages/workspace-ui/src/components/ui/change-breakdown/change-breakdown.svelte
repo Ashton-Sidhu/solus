@@ -2,11 +2,6 @@
   import type { ChangeBreakdownPart, ChangeTotals } from "@solus/client-core/change-breakdown";
   import { churnShares } from "./change-breakdown";
 
-  /** A change's lines by kind — Code, Tests, Mocks, Generated, Docs. Each row
-   *  is a quiet label, a bar of its share of the churn, and its counts; with
-   *  `total`, a hairline and a Total row close it. The pull request header
-   *  and list show it in the tooltip of their churn. A zero count is muted,
-   *  so it reads as absence rather than as data. */
   let { parts, total }: { parts: readonly ChangeBreakdownPart[]; total?: ChangeTotals } = $props();
 
   const shares = $derived(churnShares(parts));

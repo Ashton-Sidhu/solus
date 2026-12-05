@@ -49,7 +49,6 @@ export function parseProcessFacts(output: string, protectedPids: readonly number
     const pid = Number(match[1])
     facts.set(pid, { pid, parentPid: Number(match[2]), groupId: Number(match[3]), identity: match[4].trim(), name: basename(match[5].split(/\s+/)[0]), sessionId: null, terminalId: null, commandId: null, protected: protectedPids.includes(pid) || isAgentCommand(match[5]) || isInteractiveShell(match[5]) || Number(match[2]) === process.pid })
   }
-  // An ancestor of the host is never a stop target, even through a shell.
   let ancestor = process.pid
   const seen = new Set<number>()
   while (facts.has(ancestor) && !seen.has(ancestor)) {
@@ -70,7 +69,6 @@ export function parseWindowsProcesses(output: string): Map<number, ProcessFacts>
     const command = row.CommandLine ?? row.Name
     const agent = agentCommandName(command)
     if (agent === 'codex' || agent === 'claude') agents.set(row.ProcessId, agent === 'claude' ? 'claude-code' : agent)
-    // The terminal launch command carries these two non-secret attribution tags.
     const sessionId = /SOLUS_SESSION_ID\s*=\s*['"]([\w-]+)['"]/.exec(command)?.[1] ?? null
     const terminalId = /SOLUS_TERMINAL_ID\s*=\s*['"]([\w-]+)['"]/.exec(command)?.[1] ?? null
     const launchDirectory = /SOLUS_TERMINAL_CWD\s*=\s*'((?:[^']|'')*)'/.exec(command)?.[1].replace(/''/g, "'")
@@ -98,7 +96,6 @@ function attributeWindowsAgents(facts: Map<number, ProcessFacts>, agents: Map<nu
   }
 }
 
-/** Commands and environments stay on the host; only attribution tags survive. */
 export async function processFacts(): Promise<Map<number, ProcessFacts>> {
   if (process.platform === 'win32') {
     return parseWindowsProcesses(await runAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n="CreationDate";e={$_.CreationDate.ToString("o")}},Name,CommandLine | ConvertTo-Json -Compress'], process.cwd(), { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }))
@@ -140,7 +137,6 @@ function launchProvider(tag: string | null | undefined): LaunchProvider | undefi
 }
 
 function inheritProcessTags(facts: Map<number, ProcessFacts>, pids: number[]): void {
-  // A child can get its attribution from a tagged parent if its own environment was cleared.
   for (const pid of pids) {
     const fact = facts.get(pid)
     if (!fact || (fact.terminalId || (fact.sessionId && fact.provider))) continue

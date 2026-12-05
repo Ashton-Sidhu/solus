@@ -37,7 +37,6 @@ const LEGACY_COLUMNS: IssueColumn[] = [
   { id: 'closed', name: 'Closed', category: 'done' },
 ]
 
-/** The issues of one GitHub repository, grouped by its own states. */
 export class GitHubRepoSource implements TaskSourceAdapter {
   readonly kind = 'github-repo' as const
 
@@ -58,9 +57,6 @@ export class GitHubRepoSource implements TaskSourceAdapter {
       let state = start.state
       let cursor = start.cursor
       let nextCursor: string | null = null
-      // Four physical pages bound a click even if GitHub returns short pages.
-      // Each page asks for no more than the cap leaves, so no read cuts a page
-      // and its cursor never skips an issue.
       for (let pageIndex = 0; pageIndex < 4 && items.length < MAX_SOURCE_TASKS; pageIndex++) {
         const first = Math.min(GITHUB_PAGE_SIZE, MAX_SOURCE_TASKS - items.length)
         const res: ListIssuesResponse = await readGithubIssues(graphql, (queries) => graphql<ListIssuesResponse>(queries.listIssues, { owner, repo, states: [state], cursor, first }))
@@ -78,11 +74,6 @@ export class GitHubRepoSource implements TaskSourceAdapter {
     })
   }
 
-  /**
-   * The list holds only the most recent issues, so a search asks GitHub: a
-   * filter of the capped list would not find an older issue. A text search
-   * looks for one issue, which is as often a closed one.
-   */
   async search(source: IssueSource, query: string, involvement: TaskInvolvement = 'all'): Promise<ProviderTask[]> {
     const { owner, repo } = repoSource(source)
     return this.run('search_github_tasks', async ({ rest, graphql }) => {

@@ -12,9 +12,6 @@
   import { canCopyTablePng, copyMarkdownTable, copyTablePng, copyTableText } from "./lib/table-clipboard";
   import { rowsToCsv, rowsToMarkdown, tableRows } from "./lib/table-copy";
 
-  /** A reply's table scrolls sideways in its own box, so a wide table never
-   *  pushes past the prose column. Expanded, the cells wrap to fit the column;
-   *  collapsed, each row stays on one line and a long cell is cut short. */
   let { children }: { children?: Snippet } = $props();
 
   let table = $state<HTMLTableElement>();
@@ -69,8 +66,6 @@
   <div class="transcript-table-scroll">
     <table bind:this={table}>{@render children?.()}</table>
   </div>
-  <!-- Quiet until the table is hovered or focused; always shown on touch,
-       where there is no hover. -->
   <div
     class="my-2 flex items-center justify-between opacity-0 transition-opacity duration-150 select-none group-hover/table:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
   >

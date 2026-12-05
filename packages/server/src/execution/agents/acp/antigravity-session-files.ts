@@ -5,22 +5,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { ANTIGRAVITY_APP_DATA_DIR } from './antigravity-auth'
 import { managedPath } from './antigravity-turn-outcome'
 
-/**
- * agy's own files of one session (docs/plans/continue-on-another-host.md,
- * "Phase 0 results"): `antigravity-acp/conversations/<id>.db` and
- * `antigravity-acp/brain/<id>/`. Another profile with these files resumes the
- * session with `session/resume`, in another folder.
- */
 
 const SESSION_ID = /^[\w-]+$/
 const DATABASE_PATH = new RegExp(`^${ANTIGRAVITY_APP_DATA_DIR}/conversations/([\\w-]+)\\.db$`)
 
-/**
- * Copy the files of a session in `profile` into `outDir`, and answer them by
- * their path under the profile. The database is a consistent copy
- * (`VACUUM INTO`), read while agy can hold the session open. A profile without
- * the session gives none. `outDir` is replaced in one rename.
- */
 export async function exportAntigravitySession(profile: string, agentSessionId: string, outDir: string): Promise<Array<{ relativePath: string; path: string }>> {
   if (!SESSION_ID.test(agentSessionId)) return []
   const database = managedPath(profile, [ANTIGRAVITY_APP_DATA_DIR, 'conversations', `${agentSessionId}.db`], 'file')
@@ -54,12 +42,10 @@ export async function exportAntigravitySession(profile: string, agentSessionId: 
   }
 }
 
-/** The session that an exported file belongs to: the database names it. */
 export function antigravitySessionOfFile(relativePath: string): string | null {
   return DATABASE_PATH.exec(relativePath)?.[1] ?? null
 }
 
-/** Each regular file under `root`; a link is left out. */
 async function filesUnder(root: string): Promise<string[]> {
   const files: string[] = []
   for (const entry of await readdir(root, { withFileTypes: true })) {

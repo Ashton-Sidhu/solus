@@ -1,11 +1,6 @@
 const STATUS_SHOW_DELAY_MS = 400;
 const STATUS_MIN_VISIBLE_MS = 400;
 
-/**
- * A status shows only after it has stayed set for a moment, then stays shown
- * for a minimum time so a quick flicker never flashes on screen.
- * `deadlinePassed` tells whether `delayedStatusDeadline(state)` has been reached.
- */
 export type DelayedStatusState<A> =
   | { readonly phase: "idle"; readonly key: string }
   | { readonly phase: "pending"; readonly key: string; readonly showAt: number }
@@ -18,17 +13,11 @@ export type DelayedStatusState<A> =
 
 export interface DelayedStatusInput<A> {
   readonly key: string;
-  /** Compared by identity, so use strings or other stable values. */
   readonly value: A | null;
   readonly deadlinePassed: boolean;
   readonly showDelayMs?: number | undefined;
 }
 
-/**
- * Returns `state` itself when nothing changes, so it can run on every render.
- * `now` is read only to stamp a new deadline; it is a function so a memoizing
- * caller (the React Compiler) cannot cache a stale clock reading.
- */
 export function stepDelayedStatus<A>(
   state: DelayedStatusState<A> | null,
   { key, value, deadlinePassed, showDelayMs = STATUS_SHOW_DELAY_MS }: DelayedStatusInput<A>,

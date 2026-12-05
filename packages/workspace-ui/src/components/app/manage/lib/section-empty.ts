@@ -3,27 +3,15 @@ import { Rocket, Users } from '@lucide/svelte'
 import type { AppSummary } from '@solus/contracts/apps'
 import { manageSectionIcon } from '../../lib/app-manage'
 
-/**
- * The empty state of each Manage section (Paper "Empty states · every
- * section"): what will show here and one way to get it. `ManageSectionState`
- * draws it on `PageEmpty`.
- */
 
-/**
- * One way to fill a section. `ask` opens a new chat that asks an agent to add
- * the thing it names to the app; `askChange` opens one that changes the app.
- * The chat is a draft: nothing runs until the person sends it.
- */
 export type ManageEmptyAction =
   | { label: string; run: () => void; secondary?: boolean }
   | { label: string; ask: string; secondary?: boolean }
   | { label: string; askChange: true; secondary?: boolean }
 
 export interface ManageEmpty {
-  /** Absent when filters hide every row: nothing is missing, so there is no medallion. */
   icon?: Component
   title: string
-  /** Plain text. A part in backticks is code: `app.ts`. */
   description: string
   actions?: ManageEmptyAction[]
 }
@@ -36,7 +24,6 @@ export const OVERVIEW_EMPTY: ManageEmpty = {
   description: 'Deploy a version to start the app. Its calls, runs, and schedules show here.',
 }
 
-/** The title of an Activity log with no call in its range: the range is the reason. */
 export function activityEmptyTitle(range: 'hour' | 'day' | 'week' | 'all'): string {
   if (range === 'all') return 'No calls yet'
   return `No calls in the last ${range === 'hour' ? 'hour' : range === 'day' ? '24 hours' : '7 days'}`
@@ -55,10 +42,6 @@ export const WORKFLOWS_EMPTY: ManageEmpty = {
   actions: [{ label: ASK, ask: 'a workflow' }],
 }
 
-/**
- * The Runs list of Workflows has three empty states: a filter hides every run,
- * the app's workflows did not run yet, or the app declares none.
- */
 export function workflowsEmpty(isFiltered: boolean, declaresWorkflows: boolean, clearFilter: () => void): ManageEmpty {
   if (isFiltered) return { title: 'No runs match', description: 'No run is in this state.', actions: [{ label: 'Clear filter', run: clearFilter, secondary: true }] }
   if (declaresWorkflows) return { icon: WORKFLOWS_EMPTY.icon, title: 'No runs yet', description: 'A run of a workflow shows here when it starts.' }
@@ -132,17 +115,14 @@ export const FILES_EMPTY: ManageEmpty = {
   description: 'Files you upload and files the app writes show here. Drop files anywhere on this page.',
 }
 
-/** The prompt of a new chat that asks an agent to add a thing to the app, so it changes the app with the app tools. */
 export function appAddPrompt(app: Pick<AppSummary, 'name' | 'slug'>, thing: string): string {
   return `Add ${thing} to the app ${app.name} (${app.slug}). Change it with checkout_app, save_app, and deploy_app.`
 }
 
-/** The prompt of a new chat that changes the app. */
 export function appChangePrompt(app: Pick<AppSummary, 'name' | 'slug'>): string {
   return `Change the app ${app.name} (${app.slug}) with checkout_app, save_app, and deploy_app.`
 }
 
-/** The description split into text and code: a part in backticks is code. */
 export function emptyDescriptionParts(description: string): { text: string; isCode: boolean }[] {
   return description
     .split('`')
@@ -150,7 +130,6 @@ export function emptyDescriptionParts(description: string): { text: string; isCo
     .filter((part) => part.text.length > 0)
 }
 
-/** The title of a section whose read failed: the host did not answer, or it answered with an error. */
 export function sectionErrorTitle(hostLabel: string, isHostUnreachable: boolean): string {
   return isHostUnreachable ? `${hostLabel} did not answer` : 'This section did not load'
 }

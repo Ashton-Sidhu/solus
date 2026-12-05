@@ -3,20 +3,11 @@ import { request as httpRequest, type IncomingMessage } from 'node:http'
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const MAX_REDIRECTS = 10
 
-/**
- * `fetch` for `gh config http_unix_socket`: `gh` signs in with a placeholder
- * token and a local proxy on that socket swaps in the real one. Every request
- * goes over the socket as plain HTTP with the API host in the Host header,
- * so nothing reaches GitHub directly. A redirect is followed on the same origin
- * only. A redirect to another origin is returned as it is: the proxy can only
- * sign requests for the API host.
- */
 export function unixSocketFetch(socketPath: string): typeof fetch {
   const socketFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     if (input instanceof Request) throw new Error('GitHub socket fetch takes a URL, not a Request')
     let url = new URL(String(input))
     let method = (init?.method ?? 'GET').toUpperCase()
-    // A Response reads every body form fetch accepts into bytes.
     let body: Buffer | null = init?.body == null ? null : Buffer.from(await new Response(init.body).arrayBuffer())
     const headers = new Headers(init?.headers)
     for (let redirects = 0; ; redirects++) {
@@ -34,8 +25,6 @@ export function unixSocketFetch(socketPath: string): typeof fetch {
       url = destination
     }
   }
-  // SAFETY: Octokit calls only the (input, init) signature; Bun's `fetch` type
-  // adds a `preconnect` member that no GitHub client reads.
   return socketFetch as typeof fetch
 }
 

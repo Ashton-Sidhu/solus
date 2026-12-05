@@ -14,12 +14,6 @@ import { sessionIdOfThread } from '../../../data/sessions/session-lineage'
 export const PLAN_LIST_TTL = 60_000
 export const _planListCache = new MemoryCache<string, PlanDescriptor[]>({ ttlMs: PLAN_LIST_TTL, maxEntries: 64 })
 
-/**
- * In-flight cold plan scans keyed by cache key, mirroring _sessionScanInFlight.
- * Concurrent clients can both fire `listPlans`; without deduping they each walk
- * every project's transcripts at once. Sharing one scan lets the
- * second caller await the same promise. Entries are removed when the scan settles.
- */
 export const _planScanInFlight = new Map<string, Promise<PlanDescriptor[]>>()
 const MAX_CONCURRENT_PLAN_SCANS = 8
 const stringSchema = z.string()
@@ -38,9 +32,7 @@ export type DerivedStatus = 'pending' | 'accepted' | 'rejected'
 
 export interface ScannedPlan {
   planToolUseId: string
-  /** The session the plan belongs to (docs/plans/session-identity.md). */
   sessionId: string
-  /** The thread whose transcript holds it. */
   threadId: string
   projectPath: string
   cwd: string
@@ -52,20 +44,10 @@ export interface ScannedPlan {
   derivedStatus: DerivedStatus
 }
 
-/**
- * What one transcript's scan has found so far, and how far it read. A file
- * grows at its end while a turn streams, so the next scan goes on from
- * `offset`: the plans found before keep their entry here, a plan still
- * `pending` takes its status from a tool result that arrives later, and the
- * bytes before the offset are never read again.
- */
 interface PlanScan {
-  /** The end of the last complete line read. */
   offset: number
-  /** The file's first `cwd`, which every plan of the file is placed in. */
   resolvedCwd: string | null
   seenIds: Set<string>
-  /** The plans found, by tool-use id, in the order found. */
   plans: Map<string, ScannedPlan>
 }
 const _planFileCache = new Map<string, PlanScan>()
@@ -79,12 +61,6 @@ function classifyToolResult(content: string, isError: boolean): DerivedStatus | 
   return 'pending'
 }
 
-/**
- * The complete lines of a file from `offset` to `end`, each with the offset
- * after its newline. A last line with no newline yet is the agent's current
- * write; it is left for the next scan. An unreadable file (another user's)
- * yields nothing: it never crashes the server.
- */
 async function* readLinesFrom(filePath: string, offset: number, end: number): AsyncGenerator<{ line: string; endOffset: number }> {
   let file: FileHandle
   try {
@@ -112,7 +88,6 @@ async function* readLinesFrom(filePath: string, offset: number, end: number): As
       position += bytesRead
     }
   } catch {
-    // A read that fails midway keeps what was scanned; the next scan goes on from there.
   } finally {
     await file.close()
   }
@@ -126,13 +101,10 @@ export async function scanPlanFile(
 ): Promise<ScannedPlan[]> {
   const stat = await fsStat(filePath)
   let scan = _planFileCache.get(filePath)
-  // A file that shrank was written anew; the scan starts over.
   if (!scan || stat.size < scan.offset) {
     scan = { offset: 0, resolvedCwd: null, seenIds: new Set(), plans: new Map() }
     _planFileCache.set(filePath, scan)
   }
-  // The file's plans are kept; their session is read now, because the thread
-  // may have joined a session since the file was read.
   if (stat.size === scan.offset || stat.size < 100) return inSession([...scan.plans.values()])
 
   const place = { threadId, encodedPath, fallbackCwd, mtime: stat.mtime.getTime() }
@@ -146,7 +118,6 @@ export async function scanPlanFile(
   return inSession([...scan.plans.values()])
 }
 
-/** Where a file's plans belong, and the time a line without one gets. */
 interface PlanPlace {
   threadId: string
   encodedPath: string
@@ -154,7 +125,6 @@ interface PlanPlace {
   mtime: number
 }
 
-/** One transcript line into the scan: a plan the assistant proposed, or the result that settled one. */
 function scanLine(scan: PlanScan, obj: any, place: PlanPlace): void {
   if (!scan.resolvedCwd && obj.cwd) scan.resolvedCwd = obj.cwd
   const content = obj.message?.content

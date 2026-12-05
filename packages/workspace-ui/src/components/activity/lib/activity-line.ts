@@ -11,18 +11,11 @@ import {
 } from '../../presence/lib/actor-name'
 import { CATEGORY_META, TASK_CATEGORIES } from '../../tasks/lib/tasks-api'
 
-/**
- * One activity as one sentence (plans/012 §5): who did it, then what they did.
- * `person` is the doer to draw as a user chip — a person other than the reader;
- * otherwise `who` names them in words ("You", "Solus agent", "Solus"). `text` is
- * the whole sentence for plain readers.
- */
 export interface ActivityLine {
   person: User | null
   who: string
   predicate: string
   text: string
-  /** The glyph for the task feed's disc: an SVG path on a 14px box. */
   glyph: string
 }
 
@@ -33,7 +26,6 @@ const GLYPHS = {
   clock: 'M7 12.6A5.6 5.6 0 107 1.4a5.6 5.6 0 000 11.2M7 4.4V7l2 1.2',
 } as const
 
-/** `self` is the reader on the subject's host: "you" names only them. */
 export function activityLine(activity: Activity, self: UserId | null): ActivityLine {
   const name = attributionName(activity.by, self)
   const who = name.charAt(0).toUpperCase() + name.slice(1)
@@ -41,8 +33,6 @@ export function activityLine(activity: Activity, self: UserId | null): ActivityL
   const line = (predicate: string, glyph: string = GLYPHS.arrow): ActivityLine => ({ person, who, predicate, text: `${who} ${predicate}`, glyph })
   if (activity.kind === 'task_changed') return taskLine(activity, line)
   const divider = dividerPredicate(activity)
-  // A divider reads as the thread's own news ("Forked from …"), as it always
-  // did; it names the doer only when that is someone other than the reader.
   if (divider && !person) {
     const predicate = divider.charAt(0).toUpperCase() + divider.slice(1)
     return { person, who: '', predicate, text: predicate, glyph: GLYPHS.arrow }
@@ -50,17 +40,10 @@ export function activityLine(activity: Activity, self: UserId | null): ActivityL
   return line(divider ?? sessionPredicate(activity, self) ?? subjectPredicate(activity, self))
 }
 
-/**
- * A fork, a move into a worktree, an agent switch, a plan accepted into a
- * fresh agent session, or a codebase that the host made for the session is a
- * statement about the thread itself: it opens a turn
- * rather than sitting in one, and every reader sees it, the one who did it too.
- */
 export function dividesThread(activity: Activity): boolean {
   return dividerPredicate(activity) !== null
 }
 
-/** The words before a divider's title (a session, a branch, a plan, an agent, a codebase). */
 function dividerPredicate(activity: Activity): string | null {
   switch (activity.kind) {
     case 'forked': return activity.midRun ? 'forked mid-run from' : 'forked from'
@@ -73,7 +56,6 @@ function dividerPredicate(activity: Activity): string | null {
   }
 }
 
-/** What was done to a session; null for a kind any subject can have. */
 function sessionPredicate(activity: Activity, self: UserId | null): string | null {
   switch (activity.kind) {
     case 'mcp_app': return `opened ${activity.app.title}`
@@ -91,12 +73,7 @@ function sessionPredicate(activity: Activity, self: UserId | null): string | nul
   }
 }
 
-/**
- * What a permission asked for, in words. A Claude permission is recorded by its
- * tool; a Codex one by its request method (`item/commandExecution/requestApproval`).
- */
 function permissionSubject(tool: string): string {
-  // A plan is approved through its permission; its card holds the plan itself.
   if (tool === 'ExitPlanMode') return 'the plan'
   if (tool === 'item/commandExecution/requestApproval') return 'a command'
   if (tool === 'item/fileChange/requestApproval') return 'a file change'
@@ -111,7 +88,6 @@ function worktreeOfferPredicate(decision: 'switched' | 'kept' | 'failed'): strin
   return "could not switch to the agent's worktree"
 }
 
-/** What was done to any subject: a rename, a share, a mention. */
 function subjectPredicate(activity: Activity, self: UserId | null): string {
   const subject = activity.subject.kind
   switch (activity.kind) {
@@ -137,23 +113,12 @@ function taskLine(
     case 'labels_changed': return line(labelsChangedPredicate(activity.from, activity.to))
     case 'linked': return line(`linked ${target}`, GLYPHS.link)
     case 'unlinked': return line(`unlinked ${target}`, GLYPHS.link)
-    // A session starting is the task's own news: it names no one.
     case 'session_started': return { person: null, who: '', predicate: 'Session started', text: 'Session started', glyph: GLYPHS.clock }
   }
 }
 
-/**
- * Whether a session activity is drawn as a row of its own for this reader. A
- * stop always is: the turn's end absorbs it and names who stopped. So is a
- * divider (`dividesThread`), which is the thread's own news. Anything
- * else a person did shows only when that person is not the reader, so a
- * session where the reader acts alone stays quiet (plan 004 D2) and a missing
- * reader never reads as "you".
- */
 export function showsActivity(activity: Activity, self: UserId | null): boolean {
-  // A card the conversation shows to each reader, like a capture before the host kept it.
   if (activity.kind === 'mcp_app' || activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') return true
-  // No longer recorded: the refused client shows the connect card instead.
   if (activity.kind === 'seat_needed') return false
   if (activity.kind === 'stopped' || dividesThread(activity)) return true
   if (activity.by.kind !== 'user') return true
@@ -162,9 +127,6 @@ export function showsActivity(activity: Activity, self: UserId | null): boolean 
 
 const labelSnapshotSchema = z.array(z.string())
 
-/** Decode the JSON snapshot a label change carries. Null when the row has none
- *  or it is not a list of names: this runs on a render path, so a bad row has
- *  to read as a plain "changed the labels" rather than take the page down. */
 function labelSnapshot(value: string | null | undefined): string[] | null {
   if (value == null) return null
   try {
@@ -187,8 +149,6 @@ function labelsChangedPredicate(fromValue: string | null | undefined, toValue: s
   return labelChangeText('', added, removed).trimStart()
 }
 
-/** A status category reads as its label. Each other value is the provider's
- *  own name of a column or a state, and shows as it is. */
 function statusName(status: string | null | undefined): string {
   if (!status) return 'unknown'
   const category = TASK_CATEGORIES.find((candidate) => candidate === status)

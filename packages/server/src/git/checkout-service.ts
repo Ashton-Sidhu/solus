@@ -15,8 +15,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('CheckoutService', 'checkout-service.ts')
 
-/** Owns checkout identity independently of sessions and providers. Git is the
- * durable source; snapshots reconcile it after reconnect or host restart. */
 export class CheckoutService {
   readonly generation = randomUUID()
   private revision = 0
@@ -51,7 +49,6 @@ export class CheckoutService {
 
   get(cwd: string): CheckoutState | undefined { return this.states.get(resolveHomePath(cwd)) }
 
-  /** Client/session attachment is a hint only; it cannot overwrite known state. */
   attach(cwd: string, checkout: GitCheckout): GitCheckout {
     cwd = resolveHomePath(cwd)
     const current = this.states.get(cwd)
@@ -67,12 +64,10 @@ export class CheckoutService {
     return this.commit(checkout.worktreePath!, checkout, 'created').checkout!
   }
 
-  /** `preferences` are the person's: their writing model names the branch. */
   async name(cwd: string, prompt: string, dispatcher: AgentDispatcher, seatFor: SeatResolver | undefined, preferences: ExecutionPreferences | undefined, organizationId: string): Promise<void> {
     cwd = resolveHomePath(cwd)
     const branch = this.get(cwd)?.checkout?.branch
     if (!branch) return
-    // Ask the model only when the naming the worktree was created with will use its answer.
     const namer = await capturedWorktreeBranchNamer(cwd, branch) ?? await resolveWorktreeBranchNamer(cwd, preferences?.worktreeBranchNaming)
     if (!temporaryWorktreeBranchId(branch, namer)) return
     try {
@@ -85,7 +80,6 @@ export class CheckoutService {
 
   async ensureBranch(projectRoot: string, branch: string): Promise<GitCheckout> {
     const checkout = await ensureBranchWorktree(resolveHomePath(projectRoot), branch)
-    // The checkout that already holds the branch keeps the state it has.
     if (!checkout.worktreePath) return checkout
     return this.commit(checkout.worktreePath, checkout, 'observed').checkout!
   }
@@ -115,7 +109,6 @@ export class CheckoutService {
     if (!checkout) return null
     const state = this.commit(cwd, { ...checkout, branch }, 'renamed', { previousBranch, branch, at: Date.now() })
     log.info('worktree_branch_renamed', { cwd, ...state.lastRename, revision: state.revision })
-    // A scan started before the mutation must not put its old identity back.
     await this.refresh(cwd)
     return state
   }
@@ -147,8 +140,6 @@ export class CheckoutService {
   }
 
   async snapshot(paths: string[]): Promise<CheckoutSnapshot> {
-    // Re-read known paths too: a rename while all clients were disconnected is
-    // still visible when the first client returns.
     for (const cwd of new Set(paths.length ? paths.map(resolveHomePath) : this.states.keys())) await this.refresh(cwd)
     return { generation: this.generation, revision: this.revision, states: structuredClone([...this.states.values()]) }
   }
@@ -184,8 +175,6 @@ export class CheckoutService {
   private commit(cwd: string, checkout: GitCheckout | null, cause: CheckoutChange['cause'], lastRename?: CheckoutState['lastRename']): CheckoutState {
     const previous = this.states.get(cwd)
     if (previous && sameGitCheckout(previous.checkout, checkout) && !lastRename) return previous
-    // Existing run inputs can hold this canonical object while startup awaits.
-    // Update it in place; sessions do not maintain separate branch copies.
     if (previous?.checkout && checkout) {
       Object.assign(previous.checkout, checkout)
       if (!checkout.detachedHeadSha) delete previous.checkout.detachedHeadSha

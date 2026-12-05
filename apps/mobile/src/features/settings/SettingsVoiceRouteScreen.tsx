@@ -143,7 +143,6 @@ function EnvironmentChoice({
 }: {
   environment: EnvironmentPresentation;
   selected: boolean;
-  /** Called instead of a local grant when the environment only offers cloud transcription. */
   onCloudOnly: () => void;
 }) {
   const gt = useGT();
@@ -180,7 +179,6 @@ function EnvironmentChoice({
   );
 }
 
-/** How the selected environment transcribes: its own model or a cloud provider. */
 function EnvironmentMethodSection({
   environment,
   grant,
@@ -204,7 +202,6 @@ function EnvironmentMethodSection({
         environmentId={id}
         label={environment.label}
         selected={destination?.kind === "environment"}
-        // The user already agreed to send audio to this environment.
         onSelect={() => saveDestination(id)}
       />
       {cloudCapable ? (
@@ -230,9 +227,7 @@ export function SettingsVoiceRouteScreen() {
         (environment) => environment.environmentId === grant.destination.environmentId,
       )
     : undefined;
-  // An environment whose cloud sheet is open; it may not hold the grant yet.
   const [cloudSheet, setCloudSheet] = useState<EnvironmentId | null>(null);
-  // A sheet whose environment lost cloud transcription is gone, so its pending choice is too.
   const sheetEnvironment = environments.find(
     (environment) =>
       environment.environmentId === cloudSheet &&
@@ -251,10 +246,8 @@ export function SettingsVoiceRouteScreen() {
     null,
   );
   const [rowHeight, setRowHeight] = useState(0);
-  // Each drop remounts the rows so the new order and the cleared offsets land in one frame.
   const [drops, setDrops] = useState(0);
 
-  // Transforms apply to the stored order, so a device recorded meanwhile is kept.
   const move = (key: string, steps: number) => {
     void savePreferences({
       transform: (current) => {
@@ -442,7 +435,6 @@ function MicrophoneRow(props: {
     zIndex: lifted ? 1 : 0,
   }));
   const row = (
-    // Opaque so the swipe actions stay hidden until the row slides over them.
     <View className="flex-row items-center bg-grouped-card">
       <View
         accessible

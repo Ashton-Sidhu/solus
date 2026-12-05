@@ -1,8 +1,7 @@
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { isConnectOnboardingOptedOut } from "./connectOnboardingOptOut";
 
-// Sign-in happens in its own modal; give its session-state transition a beat to
-// settle before presenting another formSheet on top.
+
 const PRESENT_ONBOARDING_DELAY_MS = 600;
 
 interface PendingRequest {
@@ -10,7 +9,6 @@ interface PendingRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-// Retain the account id so sign-out cannot present onboarding for the wrong account.
 let pending: PendingRequest | null = null;
 
 export function requestConnectOnboarding(accountId: string): void {
@@ -20,14 +18,11 @@ export function requestConnectOnboarding(accountId: string): void {
     timer: setTimeout(() => {
       void (async () => {
         const optedOut = await isConnectOnboardingOptedOut(accountId).catch(() => false);
-        // A sign-out or a newer sign-in may have replaced this request while
-        // the opt-out read was in flight.
         if (pending !== request) return;
         if (optedOut) {
           pending = null;
           return;
         }
-        // Stays pending until navigation is ready, so a sign-out meanwhile still cancels it.
         whenRootNavigationReady(() => {
           if (pending !== request) return;
           pending = null;

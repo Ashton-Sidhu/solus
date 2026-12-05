@@ -8,8 +8,6 @@ interface Held {
   watch: HostResourceWatch
 }
 
-/** What the Resources tab shows of each host. A host's watch runs only while a
- *  surface holds it, so a closed page costs the host nothing. */
 class HostResourcesStore {
   readonly #views = new SvelteMap<string, HostResourceView>()
   readonly #held = new Map<string, Held>()
@@ -18,7 +16,6 @@ class HostResourcesStore {
     return this.#views.get(serverId) ?? EMPTY_HOST_RESOURCE_VIEW
   }
 
-  /** Hold the host's watch. Call the result to let it go. */
   retain(serverId: string): () => void {
     let held = this.#held.get(serverId)
     if (!held) {

@@ -42,25 +42,17 @@
   const limitWindow = $derived(formatLimitWindow(rateLimitInfo?.rateLimitType));
 
   const isVisible = $derived(needsRateLimitDecision(sess));
-  // The decision is an editor's; a member who may only read sees the limit.
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
   let now = $state(Date.now());
   const secondsLeft = $derived(
     resetsAt ? Math.max(0, Math.ceil(resetsAt - now / 1000)) : 0,
   );
-  // The countdown is the card's only graphic, and it is set in type, not
-  // drawn — so it needs a fixed-width clock face, not a prose duration.
   const clockFace = $derived(formatClock(secondsLeft));
   const releaseClock = $derived(resetsAt ? formatReleaseTime(resetsAt) : "");
-  // A window that reopens while the card is still asking does not answer it:
-  // the held prompt stays held. Saying 00:00 would report a countdown still
-  // running, so the clock face states the fact it arrived at instead.
   const hasReopened = $derived(!!resetsAt && secondsLeft <= 0);
 
   const sidebarStore = getSessionSidebarStore();
-  // Only a session's own row can be snoozed; a task's session never is alone.
   const sessionRow = $derived(sidebarStore.allRows.find((row) => row.key === tabId));
-  // Offered only when the provider said when the window reopens.
   const snoozeUntil = $derived(
     sessionRow && sidebarStore.canShelve(sessionRow) && resetsAt
       ? limitResetSnoozeUntil(resetsAt * 1000, now)
@@ -114,9 +106,6 @@
 </script>
 
 {#if isVisible}
-  <!-- §11 — nothing has been decided yet, so this gets the attention shell:
-       what stopped, until when, and the three ways out. The card leaves once
-       the user decides, so it has no resolved line. -->
   <AttentionCard
     title={limitTitle(limitWindow, rateLimitInfo?.turnAuthor, sess ? presenceStore.currentUserId(runHost(sess.run)) : null)}
     type={hasReopened ? "window open" : "rate limited"}
@@ -124,8 +113,6 @@
   >
     {#snippet icon()}<ClockIcon />{/snippet}
 
-    <!-- No reset means no countdown. A clock reading 00:00 would say the window
-         opens now, which is the one thing we do not know. -->
     {#snippet rail()}
       {#if releaseClock}
         <span>{releaseClock}</span>
@@ -141,8 +128,6 @@
         <StopIcon size={13} />
         Stop &amp; discard
       </TranscriptCardAction>
-      <!-- Queuing means "send it when the window opens". Once it has, the
-           button would be a second Send now under a waiting label. -->
       {#if snoozeUntil}
         <TranscriptCardAction kind="ghost" onclick={handleSnooze}>
           <MoonIcon size={13} />

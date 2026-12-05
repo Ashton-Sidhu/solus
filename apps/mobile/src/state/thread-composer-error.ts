@@ -7,7 +7,6 @@ interface ThreadComposerError {
   readonly messageId: string | null;
 }
 
-/** Draining can fail after navigation away; retain errors per thread until dismissed, retried, or delivered. */
 export const threadComposerErrorsAtom = Atom.make<Readonly<Record<string, ThreadComposerError>>>(
   {},
 ).pipe(Atom.keepAlive, Atom.withLabel("mobile:thread-composer-errors"));

@@ -64,9 +64,6 @@
     class="border-0 bg-transparent px-0 [&_.cm-content]:![min-height:5.5rem] [&_.cm-content]:![padding:0] [&_.cm-content]:![font-weight:400]"
   />
   {#if comments}{@render comments()}{/if}
-  <!-- One neutral submit button names the verdict. With more than one
-       verdict it is a split button: its menu picks the verdict and says why
-       a locked one is locked. Only the verdict icons carry color. -->
   <footer class="flex items-center gap-2">
     <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground" aria-live="polite">
       {#if tooLong}

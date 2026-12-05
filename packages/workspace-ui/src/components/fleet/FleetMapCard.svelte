@@ -6,35 +6,17 @@
   import HostStateIcon from "./HostStateIcon.svelte";
   import { CARD_HEIGHT, toneOf, type FleetMachine, type Point } from "./lib/fleet-model";
 
-  /** One host as a card on the map: its OS logo in a CPU ring, its name, its
-   *  state as an icon, and its latency. `at` is the card's center and `width` its
-   *  width, both in percent of the map. `data-host-id` names the host to the
-   *  map's context menu, its keys, and a drop. A click selects it, a click on the
-   *  selected card opens it, and Shift-click adds it to the hosts picked for an
-   *  introduction. The
-   *  outline repeats its state without color: dashed when it does not answer,
-   *  dotted while it reconnects. A host with a release to install shows the
-   *  update icon beside its name. While Solus updates it, the ring fills with
-   *  the update and the line under the name says the step, and the outline
-   *  stays calm: the restart takes the host away on purpose. The handle beside a host of yours drags onto
-   *  another host to introduce the two. */
   interface Props {
     machine: FleetMachine;
     at: Point;
     width: number;
-    /** Find names other hosts. */
     isDimmed: boolean;
-    /** Another host is selected or pointed at, and this one is not next to it. A picked or selected host never steps back, so its outline stays clear. */
     isFaded: boolean;
     isSelected: boolean;
     isPicked: boolean;
-    /** The one host of the map that Tab reaches. */
     isCurrent: boolean;
-    /** A host of yours that this device can introduce: it shows the handle. */
     canIntroduce: boolean;
-    /** While a handle is dragged over it: whether the drop would introduce. */
     dropState: "ok" | "no" | null;
-    /** Its handle is being dragged: the handle stays, and a ring marks where the line starts. */
     isDragSource: boolean;
     onPoint: (serverId: string | null) => void;
     onSelect: (serverId: string, isAdding: boolean) => void;
@@ -44,7 +26,6 @@
 
   let { machine, at, width, isDimmed, isFaded, isSelected, isPicked, isCurrent, canIntroduce, dropState, isDragSource, onPoint, onSelect, onStart, onHandleDown }: Props = $props();
 
-  // An update restarts the host; that is not a problem to show.
   const tone = $derived(machine.update ? "ok" : toneOf(machine.state));
   const stateLabel = $derived(machine.update ? serverUpdateStepLine(machine.update) : machine.problem?.label ?? machine.state);
 </script>
@@ -112,7 +93,6 @@
     </div>
   </div>
   {#if canIntroduce}
-    <!-- The handle sits on the outer edge, where the lines between your hosts arrive. The keyboard uses the host's menu instead. -->
     <button
       type="button"
       tabindex="-1"

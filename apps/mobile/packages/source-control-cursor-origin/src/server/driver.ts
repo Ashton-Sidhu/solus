@@ -1,9 +1,3 @@
-/**
- * The Cursor Origin driver: repository operations, discovery, and pull requests through Origin's
- * REST API, signed in with the `origin` CLI's session.
- *
- * @module source-control-cursor-origin/server/driver
- */
 import {
   defineSourceControlDriver,
   withOwnServices,

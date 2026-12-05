@@ -19,18 +19,14 @@ import {
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
-/** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
   ref: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
   value: ModelSelection,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
-  // Its own object, so an older reply for an equal pick cannot release this one.
   const modelSelection = { ...value };
   updateComposerDraftSettings(threadKey, { modelSelection });
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
-  // Another instance replaces the live session, which may hold an open question; that pick
-  // still waits for a sent message.
   if (
     thread?.modelSelection.instanceId !== modelSelection.instanceId ||
     !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
@@ -43,7 +39,6 @@ export function selectThreadModel(
     { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // Released on the reply, so a later change from another client shows.
     if (result._tag === "Success") {
       releaseComposerDraftModelSelection(threadKey, modelSelection);
     } else {

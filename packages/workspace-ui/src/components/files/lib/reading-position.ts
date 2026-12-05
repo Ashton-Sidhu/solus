@@ -24,7 +24,6 @@ export async function readPositionedFile(
   return restored.ok ? restored : initial
 }
 
-/** Restore once the scroll area has content and is visible. A line citation takes precedence. */
 export function rememberReadingPosition(element: HTMLElement, key: string, hasLine = false) {
   const previous = hasLine ? undefined : offsets.get(key)
   let restored = previous === undefined
@@ -49,7 +48,6 @@ export function rememberReadingPosition(element: HTMLElement, key: string, hasLi
 }
 
 
-/** The rendered Markdown editor lays out after its containing surface mounts. */
 export function rememberMarkdownPosition(wrapper: HTMLElement, key: string | undefined) {
   const editor = wrapper.querySelector<HTMLElement>('.markdown-file-document-editor')
   if (!key || !editor) return

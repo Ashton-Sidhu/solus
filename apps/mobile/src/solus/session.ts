@@ -1,12 +1,14 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,
+  IssueTrackerKind,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   RunId,
   RuntimeRequestId,
   type RuntimeMode,
+  type ThreadIssueLink,
   type ThreadPullRequestLink,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -18,6 +20,8 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from "@solus/contracts/types";
+import { providerDefaultModel } from "@solus/contracts/provider-model-settings";
+import type { SessionIssueLink } from "@solus/contracts/task-types";
 
 export type SessionRow = Pick<
   SessionRecord,
@@ -36,6 +40,7 @@ export type SessionRow = Pick<
   | "view"
   | "state"
   | "pullRequests"
+  | "issues"
   | "hasPendingQuestion"
   | "execution"
   | "status"
@@ -48,6 +53,30 @@ interface SessionActivity {
   viewedAt?: number | null;
   pendingQuestion?: boolean | undefined;
   projectPath?: string | undefined;
+}
+
+export function sessionIssueLinks(links: readonly SessionIssueLink[], projectId: ProjectId): ThreadIssueLink[] {
+  return links.flatMap((link) => {
+    const url = link.url && URL.canParse(link.url) ? new URL(link.url) : null;
+    if (!url) return [];
+    const github = link.providerId === "github" ? url.pathname.match(/^\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)\/?$/) : null;
+    const scope = github?.[1] ?? link.providerId;
+    const key = github?.[2] ?? link.reference;
+    if (!key) return [];
+    const displayKey = github ? "#" + key : key;
+    return [{
+      tracker: IssueTrackerKind.make(link.providerId),
+      host: url.host,
+      scope,
+      key,
+      projectId,
+      url: url.toString(),
+      source: link.source === "agent" ? "agent" : "manual",
+      linkedAt: new Date(link.linkedAt).toISOString(),
+      displayKey,
+      title: link.title || displayKey,
+    }];
+  });
 }
 
 export function toRuntimeMode(mode: PermissionMode): RuntimeMode {
@@ -100,20 +129,26 @@ export function sessionShell(
       : live === "awaiting_input" || question
         ? "user_input"
         : null;
+  const projectId = ProjectId.make(
+    activity?.projectPath || record.projectRoot || record.projectPath || "~",
+  );
+  const issues = record.issues?.length ? sessionIssueLinks(record.issues, projectId) : [];
   return {
     id,
-    projectId: ProjectId.make(
-      activity?.projectPath || record.projectRoot || record.projectPath || "~",
-    ),
+    projectId,
     title: record.customTitle || record.title || "New session",
     providerInstanceId: instanceId,
     ...(record.earlierProviders && {
       providerInstanceHistory: record.earlierProviders.map(toProviderInstanceId),
     }),
-    modelSelection: { instanceId, model: record.model || "auto" },
+    modelSelection: {
+      instanceId,
+      model: record.model && record.model !== "auto" ? record.model : providerDefaultModel(record.provider) ?? "auto",
+    },
     runtimeMode: toRuntimeMode(mode),
     interactionMode: "default",
     ...(activity?.pullRequests && { pullRequests: activity.pullRequests }),
+    ...(issues.length > 0 && { issues }),
     branch: record.branch,
     worktreePath: record.isWorktree ? record.cwd : null,
     activeProviderThreadId: null,

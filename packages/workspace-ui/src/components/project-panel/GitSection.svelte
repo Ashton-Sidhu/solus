@@ -35,6 +35,7 @@
   } from "../review/review-guide.store.svelte";
   import { showBranchReviewGuide } from "../review/lib/branch-guide-tracker.svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
+  import { Skeleton } from "../ui/skeleton";
   import BranchRow from "./BranchRow.svelte";
   import MenuRow, {
     type ActionRowIcon,
@@ -68,22 +69,15 @@
   } from "../../contexts/prs/session-pull-requests.store.svelte";
   import CommitComposer from "./commit-composer/CommitComposer.svelte";
   import LinkedPullRequestRows from "./LinkedPullRequestRows.svelte";
+  import LinkedIssueRows from "./LinkedIssueRows.svelte";
   import type { SessionFolderPlace } from "../../contexts/git/session-environment.store.svelte";
   import PublishRepositoryDialog from "./publish-repository/PublishRepositoryDialog.svelte";
 
   interface Props {
-    /** The tab or draft whose run this section describes — see `ProjectPanel`. */
     sourceId: string;
-    /** Hidden mounted tabs and a closed project panel must not poll the host. */
     active: boolean;
-    /** The person's hidden panel items. A hidden row unmounts. */
     hiddenItems: readonly string[];
-    /** A session folder that this section works in, in place of the working
-     *  directory of the run: the repository that the person chose in the Git
-     *  card (docs/plans/codebases.md §8). Each action is aimed at the folder,
-     *  and no result moves the run of the tab. */
     folder?: SessionFolderPlace | null;
-    /** Open the changes of this section's checkout. The default is the review of the run. */
     onOpenChanges?: () => void;
   }
   let { sourceId, active, hiddenItems, folder = null, onOpenChanges }: Props = $props();
@@ -108,11 +102,7 @@
   );
   const changes = $derived(changesRow(status));
   const actions = $derived(gitActionsFor(sourceId, session, environmentStore, pullRequests.projects, folder));
-  // "Discard changes…" arms in place rather than opening a dialog — the row
-  // swaps to a confirm label, which is what the ellipsis promises.
   let confirmingDiscard = $state(false);
-  // The armed state can't outlive the changes it would discard — a commit or an
-  // agent's own cleanup can empty the working tree while the row sits armed.
   const isConfirmingDiscard = $derived(
     confirmingDiscard && uncommittedFileCount > 0,
   );
@@ -133,7 +123,6 @@
       : null,
   );
 
-  // A checkout to act on, and the right to change it here (permissions.md): a guest reads git and changes nothing.
   const canGit = $derived(!!env.branch && (hosts.get(detailServerId)?.me.may("host.git.write") ?? true));
   const hasGitStatus = $derived(!!status);
   const sessionId = $derived(session.sessionFor(sourceId)?.id ?? null);
@@ -160,10 +149,6 @@
     }
   }
 
-  // One reading of the project's Git state backs every row and both menus, so a
-  // row label and its menu can never report different states. It also carries
-  // the readiness stage: a project with no remote publishes from the pull
-  // request row instead of committing into nowhere.
   const model = $derived(
     gitPublishModel(status, {
       branchPullRequestDismissed,
@@ -194,11 +179,7 @@
     status === undefined ? env.branch : (status?.branch ?? null),
   );
 
-  // --- Shared action model: every row renders from one definition,
-  //     so labels/icons align by construction. ---
   interface ActionDef extends ActionRowItem {
-    /** Trailing caret beside the row's primary action: it either drops that
-     *  row's menu, or runs one companion action of its own. */
     caretAction?: {
       ariaLabel: string;
       icon?: ActionRowIcon;
@@ -236,8 +217,6 @@
       openPrUrl(primaryAction.url);
       return;
     }
-    // Publishing creates the remote this row needs, and the dialog is also
-    // where a missing GitHub connection is reported.
     if (primaryAction.kind === "publish" || primaryAction.kind === "connect") {
       publishDialogOpen = true;
       return;
@@ -252,15 +231,9 @@
     });
   }
 
-  // --- Rows, in the order 5c lays them out. The commit row owns local work and
-  //     the push that carries it; the pull request row owns the remote and the
-  //     pull request, including creating the remote. Each row's caret drops the
-  //     by-hand version of the steps its primary action bundles. ---
   const actionDefs = $derived.by<ActionDef[]>(() => {
     const commitPrimary = model.commit.primary;
     const defs: ActionDef[] = [];
-    // The commit row shows only while there is something to commit or push —
-    // or while its own action is still reporting.
     if (
       model.commit.hasWork ||
       isCommitActionRunning ||
@@ -275,11 +248,7 @@
               ? "Committed"
               : commitPrimary.label,
         icon: PaperPlaneTiltIcon,
-        // No trailing count: the Changes row below already states the
-        // change's size, and repeating it here reads as a second,
-        // different number.
         phase: commitPhase,
-        // The shortcut commits in the working directory of the run.
         hint: folder ? undefined : comboHint("orb.commit-push"),
         disabled: !canGit || actions.running || commitPrimary.kind !== "run",
         tooltip:
@@ -295,17 +264,12 @@
       label: "Changes",
       icon: FileDiffIcon,
       diffStat: changes.lines,
-      // Line counts, as a git client shows them; the file count stands in
-      // only until the host has counted lines.
       badge: changes.fileCount && !changes.lines ? filesText(changes.fileCount) : undefined,
       phase: "idle",
       tooltip: changes.tooltip,
       disabled: !env.repoRoot,
       run: () => (onOpenChanges ? onOpenChanges() : openReviewView("diff")),
     });
-    // An open PR is reported by the pull request section below the rows, so
-    // the row shows only while there is a pull request to create, a remote to
-    // publish, or an upstream to sync, or while its own action reports.
     if (!(activePr && prPhase === "idle" && primaryAction.kind !== "sync"))
       defs.push({
         key: "pull-requests",
@@ -334,9 +298,6 @@
           menu: "pull-requests",
         },
       });
-    // Discard arms in place: the row itself becomes the confirmation, so the
-    // irreversible action still needs a second, deliberate click, and the caret
-    // beside it is the way back out.
     defs.push({
       key: "discard",
       danger: true,
@@ -362,11 +323,9 @@
           }
         : undefined,
     });
-    // Hide unavailable actions, but keep progress and results visible.
     return defs.filter((def) => !def.disabled || def.phase !== "idle");
   });
 
-  // A row's menu is anchored to that row, like the branch picker.
   type MenuKey = "commit" | "pull-requests";
   let rowMenuOpen = $state(false);
   let openMenuKey = $state<MenuKey | null>(null);
@@ -389,12 +348,6 @@
     requestInputFocus();
   }
 
-  // The PR list backs the row's current PR state. Read through the
-  // store (cached) with an explicit filter rather than `loadAll`, which would
-  // stomp the PRs pane's own filter state.
-  // The rows read the store's own answer for this project rather than keeping a
-  // copy: the same facts the PRs page, the task rail and the session sidebar
-  // name, so none of these surfaces can disagree about a pull request.
   const prProjectScope = $derived(
     env.cwd
       ? projectScopeOf(
@@ -409,36 +362,17 @@
   async function loadOpenPrs() {
     if (!hasGitStatus || !env.cwd) return;
     const ctx = session.ctxForEnvironment(env.cwd, env.checkout, sourceId);
-    // Reading the list is what fills the store's lookups; the rows above are
-    // derived from those, so nothing here has to hold the response.
     await pullRequests.projects
       .get(prApi, prServerId, ctx)
       .query({ state: "open" })
       .catch(() => null);
   }
 
-  // --- The branch's own pull request ---------------------------------------
-  // `prUrl` rides along on the detailed status for free. The host matched it
-  // to the checkout's own remotes, so it names the right pull request on a
-  // fork, where a branch name alone matches other contributors' forks. It
-  // answers for closed and merged branches too, so the store's record decides
-  // whether the PR is still live: the row stays quiet when the PR landed.
   const activePr = $derived.by(() => {
     const pr = pullRequests.projects.at(prServerId, prProjectScope)?.prForCheckout(prUrl);
     return pr?.state === "open" ? pr : null;
   });
 
-  // --- The session's pull requests -----------------------------------------
-  // The card lists every open pull request the session links, the branch's own
-  // among them, in whichever repository it is (docs/plans/session-pull-requests.md):
-  // a session on two layers of a stack, or one that changed two repositories,
-  // sees each. Each pull request takes the same two-line row: the title, then
-  // its number, checks, watch, and next move. A pull
-  // request of another repository is read through that repository, and the
-  // card names the repository beside its number.
-  // The section of the working directory lists each pull request that the
-  // session links. The section of a session folder shows the pull request of
-  // its own branch only.
   const sessionLinks = $derived(folder ? [] : sessionPullRequestsStore.linksFor(sessionId));
   const cardPrs = $derived(
     cardPullRequests({
@@ -451,14 +385,9 @@
         pullRequests.projects.at(prServerId, projectScopeOf(ctx.session))?.prFor(number) ?? null,
     }),
   );
-  // The branch's own pull request shows first; the others fold behind
-  // "Show N more". Every pull request takes the same two-line row.
   const shownPr = $derived(cardPrs[0] ?? null);
   const otherPrs = $derived(cardPrs.slice(1));
-  // The other pull requests stay folded until a person asks for them.
   let otherPrsExpanded = $state(false);
-  // The session's watch on a pull request, when it has one: the row offers
-  // the way to stop it.
   function watchFor(card: CardPullRequest) {
     return (
       sessionLinks.find(
@@ -467,9 +396,6 @@
     );
   }
 
-  // CI state colours the glyph. `checksPresentation` is the same reading the PRs
-  // page shows, so the two surfaces can't disagree — including its refusal to
-  // assert a result computed against a head the branch has since moved past.
   function checksFor({ pr, ctx }: CardPullRequest) {
     return checksPresentation(
       pullRequests.checks.summaryFor(prServerId, ctx, pr.number),
@@ -478,10 +404,6 @@
     );
   }
 
-  // The same branch read as the mobile navbar, shared by host and project.
-  // Only environment changes re-run it; store writes are not dependencies.
-  // The context is built untracked: it is a new object on every session
-  // event, and the project scope stands for it.
   $effect(() => {
     const url = prUrl;
     const branch = currentBranch;
@@ -496,9 +418,6 @@
     });
   });
 
-  // The session's links are kept fresh while the card shows them, so a linked
-  // pull request the project has not read yet is pushed to it. The key names
-  // the links, not the array: the store writes a new array on every change.
   const sessionLinkKeys = $derived(
     sessionLinks.map((link) => `${link.repository}#${link.number}`).join("\n"),
   );
@@ -514,8 +433,6 @@
     });
   });
 
-  // The host caches checks per repo, so asking for these PRs warms — and reads
-  // from — the same snapshot the PRs page uses rather than a second poll.
   let requestedChecksFor: string | null = null;
   $effect(() => {
     if (!active || !cardPrs.length) return;
@@ -548,12 +465,7 @@
     requestInputFocus();
   }
 
-  // The composer is the "with options" half of the commit row: it opens on
-  // demand and unmounts on close, unlike the persistently-mounted panel content
-  // the rest of this component drives.
   let commitComposerOpen = $state(false);
-  // The composer commits as far as the row does: to the remote once there is
-  // one, locally while the project is still unpublished.
   let composerAction =
     $state<Extract<GitAction, "commit" | "commit_push">>("commit_push");
 
@@ -614,9 +526,6 @@
     );
   }
 
-  // Review guide status for this branch, kept to report a failed run.
-  // Read only: `trackBranchReviewGuides` probes the host once for every shown
-  // source; this section declares its source and reads the answer.
   const reviewIdentity = $derived(branchGuideIdentity(env));
   const reviewStatus = $derived(
     reviewGuideStore.statusFor(session.serverIdFor(sourceId), reviewIdentity),
@@ -680,9 +589,6 @@
     }
   }
 
-  // Every agent handoff from this card lands the same way: a new session draft
-  // for this branch, prompt filled in, cursor in the composer — the user reads
-  // and sends it, nothing runs on its own.
   function openAgentDraft(prompt: string, environment = env) {
     const draft = session.drafts.openSessionDraft(
       {
@@ -735,7 +641,6 @@
   {#if conflictRow && isGitActionRowShown(hiddenItems, conflictRow.key)}
     <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
   {/if}
-  <!-- The linked pull requests appear before the other Git actions. -->
   {#snippet prRows(card: CardPullRequest)}
     <LinkedPullRequestRows
       pr={card.pr}
@@ -754,7 +659,6 @@
   {#if shownPr && isPanelItemShown(hiddenItems, "git.pullRequest")}
     {@render prRows(shownPr)}
   {/if}
-  <!-- The session's other open pull requests, folded behind "Show N more". -->
   {#if otherPrs.length && isPanelItemShown(hiddenItems, "git.otherPullRequests")}
     {#if otherPrsExpanded}
       {#each otherPrs as card (card.key)}
@@ -776,6 +680,17 @@
       >
     </div>
   {/if}
+  {#if !folder && sessionId && isPanelItemShown(hiddenItems, "git.issues")}
+    <LinkedIssueRows {sessionId} mayEdit={mayEditSession} />
+  {/if}
+  {#if status === undefined && !!env.repoRoot}
+    {#each [58, 52, 66] as width, index (index)}
+      <div class="flex min-h-8 items-center gap-2 px-2 py-[0.3125rem]" aria-hidden="true">
+        <Skeleton class="size-4 shrink-0 rounded opacity-45" />
+        <Skeleton class="h-3 rounded opacity-45" style="width: {width}%" />
+      </div>
+    {/each}
+  {:else}
   {#each actionDefs.filter((def) => isGitActionRowShown(hiddenItems, def.key)) as def (def.key)}
     <div class="row-wrap">
       {#if def.caretAction}
@@ -808,6 +723,7 @@
       {/if}
     </div>
   {/each}
+  {/if}
 </div>
 <DropdownMenu.Root bind:open={rowMenuOpen}>
   <DropdownMenu.Content
@@ -858,8 +774,6 @@
         },
       )}
     {:else if openMenuKey === "pull-requests"}
-      <!-- This branch's pull request: the steps its primary action bundles,
-           then the ways to reach the pull request it already has. -->
       {#each model.pullRequest.steps as step (step.key)}
         {@render menuItem(step.label, {
           icon: MENU_STEP_ICON[step.key],
@@ -903,8 +817,6 @@
       {/if}
       {#if openPrs.length > 0}
         {#each openPrs.slice(0, 5) as pr (pr.number)}
-          <!-- The list entries carry the glyph too: without it their labels
-               would sit in a different column from every row around them. -->
           {@render menuItem(pr.title, {
             icon: GitPullRequestIcon,
             onclick: () => openPr(pr),
@@ -960,8 +872,6 @@
     flex-direction: column;
   }
 
-  /* Split-button: primary action + caret that drops the secondary actions.
-     The two read as one unit (tight gap), each with the menu-row hover language. */
   .split-row {
     display: flex;
     align-items: stretch;

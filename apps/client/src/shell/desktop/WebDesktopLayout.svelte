@@ -5,7 +5,6 @@
 
   interface Props {
     onAttachFile: (tabId?: string) => void | Promise<void>;
-    /** Why the composer takes nothing right now, when the page knows better than the session does. */
     readOnlyReason?: string | null;
   }
   let { onAttachFile, readOnlyReason = null }: Props = $props();
@@ -32,8 +31,6 @@
 </div>
 
 <style>
-  /* Web fills the viewport edge-to-edge so the app reads as a native web
-     surface rather than a floating desktop-style card. */
   .web-frame {
     height: 100%;
     width: 100%;

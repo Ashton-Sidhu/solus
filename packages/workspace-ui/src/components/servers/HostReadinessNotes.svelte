@@ -17,15 +17,11 @@ import Icon from "@iconify/svelte";
 
   interface Props {
     store: OpenProjectStore;
-    /** This client's own identity, offered as the prefill for a bare host. */
     localIdentity?: { name: string; email: string } | null;
   }
 
   let { store, localIdentity = null }: Props = $props();
 
-  // Only what is actually missing gets a row. A host that is ready shows
-  // nothing at all — the old always-on rail of four green pills was noise on
-  // every open, and the one red pill that mattered had to compete with it.
   type NoteId = "git" | "github" | "agent" | "identity";
   let openNote = $state<NoteId | null>(null);
   let identityName = $state("");
@@ -43,11 +39,6 @@ import Icon from "@iconify/svelte";
   const identityMissing = $derived(!!readiness && !readiness.git.identity);
   const installGit = $derived(readiness?.installGit ?? null);
 
-  /**
-   * A missing GitHub sign-in only ever blocks private GitHub repositories, so
-   * it is raised against a github.com URL and nothing else. The GitHub step
-   * owns its own connect panel; every other host is none of GitHub's business.
-   */
   const showGithub = $derived(
     githubMissing &&
       store.source === "clone" &&

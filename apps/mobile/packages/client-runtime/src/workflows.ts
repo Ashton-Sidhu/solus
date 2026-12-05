@@ -29,10 +29,6 @@ function field(value: unknown, key: string): unknown {
     : undefined;
 }
 
-/**
- * What a question shows. `request` is whatever the workflow handed `ask`, so a part that is
- * missing or of another shape is left out instead of failing the whole list.
- */
 export function readWorkflowQuestion(question: WorkflowQuestion): WorkflowQuestionView {
   const title = field(question.request, "title");
   const choices = field(question.request, "choices");
@@ -46,10 +42,6 @@ export function readWorkflowQuestion(question: WorkflowQuestion): WorkflowQuesti
   };
 }
 
-/**
- * What a run's detail is read again on, out of the live list: the run's last change once it has
- * ended. Steps do not move a run's `updatedAt`, so one under way is read again on any change.
- */
 export function workflowRunRefreshKey(
   snapshot: WorkflowRunsSnapshot | undefined,
   runId: string,
@@ -60,45 +52,29 @@ export function workflowRunRefreshKey(
 
 export interface WorkflowRunNode {
   readonly run: WorkflowRun;
-  /** The runs it invoked, in the order they started. */
   readonly children: ReadonlyArray<WorkflowRunNode>;
-  /** Questions open on this run. */
   readonly questions: ReadonlyArray<WorkflowQuestion>;
 }
 
-/** One workflow and the runs of it that nobody has to act on. */
 export interface WorkflowSection {
   readonly name: string;
-  /** What starts it, in words. Null for a workflow this server no longer has registered. */
   readonly triggers: ReadonlyArray<string> | null;
   readonly active: ReadonlyArray<WorkflowRunNode>;
   readonly finished: ReadonlyArray<WorkflowRunNode>;
-  /** It has runs, and every one was invoked by a run of another workflow. */
   readonly invokedOnly: boolean;
-  /** It has never run here, as far as the list goes back. */
   readonly neverRan: boolean;
 }
 
 export interface WorkflowRunGroups {
-  /** Runs a person has to act on: one has a question open or is paused, itself or below it. */
   readonly needsYou: ReadonlyArray<WorkflowRunNode>;
-  /** Every workflow there is, busiest first, each with its other runs. */
   readonly workflows: ReadonlyArray<WorkflowSection>;
 }
 
 const needsPerson = (node: WorkflowRunNode): boolean =>
   node.questions.length > 0 || node.run.status === "paused" || node.children.some(needsPerson);
 
-/**
- * The list a person reads: what waits on them first, then each workflow with its runs. A run
- * that another invoked sits under that one, so a piece of work is one entry, and a workflow that
- * has not run yet is still listed, since the list is also how one learns what exists. `runs` is
- * newest first and that order is kept.
- */
-/**
- * The runs a list shows: without those a workflow skipped as not its to do, unless asked for
- * them. A skipped run that another run invoked stays, as a step of that one.
- */
+
+
 export function listedWorkflowRuns(
   runs: ReadonlyArray<WorkflowRun>,
   showSkipped: boolean,
@@ -174,14 +150,12 @@ export function groupWorkflowRuns(
   };
 }
 
-/** Every run of these, parents before the runs they invoked. */
 function flattenWorkflowRunNodes(
   nodes: ReadonlyArray<WorkflowRunNode>,
 ): ReadonlyArray<WorkflowRunNode> {
   return nodes.flatMap((node) => [node, ...flattenWorkflowRunNodes(node.children)]);
 }
 
-/** Every run in the list, in the order it is listed. */
 export function allWorkflowRunNodes(groups: WorkflowRunGroups): ReadonlyArray<WorkflowRunNode> {
   return flattenWorkflowRunNodes([
     ...groups.needsYou,
@@ -189,7 +163,6 @@ export function allWorkflowRunNodes(groups: WorkflowRunGroups): ReadonlyArray<Wo
   ]);
 }
 
-/** The run to show when none was picked: the first that waits on a person, else one under way. */
 export function defaultWorkflowRunId(groups: WorkflowRunGroups): string | null {
   const waiting = flattenWorkflowRunNodes(groups.needsYou).find(
     (node) => node.questions.length > 0 || node.run.status === "paused",
@@ -206,7 +179,6 @@ export function defaultWorkflowRunId(groups: WorkflowRunGroups): string | null {
   );
 }
 
-/** What starts a workflow, in words. */
 export function workflowTriggerLine(
   section: WorkflowSection,
   resolve: MFunctionType = mFallback,
@@ -220,10 +192,6 @@ export function workflowTriggerLine(
 
 export type WorkflowListTab = "needs-you" | "running" | "all";
 
-/**
- * The three lists a person switches between. Each is whole pieces of work, newest change first: a
- * run that another invoked is reached through that one.
- */
 export function workflowRunLists(
   groups: WorkflowRunGroups,
 ): Readonly<Record<WorkflowListTab, ReadonlyArray<WorkflowRunNode>>> {
@@ -238,7 +206,6 @@ export function workflowRunLists(
   };
 }
 
-/** Whether a run is of this workflow or invoked one, so a workflow that only runs inside others is found. */
 export function workflowRunInvolves(node: WorkflowRunNode, workflow: string): boolean {
   return (
     node.run.workflow === workflow ||
@@ -246,7 +213,6 @@ export function workflowRunInvolves(node: WorkflowRunNode, workflow: string): bo
   );
 }
 
-/** The list to open on: what waits on a person, else what is under way, else everything. */
 export function defaultWorkflowListTab(groups: WorkflowRunGroups): WorkflowListTab {
   if (groups.needsYou.length > 0) return "needs-you";
   return groups.workflows.some((section) => section.active.length > 0) ? "running" : "all";
@@ -254,7 +220,6 @@ export function defaultWorkflowListTab(groups: WorkflowRunGroups): WorkflowListT
 
 const CHIP_TONES = 5;
 
-/** A workflow's mark in the list: two letters and one of a few colours, the same every time. */
 export function workflowChip(name: string): { readonly letters: string; readonly tone: number } {
   const parts = name.split(/[^\p{L}\p{N}]+/u).filter((part) => part !== "");
   const letters =
@@ -266,7 +231,6 @@ export function workflowChip(name: string): { readonly letters: string; readonly
 
 export type WorkflowRunTone = "input" | "failed" | "working" | "quiet" | "done";
 
-/** A run's state as the one word the thread list would use for it. */
 export function workflowRunState(
   node: WorkflowRunNode,
   resolve: MFunctionType = mFallback,
@@ -301,7 +265,6 @@ export function workflowRunState(
           tone: "quiet",
         };
       }
-      // Something below it holds it up; say that, not that it idles.
       if (node.children.some(needsPerson)) return input;
       return { word: resolve(msg("Waiting", { $context: "workflow run status" })), tone: "quiet" };
     }
@@ -321,7 +284,6 @@ export function workflowRunState(
 
 const firstLine = (text: string) => text.trim().split("\n", 1)[0]!.trim();
 
-/** What a run is at right now, as the line under its title. */
 export function workflowRunNow(node: WorkflowRunNode, resolve: MFunctionType = mFallback): string {
   const { run } = node;
   const detail = run.detail?.trim() ?? "";
@@ -375,7 +337,6 @@ export function workflowRunNow(node: WorkflowRunNode, resolve: MFunctionType = m
   }
 }
 
-/** A run's result as lines a person can read: a sentence, or the fields of an object. */
 export function workflowResultLines(
   result: WorkflowRun["result"],
 ): ReadonlyArray<{ readonly label: string | null; readonly value: string }> {
@@ -388,7 +349,6 @@ export function workflowResultLines(
   }));
 }
 
-// A step this short is bookkeeping between the parts of a run that take time.
 const QUICK_STEP_MS = 1_000;
 
 export interface WorkflowBeat {
@@ -396,19 +356,13 @@ export interface WorkflowBeat {
   readonly name: string;
   readonly status: WorkflowStep["status"];
   readonly attempts: number;
-  /** A failure's reason, or when a sleep wakes. */
   readonly detail: string | null;
-  /** What it produced: a value, an agent's data or reply, the answer to a question. */
   readonly result: WorkflowStep["result"];
-  /** What an agent said in closing, when its result is data. */
   readonly said: string | null;
   readonly startMs: number;
-  /** When it ended, or `nowMs` while it is under way. */
   readonly endMs: number;
   readonly thread: { readonly threadId: string; readonly environmentId: string | null } | null;
-  /** The run this step invoked and waited for. */
   readonly childRun: WorkflowRun | null;
-  /** Another beat was under way at the same time. */
   readonly parallel: boolean;
 }
 
@@ -427,11 +381,6 @@ export interface WorkflowTimeline {
   readonly endMs: number;
 }
 
-/**
- * A run's steps as the story of the run: what took time or involved someone is a beat, and the
- * quick steps between two beats fold into one row, since a journal of them hides where the run
- * is. An invoked run takes the place of the two steps that started and awaited it.
- */
 export function buildWorkflowTimeline(input: {
   readonly run: Pick<WorkflowRun, "runId" | "startedAt" | "endedAt">;
   readonly steps: ReadonlyArray<WorkflowStep>;
@@ -444,7 +393,6 @@ export function buildWorkflowTimeline(input: {
       .map((child) => [child.parentStep, child] as const),
   );
   const startMs = Date.parse(input.run.startedAt);
-  // A caller's clock can be a minute old. Now is never before anything the run has done.
   const nowMs = Math.max(
     input.nowMs,
     startMs,
@@ -465,7 +413,6 @@ export function buildWorkflowTimeline(input: {
     quick = [];
   };
   for (const step of input.steps) {
-    // The step that started an invoked run is told by the wait that follows it.
     if (step.kind === "step" && step.name.endsWith("/start")) {
       if (childByStep.has(step.name.slice(0, -"/start".length))) continue;
     }
@@ -516,11 +463,9 @@ export function buildWorkflowTimeline(input: {
   };
 }
 
-/** When a beat stops overlapping what starts after it: one still under way never does. */
 const openEnd = (beat: WorkflowBeat) =>
   beat.status === "running" ? Number.POSITIVE_INFINITY : beat.endMs;
 
-/** What a person answered a question with, when a step's result is such an answer. */
 export function workflowAnswer(
   result: WorkflowStep["result"],
 ): { readonly choice: string; readonly reason: string | null } | null {
@@ -531,7 +476,6 @@ export function workflowAnswer(
     : null;
 }
 
-/** Steps that were under way at the same time, shown side by side. */
 export interface WorkflowTogether {
   readonly kind: "together";
   readonly beats: ReadonlyArray<WorkflowBeat>;
@@ -539,10 +483,6 @@ export interface WorkflowTogether {
 
 export type WorkflowFeedRow = WorkflowTimelineRow | WorkflowTogether;
 
-/**
- * The timeline as it is read: beats that overlapped become one row, so two reviewers at once look
- * like two reviewers at once and not like one after the other.
- */
 export function buildWorkflowFeed(timeline: WorkflowTimeline): ReadonlyArray<WorkflowFeedRow> {
   const rows: WorkflowFeedRow[] = [];
   let together: WorkflowBeat[] = [];
@@ -571,14 +511,9 @@ export function buildWorkflowFeed(timeline: WorkflowTimeline): ReadonlyArray<Wor
   return rows;
 }
 
-/** The steps of a feed that take a place in the run's flow: every beat, in order. */
 const beatsOf = (rows: ReadonlyArray<WorkflowFeedRow>) =>
   rows.flatMap((row) => (row.kind === "quick" ? [] : row.kind === "together" ? row.beats : [row]));
 
-/**
- * The step a paused run stopped at: the last that failed, unless the run went on after it, since
- * then the workflow caught that failure. Null when the run is not paused at a step.
- */
 export function workflowPausedBeat(
   rows: ReadonlyArray<WorkflowFeedRow>,
   status: WorkflowRun["status"],
@@ -594,15 +529,10 @@ export function workflowPausedBeat(
   return wentOn ? null : failed;
 }
 
-/**
- * Which part of a run's flow to open on: what waits on a person, then where it failed, then how
- * it ended, then what is under way. Keys are `step:<name>`, `question:<name>`, `pause` and `end`.
- */
 export function workflowFlowFocus(input: {
   readonly rows: ReadonlyArray<WorkflowFeedRow>;
   readonly status: WorkflowRun["status"];
   readonly ended: boolean;
-  /** The names of the questions that wait on a person. */
   readonly questions: ReadonlyArray<string>;
 }): string | null {
   const beats = beatsOf(input.rows);
@@ -625,7 +555,6 @@ export function workflowFlowFocus(input: {
 
 const FACT_LENGTH = 48;
 const FACTS_SHOWN = 6;
-// A string this long is the agent talking, not a fact about its work.
 const PROSE_LENGTH = 80;
 
 const words = (key: string) =>
@@ -649,10 +578,6 @@ function factValue(value: unknown): string | null {
   return null;
 }
 
-/**
- * What an agent step has to say for itself: its words, and the short facts of its result. With no
- * closing words kept, the longest piece of prose in the result stands in for them.
- */
 export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">): {
   readonly said: string | null;
   readonly facts: ReadonlyArray<{ readonly label: string; readonly value: string }>;
@@ -687,10 +612,6 @@ export function workflowAgentSummary(beat: Pick<WorkflowBeat, "result" | "said">
   };
 }
 
-/**
- * The start of what an agent said, cut where a paragraph ends so no markup is left half open.
- * Null when all of it fits.
- */
 export function workflowSaidStart(said: string, limit: number): string | null {
   if (said.length <= limit) return null;
   const paragraphs = said.split(/\n{2,}/);
@@ -699,9 +620,6 @@ export function workflowSaidStart(said: string, limit: number): string | null {
     if (kept.length + paragraph.length + 2 > limit) break;
     kept = `${kept}\n\n${paragraph}`;
   }
-  // One paragraph that runs on is cut at a word, which can still split markup but not a word.
-  // Text with no space before the limit, such as Chinese, is cut at the limit, never inside a
-  // surrogate pair.
   if (kept.length > limit * 2) {
     const space = kept.lastIndexOf(" ", limit);
     const before = kept.charCodeAt(limit - 1);
@@ -715,14 +633,12 @@ export function workflowSaidStart(said: string, limit: number): string | null {
 const decodeIssueAddress = Schema.decodeUnknownOption(WorkflowIssueAddress);
 const decodePullRequestAddress = Schema.decodeUnknownOption(WorkflowPullRequestAddress);
 
-/** A reference's issue, when it is one and its address reads as one. */
 export function workflowReferenceIssue(reference: WorkflowRunReference): IssueRef | null {
   return reference.kind === WorkflowReferenceKind.issue
     ? Option.getOrNull(decodeIssueAddress(reference.address))
     : null;
 }
 
-/** A reference's pull request, when it is one and its address reads as one. */
 export function workflowReferencePullRequest(
   reference: WorkflowRunReference,
 ): PullRequestRef | null {
@@ -731,10 +647,6 @@ export function workflowReferencePullRequest(
     : null;
 }
 
-/**
- * What a reference is called in a chip: `#412` for an issue or pull request on a git host, a
- * tracker's own key such as `ENG-12`, and the title for a kind this client does not know.
- */
 export function workflowReferenceLabel(reference: WorkflowRunReference): string {
   const pullRequest = workflowReferencePullRequest(reference);
   if (pullRequest !== null) return `#${pullRequest.number}`;
@@ -743,7 +655,6 @@ export function workflowReferenceLabel(reference: WorkflowRunReference): string 
   return reference.title === "" ? reference.kind : reference.title;
 }
 
-/** The references a step touched, in the order the run first touched them. */
 export function workflowStepReferences(
   references: ReadonlyArray<WorkflowRunReference>,
   step: string,
@@ -751,17 +662,12 @@ export function workflowStepReferences(
   return references.filter((reference) => reference.steps.includes(step));
 }
 
-/** A step's time in one shape down a column: 0.3s, 9.7s, 12s, then minutes. */
 export function workflowStepTime(ms: number): string {
   if (ms < 10_000 && ms % 1000 !== 0) return `${(Math.max(ms, 100) / 1000).toFixed(1)}s`;
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
   return formatDuration(ms);
 }
 
-/**
- * The first sentence of a reply, as one line of plain text: a heading, list mark, inline code,
- * emphasis or link reads as its words.
- */
 export function workflowOneLine(text: string): string {
   const line =
     text

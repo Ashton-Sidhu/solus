@@ -38,15 +38,11 @@ import { usePullRequestListControls } from "./usePullRequestListControls";
 
 export type PullRequestFilterSearchParams = {
   readonly kind: PullRequestFilterOptionKind;
-  /** The list controls' own key: the environment the list is narrowed to, or every one. */
   readonly environmentId: string | null;
-  /** The environments the list reads, which the host search covers as well. */
   readonly environmentIds: readonly string[];
   readonly projectIdsByEnvironment?: Readonly<Record<string, readonly ProjectId[]>>;
-  /** What the loaded rows already carry, offered before the host has answered. */
   readonly filterScope?: string;
   readonly suggestions: readonly string[];
-  /** Dot colors by lowercased label name, from the loaded rows. */
   readonly labelColors?: Readonly<Record<string, string>>;
 };
 
@@ -81,7 +77,6 @@ export function PullRequestFilterSearchScreen({
   const [query, setQuery] = useState("");
   const typed = query.trim().slice(0, 100);
   const sent = useDebouncedValue(typed, 250);
-  // Until the search catches up with the typing, the host's answers are for older text.
   const settled = sent === typed;
   const targets = useHostQueryTargets(
     environmentIds.map((id) => {
@@ -114,7 +109,6 @@ export function PullRequestFilterSearchScreen({
     query,
   });
   const hostedColors = pullRequestLabelColors(hosted.values.flatMap((options) => options.labels));
-  // A label picked from an earlier search keeps its dot once the host answers a new query without it.
   const [seen, setSeen] = useState({ scope: colorScope, colors: hostedColors });
   const seenColors = seen.scope === colorScope ? seen.colors : {};
   if (

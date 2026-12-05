@@ -12,12 +12,10 @@ const continueRequest = z.object({
   nextPrompt: z.string().max(20_000).optional(),
 })
 
-/** Continue a session on another host (docs/plans/continue-on-another-host.md §4): the client only asks; this host runs it. */
 export function registerSessionContinuationHandlers(
   server: SolusServer,
   continuations: Pick<SessionContinuations, 'continue' | 'cancel' | 'dismiss'>,
   targets: (sessionId: string, actor: Actor) => Promise<SessionContinuationTarget[]>,
-  /** The changed files that stay on this host: the session's shared checkouts, less its own paths (decision 10). */
   stayingChangedFiles: (sessionId: string) => Promise<number>,
 ): void {
   server.register('sessionContinuationTargets', async ([request], ctx) => {

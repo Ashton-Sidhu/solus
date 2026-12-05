@@ -22,18 +22,9 @@ import {
   type SyncedDocumentContract,
 } from './document-sync'
 
-/**
- * Personal settings sync (plans/018 §5, ADR 0007): the document sync engine
- * (`document-sync.ts`) bound to the personal settings document. Signed in, the
- * account document is the source; the client's copy is its cache, and at the
- * first sign-in the copy on screen, which is the home host's, seeds an empty
- * account. Signed out, the home host is the source (`host-personal-settings.ts`).
- * The key set is fixed: every personal setting key.
- */
 
 export type SettingConflict = DocumentConflict<PersonalSettingsDocument, PersonalSettingKey>
 export type SettingsSyncStatus = DocumentSyncStatus<PersonalSettingsDocument, PersonalSettingKey>
-/** A change for the personal profile: keys to set, and keys to return to their default. */
 export type PersonalSettingsChange = DocumentChange<PersonalSettingsDocument, PersonalSettingKey>
 export type ClearOutcome = DocumentClearOutcome<PersonalSettingKey>
 
@@ -41,7 +32,6 @@ export interface SettingsSyncPorts extends Omit<DocumentSyncPorts<PersonalSettin
   requests: Pick<SettingsCloudRequests, 'accountSettingsGet' | 'accountSettingsPatch' | 'accountSettingsDelete'>
 }
 
-// SAFETY: `PERSONAL_SETTING_KEYS` is derived from the exhaustive owner table and is never empty.
 const settingKeySchema = z.enum(PERSONAL_SETTING_KEYS as [PersonalSettingKey, ...PersonalSettingKey[]])
 
 const PERSONAL_SETTINGS_CONTRACT: SyncedDocumentContract<PersonalSettingsDocument, PersonalSettingKey> = {
@@ -70,7 +60,6 @@ function settingsResult(result: AccountSettingsResult): DocumentSyncResult<Perso
   }
 }
 
-/** The settings calls as the engine asks for them. */
 export function settingsDocumentRequests(requests: SettingsSyncPorts['requests']): DocumentSyncRequests<PersonalSettingsDocument, PersonalSettingKey> {
   return {
     get: async () => settingsResult(await requests.accountSettingsGet()),

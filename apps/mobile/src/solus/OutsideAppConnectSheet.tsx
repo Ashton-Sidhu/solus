@@ -37,14 +37,6 @@ import { HostOperationError } from "./host-operation-error";
 import { OutsideAppLogo } from "./OutsideAppLogo";
 import { solus } from "./runtime";
 
-/**
- * Connects one cloud app from the phone (plans/035 §10): the access switch, the
- * one button that hands the host's address to the app, the code the app asks
- * for, and a line that waits for the app to sign in. It opens only when the host
- * answers at an address the internet reaches (`outsideAppGate`); until then it
- * shows the ways to give the host one. With no app (`guide` null), it shows only
- * those ways: Sharing & access opens it so from "Anywhere".
- */
 
 type Notice = {
   readonly message: string;
@@ -72,7 +64,6 @@ export function OutsideAppConnectSheet(props: {
     solus.connections.may(hostId, "host.admin"),
   );
   const gate = outsideAppGate({ access: hostAccess, addressTest });
-  // A new read of the host drops the last test of its address, so the address is tested again.
   const checkAgain = () => {
     void solus.hostAccess.load(hostId);
   };
@@ -149,7 +140,6 @@ export function OutsideAppConnectSheet(props: {
   );
 }
 
-/** The app's logo, "Connect Claude", and who makes it. */
 function AppHeading(props: { readonly guide: OutsideAppGuide }) {
   return (
     <View className="flex-row items-center gap-3">
@@ -176,12 +166,10 @@ function ConnectBody(props: {
   const [access, setAccess] = useState<AppAccess>(DEFAULT_APP_ACCESS);
   const state = useListened(solus.hostAccess.changes, () => solus.hostAccess.stateOf(hostId));
   const loaded = state.kind === "loaded" ? state : null;
-  // What the host had when the sheet opened: only a code made since shows, and only a new grant counts as the sign-in.
   const [before] = useState(() => loaded?.appPair ?? null);
   const [known] = useState(
     () => new Set(loaded ? connectedApps(loaded.pairedDevices).map((app) => app.deviceId) : []),
   );
-  // The access the last code was asked for; a ref, so a second run of the effect asks no second code.
   const requested = useRef<AppAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -220,7 +208,6 @@ function ConnectBody(props: {
     });
     return () => subscription.remove();
   }, [hostId]);
-  // Only the owner reads the grants, so only the owner sees the sign-in arrive.
   const watchesSignIn = loaded !== null && showsPairedDevices(loaded.info);
   const signedIn = loaded ? newSignInOf(connectedApps(loaded.pairedDevices), guide, known) : null;
   return (
@@ -299,7 +286,6 @@ function StatusLine(props: { readonly tone: "waiting" | "done"; readonly text: s
   );
 }
 
-/** Copies first, then opens the app: the app never gets an older clipboard. The notice keeps the web page within reach. */
 function HandOff(props: {
   readonly guide: OutsideAppGuide;
   readonly publicUrl: string;
@@ -345,7 +331,6 @@ function HandOff(props: {
   return <Button label={action.label} tone="primary" fullWidth onPress={() => void handOff()} />;
 }
 
-/** The code the app asks for on its sign-in page, with Copy and the time left. It is never copied or sent by itself. */
 function CodeCard(props: {
   readonly appName: string;
   readonly code: ReturnType<typeof connectCode>;
@@ -407,7 +392,6 @@ function CodeCard(props: {
   );
 }
 
-/** The ways to give the host an address the internet reaches, or why the host does not answer. */
 function GateBody(props: {
   readonly gate: Exclude<OutsideAppGate, { kind: "open" }>;
   readonly guide: OutsideAppGuide | null;
@@ -473,10 +457,6 @@ function GateBody(props: {
   );
 }
 
-/**
- * The person's own https address for the host (host setting `publicAddress`):
- * Save and Cancel while it is edited, and Remove, asked once, for a saved one.
- */
 function PublicAddressField(props: { readonly hostId: string; readonly onSaved: () => void }) {
   const settings = useListened(solus.hostSettings.changes, () =>
     solus.hostSettings.stateOf(props.hostId),
@@ -512,7 +492,6 @@ function PublicAddressField(props: { readonly hostId: string; readonly onSaved: 
       setError(input.message);
       return;
     }
-    // An empty field is not a save: Remove takes the address away.
     if (input.value === "") return;
     write(input.value);
   };
@@ -569,7 +548,6 @@ function PublicAddressField(props: { readonly hostId: string; readonly onSaved: 
   );
 }
 
-/** Shown when the sheet opened from "Anywhere" and the host now has an address. */
 function AddressReady(props: {
   readonly address: AppAddress;
   readonly hostName: string;

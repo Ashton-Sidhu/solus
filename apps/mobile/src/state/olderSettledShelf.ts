@@ -19,16 +19,9 @@ import { olderSettledThreads, threadFamilies } from "./threads";
 const NO_PAGES: ReadonlyMap<EnvironmentId, number> = new Map();
 const NO_OLDER_SETTLED: Atom.Atom<OlderSettled | null> = Atom.make(null);
 
-/**
- * The Settled shelf for one scope when shells leave older settled threads out: which rows it may
- * list, how many threads it holds in all, and the pages read below each environment's cut, whose
- * rows merge into the thread list. `useOlderSettledShelfGrowth` reads the next pages.
- */
 export function useOlderSettledShelf(input: {
   readonly scopes: ReadonlyArray<OlderSettledScope>;
-  /** A collapsed shelf mounts no pages, so a reconnect reads none; expanding restores them. */
   readonly expanded: boolean;
-  /** Rows the shelf shows; pages are read until it lists that many. */
   readonly visibleCount: number;
 }) {
   const scopes = useMemo(() => sortOlderSettledScopes(input.scopes), [input.scopes]);
@@ -70,7 +63,6 @@ export function useOlderSettledShelf(input: {
     pages,
     grow: (next: ReadonlyMap<EnvironmentId, number>) => setRequested({ scopeKey, pages: next }),
     isListed: (thread: EnvironmentThreadShell) => isListedSettledThread(thread.source, frontier),
-    /** Older settled threads in scope that are not local; add it to the local Settled rows. */
     unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
       unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }),
     loading: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending"),
@@ -83,7 +75,6 @@ export function useOlderSettledShelf(input: {
   };
 }
 
-/** Reads the next pages while the shelf lists fewer rows than it shows. */
 export function useOlderSettledShelfGrowth(
   shelf: ReturnType<typeof useOlderSettledShelf>,
   listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>,
@@ -101,10 +92,6 @@ export function useOlderSettledShelfGrowth(
   }, [wanted, pages, grow]);
 }
 
-/**
- * Threads of these projects that this client does not hold (older settled threads), for counts
- * shown outside the shelf, such as a removal confirm.
- */
 export function readUnloadedThreadCount(
   members: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly id: ProjectId }>,
   threads: ReadonlyArray<EnvironmentThreadShell>,
@@ -126,7 +113,6 @@ export function readUnloadedThreadCount(
   });
 }
 
-/** How many older settled threads one project has, loaded or not, kept current for render. */
 export function useOlderSettledCount(
   project: { readonly environmentId: EnvironmentId; readonly id: ProjectId } | null,
 ): number {

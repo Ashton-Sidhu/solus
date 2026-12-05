@@ -16,22 +16,9 @@ import { createLogger } from '../logger'
 import { readCookieSource, resolveCookieSource } from './cookie-sources'
 import { browserProfileHost } from './surface-driver'
 
-/**
- * One person's named browser identities in a project (ADR 0023,
- * docs/plans/member-isolation.md §6).
- *
- * A browser profile is a personal resource (docs/plans/access-model.md §2.3):
- * only its owner lists, opens, changes, or imports into it. Every function here
- * takes the owner's person key, stored as `created_by`, and reads and writes only that person's rows, so
- * another person's profile cannot be named at all. The person's automatic
- * profile in a project has no row; it is synthesised into every answer as the
- * built-in default.
- */
 
 const log = createLogger('browser', 'browser-profiles.ts')
 
-/** A key rather than the raw value, so `undefined` and `''` are one row. Pages
- *  with no project root all share the hostless jar, and so do its profiles. */
 function projectKey(projectRoot: string | undefined): string {
   return projectRoot ?? ''
 }
@@ -40,8 +27,6 @@ function builtInProfile(): BrowserProfile {
   return { id: BROWSER_DEFAULT_PROFILE_ID, name: BROWSER_DEFAULT_PROFILE_NAME, createdAt: 0, builtIn: true }
 }
 
-/** Rows are I/O like any other. Parsed rather than asserted, so a hand-edited
- *  database cannot put a number where a profile name belongs. */
 const profileRowSchema = z.object({
   profile_id: z.string(),
   name: z.string(),
@@ -58,30 +43,17 @@ export function browserProfiles(ownerKey: string, projectRoot: string | undefine
     builtInProfile(),
     ...rows.map((row) => ({ id: row.profile_id, name: row.name, createdAt: row.created_at, builtIn: false })),
   ]
-  // The default is a flag on its own row (`browser_profiles_default` allows one
-  // per owner and project), so a deleted profile takes its default with it and
-  // new pages fall back to the person's own jar in the project.
   const defaultProfileId = rows.find((row) => row.is_default === 1)?.profile_id ?? BROWSER_DEFAULT_PROFILE_ID
   const set: BrowserProfileSet = { profiles, defaultProfileId }
   if (projectRoot) set.projectRoot = projectRoot
   return set
 }
 
-/** True for the built-in default and for any named profile the person has in this project. */
 export function browserProfileExists(ownerKey: string, projectRoot: string | undefined, profileId: string): boolean {
   if (profileId === BROWSER_DEFAULT_PROFILE_ID) return true
   return browserProfiles(ownerKey, projectRoot).profiles.some((profile) => profile.id === profileId)
 }
 
-/**
- * The identity a page should open as: the person's chosen default when none
- * was named, and a refusal for one they do not have — a page opened on a jar
- * with no record would be a login nothing could later clear or delete.
- * Answered here rather than in the registry, which owns pages, not identities.
- *
- * The host's own work (`ownerKey` null) has no profiles: it opens on the
- * default id, which its unsaved jar is, and is refused any other.
- */
 export function profileForOpen(ownerKey: string | null, projectRoot: string | undefined, profileId: string | undefined): string {
   if (ownerKey === null) {
     if (profileId && profileId !== BROWSER_DEFAULT_PROFILE_ID) {
@@ -109,8 +81,6 @@ export function createBrowserProfile(ownerKey: string, projectRoot: string | und
   const key = projectKey(projectRoot)
   const label = validateName(name)
   const id = browserProfileIdFor(label)
-  // The id is a partition segment and, on a Playwright host, a directory name.
-  // A name that survives none of that is rejected rather than given a number.
   if (!id || !isBrowserProfileId(id)) {
     throw new Error(`"${label}" has no letters or digits to make a profile id from.`)
   }
@@ -128,8 +98,6 @@ export function createBrowserProfile(ownerKey: string, projectRoot: string | und
   return browserProfiles(ownerKey, projectRoot)
 }
 
-/** Renaming changes the label only. The id is the partition the jar already
- *  lives in, so minting a new one would silently sign the profile out. */
 export function renameBrowserProfile(
   ownerKey: string,
   projectRoot: string | undefined,
@@ -148,13 +116,6 @@ export function renameBrowserProfile(
   return browserProfiles(ownerKey, projectRoot)
 }
 
-/**
- * Forget a profile's row.
- *
- * The caller clears the jar itself first — this is only the record, and a row
- * removed while its cookies survived would leave an unreachable signed-in
- * partition on disk.
- */
 export function deleteBrowserProfileRow(ownerKey: string, projectRoot: string | undefined, profileId: string): BrowserProfileSet {
   const key = projectKey(projectRoot)
   if (profileId === BROWSER_DEFAULT_PROFILE_ID) {
@@ -168,12 +129,6 @@ export function deleteBrowserProfileRow(ownerKey: string, projectRoot: string | 
   return browserProfiles(ownerKey, projectRoot)
 }
 
-/**
- * Make one profile the default for new pages in this owner's project. The old
- * flag is cleared and the new one set in one transaction: a profile that is
- * not the person's rolls the clear back, so the prior default stands. The
- * built-in profile has no row, so choosing it only clears the flag.
- */
 export function setBrowserDefaultProfile(
   ownerKey: string,
   projectRoot: string | undefined,
@@ -192,17 +147,6 @@ export function setBrowserDefaultProfile(
   return browserProfiles(ownerKey, projectRoot)
 }
 
-/**
- * Copy one browser profile's cookies into one of the importing person's Solus
- * browser profiles.
- *
- * This is the enforcement point for what ADR 0025 decided: the source is an id
- * the host minted, never a path; the destination must be a profile the person
- * has in this project, and its partition is minted with their key, so the
- * cookies cannot reach another person's jar; the consent flag is required rather than inferred, because importing is
- * the moment an agent gains the ability to act as the user's signed-in self; and
- * nothing but counts crosses back or reaches a log line.
- */
 export async function importBrowserCookies(
   ownerKey: string,
   request: BrowserCookieImportRequest,
@@ -216,8 +160,6 @@ export async function importBrowserCookies(
     throw new Error(`No browser profile ${request.profileId} in this project.`)
   }
   const source = resolveCookieSource(request.sourceId)
-  // The one call that may unlock a keychain, reached only after consent has
-  // been checked and the destination has been proved to exist.
   const { cookies, read, skipped } = await readCookieSource(source)
   const partition = browserProfilePartition(request.projectRoot, request.profileId, ownerKey)
   const { imported, failed } = await host.importCookies(partition, cookies)

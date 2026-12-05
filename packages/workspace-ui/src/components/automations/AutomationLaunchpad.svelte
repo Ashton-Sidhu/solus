@@ -26,16 +26,9 @@
   } from "./lib/automation-templates";
   import { runnableAutomationAgent } from "./lib/automation-agent";
 
-  /** Two ways into a first automation, for a workspace that has none and for one
-   *  that has plenty: describe it and let an agent author it, or seed one from a
-   *  template and review it in the builder. */
   interface Props {
-    /** Working directory new automations are created in — the project the list
-     *  is scoped to, so what you seed lands where you're looking. */
     projectPath: string;
-    /** Open the builder on a freshly seeded automation. */
     onOpen: (a: Automation) => void;
-    /** Start an empty automation — the "Start from scratch" row. */
     onCreateBlank: () => void;
   }
   let { projectPath, onOpen, onCreateBlank }: Props = $props();
@@ -47,20 +40,12 @@
   let description = $state("");
   let seedingId = $state<string | null>(null);
 
-  // The description, once handed off. Non-null for as long as the create flow
-  // card is on screen. No tab is created unless the user explicitly chooses to
-  // open the session afterward.
   let draftPrompt = $state<string | null>(null);
   let draftingCwd = $state<string | null>(null);
   let draftingSessionId = $state<string | null>(null);
   let draftingServerId = $state<string | null>(null);
-  // The automations that already existed when the handoff started, so the one
-  // the agent saves can be told apart from them. `automationsStore` learns about
-  // the save through `automation.changed`, with no polling here.
   let automationIdsBeforeDraft = $state(new Set<string>());
 
-  // Newest first, and agent-authored — a template seeded from the ledger below
-  // lands in the same list but is created by the user, not by the draft session.
   const savedDraft = $derived(
     draftPrompt === null
       ? null
@@ -72,8 +57,6 @@
         ) ?? null),
   );
 
-  /** The handoff as three milestones we can actually observe: the session
-   *  starting, the agent working, and the automation landing in the store. */
   const draftSteps = $derived([
     {
       label: `Creating automation in ${folderLabel(draftingCwd ?? "")}`,
@@ -95,7 +78,6 @@
     const cwd = projectPath;
     draftPrompt = text;
     draftingCwd = cwd;
-    // Drafting has no narrower owner, so the Run on host creates it.
     draftingServerId = serverConnections.runOnHostId();
     if (!draftingServerId) {
       toasts.error("Couldn't start a session", { description: "No machine is connected" });
@@ -139,17 +121,12 @@
 
   async function seedTemplate(template: AutomationTemplate) {
     if (seedingId) return;
-    // Seeding has no narrower owner, so the Run on host creates it.
     const serverId = serverConnections.runOnHostId();
     if (!serverId) {
       toasts.error("Couldn't create that automation", { description: "No machine is connected" });
       return;
     }
     seedingId = template.id;
-    // A template's pinned agent is a preference, not a requirement: on a host
-    // without it the seeded automation would be unrunnable, and it is seeded
-    // paused, so nobody would learn that until it was enabled. Its model goes
-    // with it — the pinned id names a model only the pinned agent has.
     const agentProvider = runnableAutomationAgent(
       agentContext.agents,
       template.agentProvider,
@@ -168,8 +145,6 @@
           cwd: template.runsInWorkspace ? NEW_CHAT_DIRECTORY : projectPath,
         },
         template.trigger,
-        // Seeded paused: a template carries a schedule, and nothing should run
-        // unattended against the repo before anyone has read its instructions.
         false,
       );
       onOpen(created);
@@ -182,11 +157,7 @@
 </script>
 
 <div class="flex flex-col">
-  <!-- Same 30px heading line the list's groups use, so the launchpad reads as
-       the next section of the page rather than a panel bolted underneath it. -->
   <div class="flex h-[30px] items-center gap-2.5 px-1.5">
-    <!-- The list's group headings are metadata, so this one matches them on
-         every client rather than following the surrounding chrome rung. -->
     <span class="text-xs font-normal text-muted-foreground uppercase"
       >Describe it, or start from a template</span
     >
@@ -194,8 +165,6 @@
   </div>
 
   {#if draftPrompt !== null}
-    <!-- Handed off. The automation itself arrives in the list on its own once
-         the agent saves it; this card tracks that arrival. -->
     <div
       class="mt-2 rounded-2xl bg-card shadow-[inset_0_0_0_.5px_var(--hairline-strong)]"
     >
@@ -222,8 +191,6 @@
                 : "Creating this automation in a session…"}
             </span>
             {#if draftingSessionId}
-              <!-- Once the automation lands the primary action opens it, so the
-                   id stays the way back into the session that wrote it. -->
               <button
                 type="button"
                 class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground opacity-80 transition-colors duration-150 hover:text-foreground"
@@ -367,8 +334,6 @@
           class="min-w-0 flex-1 leading-[1.55] text-pretty text-muted-foreground @max-[56rem]:hidden"
           >{template.description}</span
         >
-        <!-- The trigger sits at the right edge, and the Use affordance takes its
-             place on hover — one slot, so nothing shifts as the pointer moves. -->
         <span
           class="relative flex h-6 w-[150px] shrink-0 items-center justify-end @max-[56rem]:hidden"
         >
@@ -403,8 +368,6 @@
         >Write your own instructions and pick when they run.</span
       >
     </span>
-    <!-- The header hides its own New button while the page is empty, so this
-         one has to carry the same weight. -->
     <Button
       class="cursor-pointer gap-[7px] border-0 px-[13px] text-workspace-chrome shadow-[0_1px_2px_rgba(24,20,16,.14)] hover:bg-[color:color-mix(in_oklab,var(--primary)_90%,black)]"
       onclick={onCreateBlank}

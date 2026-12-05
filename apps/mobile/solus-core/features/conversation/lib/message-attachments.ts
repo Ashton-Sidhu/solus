@@ -5,12 +5,6 @@ import type { PromptImageRef } from '@solus/contracts/types'
 import type { QueueAttachment } from '@solus/contracts/session-queue'
 import type { UploadedAttachment } from './attachments'
 
-/**
- * What a sent prompt carried, as a bubble shows it. Images come as bytes (the
- * composing client, or history) or as a path on the session's host; a file is
- * only ever a host path, which the phone opens through the host and never
- * reads itself. Same sources the desktop bubble reads (`session.utils.ts`).
- */
 export type MessageAttachment =
   | { readonly kind: 'local-image'; readonly key: string; readonly name: string; readonly uri: string; readonly mimeType: string }
   | { readonly kind: 'image'; readonly mimeType?: string; readonly key: string; readonly name: string; readonly dataUrl: string }
@@ -26,13 +20,6 @@ function fileAttachment(hostPath: string, index: number, name?: string, mimeType
   return { kind: 'file', key: `file:${index}:${hostPath}`, name: fileName, hostPath, ...(mimeType ? { mimeType } : {}), video: videoMimeType({ name: fileName, mimeType }) !== null }
 }
 
-/**
- * A sent turn split the way the bubble shows it: the typed text, and the files
- * it carried. A file exists in provider history only as the
- * `[Attached file: <path>]` lines the composer puts before the text, then a
- * blank line; without that shape the person typed the bracket themselves.
- * The desktop rule (`splitSentAttachments`), kept in step by a test.
- */
 export interface SentPromptParts {
   readonly text: string
   readonly files: MessageAttachment[]
@@ -43,7 +30,6 @@ export function splitAttachedFiles(content: string, projectedPaths?: readonly st
   return { text, files: paths.map((path, index) => fileAttachment(path, index)) }
 }
 
-/** Images a prompt carried: inline bytes, or refs to the host's own copies. */
 export function promptImageAttachments(
   inline: ReadonlyArray<{ mimeType: string; dataUrl: string }> | undefined,
   refs: readonly PromptImageRef[] | undefined,
@@ -54,7 +40,6 @@ export function promptImageAttachments(
   ]
 }
 
-/** A prompt this phone sent: its uploads, before the host echoes them. */
 export function uploadedMessageAttachments(uploads: readonly UploadedAttachment[]): MessageAttachment[] {
   return uploads.map((upload, index): MessageAttachment =>
     upload.kind === 'image'
@@ -64,8 +49,6 @@ export function uploadedMessageAttachments(uploads: readonly UploadedAttachment[
       : fileAttachment(upload.hostPath, index, upload.name, upload.mimeType))
 }
 
-/** A prompt waiting in the outbox across a restart: the images it sends, and
- *  the files its queue entry names on the host. */
 export function queuedMessageAttachments(payload: {
   readonly imageAttachments?: ReadonlyArray<{ mimeType: string; dataUrl: string }>
   readonly imageAttachmentRefs?: readonly PromptImageRef[]
@@ -77,38 +60,28 @@ export function queuedMessageAttachments(payload: {
   return [...promptImageAttachments(payload.imageAttachments, payload.imageAttachmentRefs), ...files]
 }
 
-/** The short type a file card names, as T3 does: PDF, the extension, or File. */
 export function attachmentTypeLabel(name: string): string {
   const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toUpperCase()
   return extension ?? 'File'
 }
 
-/** The name the desktop composer gives a large paste (`pastedTextFile`), or the host's stored spelling with `_` for each space; the desktop label rule, kept in step by a test. */
 const GENERATED_PASTED_TEXT_NAME = /^pasted[ _]text[ _]\d{4}-\d{2}-\d{2}[ _]\d{6}(?:[ _]\d+)?\.txt$/i
 
-/** What a chip or card calls a file: its name, unless Solus made the name up. */
 export function attachmentDisplayName(name: string): string {
   return GENERATED_PASTED_TEXT_NAME.test(name) ? 'Pasted text' : name
 }
 
-/** A file card's second line: its type, or "Sending…" while the prompt is on its way, so the card keeps its height. */
 export function attachmentCardDetail(name: string, sending: boolean): string {
   if (sending) return 'Sending…'
   return attachmentDisplayName(name) === name ? attachmentTypeLabel(name) : 'Text'
 }
 
-/**
- * How a prompt draws what it carried, as desktop does (`userMessageShape`):
- * pictures and videos as their own shape above the bubble, files as chips
- * beside the words or as cards when there are no words.
- */
 export interface MessageAttachmentLayout {
   readonly images: readonly MessageAttachment[]
   readonly videos: readonly MessageAttachment[]
   readonly files: readonly MessageAttachment[]
   readonly imageLayout: 'none' | 'lone' | 'collage'
   readonly fileStyle: 'none' | 'chips' | 'cards'
-  /** The bubble meets media above it, so its top-right corner tightens. */
   readonly bubbleMeetsMedia: boolean
 }
 
@@ -126,12 +99,7 @@ export function messageAttachmentLayout(attachments: readonly MessageAttachment[
   }
 }
 
-/**
- * The rows of a collage, by picture index: two side by side, three as a tall
- * lead beside two stacked, more in pairs with an odd last one across.
- */
 export interface CollagePlan {
-  /** Three pictures: the first stands tall beside the other two. */
   readonly lead: boolean
   readonly rows: readonly (readonly number[])[]
 }
@@ -143,11 +111,6 @@ export function collageRows(count: number): CollagePlan {
   return { lead: false, rows }
 }
 
-/**
- * The picture a prompt sent without words copies. The system clipboard holds
- * one image, so only a lone picture copies; videos and several pictures are
- * saved or shared from their viewer instead.
- */
 export function copyableImage(attachments: readonly MessageAttachment[], hasText: boolean): MessageAttachment | null {
   if (hasText || attachments.length !== 1) return null
   const [only] = attachments

@@ -49,7 +49,6 @@ export const MERGE_METHODS = {
   },
 } as const satisfies Record<PullRequestMergeMethod, { title: string; description: string }>;
 
-/** Select key for a merge method in translated sentences; ICU keys cannot contain "-". */
 export function mergeMethodKind(method: PullRequestMergeMethod | undefined) {
   return method === "fast-forward" ? "fastForward" : (method ?? "other");
 }

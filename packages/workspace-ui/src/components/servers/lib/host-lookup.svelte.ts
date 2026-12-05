@@ -2,12 +2,6 @@ import { lookUpHost, type BridgeMachine } from './pairing-bridge'
 
 const LOOKUP_DEBOUNCE_MS = 300
 
-/**
- * The host behind the address a pairing form holds, read as it is typed or
- * pasted, so the person sees which machine they are about to pair with before
- * they press Pair. Call during component setup; `host` is null until the read
- * for the current address lands.
- */
 export interface HostLookup {
   readonly host: BridgeMachine | null
 }

@@ -10,7 +10,6 @@ import { responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 
 const MAX_CONNECTIONS = 16;
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
-// Runtime teardown waits on disconnect, so an endpoint that never answers must not hold it.
 const DISCONNECT_TIMEOUT = "5 seconds";
 
 interface JsonRpcEnvelope {
@@ -84,7 +83,6 @@ export interface AcpMcpOverAcpBridge {
   readonly disconnect: (
     request: AcpSchema.DisconnectMcpRequest,
   ) => Effect.Effect<AcpSchema.DisconnectMcpResponse, AcpMcpOverAcpError>;
-  /** Fails every call in flight, so Stop releases their HTTP responses. */
   readonly stopCalls: Effect.Effect<void>;
   readonly dispose: Effect.Effect<void>;
 }
@@ -108,7 +106,6 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
         : Effect.succeed(connection);
     });
 
-  // Only initialization needs ordering; negotiated calls may wait independently.
   const untilNegotiated = <A, E>(connection: Connection, effect: Effect.Effect<A, E>) =>
     Effect.suspend(() =>
       connection.protocolVersion === null ? connection.mutex.withPermits(1)(effect) : effect,
@@ -218,7 +215,6 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
               }),
             ),
         }),
-        // Restore a session that failed to close, so a retry or dispose can close it.
         Effect.onError(() => Effect.sync(() => connections.set(request.connectionId, connection))),
       );
     }

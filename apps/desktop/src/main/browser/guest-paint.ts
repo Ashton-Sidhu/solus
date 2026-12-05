@@ -4,8 +4,6 @@ import { nudgeIfIdle } from './screenshot-slot'
 const FIRST_DELAY_MS = 250
 const MAX_DELAY_MS = 2_000
 
-/** A slow command may be waiting for a frame even when Electron says its window
- * is visible. Ask the guest to paint without showing its window or changing focus. */
 export class GuestPaint {
   private readonly waits = new Set<symbol>()
   private timer?: ReturnType<typeof setTimeout>
@@ -44,7 +42,6 @@ export class GuestPaint {
         this.contents.setBackgroundThrottling(false)
         this.restoreThrottling = true
       }
-      // Share the existing one-copy limit, including across driver reattachments.
       nudgeIfIdle(this.contents, MAX_DELAY_MS, () => this.contents.capturePage())
       this.schedule(Math.min(delayMs * 2, MAX_DELAY_MS))
     }, delayMs)

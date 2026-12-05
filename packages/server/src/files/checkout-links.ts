@@ -7,7 +7,6 @@ function isGitMetadata(path: string): boolean {
   return path.split(sep).some(segment => segment.toLowerCase() === '.git')
 }
 
-/** Resolve one checkout path and reject a directory already visited on this branch. */
 export async function resolveCheckoutLink(root: string, path: string, scope: string | null) {
   if (!isInsideRoot(root, path)) throw new Error('The path is outside the checkout.')
   const canonicalRoot = await realpath(root)
@@ -36,7 +35,6 @@ export async function resolveCheckoutLink(root: string, path: string, scope: str
   return { target, isExternal, hasExternalParent, ancestors }
 }
 
-/** Detect external links even when a mutation would create a missing descendant. */
 export async function isExternalCheckoutPath(root: string, path: string): Promise<boolean> {
   if (!isInsideRoot(root, path)) return false
   for (let current = path; current !== root; current = dirname(current)) {
@@ -48,8 +46,6 @@ export async function isExternalCheckoutPath(root: string, path: string): Promis
   return false
 }
 
-/** Discover links that the project index omits, then list their visible contents.
- * The checkout index still supplies the ordinary tree and the result has one entry limit. */
 export async function listLinkedCheckoutFolders(root: string, directories: string[], limit: number) {
   const linkedDirectories: string[] = []
   const files: string[] = []
@@ -79,7 +75,6 @@ export async function listLinkedCheckoutFolders(root: string, directories: strin
         }
       }
     } catch {
-      // A linked folder can disappear while it is being read.
     } finally {
       ancestors.delete(target)
     }

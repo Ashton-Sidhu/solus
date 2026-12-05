@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * When the host stops a command that no agent uses: after a time, or never.
-   * A command that never stops keeps its state (an open browser, a database
-   * connection) between uses, and keeps a process on the host.
-   */
   import { DEFAULT_IDLE_STOP_MINUTES, type Integration } from "@solus/contracts/integration-types";
   import { IDLE_STOP_CHOICES, idleStopChoiceText } from "@solus/contracts/integrations/command-server";
   import { mcpStore } from "../../contexts/mcp";

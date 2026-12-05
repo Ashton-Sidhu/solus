@@ -10,7 +10,6 @@ export function resolveComposerDispatchMode(input: {
   readonly running: boolean;
   readonly alternateModifier: boolean;
   readonly activeTurnDefault?: ActiveTurnComposerAction;
-  /** False while the active turn cannot take steering input, such as an explicit /compact. */
   readonly canSteer?: boolean;
 }): ComposerDispatchMode {
   if (!input.running) return "auto";
@@ -20,7 +19,6 @@ export function resolveComposerDispatchMode(input: {
   return defaultAction;
 }
 
-// Automatic compaction takes steers only where the provider says a steer leaves it running.
 export function compactionBlocksSteering(input: {
   readonly compactCommandIsActive: boolean;
   readonly compactionRunning: boolean;
@@ -55,7 +53,6 @@ export function alternateComposerDispatchAction(
   }) as ActiveTurnComposerAction;
 }
 
-/** The composer runs these drafts itself, so they never queue for or steer a running turn. */
 export function composerRunsDraftLocally(input: {
   readonly text: string;
   readonly holdsOnlyText: boolean;

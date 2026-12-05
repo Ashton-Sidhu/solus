@@ -6,13 +6,11 @@ import { threadHasCaughtUpTo } from "@t3tools/client-runtime/state/threads";
 import type { AcknowledgedThreadMessage, QueuedThreadMessage } from "./thread-outbox-model";
 import { environmentThreadDetails } from "./threads";
 
-// Keep acknowledged rows until the thread catches up; command receipts can precede messages.
 export const acknowledgedThreadMessagesAtom = Atom.make<ReadonlyArray<AcknowledgedThreadMessage>>(
   [],
 ).pipe(Atom.keepAlive);
 
-// Peeks at a thread only when something already has it in the registry: reading
-// it through the registry would open a snapshot load and a live stream of its own.
+
 function isEchoedInMountedThread(message: AcknowledgedThreadMessage): boolean {
   const stateAtom = environmentThreadDetails.stateAtom({
     environmentId: message.environmentId,
@@ -52,8 +50,7 @@ export function retainAcknowledgedThreadMessage(message: AcknowledgedThreadMessa
   );
 }
 
-// A bounded window later pages the message out and a remount restarts at sequence 0, so
-// rows must leave as soon as their thread has caught up, not at the next write.
+
 export function pruneCaughtUpAcknowledgedThreadMessages(
   threadKey: string,
   thread: Parameters<typeof threadHasCaughtUpTo>[1],

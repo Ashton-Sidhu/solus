@@ -14,11 +14,6 @@ export interface AttachmentHandlerDeps {
   attachmentsDir?: string
 }
 
-/**
- * Which conversation's folder an upload belongs to. Uploads are stored per
- * conversation, including drafts. A draft keeps its upload folder after it
- * starts a session because the client already has the file's `hostPath`.
- */
 export function uploadBucketId(ctx: IpcContext | undefined): string | undefined {
   return ctx?.session?.sessionId || ctx?.session?.draftId || undefined
 }
@@ -29,7 +24,6 @@ function requireBucket(ctx: IpcContext): string {
   return bucketId
 }
 
-/** Decode and persist one attachment on the session's owning host. */
 export async function writeAttachmentUpload(
   ctx: IpcContext,
   request: AttachmentUploadRequest,
@@ -38,17 +32,14 @@ export async function writeAttachmentUpload(
   return storeAttachment(requireBucket(ctx), request, deps.attachmentsDir)
 }
 
-/** How long a client has to start a streamed upload after asking for it. */
 export const ATTACHMENT_UPLOAD_TOKEN_TTL_MS = 10 * 60 * 1000
 
 interface AttachmentUploadTokenPayload {
-  /** Separates this capability from a signed asset read, which has no `kind`. */
   kind: 'upload'
   path: string
   size: number
   mime: string
   expiresAt: number
-  /** A guest's upload: the bytes must be the image type the token names (`assertGuestAttachment`). */
   fromGuest?: true
   pending?: true
 }
@@ -65,7 +56,6 @@ const attachmentUploadTokenPayloadSchema = z
   })
   .strict()
 
-/** Name an upload and sign a capability for exactly `size` bytes. */
 export async function createAttachmentUploadToken(
   ctx: IpcContext,
   request: AttachmentUploadTokenRequest,
@@ -74,14 +64,12 @@ export async function createAttachmentUploadToken(
   return createUploadToken(requireBucket(ctx), request, deps)
 }
 
-/** The same capability for an upload folder that is not a conversation's, such as a browser page's. */
 export async function createUploadToken(
   bucketId: string,
   request: AttachmentUploadTokenRequest,
   deps: AttachmentHandlerDeps & { secret?: Buffer; now?: number; fromGuest?: boolean; keepName?: boolean } = {},
 ): Promise<AttachmentUploadTokenResult> {
   assertAttachmentMime(request.mime)
-  // A guest's image is checked when its bytes arrive; a type it may never send is refused now.
   if (deps.fromGuest) guestImageSignature(request.mime)
   if (!Number.isSafeInteger(request.size) || request.size <= 0) throw new Error('The attachment is empty.')
   const isVideo = videoMimeType({ name: request.name, mimeType: request.mime }) !== null
@@ -113,12 +101,6 @@ export function verifyAttachmentUploadToken(
   return payload
 }
 
-/**
- * Stream one upload body into the file its token names. The body must be
- * exactly the size the token was minted for. Bytes go to a partial file first,
- * and a hard link moves them into place, which fails when the file exists: a
- * token fills its file once. Any failure removes the partial file.
- */
 export async function receiveAttachmentUpload(
   token: string,
   request: { contentLength: string | undefined; body: AsyncIterable<Uint8Array> },
@@ -182,7 +164,6 @@ async function recoverPendingUploads(directory: string, now: number): Promise<vo
   }))
 }
 
-/** A pending capability can never remove a file that a prompt has kept. */
 export async function managePendingAttachment(
   token: string,
   method: 'HEAD' | 'POST' | 'DELETE',
@@ -213,8 +194,6 @@ export async function managePendingAttachment(
 }
 
 async function writeStreamedAttachment(payload: AttachmentUploadTokenPayload, body: AsyncIterable<Uint8Array>): Promise<Response> {
-  // A client can lose the success response after the file lands. The token
-  // still names the same immutable upload, so its retry succeeds as well.
   if (existsSync(payload.path)) return new Response(null, { status: 204 })
 
   const partialPath = join(dirname(payload.path), `.${basename(payload.path)}.partial`)
@@ -275,7 +254,6 @@ export function registerAttachmentHandlers(server: SolusServer, deps: Attachment
   })
 }
 
-/** A guest's upload whose bytes are not the image type its token names; null when it may land. */
 function guestRefusal(payload: AttachmentUploadTokenPayload, head: Uint8Array): Response | null {
   if (!payload.fromGuest) return null
   try {
@@ -286,7 +264,6 @@ function guestRefusal(payload: AttachmentUploadTokenPayload, head: Uint8Array): 
   }
 }
 
-/** The first bytes of a base64 data URL, enough for `assertGuestAttachment`. */
 function dataUrlHead(dataUrl: string): Uint8Array {
   const comma = dataUrl.indexOf(',')
   return new Uint8Array(Buffer.from(dataUrl.slice(comma + 1, comma + 1 + 24), 'base64'))

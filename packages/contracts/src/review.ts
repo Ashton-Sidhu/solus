@@ -1,21 +1,16 @@
 import type { AgentId, ReasoningEffort } from './types'
 
-// Shared review models for the generated guide, draft comments, and in-flight
-// guide progress events.
+
 
 export interface ReviewContext {
   key: string
   branch: string
   targetBranch: string
   baseSha: string
-  /** Current HEAD of the checkout — compared against a cached guide's
-   *  `headSha` to detect that the change has moved on since generation. */
   headSha: string
   repoRoot: string
 }
 
-/** A review request names a change, never a renderer or host-local path. The
- * server resolves the checkout, base, and exact patch for this target. */
 export type ReviewTarget =
   | { kind: 'working-tree' }
   | { kind: 'session'; sessionId?: string }
@@ -33,8 +28,6 @@ export type ReviewTarget =
 
 export type ReviewGuideTarget = Exclude<ReviewTarget, { kind: 'session' }>
 
-/** Durable identity carried by a conversation review card. Local checkout
- * paths stay on the host; clients receive only portable target identity. */
 export interface ReviewGuideReference {
   target: ReviewGuideTarget
   key: string
@@ -48,9 +41,7 @@ export interface ReviewGuideRequestOptions {
   agent?: AgentId
   model?: string | null
   reasoningEffort?: ReasoningEffort | null
-  /** Instructions supplied with this review request, such as skill input. */
   instructions?: string
-  /** Report this background guide as the requesting session's active turn. */
   reportSessionLifecycle?: boolean
   target?: ReviewGuideTarget
   scope?: 'branch'
@@ -61,14 +52,9 @@ export type ReviewCommandMode = 'working-tree' | 'session' | 'branch' | 'pr'
 export interface ReviewCommand {
   mode: ReviewCommandMode
   argument?: string
-  /** Prompt text the client appended below the command line — the bound task
-   *  and bound work packets, or explicit multiline review instructions. */
   context?: string
 }
 
-/** Exact `/review` grammar shared by provider adapters and UI tests. The command
- *  owns the first line only: the composer appends bound task and work packets
- *  below it, and those must not defeat the match. */
 export function parseReviewCommand(input: string): ReviewCommand | null {
   const trimmed = input.trim()
   const lineBreak = trimmed.indexOf('\n')
@@ -101,22 +87,10 @@ export function reviewGuideKeyForTarget(
     case 'branch':
       return branch.replace(/\//g, '__')
     case 'pr':
-      // A pull request is already branch-independent, so its key is the target
-      // id — sanitised, because this one becomes a filename.
       return reviewGuideTargetId(target).replace(/[^a-zA-Z0-9._-]/g, '-')
   }
 }
 
-/**
- * A target's identity, independent of the branch it resolves against.
- *
- * `reviewGuideKeyForTarget` bakes the live branch into the key for working-tree
- * and branch targets, which only the host can read: a session that is not in a
- * Solus worktree carries no `gitContext`, so a client asking about its own
- * working tree cannot name the key the host will answer under. This is the
- * handle a client holds instead — stable from the moment the target is known,
- * and the thing to match a host event against when the key is still unknown.
- */
 export function reviewGuideTargetId(target: ReviewTarget): string {
   switch (target.kind) {
     case 'working-tree':
@@ -130,8 +104,6 @@ export function reviewGuideTargetId(target: ReviewTarget): string {
   }
 }
 
-/** Escape separators and the escape character itself, so repository names
- * such as a-b/c and a/b-c cannot share a job or cache key. */
 function prIdentityPart(value: string): string {
   return encodeURIComponent(value.toLowerCase())
     .replace(/[!'()*~_-]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
@@ -144,11 +116,7 @@ export interface ReviewGuide {
   target?: ReviewGuideTarget
   headSha: string
   baseSha: string
-  /** Hash of the exact patch reviewed. Older guides use `headSha` as their
-   * compatibility revision until regenerated. */
   changeFingerprint?: string
-  /** Persisted generation time. Older cached guides omit this; readers recover
-   *  it from the guide file's modification time. */
   generatedAt?: string
   title: string
   summary: string
@@ -157,8 +125,6 @@ export interface ReviewGuide {
 
 export type GuideSignificance = 'core' | 'supporting' | 'low-signal'
 
-/** The kind of decision a section asks the reviewer to make. It is not a bug
- *  finding: the guide explains a change, it does not review it. */
 export type GuideAttentionKind = 'tradeoff' | 'contract' | 'product' | 'risk' | 'accessibility'
 
 export interface GuideAttention {
@@ -172,8 +138,6 @@ export interface GuideSection {
   order: number
   significance: GuideSignificance
   explanation: string
-  /** The one call a reviewer must make in this section. Absent on most
-   *  sections, and on guides written before attention existed. */
   attention?: GuideAttention
   files: GuideFileRef[]
 }
@@ -182,12 +146,7 @@ export interface GuideFileRef {
   path: string
   additions: number
   deletions: number
-  /** The hunks of this file that this concern is about, cut verbatim from the
-   *  reviewed patch at the line ranges the review agent named. Absent when the
-   *  agent named no range, or for older guides: the renderer then shows the
-   *  full-file diff. */
   hunks?: string
-  /** The cited snapshot loaded, but its patch has no entry for this path. */
   missingFromTurn?: number
 }
 
@@ -238,7 +197,6 @@ export interface ReviewGuideStatusEvent {
   error?: string
 }
 
-/** Lifecycle of an explicitly requested background PR-guide generation. */
 export type PrGuideStatus = ReviewGuideStatus
 
 export interface PrGuideMetadataRequest {
@@ -246,7 +204,6 @@ export interface PrGuideMetadataRequest {
   headSha: string
 }
 
-/** One listed pull request whose saved guide a list asks about. */
 export interface PrGuideStatusRequest {
   target: Extract<ReviewTarget, { kind: 'pr' }>
 }
@@ -276,24 +233,17 @@ export const REVIEW_PROGRESS_STEPS: ReviewProgressStepDef[] = [
   { id: 'writing', label: 'Writing review guide' },
 ]
 
-// ─── Lenses (docs/plans/review-lenses.md) ───
-//
-// A lens is one generated HTML artifact for one review target. A new lens or a
-// lens edit replaces it; the host keeps one previous version for Restore.
 
-/** Largest lens HTML the host accepts. The lens crosses WebSockets, and a lens
- * edit puts the HTML back into a prompt. */
+
+
 export const REVIEW_LENS_MAX_HTML_CHARS = 500_000
 
-/** A named lens prompt from Settings, used again on any target. */
 export interface SavedLens {
   id: string
   name: string
   prompt: string
 }
 
-/** The prompt that made a lens. A copy, so a later edit to the saved lens does
- * not change or outdate the lens it made. */
 export interface ReviewLensSource {
   savedLensId?: string
   name: string
@@ -314,14 +264,11 @@ export interface ReviewLens {
   changeFingerprint: string
   generatedAt: string
   source: ReviewLensSource
-  /** Lens edits applied since `source`, oldest first. */
   edits: ReviewLensEdit[]
   title: string
   html: string
 }
 
-/** One place in the change, read from `data-solus-file` / `data-solus-line`
- * on the element a lens comment is pinned to. */
 export interface ReviewLensCodeAnchor {
   path: string
   line: number
@@ -333,11 +280,9 @@ export type ReviewLensPost =
 
 export interface ReviewLensComment {
   id: string
-  /** Fractions of the render box, the same pin artifact works use. */
   pin: { x: number; y: number }
   label: string
   codeAnchor?: ReviewLensCodeAnchor
-  /** Text of the pinned element, quoted when the comment goes to a PR. */
   quote?: string
   body: string
   createdAt: number
@@ -350,12 +295,10 @@ export interface ReviewLensVersion {
   comments: ReviewLensComment[]
 }
 
-/** Everything the host stores for one target. */
 export interface ReviewLensRecord {
   version: 1
   current: ReviewLensVersion
   previous?: ReviewLensVersion
-  /** Epoch ms of the last durable change: a new lens, a restore, or a comment. */
   updatedAt: number
 }
 
@@ -367,8 +310,6 @@ export interface ReviewLensJob {
   updatedAt: number
 }
 
-/** Where the host keeps a lens. The client never computes it: working-tree and
- * branch keys embed a branch only the host can read. */
 export interface ReviewLensAddress {
   repoRoot: string
   key: string
@@ -378,19 +319,13 @@ export interface ReviewLensSnapshot extends ReviewLensAddress {
   target: ReviewTarget
   current: ReviewLensVersion | null
   hasPrevious: boolean
-  /** The change moved since the current lens was made. */
   outdated: boolean
   job: ReviewLensJob | null
-  /** `ReviewLensRecord.updatedAt`, or 0 when there is no lens. */
   revision: number
 }
 
-/** Small on purpose: it never carries HTML. A client reads the snapshot again
- * when `revision` moves past the one it holds. `target` lets a client that has
- * no pane open for the review (the PR list, a toast) name it. */
 export interface ReviewLensChangedEvent extends ReviewLensAddress {
   target: ReviewTarget
-  /** The source name of the completed lens, for a ready notification. */
   lensName?: string
   job: ReviewLensJob | null
   revision: number
@@ -409,8 +344,6 @@ export interface ReviewLensGenerateRequest extends ReviewLensRunOptions {
 
 export interface ReviewLensEditRequest extends ReviewLensRunOptions {
   prompt: string
-  /** Open lens comments to apply with this edit. They are resolved when the
-   * edit succeeds. */
   commentIds: string[]
 }
 
@@ -419,7 +352,6 @@ export type ReviewLensCommentChange =
   | { kind: 'edit'; commentId: string; body: string }
   | { kind: 'resolve'; commentId: string; resolved: boolean }
   | { kind: 'delete'; commentId: string }
-  /** A draft line comment was added to (or removed from) the PR review draft. */
   | { kind: 'mark-drafted'; commentId: string; draftId: string | null }
 
 export interface ReviewLensCommentsResult {

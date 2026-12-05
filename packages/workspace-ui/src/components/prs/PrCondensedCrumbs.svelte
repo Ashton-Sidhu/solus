@@ -3,12 +3,7 @@
   import type { PrFilterGroup } from "./lib/pr-filter-menu";
   import * as DropdownMenu from "../ui/dropdown-menu";
 
-  /** The narrowing row, folded into the crumb line once the list scrolls past
-   *  it: `Pull requests / Open ▾ / All ▾`, then a search button that unfolds
-   *  the row again with the field focused. Each crumb is the same radio menu
-   *  as its Filters row, so the fold never takes a choice away. */
   interface Props {
-    /** The State and Involvement filter groups, in crumb order. */
     groups: PrFilterGroup[];
     onSearch: () => void;
   }

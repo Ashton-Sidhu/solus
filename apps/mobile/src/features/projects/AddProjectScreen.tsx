@@ -136,7 +136,6 @@ function AddProjectShell(props: { readonly children: ReactNode; readonly title: 
   const insets = useSafeAreaInsets();
 
   return (
-    // A collapsible wrapper lets formSheet resizing mistake the full-height view for a header and collapse the ScrollView.
     <SettingsScreen title={props.title}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -306,9 +305,6 @@ function useBrowsePathInput(
     getAddProjectInitialQuery(initialPath ?? environmentBaseDirectory),
     cloneDirectoryPath,
   );
-  // Each host keeps the path last typed or browsed for it, and shows its own default until then,
-  // so switching hosts and back loses nothing. With no host selected (one dropping out briefly),
-  // the field keeps the last path typed anywhere.
   const [paths, setPaths] = useState<{
     readonly byHost: ReadonlyMap<EnvironmentId, string>;
     readonly last: string;
@@ -630,7 +626,6 @@ function useOpenNewTaskDraft() {
     originRoute: NavigationState<ParamListBase>["routes"][number] | undefined,
   ) => {
     const activeRoute = getActiveRoute(navigation);
-    // A warm link can change the task without replacing its native route key.
     if (
       !originRoute ||
       activeRoute?.key !== originRoute.key ||
@@ -906,7 +901,6 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
     </ListSection>
   ) : null;
 
-  // State lags a render behind, so a double tap could start a second create.
   const submittingRef = useRef(false);
   const submit = async () => {
     if (!environment || trimmedName.length === 0 || submittingRef.current) return;
@@ -1034,9 +1028,7 @@ export function AddProjectLocalFolderScreen(props: {
   readonly codebaseWith?: string | string[];
 }) {
   const environment = useEnvironmentFromParam(props.environmentId);
-  // Solus: with a codebase, the chosen folder becomes a root of it and no project is added.
   const codebaseId = stringParam(props.codebaseId);
-  // Solus: with the first folder of a new codebase, the chosen folder is its second folder, and the codebase is made.
   const codebaseWith = stringParam(props.codebaseWith);
   const addsFolder = codebaseId !== null || codebaseWith !== null;
   const canCreateProject = environment?.connectionState === "connected";
@@ -1081,7 +1073,6 @@ export function AddProjectLocalFolderScreen(props: {
       const environmentId = environment.environmentId;
       Dialog.prompt({
         title: gt("Codebase name"),
-        // The name that Solus gives a codebase of these two folders: the person can change it.
         initialValue: plainCodebaseName([
           hostPathBaseName(codebaseWith),
           hostPathBaseName(resolved.path),

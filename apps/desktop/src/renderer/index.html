@@ -4,16 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Solus</title>
-    <!--
-      Resolve the persisted theme before any module loads so the boot shell (and
-      the app that replaces it) paints in the right mode with no light/dark flash.
-      Mirrors settings.context's resolution: themeMode 'system' (default) | 'light' |
-      'dark'. It only toggles the class so theme colors stay owned by the app.
-    -->
     <script>
       (function () {
         try {
-          var mode = 'system'
+          var mode = 'light'
           var profile = 'solus.personal-settings.v1:'
           var account = localStorage.getItem('solus.personal-settings.active')
           var raw = (account && localStorage.getItem(profile + account)) || localStorage.getItem(profile + 'anonymous')
@@ -41,9 +35,6 @@
     </script>
   </head>
   <body style="background: transparent !important;">
-    <!-- scripts/vite-boot-splash.ts writes the boot splash into #root. main.ts
-         removes it when the app mounts. On a boot failure, boot-scene.ts draws
-         its mark again. -->
     <div id="root"></div>
     <script type="module" src="./main.ts"></script>
   </body>

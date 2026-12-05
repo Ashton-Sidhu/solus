@@ -2,8 +2,6 @@ export { DEFAULT_SIDEBAR_COMPLETED_RETENTION_DAYS } from '@solus/contracts/setti
 
 export const SIDEBAR_COMPLETED_RETENTION_CHECK_MS = 60 * 60 * 1000
 
-/** Keep recent completed work in the sidebar without changing its durable task
- * status. A missing completion time cannot be expired safely, so keep it. */
 export function completedRowsWithinRetention<T extends { completedAt: number }>(
   tasks: readonly T[],
   retentionDays: number,

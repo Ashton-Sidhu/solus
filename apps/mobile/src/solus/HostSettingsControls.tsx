@@ -1,4 +1,3 @@
-import { resourceAllows } from "@solus/contracts/permissions";
 import { Note, useSettingsAction } from "./SettingsFeedback";
 import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
@@ -48,7 +47,6 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
   );
   const operation = state.data?.serverUpdate?.operation ?? null;
   const updateProgress = serverUpdateProgress(operation, true);
-  // A result is news only for an update this page saw run; an old one stays in the note.
   const seenRunning = useRef(new Set<string>());
   if (operation && updateProgress) seenRunning.current.add(operation.operationId);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -305,41 +303,6 @@ export function WorktreeSettings() {
     </SettingsPage>
   );
 }
-const readWorkspaceProjects = (api: HostApi) => api.workspaceProjectList();
-function ProjectNameSettings({ hostId, repositoryKey }: { hostId: string; repositoryKey: string }) {
-  const state = useHostSettingsRead(hostId, readWorkspaceProjects, "workspaceProjects.changed");
-  const project = state.data?.find((p) => p.repositoryKey === repositoryKey);
-  if (!project) return null;
-  if (!resourceAllows(project, "edit"))
-    return (
-      <SettingsSection title="Project">
-        <Note>{project.displayName}</Note>
-      </SettingsSection>
-    );
-  return (
-    <>
-      <TextSetting
-        label="Project name"
-        value={project.displayName}
-        save={async (name) => {
-          if (!name.trim()) throw new Error("Enter a project name.");
-          await state.api!.workspaceProjectUpdate(project.id, { displayName: name.trim() });
-          state.refresh();
-        }}
-      />
-      <TextSetting
-        label="Default branch"
-        value={project.defaultBranch ?? ""}
-        save={async (branch) => {
-          await state.api!.workspaceProjectUpdate(project.id, {
-            defaultBranch: branch.trim() || null,
-          });
-          state.refresh();
-        }}
-      />
-    </>
-  );
-}
 function CheckoutSettings({
   hostId,
   path,
@@ -352,12 +315,8 @@ function CheckoutSettings({
   const read = useCallback((api: HostApi) => api.projectConfigLoad(path), [path]);
   const state = useHostSettingsRead(hostId, read);
   const { run, busy } = useSettingsAction(state.refresh);
-  const repositoryKey = solus.threads
-    .projects()
-    .find((p) => p.hostId === hostId && p.project.path === path)?.project.repositoryKey;
   return (
     <>
-      {repositoryKey && <ProjectNameSettings hostId={hostId} repositoryKey={repositoryKey} />}
       <SettingsSection title={label}>
         <Note>{path}</Note>
         {state.data === undefined ? (

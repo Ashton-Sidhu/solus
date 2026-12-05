@@ -1,8 +1,6 @@
 import type { Attachment } from '@solus/contracts/types'
 import { attachmentClipboardHtml, type ClipboardAttachmentRef } from '@solus/client-core/attachment-clipboard'
 
-/** A reference attached again: the host already holds the bytes, so the
- *  attachment carries its path and nothing has to upload. */
 export function reattachedAttachment(ref: ClipboardAttachmentRef, id: string): Attachment {
   const attachment: Attachment = {
     id,
@@ -17,7 +15,6 @@ export function reattachedAttachment(ref: ClipboardAttachmentRef, id: string): A
   return attachment
 }
 
-/** A picture as PNG, the one image type the clipboard takes everywhere. */
 async function pngBlob(url: string): Promise<Blob> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`The host answered ${response.status}.`)
@@ -34,16 +31,9 @@ async function pngBlob(url: string): Promise<Blob> {
   })
 }
 
-/**
- * Write the copy. The clipboard item is built at once, with the picture as a
- * pending blob: Safari refuses a write that starts after an await, because the
- * click that asked for it no longer counts. When the picture cannot be read,
- * the reference alone still goes on the clipboard.
- */
 export async function writeAttachmentClipboard(input: {
   refs: readonly ClipboardAttachmentRef[]
   label: string
-  /** A lone picture's URL; its bytes go on the clipboard as PNG. */
   imageUrl: Promise<string> | null
 }): Promise<void> {
   const html = new Blob([attachmentClipboardHtml(input.refs, input.label)], { type: 'text/html' })

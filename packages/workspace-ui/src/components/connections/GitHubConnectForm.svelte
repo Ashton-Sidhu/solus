@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The GitHub device-code sign-in, sized for the connect card.
-   *
-   * `GitHubConnect.svelte` is the Settings surface for the same flow: it also
-   * owns scope repair, the account row, and disconnect. This is the interrupt
-   * form — one button, then the code to type — and nothing else.
-   */
   import { onMount } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
   import {
@@ -19,8 +12,6 @@
 
   interface Props {
     serverId: string;
-    /** Fires when a sign-in from this form finishes. It also serves a
-     *  connected account that signs in again for a new scope. */
     onconnected?: () => void;
   }
 
@@ -31,8 +22,6 @@
 
   const prompt = $derived(connections.providerPrompt);
 
-  // The device code arrives mid-`connectProvider` as a broadcast, so it can be
-  // shown while the connect promise keeps polling.
   onMount(() => connections.listenForProviderDeviceCodes());
 
   async function connect() {

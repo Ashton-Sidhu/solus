@@ -56,10 +56,6 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
   );
 });
 
-/**
- * A structured EnvironmentResourceNotFoundError means the thread is missing. Any other failure
- * leaves the snapshot to the socket.
- */
 export const layer: Layer.Layer<
   ThreadSnapshotLoader.ThreadSnapshotLoader,
   never,

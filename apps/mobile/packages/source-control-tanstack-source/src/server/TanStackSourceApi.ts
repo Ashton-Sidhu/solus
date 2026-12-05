@@ -47,7 +47,6 @@ export interface TanStackSourceApiRequest {
   readonly host: string;
   readonly operation: string;
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Below `/api/v1`, starting with `/`. */
   readonly path: string;
   readonly body?: unknown;
   readonly accept?: string;
@@ -65,7 +64,6 @@ export class TanStackSourceApi extends Context.Service<
     readonly request: (
       input: TanStackSourceApiRequest,
     ) => Effect.Effect<string, TanStackSourceApiError>;
-    /** `request` with the response headers, for routes that answer in them (job logs). */
     readonly response: (
       input: TanStackSourceApiRequest,
     ) => Effect.Effect<TanStackSourceApiResponse, TanStackSourceApiError>;
@@ -110,10 +108,8 @@ const credentialFailure = (
       : "unauthenticated";
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-// 307 and 308 keep the method and body; the others only safely repeat a read.
 const METHOD_PRESERVING = new Set([307, 308]);
 
-/** A transferred issue answers 301 with its new place; follow it only within this host's API. */
 const redirectTarget = (
   method: string,
   origin: string,
@@ -137,7 +133,6 @@ const retryAtFrom = (headers: Readonly<Record<string, string>>, now: number) => 
   return Number.isFinite(seconds) && seconds >= 0 ? now + seconds * 1_000 : undefined;
 };
 
-/** @public */
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const credentials = yield* Credentials.TanStackSourceCredentials;
@@ -160,7 +155,6 @@ export const make = Effect.gen(function* () {
         ...(fields.retryAt === undefined ? {} : { retryAt: fields.retryAt }),
         ...(fields.cause === undefined ? {} : { cause: fields.cause }),
       });
-    // A remote or link may name any host; the token only goes to Source's own.
     const host = Hosts.tanStackSourceHost(input.host);
     if (host === null)
       return yield* fail({
@@ -198,9 +192,7 @@ export const make = Effect.gen(function* () {
               : base.pipe(HttpClientRequest.bodyJsonUnsafe(input.body)),
           )
           .pipe(
-            // Client spans expose query strings carrying branch names.
             Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-            // fetch would carry the bearer token to any redirect target.
             Effect.provideService(FetchHttpClient.RequestInit, NO_REDIRECT),
           );
         return { status: reply.status, headers: reply.headers, text: yield* reply.text };
@@ -229,7 +221,6 @@ export const make = Effect.gen(function* () {
     }
     yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
     if (reply.status >= 200 && reply.status < 300) return reply;
-    // The source may hold a newer token than the one that was refused.
     if (reply.status === 401) yield* credentials.invalidate(host);
     const problem = Option.getOrUndefined(decodeProblem(reply.text));
     return yield* fail({

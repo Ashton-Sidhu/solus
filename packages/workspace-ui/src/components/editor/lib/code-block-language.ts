@@ -31,7 +31,6 @@ const CODE_BLOCK_LANGUAGES = new Set([
   "yaml",
 ]);
 
-/** Resolve common Markdown fence aliases to the values offered by the picker. */
 export function codeBlockPickerLanguage(language: string | null | undefined): string {
   if (!language) return "";
   const normalized = fenceLanguage(language);

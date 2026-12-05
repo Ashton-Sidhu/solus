@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Agent profile → Changed on two devices: one row per entry this
-   * device and another changed, resolved here, beside the content, with
-   * "Keep mine" or "Take theirs". Nothing when there is no conflict.
-   */
   import { accountSyncStore } from "../../../contexts";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { Button } from "../../ui/button";

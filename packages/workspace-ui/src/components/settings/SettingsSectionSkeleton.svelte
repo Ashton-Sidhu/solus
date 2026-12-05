@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  // Cards of rows, shaped like a real section so the content replaces them without a jump.
   const ROW_WIDTHS = [72, 88, 61, 79];
 </script>
 

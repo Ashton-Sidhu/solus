@@ -11,10 +11,8 @@ import { ChildProcess } from "effect/process";
 import { definition, type OnePasswordAccount } from "../shared/definition.ts";
 
 const ONE_PASSWORD_BINARY = "op";
-// Bounds a read long enough to reach for a fingerprint reader, short enough not to wedge a rebuild.
 const READ_TIMEOUT = Duration.seconds(45);
 
-// `--cache=false` skips the `op daemon`, which hangs on prompts a background server cannot show.
 const runOnePassword = Effect.fn("OnePasswordDriver.runOnePassword")(function* (
   args: ReadonlyArray<string>,
 ) {
@@ -25,7 +23,6 @@ const runOnePassword = Effect.fn("OnePasswordDriver.runOnePassword")(function* (
   );
 });
 
-// A secret is passed on verbatim; surrounding whitespace can be part of it.
 const nonEmpty = (value: string) => (value.trim().length > 0 ? value : undefined);
 
 const readOne = Effect.fn("OnePasswordDriver.readOne")(function* (
@@ -43,9 +40,7 @@ const readOne = Effect.fn("OnePasswordDriver.readOne")(function* (
   return nonEmpty(result.stdout);
 });
 
-// One `op inject` costs one unlock for every reference in the template. `op` ignores piped stdin
-// from Node, so the template goes through a temp file. A random separator after every reference
-// keeps one secret from shifting the others, and leaves any trailing newline outside the values.
+
 const readTogether = Effect.fn("OnePasswordDriver.readTogether")(function* (
   account: OnePasswordAccount,
   references: ReadonlyArray<string>,
@@ -92,7 +87,6 @@ export const driver = defineSecretProviderDriver({
   kind: definition.kind,
   definition,
   read: Effect.fn("OnePasswordDriver.read")(function* ({ account }, references) {
-    // One deadline covers the batch and the fallback; a reference not read by then is unreadable.
     const values: Array<string | undefined> = references.map(() => undefined);
     const outcome = yield* Effect.gen(function* () {
       if (references.length > 1) {

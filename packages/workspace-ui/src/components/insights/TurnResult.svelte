@@ -29,18 +29,9 @@
     type VerdictTone,
   } from "./lib/turn-verification";
 
-  /**
-   * Can the reader trust what this turn changed?
-   *
-   * The verdict leads. Under it, where the change went (the diff heat map) and
-   * the checks that ran, then the change itself: one diff card per file, with
-   * the guide's card header and the diff panel's layout and token controls.
-   * A file opens its diff in place, from its card or from its cell on the map.
-   */
   interface Props {
     verification: TurnVerification;
     change: TurnChangeReading | null;
-    /** The turn is running: git records its change when it ends. */
     isLive: boolean;
     projectRoot: string | null;
     onOpenSpan: (spanId: string) => void;
@@ -89,14 +80,11 @@
       ? verification.failures
       : verification.failures.slice(0, PREVIEW_ROWS - visibleTargets.length),
   );
-  /** Nothing changed, checked, or failed: the section would only say so. */
   const hasContent = $derived(summary !== null || verification.failures.length > 0 || diffFiles.length > 0);
 
   const openPaths = new SvelteSet<string>();
   let diffListEl: HTMLElement | undefined = $state();
   let diffListWidth = $state(0);
-  /** Two columns need room; below this the layout control is hidden and the
-   *  diffs stack, as the diff panel does. The stored choice is kept. */
   const SPLIT_MIN_WIDTH = 640;
   const effectiveDiffStyle = $derived(
     diffListWidth >= SPLIT_MIN_WIDTH ? diffViewPreferences.diffStyle : "unified",
@@ -107,7 +95,6 @@
     else openPaths.add(path);
   }
 
-  /** A cell on the map opens that file's diff below and brings it into view. */
   async function openFileFromMap(path: string): Promise<void> {
     if (fileRows.findIndex((file) => file.path === path) >= PREVIEW_ROWS) showAllDiffs = true;
     openPaths.add(path);

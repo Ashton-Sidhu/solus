@@ -1,5 +1,4 @@
-// Adapted from T3 Code apps/mobile/src/features/devices/device-stream.browser.ts (MIT, see UPSTREAM.md).
-// Runs inside the viewer WebView. Keep it free of renderer stores and native APIs: only the message bridge crosses it.
+
 import { DeviceHubStream } from "@solus/client-core/device-hub-stream";
 import {
   DeviceVideoDecoder,
@@ -38,7 +37,6 @@ export function stop() {
   activeViewer = null;
 }
 
-/** The app answers a URL request with a fresh stream URL, or null when the host refused. */
 export function url(id: number, value: string | null) {
   const pending = urls.get(id);
   urls.delete(id);
@@ -46,7 +44,6 @@ export function url(id: number, value: string | null) {
   else pending?.reject(new Error("Cannot open the device stream."));
 }
 
-/** Input goes to the device only while this viewer holds its control lease. */
 export function enabled(value: boolean) {
   mayInteract = value;
   activeViewer?.enable(value);
@@ -125,7 +122,6 @@ export function start(configuration: DeviceStreamConfiguration) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("This WebView cannot draw the device screen.");
 
-  // The frame takes the screen's aspect, so a touch maps onto the screen and nothing else.
   let aspect = 0;
   const layout = (next: number) => {
     if (Math.abs(next - aspect) < 0.001) return;
@@ -173,7 +169,6 @@ export function start(configuration: DeviceStreamConfiguration) {
     {
       present: (source, width, height, kind) => {
         if (kind === "video") clearFirstVideoTimer();
-        // SAFETY: the decoder presents only VideoFrames or ImageBitmaps, both canvas sources.
         paint(source as CanvasImageSource, width, height);
       },
       screen: (value) => {
@@ -181,7 +176,6 @@ export function start(configuration: DeviceStreamConfiguration) {
       },
       needsKeyframe: () => hub?.requestKeyframe(),
       status: (status) => {
-        // An iOS Simulator also streams JPEG, for a WebView that cannot decode H.264.
         if (
           status.kind === "unsupported" &&
           platform === "ios" &&
@@ -205,8 +199,6 @@ export function start(configuration: DeviceStreamConfiguration) {
   function startStream() {
     clearFirstVideoTimer();
     hub?.close();
-    // A seed is not proof that H.264 is decoding. Real phones can expose
-    // WebCodecs but never deliver a frame; use JPEG instead of freezing on it.
     if (format === "h264" && platform === "ios" && kind !== "simlock") {
       firstVideoTimer = setTimeout(() => {
         if (stopped) return;
@@ -231,7 +223,6 @@ export function start(configuration: DeviceStreamConfiguration) {
     });
     hub.start();
   }
-  // Input and video share screen configuration and one stream generation.
   startStream();
 
   const gate = new DeviceInputGate(
@@ -273,7 +264,6 @@ export function start(configuration: DeviceStreamConfiguration) {
   frame.addEventListener("pointerup", endTouch);
   frame.addEventListener("pointercancel", endTouch);
   frame.addEventListener("lostpointercapture", endTouch);
-  // A hardware keyboard types on the device while the frame has focus.
   const key = (event: KeyboardEvent, phase: "down" | "up") => {
     event.preventDefault();
     send({

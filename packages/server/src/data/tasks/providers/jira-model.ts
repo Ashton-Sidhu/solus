@@ -5,8 +5,6 @@ import { adfBodySchema, adfToMarkdown, type markdownToAdf } from '../../../atlas
 import { jiraStatusCategory } from '../status-category'
 import type { ProviderComment, ProviderTask } from './types'
 
-/** The Jira words of a task: the schemas of the answers Solus reads, and the
- *  mappers to `ProviderTask`. */
 
 export const PRIORITY_TO_JIRA = {
   urgent: 'Highest',
@@ -24,7 +22,6 @@ export function priorityFromJira(name: string | undefined): IssuePriority | unde
   return undefined
 }
 
-/** A Jira status. Its id is the column of a Jira project, and a board column lists it. */
 const statusSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -54,7 +51,6 @@ export const serviceDeskCommentSchema = z.object({
 })
 
 export const issueSchema = z.object({
-  /** The numeric id, which stays when the key changes. */
   id: z.string(),
   key: z.string(),
   fields: z.object({
@@ -70,8 +66,10 @@ export const issueSchema = z.object({
       displayName: z.string().nullish(),
       avatarUrls: z.record(z.string(), z.string()).nullish(),
     }).nullish(),
-    /** The epic (or, for a subtask, its parent issue). Jira gives the summary
-     *  here but never the description. */
+    reporter: z.object({
+      displayName: z.string().nullish(),
+      avatarUrls: z.record(z.string(), z.string()).nullish(),
+    }).nullish(),
     parent: z.object({
       key: z.string(),
       fields: z.object({ summary: z.string().nullish() }).nullish(),
@@ -98,8 +96,6 @@ const transitionSchema = z.object({
 export const transitionsSchema = z.object({ transitions: z.array(transitionSchema) })
 export type JiraTransitionTarget = z.infer<typeof statusSchema>
 
-/** One change of an issue: a `histories` entry of `expand=changelog`, or a
- *  `values` entry of a `/changelog` page. Both carry the same id. */
 const changeSchema = z.object({
   id: z.string(),
   created: z.string(),
@@ -107,14 +103,12 @@ const changeSchema = z.object({
   items: z.array(z.object({ field: z.string(), fromString: z.string().nullish(), toString: z.string().nullish() })),
 })
 
-/** The issue of a detail read: its fields, its newest changes and its legal transitions, in one answer. */
 export const issueDetailSchema = issueSchema.extend({
   changelog: z.object({ total: z.number(), histories: z.array(changeSchema) }).nullish(),
   transitions: z.array(transitionSchema).nullish(),
 })
 export const ISSUE_DETAIL_EXPAND = 'changelog,transitions'
 
-/** A page of `/rest/api/3/issue/{id}/changelog`, oldest first. */
 export const changelogPageSchema = z.object({
   startAt: z.number(),
   total: z.number(),
@@ -142,18 +136,14 @@ export const issueTypesSchema = z.object({
   issueTypes: z.array(z.object({ id: z.string(), name: z.string(), subtask: z.boolean().nullish() })),
 })
 
-/** What the attachment endpoint answers: one entry for each file sent, with
- *  the authenticated URL that serves its bytes. */
 export const attachmentsSchema = z.array(z.object({
   id: z.string(),
   filename: z.string(),
   content: z.string(),
 }))
 
-/** `/rest/api/3/project/{key}/statuses`: the statuses of each issue type. */
 export const projectStatusesSchema = z.array(z.object({ statuses: z.array(statusSchema) }))
 
-/** `/rest/api/3/status`: each status of the site, for the category of a board column. */
 export const siteStatusesSchema = z.array(z.object({
   id: z.string(),
   statusCategory: z.object({ key: z.string() }),
@@ -176,11 +166,11 @@ export const boardIssuesSchema = z.object({
   total: z.number().nullish(),
 })
 
-/** A response body that nothing reads: a 204 from an issue update or a transition. */
 export const IGNORED_RESPONSE = z.unknown()
 
-export const ISSUE_FIELDS = 'summary,description,status,labels,priority,assignee,created,updated,comment,parent,project'
-export const LIST_FIELDS = ['summary', 'description', 'status', 'labels', 'priority', 'assignee', 'created', 'updated', 'parent', 'project']
+export const ISSUE_FIELDS = 'summary,description,status,labels,priority,assignee,reporter,created,updated,comment,parent,project'
+
+export const LIST_FIELDS = ['summary', 'description', 'status', 'labels', 'priority', 'assignee', 'reporter', 'created', 'updated', 'parent', 'project']
 
 export interface JiraFieldUpdate {
   summary?: string
@@ -200,22 +190,15 @@ export function escapeJql(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
-/** `~` is the text match of JQL. The escaped quotes prevent a read of the query as JQL syntax. */
 export function textClause(query: string): string {
   const text = escapeJql(query.trim())
   return `(summary ~ "${text}" OR key = "${text}")`
 }
 
-/**
- * The link a person opens must address the site by its hostname:
- * `api.atlassian.com` needs a bearer token. Null when the site is not the
- * connected one.
- */
 export function browseUrl(siteUrl: string | null, key: string): string | null {
   return siteUrl ? `${siteUrl}/browse/${key}` : null
 }
 
-/** The parent as the epic, without its description: that is one more read. */
 export function parentEpic(issue: JiraIssue, siteUrl: string | null): IssueEpic | undefined {
   const parent = issue.fields.parent
   if (!parent) return undefined
@@ -243,11 +226,13 @@ export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string |
     stateId: fields.status.id,
     assignee: fields.assignee?.displayName ?? undefined,
     assigneeAvatarUrl: fields.assignee?.avatarUrls?.['48x48'],
+    ...(fields.reporter?.displayName && {
+      author: { login: fields.reporter.displayName, avatarUrl: fields.reporter.avatarUrls?.['48x48'] },
+    }),
+    commentCount: fields.comment ? (fields.comment.total ?? fields.comment.comments.length) : undefined,
     labels: fields.labels ?? [],
     priority: priorityFromJira(fields.priority?.name),
     epic: parentEpic(issue, siteUrl),
-    // Priority is a plain Jira field. A project that hides it refuses the
-    // write with a reason that names the field, which is better than silence.
     writableFields: ['title', 'body', 'labels', 'priority'],
     home: {
       provider: 'jira', cloudId, key: issue.key,

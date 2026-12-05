@@ -49,8 +49,6 @@ function projectWriteState(writeState: SourceWriteState | null): ProjectWriteSta
   return writeState
 }
 
-/** A board item as a task with its column. Null for a pull request and for
- *  content that the viewer cannot see. */
 function sourceItem(node: ProjectItemNode | null, projectId: string): SourceItem | null {
   const content = node?.content
   if (!node || !content || content.__typename === 'PullRequest') return null
@@ -61,11 +59,6 @@ function sourceItem(node: ProjectItemNode | null, projectId: string): SourceItem
   return { task, columnId: status?.optionId ?? null, itemId: node.id }
 }
 
-/**
- * The items of one GitHub Project (Projects v2). Its columns are the options of
- * its Status field. A new task of the source is a draft item. The token needs
- * the `project` scope: an `INSUFFICIENT_SCOPES` error passes unchanged.
- */
 export class GitHubProjectSource implements TaskSourceAdapter {
   readonly kind = 'github-project' as const
 
@@ -94,8 +87,6 @@ export class GitHubProjectSource implements TaskSourceAdapter {
           const item = sourceItem(node, project.id)
           return item ? [item] : []
         })
-        // At the cap, one more page can hold only pull requests, so Solus does
-        // not read to the end of the Project to know: more items is `truncated`.
         const { hasNextPage } = project.items.pageInfo
         const truncated = pushToCap(items, page) || (pages >= 4 && hasNextPage)
         if (!truncated && hasNextPage) {
@@ -121,7 +112,6 @@ export class GitHubProjectSource implements TaskSourceAdapter {
     })
   }
 
-  /** GitHub has no search of one Project, so the search is a filter of the source read. */
   async search(source: IssueSource, query: string, involvement: TaskInvolvement = 'all'): Promise<ProviderTask[]> {
     if (involvement !== 'all') {
       const { owner, number } = projectSource(source)
@@ -179,12 +169,10 @@ export class GitHubProjectSource implements TaskSourceAdapter {
         fieldId: statusFieldId,
         value: { singleSelectOptionId: columnId },
       })
-      // The state of a draft is the name of its Status option, which only the board item gives.
       return { task: await readDraftItem(graphql, item.id), columnId, itemId: item.id }
     })
   }
 
-  /** A move changes only the placement on the board, so there is no task to answer. */
   async move(input: SourceMove): Promise<null> {
     projectSource(input.source)
     const { projectId, statusFieldId } = projectWriteState(input.writeState)
@@ -201,7 +189,6 @@ export class GitHubProjectSource implements TaskSourceAdapter {
     return null
   }
 
-  /** GitHub cannot list the people a draft item can be assigned to. */
   async assignees(source: IssueSource): Promise<IssueAssigneeCandidate[]> {
     projectSource(source)
     return []

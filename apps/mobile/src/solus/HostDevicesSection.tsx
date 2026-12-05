@@ -17,11 +17,6 @@ import { HostOperationError } from "./host-operation-error";
 import { PairApprovalRow } from "./HostAccessSection";
 import { solus } from "./runtime";
 
-/**
- * The devices that reach a host, on Sharing & access: the paired devices (only
- * the owner reads them), **Pair a device** with its code, and the machines that
- * wait for approval. The page loads the host's access answer.
- */
 export function HostDevicesSection(props: { readonly hostId: string }) {
   const { hostId } = props;
   const access = useListened(solus.hostAccess.changes, () => solus.hostAccess.stateOf(hostId));
@@ -69,7 +64,6 @@ export function HostDevicesSection(props: { readonly hostId: string }) {
   );
 }
 
-/** The devices the host paired, or why the host did not list them. Only the owner reads them. */
 function PairedDevices(props: { readonly snapshot: HostAccessSnapshot; readonly now: number }) {
   const { snapshot } = props;
   if (snapshot.pairedDevicesError) {
@@ -103,7 +97,6 @@ function PairedDevices(props: { readonly snapshot: HostAccessSnapshot; readonly 
   ));
 }
 
-/** **Pair a device**: makes a pairing code and shows it until it expires. */
 function PairDevice(props: {
   readonly hostId: string;
   readonly pair: HostPairCode | null;

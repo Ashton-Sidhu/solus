@@ -48,7 +48,6 @@ export function normalizeRelayIssuer(value: string): string {
   return value.trim().replace(/\/+$/gu, "");
 }
 
-/** Reads claims without verifying them. Never authorize on the result. */
 export const decodeRelayJwt = Effect.fn("relayJwt.decode")(function* (
   token: string,
 ): Effect.fn.Return<RelayJwtClaims, RelayJwtError> {
@@ -62,14 +61,11 @@ function normalizePem(value: string): string {
   return value.replace(/\\n/gu, "\n").trim();
 }
 
-/** Parses a PKCS#8 PEM relay signing key once, for callers that sign repeatedly. */
 export const importRelayPrivateKey = (pem: string) =>
   Jwk.importPkcs8(Redacted.make(normalizePem(pem)), "EdDSA");
 
-/** Parses an SPKI PEM relay verification key once, for callers that verify repeatedly. */
 export const importRelayPublicKey = (pem: string) => Jwk.importSpki(normalizePem(pem), "EdDSA");
 
-// A parsed key carries its own algorithm; relay JWTs are EdDSA only.
 const requireEdDsa = <K extends Jwk.PrivateKey | Jwk.PublicKey>(key: K) =>
   key.algorithm === "EdDSA"
     ? Effect.succeed(key)
@@ -92,7 +88,6 @@ export const signRelayJwt = Effect.fn("relayJwt.sign")(function* (input: {
   return Redacted.value(token);
 });
 
-/** Verifies an EdDSA relay JWT against the ambient `Clock` and decodes its claims. */
 export const verifyRelayJwt = Effect.fn("relayJwt.verify")(function* <A>(
   schema: Schema.ConstraintDecoder<A>,
   input: {

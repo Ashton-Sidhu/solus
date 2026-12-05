@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A page of host records or per-server tools with all servers in scope
-   *  (docs/plans/settings-scope.md): each server under its name, the primary
-   *  server first. With one server, the page shows only that server's part. */
   import type { Snippet } from "svelte";
 
   interface ScopedHost {

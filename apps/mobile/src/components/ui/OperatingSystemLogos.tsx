@@ -6,7 +6,6 @@ import type { IconProps } from "@tabler/icons-react-native/types";
 import { forwardRef } from "react";
 import Svg, { Path } from "react-native-svg";
 
-/** A mark in its own colours. `currentColor` parts take the tint, as on desktop. */
 function logo(mark: OperatingSystemLogo) {
   return forwardRef<Svg, IconProps>(function OperatingSystemLogo(
     { size = 24, color = "currentColor", strokeWidth: _strokeWidth, ...props },
@@ -27,7 +26,6 @@ function logo(mark: OperatingSystemLogo) {
   });
 }
 
-/** The mark of a host's operating system, the same marks desktop and web draw. */
 export const operatingSystemLogos = {
   "os.macos": logo(logos.macos),
   "os.windows": logo(logos.windows),

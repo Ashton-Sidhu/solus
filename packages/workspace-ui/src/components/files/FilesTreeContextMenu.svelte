@@ -17,7 +17,6 @@
   interface Props {
     x: number;
     y: number;
-    /** Row the menu was opened on, for the destructive item's label. */
     name: string;
     openRoute: FileOpenRoute | null;
     absolutePath: string | null;
@@ -50,8 +49,6 @@
   }
 </script>
 
-<!-- The tree closes its own menu on any outside pointerdown; this marker tells
-     it that the portaled menu is not outside. -->
 <ContextMenu.Root onOpenChange={(open) => { if (!open) onClose(); }}>
   <ContextMenu.PointTrigger {x} {y} />
   <ContextMenu.Content

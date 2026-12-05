@@ -4,7 +4,7 @@ Scope: #21269 feed size classes, #20814 thread-list clock, #20848 settings selec
 
 ## Baseline (before the edits)
 
-`native-performance-baseline.test.ts` ran once against the unchanged source. Its output is in `native-performance-baseline-output.txt`. The probe characterizes the old list item shape, so it does not compile against the new shape. It is kept as evidence, not as a test to run again.
+Its output is in `native-performance-baseline-output.txt`. The probe characterizes the old list item shape, so it does not compile against the new shape. It is kept as evidence, not as a test to run again.
 
 ## 1. Feed size classes (#21269)
 
@@ -12,7 +12,7 @@ Scope: #21269 feed size classes, #20814 thread-list clock, #20848 settings selec
 
 **Change.** `threadFeedItemType` (`apps/mobile/src/features/threads/thread-feed-item-type.ts`) uses the T3 doubling-length buckets: `max(0, floor(log2(len/1000)))`. Prompts with attachments get their own `:attachments` class. The streaming reply also gets its own class, `message:assistant:streaming`. This is a Solus adaptation: Solus rows do not change for each token, so without this class the streamed growth of a reply is added to the short bucket where the reply started. `ThreadFeed` now reads `store.item(id)` only when the list asks for a type. It adds no subscription and does not rebuild rows. `getItemType` is a stable callback that changes only when the streaming row changes. Before, it was an inline arrow that got a new identity on every feed render.
 
-**Fixture model** (`tests/unit/native-mobile-feed-size-estimate.test.ts`). The model replays the 3.3.5 averaging rules with fixture heights. It uses the feed's draw distance (500) and estimate (180). MVCP holds the anchor.
+**Fixture model**. The model replays the 3.3.5 averaging rules with fixture heights. It uses the feed's draw distance (500) and estimate (180). MVCP holds the anchor.
 
 | Scenario | Role-only types (before) | Size classes (after) |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ T3's browser test sets a limit of fewer than 8 nested commits. The model counts 
 
 **Before.** `NotificationSettingsScreen` and `AgentDefaultsScreen` read the whole personal-settings value. Every write uses `structuredClone`, so each unrelated write (a theme change, or a remote `applyRemote`) changed both the snapshot and the `notifications` identity. Result: 2 of 2 writes re-rendered the readers.
 
-**After.** Each notification switch is a `NotificationSwitchRow` that reads only its own boolean. Agent defaults reads six primitive values. `setDefaultModel` now reads `current().defaultModels` when it writes. Result: 0 re-renders across 18 selected readers for the unrelated writes. One switch toggle re-renders only that switch row (`tests/unit/native-mobile-settings-selection.test.ts`). The written values and their order are unchanged.
+**After.** Each notification switch is a `NotificationSwitchRow` that reads only its own boolean. Agent defaults reads six primitive values. `setDefaultModel` now reads `current().defaultModels` when it writes. Result: 0 re-renders across 18 selected readers for the unrelated writes. One switch toggle re-renders only that switch row. The written values and their order are unchanged.
 
 ## 4. "Last synced" (#21026)
 
@@ -54,7 +54,7 @@ T3's browser test sets a limit of fewer than 8 nested commits. The model counts 
 - `apps/mobile/src/lib/time.ts` (`relativeTime` takes an optional `now`)
 - `apps/mobile/src/features/settings/AgentDefaultsScreen.tsx`, `NotificationSettingsScreen.tsx`
 - `packages/workspace-ui/src/components/settings/SettingsTabAccount.svelte`
-- Tests: `tests/unit/native-mobile-feed-size-estimate.test.ts`, `native-mobile-thread-list-clock.test.ts`, `native-mobile-settings-selection.test.ts` (new); `native-mobile-thread-list.test.ts` (updated for the new item fields); `native-mobile-agents.test.ts`, `native-mobile-provider-handoff.test.ts` (stale `turn-images` expectations)
+
 - `plans/t3-performance-review-2026-10-19/native-performance-tsconfig.json` (the scoped typecheck)
 
 ## Verification

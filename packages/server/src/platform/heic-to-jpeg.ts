@@ -4,13 +4,11 @@ import { createRequire } from 'node:module'
 import { Worker } from 'node:worker_threads'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 
-/** How long one photo may take to convert before the host keeps the original. */
 const CONVERT_TIMEOUT_MS = 30_000
 const MAX_DECODE_PIXELS = 32_000_000
 const require = createRequire(import.meta.url)
 
-// Run the libheif decoder family used by T3 Code outside the host event loop.
-// The worker body is fixed. Paths and limits are passed through workerData.
+
 const jpegWorkerSource = `
   const { readFile, writeFile } = require('node:fs/promises')
   const { parentPort, workerData } = require('node:worker_threads')
@@ -76,12 +74,6 @@ function portableJpeg(inputPath: string, outputPath: string): Promise<boolean> {
   return conversion
 }
 
-/**
- * Writes a JPEG copy of the HEIC photo at `inputPath` to `outputPath`, so every
- * client can show it. Prefer the macOS decoder where available. The portable
- * decoder also runs on Linux and Windows. On failure the caller keeps the
- * original as a file.
- */
 export async function heicToJpeg(inputPath: string, outputPath: string): Promise<boolean> {
   if (process.platform === 'darwin') {
     const converted = await new Promise<boolean>((resolve) => {

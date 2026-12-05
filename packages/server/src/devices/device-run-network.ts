@@ -13,7 +13,6 @@ function reverseDestination(text: string): string | null {
   return null
 }
 
-/** A test can use an existing matching connection, but cannot replace another one. */
 export async function connectDevelopmentDevice(device: DeviceSummary, run: DeviceCommandRunner, env: NodeJS.ProcessEnv): Promise<DeviceDevConnection | null> {
   if (device.platform !== 'android') return null
   const before = await run('adb', ['-s', device.deviceId, 'reverse', '--list'], { timeoutMs: 10_000, env })
@@ -26,7 +25,6 @@ export async function connectDevelopmentDevice(device: DeviceSummary, run: Devic
   return { deviceId: device.deviceId }
 }
 
-/** Remove only the mapping this run created, and only while it still matches. */
 export async function disconnectDevelopmentDevice(connection: DeviceDevConnection, run: DeviceCommandRunner, env: NodeJS.ProcessEnv): Promise<void> {
   const current = await run('adb', ['-s', connection.deviceId, 'reverse', '--list'], { timeoutMs: 10_000, env })
   if (current.code !== 0 || reverseDestination(current.stdout) !== 'tcp:8081') return

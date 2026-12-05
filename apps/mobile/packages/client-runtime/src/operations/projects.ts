@@ -113,10 +113,6 @@ export function parseAddProjectRemoteSource(
 
 const REPOSITORY_SHORTHAND = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]+(?:\.git)?$/;
 
-/**
- * The clone URL of `owner/name` on the public host of the host a repository reads as before it
- * reports one. Null when that host has no public host.
- */
 export function defaultHostCloneUrl(repository: string): string | null {
   const definition = sourceControlClients.get(undefined);
   if (definition.publicHost === null) return null;
@@ -126,14 +122,8 @@ export function defaultHostCloneUrl(repository: string): string | null {
     : `git@${definition.publicHost}:${path}`;
 }
 
-/** Owner present, repository name missing: `owner/` or `owner//`. */
 const INCOMPLETE_GITHUB_OWNER_PATH = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})\/+$/;
 
-/**
- * Message to show when a GitHub add-project field is only `owner/`.
- * Lookup would send that to GitHub and come back as a generic failure.
- * Returns null for complete names, bare repo names, URLs, and other sources.
- */
 export function githubIncompleteOwnerRepositoryMessage(
   source: AddProjectRemoteSource,
   input: string,
@@ -160,7 +150,6 @@ export function getDefaultCloneUrl(
 
 export type OfferedSourceControlProviders = ServerSettings["offeredSourceControlProviders"];
 
-/** Whether the project pickers offer a host. Only the default host is on until the user turns others on. */
 export function isSourceControlProviderOffered(
   offered: OfferedSourceControlProviders | undefined,
   kind: SourceControlProviderKind,
@@ -228,8 +217,6 @@ export function buildAddProjectRemoteSourceReadiness(
 export function getAddProjectInitialQuery(baseDirectory: string | null | undefined): string {
   const trimmed = baseDirectory?.trim() ?? "";
   if (trimmed.length === 0) return "~/";
-  // A bare relative setting such as `Desktop/dev` means a folder under home. The browser
-  // navigates `~/` but not `~\` home paths.
   const isAnchored =
     trimmed === "~" ||
     isAbsolutePath(trimmed) ||
@@ -240,7 +227,6 @@ export function getAddProjectInitialQuery(baseDirectory: string | null | undefin
 
 export function getCloneDirectoryName(repositoryOrRemoteUrl: string | null | undefined): string {
   const trimmed = (repositoryOrRemoteUrl ?? "").trim();
-  // A local path keeps `#` and `?` in its name; in a URL they start a query or fragment.
   const isLocalPath =
     !trimmed.includes("://") && (isHostPath(trimmed) || isExplicitRelativePath(trimmed));
   const withoutQuery = isLocalPath ? trimmed : (trimmed.split(/[?#]/)[0] ?? "");
@@ -259,7 +245,6 @@ export function getCloneDirectoryName(repositoryOrRemoteUrl: string | null | und
   return lastSegment.endsWith(".git") ? lastSegment.slice(0, -".git".length) : lastSegment;
 }
 
-/** The folder a clone gets below its base: `<repo>`, or `<host>/<owner>/<repo>` like ghq. */
 export function getCloneDirectoryPath(
   remoteUrl: string,
   ghqCloneLayout: boolean,
@@ -270,7 +255,6 @@ export function getCloneDirectoryPath(
   );
 }
 
-/** The clone's own folder, which folder browsing keeps at the end of the destination. */
 export function getCloneDirectoryLeafName(
   remoteUrl: string,
   ghqCloneLayout: boolean,
@@ -351,9 +335,7 @@ export function getCloneDestinationBrowsePath(input: {
     : getCloneDestinationPath(selectedDirectoryPath, input.cloneDirectoryName);
 }
 
-// The native picker returns a full path, not a name under the browsed directory.
-// Split it and reuse the in-app rules so a folder already named after the
-// repository stays that folder instead of becoming repo/repo.
+
 export function getCloneDestinationForPickedFolder(input: {
   readonly pickedPath: string;
   readonly cloneDirectoryName: string;

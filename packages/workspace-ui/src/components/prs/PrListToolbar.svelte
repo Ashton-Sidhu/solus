@@ -11,24 +11,6 @@
   import PrFilterSubmenu from "./PrFilterSubmenu.svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
 
-  /** The pull request list's narrowing row, the same in every shape the list
-   *  takes: the full page, the navigation column beside an open detail, and a
-   *  phone-width pane. One search field, then two menus — Sort, and Filters
-   *  holding the same facet groups in every scope, and the project and
-   *  saved views groups on the full page —
-   *  so the row never has to fit five chips and can never push one off the
-   *  pane with no scrollbar to say so.
-   *
-   *  Refresh lives on the crumb line above, which stays on screen beside an
-   *  open detail panel too.
-   *
-   *  ── The ladder ──
-   *  Measured on the list (`listpage`), not the pane, so it holds beside an
-   *  open detail panel. Between 32rem and 40rem the menus drop their labels and
-   *  keep their glyphs, so the search field keeps a usable measure. Under 32rem
-   *  the search takes a line of its own and the menus, labelled again, sit
-   *  under it. At the pane's record rung (30rem) the
-   *  controls also take a thumb-height. Nothing unmounts. */
   interface Props {
     query: string;
     searchEl?: HTMLInputElement | null;
@@ -36,16 +18,10 @@
     sortMode: PrSortMode;
     sortOptions: { value: PrSortMode; label: string }[];
     filterGroups: PrFilterGroup[];
-    /** The project scope group, after the facet groups. */
     projectFilter?: Snippet;
-    /** The saved views group, after the project group. */
     savedViews?: Snippet;
-    /** Counts the project scope into the active filters. */
     projectFilterActive?: boolean;
-    /** Offered in the Filters menu while a filter is active. */
     onClearFilters?: () => void;
-    /** Whether the search field holds focus — the page keeps this row
-     *  unfolded while someone is typing in it. */
     onSearchFocusChange?: (focused: boolean) => void;
   }
 
@@ -135,7 +111,6 @@
           <ListFilterIcon size={16} class="shrink-0 text-muted-foreground" />
           <span class="@max-[40rem]/listpage:@min-[32rem]/listpage:hidden">Filters</span>
           {#if activeFilterCount > 0}
-            <!-- The count is the only sign of a narrowed list, so it shows at every width. -->
             <span class="text-xs text-muted-foreground tabular-nums">{activeFilterCount}</span>
           {/if}
           <span
@@ -145,9 +120,6 @@
         </button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <!-- Reserve the widest submenu to the right of this column. Without the
-         alignment offset, the filter trigger sits at the window edge
-         and Floating UI correctly flips every submenu to the left. -->
     <DropdownMenu.Content
       side="bottom"
       align="end"

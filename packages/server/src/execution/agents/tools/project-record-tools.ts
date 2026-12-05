@@ -11,47 +11,30 @@ import type { AgentTool, AgentToolContext } from './agent-tool'
 import { asPerson, type PersonCall } from './person-rpc'
 import { findSession } from './session-tools'
 
-/**
- * `list_projects`, `read_project`, `update_project`, and `delete_project`: the
- * projects of this host as the person of the turn sees and changes them from
- * Settings, the project chip, and mobile. Each tool sends the RPC that a
- * client sends, so the same rules apply: a member sees only the projects in
- * their own folder, a guest is refused, and a container root of a codebase is
- * no project (docs/plans/codebases.md decision 14).
- */
 
 const LIST_MAX = 200
-/** A delete without `force` reads at most this many sessions of the project. */
 const SESSION_SAMPLE = 20
 
-/** The codebases of this host that the person reads. A host that cannot answer has none for this list. */
 async function codebasesOf(call: PersonCall): Promise<Codebase[]> {
   return call('codebaseList').catch(() => [])
 }
 
-/** The projects the person sees: their visible list, without the container roots of codebases. */
 async function visibleProjects(call: PersonCall): Promise<ProjectEntry[]> {
   const [projects, codebases] = await Promise.all([call('listProjects'), codebasesOf(call)])
   const installationId = getInstallationId()
   return projects.filter((project) => !isContainerRoot(codebases, { installationId, path: project.path }))
 }
 
-/** The listed project that is `folder` or holds it, the innermost when lists nest. */
 function projectHolding(projects: readonly ProjectEntry[], folder: string): ProjectEntry | null {
   return projects
     .filter((project) => isInsideHostPath(project.path, folder))
     .sort((a, b) => b.path.length - a.path.length)[0] ?? null
 }
 
-/**
- * The project that holds `folder`, when the person of the call may use it: one
- * that `list_projects` lists for them. Null when none does.
- */
 export async function personProjectHolding(toolName: string, folder: string, context: AgentToolContext): Promise<ProjectEntry | null> {
   return projectHolding(await personProjects(toolName, context), folder)
 }
 
-/** The projects that the person of the call may use: the ones that `list_projects` lists for them. */
 export async function personProjects(toolName: string, context: AgentToolContext): Promise<ProjectEntry[]> {
   let found: ProjectEntry[] = []
   const result = await asPerson(toolName, context, async (call) => {
@@ -62,7 +45,6 @@ export async function personProjects(toolName: string, context: AgentToolContext
   return found
 }
 
-/** The folder a tool call names, else the project of the calling session. */
 export async function folderOf(path: string | undefined, context: AgentToolContext): Promise<string> {
   if (path?.trim()) return resolveHomePath(path.trim())
   const sessionId = context.sessionId()
@@ -70,7 +52,6 @@ export async function folderOf(path: string | undefined, context: AgentToolConte
   return resolveHomePath(projectPath || context.cwd)
 }
 
-/** One project as the tools answer it. */
 interface ProjectRow {
   path: string
   name: string
@@ -78,7 +59,6 @@ interface ProjectRow {
   lastUsedAt: string
 }
 
-/** One page of `list_projects`. `nextCursor` is absent on the last page. */
 interface ProjectPage {
   projects: ProjectRow[]
   nextCursor?: string
@@ -90,7 +70,6 @@ function projectRow(project: ProjectEntry): ProjectRow {
 
 const pathField = z.string().trim().min(1).optional().describe('A project folder on this host, or a folder inside one. Defaults to the project of this session.')
 
-// ─── list_projects ───
 
 const listFields = {
   limit: z.number().int().min(1).max(LIST_MAX).optional().describe(`Max projects, 1 to ${LIST_MAX}. Defaults to 50.`),
@@ -113,7 +92,6 @@ export const listProjectsAgentTool: AgentTool<typeof listFields> = {
   }),
 }
 
-// ─── read_project ───
 
 const readFields = { path: pathField }
 
@@ -138,7 +116,6 @@ export const readProjectAgentTool: AgentTool<typeof readFields> = {
   }),
 }
 
-// ─── update_project ───
 
 const clears = 'null removes the setting.'
 const updateFields = {
@@ -153,7 +130,6 @@ const updateFields = {
 }
 type SettingKey = Exclude<keyof ProjectConfig, 'version'>
 
-/** Set one setting of `config`, or remove it for null. Answers whether the call named it. */
 function applySetting<K extends SettingKey>(config: ProjectConfig, key: K, value: ProjectConfig[K] | null | undefined): boolean {
   if (value === undefined) return false
   if (value === null) delete config[key]
@@ -186,14 +162,12 @@ export const updateProjectAgentTool: AgentTool<typeof updateFields> = {
   }),
 }
 
-// ─── delete_project ───
 
 const deleteFields = {
   path: z.string().trim().min(1).describe('The project folder on this host, as list_projects gives it.'),
   force: z.boolean().optional().describe('Required when sessions work in the project. The sessions stay.'),
 }
 
-/** The sessions in the person's list that work in the project folder or its worktrees, up to `SESSION_SAMPLE`. */
 async function sessionsInProject(projectPath: string, callerSessionId: string | undefined): Promise<number> {
   const { operations, context } = await workspaceToolContext(callerSessionId)
   const page = await operations.listSessions(context, { scope: 'all', projectPath, includeWorktrees: 'true', limit: SESSION_SAMPLE })

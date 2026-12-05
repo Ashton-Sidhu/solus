@@ -61,8 +61,6 @@ function PullRequestListError(props: { readonly message: string }) {
       accessibilityLabel={props.message}
       accessibilityState={{ expanded }}
       onPress={() => setExpanded((value) => !value)}
-      // A long press selects the text; collapsing under that selection crashes Android's
-      // smart-select animation, so it must not also count as a press.
       onLongPress={() => undefined}
       className="min-h-11 flex-row items-center gap-3 px-4 py-2.5 active:opacity-70"
     >
@@ -92,10 +90,6 @@ export function PullRequestsScreen(
   props: {
     readonly sidebar?: boolean;
     readonly selectedPullRequestKey?: string | null;
-    /**
-     * Places the list under a header that opens the full filter menu (the Android toolbar). The
-     * filters live here, so the header gets them in the same render as the list.
-     */
     readonly renderFrame?: (filters: PullRequestFilterMenu | null, list: ReactNode) => ReactNode;
   } = {},
 ) {
@@ -106,7 +100,6 @@ export function PullRequestsScreen(
   const { environments } = useWorkspaceState();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
-  // UIKit insets the list by its column's safe area, which this context can report as 0.
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
@@ -301,20 +294,15 @@ export function PullRequestsScreen(
           <RefreshControl
             refreshing={result.refreshing || codebase.loading}
             onRefresh={refresh}
-            // The list already accounts for the navigation header in its content inset.
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
           />
         }
         alwaysBounceVertical
-        // Android flashes a list's scrollbar whenever it becomes visible, which was every return
-        // to this tab. The thread list shows none either.
         showsVerticalScrollIndicator={Platform.OS !== "android"}
         recycleItems
         renderScrollComponent={Platform.OS === "ios" ? NativeScrollView : undefined}
         contentInsetAdjustmentBehavior="never"
         contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-        // A plain offset: LegendList adds the list header to an index-based restore, which
-        // landed every return one header lower.
         initialScrollOffset={
           initialScrollOffset > 0 ? initialScrollOffset - contentTopInset : undefined
         }
@@ -330,7 +318,6 @@ export function PullRequestsScreen(
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         renderItem={renderPullRequest}
-        // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
         ListHeaderComponentStyle={{ zIndex: 1 }}
         ListHeaderComponent={
           <>
@@ -407,7 +394,6 @@ export function PullRequestsScreen(
               />
             </View>
           ) : result.hasMore ? (
-            // A filtered page can be too short to scroll, which leaves nothing to reach the end of.
             <View className="items-center py-4">
               <Button
                 label={gt("Load more")}

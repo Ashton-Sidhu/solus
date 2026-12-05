@@ -8,12 +8,6 @@ import type {
   IpcContext,
 } from '@solus/contracts/types'
 
-/**
- * Renderer authority for "Initialize Git" and "Publish to GitHub" — the
- * non-repository / no-primary-remote empty states. Keyed by host + cwd so two
- * tabs pointed at different projects never share loading or error state. A
- * null cwd is a new chat: it has no folder, so nothing is read or changed.
- */
 export class RepositorySetupStore {
   private statusByKey = $state<Record<string, GitRepositoryStatus | null>>({})
   private inflight = new Map<string, Promise<GitRepositoryStatus | null>>()
@@ -29,7 +23,6 @@ export class RepositorySetupStore {
     return cwd === null ? null : this.statusByKey[hostKey(serverId, cwd)]
   }
 
-  /** Whether the host can publish to GitHub, or null while the probe is out. */
   githubConnectedFor(serverId: string, cwd: string | null): boolean | null {
     return cwd === null ? null : this.githubConnectedByKey[hostKey(serverId, cwd)] ?? null
   }
@@ -55,9 +48,6 @@ export class RepositorySetupStore {
     return cwd === null ? null : this.publishResultByKey[hostKey(serverId, cwd)] ?? null
   }
 
-  /** Read a checkout's repository status once per client: a Git section that
-   *  mounts again on a tab switch reads what is held. `refresh` reads again,
-   *  as the manual Git refresh, Initialize Git, and Publish do. */
   ensure(api: HostApi, serverId: string, cwd: string | null): void {
     if (cwd === null) return
     const key = hostKey(serverId, cwd)
@@ -83,17 +73,11 @@ export class RepositorySetupStore {
     return pending
   }
 
-  /** Read the GitHub connection once per client (`refreshGithubConnection`). */
   ensureGithubConnection(api: HostApi, serverId: string, ctx: IpcContext, cwd: string | null): void {
     if (cwd === null || hostKey(serverId, cwd) in this.githubConnectedByKey) return
     void this.refreshGithubConnection(api, serverId, ctx, cwd)
   }
 
-  /**
-   * Reads the GitHub connection once per host + cwd. Both the Git rows and the
-   * setup card need it to choose between "Publish to GitHub…" and
-   * "Connect GitHub…", so it is answered here rather than in each surface.
-   */
   async refreshGithubConnection(api: HostApi, serverId: string, ctx: IpcContext, cwd: string | null): Promise<void> {
     if (cwd === null) return
     const key = hostKey(serverId, cwd)

@@ -17,8 +17,6 @@ export interface RpcRead {
   reject(error: Error): void
 }
 
-/** Run the production restore commands without Svelte, a host or live data.
- * Each mock RPC stays pending until the test/measurement releases it. */
 export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: SessionLineageResolution } = {}) {
   const source = readFileSync(new URL('../../packages/workspace-ui/src/contexts/workspace/session-bootstrap.ts', import.meta.url), 'utf8')
   const metadataSource = source.slice(source.indexOf('function startRestoredMetadataReads('), source.indexOf('/**\n * Hydrate a single tab:'))
@@ -27,7 +25,6 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
   const historyRequests: SessionHistoryPageRequest[] = []
   const environmentReads: Array<{ sourceId: string; level?: string; force: boolean }> = []
   const transcriptIdentities: string[] = []
-  /** The reducer's hold and release of the session's events, with the rows on screen at each. */
   const eventHolds: string[] = []
   const tabs = Array.from({ length: tabCount }, (_, index) => ({
     sessionId: options.lineage?.sessionId ?? `session-${index}`,
@@ -85,7 +82,6 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     adoptSessionId: () => {},
     refreshThreadGoal: async () => {},
   }
-  // A fixture reader of its own: its early reads never leak into another fixture.
   const reader = new SessionHistoryReader(new SessionHistoryCache())
   const dependencies = {
     serverConnections: hosts,
@@ -119,8 +115,6 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     INITIAL_HISTORY_TURNS,
   }
   const compiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(metadataSource + '\n' + hydrationSource)
-  // SAFETY: the extracted source returns these two production functions; the
-  // fixture supplies every dependency and field they read on these paths.
   const commands = new Function(...Object.keys(dependencies), compiled + '\nreturn { startRestoredMetadataReads, hydrateTab }')(...Object.values(dependencies)) as {
     startRestoredMetadataReads(ctx: typeof workspace, persistedTabs: typeof tabs, state: { hasStartedMetadataReads: boolean }): void
     hydrateTab(ctx: typeof workspace, tab: typeof tabs[number]): Promise<boolean>
@@ -138,6 +132,5 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
 }
 
 export async function flushRpcContinuations(): Promise<void> {
-  // Flush promise chains only: no elapsed-time assumption or host polling.
   for (let index = 0; index < 20; index++) await Promise.resolve()
 }

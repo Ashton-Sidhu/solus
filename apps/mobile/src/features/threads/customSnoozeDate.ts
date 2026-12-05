@@ -1,4 +1,3 @@
-/** Compose calendars exchange calendar days at UTC midnight, not local instants. */
 export function snoozeDateToPickerDate(date: Date): string {
   return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())).toISOString();
 }
@@ -15,7 +14,6 @@ export function applySnoozePickerTime(date: Date, selected: Date): Date {
   return next;
 }
 
-/** Format the segment labels without changing the device's hour-cycle setting. */
 export function snoozePickerLabels(date: Date, locale: string, is24Hour: boolean) {
   return {
     date: date.toLocaleDateString(locale, { month: "short", day: "numeric" }),

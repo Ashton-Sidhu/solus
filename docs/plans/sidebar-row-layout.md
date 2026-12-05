@@ -47,8 +47,8 @@ person to each host and, with sync on, to each client.
   empty. When the count goes down, the items of each line that goes away move
   to the end of the new last line, so no item is lost or hidden.
 - Items: session title, status and time, project icon, project name, owner
-  (shared sessions only), host, branch, pull request, started sessions,
-  provider, and spacers. For a row with one session, Provider shows the current
+  (shared sessions only), host, branch, issues (docs/plans/session-issues.md),
+  pull request, started sessions, provider, and spacers. For a row with one session, Provider shows the current
   provider and up to two distinct earlier provider logos when the host has the
   session lineage. The session list supplies the provider before the conversation opens.
   The title cannot be hidden. Hiding Status and time hides only the time: the
@@ -56,8 +56,9 @@ person to each host and, with sync on, to each client.
   shows, because they are how a row states its work and is closed.
 - The default is the row before the layout existed, on two lines: the project
   icon, project name, owner, host, a spacer, and the status on line 1; the
-  title, the pull request, and the started sessions on line 2; the branch and
-  the provider hidden.
+  title, the issues, the pull request, and the started sessions on line 2; the
+  branch and the provider hidden. A saved layout from before the issues item
+  shows it at the end of its second line, or of its only line.
 - An item with nothing to state for a session (no pull request, no owner) is
   left out, with its `·` divider. Then a line folds away when it has nothing
   left but spacers, unless it holds the title or the status, or Same height is

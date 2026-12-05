@@ -30,7 +30,6 @@ export function SavedViewsMenu<Scope extends object>({
 }: {
   read: (preferences: Preferences) => ReadonlyArray<Scope & SavedViewIdentity> | undefined;
   write: (views: ReadonlyArray<Scope & SavedViewIdentity>) => Partial<Preferences>;
-  /** Picks whole translated sentences for this list; never inject it into copy. */
   list: "pullRequest" | "issue";
   suggestedName: string;
   scope: Scope;
@@ -53,7 +52,6 @@ export function SavedViewsMenu<Scope extends object>({
   if (selectedId === null && selectedView) setSelectedId(selectedView.id);
   const modified = selectedView !== undefined && !matches(selectedView, scope);
 
-  // These avoid `finally`, which the React Compiler cannot lower; every path clears `busy`.
   async function applyView(view: View) {
     setBusy(true);
     try {

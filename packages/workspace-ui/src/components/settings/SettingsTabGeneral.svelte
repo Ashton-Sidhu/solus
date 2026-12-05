@@ -56,7 +56,6 @@
     const targetServerId = serverId;
     const targetApi = api;
     untrack(() => {
-      // The projects folder and agent sign-in change outside this page: read them again on each visit.
       void hosts.get(targetServerId).refresh("capabilities");
       void textGenerationSettingsStore
         .load({ serverId: targetServerId, api: targetApi })
@@ -64,7 +63,6 @@
     });
   });
 
-  // The choice is the person's; the host snapshot only says which models it offers.
   $effect(() => {
     const selection = theme.textGenerationModel;
     if (!textGenerationPickerSelection) {
@@ -82,8 +80,6 @@
 
   let projectsBasePickerOpen = $state(false);
 
-  // Per-host, not per-client: the folder this host really uses — the setting,
-  // the managed host's volume, or ~/projects.
   const projectsBaseDirectory = $derived(
     hosts.get(serverId).capabilityRecord?.projectsBaseDirectory ?? "",
   );
@@ -111,7 +107,6 @@
   }
 
   function selectTextGenerationModel(selection: PickerSelection): void {
-    // The picker offers only the agents that can run Solus tools.
     const provider = SOLUS_TOOL_AGENT_IDS.find((id) => id === selection.provider);
     if (!selection.modelId || !provider) return;
     theme.setPersonal("textGenerationModel", {
@@ -135,8 +130,6 @@
   >
     {#snippet control()}
       <div class="flex items-center gap-1">
-        <!-- Reset sits left of the trigger so the trigger's right edge stays flush
-             with every other row's control; opacity-0 keeps it holding its slot. -->
         <Button
           variant="ghost"
           size="icon-sm"

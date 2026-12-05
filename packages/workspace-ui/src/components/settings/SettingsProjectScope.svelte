@@ -7,9 +7,7 @@
   import { openFolder } from "../../contexts/workspace/run-location";
   let { serverId, api, projectCwd, onSelect, onHostSelect, codebaseId = null, onSelectCodebase }: {
     serverId: string; api: HostApi; projectCwd: string | null; onSelect: (cwd: string | null) => void; onHostSelect: (serverId: string) => void;
-    /** The codebase of the scope, on a page that a codebase can scope (MCP). */
     codebaseId?: string | null;
-    /** Offers the codebases of the host too; null goes back to all projects. */
     onSelectCodebase?: (codebaseId: string | null) => void;
   } = $props();
   const session = getWorkspaceContext();

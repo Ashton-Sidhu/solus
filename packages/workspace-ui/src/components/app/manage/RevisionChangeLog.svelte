@@ -5,14 +5,6 @@
   import type { VersionActions } from "./lib/version-actions.svelte";
   import { historyMeta, historyState } from "./lib/versions";
 
-  /**
-   * The history: every save of the app's source, the newest first, plain on
-   * the page. Each row has the session mark of the save (idle for a save that
-   * does not run, complete for the live one, working while it builds, error
-   * for a failed build), its message, and a quiet line under it. An earlier
-   * version has Roll back on that line. A save opens in the change detail
-   * beside the list. The arrow keys move along it.
-   */
   interface Props {
     entries: AppChangeLogEntry[];
     selectedCommit: string | null;
@@ -44,7 +36,6 @@
     {@const confirmKey = `log:activate:${entry.revision.commit}`}
     {@const canRollTo = entry.restorable !== null && entry.position !== "live"}
     <li class="relative flex min-w-0 gap-2.5 rounded-[10px] px-3 py-2.5 transition-colors duration-150 {isSelected ? 'bg-[var(--wash-3)]' : 'hover:bg-[var(--wash-1)]'}" data-testid="app-revision" data-position={entry.position}>
-      <!-- The whole row selects the save; Roll back sits above it. -->
       <button
         type="button"
         class="absolute inset-0 cursor-pointer rounded-[10px] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)]"

@@ -11,11 +11,6 @@ import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { solus } from "./runtime";
 
-/**
- * A host's pairing code and its open approval requests
- * (docs/plans/add-machine-card.md). `makeCode` is the link from an Add machine
- * card: the page makes a code once it can.
- */
 export function HostAccessSection({
   hostId,
   isConnected,
@@ -101,7 +96,6 @@ export function HostAccessSection({
   );
 }
 
-/** A machine that asks to pair with this host, with its check code, Deny, and Approve. */
 export function PairApprovalRow(props: {
   readonly hostId: string;
   readonly request: PairApprovalRequest;

@@ -78,7 +78,6 @@ try {
   }
   check(`${type}: another organization cannot read`,(await carol.records.loadWork(work.id))===null)
  }
- // Publication goes from a separate offline-capable host to the Artifacts-backed service.
  host=await bootLabHost({flavor:'personal',issuer})
  const source=new LabClient({persona:personaForHost('alice','personal'),issuer,hostId:host.hostId,hostKind:'personal',hostUrl:host.localUrl,credentialFree:true,localOwnerToken:async()=>z.object({sessionToken:z.string().min(1)}).parse(JSON.parse(execFileSync('node',[process.env.SOLUS_LAB_ENTRY!,'auth','session','create','--data-dir',host!.dataDir,'--json'],{encoding:'utf8',env:{...process.env,SOLUS_DATA_DIR:host!.dataDir}}))).sessionToken}); clients.push(source)
  check('local publication source admitted',(await source.connect()).ok)

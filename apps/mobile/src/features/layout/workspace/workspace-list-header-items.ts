@@ -33,7 +33,6 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
   );
 }
 
-/** The sidebar column's bar items, as native header items so the title can size around them. */
 export function createWorkspaceListHeaderItems(input: {
   readonly filter: {
     readonly accessibilityLabel: string;

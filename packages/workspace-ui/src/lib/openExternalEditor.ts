@@ -3,7 +3,6 @@ import type { HostApi } from "@solus/client-core/host-api";
 import { toAbsoluteFilePaths } from "./changedFiles";
 import { openWorkspaceEditor, workspaceOpenState } from "./workspace-open";
 
-/** Whether this client can open a file of `serverId` in the configured editor, so a surface offers the action only where it works. */
 export function canOpenInConfiguredEditor(serverId: string | undefined, editorId: EditorId | null): boolean {
   if (!serverId || !editorId) return false;
   return workspaceOpenState(serverId).editors.some((editor) => editor.id === editorId);

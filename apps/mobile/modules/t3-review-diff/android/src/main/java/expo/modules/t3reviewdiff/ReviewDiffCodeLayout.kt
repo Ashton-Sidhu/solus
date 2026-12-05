@@ -43,7 +43,6 @@ internal class CodeWrapLayout(
     next: Map<String, List<DiffToken>>
   ): Boolean = linesByRowId.keys.any { previous[it] != next[it] }
 
-  // Only visible ASCII rows need line starts; offscreen heights use the same arithmetic.
   fun lines(row: DiffRow): CodeLines = linesByRowId[row.id] ?: if (enabled) {
     CodeLines(IntArray(asciiLineCount(row)) { it * asciiColumns }, asciiLineHeight)
   } else {
@@ -65,7 +64,6 @@ internal class CodeWrapLayout(
   }
 }
 
-/** ASCII is fixed-pitch; other text needs the same shaping for measurement and drawing. */
 internal fun createCodeLines(text: CharSequence, paint: TextPaint, width: Int): CodeLines {
   val characterWidth = paint.measureText("M")
   val lineHeight = ceil(paint.fontMetrics.run { descent - ascent }).toInt()
@@ -94,7 +92,6 @@ internal class CodeLayoutCache {
   private var previousTheme: DiffTheme? = null
   private var previousWidth = 0
 
-  /** Entries are immutable; a worker can reuse them without changing the displayed cache. */
   fun copyForPreparation(): CodeLayoutCache = CodeLayoutCache().also {
     it.entries = entries
     it.previousStyle = previousStyle

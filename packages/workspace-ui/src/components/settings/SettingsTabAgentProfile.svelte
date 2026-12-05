@@ -1,16 +1,5 @@
 <script lang="ts">
   import { agentProfileSearchWords as searchWords } from "./lib/settings-search-data";
-  /**
-   * Settings → Agent profile (plans/020-agent-profile.md §3): the person's
-   * instructions (a personal setting every prompt carries), and their skills,
-   * MCP servers, and copied files as one document, edited here on this
-   * client's local copy. The account's sync, the hosts, and the clear are on
-   * Settings → Account & sync; an entry two devices changed is resolved here,
-   * beside the content. The page needs no host: it reads this device's copy,
-   * and asks a host only to search skills or check a server address. On the
-   * desktop, this computer's own skills, files, and MCP servers join the copy
-   * only on "Import from this computer": the profile never fills by itself.
-   */
   import { LoaderCircle, HardDriveDownload, Laptop } from "@lucide/svelte";
   import AccountConnectionsLink from "./AccountConnectionsLink.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -28,7 +17,6 @@
   let { searchQuery = "" }: { searchQuery?: string } = $props();
 
   const sections = $derived(sectionsOf(agentProfileLocalStore.entries));
-  // A registry search or an address check runs on the host Settings shows, else the device, else the Run on host.
   const settingsToolHost = $derived(hosts.get(settingsHost.serverId));
   const toolHost = $derived(settingsToolHost?.presence === "present" ? settingsToolHost : hosts.device ?? hosts.runOn);
   const toolHostLabel = $derived.by(() => {

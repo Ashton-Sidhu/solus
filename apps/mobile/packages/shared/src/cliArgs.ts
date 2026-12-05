@@ -5,7 +5,6 @@ export interface ParsedCliArgs {
 
 export interface ParseCliArgsOptions {
   readonly booleanFlags?: readonly string[];
-  /** Flags that always take the next token as their value, even one starting with `--`. */
   readonly valueFlags?: readonly string[];
 }
 

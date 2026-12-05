@@ -7,12 +7,6 @@
   import { Button } from "../ui/button";
   import { APP_SHORTCUT_LINK_NOTES, appShortcutLinkPlan, shortcutDeviceOf } from "./lib/app-shortcut-link";
 
-  /**
-   * Add app shortcut on a client that cannot write a launcher (the web
-   * client; docs/app-shortcuts.md §5): an Open in Solus link that Solus for
-   * desktop takes, a download for this computer when nothing opened, and on a
-   * phone or a tablet one sentence. As Executor's Install as app dialog.
-   */
   interface Props {
     isOpen: boolean;
     target: AppShortcutTarget;
@@ -28,7 +22,6 @@
   const download = $derived(plan.downloads[0] ?? null);
   const otherDownloads = $derived(plan.downloads.slice(1));
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => isOpen });
 </script>
 

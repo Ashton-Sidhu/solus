@@ -120,7 +120,6 @@ function imagePreviewSource(message: unknown, documentUrl: string | undefined): 
 
 const withoutFragment = (url: string) => url.split("#", 1)[0];
 
-// The row already reserves the preview frame while the transcript finds its scroll position.
 export const ThreadHtmlPreviewsReady = createContext(true);
 
 export function HtmlRenderWebView(
@@ -197,7 +196,6 @@ export function HtmlRenderWebView(
           allowFileAccess: false,
           allowFileAccessFromFileURLs: false,
           allowUniversalAccessFromFileURLs: false,
-          // The Android incognito setter clears cookies for every WebView in the app.
           incognito: Platform.OS === "ios",
         })}
         accessibilityLabel={props.title}
@@ -209,8 +207,6 @@ export function HtmlRenderWebView(
         showsHorizontalScrollIndicator={!props.nested}
         scrollEnabled={scrollable}
         decelerationRate={webViewDecelerationRate}
-        // Android's patched WebView always keeps horizontal drags. Only pages
-        // with vertical overflow hold vertical drags until they reach an edge.
         nestedScrollEnabled={props.nested && overflow.y}
         overScrollMode={props.nested ? "never" : "always"}
         onShouldStartLoadWithRequest={(request) =>
@@ -283,7 +279,6 @@ export function ThreadHtmlRender(props: {
   };
   const asset = useAssetUrlState(props.environmentId, resource);
   const refresh = useRefreshAssetUrl(props.environmentId, resource);
-  // Signed URLs are re-minted periodically; following them would reload the page.
   const [uri, setUri] = useState<string | null>(null);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [failed, setFailed] = useState(false);
@@ -366,7 +361,6 @@ export function ThreadHtmlRender(props: {
   );
 }
 
-/** A reply's HTML fence: Solus supplies page content directly and has no T3 attachment URL to open. */
 export function InlineHtmlRender({
   html,
   title,
@@ -442,7 +436,7 @@ export function InlinePreviewFrame({ title, heading, children, expandedContent }
           presentationStyle="fullScreen"
           onRequestClose={() => setExpanded(false)}
         >
-          {/* Uniwind styles React Native's SafeAreaView only; this one takes no className. */}
+          { }
           <View className="flex-1 bg-screen">
             <SafeAreaView style={{ flex: 1 }}>
               <View className="h-12 flex-row items-center gap-2 px-4">

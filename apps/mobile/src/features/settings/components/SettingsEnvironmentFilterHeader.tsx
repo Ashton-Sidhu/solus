@@ -5,7 +5,6 @@ import type { AppBarMenu } from "../../../components/ui/AppBar.types";
 
 import { useSolusSettingsFilter } from "../settings-environment-filter";
 
-/** The settings scope filter, as an `AppBar` menu. */
 export function useSettingsEnvironmentMenu(): AppBarMenu {
   const gt = useGT();
   const {

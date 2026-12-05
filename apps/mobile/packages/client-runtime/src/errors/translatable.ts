@@ -2,10 +2,6 @@ import { decodeMsg, decodeOptions, mFallback } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import * as Schema from "effect/Schema";
 
-/**
- * One or more `msg()` sentences shown together, joined by a space. Errors carry it beside
- * their English `message` so logs and English comparisons keep working.
- */
 export type MarkedText = ReadonlyArray<string>;
 export const MarkedText = Schema.Array(Schema.String);
 
@@ -21,7 +17,6 @@ export function resolveMarkedText(text: MarkedText, resolve: MFunctionType = mFa
   return text.map((sentence) => resolve(sentence)).join(" ");
 }
 
-/** `detail` in English plus the marked text, for errors whose `message` reads `detail`. */
 export function translatableDetail(...text: MarkedText): {
   readonly detail: string;
   readonly i18nMessage: MarkedText;
@@ -29,7 +24,6 @@ export function translatableDetail(...text: MarkedText): {
   return { detail: markedTextEnglish(text), i18nMessage: text };
 }
 
-/** `message` in English plus the marked text. */
 export function translatableMessage(...text: MarkedText): {
   readonly message: string;
   readonly i18nMessage: MarkedText;
@@ -45,10 +39,6 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
     : undefined;
 }
 
-/**
- * What to show for an error: its marked text in the active language when it has one,
- * otherwise its non-empty `message`, otherwise null.
- */
 export function errorDisplayMessage(
   error: unknown,
   resolve: MFunctionType = mFallback,
@@ -61,10 +51,6 @@ export function errorDisplayMessage(
     : null;
 }
 
-/**
- * A thrown `Error`'s text in the active language, its plain `message` (even empty) when it has no
- * marked text, and null for anything that is not an `Error`.
- */
 export function thrownErrorMessage(
   error: unknown,
   resolve: MFunctionType = mFallback,
@@ -74,7 +60,6 @@ export function thrownErrorMessage(
   return text === undefined ? error.message : resolveMarkedText(text, resolve);
 }
 
-/** Carries another error's message, and its marked text when it has one, into `detail`. */
 export function detailFromError(error: { readonly message: string }): {
   readonly detail: string;
   readonly i18nMessage?: MarkedText;
@@ -85,7 +70,6 @@ export function detailFromError(error: { readonly message: string }): {
     : { detail: error.message, i18nMessage: text };
 }
 
-/** Carries another error's message, and its marked text when it has one, into `message`. */
 export function messageFromError(error: { readonly message: string }): {
   readonly message: string;
   readonly i18nMessage?: MarkedText;
@@ -96,17 +80,12 @@ export function messageFromError(error: { readonly message: string }): {
     : { message: error.message, i18nMessage: text };
 }
 
-/** A plain `Error` whose `message` stays English and that carries its marked text. */
 export function translatableError(
   ...text: MarkedText
 ): Error & { readonly i18nMessage: MarkedText } {
   return Object.assign(new Error(markedTextEnglish(text)), { i18nMessage: text });
 }
 
-/**
- * Attaches marked text to an error whose class lives in `@t3tools/contracts`, so it cannot
- * declare the field. Use only when the error's `message` is exactly that text in English.
- */
 export function withI18nMessage<E extends Error>(
   error: E,
   ...text: MarkedText

@@ -16,18 +16,10 @@
   import { guestBoot, type GuestShare } from './lib/guest-boot.svelte';
   import { createWebAttachments } from './components/input/lib/attachments';
 
-  /**
-   * A share link's page (docs/plans/host-sharing.md §10): the real workspace, opened
-   * on the one shared resource. A session opens as a tab in the ordinary layout —
-   * the sidebar, the band, the panel, and the composer with its pickers — and every
-   * control reads what the host lets this guest do (`host.me.may`). A work opens
-   * in its pane. A task has no link of its own, because its organization sees it.
-   */
   let { serverId, share }: { serverId: string; share: GuestShare } = $props();
   const { settings, session, sessionSidebarStore } = createAppCore(new GuestShell(untrack(() => share.resource.kind)));
   serversStore.trackConnections();
   setupAgentEvents(session);
-  // A link that allows `drive.attach` uploads files to the shared session, as the full web client does.
   const { attachFile } = createWebAttachments(session);
   let overlayEl: HTMLElement | null = $state(null);
   setPopoverLayer({ get el() { return overlayEl; } });
@@ -39,7 +31,6 @@
     }
     return null;
   });
-  /** On the Solus API's copy the session reads only until the computer that runs it is back (host-sharing.md §4.2). */
   const readOnlyReason = $derived(guestBoot.live ? null : 'The computer this session runs on is offline. You can read it; prompts resume when it is back.');
 
   onMount(() => presenceStore.listen());

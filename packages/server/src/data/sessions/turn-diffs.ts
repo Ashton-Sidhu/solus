@@ -8,16 +8,10 @@ import { scopeClause } from '../scope'
 import { transcriptRowTimestamp } from './transcript-reads'
 import { sessionTurnDiffs } from './transcript-schema'
 
-/**
- * The reads of the mirrored turn diffs (`session_turn_diffs`): the code changes
- * of one ended turn, for a reader with no host online. The scope is the mirror
- * scope of the session, as for its rows (`transcript-reads.ts`).
- */
 
 const diffRowSchema = z.object({ patch: z.string().nullable(), files_changed: z.coerce.number(), additions: z.coerce.number(), deletions: z.coerce.number() })
 const refRowSchema = z.object({ turn_index: z.coerce.number(), ended_at: z.coerce.number() })
 
-/** The diff of one turn: its patch, its counts when the patch was too large to mirror, or `not-available` when the mirror has none. */
 export async function readTurnDiff(scope: RecordScope, sessionId: string, turnIndex: number): Promise<SessionTurnDiff> {
   const row = diffRowSchema.nullish().parse(await getDatabase().get(sql`
     SELECT patch, files_changed, additions, deletions FROM ${sessionTurnDiffs}
@@ -28,7 +22,6 @@ export async function readTurnDiff(scope: RecordScope, sessionId: string, turnIn
   return { status: 'available', patch: row.patch }
 }
 
-/** The turns that ended at or after `from` and before `until`, oldest first: the diffs a history page of that time holds. */
 export async function turnDiffsEndedIn(scope: RecordScope, sessionId: string, window: { from: number; until?: number }): Promise<SessionTurnDiffRef[]> {
   const before = window.until === undefined ? sql`` : sql`AND ended_at < ${window.until}`
   const rows = refRowSchema.array().parse(await getDatabase().all(sql`
@@ -39,11 +32,6 @@ export async function turnDiffsEndedIn(scope: RecordScope, sessionId: string, wi
   return rows.map((row) => ({ turnIndex: row.turn_index, endedAt: row.ended_at }))
 }
 
-/**
- * The turn diffs of one mirrored history page (`readTranscriptPage`): the turns
- * that ended from its first row up to the first row of the next newer page,
- * which the cursor `before` names. Each diff is thus on one page only.
- */
 export async function turnDiffsOfPage(scope: RecordScope, sessionId: string, page: SessionHistoryPage, before?: string): Promise<SessionTurnDiffRef[]> {
   const from = page.messages[0]?.timestamp
   if (from === undefined) return []

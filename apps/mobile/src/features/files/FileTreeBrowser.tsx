@@ -133,7 +133,6 @@ export function FileTreeBrowser(props: {
   readonly isRefreshing: boolean;
   readonly searchQuery: string;
   readonly searchResultPaths: ReadonlySet<string> | null;
-  /** Search matches in the conversation's other folders. A row shows the label and selects the absolute path. */
   readonly folderEntries?: ReadonlyArray<FolderSearchEntry>;
   readonly searchTruncated: boolean;
   readonly selectedPath: string | null;
@@ -248,7 +247,6 @@ export function FileTreeBrowser(props: {
 
   const extraData = { expandedPaths, loadingDirectories, selectedPath };
 
-  // Keep the list as direct screen content so UIKit can apply header insets.
   return (
     <LegendList
       renderScrollComponent={NativeScrollView}

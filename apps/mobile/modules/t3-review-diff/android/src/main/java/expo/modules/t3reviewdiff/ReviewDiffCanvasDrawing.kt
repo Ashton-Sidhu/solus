@@ -196,7 +196,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
 
   var codeLayouts = CodeLayoutCache()
 
-  /** Capture paint on the UI thread; the decode worker owns the new cache until publication. */
   fun prepareRows(
     tokens: Map<String, List<DiffToken>>,
     style: DiffStyle,
@@ -252,7 +251,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
         before.orEmpty().any { it.fontStyle and 3 != 0 } ||
         after.orEmpty().any { it.fontStyle and 3 != 0 }
       ) {
-        // Native run boundaries and fallback fonts can change advances, including ASCII italics.
         before?.size != after?.size || before.orEmpty().indices.any { index ->
           val old = before.orEmpty()[index]
           val new = after.orEmpty()[index]
@@ -264,7 +262,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
       }
     }
     val changed = next.keys.any(::changed) || previous.keys.any { it !in next && changed(it) }
-    // Paint-only patches must not make the next comment/viewport update remeasure rows.
     if (!changed) widthTokens = next
     return changed
   }
@@ -281,13 +278,11 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
       widthStyle = null
       return 0
     }
-    // Comment heights and viewport resizing do not change unwrapped text widths.
     if (widthRows !== rows || widthTokens !== tokens || widthStyle != style) {
       if (widthStyle != style) {
         widthEntries = emptyMap()
         configureCodePaint(theme.text, 0, style)
         asciiCharacterWidth = textPaint.measureText("M")
-        // Some system font weights resolve to proportional fallbacks even for "monospace".
         val glyphs = CharArray(95) { (' '.code + it).toChar() }.concatToString()
         val advances = FloatArray(glyphs.length)
         textPaint.getTextWidths(glyphs, advances)
@@ -354,7 +349,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     }
   }
 
-  /** Row width, highlights and drawCode share these drawText pieces so their positions agree. */
   private inline fun forEachCodePiece(
     row: DiffRow,
     tokens: List<DiffToken>?,
@@ -423,7 +417,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     }
   }
 
-  /** Highlights word diffs; [top]..[bottom] is the row's first visual line. */
   @Suppress("LongParameterList")
   fun drawWordDiffRanges(
     canvas: Canvas,
@@ -452,8 +445,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
       val pieceX = codeX + x
       val advance = textPaint.measureText(text, start, end)
 
-      // Inside a piece an edge keeps its kerning and clusters, as drawText shapes the whole piece;
-      // the piece's end is where drawCode starts the next one.
       fun edge(at: Int) = if (at == end) {
         pieceX + advance
       } else {
@@ -520,7 +511,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
   fun noticeFill(row: DiffRow): Int =
     if (row.tone == "warning") theme.warningBackground else theme.background
 
-  /** Fills behind a segment of a cut line's note; other segments are left alone. */
   private fun fillNote(canvas: Canvas, note: Boolean, left: Float, right: Float, baseline: Float) {
     if (!note) return
     backgroundPaint.color = theme.warningBackground
@@ -607,7 +597,6 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 }
 
-/** Family names come from React Native; `monospace` and `sans-serif` select the platform fonts. */
 private class ReviewDiffTypefaces(
   assets: AssetManager,
   private val codeFamily: String,

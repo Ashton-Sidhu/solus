@@ -32,24 +32,15 @@ type BrowserBarProps = {
   readonly onBack: () => void;
   readonly onReload: () => void;
   readonly onSubmit: (value: string) => void;
-  /** In the inspector pane, opens the page full screen. */
   readonly onMaximize?: () => void;
   readonly trailing?: ReactNode;
-  /** The page's theme or background color; the app's sheet color until the page reports one. */
   readonly pageColor?: string | null;
 };
 
-/**
- * Every browser surface: full screen or in the inspector pane, a page on this device or a
- * stream. The bar shrinks while the page scrolls down, like Safari's, and on the Duo the full
- * screen bar takes the status bar with it. A page that can scroll under the bar gets it laid
- * over itself on iOS, inset by `topInset`; a stream keeps the bar above it.
- */
 export function BrowserChrome(props: {
   readonly bar: BrowserBarProps;
   readonly scrollsUnderBar: boolean;
   readonly inPane?: boolean;
-  /** Keeps the whole bar showing, such as over an error. */
   readonly holdExpanded?: boolean;
   readonly children: (page: {
     readonly topInset: number;
@@ -67,7 +58,6 @@ export function BrowserChrome(props: {
     if (!hidesStatusBar) return;
     navigation.setOptions({ statusBarHidden: compact, statusBarAnimation: "fade" });
   }, [navigation, hidesStatusBar, compact]);
-  // The page stays inset by the whole bar, so the bar shrinking never moves it, like Safari's.
   const fullBarHeight = useBrowserBarLayout(props.inPane === true).height;
   const [barHeight, setBarHeight] = useState(fullBarHeight);
   if (!compact && fullBarHeight !== barHeight) setBarHeight(fullBarHeight);
@@ -101,15 +91,10 @@ export function BrowserChrome(props: {
   );
 }
 
-/**
- * Safari's bar: frosted and tinted by the page (`pageColor`), with round controls and a centered
- * host. `compact`, while the page scrolls down, shrinks it to a small host pill that expands it.
- */
 function BrowserBar(
   props: BrowserBarProps & {
     readonly compact: boolean;
     readonly onExpand: () => void;
-    /** The screen hides the status bar while compact, so the pill can sit at the very top. */
     readonly compactHidesStatusBar: boolean;
     readonly inPane: boolean;
   },
@@ -126,7 +111,6 @@ function BrowserBar(
   const expandedHeight = layout.height;
   const pillTop = props.compactHidesStatusBar ? 0 : layout.statusTop;
   const compactHeight = pillTop + PILL_ROW_HEIGHT;
-  // One bar whose height follows the scroll, so nothing under it jumps between two layouts.
   const progress = useDerivedValue(() =>
     withTiming(compact ? 1 : 0, { duration: reduceMotion ? 0 : 280 }),
   );
@@ -189,13 +173,12 @@ function BrowserBar(
               onPress={props.onBack}
             />
           ) : null}
-          {/* On a tablet the address stays a readable width, centered between the buttons. */}
+          { }
           <View className="min-w-0 flex-1 items-center">
             <Glass ink={ink} className="h-11 w-full max-w-2xl flex-row items-center rounded-full">
               <TextInput
                 accessibilityLabel={gt("Address", { $context: "browser address bar" })}
                 editable={props.editable}
-                // Unfocused, the field shows only the host, like Safari; editing starts from the URL.
                 value={draft ?? hostOf(props.url)}
                 onFocus={() => setDraft(props.url)}
                 onChangeText={setDraft}
@@ -284,20 +267,13 @@ function BrowserBar(
 }
 
 const EXPANDED_ROW_HEIGHT = 56;
-// UIKit's navigation bar in a workspace column, whose controls sit in its top 48pt.
 const NAVIGATION_BAR_HEIGHT = 58;
 const NAVIGATION_BAR_CONTROLS_HEIGHT = 48;
 const PILL_ROW_HEIGHT = 40;
 
-/**
- * Where the whole bar's controls go. Full screen: below the top safe area, or beside the status
- * where it covers only one end of that band. In the inspector pane: centered in the height of
- * the headers beside it. `height` is what a page under the bar insets its content by.
- */
 function useBrowserBarLayout(inPane: boolean) {
   const band = deriveSharedTopBand(useNativeColumnLayoutMetrics());
   const safeTop = useSafeAreaInsets().top;
-  // The pane draws no native bar of its own, so it lines up with the bars its neighbors draw.
   const columns = use(WorkspaceColumnMetricsContext);
   const barInset = useBarInset();
   const columnTops = [...(columns?.byColumn.values() ?? [])].map((metrics) => metrics.safeArea.top);
@@ -358,7 +334,6 @@ function RoundButton(props: {
   );
 }
 
-/** Liquid glass where iOS has it, matched to the page's lightness rather than the app's. */
 function Glass(props: {
   readonly ink: Ink;
   readonly className: string;

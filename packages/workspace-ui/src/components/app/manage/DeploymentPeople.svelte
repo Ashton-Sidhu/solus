@@ -6,18 +6,9 @@
   import * as DropdownMenu from "../../ui/dropdown-menu";
   import SettingsSelect from "../../settings/SettingsSelect.svelte";
 
-  /**
-   * Who opens a published app with the access "People you name"
-   * (docs/plans/app-deploy.md §7.3): the organization, its teams, and its
-   * people, each with what they may do. The owner always opens the app, so
-   * the list does not name them. The list is the caller's to save: a change
-   * here goes to `onChange` and nowhere else.
-   */
   interface Props {
     subjects: AppAccessSubject[];
-    /** The people and teams of the owner's organization; null while it loads, and for an account in no organization. */
     directory: SubjectDirectory | null;
-    /** The owner's user key, so the list does not offer them. */
     ownerKey: string | null;
     disabled: boolean;
     onChange: (subjects: AppAccessSubject[]) => void;

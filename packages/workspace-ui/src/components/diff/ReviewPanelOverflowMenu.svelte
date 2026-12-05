@@ -16,18 +16,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import type { GuideHeaderActions } from "./lib/review-header";
 
-  /**
-   * Everything the review panel's active view can be *configured* to do.
-   *
-   * The band above holds navigation and state — where you are, what changed,
-   * which turn — and the file tree toggle. Layout, collapse state and
-   * token highlighting are settings for one view, used once and then
-   * remembered, so they live under a single trigger whose contents follow the
-   * active tab rather than each claiming a permanent slot in the chrome.
-   *
-   * The menu is contextual; the band is not. The trigger is absent when the
-   * active view has no commands to offer.
-   */
   let {
     view,
     diffStyle,
@@ -50,18 +38,13 @@
     onToggleCollapseAll: () => void;
     onRefresh?: () => void;
     refreshing: boolean;
-    /** Stream-shaped rows only mean something once the patch has files. */
     hasFiles: boolean;
-    /** Absent where the host has no guide to rewrite. */
     guide?: GuideHeaderActions;
   } = $props();
 
   let open = $state(false);
   let triggerEl = $state<HTMLButtonElement | null>(null);
 
-  /** The guide row is the only contextual row that can carry news. When it
-   *  does, the trigger says so at rest — a dot, not a banner and not a slot
-   *  that appears and pushes the band around. */
   const showsGuideRow = $derived(view === "guide" && !!guide?.present);
   const flagsStale = $derived(showsGuideRow && !!guide?.stale);
   const hasItems = $derived(
@@ -70,14 +53,10 @@
       !!onRefresh,
   );
 
-  /** Names the tab the menu belongs to — this is how the menu declares that it
-   *  is contextual rather than a panel-wide "more" list. */
   const heading = $derived(
     view === "map" ? "Change map" : view === "guide" ? "Walkthrough" : view === "lens" ? "Lens" : "Diff view",
   );
 
-  /** The icon says what each layout does to the lines: one column of them, or
-   *  two. The label alone made a reader remember which word meant which. */
   const styleOptions = [
     { value: "unified" as const, label: "Unified", icon: StackedIcon },
     { value: "split" as const, label: "Split", icon: ColumnsIcon },
@@ -85,8 +64,6 @@
 </script>
 
 {#if hasItems}
-  <!-- Sits in the review header's pill, so it takes the pill's button. The
-       ghost variant already shades itself while the menu is open. -->
   <Button
     bind:ref={triggerEl}
     variant="ghost"
@@ -115,16 +92,9 @@
     sideOffset={6}
     class="w-[min(18rem,calc(100vw-2rem))]"
   >
-    <!-- Labels stay on one line — a menu row is a fixed 32px, so a label that
-         wraps overflows its own row instead of growing it. -->
     <DropdownMenu.Label>{heading}</DropdownMenu.Label>
 
     {#if view === "diff"}
-      <!-- Layout is a choice between two states, and a menu already has a form
-           for that: two rows, one of them checked. The segmented control that
-           used to sit here was a second control language inside a list of rows,
-           it pinned its own type size, and its track read as a widget dropped
-           into the menu rather than part of it. -->
       <DropdownMenu.RadioGroup value={diffStyle}>
         {#each styleOptions as option (option.value)}
           <DropdownMenu.RadioItem
@@ -137,16 +107,12 @@
         {/each}
       </DropdownMenu.RadioGroup>
 
-      <!-- Only when a command follows: a rule under the last row is a divider
-           that divides nothing. -->
       {#if onRefresh || hasFiles}
         <DropdownMenu.Separator />
       {/if}
     {/if}
 
     {#if showsGuideRow && guide}
-      <!-- The guide's own state and the one action it implies. A stale guide
-           carries the trigger's dot here too. -->
       <DropdownMenu.Item
         disabled={guide.regenerating}
         onSelect={() => guide.onRegenerate()}

@@ -28,11 +28,6 @@ export interface SignalExport {
   readonly exportIntervalMs: number;
 }
 
-/**
- * `process.runtime.*` resource attributes for a Node process, matching the
- * OpenTelemetry Node process detector. Electron embeds Node, so an Electron
- * process reports Node and names Electron in the description.
- */
 export const nodeProcessRuntimeAttributes = (): Record<string, string> => ({
   "process.runtime.name": "nodejs",
   "process.runtime.version": process.versions.node,
@@ -42,10 +37,6 @@ export const nodeProcessRuntimeAttributes = (): Record<string, string> => ({
 });
 let generatedServiceInstanceId: string | undefined;
 
-/**
- * `service.instance.id` shared by every resource this process exports. Effect lets code
- * attributes beat `OTEL_RESOURCE_ATTRIBUTES`, so callers pass the operator's in to keep it winning.
- */
 export const processServiceInstanceId = (
   operatorAttributes: Readonly<Record<string, string>> = {},
 ): string => {
@@ -175,7 +166,6 @@ export interface TraceSink {
   readonly filePath: string;
   push: (record: TraceRecord) => void;
   flush: Effect.Effect<void>;
-  /** Appends buffered records synchronously, for process exit where async writes never land. */
   flushSync: () => void;
   close: () => Effect.Effect<void>;
 }
@@ -210,11 +200,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Repeated references expand once per path, so a small shared graph can grow exponentially.
 const TRACE_ATTRIBUTE_MAX_NODES = 10_000;
 
 interface NormalizeState {
-  // Only the current ancestors, so a value repeated under two keys is not a cycle.
   readonly seen: WeakSet<object>;
   remainingNodes: number;
 }
@@ -357,7 +345,6 @@ function truncateNestedValue(value: unknown): unknown {
   return value;
 }
 
-/** Clones only when clamping; never mutates attributes shared with other tracers. */
 export function truncateTraceAttributes(attributes: TraceAttributes): TraceAttributes {
   let truncated: Record<string, unknown> | undefined;
   for (const [key, value] of Object.entries(attributes)) {
@@ -408,7 +395,6 @@ function spanToTraceRecord(span: SerializableSpan): EffectTraceRecord {
   };
 }
 
-// WebSocket tickets and their DPoP proofs ride in URL queries and stay valid after the request.
 const URL_CREDENTIAL_PARAMS = /(^|[?&"\s])(wsTicket|dpop)=[^&#"\\\s]*/g;
 
 const redactUrlCredentials = (text: string) =>
@@ -463,7 +449,6 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
       const startedAt = performance.now();
       const written = yield* sink.write(chunk).pipe(Effect.result);
       if (Result.isFailure(written)) {
-        // Drop the batch after disk failure to avoid an ever-growing retry backlog.
         writeFailing = true;
         droppedCount += records.length - persistedCount;
         return;
@@ -511,10 +496,8 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
       }),
     )
     .pipe(
-      // Cancelled OS writes still finish; await completion before rotation or finalizer drain.
       Effect.uninterruptible,
       Effect.withTracerEnabled(false),
-      // Drop the ended makeTraceSink parent span so timed-fiber logs cannot accumulate on it.
       Effect.updateContext(Context.omit(Tracer.ParentSpan)<never>),
     );
 
@@ -563,7 +546,6 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
   } satisfies TraceSink;
 });
 
-// Effect's HTTP errors, including failed upgrades, put the request URL in their message.
 export function redactCauseCredentials(cause: Cause.Cause<unknown>): Cause.Cause<unknown> {
   if (cause.reasons.length === 0 || Cause.hasInterruptsOnly(cause)) {
     return cause;
@@ -622,7 +604,6 @@ class LocalFileSpan implements Tracer.Span {
   }
 
   end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
-    // Cached lookup fibers retain parent spans. Traces need success status, not result payloads.
     const traceExit = ExitRuntime.isSuccess(exit) ? ExitRuntime.void : exit;
     this.status = {
       _tag: "Ended",
@@ -702,8 +683,6 @@ export function decodeOtlpTraceRecords(
 ): ReadonlyArray<OtlpTraceRecord> {
   const records: Array<OtlpTraceRecord> = [];
 
-  // OTLP/JSON follows protobuf JSON, which omits unset and empty fields, so a
-  // valid batch can leave out any field read here.
   for (const resourceSpan of payload.resourceSpans ?? []) {
     const resourceAttributes = decodeAttributes(resourceSpan.resource?.attributes);
 

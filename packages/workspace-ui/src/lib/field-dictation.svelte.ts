@@ -18,8 +18,6 @@ interface FieldDictationOptions {
 }
 
 export function createFieldDictation(options: FieldDictationOptions) {
-  // A surface with no host to transcribe (a page on the account site) has no
-  // voice model: the field types like any other, with no mic and no dictation target.
   const voiceHost = $derived(hosts.transcription)
   const enabled = () => voiceHost !== null && options.getEnabled()
 
@@ -66,7 +64,6 @@ export function createFieldDictation(options: FieldDictationOptions) {
       const ref = options.getRef()
       return enabled() && dictation.target === ref ? dictation.state : 'idle'
     },
-    /** False with no voice model, or on a host with no transcription backend: hide the mic and reclaim its gutter. */
     get micVisible() {
       return voiceHost?.transcribes ?? false
     },

@@ -6,7 +6,6 @@ import { accountAgentProfileRequests } from '../../contexts/account/account-sync
 
 const connections = new Map<string, KeyConnectionStore>()
 
-/** Settings owns this cache; reading it does not start a request. */
 export function keyConnectionFor(serverId: string, ref: VaultKeyRef): KeyConnectionStore {
   const cacheKey = `${serverId}:${ref.kind === 'provider' ? ref.provider : ref.kind}`
   let connection = connections.get(cacheKey)

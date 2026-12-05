@@ -34,8 +34,6 @@ function parseRange(value: string | undefined): number {
 
 const GIT_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 }
 
-/** Decode a path git wrote in C-style quotes: `\"`, `\\`, `\t`, and octal
- *  escapes, which carry the UTF-8 bytes of a non-ASCII name. */
 function unquoteGitPath(quoted: string): string {
   const bytes: number[] = []
   for (let index = 0; index < quoted.length; index++) {
@@ -64,8 +62,6 @@ function cleanGitPath(value: string): string {
   return unquoted.replace(/^[ab]\//, '')
 }
 
-/** The new path of a `diff --git a/<old> b/<new>` line. Either side may be
- *  quoted; an unquoted pair splits at the last ` b/`. */
 function headerPath(line: string | undefined): string | null {
   if (!line?.startsWith('diff --git ')) return null
   const sides = line.slice('diff --git '.length)
@@ -132,8 +128,6 @@ export function parsePatch(patch: string): ParsedFile[] {
 }
 
 function hunkSignature(hunk: ParsedHunk): string {
-  // Commit and line-number churn lives outside the body. Comparing only the
-  // actual context/add/delete lines makes a patch-identical rebase disappear.
   return hunk.body.filter((line) => line !== '\\ No newline at end of file').join('\n')
 }
 
@@ -170,11 +164,6 @@ export function renderFile(file: ParsedFile | undefined, filePath: string, hunks
   return [...header, ...hunks.map((hunk) => hunk.raw)].join('\n')
 }
 
-/**
- * Compare two complete PR patches without commit identity. Exact hunks are
- * removed, altered/new hunks use the current patch, and a fully removed prior
- * hunk is reversed so a reviewer can see that the earlier change was reverted.
- */
 export function comparePatchSets(previousPatch: string, currentPatch: string): PatchSetDelta {
   const previousFiles = new Map(parsePatch(previousPatch).map((file) => [file.filePath, file]))
   const currentFiles = new Map(parsePatch(currentPatch).map((file) => [file.filePath, file]))
@@ -209,8 +198,6 @@ export function comparePatchSets(previousPatch: string, currentPatch: string): P
           distance = candidateDistance
         }
       }
-      // A nearby unmatched hunk is the prior version of this changed hunk. The
-      // current hunk alone is the clearest renderable account of the update.
       if (nearest !== -1 && distance <= COMMENT_PROXIMITY_LINES) usedOld.add(nearest)
       changed.push(next)
     }
@@ -219,8 +206,6 @@ export function comparePatchSets(previousPatch: string, currentPatch: string): P
       if (!usedOld.has(index)) changed.push(reverseHunk(oldHunks[index]))
     }
 
-    // Binary/mode-only patches have no @@ hunks. Preserve the current file patch
-    // when its metadata (apart from blob ids) actually changed.
     if (changed.length === 0 && oldHunks.length === 0 && newHunks.length === 0) {
       const normalize = (raw: string | undefined) => (raw ?? '').split('\n').filter((line) => !line.startsWith('index ')).join('\n')
       if (normalize(previous?.raw) !== normalize(current?.raw) && current) rendered.push(current.raw)
@@ -255,7 +240,6 @@ function distanceToRange(line: number, start: number, count: number): number {
   return 0
 }
 
-/** Match old inline comments only when a changed hunk in the same file is close enough to be intentional. */
 export function anchorReviewThreads(
   threads: ReviewThread[],
   hunks: InterdiffHunk[],

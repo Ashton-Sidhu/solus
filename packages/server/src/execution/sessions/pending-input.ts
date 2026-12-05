@@ -1,22 +1,11 @@
 import { questionKey } from '@solus/contracts/question-answer'
 import { REQUEST_NOT_ANSWERABLE_CODE, type NormalizedEvent, type PermissionOption } from '@solus/contracts/types'
 
-/**
- * The single structural read of a peer session's pause, built from its
- * `pendingInputEvents`. Provider-neutral: everything that differs between
- * Claude and Codex (option ids, whether a plan blocks a run) is resolved from
- * the event itself rather than hardcoded per provider.
- *
- * `formatPendingInputReport` below renders the same events as prose for an
- * agent reading another session.
- */
 
 export interface PendingQuestion {
-  /** The key the answer record is filed under — see `shared/question-answer`. */
   key: string
   question: string
   header?: string
-  /** Option labels, in the order they were offered. Empty = free text. */
   options: string[]
   multiSelect: boolean
 }
@@ -28,19 +17,12 @@ export type PendingInputDescription =
       questionId: string
       planToolUseId?: string
       planContent: string
-      /** True when the plan is a permission request holding a run open (Claude's
-       *  `ExitPlanMode`), false when the turn already ended and the plan is only
-       *  a report (Codex). A non-blocking plan has nothing to respond to and can
-       *  only be driven by a follow-up prompt. */
       blocking: boolean
       allowOptionId?: string
       denyOptionId?: string
     }
   | { kind: 'permission'; toolName: string }
 
-/** Latest pending item wins, matching `agentConversationQuestionFromPendingInput`
- *  — Codex re-emits a plan event per `turn/plan/updated`, so several may be
- *  queued and only the last one is current. */
 export function describePendingInput(events: readonly NormalizedEvent[]): PendingInputDescription | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]
@@ -83,8 +65,6 @@ export function describePendingInput(events: readonly NormalizedEvent[]): Pendin
   return null
 }
 
-/** `allow`/`deny` for Claude, `accept`/`decline` for Codex — read off the event
- *  so neither vocabulary is ever spelled out in a tool. */
 interface PendingOptionIds {
   allowOptionId?: string
   denyOptionId?: string
@@ -99,7 +79,6 @@ function pickOptionIds(options: readonly PermissionOption[]): PendingOptionIds {
   return ids
 }
 
-/** The same pending input as prose, for an agent reading another session with `read_session`. */
 export function formatPendingInputReport(events: readonly NormalizedEvent[]): string | null {
   const reports = events.flatMap((event): string[] => {
     if (event.type === 'question_request') {
@@ -131,9 +110,6 @@ export function formatPendingInputReport(events: readonly NormalizedEvent[]): st
   return reports.length ? reports.join('\n\n') : null
 }
 
-/** An answer to a permission or question the host does not hold now: its run
- *  ended, another client answered it, or it was never this session's. The
- *  transport sends the code, so the client can say so and close the card. */
 export class RequestNotAnswerableError extends Error {
   readonly code = REQUEST_NOT_ANSWERABLE_CODE
 

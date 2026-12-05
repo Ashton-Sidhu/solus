@@ -35,8 +35,6 @@ export function useMarkdownImageSource(props: {
         return { uri };
       } catch (error) {
         if (!isAssetNotFound(error)) throw error;
-        // Enriched treats an empty URI as pending. An empty image payload
-        // activates its native failure placeholder without reading a file.
         return { uri: "data:image/png;base64," };
       }
     },

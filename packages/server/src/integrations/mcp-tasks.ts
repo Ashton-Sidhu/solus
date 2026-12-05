@@ -19,39 +19,27 @@ import { ConnectionRequiredError, errorText, sameUpstream, type UpstreamAddress 
 
 const log = createLogger('integrations', 'mcp-tasks.ts')
 
-/** How long a tool call waits for its MCP task before the task goes to the background (§12.1). */
 export const MCP_TASK_HOLD_MS = 30_000
-/** The status request interval: the server's `pollIntervalMs` within these bounds (§12.3). */
 export const MCP_TASK_POLL_FLOOR_MS = 1_000
 export const MCP_TASK_POLL_DEFAULT_MS = 5_000
 export const MCP_TASK_POLL_CEILING_MS = 60_000
-/** Live MCP tasks of one session, and of the whole host. A call past either is cancelled and refused. */
 export const MAX_LIVE_MCP_TASKS_PER_SESSION = 5
 export const MAX_LIVE_MCP_TASKS_ON_HOST = 50
-/** The longest an MCP task runs, also when the server gives no `ttlMs`. */
 export const MCP_TASK_MAX_RUN_MS = 24 * 60 * 60_000
-/** A cancel the server does not confirm in this time ends on the host. */
 export const MCP_TASK_CANCEL_WAIT_MS = 2 * 60_000
-/** MCP task results that start one session's agent in one hour. More stay on the row. */
 export const MAX_MCP_TASK_WAKES_PER_HOUR = 10
-/** How long an ended MCP task stays in the session's list. */
 export const MCP_TASK_HISTORY_MS = 24 * 60 * 60_000
-/** The longest one MCP task request may take. */
 const REQUEST_TIMEOUT_MS = 30_000
 const STATUS_MESSAGE_CHARS = 200
-/** Questions of one MCP task that the person sees; the server's other questions are declined. */
 const MAX_SHOWN_INPUT = 8
 const HOUR_MS = 60 * 60_000
 
-/** How an MCP task ended, for the call it holds or the agent's message. */
 type Ending =
   | { kind: 'result'; state: McpTaskState }
   | { kind: 'reason'; text: string }
-  /** Nothing goes to the agent: the person cancelled, or the turn stopped. */
   | { kind: 'silent' }
 
 interface OpenQuestion {
-  /** The server's `elicitation/create` params, which the answer is built from. */
   params: unknown
   request: QuestionRequest
 }
@@ -63,38 +51,24 @@ interface LiveTask {
   intervalMs: number
   failures: number
   timer: ReturnType<typeof setTimeout> | null
-  /** A status request is in flight; a second does not start. */
   polling: boolean
   problem: McpTaskProblem | null
   input: Map<string, OpenQuestion>
-  /** Keys answered and sent, not shown again while the server still lists them. */
   answered: Set<string>
   cancelRequestedAt: number | null
-  /** The tool call that waits, during the first 30 seconds. */
   hold: { resolve: (result: AgentToolResult) => void; timer: ReturnType<typeof setTimeout>; release: () => void } | null
 }
 
 export interface McpTasksDeps {
-  /** Gives an MCP task's end to its session, as the task's person (`via: 'mcp-task'`). */
   sessionWake: Pick<SessionWake, 'send'>
   store: McpTaskStore
   gateway: Pick<IntegrationGateway, 'withBackgroundSession' | 'store' | 'askToConnect'>
   publish: (event: McpTaskChangedEvent) => void
-  /** The session has no live MCP task now: a session that waits in `background` for it can settle. */
   backgroundEnded: (sessionId: string) => void
   clock?: GatewayClock
-  /** Runs a status request as the task's person (plans/019). A test passes its own. */
   actAs?: <T>(personKey: string, run: () => T) => T
 }
 
-/**
- * The owner of MCP tasks (docs/plans/mcp-first-class.md §12). A tool call that
- * a server answers with a task handle waits up to 30 seconds; then the call
- * answers that the work runs in the background, and the owner polls
- * `tasks/get` as the call's person until the MCP task ends. The end goes to the
- * session once, as a queued message. One timer for each live MCP task, and
- * none when there is none.
- */
 export class McpTasks implements McpTaskCalls {
   private readonly live = new Map<string, LiveTask>()
   private readonly wakes = new Map<string, number[]>()
@@ -106,11 +80,6 @@ export class McpTasks implements McpTaskCalls {
     return this.deps.clock ?? SYSTEM_CLOCK
   }
 
-  /**
-   * At boot (§12.4): every open row is polled again, and its end, also one that
-   * came while the host was down, is delivered once. A `stdio` process is gone,
-   * so its MCP tasks fail.
-   */
   start(): void {
     const now = this.clock.now()
     this.deps.store.prune(now - MCP_TASK_HISTORY_MS)
@@ -121,12 +90,10 @@ export class McpTasks implements McpTaskCalls {
       else if (integration.kind === 'stdio') void this.fail(task, 'The host restarted and the server stopped.')
       else if (row.status === 'failed') void this.end(task, 'failed', row.statusMessage, { kind: 'reason', text: row.statusMessage ?? 'The server reported a failure.' })
       else if (row.status === 'cancelled') void this.end(task, 'cancelled', row.statusMessage, { kind: 'silent' })
-      // A completed row's result is read again from the server.
       else this.schedule(task, MCP_TASK_POLL_FLOOR_MS + index * 250)
     }
   }
 
-  /** At host stop: no timer stays. The rows stay open for the next boot. */
   stop(): void {
     this.stopped = true
     for (const task of this.live.values()) {
@@ -167,7 +134,6 @@ export class McpTasks implements McpTaskCalls {
         release: () => signal.removeEventListener('abort', onAbort),
       }
       if (signal.aborted) onAbort()
-      // A handle that already ended has its result one request away.
       else if (!mcpTaskIsLive(handle)) void this.poll(task)
       else this.schedule(task)
     })
@@ -178,7 +144,6 @@ export class McpTasks implements McpTaskCalls {
     return false
   }
 
-  /** The session's derived status is `background` while one of its MCP tasks is live (§12.5). */
   holdsSession(sessionId: string): boolean {
     for (const task of this.live.values()) if (task.row.sessionId === sessionId) return true
     return false
@@ -193,19 +158,16 @@ export class McpTasks implements McpTaskCalls {
     }
   }
 
-  /** The session was deleted, and its rows with it: the server's work is cancelled, and nothing is sent. */
   sessionDeleted(sessionId: string): void {
     for (const task of this.live.values()) if (task.row.sessionId === sessionId) this.forget(task)
   }
 
-  /** The person archived the session: their live MCP tasks in it are cancelled, as their own cancel does (§12.3). */
   sessionArchived(sessionId: string, personKey: string): void {
     for (const task of this.live.values()) {
       if (task.row.sessionId === sessionId && task.row.personKey === personKey) void this.cancel({ sessionId, id: task.row.id })
     }
   }
 
-  /** A session's MCP tasks that are live or ended in the last day, as a client shows them. */
   list(sessionId: string): McpTask[] {
     return this.deps.store.listForSession(sessionId, this.clock.now() - MCP_TASK_HISTORY_MS)
       .map((row) => {
@@ -214,7 +176,6 @@ export class McpTasks implements McpTaskCalls {
       })
   }
 
-  /** Cooperative (§12.5): the row says "Cancelling…" until the server reports an end, or the wait ends. */
   async cancel({ sessionId, id }: McpTaskIdRequest): Promise<boolean> {
     const task = this.live.get(id)
     if (!task || task.row.sessionId !== sessionId) return false
@@ -235,7 +196,6 @@ export class McpTasks implements McpTaskCalls {
     return true
   }
 
-  /** Answers one open question with `tasks/update`. False when the question is not open. */
   async answer({ sessionId, id, key, answers }: McpTaskAnswerRequest): Promise<boolean> {
     const task = this.live.get(id)
     const question = task?.input.get(key)
@@ -271,7 +231,6 @@ export class McpTasks implements McpTaskCalls {
     return task
   }
 
-  /** After 30 seconds the call answers, and the MCP task is the session's background work (§12.1). */
   private release(task: LiveTask): void {
     const hold = task.hold
     if (!hold) return
@@ -284,7 +243,6 @@ export class McpTasks implements McpTaskCalls {
     })
   }
 
-  /** Stop of the turn in the first 30 seconds cancels the MCP task; later it does not touch it (§12.1). */
   private async stopWithTurn(task: LiveTask): Promise<void> {
     if (!task.hold) return
     task.cancelRequestedAt = this.clock.now()
@@ -332,7 +290,6 @@ export class McpTasks implements McpTaskCalls {
     }
   }
 
-  /** What one status request read: an end, a question, or progress (§12.3). */
   private async read(task: LiveTask, state: McpTaskState): Promise<void> {
     task.failures = 0
     let changed = task.problem !== null
@@ -365,14 +322,12 @@ export class McpTasks implements McpTaskCalls {
     this.schedule(task)
   }
 
-  /** A failed status request: the MCP task stays live until it expires (§12.5), and the next request waits longer. */
   private async pollFailed(task: LiveTask, error: unknown): Promise<void> {
     if (error instanceof ServerStoppedError) return this.fail(task, error.message)
     if (isUnknownTask(error)) return this.fail(task, 'The MCP task expired.')
     const problem: McpTaskProblem = error instanceof ConnectionRequiredError ? 'needs-sign-in' : 'unreachable'
     if (problem !== task.problem) {
       log.warn('mcp_task_poll_failed', { sessionId: task.row.sessionId, mcpTaskId: task.row.id, problem, error: errorText(error) })
-      // The person signs in again from the card; the next request uses the new sign-in.
       if (problem === 'needs-sign-in') this.deps.gateway.askToConnect({ id: task.row.integrationId, name: task.integrationName }, task.row.sessionId)
       task.problem = problem
       this.publish(task)
@@ -381,7 +336,6 @@ export class McpTasks implements McpTaskCalls {
     this.schedule(task)
   }
 
-  /** The server's open questions: an elicitation is shown, any other kind is declined (§12.3). True when the shown set changed. */
   private readInput(task: LiveTask, state: McpTaskState): boolean {
     const requests = state.inputRequests ?? {}
     let changed = false
@@ -410,11 +364,6 @@ export class McpTasks implements McpTaskCalls {
     return changed
   }
 
-  /**
-   * The one end of an MCP task: its row, then the call that waits for it, or
-   * one message to the session. `claimDelivery` makes the message happen once,
-   * across a restart too.
-   */
   private async end(task: LiveTask, status: McpTaskStatus, statusMessage: string | null, ending: Ending): Promise<void> {
     if (!this.live.delete(task.row.id)) return
     if (task.timer) this.clock.clearTimeout(task.timer)
@@ -440,7 +389,6 @@ export class McpTasks implements McpTaskCalls {
     if (!this.holdsSession(task.row.sessionId)) this.deps.backgroundEnded(task.row.sessionId)
   }
 
-  /** An end that the agent hears, with its reason as the row's message too. */
   private fail(task: LiveTask, reason: string): Promise<void> {
     return this.end(task, 'failed', reason, { kind: 'reason', text: reason })
   }
@@ -471,14 +419,12 @@ export class McpTasks implements McpTaskCalls {
     this.deps.store.update(task.row.id, { status: task.row.status, statusMessage: task.row.statusMessage, updatedAt: task.row.updatedAt })
   }
 
-  /** What the waiting call answers: the tool's own result (§6) when the MCP task ended in time. */
   private async callResult(task: LiveTask, ending: Ending): Promise<AgentToolResult> {
     if (ending.kind === 'result') return agentResultOf(callResultOf(ending.state), { tool: task.row.tool })
     if (ending.kind === 'reason') return { ok: false, text: `${task.integrationName} could not finish ${task.row.tool}: ${ending.text}` }
     return { ok: false, text: `The ${task.integrationName} call was stopped.` }
   }
 
-  /** The message that starts the agent again. The result is the server's data, mapped with its limits (§6, §3 rule 3). */
   private async wakeMessage(task: LiveTask, ending: Exclude<Ending, { kind: 'silent' }>): Promise<{ text: string; images: AgentToolImage[] }> {
     const label = `${task.integrationName} · ${task.row.tool}`
     if (ending.kind === 'reason') return { text: `${mcpTaskWakeHeader('failed', label)}\n\nReason: ${ending.text}`, images: [] }
@@ -487,7 +433,6 @@ export class McpTasks implements McpTaskCalls {
     return { text: `${mcpTaskWakeHeader(mapped.ok ? 'completed' : 'failed', label)}\n\n${frame}\n\n${mapped.text}`, images: mapped.images ?? [] }
   }
 
-  /** The row is gone with its session: the work is cancelled on the server, and nothing is sent. */
   private forget(task: LiveTask): void {
     this.live.delete(task.row.id)
     if (task.timer) this.clock.clearTimeout(task.timer)
@@ -502,7 +447,6 @@ export class McpTasks implements McpTaskCalls {
     log.info('mcp_task_session_gone', { sessionId: task.row.sessionId, mcpTaskId: task.row.id })
   }
 
-  /** One request of an MCP task to its server, as the call's person, with that person's connection (§12 Security). */
   private onServer<T>(row: Pick<McpTaskRow, 'integrationId' | 'personKey' | 'traceparent' | 'upstreamTaskId'>, use: (upstream: ServerTask) => Promise<T>): Promise<T> {
     const actAs = this.deps.actAs ?? withUserScope
     return actAs(row.personKey, () => this.deps.gateway.withBackgroundSession(row, (client) => use(new ServerTask(client, row.upstreamTaskId, { traceparent: row.traceparent, timeout: REQUEST_TIMEOUT_MS }))))
@@ -512,7 +456,6 @@ export class McpTasks implements McpTaskCalls {
     this.deps.publish({ sessionId: task.row.sessionId, task: this.view(task) })
   }
 
-  /** What a client may see: never the server's task id. */
   private view(task: LiveTask): McpTask {
     const { row } = task
     const view: McpTask = { id: row.id, sessionId: row.sessionId, integrationName: task.integrationName, tool: row.tool, status: row.status, createdAt: row.createdAt, updatedAt: row.updatedAt }
@@ -530,13 +473,11 @@ function pollInterval(ms: number | undefined): number {
   return Math.min(MCP_TASK_POLL_CEILING_MS, Math.max(MCP_TASK_POLL_FLOOR_MS, ms))
 }
 
-/** The server's `ttlMs` from the start, within Solus's own limit; null is unlimited, so the limit. */
 function expiryOf(createdAt: number, ttlMs: number | null | undefined): number {
   if (ttlMs === null || ttlMs === undefined || !Number.isFinite(ttlMs)) return createdAt + MCP_TASK_MAX_RUN_MS
   return createdAt + Math.min(Math.max(0, ttlMs), MCP_TASK_MAX_RUN_MS)
 }
 
-/** The tool result inside a `completed` state; a result of another shape is shown as its JSON. */
 function callResultOf(state: McpTaskState): Parameters<typeof agentResultOf>[0] {
   if (isCallToolResult(state.result)) return state.result
   return { content: [{ type: 'text', text: JSON.stringify(state.result ?? null) }] }

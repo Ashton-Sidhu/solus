@@ -2,7 +2,6 @@
   import { Skeleton } from "../ui/skeleton";
   import SettingsSectionSkeleton from "./SettingsSectionSkeleton.svelte";
 
-  // Nav groups, sized like the real tab list so the rail doesn't jump width.
   const NAV_GROUPS = [
     { label: 9, items: [4, 5, 3] },
     { label: 7, items: [5, 4, 6, 4] },

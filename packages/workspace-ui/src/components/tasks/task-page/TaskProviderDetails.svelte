@@ -11,7 +11,6 @@
     onOpenExternal,
   }: {
     task: Issue;
-    /** The reactions on the issue itself, drawn as on a pull request. */
     reactions: PrReactions | undefined;
     value?: TaskProviderData;
     metadata?: TaskProviderMetadata;

@@ -2,17 +2,11 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 
-/** A row of a Source listing, which comes newest first by creation within one state. */
 export interface ListedRow {
   readonly createdAt: number;
   readonly number: number;
 }
 
-/**
- * Where a listing carries on: the last row handed over, and per state the Source page to read
- * from next. A state's page is re-read from where its first undelivered row was, so nothing
- * between pages is skipped; `""` is the first page and `null` means the state has nothing more.
- */
 const FIRST_PAGE = "";
 
 interface ListCursor {
@@ -20,11 +14,6 @@ interface ListCursor {
   readonly pages: Readonly<Record<string, string | null>>;
 }
 
-/**
- * Written in the alphabet pull request list cursors allow (`[\w.:~+-]`, which the service checks)
- * as `<createdAt>.<number>` or `_`, then `~<state>:<page>` per state: `-` for ended, `0` for the
- * first page, else `p` and the Source page token in base64url.
- */
 export function encodeCursor(cursor: ListCursor): string {
   const after = cursor.after === null ? "_" : `${cursor.after.createdAt}.${cursor.after.number}`;
   const pages = Object.entries(cursor.pages).map(
@@ -61,11 +50,6 @@ export function decodeCursor(raw: string): ListCursor | null {
 const newer = (a: ListedRow, b: ListedRow) =>
   a.createdAt > b.createdAt || (a.createdAt === b.createdAt && a.number > b.number);
 
-/**
- * Reads `states` (Source lists open and closed apart) and merges them newest first. A row is
- * handed over only once every state that has more pages has been read past it, so a later page
- * can never hold a row that belonged earlier. The cursor survives rows above it closing.
- */
 export const readMerged = Effect.fn("TanStackSourceListing.readMerged")(function* <
   A extends ListedRow,
   E,
@@ -78,7 +62,6 @@ export const readMerged = Effect.fn("TanStackSourceListing.readMerged")(function
     state: string,
     page: string | null,
   ) => Effect.Effect<{ readonly items: ReadonlyArray<A>; readonly next: string | null }, E>;
-  /** Rows a host-side filter could not exclude. Dropped rows still move the cursor. */
   readonly keep?: (row: A) => boolean;
 }) {
   const resumed: ListCursor | null = input.cursor === undefined ? null : decodeCursor(input.cursor);
@@ -105,8 +88,6 @@ export const readMerged = Effect.fn("TanStackSourceListing.readMerged")(function
     }),
     { concurrency: "unbounded" },
   );
-  // Rows older than the oldest one read from a state that has more may yet be beaten by its next
-  // page, so they wait for a later call.
   const unfinished = reads.filter((read) => read.next !== null && read.oldest !== undefined);
   const cutoff = unfinished.reduce<A | undefined>(
     (latest, read) => (latest === undefined || newer(read.oldest!, latest) ? read.oldest : latest),
@@ -117,7 +98,6 @@ export const readMerged = Effect.fn("TanStackSourceListing.readMerged")(function
     .flatMap((read) => read.rows.map((entry) => ({ ...entry, state: read.state })))
     .filter((entry) => cutoff === undefined || !newer(cutoff, entry.row))
     .toSorted((a, b) => (newer(a.row, b.row) ? -1 : newer(b.row, a.row) ? 1 : 0))
-    // A row that changed state between the reads of two states is in both; it is one row.
     .filter((entry) => !seen.has(entry.row.number) && seen.add(entry.row.number) !== undefined);
   const keep = input.keep ?? (() => true);
   const delivered: Array<(typeof merged)[number]> = [];

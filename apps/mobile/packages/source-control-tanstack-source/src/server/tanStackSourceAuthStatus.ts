@@ -4,7 +4,6 @@ export interface TanStackSourceAuthAccount {
   readonly authenticated: boolean;
   readonly active: boolean;
   readonly error: string | null;
-  /** Set when the login is `SRC_TOKEN`, which `src` puts before every saved login. */
   readonly environmentVariable: string | null;
 }
 
@@ -15,10 +14,6 @@ const ACTIVE_LINE = /^\s*-\s+Active account:\s+(true|false)\s*$/u;
 const DETAIL_LINE = /^\s*-\s+(.+)$/u;
 const SAFE_DETAIL = /^(?!Token:|Git operations protocol:)/u;
 
-/**
- * `src auth status` speaks `gh auth status`'s text (it has no `--json`): a host line, then per
- * login a `✓`/`X` line and indented `- key: value` lines, the last of a failed one its reason.
- */
 export function parseTanStackSourceAuthStatus(
   text: string,
 ): ReadonlyArray<TanStackSourceAuthAccount> {
@@ -41,7 +36,6 @@ export function parseTanStackSourceAuthStatus(
       const variable = login[4] ?? login[5] ?? null;
       current = {
         host: login[2]!.toLowerCase(),
-        // A refused SRC_TOKEN names no account; it is reported, but is no login to pick.
         account: login[3] ?? "",
         authenticated: login[1] === "Logged in",
         active: false,

@@ -22,10 +22,10 @@ import { isApiMode } from '../../host/api-mode'
 import { SolusApiError } from '../../admission/workspace-error'
 import type { ShareManager } from '../../sharing/share-manager'
 import { scopeClause } from '../scope'
-import { apiScope, projectIdsForKeys, projectKeyForId, requireResource, requireScope } from '../workspace/context'
+import { apiScope, requireResource, requireScope } from '../workspace/context'
 import { pageOf, readCursor, seekClause } from '../workspace/page'
 import { workspaceResourceVisibility } from '../tasks/resource-visibility'
-import { taskIdsForSessions } from '../tasks/task-sessions'
+import { readSessionIssues } from '../tasks/task-sessions'
 import { getSessionRecord, readSessionListPage, readSessionMetadataPage, sessionRecordsIndexing, upsertSessionRecord, type SessionPageReader } from './session-records'
 import { earlierSessionProviders } from './session-lineage'
 import { readApiTranscript } from './api-transcript'
@@ -41,12 +41,6 @@ import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { authorize } from '../../admission/access-policy'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
 
-/**
- * The words each session is also known by: the number and title of each pull
- * request linked to it, by session id (the search names a thread's session
- * before it asks). Every link in scope is read once, and the answer is kept
- * until a link changes: a search runs on each keystroke, a link changes rarely.
- */
 let pullRequestNamesByScope = new WeakMap<Db, Map<string, Promise<Map<string, string>>>>()
 onSessionPullRequestsChanged(() => { pullRequestNamesByScope = new WeakMap() })
 
@@ -65,26 +59,17 @@ function pullRequestNames(scope: RecordScope): Promise<Map<string, string>> {
   return names
 }
 
-/** The records of ten thousand sessions are asked for in lists of this many. */
 const READABLE_CHUNK = 500
 
 type SearchRequest = ReturnType<typeof workspaceSessionSearchQuerySchema.parse>
 type SearchHit = WorkspaceSessionSearchResult['items'][number]['additionalMatches'][number]
-/** One session's passages, best first, before its record is checked. A
- *  session that matched by its name alone has none. */
 interface SessionHits { sessionId: string; passages: SearchHit[]; rank: number; reason?: SearchHit['reason'] }
-/** One page of matching sessions and how many match in all. */
 interface HitsPage { hits: SessionHits[]; total: number }
 
-/** The longest name the API's session schema carries. A session with no
- *  title is named by its opening message, which can be any length; one
- *  longer name failed a client's check of the whole page, and the picker
- *  listed no session at all. */
 const SESSION_NAME_LIMIT = 500
 
 function withinNameLimit(text: string | null): string | null {
   if (text === null || text.length <= SESSION_NAME_LIMIT) return text
-  // The schema counts UTF-16 units.
   return `${cutText(text, SESSION_NAME_LIMIT - 1)}…`
 }
 
@@ -93,28 +78,27 @@ export class SessionApiOperations {
 
   private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false, includeDismissals = false): Promise<WorkspaceSession[]> {
     const sessionIds = records.map(session => session.sessionId)
-    const [executions, projects, links, access] = await Promise.all([
+    const cloudScopes = [...new Set(records.map(record => `organization:${record.organizationId}`))]
+    const [executions, links, issues, access, repositoryRows] = await Promise.all([
       readSessionExecutions(apiScope(context), sessionIds),
-      projectIdsForKeys(context, records.flatMap(session => session.projectRemote ? [session.projectRemote] : [])),
       readSessionPullRequestStates(apiScope(context), sessionIds, includeDismissals),
+      readSessionIssues(apiScope(context), sessionIds),
       this.shares.accessOf(context.principal, 'session', sessionIds),
+      records.length
+        ? getDatabase().all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope IN (${sql.join(cloudScopes.map(scope => sql`${scope}`), sql`, `)}) AND session_id IN (${sql.join(records.map(record => sql`${record.sessionId}`), sql`, `)})`)
+        : Promise.resolve([]),
     ])
     const isOwnerReading = isHostOwner(context.principal)
-    // Questions wait on the host that runs the session; the workspace service keeps none.
-    const asking = isApiMode() ? new Set<string>() : asyncQuestionStore.sessionsWithPending(records.map(session => session.sessionId))
-    const cloudScopes = [...new Set(records.map(record => `organization:${record.organizationId}`))]
-    const repositoryRows = records.length ? await getDatabase().all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope IN (${sql.join(cloudScopes.map(scope => sql`${scope}`), sql`, `)}) AND session_id IN (${sql.join(records.map(record => sql`${record.sessionId}`), sql`, `)})`) : []
+    const asking = isApiMode() ? new Set<string>() : asyncQuestionStore.sessionsWithPending(sessionIds)
     const repositoryByKey = new Map(repositoryRows.map(row => [`${row.cloud_scope}\0${row.session_id}`, row]))
     return records.map(session => {
       const pullRequests = links.get(session.sessionId)
       const repository = repositoryByKey.get(`organization:${session.organizationId}\0${session.sessionId}`)
       const item: WorkspaceSession = {
         id: session.sessionId, home: context.home, organizationId: session.organizationId === 'local' ? null : session.organizationId,
-        // Anyone but the host's owner sees the owner by their linked account (plans/031 D4).
         ownerKey: keyForReader(session.ownerKey, isOwnerReading), role: access.get(session.sessionId)?.role ?? 'none', version: String(session.lastActivityAt),
         createdAt: new Date(session.createdAt).toISOString(), updatedAt: new Date(session.lastActivityAt).toISOString(),
         provider: session.provider, title: withinNameLimit(session.title), customTitle: withinNameLimit(session.customTitle),
-        projectId: session.projectRemote ? projects.get(session.organizationId)?.get(session.projectRemote) ?? null : null,
         projectPath: session.projectPath, projectRemote: session.projectRemote, runnerHostId: session.runnerHostId,
         execution: executions.get(session.sessionId)?.execution,
         status: session.status, model: session.model, reasoningEffort: session.reasoningEffort ?? null,
@@ -128,6 +112,7 @@ export class SessionApiOperations {
         listed: session.listed ?? true,
         pullRequests: pullRequests?.items ?? [],
         ...(pullRequests?.dismissed && { dismissedPullRequests: pullRequests.dismissed }),
+        issues: issues.get(session.sessionId) ?? [],
       }
       if (includeProviderHistory && !isApiMode()) {
         const earlier = earlierSessionProviders(session.sessionId, session.provider)
@@ -143,31 +128,23 @@ export class SessionApiOperations {
     })
   }
 
-  /** Who reads a page: the caller's person, for their view and list. */
   private reader(context: WorkspaceRequestContext): SessionPageReader {
     const { principal } = context
     return { personKey: ownerKeyOf(actorFor(principal)), teamIds: principal.kind === 'org-member' ? principal.teamIds : [], now: Date.now() }
   }
 
-  /** One record with the caller's view, or 404. */
   private async readOne(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory: boolean, includeDismissals: boolean): Promise<WorkspaceSession> {
     const [record] = await readSessionMetadataPage(sql.join([...this.visible(context), sql`session_records.session_id = ${sessionId}`], sql` AND `), 1, 'created_at', this.reader(context))
     if (!record) throw new SolusApiError(404, 'NOT_FOUND', 'Resource not found.')
     return (await this.records(context, [record], includeProviderHistory, includeDismissals))[0]
   }
 
-  /** The person a view belongs to. A host and a runner are no person, so they have none. */
   private personKey(context: WorkspaceRequestContext): string {
     const personKey = ownerKeyOf(actorFor(context.principal))
     if (!personKey) throw new SolusApiError(403, 'FORBIDDEN', 'A view of a session belongs to a person, and this credential acts for none.')
     return personKey
   }
 
-  /**
-   * A prompt reached the session on its machine (docs/plans/session-archive.md):
-   * the session is active, and back in the list of the person the turn is for.
-   * Only a host acting for that person reports it.
-   */
   async admitTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void> {
     requireScope(context, 'sessions:admit')
     if (!context.delegation) throw new SolusApiError(403, 'FORBIDDEN', 'Only a host acting for a person reports a turn.')
@@ -175,13 +152,6 @@ export class SessionApiOperations {
     await new SessionShelf(sessionId).recordPrompt(this.personKey(context))
   }
 
-  /**
-   * Settle, archive, and snooze a session in the caller's own list (viewer).
-   * An editor's unsettle also ends a settle by the session's pull requests or
-   * task, which every person sees. The access check runs before any write, so
-   * a refused change writes nothing. The answer is what the change left: the
-   * caller's view, and the shared state when the change ended its settle.
-   */
   async update(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSessionChanged> {
     input = workspaceUpdateSessionSchema.parse(input)
     requireScope(context, 'sessions:write')
@@ -212,23 +182,25 @@ export class SessionApiOperations {
     requireScope(context, 'sessions:read')
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'read')
     const scope = apiScope(context)
-    const [items, taskIds] = await Promise.all([
-      readOwnSessionArtifacts(scope, sessionId),
-      taskIdsForSessions(scope, [sessionId]),
-    ])
+    const items = await readOwnSessionArtifacts(scope, sessionId)
     const links = items.flatMap((item): WorkspaceSessionLinkList['items'] => {
-      // An app link is on its host alone: the Solus API's link list does not name it (docs/plans/apps.md decision 18).
       if (item.kind === 'app') return []
       if (item.kind === 'pull-request') {
         const { link } = item
         const state = link.missing ? 'missing' : link.snapshot ? (link.snapshot.draft && link.snapshot.state === 'open' ? 'draft' : link.snapshot.state) : 'not yet synced'
         return [{ target: { kind: 'pr', url: link.url }, title: link.snapshot?.title || link.title || '', state, source: link.source }]
       }
+      if (item.kind === 'issue') {
+        const { link } = item
+        return [{
+          target: { kind: 'issue', id: link.issueId }, title: link.title, state: link.category ?? 'unknown', source: link.source,
+          ...(link.reference && { reference: link.reference }), ...(link.url && { url: link.url }),
+        }]
+      }
       if (item.kind === 'work') return [{ target: { kind: 'work', id: item.workId }, title: item.title }]
       if (item.kind === 'automation') return [{ target: { kind: 'automation', id: item.automationId, hostId: item.hostId }, title: item.title }]
       return [{ target: { kind: 'file', path: item.path, hostId: item.hostId }, title: item.title }]
     })
-    for (const id of taskIds.sort()) links.push({ target: { kind: 'issue', id }, title: '' })
     return { items: links }
   }
 
@@ -238,17 +210,11 @@ export class SessionApiOperations {
     return (await readSessionPullRequestStates(apiScope(context), [sessionId], includeDismissals)).get(sessionId) ?? { items: [] }
   }
 
-  /** The records a caller may read: its scope, then what sharing and parentage let it see. */
   private visible(context: WorkspaceRequestContext): SQL[] {
     return [scopeClause(apiScope(context), sql`session_records.organization_id`),
       workspaceResourceVisibility(context.principal, 'session', { id: sql`session_records.session_id`, organization: sql`session_records.organization_id`, owner: sql`session_records.created_by` })]
   }
 
-  /**
-   * Accepts one new organization session before its provider starts (organization-vms
-   * §3). Only a credential exchanged from a host's delegated token reaches this
-   * (plans/010-standard-oauth.md): its person becomes the owner, its host the executor.
-   */
   async admit(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission> {
     input = workspaceSessionAdmissionRequestSchema.parse(input)
     requireScope(context, 'sessions:admit')
@@ -266,20 +232,12 @@ export class SessionApiOperations {
     }
   }
 
-  /**
-   * The session's first facts are written where the session is admitted
-   * (docs/plans/simplify-auth-and-sync.md §4.5): the admission made the row, and
-   * this starts it, so an agent's first write that names the session finds its
-   * record here. Later facts arrive in the host's delivery. A record that exists
-   * is left as it is, so asking again changes nothing.
-   */
   private async writeAdmittedRecord(admission: SessionAdmission, record: NonNullable<WorkspaceSessionAdmissionRequest['record']>): Promise<void> {
     const { organizationId, admissionId: sessionId, hostId, ownerKey } = admission
     if (await getSessionRecord(organizationId, sessionId)) return
     await upsertSessionRecord(organizationId, {
       sessionId, provider: record.provider, projectPath: record.projectPath, cwd: record.cwd, projectRoot: record.cwd ? worktreeProjectRoot(record.cwd) : null, lastActivityAt: admission.createdAt, runnerHostId: hostId, status: 'running',
     })
-    // A new session is the organization's to open; a chat is its owner's alone until they share it (plan 004 D14).
     if (!record.privateToOwner) await this.shares.shareRunnerWrite({ kind: 'session', id: sessionId }, runnerPrincipalFor({ hostId, organizationId, ownerUserId: ownerKey, expiresAt: Date.now() }), ownerKey)
   }
 
@@ -296,12 +254,10 @@ export class SessionApiOperations {
     const time = byActivity ? 'last_activity_at' : 'created_at'
     const filters = [...this.visible(context),
       seekClause(sql`session_records.${sql.identifier(time)}`, sql`session_records.session_id`, readCursor(query.cursor))]
-    if (query.projectId) filters.push(sql`project_remote = ${await projectKeyForId(context, query.projectId)}`)
     if (query.repositoryKey) filters.push(sql`project_remote = ${query.repositoryKey}`)
     if (query.projectPath !== undefined) {
       const normalized = trimTrailingSeparators(query.projectPath)
       const encoded = encodePathAsFolder(normalized)
-      // A session in a task folder has no path below its project: its record names the project (`project_root`).
       filters.push(query.includeWorktrees === 'true' && !isSolusWorktreePath(normalized)
         ? sql`(project_path = ${encoded} OR project_path LIKE ${encoded + SOLUS_WORKTREE_ENCODED_MARKER + '%'} OR (is_worktree = 1 AND project_root = ${normalized}))`
         : sql`project_path = ${encoded}`)
@@ -309,8 +265,6 @@ export class SessionApiOperations {
     if (query.chats === 'true') filters.push(sql`session_records.place = 'chat'`)
     if (query.provider) filters.push(sql`provider = ${query.provider}`)
     if (query.sessionIds) filters.push(sql`session_records.session_id IN (${sql.join(query.sessionIds.split(',').map(id => sql`${id}`), sql`, `)})`)
-    // Top-level sessions, or the ones one session started; the caller's session list
-    // unless they ask for every session they may read (docs/plans/session-archive.md).
     const reader = this.reader(context)
     filters.push(query.parentSessionId ? sql`session_records.parent_session_id = ${query.parentSessionId}` : sql`session_records.parent_session_id IS NULL`)
     if (query.scope === 'pinned') filters.push(sql`reader_view.pinned_at IS NOT NULL AND reader_view.archived_at IS NULL`)
@@ -323,13 +277,6 @@ export class SessionApiOperations {
     return { ...page, indexing: sessionRecordsIndexing() }
   }
 
-  /**
-   * The sessions a caller may open that match a query, one page at a time
-   * (docs/plans/unified-search.md). A machine answers from its own transcript
-   * index; the workspace service, which has no transcript files, answers from
-   * the transcripts its runners mirrored. Either way a hit counts only when its
-   * record is one the caller may read.
-   */
   async search(context: WorkspaceRequestContext, input: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchResult> {
     const query = workspaceSessionSearchQuerySchema.parse(input)
     requireScope(context, 'sessions:read')
@@ -353,11 +300,6 @@ export class SessionApiOperations {
     return { items, total, indexing }
   }
 
-  /**
-   * Of the named sessions, the ones the caller may read, each with when the
-   * caller last read it (a sign of use that reorders message matches), or null.
-   * One primary-key read per session named, in lists of `READABLE_CHUNK`.
-   */
   private async readableViews(context: WorkspaceRequestContext, sessionIds: readonly string[]): Promise<Map<string, number | null>> {
     const { personKey } = this.reader(context)
     const views = new Map<string, number | null>()
@@ -376,7 +318,6 @@ export class SessionApiOperations {
   }
 
   private async indexedHits(context: WorkspaceRequestContext, query: SearchRequest): Promise<HitsPage> {
-    // A machine's index knows its checkouts, not their repositories: it is searched by `projectRoot`.
     if (query.repositoryKey) throw new SolusApiError(400, 'INVALID_REQUEST', 'A machine searches one project by projectRoot; repositoryKey is answered by the workspace service.')
     const match = matchSessionIndex(query.q, {
       projectRoot: query.projectRoot,
@@ -386,7 +327,6 @@ export class SessionApiOperations {
       activeSince: query.activeSince,
       metadata: await pullRequestNames(apiScope(context)),
     })
-    // The records are read for the matched sessions alone, never for the whole store.
     const views = await this.readableViews(context, match.matched.map(({ candidate }) => candidate.sessionId))
     const viewedAt = new Map<string, number>()
     for (const [sessionId, at] of views) if (at !== null) viewedAt.set(sessionId, at)
@@ -436,12 +376,6 @@ export class SessionApiOperations {
     }
   }
 
-  /**
-   * The code changes of one ended turn, from the mirror. A patch can hold code:
-   * an organization session needs a member with the standing that reads its
-   * transcript, and each other session is read in the caller's own person
-   * scope. A turn the caller may not read answers as a turn with no diff.
-   */
   async turnDiff(context: WorkspaceRequestContext, sessionId: string, turnIndex: number): Promise<SessionTurnDiff> {
     requireScope(context, 'sessions:read')
     const scope = await readerMirrorScope(context.principal, sessionId)

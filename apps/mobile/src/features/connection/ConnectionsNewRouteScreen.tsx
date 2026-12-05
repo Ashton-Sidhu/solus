@@ -44,7 +44,6 @@ type ConnectionsNewRouteParams = {
   readonly pairingUrl?: string;
   readonly autoConnect?: string;
   readonly routeFor?: EnvironmentId;
-  /** A linked machine this app chose to pair with; its details come from app state, never the link. */
   readonly linked?: string;
 };
 
@@ -52,11 +51,9 @@ export function ConnectionsNewRouteScreen({
   route,
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
-  // Dev-only prefill prevents production links from supplying an attacker-chosen host and token.
   const routePairingUrl = __DEV__ ? (params.pairingUrl?.trim() ?? "") : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
-  // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
@@ -87,10 +84,8 @@ function PairingForm({
   const [needsCode, setNeedsCode] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // Signed out: the new host takes this person's server settings (docs/plans/settings-sync-hosts.md).
   const [syncSettings, setSyncSettings] = useState(true);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
     useAtomValue(devAutoConnectAttemptAtom),
@@ -102,7 +97,6 @@ function PairingForm({
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
   const [scannerLocked, setScannerLocked] = useState(false);
-  // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
@@ -189,7 +183,6 @@ function PairingForm({
     setSubmitError(null);
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
-    // A new route for a saved host adds no host: its Sync settings stay as they are.
     const outcome = await onConnectPress(pairingUrl, routeFor, discoveredId, routeFor ? null : syncSettings);
     setIsSubmitting(false);
     setSubmitError(outcome.error);
@@ -200,11 +193,9 @@ function PairingForm({
         : Haptics.NotificationFeedbackType.Error,
     );
     if (outcome.ok) {
-      // Replacing with Home would nest it inside any sheet below; return to the opener.
       if (!navigation.canGoBack()) {
         navigation.dispatch(StackActions.replace("Home"));
       } else {
-        // Added from the Settings list, the new environment shows on Environments.
         leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
       }
     }

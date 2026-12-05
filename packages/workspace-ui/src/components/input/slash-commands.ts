@@ -22,7 +22,6 @@ export interface SlashCommand {
   iconText?: string;
   insertTextOnSelect?: string;
   allowReadOnly?: boolean;
-  /** The agents this command applies to; every agent when absent. */
   providers?: readonly AgentId[];
   run?: (ctx: SlashCommandRunContext) => void | Promise<void>;
 }
@@ -31,10 +30,8 @@ export interface SlashCommandRunContext {
   api: HostApi;
   argument: string;
   ipcContext: IpcContext;
-  /** The conversation the command runs in, absent for a draft. */
   serverId?: string;
   sessionId: string | null;
-  /** The draft whose composer ran the command, absent in a conversation. */
   draftId?: string;
   provider: AgentId | null;
   clearCurrentConversation: () => void;
@@ -46,15 +43,11 @@ export interface SlashCommandRunContext {
 export interface CategorizedSlashCommands {
   solus: SlashCommand[];
   codex: SlashCommand[];
-  /** The agent's own commands, as it reports them. */
   agent: SlashCommand[];
   global: SlashCommand[];
   project: SlashCommand[];
 }
 
-/** Codex app-server does not report its TUI built-ins through skills/list.
- * Keep the small set Solus handles itself explicit rather than pretending it
- * was discovered from the provider. */
 export const CODEX_SLASH_COMMANDS: SlashCommand[] = [
   {
     command: '/compact',
@@ -78,7 +71,6 @@ export const CODEX_SLASH_COMMANDS: SlashCommand[] = [
   },
 ];
 
-/** Whether a Solus command applies to a session on this agent. */
 export function slashCommandAppliesTo(command: SlashCommand, provider: AgentId | null | undefined): boolean {
   return !command.providers || (!!provider && command.providers.includes(provider));
 }
@@ -94,22 +86,12 @@ function agentAuthCommand(command: (typeof AGENT_AUTH_COMMANDS)[number]["command
   };
 }
 
-/**
- * The provider CLIs keep their sign-ins for an interactive terminal, so Solus runs
- * them on the host in the caller's seat (docs/plans/agent-auth-commands.md). The
- * seat card that `/login` opens stands in the conversation, so a draft cannot run it.
- */
 function signInTarget(ctx: SlashCommandRunContext): { serverId: string; sessionId: string } | null {
   if (ctx.serverId && ctx.sessionId) return { serverId: ctx.serverId, sessionId: ctx.sessionId };
   ctx.addSystemMessage("Send a first message, then sign in from the conversation.");
   return null;
 }
 
-/**
- * Where the card of `/design-login` or `/mcp login` stands: the conversation, or
- * the draft that ran it. A draft's session takes the draft's id, so a card shown
- * in a draft stays with the conversation the draft becomes.
- */
 function agentAuthCardTarget(ctx: SlashCommandRunContext): { serverId: string; sessionId: string } | null {
   const sessionId = ctx.sessionId ?? ctx.draftId;
   if (ctx.serverId && sessionId) return { serverId: ctx.serverId, sessionId };

@@ -3,15 +3,12 @@ import { z } from 'zod'
 import { getDb } from '../../db'
 import { activeThreadOf } from './session-lineage'
 
-/** What a child records about the session that created it, known before it starts. */
 export interface SessionDelegationStart {
-  /** The parent session (docs/plans/session-identity.md). */
   parentSessionId: string
   messageId: string
   createdAt: number
 }
 
-/** The delegation columns of a child's first `sessions` row. */
 export interface SessionDelegationColumns {
   parentSessionId: string
   rootSessionId: string
@@ -25,15 +22,8 @@ const parentRowSchema = z.object({
   delegation_depth: z.number().nullable(),
 })
 
-/** Where a child sits in its parent's tree: under the parent, in its root, one level below it. */
 export type SessionChildColumns = Pick<SessionDelegationColumns, 'parentSessionId' | 'rootSessionId' | 'depth'>
 
-/**
- * The child inherits its parent's root and sits one level below it. Written with
- * the child's first index row (`persistIndexedSessionStart`), so the child is
- * never indexed without its parent. Provider-index upserts later leave these
- * columns alone, so the relation survives history refreshes.
- */
 export function childColumnsFor(parentSessionId: string, db: DatabaseSync = getDb()): SessionChildColumns {
   const parent = parentRowSchema.nullish().parse(db.prepare(`
     SELECT root_session_id, delegation_depth
@@ -47,11 +37,4 @@ export function childColumnsFor(parentSessionId: string, db: DatabaseSync = getD
   }
 }
 
-/**
- * What a child records with its first index row: its place in its parent's
- * tree, and, for a delegated child, the message that created it. The host of
- * the parent works out the place (`childColumnsFor`), because only that host
- * has the parent's row; the host that runs the child writes it as given
- * (docs/plans/session-exchanges-on-session-host.md).
- */
 export type SessionChildStart = SessionChildColumns & Partial<Pick<SessionDelegationColumns, 'messageId' | 'createdAt'>>

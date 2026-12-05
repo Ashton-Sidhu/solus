@@ -4,18 +4,12 @@ import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 
 export interface ConnectDeviceApprovalPrompt {
-  /** The host and the request, so two hosts' requests never share a prompt. */
   readonly pairingLinkId: string;
   readonly requestId: string;
   readonly title: string;
   readonly message: string;
 }
 
-/**
- * Approval requests (docs/plans/add-machine-card.md) that have not been shown
- * yet, oldest first. Solus asks for the same thing T3 Connect asks for: a
- * machine wants to pair, and the person compares the check code first.
- */
 export function pairApprovalPrompts(input: {
   readonly hostId: string;
   readonly hostLabel: string;
@@ -23,7 +17,6 @@ export function pairApprovalPrompts(input: {
   readonly shownIds: ReadonlySet<string>;
   readonly now: number;
 }): ReadonlyArray<ConnectDeviceApprovalPrompt> {
-  // Hermes lacks toSorted: `filter` makes the copy that `sort` orders.
   return input.approvals
     .filter(
       (request) =>
@@ -49,11 +42,6 @@ export function pairApprovalPrompts(input: {
     }));
 }
 
-/**
- * Shows approval prompts one at a time: an Android alert replaces the one on screen, which
- * would drop an unanswered request. A prompt answered with "retry" goes back to the front;
- * "later" puts it back without showing anything until the next offer.
- */
 export function createApprovalPromptQueue<P extends { readonly pairingLinkId: string }>(
   present: (prompt: P, answer: (outcome: "done" | "retry" | "later") => void) => void,
 ) {
@@ -71,14 +59,12 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
       if (answered) return;
       answered = true;
       showing = null;
-      // A dropped prompt is forgotten, so its host can offer it again when it comes back.
       if (outcome !== "done" && !current.dropped) waiting.unshift(prompt);
       if (outcome !== "later") next();
     });
   };
   return {
     known: known as ReadonlySet<string>,
-    /** Forgets waiting prompts that match, such as a host that went away. */
     drop(matches: (prompt: P) => boolean) {
       if (showing && matches(showing.prompt)) {
         showing.dropped = true;
@@ -92,7 +78,6 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
       }
     },
     offer(prompts: ReadonlyArray<P>) {
-      // Also re-shows a prompt deferred because another dialog took the screen.
       for (const prompt of prompts) {
         if (known.has(prompt.pairingLinkId)) continue;
         known.add(prompt.pairingLinkId);

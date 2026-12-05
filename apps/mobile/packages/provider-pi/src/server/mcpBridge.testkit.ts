@@ -58,7 +58,6 @@ export async function loadMcpBridge(
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
     readonly toolSearchDisabled?: boolean;
-    // Pi activates direct and model-only tools when they are registered.
     readonly activatesOnRegistration?: boolean;
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
@@ -180,10 +179,8 @@ export async function loadMcpBridge(
   });
   const exposureOf = (name: string) =>
     tools.find((tool) => tool.name === name)?.exposure ?? "direct";
-  // Pi resolves model tool calls against the active, non-hidden tools only.
   const modelTools = () =>
     tools.filter((tool) => activeTools.includes(tool.name) && exposureOf(tool.name) !== "hidden");
-  // Pi's ctx.executeTool() catalog, which codemode scripts search and list.
   const callableTools = () =>
     tools.filter(
       (tool) =>
@@ -209,7 +206,6 @@ export async function loadMcpBridge(
     declaredTools,
     callableTools: () => callableTools().map((tool) => tool.name),
     callModelTool: async (requestedName: string, args: Record<string, unknown>) => {
-      // Pi executes the tool calls of the message its message_end handlers return.
       const message = { role: "assistant", content: [{ type: "toolCall", name: requestedName }] };
       const messageEnd = handlers.get("message_end") as unknown as
         | ((event: { message: typeof message }) => { message?: typeof message } | undefined)

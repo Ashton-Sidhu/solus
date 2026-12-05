@@ -4,7 +4,6 @@ import { z } from 'zod'
 const question = 'Compact this session before you continue?'
 const answerSchema = z.object({ answers: z.object({ [question]: z.enum(['Compact history', 'Keep full history', 'Never ask again']) }) })
 
-/** Use the same question path as provider tool questions, including cancellation. */
 export function resumeCompactionDialog(policy: 'onReturn' | 'off', canUseTool?: CanUseTool): OnUserDialog {
   return async (request, options) => {
     if (request.dialogKind !== 'resume_return') return { behavior: 'cancelled' }

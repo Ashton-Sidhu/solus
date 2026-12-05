@@ -25,8 +25,6 @@ import {
   keywords: string[]
   icon: Component
   group: string
-  /** Rendered in accent — reserved for the one entry that reaches the agent
-   *  rather than inserting a block. */
   accent?: boolean
   action: (editor: Editor) => void
 }
@@ -111,7 +109,6 @@ export const EDITOR_BLOCK_COMMANDS: EditorBlockCommand[] = [
     keywords: ['callout', 'note', 'tip', 'important', 'warning', 'caution', 'alert'],
     icon: CalloutIcon,
     group: 'advanced',
-    // The label then changes its kind.
     action: (e) => { e.chain().focus().wrapIn('callout').run() },
   },
   {
@@ -143,8 +140,6 @@ export const EDITOR_BLOCK_COMMANDS: EditorBlockCommand[] = [
   },
 ]
 
-/** The agent entry is built per host rather than living in the static list —
- *  it needs a callback, and surfaces without an agent must not offer it. */
 export function askSolusCommand(onAskSolus: () => void): EditorBlockCommand {
   return {
     id: 'askSolus',
@@ -181,12 +176,6 @@ export function filterCommands(query: string, extra: EditorBlockCommand[] = []):
   )
 }
 
-/**
- * Whether the block menu is on screen. A "/" token that matches no command
- * shows nothing, so the key handlers must gate on this rather than on the
- * token alone — otherwise an invisible menu eats Enter, Tab, and the arrows
- * while the user types a path or a bare slash.
- */
 export function slashMenuIsOpen(tokenActive: boolean, matchCount: number): boolean {
   return tokenActive && matchCount > 0
 }

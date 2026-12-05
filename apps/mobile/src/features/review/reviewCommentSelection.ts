@@ -43,7 +43,6 @@ export type ReviewCommentMessageSegment =
       readonly comment: ReviewInlineComment;
     };
 
-/** The first line of a range picked with a long press, waiting for its other end. */
 export interface PendingReviewCommentRange extends Pick<
   ReviewCommentTarget,
   "sectionId" | "sectionTitle" | "filePath" | "lines"
@@ -52,10 +51,8 @@ export interface PendingReviewCommentRange extends Pick<
   readonly rowId: string;
 }
 
-/** The sheet, thread and section a selection was made in, and the diff it was made over. */
 export interface ReviewCommentSelectionScope {
   readonly key: string;
-  /** Compared by `===`: a git section's diff hash, or a turn's diff as answered. */
   readonly content: string | null;
 }
 
@@ -90,7 +87,6 @@ export function getReviewCommentSelection(): ReviewCommentSelection {
 
 let lastReviewSheetId = 0;
 
-/** A fresh id per mounted review sheet, so reopening the sheet starts without a selection. */
 export function nextReviewSheetId(): number {
   lastReviewSheetId += 1;
   return lastReviewSheetId;
@@ -120,10 +116,6 @@ export function setReviewCommentTarget(
   setSelection({ scope, target, pending: null });
 }
 
-/**
- * Keeps the pending range: when both ends are the same line the target is a single line, and
- * the range still waits for a different end.
- */
 export function completeReviewCommentRange(
   scope: ReviewCommentSelectionScope,
   target: ReviewCommentTarget,
@@ -146,7 +138,6 @@ export function clearReviewCommentTarget() {
   setSelection(EMPTY_SELECTION);
 }
 
-/** A selection made in another sheet, thread or section, or over another diff, reads as empty. */
 export function selectReviewCommentSelection(
   current: ReviewCommentSelection,
   scope: ReviewCommentSelectionScope | null,
@@ -270,7 +261,6 @@ function extractReviewCommentBody(rawBody: string): {
   };
 }
 
-/** A stored "12 to 18" range label in the UI language, as the web chip shows it. */
 export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResolver): string {
   const range = /^([+-]?L?\d+) to ([+-]?L?\d+)$/u.exec(rangeLabel);
   return range === null
@@ -284,7 +274,6 @@ export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResol
       );
 }
 
-/** A review comment chip's stored "app.ts +3 to +5" label with its range in the UI language. */
 export function reviewCommentChipLabel(
   label: string,
   rangeLabel: string,
@@ -338,7 +327,6 @@ export function formatReviewCommentContext(target: ReviewCommentTarget, comment:
   });
 }
 
-/** Solus stores the text of a prompt. This form keeps the selected code readable in its saved transcript. */
 export function formatReviewCommentBlock(target: Omit<ReviewInlineComment, "id">): string {
   const { rangeLabel, diff } = target;
   const longestBacktickRun = Math.max(
@@ -371,7 +359,6 @@ export function parseReviewInlineComments(
   resolve: MessageResolver = m,
 ): ReadonlyArray<ReviewInlineComment> {
   const comments: ReviewInlineComment[] = [];
-  // Mask chip delimiters: labels containing </review_comment> would otherwise truncate the block.
   const masked = replaceComposerContextReferences(value, (reference) =>
     " ".repeat(reference.source.length),
   );

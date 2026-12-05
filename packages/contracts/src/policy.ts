@@ -1,9 +1,6 @@
-// ─── Managed policy (plans/030-managed-policy.md) ───
-//
-// One `policy.json` schema for three sources: the MDM policy of a machine, a
-// cloud host policy an organization assigns to hosts, and an organization's own
-// policy. A key in a policy is locked to its value; a key in no policy is the
-// person's own. The host enforces every key; clients only show the locks.
+
+
+
 
 import { z } from 'zod'
 import { CONFIGURABLE_SOLUS_TOOL_NAMES, withRenamedSolusTools } from './agent-tools'
@@ -12,7 +9,6 @@ import { AGENT_LABELS, PERMISSION_MODES, agentIdSchema, type AgentId, type Permi
 import { OUTSIDE_APP_IDS, OUTSIDE_APP_NAMES, type OutsideAppId } from './outside-apps'
 
 
-/** Narrowest first. `plan` cannot change anything, `full-access` asks for nothing. */
 const PERMISSION_MODE_RANK = {
   plan: 0,
   supervised: 1,
@@ -21,23 +17,18 @@ const PERMISSION_MODE_RANK = {
   'full-access': 4,
 } satisfies Record<PermissionMode, number>
 
-/** Whether `mode` lets the agent do more than `ceiling`; no ceiling allows every mode. */
 export function isPermissionModeAbove(mode: PermissionMode, ceiling: PermissionMode | null | undefined): boolean {
   return ceiling != null && PERMISSION_MODE_RANK[mode] > PERMISSION_MODE_RANK[ceiling]
 }
 
-/** `mode`, lowered to `ceiling` when it is above it. */
 export function clampPermissionMode(mode: PermissionMode, ceiling: PermissionMode | null | undefined): PermissionMode {
   return ceiling != null && isPermissionModeAbove(mode, ceiling) ? ceiling : mode
 }
 
-// ── Manageable keys ─────────────────────────────────────────────────────────
 
-/** Personal settings the host reads from the request it serves, so a lock holds against any client (§4.3). */
 export const MANAGED_SESSION_SETTING_KEYS = [
   'workerModel',
   'fallbackModel',
-  'modelRouting',
   'textGenerationModel',
   'sourceControlWriterModel',
   'extraInstructions',
@@ -57,7 +48,6 @@ export type ManagedSessionSettingKey = (typeof MANAGED_SESSION_SETTING_KEYS)[num
 export const managedSessionSettingsSchema = z.object({
   workerModel: PERSONAL_SETTING_SCHEMAS.workerModel,
   fallbackModel: PERSONAL_SETTING_SCHEMAS.fallbackModel,
-  modelRouting: PERSONAL_SETTING_SCHEMAS.modelRouting,
   textGenerationModel: PERSONAL_SETTING_SCHEMAS.textGenerationModel,
   sourceControlWriterModel: PERSONAL_SETTING_SCHEMAS.sourceControlWriterModel,
   extraInstructions: PERSONAL_SETTING_SCHEMAS.extraInstructions,
@@ -71,12 +61,11 @@ export const managedSessionSettingsSchema = z.object({
   reviewAgent: PERSONAL_SETTING_SCHEMAS.reviewAgent,
   reviewModel: PERSONAL_SETTING_SCHEMAS.reviewModel,
   reviewGuideInstructions: PERSONAL_SETTING_SCHEMAS.reviewGuideInstructions,
-} satisfies { [K in ManagedSessionSettingKey]: (typeof PERSONAL_SETTING_SCHEMAS)[K] }).partial().strict()
+} satisfies { [K in ManagedSessionSettingKey]: (typeof PERSONAL_SETTING_SCHEMAS)[K] }).partial().strict().extend({ modelRouting: z.unknown().optional() }).transform(({ modelRouting: _removed, ...settings }) => settings)
 export type ManagedSessionSettings = z.output<typeof managedSessionSettingsSchema>
 
 const httpsUrlSchema = z.string().trim().refine((value) => /^https:\/\/[^\s/]+/.test(value), 'must be an https URL')
 
-/** Strict, unlike the host config patch: a policy value that does not decode is refused, never healed. */
 const otelPolicySchema = z.object({
   enabled: z.boolean(),
   endpoint: z.string(),
@@ -91,18 +80,13 @@ export const managedHostSettingsSchema = z.object({
   archivedAutomationRetentionDays: z.number().int().min(1).max(3650),
   unfiledRecordingRetentionDays: z.number().int().min(1).max(3650),
   otel: otelPolicySchema,
-  /** The host's analytics and the desktop app's on this machine. */
   analyticsEnabled: z.boolean(),
-  /** false: loopback only; no LAN discovery, pairing, pair links, or host introductions. */
   remoteAccess: z.union([z.enum(['off', 'private', 'any']), z.boolean()]),
   trustLocalNetwork: z.boolean(),
-  /** false: no Solus Cloud tunnel. Registration still works. */
   cloudTunnel: z.boolean(),
-  /** Whether clients may forward this host’s loopback preview ports. */
   previewTunnelEnabled: z.boolean(),
   updates: z.object({
     mode: z.enum(['auto', 'off']),
-    /** A generic feed the desktop app updates from instead of the Solus releases. */
     feedUrl: httpsUrlSchema.optional(),
   }).strict(),
 }).partial().strict()
@@ -120,25 +104,19 @@ export const providerLaunchPinSchema = z.object({
 export type ProviderLaunchPin = z.infer<typeof providerLaunchPinSchema>
 
 export const sessionLimitsSchema = z.object({
-  /** false: no conversation of a session leaves its host. No transcript row, no
-   *  turn diff, no Insights text, and no session repository goes to Solus Cloud,
-   *  and a client reads these sessions from their hosts (docs/session-cloud-copy.md). */
   sessionCloudSync: z.boolean().optional(),
   maxPermissionMode: z.enum(PERMISSION_MODES).optional(),
   providers: z.object({
     allowed: z.array(agentIdSchema).nonempty().optional(),
     launch: z.partialRecord(agentIdSchema, providerLaunchPinSchema).optional(),
   }).strict().optional(),
-  /** By provider: the only model ids that may run. A provider not named is not limited. */
   models: z.partialRecord(agentIdSchema, z.array(z.string().trim().min(1)).nonempty()).optional(),
   insights: z.object({ syncAll: z.boolean() }).strict().optional(),
   webhooks: z.object({ allowUnverified: z.boolean() }).strict().optional(),
-  /** The outside apps whose members may connect to this work's hosts (plans/035 §10). Not set: every app. */
   apps: z.object({ allowed: z.array(z.enum(OUTSIDE_APP_IDS)).nonempty() }).strict().optional(),
 }).strict()
 export type SessionLimits = z.infer<typeof sessionLimitsSchema>
 
-// ── The document ────────────────────────────────────────────────────────────
 
 export const policyDocumentFields = z.object({
   schemaVersion: z.literal(1),
@@ -153,10 +131,8 @@ export const policyDocumentFields = z.object({
   }).strict().optional(),
 }).strict()
 
-/** Where a document comes from. Only an organization policy may not hold `host`. */
 export type PolicyKind = 'mdm' | 'host' | 'organization'
 
-/** The model of a locked model setting, for the allowlist check. */
 function lockedModels(settings: ManagedSessionSettings | undefined): { key: string; provider: AgentId; model: string }[] {
   if (!settings) return []
   const out: { key: string; provider: AgentId; model: string }[] = []
@@ -169,7 +145,6 @@ function lockedModels(settings: ManagedSessionSettings | undefined): { key: stri
 
 interface PolicyIssue { path: string[]; message: string }
 
-/** The locked model settings must name allowed providers and models. */
 function lockedModelIssues(document: z.output<typeof policyDocumentFields>): PolicyIssue[] {
   const limits = document.sessions?.limits
   const issues: PolicyIssue[] = []
@@ -181,7 +156,6 @@ function lockedModelIssues(document: z.output<typeof policyDocumentFields>): Pol
   return issues
 }
 
-/** The rules that cross keys (plans/030 §4.2). */
 function crossKeyIssues(document: z.output<typeof policyDocumentFields>, kind: PolicyKind): PolicyIssue[] {
   const issues: PolicyIssue[] = []
   if (kind === 'organization' && document.host) issues.push({ path: ['host'], message: 'An organization policy cannot hold host settings. Put them in a host policy.' })
@@ -203,21 +177,18 @@ export type PolicyValidation = { ok: true; document: PolicyDocument } | { ok: fa
 
 const documentWithToolSwitches = z.looseObject({ host: z.looseObject({ solusTools: z.record(z.string(), z.boolean()) }) })
 
-/** A document written before tools were grouped names the old tools; it still decodes, and an old tool that was off turns its new tool off. */
 function withRenamedPolicyTools(input: unknown): unknown {
   const document = documentWithToolSwitches.safeParse(input)
   if (!document.success) return input
   return { ...document.data, host: { ...document.data.host, solusTools: withRenamedSolusTools(document.data.host.solusTools) } }
 }
 
-/** The one validator: the host, the cloud, the editor, and `solus policy check` all call it. */
 export function validatePolicyDocument(input: unknown, kind: PolicyKind): PolicyValidation {
   const parsed = policyDocumentSchema(kind).safeParse(withRenamedPolicyTools(input))
   if (parsed.success) return { ok: true, document: parsed.data }
   return { ok: false, issues: parsed.error.issues.map((issue) => `${issue.path.length ? issue.path.join('.') : '(document)'}: ${issue.message}`) }
 }
 
-/** Sorted keys and no spaces, so a fingerprint does not change with key order. */
 export function canonicalPolicyJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalPolicyJson).join(',')}]`
   if (value && typeof value === 'object') {
@@ -227,16 +198,13 @@ export function canonicalPolicyJson(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** A new organization's policy: today's defaults (§4.5). */
 export function organizationPolicyTemplate(name: string): PolicyDocument {
   return { schemaVersion: 1, organization: { name }, sessions: { limits: { insights: { syncAll: true }, webhooks: { allowUnverified: false } } } }
 }
 
-// ── Sources and resolution ──────────────────────────────────────────────────
 
 export interface PolicySource {
   kind: PolicyKind
-  /** Null for the MDM policy. */
   organizationId: string | null
   document: PolicyDocument
 }
@@ -246,17 +214,14 @@ export type OrganizationPolicies =
   | { state: 'unenforceable'; organizationName: string; reason: string }
   | { state: 'unavailable' }
 
-/** The policies that govern work on one host, as they travel: the host holds the full set; clients get `summarizePolicySet`. Read them through `HostPolicies` (`host-policies.ts`). */
 export interface PolicySet {
   mdm: PolicySource | null
-  /** The organization whose host policy holds `host` on this host; null when none. */
   hostOwnerOrganizationId: string | null
   organizations: { [organizationId: string]: OrganizationPolicies }
 }
 
 export const LOCAL_POLICY_ORGANIZATION_ID = 'local'
 
-/** "the MDM policy of Example Corp", "Engineering laptops (Example Corp)", or "Example Corp". */
 export function policySourceLabel(source: PolicySource): string {
   const organization = source.document.organization.name
   if (source.kind === 'mdm') return `the MDM policy of ${organization}`
@@ -264,12 +229,9 @@ export function policySourceLabel(source: PolicySource): string {
   return organization
 }
 
-// ── What clients see ────────────────────────────────────────────────────────
 
-/** The value a client sees in place of a pinned launch field: it says the field is pinned, not what it holds. */
 export const REDACTED_LAUNCH_VALUE = '(managed)'
 
-/** Pins without their values, so an editor can lock exactly the pinned fields. */
 function redactLaunchPin(pin: ProviderLaunchPin): ProviderLaunchPin {
   const redacted: ProviderLaunchPin = {}
   if (pin.environment) redacted.environment = pin.environment.map((variable) => ({ name: variable.name, value: REDACTED_LAUNCH_VALUE }))
@@ -278,7 +240,6 @@ function redactLaunchPin(pin: ProviderLaunchPin): ProviderLaunchPin {
   return redacted
 }
 
-/** Launch pin values and the update feed can carry tokens; clients get the pinned field names only, and no feed. */
 function summarizeDocument(document: PolicyDocument): PolicyDocument {
   const limits = document.sessions?.limits
   const launch = limits?.providers?.launch
@@ -306,7 +267,6 @@ export function summarizePolicySet(set: PolicySet): PolicySet {
   return { mdm: set.mdm ? summarizeSource(set.mdm) : null, hostOwnerOrganizationId: set.hostOwnerOrganizationId, organizations }
 }
 
-// ── Refusals ────────────────────────────────────────────────────────────────
 
 export const POLICY_REFUSAL_CODES = [
   'PERMISSION_MODE_ABOVE_LIMIT',

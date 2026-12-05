@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The footer of a card that only its turn's author can answer
-   * (docs/plans/provider-terms-compliance.md decision 4): whom it waits on, and
-   * one reminder to them. A second reminder changes nothing, so the button stays
-   * off after it was sent.
-   */
   import type { User } from "@solus/contracts/user";
   import { Button } from "../ui/button";
   import { firstName } from "../users/lib/users";

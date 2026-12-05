@@ -25,10 +25,7 @@
     collapsed: boolean;
     onToggle: () => void;
     onResizePointerDown?: (event: PointerEvent) => void;
-    /** The panel stops rendering the section once the goal is gone. A dedicated
-     *  mobile surface must also close its route. */
     onCleared?: () => void;
-    /** The person's hidden panel items: the objective, its cost and time, and the budget each can hide. */
     hiddenItems: readonly string[];
   }
   let { sessionId, collapsed, onToggle, onResizePointerDown, onCleared, hiddenItems }: Props = $props();
@@ -53,9 +50,6 @@
       : null,
   );
 
-  // A multi-paragraph objective would otherwise push the meta line, the budget
-  // bar and every section below it off the rail, so the card reads six lines and
-  // the rest is opt-in. Expanding scrolls inside the card, it doesn't grow it.
   const isLongObjective = $derived(!!goal && objectiveOverflows(goal.objective));
   let objectiveExpanded = $state(false);
 
@@ -64,8 +58,6 @@
   let confirmingClear = $state(false);
   let saving = $state(false);
 
-  // Both destructive-adjacent modes live in the body, so arming either one from
-  // the header has to open the section or the user aims at nothing.
   function expand() {
     if (collapsed) onToggle();
   }
@@ -127,9 +119,6 @@
 {#snippet controls()}
   <span class="inline-flex min-w-0 items-center gap-1">
     {#if goal}
-      <!-- The word carries the status by itself: it borrows the section title's
-           micro-caps so the header line stays one rhythm, and takes the status
-           colour rather than trailing a separate indicator. -->
       <span
         class="mr-1 min-w-0 truncate font-medium uppercase"
         style:color={goalStatusColor(goalStatus ?? goal.status)}
@@ -137,8 +126,6 @@
         {goalStatusLabel(goalStatus ?? goal.status)}
       </span>
     {/if}
-    <!-- The controls sit back until the card is approached: at rest the header
-         reads as status, on hover it reads as a toolbar. -->
     {#if canMutateGoal}
       <span
         class="inline-flex items-center gap-px opacity-65 transition-opacity duration-150 group-hover/section:opacity-100 group-focus-within/section:opacity-100 motion-reduce:transition-none"
@@ -173,9 +160,6 @@
           {#if isPaused}<PlayIcon size={12} weight="fill" />{:else}<PauseIcon size={12} weight="fill" />{/if}
         </Button>
       {/if}
-      <!-- The ghost variant sets its own dark:hover:bg-*, which is a separate
-           merge group — the destructive wash has to be restated there or dark
-           mode falls back to a neutral hover. -->
       <Button
         variant="ghost"
         size="icon-xs"
@@ -200,9 +184,6 @@
     <div class="flex flex-col gap-1.5 px-2 pb-1">
       {#if isEditing}
         <div class="flex flex-col gap-1.5">
-          <!-- A filled field would stack a second grey on the card's own grey.
-               The field stays on the card surface and a hairline carries the
-               edge, so editing changes the outline, not the colour. -->
           <!-- svelte-ignore a11y_autofocus -->
           <Textarea
             bind:value={objectiveDraft}
@@ -223,8 +204,6 @@
           </div>
         </div>
       {:else if objectiveShown}
-        <!-- The objective is the subject of the card, so it carries the primary
-             ink; every reading below it steps down from here. -->
         <p
           class="m-0 text-chrome-dense leading-5 text-pretty whitespace-pre-wrap text-(--solus-text-primary) {objectiveExpanded
  ? 'max-h-56 overflow-y-auto overscroll-contain'
@@ -243,9 +222,6 @@
         {/if}
       {/if}
 
-      <!-- Cost and elapsed are footnotes to the objective, not readings worth a
-           grid of their own — one tertiary line, the same weight the rail gives
-           any other trailing value. -->
       {#if detailsShown}
         <div class="text-chrome-dense tabular-nums text-(--solus-text-tertiary)">{goalMetaLine(goal)}</div>
       {/if}
@@ -267,8 +243,6 @@
       {/if}
 
       {#if confirmingClear}
-        <!-- Deleting a goal drops its whole record, so it arms in place and
-             waits for a second, deliberate click — same as discarding changes. -->
         <div class="flex flex-col gap-1 rounded-md border border-destructive/20 p-1.5">
           <p class="m-0 text-chrome-dense leading-4 text-(--solus-text-tertiary)">
             Deletes this goal and its progress. This can't be undone.

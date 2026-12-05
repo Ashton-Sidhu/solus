@@ -8,23 +8,11 @@
   import { saveTaskSources } from "./sources/lib/save-task-sources.svelte";
   import { sourceHealthNote, sourceStripRows, withoutTaskSource, type SourceStripRow } from "./sources/lib/task-source-setup";
 
-  /**
-   * The person's task sources, and the one place to see and change them
-   * (docs/tasks.md). Each chip is a source with how many tasks it holds; one
-   * pick plots that source with the provider's own columns, and All plots
-   * every source together, grouped by status category
-   * (docs/plans/provider-owned-tasks.md §7). A source that cannot be read
-   * shows a warning that is its repair; the × removes a source, with Undo.
-   * The last chip adds a source. There is no default source: a new task goes
-   * where its work says (`inferIssueSourceKey`).
-   */
   interface Props {
-    /** The source on screen. Null = all sources. */
     sourceKey: string | null;
     counts: Map<string, number>;
     allCount: number;
     onSelect: (sourceKey: string | null) => void;
-    /** Called after the sources change, so the page reads its tasks again. */
     onChanged: () => void;
   }
   let { sourceKey, counts, allCount, onSelect, onChanged }: Props = $props();
@@ -40,22 +28,18 @@
     return isSaved;
   }
 
-  // No confirm: the tasks stay on the provider, and Undo puts the source back
-  // where it was.
   function remove(row: SourceStripRow) {
     const before = $state.snapshot(config.issueSources);
     if (!save(withoutTaskSource(config, row.sourceKey))) return;
     toasts.undo(`Removed ${row.label}`, () => save({ issueSources: before }));
   }
 
-  // The repair the warning stands for: the connection, or a new read.
   function repair(row: SourceStripRow) {
     const health = row.state?.health;
     if (health === "not_connected" || health === "reconnect") openConnections();
     else void issueSourcesStore.load({ refresh: "force" });
   }
 
-  // The repair of a connection: the connections page of the host that reads the sources.
   function openConnections() {
     const serverId = issueSourcesStore.host;
     if (serverId) shell.openResource({ kind: "connections", serverId });
@@ -63,8 +47,6 @@
 </script>
 
 <div class="flex min-w-0 items-center gap-1">
-  <!-- The chips scroll sideways when they do not fit; the add chip stays. The
-       inset keeps a focus ring inside the scroll box, which clips. -->
   <div
     class="-m-0.5 flex min-w-0 items-center gap-1 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:h-0"
     role="group"
@@ -86,7 +68,6 @@
       </button>
     {/if}
     {#each rows as row (row.sourceKey)}
-      <!-- One source is the whole page: it shows selected, and All is not offered. -->
       {@const selected = rows.length === 1 || row.sourceKey === sourceKey}
       {@const health = row.state?.health ?? "ok"}
       {@const note = row.state ? sourceHealthNote(row.state) : null}
@@ -106,7 +87,6 @@
           <span class="truncate">{row.label}</span>
         </button>
         {#if note && health !== "ok"}
-          <!-- The warning is the repair: Reconnect, or read again. -->
           <button
             type="button"
             class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-(--warning) hover:bg-[var(--wash-3)] focus-visible:outline-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area"
@@ -117,10 +97,6 @@
             <WarningIcon size={13} aria-hidden="true" />
           </button>
         {/if}
-        <!-- The count and the × share one slot. At rest it shows the count; when
-             the chip is pointed at or focused the × takes its place. The chip
-             keeps one width and no empty space. A hand cannot hover, so on
-             touch the two stand side by side. -->
         <span
           class="mr-1 grid min-w-5 shrink-0 place-items-center pointer-coarse:flex pointer-coarse:items-center pointer-coarse:gap-0.5"
         >

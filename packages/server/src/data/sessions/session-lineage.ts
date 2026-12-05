@@ -65,14 +65,9 @@ function resolutionFromRows(rows: SessionLineageMemberRow[]): SessionLineageReso
   }
 }
 
-/**
- * Reads this module answered, per connection. Submit, handoff check and launch
- * each ask on every turn, and every write to these tables goes through a
- * function below that clears the cache, so an answer stays true until then.
- */
 interface LineageReads {
   byId: Map<string, SessionLineageResolution | null>
-  /** Thread id → its session; holds every bound thread once `everyThread` is set. */
+  everyId: boolean
   byThread: Map<string, string>
   everyThread: boolean
 }
@@ -81,9 +76,30 @@ const lineageReads = new WeakMap<DatabaseSync, LineageReads>()
 function readsFor(db: DatabaseSync): LineageReads {
   let reads = lineageReads.get(db)
   if (!reads) {
-    reads = { byId: new Map(), byThread: new Map(), everyThread: false }
+    reads = { byId: new Map(), everyId: false, byThread: new Map(), everyThread: false }
     lineageReads.set(db, reads)
   }
+  return reads
+}
+
+function ensureAllLineages(db: DatabaseSync): LineageReads {
+  const reads = readsFor(db)
+  if (reads.everyId) return reads
+  const allRows = z.array(sessionLineageMemberRowSchema).parse(db.prepare(`
+    SELECT session_id, position, provider, provider_session_id, cwd, started_at, ended_at, updated_at
+    FROM session_lineage_members
+    ORDER BY session_id, position
+  `).all())
+  const grouped = new Map<string, SessionLineageMemberRow[]>()
+  for (const row of allRows) {
+    let list = grouped.get(row.session_id)
+    if (!list) grouped.set(row.session_id, list = [])
+    list.push(row)
+  }
+  for (const [sessionId, rows] of grouped) {
+    reads.byId.set(sessionId, resolutionFromRows(rows))
+  }
+  reads.everyId = true
   return reads
 }
 
@@ -116,21 +132,12 @@ export function resolveSessionLineage(
   return parsed.success ? resolutionFromRows(rowsForLineage(db, parsed.data.session_id)) : null
 }
 
-/**
- * The session a thread belongs to (docs/plans/session-identity.md): its
- * lineage's session, else the thread's own id. A transcript that never ran in
- * Solus has no lineage, and its session id is its thread id. Thread ids are
- * provider-issued uuids, so matching on the id alone is unambiguous.
- */
 export function sessionIdOfThread(
   threadId: string,
   db: DatabaseSync = getDb(),
 ): string {
   const reads = readsFor(db)
   if (!reads.everyThread) {
-    // Every binding at once: a search asks about every indexed thread, most of
-    // which never ran in Solus and have none. One read of these small tables
-    // answers them all, misses included, until a write below forgets it.
     for (const row of threadBindingRowSchema.array().parse(db.prepare(`
       SELECT provider_session_id, session_id FROM session_lineage_members WHERE provider_session_id IS NOT NULL
       UNION ALL
@@ -143,7 +150,6 @@ export function sessionIdOfThread(
   return reads.byThread.get(threadId) ?? threadId
 }
 
-/** All provider ids that can name a session as the source of a fork, including before a checkout move. */
 export function providerThreadsOf(sessionId: string, db: DatabaseSync = getDb()): string[] {
   return threadBindingRowSchema.array().parse(db.prepare(`
     SELECT provider_session_id, session_id FROM session_lineage_members WHERE session_id = ? AND provider_session_id IS NOT NULL
@@ -152,10 +158,8 @@ export function providerThreadsOf(sessionId: string, db: DatabaseSync = getDb())
   `).all(sessionId, sessionId)).map((row) => row.provider_session_id)
 }
 
-/** Earlier providers of the indexed thread. A provisional handoff has no
- * thread yet and does not change the indexed provider. */
-export function earlierSessionProviders(sessionId: string, provider: AgentId): AgentId[] | undefined {
-  const members = resolveSessionLineageById(sessionId)?.members
+export function earlierSessionProviders(sessionId: string, provider: AgentId, db: DatabaseSync = getDb()): AgentId[] | undefined {
+  const members = ensureAllLineages(db).byId.get(sessionId)?.members
   if (!members || members.length < 2) return undefined
   const active = members.findLastIndex(member => member.providerSessionId !== null)
   if (members[active]?.provider !== provider) return undefined
@@ -170,17 +174,12 @@ export function earlierSessionProviders(sessionId: string, provider: AgentId): A
   return earlier.length ? earlier.reverse() : undefined
 }
 
-/** The thread a session runs on now: its lineage's active thread, else the
- *  session's own id. Undefined while a provider switch waits for its thread. */
 export function activeThreadOf(sessionId: string, db: DatabaseSync = getDb()): string | undefined {
   const lineage = resolveSessionLineageById(sessionId, db)
   if (!lineage) return sessionId
   return lineage.active.providerSessionId ?? undefined
 }
 
-/** Whether a thread is the one its session runs on now. The session's record
- *  shows this thread; an earlier thread of a provider switch or a fork does
- *  not write it. */
 export function isActiveThread(threadId: string, db: DatabaseSync = getDb()): boolean {
   return activeThreadOf(sessionIdOfThread(threadId, db), db) === threadId
 }
@@ -190,31 +189,17 @@ export function resolveSessionLineageById(
   db: DatabaseSync = getDb(),
 ): SessionLineageResolution | null {
   const reads = readsFor(db)
-  if (!reads.byId.has(sessionId)) reads.byId.set(sessionId, resolutionFromRows(rowsForLineage(db, sessionId)))
+  if (!reads.everyId && !reads.byId.has(sessionId)) reads.byId.set(sessionId, resolutionFromRows(rowsForLineage(db, sessionId)))
   const resolution = reads.byId.get(sessionId) ?? null
-  // Callers own what they are given; the cached answer stays untouched.
   return resolution ? structuredClone(resolution) : null
 }
 
-/**
- * Bind a provider thread to a stable session id, durably and once.
- *
- * First writer wins. If the thread is already registered — because another client
- * named it first, or because this server registered it before a restart — the
- * registered id is returned and the proposed one is discarded. Callers must route
- * by the returned id, never by the one they passed in. This is what stops two
- * clients holding two names for one conversation.
- *
- * Registering an already-registered thread under its own id is a no-op, so this is
- * safe to call on every session_init.
- */
 export function registerSessionLineage(
   input: { sessionId: string; provider: AgentId; providerSessionId: string; cwd: string; now?: number },
   db: DatabaseSync = getDb(),
 ): SessionLineageResolution {
   const now = input.now ?? Date.now()
   forgetLineageReads(db)
-  // A task row shows the session through its active thread (docs/plans/task-snapshot-resume.md).
   recordSessionChange(input.sessionId)
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -223,9 +208,6 @@ export function registerSessionLineage(
       db.exec('COMMIT')
       return existing
     }
-    // The session may already have a lineage this thread is not in yet — a handoff
-    // whose provisional target just started. completeSessionHandoff owns that row;
-    // do not append a competing one.
     const rows = rowsForLineage(db, input.sessionId)
     if (rows.length > 0) {
       const resolution = resolutionFromRows(rows)
@@ -248,9 +230,6 @@ export function registerSessionLineage(
   }
 }
 
-/** A same-provider fork contains its source transcript. Replace the active
- * member instead of concatenating that copied history twice. Old references
- * remain aliases, but cannot move the active endpoint backwards. */
 export function replaceSessionLineageThread(
   input: { sessionId: string; provider: AgentId; sourceThreadId: string; providerSessionId: string; cwd: string },
   db: DatabaseSync = getDb(),
@@ -287,8 +266,6 @@ export function replaceSessionLineageThread(
   }
 }
 
-/** A thread that resumes in another directory keeps its id: only the folder of
- *  the active member changes. A thread that is no longer active is left as it is. */
 export function moveSessionLineageThread(
   input: { sessionId: string; providerSessionId: string; cwd: string },
   db: DatabaseSync = getDb(),
@@ -302,7 +279,6 @@ export function moveSessionLineageThread(
     .run(input.cwd, now, input.sessionId, input.providerSessionId, input.sessionId)
 }
 
-/** Start a fresh thread on the same provider while retaining the old transcript. */
 export async function provisionWorkspaceThread(db: Db, lineage: SessionLineageResolution, cwd: string): Promise<void> {
   const { sessionId, active } = lineage
   const now = Date.now()
@@ -458,7 +434,6 @@ export function cancelProvisionalSessionHandoff(
   }
 }
 
-/** Bind a restored thread before its Claude transcript can be indexed. */
 export function ensureImportedSessionLineage(
   input: { sessionId: string; provider: AgentId; threadId: string; cwd: string },
   db: DatabaseSync = getDb(),

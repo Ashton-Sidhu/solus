@@ -4,11 +4,6 @@ import { Atom } from "effect/reactivity";
 
 import { environmentThreadShells, olderSettledThreads } from "./threads";
 
-/**
- * Whether a project has any thread, loaded or only counted as older settled.
- * A per-project boolean, so readers re-render when it flips, not on every
- * thread-shell change (which is frequent while agents work).
- */
 export function makeProjectHasThreadsAtom(sources: {
   readonly threadRefsByProject: (
     environmentId: EnvironmentId,

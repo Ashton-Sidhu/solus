@@ -4,7 +4,6 @@
   import antigravityLogo from "./antigravity.png";
   import type { ProviderMarkId } from "../insights/lib/provider";
 
-  /** The same backend marks and treatment as the model picker. */
   interface Props {
     mark: ProviderMarkId;
     size?: number;
@@ -13,7 +12,6 @@
 
   let { mark, size = 12, transparent = false }: Props = $props();
 
-  /** The picker sits a 13px blossom on a 20px plate; keep that ratio at any size. */
   const plateSize = $derived(Math.round(size * (20 / 13)));
 </script>
 
@@ -31,7 +29,6 @@
     <OpenAIBlossom {size} fill={transparent ? "currentColor" : "black"} />
   </span>
 {:else if mark === "antigravity"}
-  <!-- Antigravity's own logo, the same file the mobile app shows; its colours hold in both themes. -->
   <span class="flex shrink-0 items-center">
     <img src={antigravityLogo} width={size} height={size} alt="" class="block" />
   </span>

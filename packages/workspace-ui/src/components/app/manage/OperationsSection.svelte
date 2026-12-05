@@ -12,20 +12,10 @@
   import OperationRunner from "./OperationRunner.svelte";
   import { isLongText, operationGroups } from "./lib/operations";
 
-  /**
-   * The operations the active version declares (docs/plans/apps.md §9.2): a
-   * plain list of the reads and the writes, each with its calls of the last
-   * 24 hours, and beside it one card, the console that runs the chosen one.
-   * The line on top turns agent access on and off: with it on, each
-   * operation is a tool for agents, and the instructions are what the app
-   * tells them.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     state: AppState | undefined;
-    /** Shows the Activity section; absent where the page has none to show. */
     onOpenActivity?: () => void;
   }
   let { serverId, app, state: appState, onOpenActivity }: Props = $props();
@@ -41,7 +31,6 @@
   const groups = $derived(operationGroups(operations ?? []));
   const instructions = $derived(descriptor?.instructions ?? "");
   const metricsByOperation = $derived(new Map((appsStore.metrics.get(serverId, app.id)?.operations ?? []).map((entry) => [entry.operation, entry])));
-  // The switch says what agents can do; the line beside it names the app's other callers.
   const callersText = $derived(
     descriptor
       ? operationCallersText({ hasUi: app.hasUi, schedules: descriptor.schedules.length, webhooks: descriptor.webhooks.length, workflows: descriptor.workflows.length, agentAccess: false })
@@ -67,7 +56,6 @@
     }
   }
 
-  /** The arrow keys move along the list, across its groups. */
   function onRowKey(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const rows = [...(event.currentTarget.closest("[data-operation-list]")?.querySelectorAll<HTMLButtonElement>("[data-operation-row]") ?? [])];
@@ -79,7 +67,6 @@
   }
 
   function openActivity(operation: string) {
-    // A read without a kind opens the Activity section on its filter.
     void appsStore.calls.load(serverId, app.id, { operation });
     onOpenActivity?.();
   }
@@ -88,7 +75,6 @@
 <div class="flex min-w-0 flex-col gap-6" data-testid="app-operations-section">
   <div class="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 text-sm" data-testid="app-agent-access-row">
     <label class="flex items-center gap-3 text-foreground">
-      <!-- The switch shows what the host holds: a change that the host refused does not stay on screen. -->
       <Switch bind:checked={() => app.agentAccess, (enabled) => void setAgentAccess(enabled)} disabled={isBusy} aria-label="Agent access" data-testid="app-agent-access" />
       {app.agentAccess ? "Agents can call these operations as tools" : "Agents cannot call these operations"}
     </label>

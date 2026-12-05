@@ -4,9 +4,7 @@ export interface SentImageHandoff {
   readonly height: number;
 }
 
-// A sent image's local pixels and shape, so the pending bubble and then the delivered copy open at
-// their final size over pixels already on screen instead of a placeholder that later resizes.
-// The server re-ids attachments into the thread, so delivered images match by message and position.
+
 const MAX_ENTRIES = 64;
 const images = new Map<string, SentImageHandoff>();
 
@@ -21,7 +19,6 @@ export function rememberDraftImage(attachmentId: string, image: SentImageHandoff
   remember(`draft:${attachmentId}`, image);
 }
 
-/** The draft image that last loaded for this attachment, if it is still remembered. */
 export function loadedDraftImage(attachmentId: string): SentImageHandoff | undefined {
   return images.get(`draft:${attachmentId}`);
 }

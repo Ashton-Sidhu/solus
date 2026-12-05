@@ -3,7 +3,6 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-/** Skip symlink fixtures when unsupported; Windows requires Developer Mode or elevation. */
 export const symlinksSupported: boolean = (() => {
   let directory: string | undefined;
   try {
@@ -13,7 +12,6 @@ export const symlinksSupported: boolean = (() => {
   } catch {
     return false;
   } finally {
-    // Cleanup EPERM/EBUSY must not fail module initialization or decide symlink support.
     try {
       if (directory !== undefined) NodeFS.rmSync(directory, { recursive: true, force: true });
     } catch {}

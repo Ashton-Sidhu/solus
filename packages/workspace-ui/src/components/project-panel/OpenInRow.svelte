@@ -23,18 +23,15 @@
       else void openIn.openTerminal();
       return;
     }
-    // The chosen editor opens every folder of the session that it can hold in one window.
     const paths = target === openIn.target ? openIn.folders.paths : openIn.workingFolder ? [openIn.workingFolder] : [];
     void openIn.open(target, paths);
   }
 
   function choose(target: OpenInTarget) {
     openIn.choose(target);
-    // The choice changes `openIn.target`, so its folders are the folders of the new editor.
     open(target);
   }
 
-  // The web client cannot start a terminal on this device: there the action copies the SSH command.
   const terminalName = $derived(openIn.canCopySshCommand ? 'Copy SSH command' : 'Terminal');
 </script>
 

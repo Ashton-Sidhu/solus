@@ -1,13 +1,8 @@
-/**
- * What the notifications hub says, shared by the web and desktop page and the
- * native screen (plans/015-notifications-hub.md §6). Plain functions, no UI.
- */
 
 import type { HubNotification, NotificationKind } from '@solus/contracts/notification-hub'
 import type { ShareRole } from '@solus/contracts/sharing'
 import type { HubSourceState } from './hub-client'
 
-/** What happened, in a few words, for one row. */
 export function notificationHeadline(notification: HubNotification): string {
   const facts = notification.facts
   switch (facts.kind) {
@@ -31,12 +26,10 @@ export function notificationHeadline(notification: HubNotification): string {
   }
 }
 
-/** A failure the row should say aloud, when its kind carries one. */
 export function notificationError(notification: HubNotification): string | null {
   return notification.facts.kind === 'review_job.finished' ? notification.facts.error ?? null : null
 }
 
-/** A share role as a person reads it: "Can edit". */
 export function shareRoleLabel(role: ShareRole): string {
   switch (role) {
     case 'viewer': return 'Can view'
@@ -46,12 +39,10 @@ export function shareRoleLabel(role: ShareRole): string {
   }
 }
 
-/** A teammate waits on a card that only the reader can answer. */
 const ANSWER_REQUESTED_HEADLINES = { permission: 'Waiting for your approval', question: 'Waiting for your answer' } as const
 
 export type NotificationKindGroup = 'reviews' | 'tasks' | 'pull-requests' | 'automations' | 'apps' | 'guides' | 'mentions' | 'shares' | 'waiting'
 
-/** The kind filter's choices: each names the kinds it shows. */
 export const NOTIFICATION_KIND_GROUPS: readonly { value: NotificationKindGroup; label: string; kinds: readonly NotificationKind[] }[] = [
   { value: 'reviews', label: 'Work reviews', kinds: ['work.review_requested', 'work.review_decided'] },
   { value: 'tasks', label: 'Issues', kinds: ['issue.assigned'] },
@@ -68,21 +59,12 @@ export function kindsForGroups(groups: readonly NotificationKindGroup[]): Notifi
   return NOTIFICATION_KIND_GROUPS.filter((group) => groups.includes(group.value)).flatMap((group) => group.kinds)
 }
 
-/**
- * The unread count as a label that does not overstate what is known: capped at
- * 99, and marked with `+` when a source has not answered. No unread means no
- * label, even while a source has not answered: the panel's source strip shows that.
- */
 export function unreadCountLabel(count: { unread: number; isCapped: boolean; isComplete: boolean }): string | null {
   if (count.unread === 0) return null
   if (count.isCapped || count.unread > 99) return '99+'
   return count.isComplete ? String(count.unread) : `${count.unread}+`
 }
 
-/**
- * Why a source shows no fresh rows, for the source strip. Null when it is fine.
- * An unreachable source says why, and claims loaded rows only when it has some.
- */
 export function sourceStatusNote(state: HubSourceState): string | null {
   switch (state.status) {
     case 'ready': return null
@@ -96,7 +78,6 @@ export function sourceStatusNote(state: HubSourceState): string | null {
   }
 }
 
-/** Short relative time for a row: "now", "5m", "3h", "2d", else the date. */
 export function notificationAge(createdAt: number, now: number): string {
   const seconds = Math.max(0, Math.round((now - createdAt) / 1000))
   if (seconds < 60) return 'now'
@@ -106,7 +87,6 @@ export function notificationAge(createdAt: number, now: number): string {
   return new Date(createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-/** Whether a loaded row's title, detail, or headline contains the query. Search reads only what is loaded. */
 export function matchesNotificationQuery(notification: HubNotification, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (!needle) return true

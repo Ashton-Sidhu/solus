@@ -10,25 +10,14 @@ import type { ShareManager } from '../../sharing/share-manager'
 import type { HandlerCtx, SolusServer } from '../server'
 import type { StartPromptTurn } from './session-handlers'
 
-/** Images a provider takes as an image block; any other file goes as a path line, as a composer writes it. */
 const PROMPT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 export interface SuggestionHandlerDeps {
   suggestions: SessionSuggestions
-  /** Absent only on the desktop's in-process path before the share manager exists: there, the caller is the owner. */
   shares?: Pick<ShareManager, 'standingFor'>
-  /** The turn start a typed prompt takes after its access check (`registerSessionHandlers`). */
   startPromptTurn: StartPromptTurn
 }
 
-/**
- * Suggestions (docs/plans/custom-roles.md §7). The gate already decided who may
- * call each method: making and withdrawing one takes `drive.propose`, deciding one
- * takes `drive.prompt`. Send starts the suggestion as the decider's own turn, on
- * the path a typed prompt takes after its access check
- * (docs/plans/turn-request.md decisions 1–3): the decider is its author and the
- * guest its `suggestedBy`.
- */
 export function registerSuggestionHandlers(server: SolusServer, deps: SuggestionHandlerDeps): void {
   const mayPrompt = async (principal: Principal, sessionId: string): Promise<boolean> => {
     if (!deps.shares) return true
@@ -68,7 +57,6 @@ export function registerSuggestionHandlers(server: SolusServer, deps: Suggestion
     const images: PromptImageRef[] = taken.attachments
       .filter((attachment) => PROMPT_IMAGE_MIME_TYPES.has(attachment.mimeType))
       .map((attachment) => ({ mimeType: attachment.mimeType, hostPath: attachment.hostPath, name: attachment.name }))
-    // People read the guest's words; the agent reads them with who wrote and who sent them.
     const options: PromptOptions = {
       prompt: agentTextOf({ shown: taken.text, files: attachedFileLines(files.map((file) => file.hostPath)) }, { author: handlerCtx.actor.user, suggestedBy: taken.author }),
       displayPrompt: taken.text,

@@ -8,9 +8,8 @@
 namespace margelo::nitro::t3highlights {
 
 namespace {
-// The lexer's memory is process-global and every JS runtime shares it.
 std::mutex lexerMutex;
-} // namespace
+}
 
 std::optional<std::shared_ptr<ArrayBuffer>> HybridT3Highlights::tokenize(SourceText source,
                                                                          double language) {
@@ -25,8 +24,7 @@ std::optional<std::shared_ptr<ArrayBuffer>> HybridT3Highlights::tokenize(SourceT
   if (count < 0) return std::nullopt;
   const auto byteCount = static_cast<size_t>(count) * sizeof(uint32_t);
   if (records == nullptr || byteCount == 0) return ArrayBuffer::allocate(0);
-  // The records live in the lexer's memory until its next run.
   return ArrayBuffer::copy(reinterpret_cast<const uint8_t*>(records), byteCount);
 }
 
-} // namespace margelo::nitro::t3highlights
+}

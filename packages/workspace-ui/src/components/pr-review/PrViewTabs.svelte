@@ -13,20 +13,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
-  /**
-   * Which view of the change you are reading: Activity · Map · Guide · Lens · Diff.
-   *
-   * The page toolbar and the docked panel use the same view tabs.
-   *
-   * Where the five labels are wider than the row can spare, the group folds
-   * into one switcher: the current view as a pill with a caret, and every
-   * view in its menu. Both are always in the markup; the rung only decides
-   * which one shows, so no tab is ever lost and the active one needs no
-   * re-mount when the pane is dragged across the rung.
-   *
-   * The page toolbar has more room because the pull request number and pane
-   * controls are in the row above.
-   */
   let {
     tab,
     diffOpen,
@@ -40,22 +26,15 @@
     home = "band",
     onSelect,
   }: {
-    /** The content tab showing in this column, or `null` when the change has
-     *  the column to itself — Diff is tracked separately because a page-shaped
-     *  review keeps reading Activity while the diff sits in the pane beside it. */
     tab: "activity" | "map" | "guide" | "lens" | null;
-    /** Whether the change is showing, wherever this surface puts it. */
     diffOpen: boolean;
     guideDisabled?: boolean;
     guideStatus?: ReviewGuideStatus;
     guideDisabledReason?: string;
-    /** The Lens tab carries its own state, as Guide does. */
     lensState?: LensTabState;
-    /** The host target is still loading, so revision-backed tabs are not ready. */
     tabsDisabled?: boolean;
     diffHint?: string;
     changeCounts?: { additions: number; deletions: number };
-    /** Which row the group sits in, and so where it folds into the switcher. */
     home?: "band" | "toolbar";
     onSelect: (tab: "activity" | "map" | "guide" | "lens" | "diff") => void;
   } = $props();
@@ -88,14 +67,11 @@
           : undefined;
   }
 
-  /** The view the switcher names: the one showing, or Activity while the
-   *  change has the column to itself with nothing behind it. */
   const current = $derived(TABS.find((t) => active(t.id)) ?? TABS[0]);
   let switcherOpen = $state(false);
   let switcherEl = $state<HTMLElement | null>(null);
 </script>
 
-<!-- The state glyphs Guide and Lens carry, the same in the row and the menu. -->
 {#snippet tabGlyph(id: TabId)}
   {#if id === "guide"}
     {#if guideStatus === "queued" || guideStatus === "generating"}
@@ -157,8 +133,6 @@
   {/each}
 </div>
 
-<!-- The switcher: the active pill with a caret, standing in for the whole
-     row under the home's rung. -->
 <Tooltip.Root disabled={switcherOpen}>
   <Tooltip.Trigger
     bind:ref={switcherEl}

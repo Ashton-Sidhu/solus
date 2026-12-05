@@ -29,4 +29,4 @@ Preconditions:
 ## Gotchas
 
 - A running host learns of its removal only when it next asks for its own token, or at boot; the scenario restarts it to reach that state.
-- A host that holds no key registers with the next signed-in owner client; there is no separate re-registration rule (ADR §5, "A refused registration").
+- A host that holds no key registers with the next signed-in owner client; there is no separate re-registration rule.

@@ -10,27 +10,8 @@
   } from "./lib/span-palette";
   import { spanDetailLabel, type TraceView } from "./lib/waterfall";
 
-  /**
-   * How much of the turn its spans account for, above the waterfall they
-   * explain.
-   *
-   * The bar and its legend are one reading of the same union — a kind's slice is
-   * the time covered by its spans, counted once even when two of them
-   * overlapped. Provider wait is the remaining coverage remainder after the
-   * lead-in to a reported thinking span has been counted as Thinking.
-   *
-   * The same bar also answers who the turn was waiting on and, when the turn
-   * reported a cost, where that cost went. One bar at a time, chosen from the
-   * Trace header's menu: three bars stacked over the waterfall read as three
-   * plots, when they are three cuts of one interval.
-   *
-   * Full width, beside the plot it describes rather than shrunk into the rail:
-   * a share bar is a picture of the same interval the waterfall draws, and the
-   * two only read as one statement when they share an edge.
-   */
   interface Props {
     trace: TraceView;
-    /** The reading the header's menu chose. */
     reading: CoverageReading;
   }
 
@@ -44,9 +25,6 @@
   const gapMs = $derived(trace.gapSummaries.reduce((total, gap) => total + gap.ms, 0));
 </script>
 
-<!-- One key entry: a slice of the bar, not a dot — the mark is literally a piece
-     of the thing it explains, cut to the same shape. `hinted` marks the entry
-     whose meaning is on hover, so the name says it can be asked. -->
 {#snippet legendEntry(entry: CoverageEntry, hinted: boolean)}
   <span
     class="h-[3px] w-2 shrink-0 translate-y-[-2px] rounded-full"
@@ -64,8 +42,6 @@
   {/if}
 {/snippet}
 
-<!-- The bar, then its key on one line. The legend names a handful of entries,
-     and a column of them would be as tall as the waterfall it introduces. -->
 <div class="flex flex-col gap-2 text-insights-chrome">
   <div
     class="flex h-1.5 gap-px overflow-hidden rounded-full"
@@ -84,8 +60,6 @@
   <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
     {#each reading.entries as entry (entry.key)}
       {#if reading.id === "kind" && entry.key === PROVIDER_WAIT_KIND}
-        <!-- The one entry that is a remainder rather than a measurement, so it
-             is the one entry a reader has to be told the meaning of. -->
         <TooltipUI.Root>
           <TooltipUI.Trigger>
             {#snippet child({ props })}
@@ -133,8 +107,6 @@
     <span class="flex-1"></span>
 
     {#if reading.id === "kind" && trace.gapSummaries.length > 0}
-      <!-- A quiet text disclosure, not a card: the gaps are a footnote to the
-           bar above them, and a filled band would out-weigh the picture. -->
       <button
         type="button"
         class="flex shrink-0 cursor-pointer items-center gap-1 rounded-sm text-muted-foreground outline-none transition-colors select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
@@ -172,8 +144,6 @@
     </div>
   {/if}
 
-  <!-- A refusal is time the turn spent waiting on a person, so it belongs with
-       the coverage it explains rather than in a card elsewhere on the page. -->
   {#if trace.deniedPermissions.length > 0}
     <div
       class="flex flex-col gap-0.5 border-l-2 pl-2.5"

@@ -638,7 +638,6 @@ export class QrSegment {
   public readonly numChars: int;
   private readonly bitData: Array<bit>;
 
-  // numChars must match the mode and bit-buffer length; not checked.
   public constructor(
     mode: QrSegmentMode,
 

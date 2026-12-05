@@ -14,18 +14,8 @@
   import AgentRow from "./AgentRow.svelte";
   import { agentGroups, type AgentGroupKey } from "./lib/overview-view";
 
-  /**
-   * The Agents card's rows, grouped by how they stand: Working, Done, Failed,
-   * Stopped, and Snoozed last. A group's label folds it. A started session's
-   * row takes the sidebar's session menu on right-click, with the row actions
-   * the sidebar gives a session (Stop, Done, Snooze, Archive); a sub-agent is
-   * no session of its own and has none. Snooze writes the person's session
-   * list, as the sidebar's does, so the sidebar's Snoozed shelf and this card
-   * agree. An app's Sessions page shows its linked sessions with the same rows.
-   */
   interface Props {
     rows: RailAgentRow[];
-    /** The host of the session the surface shows: a started session with no host of its own runs there. */
     serverId: string;
     onOpen: (row: RailAgentRow, split: boolean) => void;
   }
@@ -34,7 +24,6 @@
   const session = getWorkspaceContext();
   const sidebarStore = getSessionSidebarStore();
 
-  /** When a started session wakes, while it is snoozed. The sidebar's clock moves on at each wake, so a woken row leaves the group on time. */
   function wakesAt(row: RailAgentRow): number | null {
     if (row.kind !== "session") return null;
     const until = sessionListStore.stateFor(row.id)?.snoozedUntil;
@@ -53,9 +42,7 @@
     menu = { row, serverId: rowServerId, tabId: session.tabIdForHostSession(row.id, rowServerId) ?? null, x: event.clientX, y: event.clientY };
   }
 
-  // The menu runs its action after it closes, so these close over plain values, as the sidebar's do.
 
-  /** An open session stops through its tab, as in the sidebar; one with no tab here stops on its host. */
   function stopAgent(row: RailAgentRow, rowServerId: string, tabId: string | null) {
     if (tabId) session.controls.interruptTabSession(tabId);
     else void serverConnections.apiFor(rowServerId).stopSession(row.id);
@@ -73,7 +60,6 @@
     }
   }
 
-  /** Snooze until a time. The undo toast says it moved before the host answers, as the sidebar's does. */
   function snooze(row: RailAgentRow, rowServerId: string, until: number, note = "") {
     const target = { serverId: rowServerId, sessionId: row.id };
     void sessionListStore.snooze(target, until, note).catch(() => toasts.error("Couldn't snooze it"));
@@ -86,7 +72,6 @@
     requestInputFocus();
   }
 
-  /** The custom time: the sidebar's snooze popover, hung from the point the menu opened at. */
   let customSnooze = $state<{ row: RailAgentRow; serverId: string; x: number; y: number } | null>(null);
 
   function archiveRow(sessionRow: SidebarSession) {
@@ -128,7 +113,6 @@
 
 {#if menu}
   {@const target = menu}
-  <!-- Done and Archive belong to the session's own sidebar row, so they show only while it has one. -->
   {@const sessionRow = target.tabId ? sidebarStore.rowForTab(target.tabId) : null}
   <SessionContextMenu
     x={target.x}

@@ -76,8 +76,6 @@
 </div>
 
 <style>
-  /* The chevron is rendered by an icon component, so the class never picks up
-     this component's scope hash — the rule has to reach it globally. */
   details[open] :global(.details-chevron) {
     transform: rotate(180deg);
   }

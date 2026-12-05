@@ -5,21 +5,10 @@ import { draftPluginCommandIdentity, draftPluginCommandScope } from './plugin-co
 
 const NO_COMMANDS: PluginCommandsResult = { global: [], project: [] }
 
-/**
- * What a composer for a draft reads that a session would already have: the
- * slash commands for the run its pickers name. Every surface that composes a
- * draft — the draft pane and a page's docked composer — runs this. The
- * checkout behind the draft's folder is read by the drafts store when the
- * draft moves (docs/plans/run-location.md §10).
- */
 export function useDraftPreflight(getDraft: () => SessionDraft | null | undefined) {
   const session = getWorkspaceContext()
   const theme = getSettingsContext()
 
-  // A draft has no session command cache. Commands are read against the run
-  // selected in its own model picker, not borrowed from the active tab, and
-  // only when the composer asks for them. Each identity is read once: a read
-  // is keyed by a string, so a new run object with the same picks asks nothing.
   const commandIdentity = $derived.by(() => {
     const current = getDraft()
     return current ? draftPluginCommandIdentity(current.run, theme.activeAgent) : null
@@ -53,8 +42,6 @@ export function useDraftPreflight(getDraft: () => SessionDraft | null | undefine
     if (loadedCommands?.identity === identity) return loadedCommands.commands
     if (requestedIdentity !== identity) {
       requestedIdentity = identity
-      // Read after this derivation settles: a request may write state, which a
-      // derivation must not do.
       queueMicrotask(() => readPluginCommands(identity))
     }
     return NO_COMMANDS

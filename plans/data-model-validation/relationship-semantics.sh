@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Synthetic in-memory model; run from repository root.
 python3 - <<'PY'
 import sqlite3,json,platform,sys
 db=sqlite3.connect(':memory:')

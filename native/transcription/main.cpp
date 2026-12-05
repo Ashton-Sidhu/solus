@@ -24,10 +24,8 @@ enum Operation : uint32_t { warm, begin, feed, finish, cancel, batch, vocabulary
 using Model = std::unique_ptr<transcribe_model, decltype(&transcribe_model_free)>;
 using Session = std::unique_ptr<transcribe_session, decltype(&transcribe_session_free)>;
 
-// Output is JSON lines; input is a 12-byte LE header (operation, id, sample
-// count), followed by count little-endian float32 samples. Operations 6/7
-// first carry a term count, then each UTF-8 term as byte length + bytes.
-// No audio or vocabulary in logs.
+
+
 std::string quoted(const char *value) {
     std::string out = "\"";
     for (const unsigned char c : std::string(value ? value : "")) {
@@ -118,8 +116,7 @@ size_t advance_alnum_chars(const std::string &text, size_t start, size_t end, si
     return end;
 }
 
-// Compute the tentative suffix of `preview` that extends `committed` without
-// duplicating already-committed words or flickering across partial subwords.
+
 std::string tentative_suffix(const std::string &committed, const std::string &preview, bool preview_from_start) {
     if (preview.empty() || !has_alnum(preview)) return "";
     if (committed.empty()) return preview;
@@ -218,8 +215,6 @@ class Transcriber {
     transcribe_session_params session_params(bool *out_gpu = nullptr) const {
         transcribe_session_params options;
         transcribe_session_params_init(&options);
-        // Keep the existing desktop CPU budget: leave capacity for input
-        // and rendering while the encoder runs. GPU decoding uses one.
         options.n_threads = std::min(4, std::max(1, int(std::thread::hardware_concurrency()) - 2));
         transcribe_device_info device;
         transcribe_device_info_init(&device);
@@ -241,6 +236,7 @@ class Transcriber {
     static constexpr size_t onset_frame_samples = 320;
     static constexpr size_t preview_pre_roll_samples = 160 * 16;
     static constexpr size_t preview_min_speech_samples = 320 * 16;
+    static constexpr size_t offline_min_window_samples = 1280 * 16;
     static constexpr size_t preview_full_limit_samples = 3000 * 16;
     static constexpr size_t preview_tail_window_samples = 2500 * 16;
     static constexpr size_t preview_default_interval_samples = 160 * 16;
@@ -284,9 +280,17 @@ class Transcriber {
         }
     }
 
-    // Run a short bidirectional offline preview on a secondary session so the
-    // first words appear ~350 ms after speech onset instead of waiting ~1 s for
-    // the buffered RNN-T stream to commit. Never alters the authoritative stream.
+    transcribe_status run_offline(transcribe_session *target, const float *samples, size_t count, size_t lead_pad = 0) {
+        auto options = run_params();
+        if (lead_pad == 0 && count >= offline_min_window_samples) {
+            return transcribe_run(target, samples, int(count), &options);
+        }
+        const size_t total = std::max(lead_pad + count, offline_min_window_samples);
+        preview_pcm.assign(total, 0.0f);
+        if (count > 0) std::memcpy(preview_pcm.data() + lead_pad, samples, count * sizeof(float));
+        return transcribe_run(target, preview_pcm.data(), int(preview_pcm.size()), &options);
+    }
+
     void maybe_update_preview(bool stream_emitted, const std::string &committed_text) {
         if (!streaming || !preview_enabled || first_speech_sample == std::string::npos) return;
         const size_t speech_samples = audio.size() - first_speech_sample;
@@ -313,19 +317,15 @@ class Transcriber {
             : 0;
         const float *pcm_ptr = nullptr;
         size_t pcm_count = 0;
+        size_t lead_pad = 0;
         bool from_start = true;
         if (audio.size() - speech_window_start <= preview_full_limit_samples) {
             from_start = true;
-            if (first_speech_sample < preview_pre_roll_samples) {
-                const size_t pad = preview_pre_roll_samples - first_speech_sample;
-                preview_pcm.assign(pad, 0.0f);
-                preview_pcm.insert(preview_pcm.end(), audio.begin(), audio.end());
-                pcm_ptr = preview_pcm.data();
-                pcm_count = preview_pcm.size();
-            } else {
-                pcm_ptr = audio.data() + speech_window_start;
-                pcm_count = audio.size() - speech_window_start;
-            }
+            lead_pad = first_speech_sample < preview_pre_roll_samples
+                ? preview_pre_roll_samples - first_speech_sample
+                : 0;
+            pcm_ptr = audio.data() + speech_window_start;
+            pcm_count = audio.size() - speech_window_start;
         } else {
             from_start = false;
             const size_t win_start = audio.size() - preview_tail_window_samples;
@@ -333,9 +333,8 @@ class Transcriber {
             pcm_count = preview_tail_window_samples;
         }
 
-        auto options = run_params();
         const auto started = std::chrono::steady_clock::now();
-        const auto status = transcribe_run(preview_session.get(), pcm_ptr, int(pcm_count), &options);
+        const auto status = run_offline(preview_session.get(), pcm_ptr, pcm_count, lead_pad);
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - started).count();
         last_preview_samples = audio.size();
@@ -358,8 +357,6 @@ class Transcriber {
         transcribe_stream_params_init(&params);
         transcribe_parakeet_buffered_stream_ext buffered;
         transcribe_parakeet_buffered_stream_ext_init(&buffered);
-        // Use a low-latency window from the model's trained menu (320 ms lookahead,
-        // 1.64% WER vs 1.60% offline) while retaining the 5.6 s left context.
         if (transcribe_model_accepts_ext_kind(model.get(), TRANSCRIBE_EXT_SLOT_STREAM,
                                               TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM)) {
             buffered.chunk_ms = stream_chunk_ms;
@@ -393,9 +390,6 @@ class Transcriber {
                 probed = true;
                 if (gpu) {
                     if (start_stream() == TRANSCRIBE_OK) {
-                        // Feed one chunk + right context plus one extra frame so the probe
-                        // exercises one real buffered emit and finalize without running
-                        // dozens of redundant encoder passes at cold start.
                         const size_t probe_samples = size_t(stream_chunk_ms + stream_right_ms + 80) * 16;
                         const std::vector<float> silence(probe_samples, 0.0f);
                         stream_available = transcribe_stream_feed(session.get(), silence.data(), int(silence.size()), nullptr) == TRANSCRIBE_OK
@@ -411,7 +405,7 @@ class Transcriber {
     }
 
     void clear() {
-        session.reset(); // Release stream audio and scratch; retain only weights.
+        session.reset();
         preview_session.reset();
         std::vector<float>().swap(audio);
         std::vector<float>().swap(preview_pcm);
@@ -437,7 +431,6 @@ public:
                 reset_preview_state();
                 vocabulary = terms;
                 recording = true;
-                // A model/device that cannot stream still records every sample.
                 streaming = stream_available && start_stream() == TRANSCRIBE_OK;
                 reply(id);
                 return;
@@ -445,8 +438,7 @@ public:
             if (operation == batch) {
                 if (recording) throw std::runtime_error("Voice recording is in progress");
                 vocabulary = terms;
-                auto options = run_params();
-                check(transcribe_run(session.get(), samples.data(), int(samples.size()), &options));
+                check(run_offline(session.get(), samples.data(), samples.size()));
                 reply(id, nullptr, transcribe_full_text(session.get()));
                 clear();
                 return;
@@ -482,8 +474,7 @@ public:
             if (text.empty() && !audio.empty()) {
                 session.reset();
                 prepare();
-                auto options = run_params();
-                check(transcribe_run(session.get(), audio.data(), int(audio.size()), &options));
+                check(run_offline(session.get(), audio.data(), audio.size()));
                 text = transcribe_full_text(session.get());
             }
             reply(id, nullptr, text.c_str());

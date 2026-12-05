@@ -2,7 +2,6 @@ import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@t3tools/
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-/** @public */
 export function cloudSpeechDisclosure(
   provider: CloudSpeechProvider,
   environment: string,

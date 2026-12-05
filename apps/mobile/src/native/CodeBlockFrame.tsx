@@ -5,10 +5,6 @@ import { SymbolView, type AppSymbolName } from "../components/ui/AppSymbol";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
 
-/**
- * The native code block's border and header, for a fence drawn in React once it closes.
- * The block slot already applies the code block's outer margins.
- */
 export function CodeBlockFrame(props: {
   readonly label: string;
   readonly textStyle: NativeMarkdownTextStyle;
@@ -50,7 +46,6 @@ export function CodeBlockFrame(props: {
   );
 }
 
-/** A header icon; `active` draws it at full strength, as the native wrap toggle when on. */
 export function CodeBlockHeaderButton(props: {
   readonly icon: AppSymbolName;
   readonly label: string;

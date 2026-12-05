@@ -33,7 +33,6 @@ import {
 } from "./pullRequestStatus";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
 
-/** A label as list rows show it: small, tinted by its color, truncating. */
 export function ListRowLabel(props: {
   readonly label: { readonly name: string; readonly color: string | null };
   readonly textClassName: string;

@@ -14,13 +14,11 @@ import java.security.spec.ECPoint
 import java.security.spec.ECPrivateKeySpec
 import java.security.spec.ECPublicKeySpec
 
-/** P-256 keys for DPoP proofs, as 32-byte private scalars and 65-byte uncompressed public points. */
 internal object T3DpopKeys {
   private const val SCALAR_BYTES = 32
   private const val CURVE = "secp256r1"
   private const val ALGORITHM = "SHA256withECDSA"
 
-  // AlgorithmParameters("EC") needs API 26; a generated key carries the same spec on any level.
   private val curve: ECParameterSpec by lazy { (newKeyPair().public as ECPublicKey).params }
 
   private fun newKeyPair() = KeyPairGenerator.getInstance("EC").run {
@@ -28,7 +26,6 @@ internal object T3DpopKeys {
     generateKeyPair()
   }
 
-  /** The private scalar followed by the public point. */
   fun generate(): ByteArray {
     val pair = newKeyPair()
     val point = (pair.public as ECPublicKey).w
@@ -38,7 +35,6 @@ internal object T3DpopKeys {
       scalar(point.affineY)
   }
 
-  // JCA cannot derive a public point, so prove the pair by signing and verifying.
   fun matches(privateKey: ByteArray, publicKey: ByteArray): Boolean {
     val probe = "t3code dpop key check".toByteArray()
     val signature = Signature.getInstance(ALGORITHM).run {
@@ -53,7 +49,6 @@ internal object T3DpopKeys {
     }
   }
 
-  /** ES256 over the JWS signing input, as the raw `r‖s` pair JWS uses. */
   fun sign(privateKey: ByteArray, signingInput: ByteArray): ByteArray {
     val der = Signature.getInstance(ALGORITHM).run {
       initSign(privateKey(privateKey))
@@ -63,7 +58,6 @@ internal object T3DpopKeys {
     return rawSignature(der)
   }
 
-  /** Converts JCA's DER `SEQUENCE { INTEGER r, INTEGER s }` to fixed-width `r‖s`. */
   internal fun rawSignature(der: ByteArray): ByteArray {
     var offset = 0
     fun expect(tag: Int) = require(der[offset++].toInt() == tag) { "Malformed ECDSA signature." }
@@ -99,7 +93,6 @@ internal object T3DpopKeys {
     return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), curve))
   }
 
-  /** Big-endian and left-padded to 32 bytes, without BigInteger's sign byte. */
   private fun scalar(value: BigInteger): ByteArray {
     val bytes = value.toByteArray()
     return when {

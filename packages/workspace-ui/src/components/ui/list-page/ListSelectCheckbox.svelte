@@ -2,15 +2,9 @@
   import { Check as CheckIcon } from "@lucide/svelte";
   import type { ListSelection } from "./list-selection.svelte";
 
-  /**
-   * A row's selection checkbox. It stays hidden until the row is hovered or
-   * focused, and every row shows it while a selection is held. Shift extends
-   * the range from the last row toggled.
-   */
   interface Props {
     selection: ListSelection;
     id: string;
-    /** What a row is, for the screen reader: "task", "notification". */
     noun: string;
     disabled?: boolean;
     class?: string;

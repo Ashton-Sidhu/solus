@@ -8,26 +8,16 @@
   import { appState } from "../lib/states";
   import StateIcon from "../StateIcon.svelte";
 
-  /**
-   * The first line of the Overview: the app's state mark, its version, its
-   * host, its memory, and the calls in progress, then the commands a reader
-   * takes from here: pin it, stop or start it, and open it. The state is a
-   * session mark, never a word: the words are its tooltip and its name.
-   */
   interface Props {
     app: AppSummary;
     hostLabel: string;
-    /** The version the host builds now; null when it builds none. */
     building: { number: number } | null;
-    /** Null until the host answers with the app's state. */
     runtime: AppRuntimeView | null;
-    /** The host does not answer now, so nothing it last said is current. */
     isHostUnreachable: boolean;
     busy: boolean;
     pinned: boolean;
     onToggleStopped: () => void;
     onTogglePinned: () => void;
-    /** Absent for an app with no UI: there is nothing to open. */
     onOpenApp?: () => void;
   }
   let { app, hostLabel, building, runtime, isHostUnreachable, busy, pinned, onToggleStopped, onTogglePinned, onOpenApp }: Props = $props();

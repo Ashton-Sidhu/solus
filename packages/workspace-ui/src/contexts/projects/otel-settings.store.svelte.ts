@@ -4,9 +4,6 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { createAppContext } from '../app/create-app-context'
 import { settingsSyncStore } from '../app/settings-sync.store.svelte'
 
-/** Where a host sends its own telemetry, per host. Keyed by server because the
- *  exporter runs beside the server: two hosts a user is connected to can be
- *  shipping to different collectors, or one to none. */
 export interface OtelSettingsHostContext {
   serverId: string
   api: Pick<HostApi, 'otelSettingsGet' | 'configUpdate'>
@@ -58,12 +55,6 @@ export class OtelSettingsStore {
     return promise
   }
 
-  /**
-   * Two calls, deliberately. The write goes through the one config surface, but
-   * which signals are *actually* exporting is runtime state the config cannot
-   * express — the host may be overridden by its environment — so the snapshot is
-   * re-read rather than inferred from the patch.
-   */
   async update(
     host: OtelSettingsHostContext,
     patch: Partial<OtelSettings>,

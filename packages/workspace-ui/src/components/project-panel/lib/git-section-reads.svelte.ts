@@ -8,7 +8,6 @@ import type { GitReadiness } from './git-action-selection'
 interface GitSectionReads {
   readonly active: boolean
   readonly serverId: string
-  /** Null for a new chat: it has no folder to read. */
   readonly cwd: string | null
   readonly api: HostApi
   readonly readiness: GitReadiness
@@ -17,9 +16,6 @@ interface GitSectionReads {
   repository: Pick<RepositorySetupStore, 'ensure' | 'ensureGithubConnection'>
 }
 
-/** Visible Git rows own details; cache writes must not restart their subscription.
- *  The repository status and GitHub connection are read once per checkout by
- *  the store, so a Git section that mounts again on a tab switch reads none. */
 export function useGitSectionReads(reads: GitSectionReads): void {
   $effect(() => {
     if (!reads.active || !reads.cwd || reads.cwd === '~') return

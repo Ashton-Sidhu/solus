@@ -11,26 +11,13 @@ import type { FetchLike } from '../admission/access-tokens'
 import { dataDir } from '../platform/paths'
 import { secretStore } from '../platform/secrets'
 
-/**
- * The one credential a host holds to prove that it is that host
- * (docs/adr/0001-standard-authentication.md §2.2 rule 8, §3.4): an ES256 key pair it
- * made itself. The account plane keeps only the public half, as the `jwks` of the
- * host's OAuth client. The host signs a client assertion (RFC 7523, `private_key_jwt`)
- * at the token endpoint: to get its own control token (client credentials, for its
- * link routes and a person's delegated tokens) and to make a delegation (token exchange, `Delegations`).
- * The Solus API holds the same kind of key, its service credential (§6.2).
- */
 export interface HostCredential {
   readonly clientId: string
-  /** The account plane's token endpoint, where every assertion of this credential goes. */
   readonly tokenEndpoint: string
-  /** A signed client assertion (RFC 7523) for `audience`: 150 s of life, used once. */
   assertion(audience: string): Promise<string>
-  /** The host's own access token (client credentials) for its link routes; kept until 60 s before its end. */
   hostAccessToken(): Promise<string>
 }
 
-/** The private half, as it is kept: an ES256 JWK on P-256. */
 export const privateJwkSchema = z.object({
   kty: z.literal('EC'),
   crv: z.literal('P-256'),
@@ -40,7 +27,6 @@ export const privateJwkSchema = z.object({
 })
 export type PrivateJwk = z.infer<typeof privateJwkSchema>
 
-/** Why the host has no control token: the account plane refused its key, or could not be asked. */
 export class HostCredentialError extends Error {
   constructor(readonly code: 'refused' | 'unreachable', message: string) {
     super(message)
@@ -49,18 +35,10 @@ export class HostCredentialError extends Error {
 }
 
 const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' } as const
-/**
- * The account plane takes an assertion while its `exp` is ahead of the account
- * plane's clock and at most 300 s ahead (better-auth's `assertionMaxLifetime`). Half
- * of that lets this host's clock be up to 150 s behind or ahead. The account plane
- * keeps each `jti` until `exp`, so an assertion is still used once.
- */
 const ASSERTION_LIFE_SECONDS = 150
-/** A control token this close to its end is replaced before it is used. */
 const RENEWAL_MARGIN_MS = 60_000
 const REQUEST_TIMEOUT_MS = 15_000
 
-/** A new key pair. The private half never leaves this machine; only the public half is sent. */
 export async function generateHostKey(): Promise<{ privateJwk: PrivateJwk; publicJwk: HostPublicJwk }> {
   const pair = await crypto.subtle.generateKey(ECDSA_P256, true, ['sign', 'verify'])
   const privateJwk = privateJwkSchema.parse(await crypto.subtle.exportKey('jwk', pair.privateKey))
@@ -75,7 +53,6 @@ export function publicJwkOf(privateJwk: PrivateJwk): HostPublicJwk {
 const tokenAnswerSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() })
 const oauthErrorSchema = z.object({ error: z.string(), error_description: z.string().optional() })
 
-/** better-auth's refusals of an assertion's `exp` and `iat` (`consumeClientAssertion`). */
 function isClockRefusal(description: string | undefined): boolean {
   return !!description && /^client assertion (has expired|exp is too far in the future|iat is too far in the past)/.test(description)
 }
@@ -84,7 +61,6 @@ function base64url(bytes: Uint8Array | string): string {
   return Buffer.from(bytes).toString('base64url')
 }
 
-/** A credential with its key: signs assertions, and gets and keeps the host's control token. */
 export function clientCredential(input: {
   clientId: string
   privateJwk: PrivateJwk
@@ -139,10 +115,7 @@ export function clientCredential(input: {
       held = { token: answer.data.access_token, expiresAt: now() + answer.data.expires_in * 1000 }
       return answer.data.access_token
     }
-    // `invalid_client`: the account plane no longer knows this key — another copy linked, or the link is gone.
     const refusal = oauthErrorSchema.safeParse(body)
-    // The account plane also says `invalid_client` when the assertion's times do not fit its clock.
-    // The key is good: the clock is wrong, and is often set right soon after boot.
     if (refusal.success && isClockRefusal(refusal.data.error_description)) {
       throw new HostCredentialError('unreachable', `Solus cloud refused the time on this host’s clock: ${refusal.data.error_description}. Check the clock.`)
     }
@@ -164,15 +137,9 @@ export function clientCredential(input: {
   }
 }
 
-// ── The host's own key, in the secret store ─────────────────────────────────
 
 const SECRET_KEY = 'host-credential'
 
-/**
- * The host's key for its current link. `generation` is the link generation it was made
- * for, so a provisioned host that boots again before its registration was answered
- * sends the same key, and a newer link gets a new one.
- */
 const storedKeySchema = z.object({
   version: z.literal(1),
   clientId: z.string().min(1),

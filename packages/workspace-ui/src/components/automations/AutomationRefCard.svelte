@@ -30,7 +30,6 @@
   const summary = $derived(trigger.type === "once" ? "Once" : triggerSummary(trigger));
   const scheduleState = $derived(automation ? scheduleCardState(automation) : "Schedule state unavailable");
   const loadError = $derived(serverId ? store.loadErrors.get(serverId) : undefined);
-  // The card opens the automations page on this automation, or its builder beside the chat.
   const isOpen = $derived(
     session.router.params("automations")?.automationId === ref.automationId ||
       session.router.params("automation")?.automationId === ref.automationId,

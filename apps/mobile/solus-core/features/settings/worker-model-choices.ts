@@ -2,18 +2,12 @@ import type { WorkerModelSelection } from '@solus/contracts/settings'
 import { SESSION_AGENT_IDS } from '@solus/contracts/types'
 import { PROVIDERS, modelChoices } from '../conversation/lib/run-settings'
 
-/** One row of the worker model or fallback model list. No selection is the row that turns the setting off. */
 export interface WorkerModelChoice {
   key: string
   label: string
   selection: WorkerModelSelection | null
 }
 
-/**
- * The rows of a worker model setting: `offLabel` first, then each model of
- * each provider. A saved model that the list hides (a legacy model) stays, so
- * the saved value always has its row.
- */
 export function workerModelChoices(current: WorkerModelSelection | null, offLabel: string): WorkerModelChoice[] {
   const models = PROVIDERS.flatMap((provider) => {
     const id = SESSION_AGENT_IDS.find((agent) => agent === provider.id)
@@ -36,7 +30,6 @@ export function isWorkerModelChoiceSelected(choice: WorkerModelChoice, current: 
     : current?.provider === choice.selection.provider && current.model === choice.selection.model
 }
 
-/** What a tap on a row saves. The saved model again keeps its reasoning level; another model runs at its own default. */
 export function workerModelAfterChoice(choice: WorkerModelChoice, current: WorkerModelSelection | null): WorkerModelSelection | null {
   return isWorkerModelChoiceSelected(choice, current) ? current : choice.selection
 }

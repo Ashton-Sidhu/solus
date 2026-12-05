@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The API token sign-in of the Atlassian CLI server, the fallback for the
-   * code (docs/plans/atlassian-cli-server.md §6): the token, the email of the
-   * account, and the site. The three go to the host in one call. The token
-   * field is cleared for that call, and it comes back only when the host
-   * refuses the values.
-   */
   import { tick } from "svelte";
   import { Input } from "../../ui/input";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";

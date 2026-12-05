@@ -1,12 +1,3 @@
-/**
- * ULIDs, minted the same way on every side of the wire.
- *
- * The server mints record ids with this, and a client mints the id of a task it
- * is about to create, so the row it shows before the server answers already
- * carries the id the task will have (docs/plans/sidebar-motion.md, step 1). It
- * uses Web Crypto, which the server, the desktop renderer, and the web client
- * all provide.
- */
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const MAX_TIMESTAMP = 0xffffffffffff
@@ -21,11 +12,6 @@ function encode(value: bigint, length: number): string {
   return encoded
 }
 
-/**
- * Generate a canonical 26-character ULID: a 48-bit millisecond timestamp
- * followed by 80 bits of cryptographic randomness. Passing the timestamp is
- * useful for deterministic tests; production callers use the current time.
- */
 export function ulid(timestamp = Date.now()): string {
   if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > MAX_TIMESTAMP) {
     throw new RangeError('ULID timestamp must be an integer between 0 and 281474976710655.')
@@ -38,8 +24,6 @@ export function ulid(timestamp = Date.now()): string {
   return encode(BigInt(timestamp), 10) + encode(randomness, 16)
 }
 
-/** A canonical ULID: 26 Crockford characters, uppercase, within the 48-bit
- *  timestamp range. Used to check an id a client minted before storing it. */
 export function isUlid(value: string): boolean {
   return ULID_PATTERN.test(value)
 }

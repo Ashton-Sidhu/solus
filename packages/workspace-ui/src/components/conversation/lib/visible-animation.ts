@@ -1,15 +1,5 @@
 import type { Attachment } from 'svelte/attachments'
 
-/**
- * Pauses looping activity animations (shimmer, spinner, dots) while their row
- * is scrolled out of view. A live turn can hold several such rows, and a long
- * transcript scrolls them away while the run continues; each one would
- * otherwise repaint every frame for nothing.
- *
- * The attachment sets `--visible-animation-state` on its element, and the
- * animations below it read that as their `animation-play-state`. One shared
- * observer serves every row.
- */
 
 let observer: IntersectionObserver | undefined
 

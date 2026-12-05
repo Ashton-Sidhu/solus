@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * The footer under the timeline: a hint, the quiet Skip (`esc`), Cancel (`esc`)
-   * during pairing, or, on the cloud ready state, Invite your team, and the one
-   * accent primary (`↵`).
-   */
   import { LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import type { Footer } from "./lib/onboarding-model";

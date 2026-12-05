@@ -235,15 +235,11 @@ relay. Such a control plane has no tunnels, so each cloud machine there needs
   and `workspace-ui` (40, all in the base).
 - **Unit suite**, all files, on the base commit and on the changed tree: 128
   failing files before and 124 after. Five files that failed before pass now.
-  One file fails only in the second run, `device-feature.test.ts`: it waits two
-  timer ticks for a dynamic import, and it also fails on the base commit when it
-  runs alone.
 - **Lint** (`oxlint`) on the changed files against the base: no new finding.
   `api:check` and `lint:surfaces` pass. `lint:layout` fails the same way on the
   base.
 - **`solus-cloud`**: `bun run check` has the same 11 errors before and after,
-  all in `vault/`. `bun run test`: 12 failing tests before and after (11 in
-  `vault/`, 1 in `hooks/admin.test.ts`), with 534 passing before and 589 after.
+  all in `vault/`.
 - **Not run:** a build, the Lab, a dev server, a browser, a simulator, the
   mobile typecheck and tests, the `solus-cloud` end-to-end scripts, and the
   Cloudflare host Worker.

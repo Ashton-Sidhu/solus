@@ -8,9 +8,6 @@ const CONCURRENT_TURN_READS = 10
 
 type ReadItems = (params: CodexItemsListParams) => Promise<CodexItemsListResponse>
 
-/** `turn` alone is the boundary before that turn. With `skip`, the page was cut
- * inside the turn: read its item page `items` again, past the `skip` newest
- * entries already given; `last` is the id of the last entry given, if it had one. */
 const cursorSchema = z.object({
   turn: z.string(),
   items: z.string().optional(),
@@ -19,8 +16,6 @@ const cursorSchema = z.object({
 })
 type Cursor = z.infer<typeof cursorSchema>
 
-/** What the page holds so far, counted against `historyPageIsFull` between
- *  turns and `historyPageMustCut` inside one. */
 interface PageBudget {
   rows: number
   bytes: number
@@ -38,7 +33,6 @@ function estimateCodexItemBytes(item: CodexHistoryItem): number {
       if (part.url) size += Buffer.byteLength(part.url)
     }
   }
-  // File changes, tool arguments, and tool results have no fixed shape: measure them exactly.
   if (item.changes?.length || item.arguments || item.result) return Buffer.byteLength(JSON.stringify(item))
   return size
 }
@@ -53,30 +47,23 @@ function parseCursor(before: string): Cursor {
   }
 }
 
-/** The turn a page token starts before, so the turns around it can be read
- *  without the rest of the thread. */
 export function historyPageTurnId(before: string | undefined): string | undefined {
   return before === undefined ? undefined : parseCursor(before).turn
 }
 
-/** A detached turn window can stop at this boundary if it is between turns. */
 export function historyPageWholeTurnId(before: string): string | undefined {
   const cursor = parseCursor(before)
   return cursor.skip === undefined ? cursor.turn : undefined
 }
 
-/** One item page of a turn, newest first. */
 async function readItemPage(threadId: string, turn: CodexTurnHistory, readItems: ReadItems, cursor: string | undefined): Promise<CodexItemsListResponse> {
   if (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') {
     if (!turn.id) throw new Error('Codex history summary has no turn id')
     return readItems({ threadId, turnId: turn.id, cursor, limit: CODEX_ITEM_PAGE, sortDirection: 'desc' })
   }
-  // Older runtimes omit itemsView and return complete items in thread/read.
   return { data: (turn.items ?? []).map((item) => ({ turnId: turn.id ?? '', item })).reverse(), nextCursor: null }
 }
 
-/** A turn's items from its end, or from `resume`, back to its first item or
- * until the page is past its hard budget. `cut` is the cursor of the items left. */
 async function readTurn(
   threadId: string, turn: CodexTurnHistory, readItems: ReadItems, budget: PageBudget, resume: Cursor | undefined,
   firstPage: CodexItemsListResponse,
@@ -91,7 +78,6 @@ async function readTurn(
   for (;;) {
     const page = pendingPage ?? await readItemPage(threadId, turn, readItems, items)
     pendingPage = undefined
-    // An item page that changed since the cursor was made cannot resume it.
     if (skip > page.data.length || (last !== undefined && page.data[skip - 1]?.item.id !== last)) throw historyChanged()
     for (let entry = skip; entry < page.data.length; entry++) {
       const { item } = page.data[entry]
@@ -115,11 +101,6 @@ async function readTurn(
   }
 }
 
-/** The `turnLimit` turns before the cursor, newest first. A full page
- * (`historyPageIsFull`) ends between turns, so turns arrive whole. Only a turn
- * past `historyPageMustCut` is cut between items: the page starts inside the
- * turn, and the next older page gives back its earlier items. A turn id is
- * stable while new turns append. */
 export async function loadCodexHistoryPage(
   threadId: string,
   turns: CodexTurnHistory[],
@@ -137,16 +118,11 @@ export async function loadCodexHistoryPage(
   const firstIndex = resume ? boundary : boundary - 1
   const lastIndex = Math.max(0, firstIndex - turnLimit + 1)
   let nextIndex = firstIndex
-  // Only first pages overlap. Consume them newest first so the shared budget
-  // and cursors stay identical to sequential reads. At most two unused reads
-  // can remain when the page fills; they are not kept for another request.
   const pending: Array<Promise<PromiseSettledResult<CodexItemsListResponse>>> = []
   for (let index = firstIndex; index >= 0; index--) {
     while (pending.length < CONCURRENT_TURN_READS && nextIndex >= lastIndex) {
       const turn = turns[nextIndex]
       const items = nextIndex === firstIndex ? resume?.items : undefined
-      // Handle rejection immediately: a speculative page may fail before it
-      // is consumed, or may never be needed because the budget is full.
       pending.push(readItemPage(threadId, turn, readItems, items).then(
         (value) => ({ status: 'fulfilled' as const, value }),
         (reason) => ({ status: 'rejected' as const, reason }),
@@ -157,7 +133,6 @@ export async function loadCodexHistoryPage(
     if (firstPage.status === 'rejected') throw firstPage.reason
     const turn = turns[index]
     const { messages, cut } = await readTurn(threadId, turn, readItems, budget, resume, firstPage.value)
-    // Turn timing and failure belong to the turn's end, so only the page that holds it applies them.
     loaded.push(resume ? messages : completeCodexTurnMessages(turn, messages))
     resume = undefined
     if (cut) return { messages: loaded.reverse().flat(), before: cut }

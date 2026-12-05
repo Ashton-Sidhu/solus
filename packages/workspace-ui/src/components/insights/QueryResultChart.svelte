@@ -5,11 +5,6 @@
   import ResultRankingChart from "./ResultRankingChart.svelte";
   import ResultTrendChart from "./ResultTrendChart.svelte";
 
-  /**
-   * The chart of a query answer that is a trend or a ranking, above its table.
-   * Hidden rather than unmounted when collapsed, so expanding it does not rebuild
-   * the chart or lose its hover state.
-   */
   interface Props {
     rendering: Extract<ResultRendering, { rendering: "trend" | "ranking" }>;
     chartId: string;
@@ -20,11 +15,6 @@
   let { rendering, chartId, expanded = $bindable(), onMeasureChange }: Props = $props();
 </script>
 
-<!-- A result carries several measures and the chart draws one. Which one it
-     drew is the heading, and the heading is the control that changes it — the
-     answer names itself rather than hiding the choice in a toolbar. The pick
-     is by column name, so re-running the same question keeps it and asking a
-     different one silently falls back to that answer's own preference. -->
 {#snippet measureHeading(current: string, measures: string[], detail: string)}
   <header class="flex items-baseline gap-2">
     <h2 class="text-insights-summary font-semibold">

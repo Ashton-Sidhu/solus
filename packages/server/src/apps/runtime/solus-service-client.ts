@@ -7,17 +7,8 @@ import type { AppArrivedSignal, AppSignalSource } from '../app-signals'
 import type { StoredValue } from '../app-storage'
 import type { AppModelCallsPart, AppRemoteTools, AppSignalSink } from '../apps'
 
-/**
- * The service API of Solus, as a deployment calls it (docs/plans/app-deploy.md
- * §5.2). A deployment knows its Solus only as a URL and its app key. It asks
- * for what Solus owns: a tool of an app connection, which Solus runs with the
- * owner's connection, the delivery of a signal to the owner's signal
- * actions, and a model call, which Solus runs with the owner's model account.
- * When Solus does not answer, only that call fails.
- */
 
 const TIMEOUT_MS = 120_000
-/** How often a deployment asks for a model call that it waits for. No request stays open for the whole call: a tunnel ends a long one. */
 const MODEL_POLL_MS = 1500
 
 const startedCallSchema = z.object({ id: z.string() })
@@ -54,7 +45,6 @@ export class SolusServiceClient implements AppRemoteTools, AppSignalSink, AppMod
     await this.ask(APP_SERVICE_PATHS.signals, { signals: signals.map(({ name, payload, id }) => ({ name, payload, id })), source })
   }
 
-  /** What the app's code asks of `ctx.models`. `models.run` is a start and then reads until the call ended. */
   async hostRequest(_app: AppRecord, _descriptor: AppDescriptor, config: { readonly [name: string]: AppConfigValue }, method: string, input: StoredValue, caller: AppCaller): Promise<StoredValue> {
     const code = (asked: 'models.start' | 'models.get' | 'models.list' | 'models.cancel', value: StoredValue) => this.ask(APP_SERVICE_PATHS.models, { from: 'code', method: asked, input: value, config: { ...config }, caller })
     switch (method) {
@@ -79,7 +69,6 @@ export class SolusServiceClient implements AppRemoteTools, AppSignalSink, AppMod
     }
   }
 
-  /** What the app's UI asks of `@models`. */
   uiCall(_app: AppRecord, operation: AppModelOperation, input: StoredValue): Promise<StoredValue> {
     return this.ask(APP_SERVICE_PATHS.models, { from: 'ui', operation, input })
   }

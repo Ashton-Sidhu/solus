@@ -8,28 +8,17 @@ import type { AppContainerStatus, AppDeploymentEndpoint, AppDeploymentSpec, AppP
 
 const log = createLogger('apps', 'docker-platform.ts')
 
-/**
- * The `docker` platform (docs/plans/app-deploy.md §8.1): one container for
- * each app on the Docker engine of this host, from the `solus-apps-runtime`
- * image. The management API is on a loopback port of the host, so only this
- * host reaches it. The data is a named volume, so a new container of the app
- * is the same app.
- */
 
 const RUNTIME_PORT = 8080
 const MEMORY_LIMIT = '1g'
 const CPU_LIMIT = '1'
 const PROCESS_LIMIT = '256'
-/** How long a container has to end its work: the runtime stops its runner and closes its database. */
 const STOP_SECONDS = 20
 const COMMAND_TIMEOUT_MS = 120_000
-/** The first publish on a host downloads the runtime image. */
 const PULL_TIMEOUT_MS = 10 * 60_000
 
-/** One `docker` command. `env` adds to the env of the command, for `-e NAME` flags that take their value from it. Rejects with what Docker wrote. */
 export type DockerRun = (args: readonly string[], env?: NodeJS.ProcessEnv, timeoutMs?: number) => Promise<string>
 
-/** What the `docker` command gets of the environment: enough to find the engine, and no token of the host's. */
 function dockerEnvironment(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { HOME: homedir() }
   for (const name of ['PATH', 'LANG', 'DOCKER_HOST', 'DOCKER_CONFIG', 'DOCKER_CONTEXT', 'XDG_RUNTIME_DIR', 'SystemRoot', 'USERPROFILE']) {
@@ -47,13 +36,11 @@ const dockerCli: DockerRun = (args, env, timeoutMs = COMMAND_TIMEOUT_MS) => new 
   })
 })
 
-/** A TCP port of the loopback interface that nothing listens on now. */
 function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer()
     probe.once('error', reject)
     probe.listen(0, '127.0.0.1', () => {
-      // SAFETY: a listener on a TCP port answers an AddressInfo.
       const { port } = probe.address() as AddressInfo
       probe.close(() => resolve(port))
     })
@@ -61,25 +48,19 @@ function freeLoopbackPort(): Promise<number> {
 }
 
 export interface DockerPlatformOptions {
-  /** The runtime image, with its tag. */
   image: () => string
-  /** The Tailscale auth key of this host, for a deployment with an address on the tailnet (§8.2); null when the host has none. */
   tailscaleAuthKey?: () => string | null
   tailscaleImage?: () => string
   docker?: DockerRun
   freePort?: () => Promise<number>
-  /** The wait between two reads of the sidecar's state. */
   wait?: (ms: number) => Promise<void>
-  /** The start of each container's name. The containers this host runs for another Solus have their own (§8.5), so the two sets never meet. */
   namePrefix?: string
 }
 
-/** What `tailscale serve` does in the sidecar: HTTPS on the node's own name, sent on to the runtime in the same network. */
 const SERVE_CONFIG = JSON.stringify({
   TCP: { 443: { HTTPS: true } },
   Web: { '${TS_CERT_DOMAIN}:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${RUNTIME_PORT}` } } } },
 })
-/** The sidecar writes its serve config from an env var and then starts as the image starts: no file of the host goes into it. */
 const SIDECAR_START = 'printf %s "$TS_SERVE_JSON" > /tmp/serve.json && exec /usr/local/bin/containerboot'
 const TAILNET_NAME_TIMEOUT_MS = 90_000
 const TAILNET_NAME_POLL_MS = 1000
@@ -98,7 +79,6 @@ export class DockerPlatform implements AppPlatform {
     this.wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
-  /** The container of an app. An app id is a name here, so one that is not is refused. */
   private container(appId: string): string {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(appId)) throw new Error('This app has no container: its id is not a container name.')
     return `${this.options.namePrefix ?? 'solus-app-'}${appId}`
@@ -108,7 +88,6 @@ export class DockerPlatform implements AppPlatform {
     return `${this.container(appId)}-data`
   }
 
-  /** The Tailscale container beside an app's container: the app is one node on the tailnet through it. */
   private sidecar(appId: string): string {
     return `${this.container(appId)}-ts`
   }
@@ -122,7 +101,6 @@ export class DockerPlatform implements AppPlatform {
     return { ready: true }
   }
 
-  /** The runtime image, from the registry when this host does not have it. A host keeps the image of each release it published with. */
   private async image(): Promise<string> {
     const image = this.options.image()
     const hasImage = await this.docker(['image', 'inspect', '--format', '{{.Id}}', image]).then(() => true, () => false)
@@ -137,12 +115,10 @@ export class DockerPlatform implements AppPlatform {
   async run(spec: AppDeploymentSpec): Promise<AppDeploymentEndpoint> {
     const name = this.container(spec.appId)
     const image = await this.image()
-    // The containers of an earlier try have the names: they go, and the volumes stay.
     await this.docker(['rm', '--force', name]).catch(() => {})
     await this.docker(['rm', '--force', this.sidecar(spec.appId)]).catch(() => {})
     const port = await this.freePort()
     const labels = ['--label', `sh.solus.app=${spec.appId}`, '--label', `sh.solus.app.slug=${spec.slug}`, '--restart', 'unless-stopped']
-    // What this host reaches the runtime at, and the name a container on Linux reaches its host by (Docker Desktop has it already).
     const network = ['--add-host', 'host.docker.internal:host-gateway', '--publish', `127.0.0.1:${port}:${RUNTIME_PORT}`]
     if (spec.tailscaleAddress) await this.runSidecar(spec, labels, network)
     await this.docker([
@@ -150,10 +126,8 @@ export class DockerPlatform implements AppPlatform {
       '--name', name,
       ...labels,
       '--memory', MEMORY_LIMIT, '--cpus', CPU_LIMIT, '--pids-limit', PROCESS_LIMIT,
-      // With a sidecar, the runtime is in the sidecar's network: the node on the tailnet and the loopback port are the sidecar's.
       ...(spec.tailscaleAddress ? ['--network', `container:${this.sidecar(spec.appId)}`] : network),
       '--volume', `${this.volume(spec.appId)}:/data`,
-      // A name with no value takes the value from the env of this command, so no secret is in the argument list.
       ...Object.keys(spec.env).flatMap((variable) => ['--env', variable]),
       image,
     ], spec.env)
@@ -167,7 +141,6 @@ export class DockerPlatform implements AppPlatform {
     await this.docker([
       'run', '--detach',
       '--name', sidecar,
-      // The name of the node on the tailnet.
       '--hostname', spec.slug,
       ...labels,
       ...network,
@@ -180,7 +153,6 @@ export class DockerPlatform implements AppPlatform {
     ], { TS_AUTHKEY: this.options.tailscaleAuthKey?.() ?? '', TS_SERVE_JSON: SERVE_CONFIG })
   }
 
-  /** The address of the app on the tailnet: the name the tailnet gave the sidecar's node. */
   private async tailnetAddress(appId: string): Promise<string> {
     for (let waited = 0; waited <= TAILNET_NAME_TIMEOUT_MS; waited += TAILNET_NAME_POLL_MS) {
       const status = await this.docker(['exec', this.sidecar(appId), 'tailscale', 'status', '--json']).catch(() => null)
@@ -202,7 +174,6 @@ export class DockerPlatform implements AppPlatform {
     return { exists: running !== null, running: running === 'true' }
   }
 
-  /** Where this host reaches the runtime of a container that runs: its loopback port. The sidecar holds the port of a container with a Tailscale address. Null when no container of the app runs. */
   async origin(appId: string): Promise<string | null> {
     for (const name of [this.container(appId), this.sidecar(appId)]) {
       const published = await this.docker(['port', name, `${RUNTIME_PORT}/tcp`]).catch(() => '')

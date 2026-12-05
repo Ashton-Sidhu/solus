@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** What an open row shows before its app can connect
-   *  (`resolveOutsideAppGate`): checking, a host with no address the app
-   *  reaches (the three ways to give it one), and a host or address that does
-   *  not answer. A host does not have to be linked to a Solus account
-   *  (plans/035 §0.8). */
   import { LoaderCircle as SpinnerIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import { Button } from "../../ui/button";
   import { appAddressSourceLabel } from "../lib/app-addresses";

@@ -1,29 +1,18 @@
 import type { AgentId, AutomationTrigger } from '@solus/contracts/types'
 
-// The starter automations offered on the landing page's ledger. Each one is a
-// complete, runnable automation — the prompt is what actually goes to the agent,
-// not a placeholder the user is expected to rewrite.
+
 
 export interface AutomationTemplate {
   id: string
-  /** Ledger title, and the name the seeded automation is created under. */
   name: string
-  /** The ledger's prose column — what the automation does, in one sentence. */
   description: string
-  /** Instructions submitted to the agent verbatim on every run. */
   prompt: string
-  /** Agent configuration to use instead of the launchpad defaults. */
   agentProvider?: AgentId
   modelId?: string
-  /** Seed this one as a chat, with no project — its scope is the machine, not
-   *  a repo, so a project cwd would only mislead. */
   runsInWorkspace?: boolean
   trigger: AutomationTrigger
 }
 
-/** The prompt that hands a one-line description off to an agent session, which
- *  authors the automation with its `manage_automations` tool. The agent has to be
- *  told where to run it — a headless run has no ambient working directory. */
 export function draftAutomationPrompt(description: string, cwd: string): string {
   return [
     'Set up an automation for me:',

@@ -57,7 +57,6 @@ export function claudeAutoFallsBack(mode: PermissionMode, args: readonly string[
 }
 
 async function managedAutoSettings(cwd: string): Promise<AutoSettings> {
-  // The seat's remote cache is read below. Do not consult the server login's cache.
   const settings = await resolveSettings({ cwd: resolveHomePath(cwd), settingSources: [], serverManagedSettings: {} })
   return settings.effective
 }
@@ -69,7 +68,6 @@ function readLaunchSettings(flag: string | undefined, checkout: string | undefin
   if (checkout) return readSettings(resolve(checkout, flag), ...roots)
 }
 
-/** Inspect the same sources as a Claude turn, without starting Claude. */
 export async function claudeAutoModeRestriction(
   cwd: string | undefined,
   home: string,

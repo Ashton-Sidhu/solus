@@ -9,14 +9,8 @@ import museLogo from './logos/muse.png'
 import openClawLogo from './logos/openclaw.png'
 import pokeLogo from './logos/poke.png'
 
-/**
- * The logo of each app in the picker, by guide id, as T3 Code shows them
- * (its `components/mcp/logos`, MIT). Cursor and Codex have no app logo there:
- * Solus shows their white marks on a dark tile, as their own app icons are.
- */
 export interface OutsideAppLogo {
   src: string
-  /** The mark is white: it needs the dark tile behind it. */
   onDark: boolean
 }
 
@@ -36,7 +30,6 @@ const LOGOS = {
 
 const hasLogo = (guideId: string): guideId is keyof typeof LOGOS => Object.hasOwn(LOGOS, guideId)
 
-/** The logo of a guide; null for an app Solus has no logo for, which shows its first letter. */
 export function outsideAppLogo(guideId: string): OutsideAppLogo | null {
   return hasLogo(guideId) ? LOGOS[guideId] : null
 }

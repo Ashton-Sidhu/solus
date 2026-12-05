@@ -2,15 +2,9 @@ import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { toasts } from '../../lib/toasts'
 
-/**
- * Whether this computer runs its local host (docs/plans/desktop-remote-only.md).
- * A change relaunches the app, so `isOff` holds for the life of the window.
- */
 class LocalHostStore {
-  /** A change is on its way. It stays set on success: the app is relaunching. */
   isSwitching = $state(false)
 
-  /** Only the desktop app has a local host to turn off. */
   get canSwitch(): boolean {
     return !!localApi.setLocalHostEnabled
   }

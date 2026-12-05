@@ -5,10 +5,6 @@
   import * as Popover from "../ui/popover";
   import { getPrReactions } from "./lib/pr-reactions.svelte";
 
-  // The add-reaction control: a smiley that opens GitHub's eight reactions.
-  // A reaction the viewer already made shows pressed, and choosing it again
-  // takes it back. Absent where the viewer may not react. The trigger's look
-  // belongs to where it sits, so the caller passes its classes.
   let {
     targetId,
     reactions: read,

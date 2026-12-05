@@ -30,10 +30,6 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
   return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
 }
 
-/**
- * A thread its own client is launching reads as preparing until its first run lands.
- * The server commits the thread before its run, so the list would otherwise place it twice.
- */
 export function asLaunchingThread<T extends EnvironmentThreadShell>(thread: T): T {
   if (thread.latestRun !== null || thread.runtime !== null) return thread;
   return {
@@ -126,25 +122,10 @@ type TrackedInboxThread = WorkingThreadInput &
 
 type ThreadKeyInput = Pick<EnvironmentThreadShell, "environmentId" | "id">;
 
-/**
- * How long a thread that stopped working keeps reading as working. An orchestrator
- * run can end moments before its continuation starts, so clients wait this long
- * before treating the thread as done.
- */
 const WORKING_EXIT_GRACE_MS = 2_000;
 
-/**
- * A run that ended this long ago has no continuation about to start, so its thread gets no
- * grace. A client sees this for work that ended while it was closed or disconnected; the
- * margin is wide so a client clock that runs ahead of the server does not cancel the grace.
- */
 const STALE_EXIT_MS = 60_000;
 
-/**
- * Keep one at module scope so placement survives routes that unmount the list. Call
- * `observe` when the shells or the snapshot version change, or with null while the beta
- * is off. Its result stays fixed, so a list built from it can be cached.
- */
 export function createInboxReturnTracker() {
   const keyOf = (thread: ThreadKeyInput) => `${thread.environmentId}:${thread.id}`;
   const states = new Map<
@@ -240,7 +221,6 @@ export function createInboxReturnTracker() {
           thread.pinnedAt != null ||
           thread.settledOverride === "settled" ||
           effectiveSnoozed(thread, { now: observedAt });
-        // Only shelf placement is held: execution state and attention requests stay authoritative.
         const endedAt = toSortableTimestamp(thread.latestRun?.completedAt ?? undefined);
         const endedLongAgo = endedAt !== null && endedAt <= at - STALE_EXIT_MS;
         const deadline =

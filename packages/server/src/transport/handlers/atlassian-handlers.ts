@@ -40,7 +40,6 @@ export function registerAtlassianHandlers(
 ): void {
   server.register('atlassianStatus', async (): Promise<AtlassianStatus> => {
     const credential = await loadCredential()
-    // The account website owns the connection there; a host keeps a pasted token.
     const apiTokenAvailable = !usesAccountIntegration()
     if (!credential) return { connected: false, oauthAvailable: dependencies.isOAuthConfigured(), apiTokenAvailable }
     const status: AtlassianStatus = {
@@ -58,9 +57,6 @@ export function registerAtlassianHandlers(
 
   server.register('atlassianStartOAuth', async (args): Promise<AtlassianOAuthStartResult> => {
     try {
-      // The workspace service has no loopback for a browser to reach: the sign-in
-      // lands on its own callback route at the origin the client reached it by
-      // (cloud-service-model.md §22). A host keeps the fixed-port listener.
       const [callbackBaseUrl] = args
       if (isApiMode()) {
         if (!callbackBaseUrl) return { ok: false, error: 'The workspace service needs the callback origin to start an Atlassian sign-in.' }
@@ -68,8 +64,6 @@ export function registerAtlassianHandlers(
       }
       return { ok: true, ...(await dependencies.startOAuthFlow()) }
     } catch (error) {
-      // Both arms are the user's to act on — a build with no client, or a port
-      // another program holds — so they answer rather than raise.
       if (error instanceof AtlassianOAuthUnconfiguredError || error instanceof AtlassianCallbackPortBusyError) {
         return { ok: false, error: error.message }
       }
@@ -81,8 +75,6 @@ export function registerAtlassianHandlers(
     dependencies.cancelOAuthFlow()
   })
 
-  // A pasted token replaces whatever grant was there, so a browser sign-in
-  // still waiting must not land on top of it.
   server.register('atlassianConnectApiToken', async (args): Promise<AtlassianApiTokenConnectResult> => {
     const [input] = args
     try {
@@ -95,21 +87,13 @@ export function registerAtlassianHandlers(
     }
   })
 
-  // Local only: this drops Solus's copy of the grant. Revoking it at Atlassian
-  // is the user's to do from their account, and is deliberately not implied.
   server.register('atlassianDisconnect', async () => {
     dependencies.cancelOAuthFlow()
     await clearCredential()
   })
 
-  // The choice a project's Jira binding is made from. Nothing else needs the
-  // list, so it is read live rather than cached — a project created in Jira a
-  // minute ago must be pickable.
   server.register('atlassianJiraProjects', async (): Promise<AtlassianJiraProject[]> => {
     const site = await connectedSite('jira')
-    // An empty list must only ever mean "this site has no Jira projects".
-    // Answering `[]` for an unusable connection is how a dead grant came to
-    // read as an empty project list.
     if (!site) {
       throw new Error('The Atlassian connection is not usable. Sign in again in Settings → Integrations.')
     }

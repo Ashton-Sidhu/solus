@@ -17,11 +17,8 @@ import { firstHeadingTitle, isPlaceholderWorkTitle } from './work-title'
 import { reconcileComments } from './comment-sync'
 import { OpenWork, unavailableReasonOf, type OpenWorkHost } from './open-work.svelte'
 
-/** What the window knows about a work without its body: a gallery row, a
- *  provisional entry, a link target. The body is only ever a saved record. */
 export type WorkListing = WorkListingMeta
 
-/** The pane's hold on one open work. Release it when the pane unmounts. */
 export interface OpenWorkLease {
   readonly work: OpenWork
   release(): void
@@ -29,58 +26,29 @@ export interface OpenWorkLease {
 
 export class WorksStore {
   readonly history = new WorkHistoryStore((workId, read, likelyServerId) => this.followMove(workId, read, likelyServerId))
-  /** The works open live, shared by the panes that show them (phase 3b). */
   readonly live = new WorkLiveStore({ title: (workId) => this.get(workId)?.title || 'Untitled' })
   readonly reviews = new WorkReviewsStore(workId => this.apiForWork(workId), serverId => serverConnections.apiFor(serverId), workId => this.hostFor(workId))
-  /** Every work this window knows, metadata only. */
   works = $state<Record<string, WorkListing>>({})
-  /** The saved records read from their hosts, one per work: the body and its
-   *  versions exactly as the owner host answered. Changed only through
-   *  `acceptSaved`, which refuses an answer older than the one held. */
   saved = $state<Record<string, Work>>({})
-  /** A work pending deletion from the open-work view, held while the undo toast
-   *  is visible. The work is removed from disk only on commit (toast dismiss). */
   pendingWorkDelete = $state<WorkListing | null>(null)
   annotations = $state<Record<string, WorkAnnotations>>({})
-  /** Set true for a work whose create_work tool call is still in flight
-   *  (provisional, not yet persisted). The card renders a generating skeleton
-   *  while this is true; cleared on finalize. */
   streaming = $state<Record<string, boolean>>({})
-  /** Which host owns each known work. All later reads and writes use this map. */
   private hostByWorkId = new SvelteMap<string, string>()
-  /** The host each saved record was read from. A record from another host is
-   *  replaced, not version-compared: versions belong to one host's row. */
   private savedFrom = new Map<string, string>()
-  /** True while a listWorks load is in flight, so surfaces that show works
-   *  alongside slower data (the Workspace ledger) can say so. */
   listLoading = $state(false)
   private annotationLoadTokens = new Map<string, number>()
   private nextLoadToken = 0
-  /** The in-flight listWorks load, shared by every caller that asks meanwhile. */
   private listLoad: Promise<void> | null = null
   private hasListed = false
-  /** True once a works list has answered in this window, so a reader can tell
-   *  "no works" from "not read yet". A host that failed counts as answered. */
   listAnswered = $state(false)
-  /** In-flight saved-record reads for works no pane has open, keyed by work.
-   *  Concurrent callers share one read instead of firing duplicate loadWork IPC. */
   private savedReads = new Map<string, Promise<Work | null>>()
-  /** The works a pane has open, reference-counted: one subscription each. */
   private openWorks = new Map<string, OpenWork>()
-  /** Live upstream polls, keyed by work. Reference-counted, because the same
-   *  work can be open in more than one pane. */
 
-  /** Register a provisional work while a create_work tool call is in flight. The
-   *  card shows a generating skeleton (content is not streamed in); on
-   *  work_created, finalizeProvisional swaps in the persisted id. The entry
-   *  carries the agent/cwd so finalize can preserve them. Returns its id. */
   addProvisional(agentProvider: AgentId, cwd: string, serverId?: string): string {
     const tempId = uuid()
     const now = new Date().toISOString()
     this.works[tempId] = {
       id: tempId,
-      // The host names the organization when it persists the work; until then
-      // the provisional is this window's, and Local is visible in every window.
       organizationId: LOCAL_ORGANIZATION_ID,
       title: '',
       preview: '',
@@ -96,10 +64,6 @@ export class WorksStore {
     return tempId
   }
 
-  /** Reconcile a provisional to the persisted work: rekey temp→real id, set its
-   *  title, type, and preview, and clear the streaming flag. When there is no
-   *  provisional (Codex/mock emit work_created without streaming), this lists
-   *  the finished work. The body is not a saved record: a reader loads it. */
   finalizeProvisional(tempId: string | null, realId: string, title: string, docType: WorkType, content: string, serverId?: string): void {
     const provisional = tempId ? this.works[tempId] : undefined
     const ownerServerId = serverId ?? (tempId ? this.hostByWorkId.get(tempId) : undefined)
@@ -130,27 +94,16 @@ export class WorksStore {
     if (ownerServerId && !this.hostByWorkId.has(realId)) this.hostByWorkId.set(realId, ownerServerId)
   }
 
-  /** Drop a provisional whose create_work never persisted (tool errored). */
   removeProvisional(tempId: string): void {
     delete this.works[tempId]
     delete this.streaming[tempId]
     this.hostByWorkId.delete(tempId)
   }
 
-  /** Stamp a work returned by a host-addressed create or session event. */
   rememberHost(workId: string, serverId: string): void {
     this.hostByWorkId.set(workId, serverId)
   }
 
-  /**
-   * Ask the host that has the work. A host the work left answers `MOVED`
-   * (cloud-sharing.md §3a): the work lists then name its new owner, and the
-   * read is asked there once. A work this client has not listed yet is looked
-   * up first: one shared before hosts kept a location has no row to answer.
-   * `likelyServerId` skips that lookup: a reader that knows where the work was
-   * made (the session's host) asks there, and lists every host only when that
-   * host does not have it.
-   */
   private async followMove<T>(workId: string, read: (api: HostApi) => Promise<T>, likelyServerId?: string): Promise<T> {
     const guessedServerId = this.hostByWorkId.has(workId) ? undefined : likelyServerId
     if (!this.hostByWorkId.has(workId) && !guessedServerId) await this.loadAll()
@@ -170,20 +123,11 @@ export class WorksStore {
     return this.hostByWorkId.get(workId) ?? null
   }
 
-  /** The known works this window shows: Local ones, the selected organization's, and every work of a personal host (organization-scope §2, plans/031 rule 1). */
   get visibleWorks(): WorkListing[] {
     const activeOrganizationId = organizationSelection.activeOrganizationId
     return Object.values(this.works).filter((work) => recordVisibleInWindow(work.organizationId, activeOrganizationId, this.hostByWorkId.get(work.id)))
   }
 
-  /**
-   * A publication of the work into an organization was committed (organization-scope
-   * §7): its home is now that organization's workspace service, under the same id,
-   * so every link to it still resolves — there. The host already holds the copy;
-   * this store only follows it. Cached sidecars were the machine's and are re-read.
-   * An open work releases the machine and subscribes on the service; its panes
-   * keep their drafts.
-   */
   markPublished(workId: string, organizationId: string, cloudServerId: string): void {
     const previousServerId = this.hostByWorkId.get(workId)
     this.hostByWorkId.set(workId, cloudServerId)
@@ -196,19 +140,11 @@ export class WorksStore {
     if (open && previousServerId !== cloudServerId) open.bind(this.openWorkHost(cloudServerId))
   }
 
-  /** A work this client just created or copied on `serverId`: listed and saved at once. */
   acceptCreated(work: Work, serverId: string): void {
     this.hostByWorkId.set(work.id, serverId)
     this.acceptSaved(work, serverId)
   }
 
-  /**
-   * The one way a host's answer becomes the saved record. An answer from a host
-   * that no longer owns the work is ignored; one from the owner replaces the
-   * held record only when it is newer (a higher content version, or the same
-   * body with a later record version), so an equal or late answer is harmless.
-   * The record is updated in place and every pane with the work open is told.
-   */
   acceptSaved(work: Work, serverId: string): void {
     const owner = this.hostByWorkId.get(work.id)
     if (owner && owner !== serverId) return
@@ -228,12 +164,6 @@ export class WorksStore {
     return this.saved[workId]
   }
 
-  /**
-   * The saved record for a row that shows it. The first row that shows a
-   * work asks its host for the record (`createSubscriber` starts in an
-   * effect, where the read may write state); later rows read what it holds.
-   * A streaming work has no record yet, so its row asks once it finishes.
-   */
   savedWorkToShow(workId: string): Work | undefined {
     if (!this.streaming[workId]) this.savedWorkSubscriber(workId)()
     return this.saved[workId]
@@ -249,11 +179,6 @@ export class WorksStore {
     return subscribe
   }
 
-  /**
-   * Hold a work open: subscribe on its owner host before the first read, and
-   * keep the saved record current until the last pane releases it. A
-   * provisional work is not read until it is persisted under its real id.
-   */
   openWork(workId: string, serverIdHint?: string): OpenWorkLease {
     if (serverIdHint && !this.hostByWorkId.has(workId)) this.hostByWorkId.set(workId, serverIdHint)
     let open = this.openWorks.get(workId)
@@ -300,9 +225,6 @@ export class WorksStore {
     }
   }
 
-  /** A work link in a document, a transcript card, or a task names only the
-   *  work id. Until a list read or a host-addressed event places the work, the
-   *  default host is asked. */
   private apiForWork(workId: string): HostApi {
     const serverId = this.hostByWorkId.get(workId) ?? serverConnections.defaultServerId()
     if (!serverId) throw new Error('Primary Solus connection has not been registered')
@@ -327,11 +249,6 @@ export class WorksStore {
     }
   }
 
-  /**
-   * Re-read a work's threads whenever anyone changes them — another person on a
-   * shared work, or an agent (docs/plans/multiplayer-comments.md). Returns the
-   * unsubscribe; a surface holds it for as long as the work is open.
-   */
   watchAnnotations(workId: string, onLoaded?: () => void): () => void {
     return serverConnections.eventsForApi(this.apiForWork(workId)).subscribe('annotations.changed', (change) => {
       if (change.kind !== 'work' || change.targetId !== workId) return
@@ -339,11 +256,6 @@ export class WorksStore {
     })
   }
 
-  /**
-   * Every change to a thread is one command to the host, which stamps who made
-   * it. The change is shown at once and the host's answer reconciled over it; a
-   * refused command re-reads, so the rail never keeps a change the host did not.
-   */
   private async applyComment(workId: string, command: WorkCommentCommand): Promise<void> {
     try {
       this.acceptAnnotations(workId, await this.apiForWork(workId).applyWorkComment(workId, command))
@@ -362,7 +274,6 @@ export class WorksStore {
 
   async addAnnotationComment(workId: string, comment: PlanComment): Promise<void> {
     const entry = this.ensureAnnotationsEntry(workId)
-    // Unstamped until the host answers: the reader's own, as the rail reads it.
     entry.comments.push({ createdAt: Date.now(), ...comment })
     entry.updatedAt = Date.now()
     await this.applyComment(workId, { kind: 'add', comment: newWorkComment(comment) })
@@ -387,8 +298,6 @@ export class WorksStore {
   async addAnnotationReply(workId: string, commentId: string, reply: PlanCommentReply): Promise<void> {
     const comment = this.annotations[workId]?.comments.find((x) => x.id === commentId)
     if (!comment) return
-    // Mutate in place — the replies array is inside a $state proxy, so pushing
-    // notifies the one card rather than invalidating every thread in the rail.
     if (comment.replies) comment.replies.push(reply)
     else comment.replies = [reply]
     await this.applyComment(workId, { kind: 'reply', commentId, reply: { id: reply.id, text: reply.text } })
@@ -398,7 +307,6 @@ export class WorksStore {
     const comment = this.annotations[workId]?.comments.find((x) => x.id === commentId)
     if (!comment) return
     if (resolved) {
-      // The host stamps who resolved it; the reader's copy says only when.
       comment.resolvedAt = Date.now()
     } else {
       delete comment.resolvedAt
@@ -407,7 +315,6 @@ export class WorksStore {
     await this.applyComment(workId, { kind: 'resolve', commentId, resolved })
   }
 
-  /** Every open thread settles at once: a round of feedback handed to an agent. */
   async resolveOpenAnnotationComments(workId: string): Promise<void> {
     const now = Date.now()
     for (const comment of this.annotationComments(workId)) {
@@ -428,12 +335,6 @@ export class WorksStore {
     }
   }
 
-  /**
-   * Write through the owner host. `base` is the saved record the writer's
-   * draft is based on — never the newest one this store holds, which the
-   * writer may not have seen. The answer becomes the saved record. A write
-   * refused because the work is gone marks an open work unavailable.
-   */
   async save(workId: string, updates: Partial<Pick<Work, 'title' | 'preview' | 'content'>>, base: Pick<Work, 'updatedAt' | 'contentVersion'>): Promise<Work> {
     const write = this.withDerivedTitle(this.works[workId], updates)
     const serverId = this.hostByWorkId.get(workId) ?? serverConnections.defaultServerId()
@@ -449,8 +350,6 @@ export class WorksStore {
     }
   }
 
-  /** A still-unnamed document takes its name from the first heading the user
-   *  writes. A work the user or the agent has already named keeps that name. */
   private withDerivedTitle(
     work: WorkListing | undefined,
     updates: Partial<Pick<Work, 'title' | 'preview' | 'content'>>,
@@ -461,14 +360,6 @@ export class WorksStore {
     return heading ? { ...updates, title: heading } : updates
   }
 
-  /**
-   * A session reported an agent's update to a work. It names no content
-   * version, so its body never becomes the saved record: the listing takes the
-   * title and preview. An open work already hears the same write as
-   * `works.changed` from its owner host and reads it once; any other held
-   * saved record is read again by id. `serverId` is where the event says the
-   * work is (`agentWorkHost`); a known owner is kept, since only Share moves one.
-   */
   applyRemoteUpdate(workId: string, title: string, content: string, updatedAt: string, serverId?: string): void {
     if (serverId && !this.hostByWorkId.has(workId)) this.hostByWorkId.set(workId, serverId)
     const listing = this.works[workId]
@@ -477,8 +368,6 @@ export class WorksStore {
       return
     }
     if (Date.parse(updatedAt) < Date.parse(listing.updatedAt)) return
-    // A cloud-owned save cannot read the row it updates, so it reports `doc`
-    // and an empty title. An update never changes a work's type.
     if (title) listing.title = title
     listing.preview = workPreview(listing.type, content)
     listing.updatedAt = updatedAt
@@ -487,8 +376,6 @@ export class WorksStore {
     void this.readSaved(workId, 'agent-update')
   }
 
-  /** List the works once for this window, for a surface that only reads them.
-   *  Later changes arrive as events; an organization switch lists them again. */
   ensureListed(): void {
     if (this.hasListed) return
     this.hasListed = true
@@ -499,8 +386,6 @@ export class WorksStore {
     if (this.listLoad) return this.listLoad
     const load = (async () => {
       try {
-        // Every connected host that serves the collaboration plane: a runner
-        // without it (docs/plans/cloud-service-model.md) holds no works.
         const serverIds = serverConnections.serverIds().filter(
           (serverId) => serverConnections.readinessFor(serverId).readiness === 'ready' && hosts.hasCollaboration(serverId),
         )
@@ -520,13 +405,9 @@ export class WorksStore {
             const listing = this.works[meta.id]
             if (!listing) this.works[meta.id] = listingOf(meta)
             else if (Date.parse(meta.updatedAt) >= Date.parse(listing.updatedAt)) applyMeta(listing, meta)
-            // A held body older than the listing is no longer the saved one.
             const held = this.saved[meta.id]
             if (held && Date.parse(meta.updatedAt) > Date.parse(held.updatedAt)) this.refreshSaved(meta.id)
           }
-          // Only an owner host that answered can confirm a deletion. A failed
-          // host contributes nothing and cannot evict another host's works.
-          // An open work is asked again: its panes show it as unavailable.
           for (const id of Object.keys(this.works)) {
             if (this.hostByWorkId.get(id) !== serverId || liveIds.has(id) || this.streaming[id]) continue
             const open = this.openWorks.get(id)
@@ -550,9 +431,6 @@ export class WorksStore {
     return load
   }
 
-  /** The saved record, read from its host when none is held. A provisional
-   *  work has none yet. `likelyServerId` is where a reader knows the work was
-   *  made (`followMove`). */
   ensureContent(workId: string, source = 'unknown', likelyServerId?: string): Promise<Work | null> {
     const held = this.saved[workId]
     if (held) return Promise.resolve(held)
@@ -560,8 +438,6 @@ export class WorksStore {
     return this.readSaved(workId, source, likelyServerId)
   }
 
-  /** Bring a held record up to date: an open work re-reads under its own
-   *  subscription; any other is read again once. */
   private refreshSaved(workId: string): void {
     const open = this.openWorks.get(workId)
     if (open) void open.refresh()
@@ -580,7 +456,6 @@ export class WorksStore {
     if (!(this.hostByWorkId.get(workId) ?? likelyServerId ?? serverConnections.defaultServerId())) return null
     try {
       const work = await this.followMove(workId, (api) => api.loadWork(workId), likelyServerId)
-      // A guess that answered is the owner; a move that answered set the owner.
       const serverId = this.hostByWorkId.get(workId) ?? likelyServerId ?? serverConnections.defaultServerId()
       if (work && serverId) {
         this.acceptSaved(work, serverId)
@@ -605,30 +480,22 @@ export class WorksStore {
     }
   }
 
-  /** Open the undo window: the work hides from the gallery (callers filter on
-   *  pendingWorkDelete) but stays on disk until commit. Callers must already have
-   *  shown their undo affordance — showing one commits the affordance it replaces,
-   *  which would wipe the pending delete recorded here. */
   beginWorkDelete(work: WorkListing): void {
     this.pendingWorkDelete = work
   }
 
-  /** Undo window closed — permanently delete the work from disk. */
   commitWorkDelete(): void {
     const work = this.pendingWorkDelete
     this.pendingWorkDelete = null
     if (work) void this.remove(work.id)
   }
 
-  /** Undo — keep the work; clearing the pending state un-hides it. */
   undoWorkDelete(): void {
     this.pendingWorkDelete = null
   }
 
   async duplicate(workId: string): Promise<Work> {
     const api = this.apiForWork(workId)
-    // The same choice `apiForWork` just made, so the copy is remembered on the
-    // host that holds the original.
     const ownerServerId = this.hostByWorkId.get(workId) ?? serverConnections.defaultServerId()
     const duplicated = await api.duplicateWork(workId)
     if (ownerServerId) this.acceptCreated(duplicated, ownerServerId)
@@ -641,8 +508,6 @@ export class WorksStore {
     await this.apiForWork(workId).setWorkPinned(workId, pinned)
   }
 
-  /** The work's host writes the stored content to `path` on its own filesystem
-   *  and answers the resolved path. The work row is untouched: the file is a copy. */
   exportToPath(workId: string, path: string): Promise<WorkExportResult> {
     return this.apiForWork(workId).worksExport({ workId, path })
   }
@@ -652,8 +517,6 @@ export class WorksStore {
     void this.apiForWork(workId).linkWorkSession(workId, sessionId)
   }
 
-  /** Make one checkpoint current again, over the body the reader compared
-   *  against. The host adds a `restore` checkpoint; nothing is deleted. */
   async restoreRevision(workId: string, revisionId: number, expectedContentVersion: number): Promise<Work> {
     const serverId = this.hostByWorkId.get(workId) ?? serverConnections.defaultServerId()
     if (!serverId) throw new Error('Primary Solus connection has not been registered')
@@ -663,7 +526,6 @@ export class WorksStore {
     return restored
   }
 
-  /** Local-only sync for links the main process already persisted (work_created events). */
   linkSessionLocal(workId: string, sessionId: string): void {
     const work = this.works[workId]
     if (!work) return
@@ -677,7 +539,6 @@ export class WorksStore {
     return this.works[workId]
   }
 
-  /** Every trace of a work the host no longer has. */
   private forget(workId: string): void {
     delete this.works[workId]
     delete this.saved[workId]
@@ -703,7 +564,6 @@ export class WorksStore {
   }
 }
 
-/** A newer answer: a later body, or the same body with a later record version. */
 function isNewerRecord(next: Work, held: Work): boolean {
   if (next.contentVersion !== held.contentVersion) return next.contentVersion > held.contentVersion
   return Date.parse(next.updatedAt) > Date.parse(held.updatedAt)
@@ -738,8 +598,6 @@ function applyMeta(work: WorkListing, meta: WorkListing): void {
   work.agentProvider = meta.agentProvider
   work.cwd = meta.cwd
   work.pinned = meta.pinned
-  // What the host knows of the reader's standing and the work's sharing: the
-  // Workspace page's shared tabs and share chips read these.
   work.role = meta.role
   work.ownerKey = meta.ownerKey
   work.share = meta.share
@@ -753,7 +611,6 @@ function applyRecord(work: Work, next: Work): void {
   work.contentAuthor = next.contentAuthor
 }
 
-/** The host's answer for a work Share moved to an organization, over either transport. */
 function isMovedError(error: Parameters<typeof String>[0]): boolean {
   if (error instanceof WorkspaceRequestError) return error.code === 'MOVED'
   return error instanceof Error && rpcErrorCode(error) === 'MOVED'
@@ -771,8 +628,6 @@ function logWorkLoad<Data extends object>(
   console[level](`[Solus][WorksStore] ${message}`, data)
 }
 
-/** What the client may say about a new thread: where it is and what it says. Who
- *  wrote it and when are the host's to stamp. */
 function newWorkComment(comment: PlanComment): NewWorkComment {
   const next: NewWorkComment = { id: comment.id, selectedText: comment.selectedText, comment: comment.comment }
   if (comment.textOffset !== undefined) next.textOffset = comment.textOffset

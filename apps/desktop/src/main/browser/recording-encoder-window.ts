@@ -9,14 +9,6 @@ import {
 
 const log = createLogger('browser', 'recording-encoder-window.ts')
 
-/**
- * The desktop recording encoder: a blank window that is never shown.
- *
- * Electron is already a Chromium, so the encoder is one more hidden window, like
- * the headless host, instead of a second browser. `backgroundThrottling: false`
- * keeps the canvas stream running in a window nobody sees. It has no preload and
- * an in-memory partition: nothing but the encoder script runs there.
- */
 export function registerBrowserRecordingEncoderHost(): void {
   setBrowserRecordingEncoderHost({ open: openEncoderWindow })
 }

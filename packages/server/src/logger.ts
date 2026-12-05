@@ -14,7 +14,6 @@ export interface Logger {
   info<Data extends object>(msg: string, data?: Data): void
   warn<Data extends object>(msg: string, data?: Data): void
   error<Data extends object>(msg: string, data?: Data): void
-  /** Returns a logger that stamps `bound` fields (e.g. `{ sessionId }`) onto every entry. */
   child<Bound extends object>(bound: Bound): Logger
 }
 
@@ -29,14 +28,10 @@ interface LogEntry {
   spanId?: string
 }
 
-// Resolved lazily, never at module load. `isPackagedRuntime()` reads the
-// `appInfo` that the desktop main registers via `configurePlatformServices`,
-// but ES module evaluation runs this file's body before any statement in
-// `apps/desktop/src/main/index.ts`. A module-load constant therefore always
-// read an unconfigured (development-looking) runtime and sent the packaged
-// app's logs to `<cwd>/dev.log` — `/dev.log` for a Finder launch, where the
-// write fails and is swallowed. Cache only once the runtime is knowable, so a
-// log emitted before configuration cannot poison the answer for the process.
+
+
+
+
 let devRuntimeCache: boolean | null = null
 
 function isDevRuntime(): boolean {
@@ -73,9 +68,7 @@ const CONSOLE_FN = {
   warn: console.warn,
   error: console.error,
 } as const satisfies Record<LogLevel, (...args: unknown[]) => void>
-// Installed on first console write rather than at module load, for the same
-// reason the runtime flag is resolved lazily: only a development runtime writes
-// to the console at all, and that is not known yet when this module evaluates.
+
 let stdoutGuard: ReturnType<typeof installBrokenPipeGuard> | null = null
 let stderrGuard: ReturnType<typeof installBrokenPipeGuard> | null = null
 
@@ -91,8 +84,6 @@ function writeToConsole(level: LogLevel, message: string): void {
 }
 
 function formatDevData<Data extends object>(data: Data): string {
-  // Bounded like the NDJSON file writer below: an uncapped inspect renders a
-  // whole tool payload to stdout synchronously on every log call in dev.
   return inspect(data, {
     colors: true,
     compact: false,
@@ -103,9 +94,7 @@ function formatDevData<Data extends object>(data: Data): string {
   })
 }
 
-// ─── Buffered NDJSON file writer ───
-// Dev: <repo root>/dev.log, kept across restarts — pure NDJSON so agents can query it
-// with grep/jq (one entry per line, sessionId top-level). Prod: <logsDir>/solus.log.
+
 
 const FLUSH_INTERVAL_MS = 500
 const MAX_BUFFER_SIZE = 64
@@ -115,7 +104,6 @@ const MAX_LOG_DEPTH = 8
 const MAX_LOG_ARRAY_ITEMS = 20
 const MAX_LOG_OBJECT_KEYS = 100
 const MAX_LOG_NODES = 2_000
-// Cap string values in file entries — a dumped stream buffer must not produce a megabyte line.
 const MAX_STRING_LENGTH = 2000
 
 let logPath: string | null = null
@@ -124,17 +112,6 @@ let bufferedBytes = 0
 let timer: ReturnType<typeof setTimeout> | null = null
 let activeWrite: string | null = null
 let droppedEntries = 0
-/**
- * The durable log the installed app keeps: always `<logsDir>/solus.log`, on
- * every runtime. Unlike `logFilePath()` this never answers `dev.log`, because
- * "Open Solus logs" is a production diagnostic — a developer running from the
- * repo wants the packaged app's history, and reads `dev.log` from the repo root
- * directly. On a development host this file is therefore not the one the
- * running process appends to; it holds the last packaged run.
- *
- * Creates the directory and the file so the command always opens something
- * rather than handing the editor a path that does not exist.
- */
 export function productionLogFilePath(): string {
   const dir = logsDir()
   mkdirSync(dir, { recursive: true })
@@ -145,20 +122,8 @@ export function productionLogFilePath(): string {
   return path
 }
 
-/** A development log past this size starts again empty at the next boot. */
 const MAX_DEV_LOG_BYTES = 50 * 1024 * 1024
 
-/**
- * The file this host writes its log to: `<repo root>/dev.log` in development,
- * `<logsDir>/solus.log` when packaged. Resolving it also creates the file,
- * exactly as the first log write would.
- *
- * A development log is kept across restarts: when the app dies, the entries
- * before the crash are the evidence. It starts again empty only when it has
- * grown past `MAX_DEV_LOG_BYTES`.
- * `SOLUS_DEV_LOG` names another development file: the test run sets it so a
- * test never writes into the running dev server's `dev.log`.
- */
 export function logFilePath(): string {
   if (!logPath) {
     if (isDevRuntime()) {
@@ -175,11 +140,6 @@ export function logFilePath(): string {
   return logPath
 }
 
-/**
- * `SOLUS_LOG_STDOUT=1`: the entries go to stdout, one NDJSON line each, and no
- * log file is written. For a container whose platform collects stdout (Solus
- * Cloud on Cloudflare, where Workers Logs reads each line as structured fields).
- */
 function logsToStdout(): boolean {
   return process.env.SOLUS_LOG_STDOUT === '1'
 }
@@ -328,7 +288,6 @@ function flush(): void {
     activeWrite = null
     if (error) {
       console.error('[solus:logger] log write failed', error)
-      // Entries that came during the failed write wait for the next flush.
       if (buffer.length > 0) ensureTimer()
       return
     }
@@ -348,9 +307,6 @@ function flush(): void {
   })
 }
 
-/** One flush `FLUSH_INTERVAL_MS` after the first entry that waits. An empty
- *  buffer sets no timer, so a quiet process does not wake to write nothing.
- *  An entry that arrives during a write is written when that write ends. */
 function ensureTimer(): void {
   if (timer) return
   timer = setTimeout(() => {
@@ -362,7 +318,6 @@ function ensureTimer(): void {
   }
 }
 
-// ─── Core emit ───
 
 function emit<Bound extends object, Data extends object>(
   level: LogLevel,
@@ -407,13 +362,7 @@ function emit<Bound extends object, Data extends object>(
   pushEntry(entry)
 }
 
-// ─── Public API ───
 
-/**
- * Whether `debug` output would actually be emitted. Lets hot paths skip building
- * expensive log payloads (JSON.stringify of large stream buffers) when debug is
- * gated out — in production `activeLogLevel` is `info`, so the work is wasted.
- */
 export function isDebugEnabled(): boolean {
   return LEVEL_PRIORITY.debug >= LEVEL_PRIORITY[activeLogLevel()]
 }
@@ -432,18 +381,11 @@ export function createLogger(tag: string, file: string): Logger {
   return makeLogger(tag, file, undefined)
 }
 
-/** The two process events that end a Node process with a JavaScript error. */
 export interface CrashingProcess {
   on(event: 'uncaughtException' | 'unhandledRejection', listener: (error: unknown) => void): unknown
   exit(code: number): void
 }
 
-/**
- * Writes an error that ends the process to the log file, then ends it as Node
- * would. Without this the stack goes only to stderr, and a background service
- * may not keep stderr: a Windows logon task did not, so a server that crashed
- * every minute left no trace in its log.
- */
 export function logProcessCrashes(target: CrashingProcess = process): void {
   const crashLog = createLogger('main', 'logger.ts')
   const crash = (kind: 'uncaught_exception' | 'unhandled_rejection') => (error: unknown) => {
@@ -462,9 +404,6 @@ export function logProcessCrashes(target: CrashingProcess = process): void {
 
 export function flushLogs(): void {
   if (timer) { clearTimeout(timer); timer = null }
-  // `activeWrite` was already submitted to appendFile; appending it again here
-  // races the callback and duplicates records. Only synchronously drain bytes
-  // that have not yet been handed to the filesystem.
   const pending = buffer.join('')
   buffer = []
   bufferedBytes = 0

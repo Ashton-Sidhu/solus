@@ -3,12 +3,9 @@ import { relative, sep } from 'node:path'
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// A host can be a Windows machine, where a path is `C:\code\repo` from Node
-// and `C:/code/repo` from git, and a client reads paths from any host. Every
-// `'/'` written against a host path broke a feature there: a main checkout
-// read as a worktree, an @ mention named the main checkout from a worktree, a
-// project label showed its whole path. `@solus/contracts/host-path` answers
-// these questions once (docs/plans/windows.md §5.4).
+
+
+
 const guardedRoots = [
   'packages/server/src/',
   'packages/contracts/src/',
@@ -20,11 +17,8 @@ const guardedRoots = [
 ]
 const exemptFiles = new Set(['packages/contracts/src/host-path.ts'])
 
-/** A name that holds a host path. */
 const HOST_PATH_NAME = /(?:path|dir|directory|root|cwd|folder|checkout|worktree)$/i
-/** A bare `path` says nothing about whose path it is; in this code it is most often a repo-relative or URL path. */
 const UNQUALIFIED_NAMES = new Set(['path'])
-/** A path git or a wire format writes with `/` on every host, or no path at all. */
 const NOT_HOST_PATH_NAME = /relative|rel(?:Path)?$|repo(?:sitory)?Key|url|href|uri|ref|branch|route|pattern|glob|key$/i
 
 function repositoryPath(cwd: string, filename: string): string {
@@ -47,7 +41,6 @@ function isSlash(node: ESTree.Node | undefined): boolean {
   return node?.type === 'Literal' && node.value === '/'
 }
 
-/** `x + '/'` or `` `${x}/` ``: a prefix that ends in a separator. */
 function slashPrefixOf(node: ESTree.Node | undefined): ESTree.Node | null {
   if (!node) return null
   if (node.type === 'BinaryExpression' && node.operator === '+' && isSlash(node.right)) return node.left
@@ -57,13 +50,11 @@ function slashPrefixOf(node: ESTree.Node | undefined): ESTree.Node | null {
   return null
 }
 
-/** `/\/+$/` and `/\/$/`: a trailing separator, written for `/` alone. */
 function isSlashTrailingPattern(node: ESTree.Node | undefined): boolean {
   if (node?.type !== 'Literal' || !('regex' in node) || !node.regex) return false
   return node.regex.pattern === '\\/+$' || node.regex.pattern === '\\/$'
 }
 
-/** Use the shared host-path module for every split, prefix test, and name of a host path. */
 export const hostPathSeparatorsRule = defineRule({
   meta: {
     type: 'problem',

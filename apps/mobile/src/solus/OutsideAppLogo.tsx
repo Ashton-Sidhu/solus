@@ -2,7 +2,6 @@ import { Image, View } from "react-native";
 import { SymbolView } from "../components/ui/AppSymbol";
 import { outsideAppLogo } from "./outside-app-logos";
 
-/** An app's logo in a rounded tile, as T3 Code's picker shows it; a plain tile for an app with no logo. */
 export function OutsideAppLogo(props: { readonly logoId: string | null; readonly size: number }) {
   const logo = props.logoId ? outsideAppLogo(props.logoId) : null;
   const tile = { width: props.size, height: props.size, borderRadius: props.size / 4 };

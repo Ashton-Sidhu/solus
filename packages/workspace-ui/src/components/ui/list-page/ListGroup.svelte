@@ -2,24 +2,13 @@
   import type { Snippet } from "svelte";
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
 
-  /** The 30px line that carries lifecycle state for every row beneath it —
-   *  chevron, label, count, then a hairline to the right edge. Because status
-   *  is the section rather than a badge, it costs no row width and sorts the
-   *  page for free.
-   *
-   *  Empty groups are not rendered at all (the caller filters them out), so a
-   *  zero never appears. The inbox reuses the same line and spends the right
-   *  end on a note instead of leaving the rule bare. */
   interface Props {
     label: string;
     count: number;
-    /** Both list views collapse per group unless a caller opts out. */
     collapsible?: boolean;
     open?: boolean;
     onToggle?: () => void;
-    /** Right-aligned, inbox only ("oldest first"). */
     note?: string;
-    /** "Needs you" only — the one group label that takes brand colour. */
     accent?: boolean;
     children: Snippet;
   }
@@ -71,11 +60,6 @@
   </svelte:element>
 
   {#if !collapsible || open}
-    <!-- At the record rung the rows stop being lines on the page background and
-         become one card with hairline seams, because a three-line record needs
-         a boundary to be read as one thing. Above it the wrapper is inert and
-         the list sits directly on the background, as the list-pages spec says.
-    -->
     <div
       class="@max-[30rem]/pane:overflow-hidden @max-[30rem]/pane:rounded-xl @max-[30rem]/pane:bg-card @max-[30rem]/pane:shadow-[shadow:var(--elev-ring)] @max-[30rem]/pane:[&>*+*]:border-t @max-[30rem]/pane:[&>*+*]:border-[var(--hairline)]"
     >

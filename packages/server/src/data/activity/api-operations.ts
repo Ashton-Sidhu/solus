@@ -12,20 +12,12 @@ import { activityFor } from './activity'
 
 const READ_SCOPE = { session: 'sessions:read', issue: 'issues:read', work: 'works:read' } as const satisfies Record<ActivitySubject['kind'], SolusApiScope>
 
-/**
- * Activity on the record API (plans/012 §5, stage 8). A record's activity is
- * answered to a caller who may open that record, by the same scope and share
- * check its own read makes. Activity that names the caller (a mention of them, a
- * share with them) is what the notifications hub (D15) reads: only the caller's
- * own, and only rows whose record they may open.
- */
 export class ActivityApiOperations {
   constructor(private readonly shares: ShareManager) {}
 
   async forRecord(context: WorkspaceRequestContext, subject: ActivitySubject, input: WorkspaceActivityQuery): Promise<WorkspaceActivityList> {
     const query = workspaceActivityQuerySchema.parse(input)
     requireScope(context, READ_SCOPE[subject.kind])
-    // A task is not a Solus resource: the activity of its attachments is read in the caller's scope.
     if (subject.kind !== 'issue') await requireResource(this.shares, context, { kind: subject.kind, id: subject.id }, 'read')
     return { items: await activityFor(apiScope(context), subject, { limit: query.limit }) }
   }

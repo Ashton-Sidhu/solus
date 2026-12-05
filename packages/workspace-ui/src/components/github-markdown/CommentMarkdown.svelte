@@ -4,11 +4,6 @@
   import { ChevronDown as ChevronDownIcon } from '@lucide/svelte'
   import type { MarkdownPolicy } from './lib/github-markdown'
 
-  // A comment body in a timeline card. A long report (a CI bot's screenful, a
-  // pasted log) shows a 240px preview with a fade and a "Show full comment"
-  // control; the complete markdown stays in the DOM, so find-in-page and
-  // keyboard focus still reach it. Focus moving inside opens the preview.
-  // The fade is painted in `--background`, the fill of every comment card.
   let { source, policy = 'remote', lineBreaks = false }: { source: string; policy?: MarkdownPolicy; lineBreaks?: boolean } = $props()
 
   const PREVIEW_HEIGHT = 240
@@ -22,9 +17,6 @@
   async function toggle() {
     expanded = !expanded
     if (expanded) return
-    // Collapsing a long body would leave the reader far below the card. Scroll
-    // once the preview has its short height, so "nearest" measures the frame
-    // the reader will see; focus stays on this control, now under the preview.
     await tick()
     frame?.scrollIntoView({ block: 'nearest' })
   }
@@ -46,9 +38,6 @@
     ></div>
   {/if}
 </div>
-<!-- A quiet text action, not a button with a fill: it belongs to the comment
-     it folds. The ghost Button painted a resting fill once expanded — its
-     `aria-expanded` style is a menu trigger's "open" state. -->
 {#if overflowing}
   <button
     type="button"

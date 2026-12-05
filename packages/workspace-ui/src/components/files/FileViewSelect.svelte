@@ -1,7 +1,4 @@
 <script lang="ts" generics="T extends string">
-  /** The open file's view (Markdown, HTML) as one item of the file actions
-   *  pill: the current view as a label on the pill's own button shape, the
-   *  views in a radio menu beneath it. */
   import { ChevronDown as CaretDownIcon } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Button } from "../ui/button";

@@ -22,32 +22,21 @@ interface ComposerVoiceOptions {
   sendPrompt: (text: string, options?: { refocus?: boolean; delivery?: PromptDelivery; background?: boolean }) => boolean;
 }
 
-/** Binds the shared recorder to one mounted composer and its visibility. */
 export function useComposerVoice(options: ComposerVoiceOptions) {
   const theme = getSettingsContext();
   const session = getWorkspaceContext();
   const clientShell = getClientShellContext();
   const voiceHost = $derived(hosts.transcription);
   const voiceModeEnabled = $derived(theme.voiceModeEnabled);
-  // The app-wide voice controller owns the single recorder, shared with plain
-  // fields' dictation. This bar drives its conversational ('message') mode.
   const voice = dictation;
   const voiceRetry = new VoiceRetryTracker();
   let retryClock = $state(Date.now());
 
-  // The recorder is shared, so gate this bar's voice UI on conversational mode:
-  // a plain field dictating elsewhere must not light up the input bar. Primary
-  // and split composers claim ownership on focus so transcripts land in the
-  // draft the user is actually working in.
   const ownsVoice = $derived(voice.messageOwner === options.ownerId());
   const voiceState = $derived(
     ownsVoice && voice.mode === "message" ? voice.state : "idle",
   );
 
-  // Pure derived — no timers. Covers the full recording→transcribing→idle→
-  // recording cycle without flickering because the Dictation layer re-arms
-  // synchronously in onIdle (setting voice.starting=true in the same microtask
-  // as the idle transition, before any Svelte render).
   const isListening = $derived(
     voiceState === "recording" ||
       (voiceState === "transcribing" && voiceModeEnabled) ||
@@ -57,11 +46,6 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     voice.starting && isListening ? "recording" : voiceState,
   );
 
-  // The whole mic cycle holds the bar open, not only the frames the waveform
-  // is live: the mic-permission wait before it, and the transcription
-  // after it, when the editor is back but disabled. Folding in either gap and
-  // unfolding when the transcript landed read as a stutter after every
-  // dictation.
   const micHoldsBarOpen = $derived(
     isListening ||
       voiceState !== "idle" ||
@@ -83,7 +67,6 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
           return;
         }
       }
-      // A hidden or unmounted editor cannot supply the live destination.
       prompt.text += dictationInsertion(text, prompt.text);
     };
   }
@@ -111,12 +94,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     };
   });
 
-  // ─── Voice mode effects ───
 
-  // Conditions under which conversational voice mode may (re)arm the mic. Note
-  // there is NO `isBusy` gate: voice stays live while Claude is running so the
-  // user can keep dictating follow-ups, which queue as messages. We yield the
-  // mic whenever a plain-input field owns dictation (dictation.focusedTarget).
   function canAutoStart(): boolean {
     const errorAllowsStart =
       voice.errorKind === null ||
@@ -165,8 +143,6 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   });
 
   $effect(() => {
-    // Only the active bar cancels; the inactive instance must not touch the
-    // shared recorder — it would immediately kill the active bar's recording.
     if (
       options.active() &&
       ownsVoice &&
@@ -185,18 +161,10 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     if (!options.active()) return;
     if (becameVisible && options.isPrimary() && !session.ui.unifiedPickerOpen && !options.isReadOnly())
       requestInputFocus();
-    // Desktop keeps an activated microphone running while minimized. Browser
-    // clients retain their existing visibility behavior.
     if (!visible && !hosts.device && ownsVoice && (voiceState === "recording" || voice.starting))
       voice.cancel();
   });
 
-  // Single source of truth for (re)arming the recorder. Fires on any rising
-  // edge that should resume listening: voice mode enabled, window shown, a turn
-  // finishing, or a transcript completing (transcribing → idle) so the next
-  // utterance can be queued even mid-turn. A user cancel goes recording → idle
-  // (never through "transcribing"), so it does NOT re-arm — that's the escape
-  // hatch to type instead of talk.
   let prevVoiceMode = untrack(() => voiceModeEnabled);
   let prevVisible = untrack(() => clientShell.visible);
   let prevIsBusy = untrack(() => options.isBusy());
@@ -228,7 +196,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
       (!prevVoiceModelReady && modelReady) ||
       retryReady ||
       (prevVoiceState === "transcribing" && vstate === "idle") ||
-      (prevDictationFocus !== null && dictationFocus === null); // plain field released the mic
+      (prevDictationFocus !== null && dictationFocus === null);
 
     prevVoiceMode = enabled;
     prevVisible = visible;
@@ -250,15 +218,9 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   useKeybinding("voice.toggle-recorder", toggleVoice, {
     enabled: () =>
       options.active() &&
-      // Any bar may finish another composer's recording in flight, which still
-      // goes to that composer. An idle mic answers only its owner: the dock
-      // stays active under a draft, and must not take the draft's mic.
       (ownsVoice ||
         (!!voice.messageOwner?.startsWith("composer:") && voice.isMessageInFlight(voice.messageOwner))) &&
       !options.isReadOnly() &&
-      // The mic is hidden on a host that cannot transcribe, so the shortcut
-      // that toggles it must go quiet too rather than opening a recording no
-      // one can finish.
       voiceHost?.transcribes === true &&
       !isDictationTarget(document.activeElement),
   });

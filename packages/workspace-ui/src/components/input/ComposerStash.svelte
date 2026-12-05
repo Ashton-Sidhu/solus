@@ -111,9 +111,6 @@
 />
 <svelte:document onpointerdowncapture={dismissOutside} />
 
-<!-- The tray has the card's resting hairline on its top and sides, and its open
-     bottom covers the card's top hairline. While it is open, the card keeps
-     that hairline in place of its focus ring, so the two read as one shape. -->
 <div
   bind:this={menu}
   use:attachStashDrawer={anchor}

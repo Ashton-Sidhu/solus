@@ -35,18 +35,6 @@ import { machineSessionHome, sessionIdentityOf, type SessionHome } from './sessi
 import { stateFromColumns, viewFromColumns } from './session-state-columns'
 import { sessionTranscripts, sessionTurnDiffs } from './transcript-schema'
 
-/**
- * The collaboration plane's session records (docs/plans/cloud-service-model.md;
- * organization-scope §3), read and written on the one `session` row
- * (plans/029 §4.2). On a host the transcript indexer and the runtime write them
- * in-process as they learn about sessions; in the cloud a runner reports them
- * over `sessionRecordUpsert`. A record is a row whose provider has started:
- * every read here adds `started_at IS NOT NULL`, so a row only an admission or a
- * claim made (`session-identity.ts`) is not a record yet. Every record carries
- * its canonical organization: `local` while unassigned, else an organization id
- * assigned once and never changed. A read names its scope; a write names one
- * organization.
- */
 
 const statusSchema = z.enum(['idle', 'running', 'interrupted'])
 const publicationSchema = z.enum(['local', 'published'])
@@ -86,7 +74,6 @@ const recordRowSchema = z.object({
 
 type RecordRow = z.infer<typeof recordRowSchema>
 
-/** The row as stored, started or not: the provider facts are null until the first report. */
 const storedRowSchema = recordRowSchema.extend({
   provider: agentIdSchema.nullable(),
   project_path: z.string().nullable(),
@@ -100,15 +87,12 @@ const RECORD_COLUMN_NAMES = [
   'place', 'started_by', 'codebase_id', 'attached_folders',
 ]
 const RECORD_COLUMNS = sql.raw(RECORD_COLUMN_NAMES.map((name) => `session_records.${name}`).join(', '))
-/** The record's columns, its shared state, and the reader's view, for a read
- *  that joins the reader's `personal_resource_state` row as `reader_view`. */
 const RECORD_WITH_STATE_COLUMNS = sql.raw([
   ...RECORD_COLUMN_NAMES.map((name) => `session_records.${name}`),
   'session_records.settled_at', 'session_records.settled_by', 'session_records.auto_settle_disabled_at', 'reader_view.active_order_key', 'reader_view.pin_order_key',
   'reader_view.settled_at AS view_settled_at', 'reader_view.archived_at', 'reader_view.snoozed_until', 'reader_view.snooze_note', 'reader_view.viewed_at',
 ].join(', '))
 
-/** A row is a record once its provider started; a row only an admission or a claim made is not listed. */
 const STARTED = sql.raw('session_records.started_at IS NOT NULL')
 
 const recordWithStateRowSchema = recordRowSchema.extend({
@@ -127,12 +111,6 @@ const recordWithStateRowSchema = recordRowSchema.extend({
   listed: z.coerce.number(),
 })
 
-/**
- * The latest direct share of the session that names the reader — a `user`
- * entry for them or a `team` entry for a team they are in — as one column of it
- * (docs/plans/shared-with-you.md §4.2). An organization entry and a link are not
- * direct shares: they give access, not a place in the list. Null when none.
- */
 function directShare(reader: SessionPageReader, column: SQL): SQL {
   const { personKey, teamIds = [], now } = reader
   if (!personKey) return sql`NULL`
@@ -146,39 +124,14 @@ function directShare(reader: SessionPageReader, column: SQL): SQL {
 
 const GRANTED_AT = sql`COALESCE(acl.granted_at, acl.created_at)`
 
-/**
- * A pull request link that keeps its session in the list: not dismissed, and
- * not ended. The stored bit `keeps_session` says so (plans/029 §5.1), and the
- * partial index `resource_links_open_session (source_id, organization_id)`
- * covers this read; add no other predicate here without rechecking EXPLAIN.
- */
 const OPEN_PULL_REQUEST = sql.raw('resource_links.keeps_session = 1')
 
-/** The reader's own `personal_resource_state` row for the session, joined as `reader_view`. */
 function readerViewJoin(reader: SessionPageReader): SQL {
   return sql`LEFT JOIN ${personalResourceState} AS reader_view
     ON reader_view.resource_kind = 'session' AND reader_view.resource_id = session_records.session_id
     AND reader_view.organization_id = session_records.organization_id AND reader_view.created_by = ${reader.personKey ?? ''}`
 }
 
-/**
- * Whether a session is in the reader's list (docs/plans/session-archive.md):
- * it is the reader's — they own it and Solus started it, or they opened or
- * prompted it (either leaves their personal-state row) — they did not archive
- * it, and it was active recently, they snoozed it, or it waits on an open pull
- * request. Reads the `reader_view` row the page joins for the reader.
- *
- * A session the indexer found on a host's disk (a provider CLI run, or a
- * transcript older than the database) has no starter. It is the owner's, but
- * it stays out of their list until they open it: search and the picker find it.
- * The Solus API holds no found sessions, and a runner may send a record without
- * its starter, so there ownership alone lists it.
- *
- * A direct share lists the session too, until the reader archives it; a grant
- * made after that archive lists it again (docs/plans/shared-with-you.md §2).
- * Its grant counts as activity, so a session shared today is listed however
- * old it is.
- */
 export function sessionListedClause(reader: SessionPageReader): SQL {
   const { personKey, now } = reader
   const since = now - SESSION_LIST_IDLE_MS
@@ -201,7 +154,6 @@ export function sessionListedClause(reader: SessionPageReader): SQL {
   AND (${active} OR ${grantedAt} >= ${since})))`
 }
 
-/** The stored folders of a session. A value that cannot be read is no folders. */
 function parseStoredAttachedFolders(stored: string): SessionAttachedFolder[] {
   try {
     return sessionAttachedFolderSchema.array().catch([]).parse(JSON.parse(stored))
@@ -263,23 +215,15 @@ export async function getSessionRecord(scope: RecordScope, sessionId: string): P
   return readRecord(getDatabase(), scope, sessionId)
 }
 
-/**
- * Whether a session is its organization's work: published to the
- * organization's Solus API, which is then its home. A session's organization
- * alone is the organization of the person who started it, and makes it
- * neither shared nor the organization's (docs/plans/organization-scope.md §3).
- */
 export function isOrganizationWork<T extends Pick<SessionRecord, 'organizationId' | 'publication'>>(record: T | null | undefined): record is T {
   return !!record && record.organizationId !== LOCAL_ORGANIZATION_ID && record.publication === 'published'
 }
 
-/** Whether a session is its organization's work, also before its provider started: the row says so from its admission. */
 export async function sessionIsOrganizationWork(sessionId: string): Promise<boolean> {
   return isOrganizationWork(await sessionIdentityOf(sessionId))
 }
 
-/** The records of many sessions in one read, by session id; a session with no record is absent. */
-/** The ids of the sessions whose last activity is in [from, to), on every scope. The session shell records them when they pass the idle limit; each caller then reads them with their own scope. */
+
 export async function sessionIdsLastActiveBetween(from: number, to: number): Promise<string[]> {
   const rows = z.object({ session_id: z.string() }).array().parse(await getDatabase().all(sql`
     SELECT session_id FROM ${session} WHERE last_activity_at >= ${from} AND last_activity_at < ${to}
@@ -303,31 +247,16 @@ export async function getSessionRecords(scope: RecordScope, sessionIds: readonly
   return records
 }
 
-/** Who reads a page: their person key, for their own view and list; null for a reader who is no person. */
 export interface SessionPageReader {
   personKey: string | null
-  /** The teams the reader is in, which a team share names. */
   teamIds?: readonly string[]
   now: number
 }
 
-/**
- * Scoped, authorized seek predicate is applied before LIMIT. The seek must use the same time column.
- * Each record carries its shared state and the reader's view (docs/plans/session-archive.md),
- * read in the same query, and whether it is in the reader's list. For the list itself, use
- * `readSessionListPage`.
- */
 export async function readSessionMetadataPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at' = 'created_at', reader: SessionPageReader = { personKey: null, now: Date.now() }): Promise<SessionRecord[]> {
   return readPage(sql`FROM ${session}`, sql`${where} AND ${STARTED}`, sql`CASE WHEN ${sessionListedClause(reader)} THEN 1 ELSE 0 END`, limit, time, reader)
 }
 
-/**
- * The ids that can be in the reader's list, each way in read by its own index:
- * recent activity, the reader's snoozes, open pull requests, and the reader's
- * direct shares. Each part of `sessionListedClause` needs one of them, so this
- * is a superset of the list, and small: it never holds an old, quiet session
- * nobody shared.
- */
 function listCandidates(where: SQL, reader: SessionPageReader): SQL {
   const { personKey, teamIds = [], now } = reader
   const parts = [
@@ -343,17 +272,8 @@ function listCandidates(where: SQL, reader: SessionPageReader): SQL {
   return sql.join(parts, sql` UNION `)
 }
 
-/**
- * One page of the reader's list (docs/plans/session-archive.md): the records
- * `readSessionMetadataPage` answers with `sessionListedClause` in `where`. It
- * picks the page's ids from `listCandidates` instead of every record, then
- * builds full rows for those ids alone. `where` names only `session`
- * columns, since it also narrows the recent ids, and not `sessionListedClause`
- * itself. Every row is listed.
- */
 export async function readSessionListPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at', reader: SessionPageReader): Promise<SessionRecord[]> {
   const order = sql`ORDER BY session_records.${sql.identifier(time)} DESC, session_records.session_id DESC`
-  // CROSS JOIN keeps the left side the outer loop on SQLite, so each record is one primary key read.
   const ids = sql`SELECT session_records.session_id FROM (${listCandidates(where, reader)}) AS list_candidates
     CROSS JOIN ${session}
     ${readerViewJoin(reader)}
@@ -373,7 +293,6 @@ async function readPage(from: SQL, where: SQL, listed: SQL, limit: number, time:
   `))
   return rows.map((row) => {
     const record: SessionRecord = { ...recordFromRow(row), state: stateFromColumns(row), view: viewFromColumns(row), listed: row.listed === 1 }
-    // Only another person's session carries its share: the owner's own is never "shared with you".
     if (row.shared_by !== null && row.granted_at !== null && row.created_by !== reader.personKey) {
       record.sharedBy = row.shared_by
       record.grantedAt = row.granted_at
@@ -382,12 +301,6 @@ async function readPage(from: SQL, where: SQL, listed: SQL, limit: number, time:
   })
 }
 
-/**
- * Writes to one record apply in the order they were asked for. A start report is
- * a read-merge-write while a status change is one update; without this, a
- * turn that settles quickly could see its start report land after its settle
- * and leave the record `running`.
- */
 const inFlight = new Map<string, Promise<unknown>>()
 
 function serialized<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
@@ -403,12 +316,6 @@ function serialized<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
 type SessionRecordListener = (record: SessionRecord) => void
 const changedListeners = new Set<SessionRecordListener>()
 
-/**
- * Hear every change this host makes to one of its own records, with the whole
- * record as stored: how the runner delivery reports them to the Solus API
- * (organization-scope §6). A record another runner reported into the service
- * (`runnerHostId` set) is not this host's own fact to forward again.
- */
 export function onSessionRecordChanged(listener: SessionRecordListener): () => void {
   changedListeners.add(listener)
   return () => changedListeners.delete(listener)
@@ -417,7 +324,6 @@ export function onSessionRecordChanged(listener: SessionRecordListener): () => v
 type SessionDeletedListener = (sessionId: string) => void
 const deletedListeners = new Set<SessionDeletedListener>()
 
-/** Hear each session whose record this host deleted, after its host rows went: work that waits for it stops. */
 export function onSessionRecordDeleted(listener: SessionDeletedListener): () => void {
   deletedListeners.add(listener)
   return () => deletedListeners.delete(listener)
@@ -429,7 +335,6 @@ function emitChanged(record: SessionRecord | null): void {
   for (const listener of changedListeners) listener(record)
 }
 
-/** Move one record and its next provider thread in the same host transaction. */
 export function moveSessionRecord(
   record: SessionRecord, lineage: SessionLineageResolution, cwd: string, projectRoot: string | null,
 ): Promise<void> {
@@ -467,7 +372,6 @@ export function moveSessionRecord(
   })
 }
 
-/** The stored record after a partial write, handed to the listeners. */
 export async function announceSessionRecordChanged(sessionId: string, execution?: SessionExecution): Promise<void> {
   if (changedListeners.size === 0) return
   const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
@@ -475,25 +379,17 @@ export async function announceSessionRecordChanged(sessionId: string, execution?
   emitChanged(execution ? { ...record, execution } : record)
 }
 
-/** The reported value when one was given (null included), else what is stored, else nothing. */
 function reported<T>(next: T | null | undefined, stored: T | null | undefined): T | null {
   if (next !== undefined) return next
   return stored ?? null
 }
 
-/**
- * The home the report's record is born with when no row exists yet
- * (organization-vms §3; `runner-intake.ts`): its organization, and for a
- * runner's report of an organization session, published and owned by the
- * person the API admitted or the person delivering.
- */
 export interface SessionBirth {
   organizationId: string
   published?: boolean
   ownerKey?: string
 }
 
-/** A session the plane has not seen: every fact absent, born at the report's own time, in its birth home when one was named. */
 function firstRecord(organizationId: string, input: SessionRecordUpsert, birth: SessionBirth | null): SessionRecord {
   return {
     sessionId: input.sessionId,
@@ -527,12 +423,6 @@ function firstRecord(organizationId: string, input: SessionRecordUpsert, birth: 
   }
 }
 
-/**
- * Write what the caller knows. A field left out keeps the stored value, so the
- * indexer's sweep and the runtime's status report never erase each other's
- * facts; a field given as null clears it. The organization, the owner, and the
- * publication state are the stored row's, never the report's.
- */
 function mergeRecord(existing: SessionRecord | null, organizationId: string, input: SessionRecordUpsert, birth: SessionBirth | null): SessionRecord {
   const stored = existing ?? firstRecord(organizationId, input, birth)
   return {
@@ -560,8 +450,6 @@ function mergeRecord(existing: SessionRecord | null, organizationId: string, inp
     branch: reported(input.branch, stored.branch),
     projectRoot: reported(input.projectRoot, stored.projectRoot),
     delegation: reported(input.delegation, stored.delegation),
-    // A runner reports a workspace move with its new folder and the corresponding place.
-    // The starter remains the original one.
     place: input.runnerHostId && input.cwd && input.cwd !== stored.cwd && input.place === placeOfFolder(input.cwd)
       ? input.place : stored.place ?? input.place ?? null,
     startedBy: stored.startedBy ?? input.startedBy ?? null,
@@ -570,40 +458,20 @@ function mergeRecord(existing: SessionRecord | null, organizationId: string, inp
   }
 }
 
-/**
- * A report into one organization: a runner's on the Solus API, or a member's on
- * a host. A row that exists in another organization is not touched — a
- * session id names one row, and its organization never moves. `birth`
- * applies only when the report creates the row.
- */
 export function upsertSessionRecord(organizationId: string, input: SessionRecordUpsert, birth?: SessionBirth): Promise<SessionRecord> {
   return serialized(input.sessionId, () => upsertRecordNow(organizationId, input, birth ?? null))
 }
 
-/** A saved fork and its transcript marker appear together, before its first turn. */
 export function createResponseForkRecord(
   input: SessionRecordUpsert, birth: SessionBirth, activity: Extract<Activity, { kind: 'forked' }>,
 ): Promise<SessionRecord> {
   return serialized(input.sessionId, () => upsertRecordNow(birth.organizationId, input, birth, false, activity))
 }
 
-/**
- * The host's own writers — the indexer, the runtime — report what they saw of a
- * session on this disk. The row keeps the home it has; a session nobody
- * claimed or admitted yet starts as this machine's own (R9). `bornSettled`
- * applies only when the report creates the row: a transcript the indexer found,
- * which no run of this host wrote, is history and starts settled at its last
- * activity (plans/031 D6).
- */
 export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bornSettled?: boolean; indexedThreadId?: string } = {}): Promise<SessionRecord> {
   return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false, undefined, options.indexedThreadId))
 }
 
-/**
- * The row as stored, whether or not its provider started: what a report merges
- * into. An unstarted row has no provider facts; the report's stand in so the
- * merge has a whole record to start from, and the report then writes them.
- */
 async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecordUpsert): Promise<{ record: SessionRecord; startedAt: number | null } | null> {
   const row = storedRowSchema.nullish().parse(await db.get(sql`
     SELECT ${RECORD_COLUMNS}, session_records.started_at FROM ${session}
@@ -625,8 +493,6 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
     if (forkActivity && stored) throw new Error('The fork session already exists.')
     const organizationId = isAnyOrganization(scope) ? birth?.organizationId ?? machineSessionHome().organizationId : scope
     const merged = mergeRecord(stored?.record ?? null, organizationId, input, birth)
-    // The first report starts the session; a later one never moves `started_at`,
-    // and never names the owner, the organization, or the publication.
     const written = await db.run(sql`
       INSERT INTO ${session} (
         session_id, organization_id, created_by, publication, started_at, provider, project_path, project_remote, runner_host_id,
@@ -685,16 +551,6 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
   return merged
 }
 
-/**
- * The one-time assignment of an unassigned row (organization-scope §3, R10):
- * `local` becomes `organizationId`, once, started or not; with `published` and
- * `admittedAt`, the row also takes the admission the Solus API accepted, as a
- * cloud machine decides for a session whose row something made first: a watch
- * that claimed it Local, or a member's client that made it in the organization
- * and not published. The owner never changes. Answers the session's home as it now stands, whether this call
- * assigned it or it already belonged to that organization; null when the row is
- * another organization's or does not exist.
- */
 export function assignSessionOrganization(sessionId: string, organizationId: string, options: { published?: boolean; admittedAt?: number } = {}): Promise<SessionHome | null> {
   return serialized(sessionId, async () => {
     const identity = await sessionIdentityOf(sessionId)
@@ -723,7 +579,6 @@ export function assignSessionOrganization(sessionId: string, organizationId: str
   })
 }
 
-/** The transcript reached the Solus API (organization-scope §7): the record says so from now on. */
 export function markSessionPublished(sessionId: string): Promise<void> {
   return serialized(sessionId, async () => {
     const result = await getDatabase().run(sql`
@@ -734,14 +589,6 @@ export function markSessionPublished(sessionId: string): Promise<void> {
   })
 }
 
-/**
- * The host tables that name a session cannot reference the ported row (on the
- * Postgres engine it is in another database): the session's execution ledger,
- * its open questions, its mirror cursors, its MCP tasks, and its resource
- * watches go with it here. The MCP task owner hears `onSessionRecordDeleted`
- * and cancels each MCP task on its server; the resource watch owner hears it
- * and closes the streams.
- */
 function deleteHostRowsOfSession(sessionId: string): void {
   withTx(() => {
     const db = getDb()
@@ -752,13 +599,6 @@ function deleteHostRowsOfSession(sessionId: string): void {
   })
 }
 
-/**
- * The transcript is gone from the runner and nothing else holds the session:
- * the row goes, and everything of the session with it (plans/029 §4.1). Its
- * edges (`resource_links`: its pull requests with their watches, its links, its
- * memberships, and the tasks' edges to it), the personal state, the activity, and
- * the mirrored transcript rows and turn diffs have no foreign key and are deleted here.
- */
 export function deleteSessionRecord(scope: RecordScope, sessionId: string): Promise<void> {
   return serialized(sessionId, async () => {
     const removed = await getDatabase().transaction(async (db) => {
@@ -785,12 +625,6 @@ export function deleteSessionRecord(scope: RecordScope, sessionId: string): Prom
   })
 }
 
-/**
- * The record's status as the runtime reports it: one UPDATE, which also lands
- * on a row admitted before its start. The row comes back with the write, so
- * the listeners hear the stored record without a second read; a row whose
- * provider has not started is no record yet, and is not announced.
- */
 export function setSessionRecordStatus(scope: RecordScope, sessionId: string, status: SessionRecordStatus): Promise<void> {
   return serialized(sessionId, async () => {
     const rows = storedRowSchema.array().parse(await getDatabase().all(sql`
@@ -822,13 +656,11 @@ export function setSessionRecordTitle(scope: RecordScope, sessionId: string, cus
   })
 }
 
-/** The folders a session row keeps (docs/plans/codebases.md §6). */
 export interface StoredSessionFolders {
   codebaseId: string | null
   attachedFolders: SessionAttachedFolder[]
 }
 
-/** The codebase and the attached folders of a session's row, started or not. Null when the session has no row. */
 export async function storedSessionFolders(sessionId: string): Promise<StoredSessionFolders | null> {
   const row = z.object({ codebase_id: z.string().nullable(), attached_folders: z.string() }).nullish().parse(await getDatabase().get(sql`
     SELECT codebase_id, attached_folders FROM ${session} WHERE session_id = ${sessionId}
@@ -837,12 +669,6 @@ export async function storedSessionFolders(sessionId: string): Promise<StoredSes
   return { codebaseId: row.codebase_id, attachedFolders: parseStoredAttachedFolders(row.attached_folders) }
 }
 
-/**
- * Write the codebase of a session, its attached folders, or both: one UPDATE,
- * which also lands on a row admitted before its start. A field left out keeps
- * the stored value. A session with no row gets these values with the report
- * that starts it (`persistIndexedSessionStart`).
- */
 export function setSessionRecordFolders(sessionId: string, folders: { codebaseId?: string | null; attachedFolders?: SessionAttachedFolder[] }): Promise<void> {
   return serialized(sessionId, async () => {
     const changes: SQL[] = []
@@ -856,7 +682,6 @@ export function setSessionRecordFolders(sessionId: string, folders: { codebaseId
   })
 }
 
-/** A generated name cannot replace a name the person set while generation ran. */
 export function setSessionRecordGeneratedTitle(sessionId: string, title: string): Promise<boolean> {
   return serialized(sessionId, async () => {
     const result = await getDatabase().run(sql`
@@ -868,12 +693,6 @@ export function setSessionRecordGeneratedTitle(sessionId: string, title: string)
   })
 }
 
-/**
- * At boot, a record this host reported as `running` names a turn its previous
- * process never settled. Only the host's own records, whatever their
- * organization: a record another runner reported is that runner's to settle.
- * Returns the sessions it marked, so the sessions waiting on them can be told.
- */
 export async function markOwnRunningSessionRecordsInterrupted(): Promise<string[]> {
   const rows = z.array(z.object({ session_id: z.string() })).parse(await getDatabase().all(sql`
     UPDATE ${session} SET status = 'interrupted'
@@ -883,12 +702,10 @@ export async function markOwnRunningSessionRecordsInterrupted(): Promise<string[
   return rows.map((row) => row.session_id)
 }
 
-/** Whether this host holds any session record: one it started, or one its index found on its disk. */
 export async function hasSessionRecords(): Promise<boolean> {
   return (await getDatabase().all(sql`SELECT 1 FROM ${session} LIMIT 1`)).length > 0
 }
 
-/** This host's own published organization sessions: what it sends its Solus API once at boot. */
 export async function ownPublishedSessionIds(): Promise<string[]> {
   const rows = z.array(z.object({ session_id: z.string() })).parse(await getDatabase().all(sql`
     SELECT session_id FROM ${session}
@@ -897,47 +714,29 @@ export async function ownPublishedSessionIds(): Promise<string[]> {
   return rows.map((row) => row.session_id)
 }
 
-/**
- * Whether this host's records hold every session on its disk yet. Boot
- * installs the transcript indexer's answer; the workspace service keeps the
- * default, because its records arrive from runners and have no first sweep.
- */
 let indexComplete: () => boolean = () => true
 
 export function useSessionIndexState(isComplete: () => boolean): void {
   indexComplete = isComplete
 }
 
-/** True while the first index sweep runs: a list read now is not every session. */
 export function sessionRecordsIndexing(): boolean {
   return !indexComplete()
 }
 
-/**
- * The organization a session's owned children inherit (organization-scope §3):
- * the row's, started or not, or this machine's own when no row names the
- * session yet.
- */
 export async function organizationOfSession(sessionId: string): Promise<string> {
   const known = organizationBySession.get(sessionId)
   if (known) return known
   const row = z.object({ organization_id: z.string() }).nullish().parse(await getDatabase().get(sql`
     SELECT organization_id FROM ${session} WHERE session_id = ${sessionId}
   `))
-  // A miss is not remembered: the row may be born later, in a home this machine's is not.
   if (!row) return machineSessionHome().organizationId
   organizationBySession.set(sessionId, row.organization_id)
   return row.organization_id
 }
 
-/** A delegation tree is never this deep; the bound ends a cycle the rows could hold. */
 const MAX_ANCESTORS = 200
 
-/**
- * The session, then the session that started it, and so on to the root, in one
- * read over `parent_session_id`, in every organization. A session with no row
- * is still its own first entry. A cycle in the rows ends the list.
- */
 export async function ancestorsOf(sessionId: string): Promise<string[]> {
   const rows = z.array(z.object({ session_id: z.string() })).parse(await getDatabase().all(sql`
     WITH RECURSIVE chain(session_id, parent_session_id, depth) AS (
@@ -957,18 +756,12 @@ export async function ancestorsOf(sessionId: string): Promise<string[]> {
   return chain
 }
 
-/**
- * The organization of every row this process wrote or read, so a turn's spans
- * learn their organization without a read per turn. A row's organization
- * changes at most once, from Local (`assignSessionOrganization`), which forgets it.
- */
 const organizationBySession = new Map<string, string>()
 
 function remember(record: SessionRecord | null): void {
   if (record) organizationBySession.set(record.sessionId, record.organizationId)
 }
 
-/** The same for many sessions at once; a session with no row maps to this machine's organization. */
 export async function organizationsOfSessions(sessionIds: readonly string[]): Promise<Map<string, string>> {
   const fallback = machineSessionHome().organizationId
   const result = new Map<string, string>(sessionIds.map((id) => [id, fallback]))
@@ -982,18 +775,14 @@ export async function organizationsOfSessions(sessionIds: readonly string[]): Pr
   return result
 }
 
-/** A session a home's PR sync keeps fresh: an organization session that is not
- *  settled, active recently, on a branch of a known repository. */
 export interface LiveSessionBranch {
   sessionId: string
-  /** The repository key (`host/owner/repo`) its runner reported. */
   repositoryKey: string
   branch: string
   ownerKey: string
   isRunning: boolean
 }
 
-/** The live organization sessions whose branches PR sync asks about (docs/plans/session-archive.md). */
 export async function liveSessionBranches(activeSince: number): Promise<LiveSessionBranch[]> {
   const rows = z.object({
     session_id: z.string(), project_remote: z.string(), branch: z.string(), created_by: z.string(), status: z.string(),

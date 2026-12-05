@@ -9,7 +9,6 @@ export async function remainingDirectoryRows(api: Pick<SolusAPI, 'sessionRecordL
   const first = directoryOpeningRows(page)
   if (!page.nextCursor) return { records: first, indexing: page.indexing, revision: page.revision }
   const rest = await api.sessionRecordList({ includeWorktrees: true, cursor: page.nextCursor })
-  // Activity can change while paging. Keep each session once, with its newest answer.
   const records = new Map(first.map(row => [row.sessionId, row]))
   for (const row of rest.records) records.set(row.sessionId, row)
   return { records: [...records.values()], indexing: page.indexing || rest.indexing }

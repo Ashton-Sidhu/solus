@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Plus as PlusIcon, RefreshCw as RefreshIcon } from "@lucide/svelte";
   import { untrack } from "svelte";
-  import { issueSourceKey, issueSourceProvider } from "@solus/contracts/task-sources";
+  import { issueSourceKey, issueSourceProvider, type IssueSource } from "@solus/contracts/task-sources";
   import { getSettingsContext, getSurfaceContext, taskHostId, issueSourcesStore } from "../../../contexts";
   import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
   import * as Command from "../../ui/command";
@@ -21,27 +21,16 @@
   import { saveTaskSources } from "./lib/save-task-sources.svelte";
   import { MenuLinearKey } from "./lib/menu-linear-key.svelte";
 
-  /**
-   * What a person can add as a task source, with a search that also takes a
-   * typed `owner/repo` or a pasted GitHub URL (docs/tasks.md): GitHub
-   * repositories and Projects, Jira projects and boards, and Linear teams.
-   * Each add is one write of the personal settings, and an added source leaves
-   * the list, so a person adds several in a row. It is the body of the menu
-   * that adds a source.
-   */
   interface Props {
-    /** While true, the choices are read and Linear's key is followed. */
     active: boolean;
-    /** Called after a source is added, so the page reads its tasks again. */
     onChanged?: () => void;
-    /** Called before the picker sends the person to Settings. */
     onLeave?: () => void;
-    /** Opens the dialog that connects the provider in place. */
     onConnect?: (provider: SourceConnectionNote["provider"]) => void;
-    /** Only this provider's choices, as its button on the setup asks. */
     provider?: SourceProvider | null;
+    heldSources?: IssueSource[];
+    onAdd?: (source: IssueSource) => void;
   }
-  let { active, onChanged, onLeave, onConnect, provider = null }: Props = $props();
+  let { active, onChanged, onLeave, onConnect, provider = null, heldSources, onAdd }: Props = $props();
 
   type SourceProvider = ReturnType<typeof issueSourceProvider>;
   const isProviderShown = (shown: SourceProvider) => provider === null || provider === shown;
@@ -51,14 +40,11 @@
 
   let query = $state("");
 
-  const config = $derived({ issueSources: settings.issueSources });
+  const config = $derived({ issueSources: heldSources ?? settings.issueSources });
   const configured = $derived(config.issueSources);
   const options = $derived(issueSourcesStore.options);
   const optionsError = $derived(issueSourcesStore.optionsError);
   const groups = $derived(options ? sourceChoiceGroups(options, configured) : []);
-  // A repository or a Project that the host did not list: typed as
-  // `owner/repo`, or pasted as a github.com URL. It needs no answer from the
-  // host, so it is offered while the listed choices still load.
   const typedChoice = $derived(isProviderShown("github") ? manualSourceChoice(query, configured, groups) : null);
   const searchHint = $derived(
     provider === "jira" ? "Search Jira projects and boards"
@@ -70,14 +56,10 @@
       .flatMap((group) => matchingChoices(group, query))
       .filter((choice) => choice.sourceKey !== typedChoice?.sourceKey && isProviderShown(issueSourceProvider(choice.source))),
   );
-  // Whether this person may save a Linear key here, so its connect action
-  // opens the key dialog instead of Settings. Read again on each open.
   const linearKey = $derived.by(() => {
     const serverId = active ? taskHostId() : null;
     return serverId ? new MenuLinearKey(serverId) : null;
   });
-  // A connection problem is worth the footer only while a person browses, not
-  // while they search for one source by name.
   const connectionNotes = $derived(
     options && !query.trim() ? sourceConnectionNotes(options).filter((note) => isProviderShown(note.provider)) : [],
   );
@@ -85,8 +67,6 @@
     !typedChoice && !!query.trim() && configured.some((source) => issueSourceKey(source) === manualSourceKey(query)),
   );
 
-  // Opening the picker is the only moment the choices are worth a provider
-  // read, and a person connects GitHub or Jira in between two opens.
   $effect(() => {
     if (!active) return;
     untrack(() => void issueSourcesStore.loadOptions());
@@ -104,10 +84,6 @@
     session.workspace?.showSettings("integrations");
   }
 
-  // A provider connects in a dialog: GitHub signs in (again, for the Projects
-  // scope), Jira signs in, and Linear takes a key. Every other repair, such
-  // as an Atlassian site without Jira, is in Settings. The GitHub sign-in
-  // needs the workspace.
   function connectAction(shown: SourceConnectionNote["provider"]): (() => void) | null {
     if (onConnect && shown === "github" && session.workspace) return () => onConnect("github");
     if (onConnect && shown === "jira" && !options?.jira.connected) return () => onConnect("jira");
@@ -117,6 +93,10 @@
 
   function add(choice: SourceChoice) {
     query = "";
+    if (onAdd) {
+      if (withTaskSource(config, choice.source)) onAdd(choice.source);
+      return;
+    }
     if (saveTaskSources(settings, withTaskSource(config, choice.source))) onChanged?.();
   }
 </script>
@@ -148,8 +128,6 @@
       {:else if !options}
         <ContentSkeleton label="Loading sources" />
       {:else}
-        <!-- One flat list: each row says its kind, so the menu has no heading
-             for each kind. The typed source has its own row above. -->
         {#each offered as choice (choice.sourceKey)}
           {@render choiceRow(choice)}
         {/each}
@@ -167,8 +145,6 @@
       {/if}
     </Command.List>
   </Command.Root>
-  <!-- One row: a connect action for each provider that keeps its sources out
-       of the list, with its full reason as a tooltip. -->
   <div
     class="flex min-w-0 items-center gap-0.5 rounded-b-[inherit] border-t border-(--solus-menu-hairline) bg-(--solus-menu-footer-bg) py-1 pr-1.5 pl-1.5 text-xs text-(--solus-text-tertiary)"
   >
@@ -189,7 +165,6 @@
         </button>
       {/each}
     {:else if session.workspace}
-      <!-- A surface with no workspace has no Settings to open. -->
       <button
         type="button"
         class="h-7 min-w-0 cursor-pointer truncate rounded-md border-0 bg-transparent px-1.5 font-medium text-(--solus-text-secondary) transition-colors duration-150 hover:bg-[var(--wash-2)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:h-9"

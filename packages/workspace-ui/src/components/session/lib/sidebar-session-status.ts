@@ -1,7 +1,6 @@
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { delegatedAttention, type AttentionState } from '../../../lib/sessionUtils'
 
-/** Attention for a session with no open tab. */
 export function executionAttention(execution: SessionExecution | undefined): AttentionState {
   if (!execution) return null
   const status = sessionExecutionStatus(execution)

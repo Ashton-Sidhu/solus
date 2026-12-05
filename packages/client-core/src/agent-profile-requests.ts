@@ -18,14 +18,6 @@ import { uplinkErrorBodySchema } from '@solus/contracts/uplink'
 import type { WebTokenSession } from './web-token-session'
 import { httpClient, sentOf } from './http-request'
 
-/**
- * The account agent profile calls (plans/020-agent-profile.md §3), one typed
- * method each, built over one authenticated `send` as the settings calls are
- * (`settings-requests.ts`): the document, and the person's account vault
- * (docs/plans/cloud-vault.md §2.3): every connection's status, a sign-in, a
- * pasted key, a disconnect. Every client owns its credential differently, so
- * each has an adapter; all decode with the contract schemas here.
- */
 
 export type AgentProfileCloudRequests = Pick<NativeSolusAPI,
   | 'accountAgentProfileGet'
@@ -44,14 +36,12 @@ export interface AgentProfileHttpRequest {
 
 type Sent = Response | null | 'signed-out'
 
-/** `send` returns null when the website did not answer and 'signed-out' when there is no session to send with. */
 export function agentProfileCloudRequests(send: (request: AgentProfileHttpRequest) => Promise<Sent>): AgentProfileCloudRequests {
   const document = async (request: AgentProfileHttpRequest): Promise<AccountAgentProfileResult> => {
     const response = await send(request)
     if (response === 'signed-out') return { kind: 'signed-out' }
     if (!response) return { kind: 'offline' }
     const result = await accountAgentProfileResult(response)
-    // A clear may answer without a body; the document it left is one read away.
     if (request.method === 'DELETE' && result.kind === 'error' && result.code === 'invalid_response' && response.ok) {
       return document({ method: 'GET', path: AGENT_PROFILE_PATH })
     }
@@ -67,7 +57,6 @@ export function agentProfileCloudRequests(send: (request: AgentProfileHttpReques
     const parsed = vaultConnectionListSchema.safeParse(body)
     return parsed.success ? { kind: 'ok', connections: parsed.data.connections } : { kind: 'error', code: 'invalid_response', message: null }
   }
-  /** A write to the vault, then its statuses as they are after it. */
   const write = async (request: AgentProfileHttpRequest): Promise<AccountVaultResult> => {
     const response = await send(request)
     if (response === 'signed-out') return { kind: 'signed-out' }
@@ -100,7 +89,6 @@ export function agentProfileCloudRequests(send: (request: AgentProfileHttpReques
   }
 }
 
-/** A refusal as the client reads it: the website's own error word when it gave one, else the status. */
 function failure(response: Response, parsed: ReturnType<typeof uplinkErrorBodySchema.safeParse>): SettingsRequestFailure {
   return { kind: 'error', code: parsed.success ? parsed.data.error : `http_${response.status}`, message: parsed.success ? parsed.data.message ?? null : null }
 }
@@ -119,7 +107,6 @@ export async function accountAgentProfileResult(response: Response): Promise<Acc
   return profile.success ? { kind: 'ok', profile: profile.data } : { kind: 'error', code: 'invalid_response', message: null }
 }
 
-/** The web client's adapter: an account-plane access token from the page's sign-in, at the account origin. */
 export function webAgentProfileRequests(origin: string, session: Pick<WebTokenSession, 'accessToken'>, fetchImpl: typeof fetch = fetch): AgentProfileCloudRequests {
   const cloud = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), fetch: fetchImpl })
   return agentProfileCloudRequests(async (request) => sentOf(await cloud.request(request.path, { method: request.method, body: request.body })))

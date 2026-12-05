@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * The Solus Cloud address of this device (docs/solus-cloud-address.md): the
-   * control plane that the app signs in to. A field while signed out; the
-   * address as text, with the reason, while a sign-in is held or the
-   * environment sets it. The app keeps the choice for this device and checks
-   * it; no host receives it. Absent on the web, where the control plane
-   * serves the client.
-   */
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { DEFAULT_CLOUD_ORIGIN, cloudAddressChangeRefusalText } from "@solus/contracts/cloud-address";
   import { accountStore } from "../../contexts";
@@ -17,7 +9,6 @@
 
   const address = $derived(accountStore.cloudAddress);
   const row = $derived(address ? cloudAddressRow(accountStore.state, address) : null);
-  /** What the person typed; null shows the address in effect. */
   let draft = $state<string | null>(null);
   let changeError = $state<string | null>(null);
   let isSaving = $state(false);
@@ -34,7 +25,6 @@
     } finally {
       isSaving = false;
     }
-    // Save turns inert after a change; the field keeps the keyboard.
     input?.focus();
   }
 </script>

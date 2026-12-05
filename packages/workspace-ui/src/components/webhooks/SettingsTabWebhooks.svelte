@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** Settings → Webhooks (docs/plans/webhooks.md §4): one table for the webhooks
-   *  of every connected host. A member of an organization also gets the
-   *  Organization view (§2.7). The view, the filters, and the open webhook are
-   *  the page URL. */
   import { untrack } from "svelte";
   import { Plus as PlusIcon } from "@lucide/svelte";
   import { getWorkspaceContext, serversStore } from "../../contexts";
@@ -42,14 +38,12 @@
   } from "./lib/webhooks-view";
   import { WEBHOOK_REACHES, type WebhookReach } from "@solus/contracts/webhooks";
 
-  /** The server of the Settings host scope; null for all servers (docs/plans/settings-scope.md). */
   let { scopedServerId }: { scopedServerId: string | null } = $props();
 
   const session = getWorkspaceContext();
   const view = $derived(parseWebhooksView(session.settingsWebhooksView));
 
   $effect(() => untrack(() => webhooksStore.watch()));
-  // A row names the app a `call_app` action calls.
   $effect(() => untrack(() => appsStore.watch()));
 
   function setView(patch: Partial<WebhooksView>) {
@@ -80,9 +74,7 @@
 
   const allRows = $derived(webhooksStore.rows);
   const rows = $derived(filterWebhookRows(allRows, view, scopedServerId));
-  // A host that is not ready, or that did not answer, gets one row that says so.
   const missingHosts = $derived(webhooksStore.hosts.filter((host) => (!scopedServerId || host.serverId === scopedServerId) && (!host.connected || host.status === "unavailable")));
-  // Each one shows once while the page is open, as a toast rather than a part of the list.
   const toastedHosts = new Set<string>();
   $effect(() => {
     for (const host of missingHosts) {
@@ -148,7 +140,6 @@
   <section class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-2">
       {#if organizations.length > 0}
-        <!-- The chips match the settings page's own chips (the MCP page's views). -->
         <div class="flex shrink-0 items-center gap-1" role="tablist" aria-label="Webhooks view">
           {#each SCOPE_CHOICES as choice (choice.value)}
             {@const isCurrent = scope === choice.value}

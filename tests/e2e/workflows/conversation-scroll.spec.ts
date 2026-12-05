@@ -8,8 +8,6 @@ const CONVERSATION_SCROLL = `${ACTIVE_TAB} .conversation-selectable`
 
 test.describe('Conversation scrolling', () => {
   test('sending a message returns a scrolled-up conversation to the bottom', async ({ page }) => {
-    // WHY: a locally sent message starts a new turn, so it must remain visible even
-    // when the reader had previously scrolled up to inspect older conversation.
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

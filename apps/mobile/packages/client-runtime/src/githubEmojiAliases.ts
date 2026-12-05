@@ -1,4 +1,3 @@
-// GitHub's `:alias:` emoji, one `alias emoji` pair per line, from github/gemoji db/emoji.json at
 // fadaeaf1f1a9be82b321316a6c5502e43138b2f6 (MIT, Copyright (c) 2019 GitHub, Inc.).
 export const GITHUB_EMOJI_ALIASES = `
 grinning 😀

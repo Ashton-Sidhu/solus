@@ -29,10 +29,7 @@ Scope: session schema, `db/schema/sqlite.ts`, `db/schema/postgres.ts` (remove
 the retired named exports), `pull-request-watches.ts`, `session-pull-requests.ts`,
 `prs/start-pull-request-watch.ts`, immediate watcher callers/tests that assume a
 watch may exist without a link, portable schema CHECK support only as above,
-generated SQL/snapshots/journals, schema docs. Tests: `pr-watcher.test.ts`,
-`pr-watch-rules.test.ts`, `session-pull-requests.test.ts`, new
-`pr-link-watch-state.test.ts`, consolidation test. Server paths are under
-`packages/server/src/`; tests under `tests/unit/`.
+generated SQL/snapshots/journals, schema docs.
 
 ## Steps
 
@@ -40,8 +37,7 @@ generated SQL/snapshots/journals, schema docs. Tests: `pr-watcher.test.ts`,
    branch replacement. Run current watcher, rules and link tests before edits.
 2. Add fields/index and generate the additive migration with
    `bun run db:generate --name add_pr_link_watch_state` before testing the new
-   writes. Keep the old table until its callers have moved. Create
-   `pr-link-watch-state.test.ts` now. Rewrite start as a guarded update of an existing live link,
+   writes. Keep the old table until its callers have moved. Rewrite start as a guarded update of an existing live link,
    returning the started watch. Preserve high-level outcomes for missing, settled,
    closed/merged/missing PRs. Do not create a phantom link to satisfy a low-level test.
 3. Stop clears watch fields. End/update require parent key plus generation.
@@ -54,8 +50,6 @@ generated SQL/snapshots/journals, schema docs. Tests: `pr-watcher.test.ts`,
    `bun run db:generate --name pr_link_watch_state`. No backfill. Add schema and
    behavior tests and update docs.
 
-After steps 3–5:
-`bun scripts/test-unit.ts pr-link-watch-state.test.ts pr-watcher.test.ts pr-watch-rules.test.ts session-pull-requests.test.ts data-model-consolidation.test.ts`.
 Expected: all pass. Explicit cases: old result after stop/restart/unlink changes
 zero rows; two sessions watch the same PR independently; dismissal prevents
 rediscovery; actor retained; ordinary link read uses one query without baseline

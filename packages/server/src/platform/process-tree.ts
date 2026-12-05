@@ -4,11 +4,6 @@ import { createLogger } from '../logger'
 const log = createLogger('ProcessTree', 'process-tree.ts')
 const STOP_GRACE_MS = 3_000
 
-/**
- * The process groups of `rootPid` and of every process below it, read from `ps`
- * now. This server's own group is never one of them. An agent CLI runs each shell
- * command in a group of its own, so the root's group alone misses them.
- */
 export function descendantGroups(rootPid: number): Set<number> {
   const table = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
   const groupOf = new Map<number, number>()
@@ -36,18 +31,10 @@ export function descendantGroups(rootPid: number): Set<number> {
 
 function signalGroups(groups: Set<number>, signal: NodeJS.Signals): void {
   for (const group of groups) {
-    // ESRCH: the group is already empty. EPERM: it runs as another user.
     try { process.kill(-group, signal) } catch {}
   }
 }
 
-/**
- * Ends what a child left running when it exits. Call it while `child` is alive: it
- * records the process groups of the child's tree now, because a leftover is
- * reparented when its parent exits. When the child exits, those groups get
- * SIGTERM, and SIGKILL after a grace. A process that left with `setsid` and a
- * new group after this call is not reached. POSIX only: Windows has no groups.
- */
 export function endTreeAfterExit(child: ChildProcess, graceMs = STOP_GRACE_MS): void {
   const pid = child.pid
   if (process.platform === 'win32' || pid === undefined || child.exitCode !== null || child.signalCode !== null) return

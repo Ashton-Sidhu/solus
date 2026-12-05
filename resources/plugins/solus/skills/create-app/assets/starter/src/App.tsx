@@ -30,7 +30,6 @@ export default function App() {
   )
 }
 
-/** Live while the app answers: its queries run again by themselves when its data changes. */
 function LiveStatus() {
   const notes = api.useQuery('list', { search: '' })
   const label = notes.data === undefined && notes.loading ? 'Connecting…' : notes.error ? 'Offline' : 'Live'
@@ -45,12 +44,10 @@ function LiveStatus() {
 function NotesPage() {
   const [search, setSearch] = useState('')
   const notes = api.useQuery('list', { search: search.trim() })
-  // The headline is a config field: the owner changes it on the app's Manage page.
   const config = api.useConfig()
   const composer = useRef<HTMLInputElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
 
-  // `/` goes to the search field, as in most apps with a list.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
@@ -156,7 +153,6 @@ function Composer({ inputRef }: { inputRef: RefObject<HTMLInputElement | null> }
 }
 
 function NotePage({ id }: { id: string }) {
-  // The page loads what it shows by the id in the address, so a reload works.
   const note = api.useQuery('get', { id })
   const confirm = useRef<HTMLDialogElement>(null)
   const [deleting, setDeleting] = useState(false)

@@ -27,12 +27,10 @@ export interface PrFilterOption {
   icon?: ListIcon
   avatarUrl?: string
   color?: string
-  /** Text-colour classes for the icon, when the mark has a tone of its own. */
   toneClass?: string
   count?: number
 }
 
-/** One visible row and its radio submenu in the PR Filters menu. */
 export interface PrFilterGroup {
   key: 'state' | 'involvement' | 'author' | 'labels' | 'excluded-labels' | 'draft' | 'review' | 'checks' | 'guide' | 'lens'
   label: string
@@ -43,34 +41,27 @@ export interface PrFilterGroup {
   multiple?: boolean
   selected?: string[]
   searchable?: boolean
-  /** Asks the host for choices that match what is typed in the search field. */
   search?: (query: string) => void
   options: PrFilterOption[]
   select: (value: string) => void
 }
 
-/** Whether any choice of a menu carries a mark. A menu of words alone keeps
- *  no empty leading slot, so its labels start at the menu's edge. */
 export function prFilterHasMarks(group: Pick<PrFilterGroup, 'key' | 'options'>): boolean {
   return group.options.some((option) => option.icon || option.color || option.avatarUrl || (group.key === 'author' && option.value === ''))
 }
 
-/** The state crumb's value: the open queue, one landed state, or everything. */
 export function prStateValue(statusKeys: readonly string[]): string {
   if (statusKeys.length === PR_STATUS_OPTIONS.length) return 'all'
   if (statusKeys.includes('open')) return 'open'
   return statusKeys[0] ?? 'all'
 }
 
-/** The status keys a state crumb value stands for. Open keeps drafts. */
 export function prStatusKeysFor(state: string): string[] {
   if (state === 'open') return [...OPEN_PR_STATUS_KEYS]
   if (state === 'all') return PR_STATUS_OPTIONS.map((option) => option.value)
   return [state]
 }
 
-/** The menu choices the host can narrow by, as search qualifiers. The other
- *  facets (review, checks, guide, lens, involvement) narrow loaded rows. */
 export function prMenuQualifiers(listView: Pick<PrListView, 'author' | 'label' | 'labelGroups' | 'labels' | 'excludedLabels' | 'draft'>): PrMenuQualifiers {
   return {
     labels: listView.labelGroups ?? (listView.labels ?? (listView.label ? [listView.label] : [])).map((label) => [label]),
@@ -80,14 +71,11 @@ export function prMenuQualifiers(listView: Pick<PrListView, 'author' | 'label' |
   }
 }
 
-/** The choices only loaded rows can answer, as one key: a change starts the
- *  page fill (`BoundedPageFill`) again. */
 export function prClientFilterKey(listView: PrListView): string {
   const { statusKeys, involvement, review, checks, guide, lens } = listView
   return JSON.stringify([statusKeys, involvement, review, checks, guide, lens])
 }
 
-/** Authors on the rows in view, most frequent first, behind an "Anyone" row. */
 export function prAuthorOptions(prs: readonly PullRequest[]): PrFilterOption[] {
   const authors = new Map<string, { avatarUrl: string; count: number }>()
   for (const pr of prs) {
@@ -106,7 +94,6 @@ export function prAuthorOptions(prs: readonly PullRequest[]): PrFilterOption[] {
   ]
 }
 
-/** Labels on the rows in view, most frequent first, behind an "Any" row. */
 export function prLabelOptions(prs: readonly PullRequest[]): PrFilterOption[] {
   const labels = new Map<string, { color: string; count: number }>()
   for (const pr of prs) {
@@ -127,11 +114,6 @@ export function prLabelOptions(prs: readonly PullRequest[]): PrFilterOption[] {
   ]
 }
 
-/**
- * A picker's options: the loaded rows' choices with their counts first, then
- * what the host offers beyond them. A choice the rows already have is not
- * repeated.
- */
 export function withHostChoices(
   loaded: readonly PrFilterOption[],
   host: readonly PrFilterChoice[],
@@ -154,10 +136,6 @@ const INVOLVEMENT_LABELS = {
   'review-requested': 'Review requested',
 } satisfies Record<PrListView['involvement'], string>
 
-/**
- * Every row of the Filters menu. State and Involvement lead, because they are
- * also the crumbs the header folds into once the list scrolls.
- */
 export function prFilterGroups(
   listView: PrListView,
   options: {
@@ -280,7 +258,6 @@ export function prFilterGroups(
   ]
 }
 
-/** Every Filters-menu facet back to what the list opens on: open work, anyone's. The search stays. */
 export function clearPrFilters(listView: PrListView): void {
   listView.involvement = 'all'
   listView.author = null

@@ -2,7 +2,6 @@ import type { IpcContext } from "@solus/contracts/types";
 import { resolveHostMediaUrl } from "../../../lib/host-media-url.svelte";
 import { inlineLocalImages, localImageReferences } from "@solus/contracts/html-local-images";
 
-/** The host an HTML block's local images are read from. */
 export interface HtmlImageHost {
   serverId: string;
   ctx?: IpcContext;
@@ -14,12 +13,6 @@ async function loadHostImage(host: HtmlImageHost, path: string): Promise<Blob | 
   return response.ok ? response.blob() : null;
 }
 
-/**
- * An HTML block's markup with its local images written in. Create it during
- * component setup. `html` is null while the images load, so the frame loads
- * the page once with its images rather than once without and again with them.
- * Markup with no local image, or with no host to read from, is ready at once.
- */
 export class HtmlWithLocalImages {
   private inlined = $state<{ source: string; html: string } | null>(null);
   private readonly source: () => string;

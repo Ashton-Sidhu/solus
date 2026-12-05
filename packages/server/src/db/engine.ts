@@ -1,13 +1,6 @@
 import { join } from 'node:path'
 import { solusDir } from '../platform/paths'
 
-/**
- * Which database engine this process runs on (docs/plans/cloud-service-model.md).
- * Chosen once at boot from the environment: a host runs SQLite in its data
- * directory with no configuration, the cloud runs one Postgres for every
- * instance. `SOLUS_DB` is the explicit choice; `DATABASE_URL` alone means
- * Postgres; nothing means SQLite.
- */
 export type DatabaseEngine =
   | { kind: 'sqlite'; path: string }
   | { kind: 'postgres'; url: string }

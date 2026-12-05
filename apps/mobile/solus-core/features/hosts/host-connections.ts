@@ -24,23 +24,17 @@ import { solusApiId } from '@solus/contracts/uplink'
 import { Listeners } from '../../lib/listeners'
 import type { HostRegistry } from './host-registry'
 
-/** How long a `/health` read for a host's identity may take. */
 const HEALTH_TIMEOUT_MS = 5_000
-/** Foreground lease heartbeat, matching web/desktop (`activity-lease.ts`). */
 const ACTIVITY_LEASE_HEARTBEAT_MS = 10_000
 
-/** The part of `WsTransport` this layer drives; tests pass a fake. */
 export interface HostTransport extends LinkTransport, Pick<WsTransport, 'onServerRequest' | 'frames' | 'hasUntriedSessionToken'> {
   buildSolusApi(): object
   onReset(callback: () => void): () => void
   destroy(finalStatus?: ConnectionStatus): void
 }
 
-/** A host's readiness (docs/plans/host-readiness.md) and the link counters screens key caches to. */
 export interface HostConnectionState extends HostReadinessState {
   attempt: number
-  /** Bumps on each accepted connection that did not recover the previous
-   *  server session. A cache keyed to it is stale when it changes. */
   sessionGeneration: number
 }
 
@@ -48,39 +42,27 @@ export interface HostConnectionsDeps {
   registry: HostRegistry
   preferSavedRouteOrder?: boolean
   createTransport(options: WsTransportOptions): HostTransport
-  /** An access token for this host, kept until a minute before its end; `refused` names a kept one the host refused. */
   hostAccessToken(host: KnownHost, options?: { refused?: string }): Promise<string | null>
-  /** True when the phone holds no sign-in: a directory host is then blocked until the next one. */
   isSignedOut(): boolean
-  /** The organization a dial to this host names in its handshake (ADR 0001 §6.4). */
   dialOrganizationId(host: KnownHost): string | null
-  /** The organization this device works in; it scopes record reads. */
   organizationId(): string | null
-  /** The routes of an organization's Solus API, as the account directory lists them; empty when it lists none. */
   solusApiRoutes(organizationId: string): readonly HostRoute[]
-  /** An access token for the Solus API (`kind: 'api'`); `refused` names a kept one the service refused. */
   solusApiAccessToken(options?: { refused?: string }): Promise<string | null>
   fetch: typeof fetch
   readAddress?: AddressReader
-  /** This build's version, as About shows it; diagnostics name it. */
   clientVersion: string
-  /** A fresh nonce for a host's proof (docs/plans/host-routes.md D3); Hermes has no Web Crypto, so the platform gives the bytes. */
   healthNonce?: () => string
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
 }
 
-/** One host's link (transport, supervisor, route choice, facts) and its event subscription owner. */
 export class HostConnection {
   state: HostConnectionState = { ...CHECKING_HOST, attempt: 0, sessionGeneration: 0 }
   readonly api: HostApi
   readonly events: HostEventSubscriber
   readonly transport: HostTransport
   readonly supervisor: HostSupervisor
-  /** Everything read about this host, shared by every screen (docs/plans/host-model.md). */
   readonly facts: HostFacts
-  /** The host's Solus version when it was last read. Capabilities are cleared
-   *  when the host drops; diagnostics still name the version it had. */
   hostVersion: string | null = null
   private readonly resetListeners = new Set<() => void>()
   private readonly acceptedListeners = new Set<() => void>()
@@ -102,14 +84,11 @@ export class HostConnection {
     })
   }
 
-  /** A fresh server session after a reconnect that did not recover the old one.
-   *  Watches and runtime state must be rebuilt (`recovery: 'reset'` topics). */
   onReset(listener: () => void): () => void {
     this.resetListeners.add(listener)
     return () => { this.resetListeners.delete(listener) }
   }
 
-  /** Every accepted connection: the moment queued sends may drain. */
   onAccepted(listener: () => void): () => void {
     this.acceptedListeners.add(listener)
     return () => { this.acceptedListeners.delete(listener) }
@@ -119,7 +98,6 @@ export class HostConnection {
     for (const listener of Array.from(this.acceptedListeners)) listener()
   }
 
-  /** The link's state as screens read it. */
   syncState(): void {
     const readiness = this.link.readiness
     this.state = {
@@ -148,7 +126,6 @@ export class HostConnections {
   private readonly connections = new Map<string, HostConnection>()
   private readonly pairingInProgress = new Set<string>()
   private readonly idleStates = new Map<string, HostConnectionState>()
-  /** The last diagnostics read per host, so a screen that reads them on each change sees the same object. */
   private readonly lastDiagnostics = new Map<string, HostDiagnostics>()
   readonly changes = new Listeners()
   private pairingsRevisionValue = 0
@@ -157,12 +134,10 @@ export class HostConnections {
   pairingsRevision = (): number => this.pairingsRevisionValue
   private hiddenAt: number | null = null
   private activityLeaseTimer: ReturnType<typeof setInterval> | null = null
-  /** Introduces the hosts this phone owns to each other (docs/plans/host-reach.md §4). */
   private readonly introducer = new HostIntroducer(() => this.ownedHosts())
 
   constructor(private readonly deps: HostConnectionsDeps) {
     deps.registry.onHostRemoved((hostId) => this.dispose(hostId))
-    // A host that refused this phone dials again once the phone holds a token it has not refused.
     deps.registry.changes.subscribe(() => {
       for (const connection of this.connections.values()) {
         if (connection.transport.hasUntriedSessionToken()) connection.link.dialNow()
@@ -170,8 +145,6 @@ export class HostConnections {
     })
   }
 
-  /** The host's connection, dialed on first use. Null while a managed host's
-   *  compute is not ready or the host has no route yet: its readiness then says why. */
   connection(hostId: string): HostConnection | null {
     const existing = this.connections.get(hostId)
     if (existing) return existing
@@ -181,16 +154,13 @@ export class HostConnections {
     if (awaitsManagedCompute(host.uplink) || !route) return this.idle(hostId, undialedReadiness(host))
     this.idleStates.delete(hostId)
 
-    // Set once the link exists; the callbacks below run later.
     let connection: HostConnection | null = null
-    // Each dial reads this phone's session token for the host; a host it holds none for is dialed with a grant.
     const transport = this.deps.createTransport({
       serverUrl: route.url,
       serverId: host.id,
       sessionToken: () => this.deps.registry.credential(host.id),
       grants: { acquire: (options) => this.deps.hostAccessToken(this.deps.registry.host(host.id) ?? host, options), isSignedOut: () => this.deps.isSignedOut() },
       dialOrganizationId: () => this.deps.dialOrganizationId(this.deps.registry.host(host.id) ?? host),
-      // A paired host the account also lists is shown the signed-in person's token, so it keeps their delegation (ADR 0001 §6 item 5).
       accountToken: () => this.deps.hostAccessToken(this.deps.registry.host(host.id) ?? host),
       onSessionTokenRefreshed: (sessionToken, previous) => this.deps.registry.updateCredential(host.id, previous, sessionToken),
       verifyConnectedHost: () => this.verifyIdentity(host.id, connection?.transport.serverUrl ?? route.url),
@@ -232,7 +202,6 @@ export class HostConnections {
           this.introducer.run()
           connection.pairings?.refresh()
         }
-        // A refused host may have a newer owner pairing to follow; the follower pairs at most once for each.
         if (outcome.kind === 'auth-blocked') {
           for (const source of this.connections.values()) {
             if (source.link.readiness === 'ready') void source.pairings?.refresh()
@@ -259,7 +228,6 @@ export class HostConnections {
       fetchImpl: this.deps.fetch,
       healthNonce: this.deps.healthNonce,
     })
-    // Whether the host is still setting this person up is in its server info (docs/plans/member-isolation.md §8.1).
     created.facts.subscribe((key) => {
       if (key === 'serverInfo') {
         this.changes.notify()
@@ -276,12 +244,6 @@ export class HostConnections {
     return created
   }
 
-  /**
-   * The connection to an organization's Solus API, keyed `workspace:<organizationId>`,
-   * dialed on first use through its tunnel route (docs/plans/workspace-and-machines.md §3).
-   * It is not a host: it has no registry entry and no saved identity, and the grant
-   * names it. Null while the account directory lists no route for the organization.
-   */
   solusApi(organizationId: string): HostConnection | null {
     const serviceId = solusApiId(organizationId)
     const existing = this.connections.get(serviceId)
@@ -303,7 +265,6 @@ export class HostConnections {
       transport,
       api: asHostApi(transport.buildSolusApi()),
       routes,
-      // The grant is minted for this service only: any route that answers `/health` may carry it.
       answersAsHost: async (url, signal) => !!(await readHostHealth(this.deps.fetch, url, signal)),
       onReadinessChange: () => {
         if (!connection) return
@@ -325,7 +286,6 @@ export class HostConnections {
     return created
   }
 
-  /** Checks a typed address as a route to the host (`checkRouteToAdd`) and saves it. Answers why not, or null when it is saved. */
   async addRoute(hostId: string, address: string): Promise<NewRouteRefusal | null> {
     const host = this.deps.registry.host(hostId)
     if (!host) return null
@@ -353,17 +313,14 @@ export class HostConnections {
     this.connections.get(hostId)?.link.followRoutes()
   }
 
-  /** The address the host's link is aimed at; null when it has no link yet. */
   dialedUrl(hostId: string): string | null {
     return this.connections.get(hostId)?.transport.serverUrl ?? null
   }
 
-  /** The hosts this phone is connected to now. */
   readyConnections(): HostConnection[] {
     return [...this.connections.values()].filter((connection) => connection.state.readiness === 'ready')
   }
 
-  /** The hosts this phone owns, with the machines each one paired (docs/host-pairing.md). */
   pairingHolders(): readonly PairingHolder[] {
     return this.holders ??= this.readyConnections().flatMap((connection) => {
       const info = connection.facts.value('serverInfo')
@@ -394,12 +351,10 @@ export class HostConnections {
     this.pairingsChanged.notify()
   }
 
-  /** Stop host-owned connections before removing this client's pairing. */
   async forgetHost(installationId: string, routes: readonly HostRoute[]): Promise<void> {
     await forgetHostConnections(installationId, routes, await this.ownedHosts())
   }
 
-  /** The connected hosts where this phone is the local owner. */
   private async ownedHosts(): Promise<HostConnectionOwner[]> {
     const connected = this.readyConnections()
     const hosts = await Promise.all(connected.map(async (connection): Promise<HostConnectionOwner | null> => {
@@ -410,7 +365,6 @@ export class HostConnections {
     return hosts.filter((host): host is HostConnectionOwner => host !== null)
   }
 
-  /** The connected host is still making this person's Linux user and folders (docs/plans/member-isolation.md §8.1). */
   isPreparing(hostId: string): boolean {
     const connection = this.connections.get(hostId)
     if (connection?.state.readiness !== 'ready') return false
@@ -419,11 +373,6 @@ export class HostConnections {
     return fact.state === 'ready' && fact.value.memberWorkspace === 'preparing'
   }
 
-  /**
-   * Whether this phone holds a permission on the host, as desktop's
-   * `HostStanding` answers: the owner's standing until the host answers, so
-   * an owner's controls do not flicker on (docs/plans/permissions.md §4).
-   */
   may(hostId: string, permission: Permission): boolean {
     const connection = this.connections.get(hostId)
     if (!connection) return true
@@ -431,32 +380,22 @@ export class HostConnections {
     return serverInfoAllows(connection.facts.get('serverInfo'), permission)
   }
 
-  /** The host's link state; null before it is first dialed. */
   state(hostId: string): HostConnectionState | null {
     return this.connections.get(hostId)?.state ?? this.idleStates.get(hostId) ?? null
   }
 
-  /** Whether this phone can do work on the host now (docs/plans/host-readiness.md).
-   *  A host the registry no longer holds is `gone`; one with no link yet reads
-   *  its managed state and routes. */
   readiness(hostId: string): HostReadinessState {
     const host = this.deps.registry.host(hostId)
     if (!host) return GONE_HOST
     return this.connections.get(hostId)?.state ?? undialedReadiness(host)
   }
 
-  /**
-   * Why the host is not ready, for the screen and for a support message
-   * (docs/plans/host-readiness.md). It reads the link and never dials. The same
-   * object comes back until one of its values changes.
-   */
   diagnostics(hostId: string): HostDiagnostics {
     const host = this.deps.registry.host(hostId)
     const connection = this.connections.get(hostId)
     const next: HostDiagnostics = {
       hostId: host?.uplink?.hostId ?? hostId,
       label: host?.label ?? 'This host',
-      // A directory host has its own id; a paired host's id is its installation id.
       installationId: host?.uplink ? host.id : null,
       state: this.readiness(hostId),
       dialedUrl: connection?.transport.serverUrl ?? null,
@@ -473,16 +412,13 @@ export class HostConnections {
     return next
   }
 
-  /** Reads the way to a host once, so its diagnosis can name a stage. `changes` tells when it ends. */
   checkConnection(hostId: string): void {
     void this.connections.get(hostId)?.link.checkConnection()
   }
 
-  /** A user retry: the ladder resets and the host is dialed now. */
   retry(hostId: string): void {
     const connection = this.connections.get(hostId)
     if (connection?.state.refusedReason === 'auth') {
-      // An auth block needs a new transport: the old one refuses every call.
       this.dispose(hostId)
       this.connection(hostId)
       return
@@ -491,20 +427,16 @@ export class HostConnections {
     else this.connection(hostId)
   }
 
-  /** False from `suspend` until `resume`: the app is in the background. */
   get inForeground(): boolean {
     return this.hiddenAt === null
   }
 
-  /** The app left the foreground. */
   suspend(now: number): void {
     this.hiddenAt = now
     this.stopActivityLease()
     this.sendActivityLeases(false)
   }
 
-  /** The app returned. A long suspension is a resume: the socket did not
-   *  survive it, so every host is probed or dialed now. */
   resume(now: number): void {
     const suspendedMs = this.hiddenAt === null ? 0 : now - this.hiddenAt
     this.hiddenAt = null
@@ -516,7 +448,6 @@ export class HostConnections {
   private ensureActivityLease(): void {
     if (this.activityLeaseTimer !== null || !this.inForeground || this.connections.size === 0) return
     const timer = setInterval(() => this.sendActivityLeases(true), ACTIVITY_LEASE_HEARTBEAT_MS)
-    // SAFETY: Node timers expose `unref()` while browser/Hermes numeric timer handles do not.
     if (timer && 'unref' in Object(timer)) (timer as { unref?: () => void }).unref?.()
     this.activityLeaseTimer = timer
   }
@@ -565,8 +496,6 @@ export class HostConnections {
     return null
   }
 
-  /** Whether `url` answers `/health` as this saved host. No credential is sent. */
-  /** Whether `url` answers as the saved host, with its proof when the route needs one. No credential is sent. */
   private async answersAsHost(hostId: string, url: string, signal: AbortSignal): Promise<boolean> {
     const host = this.deps.registry.host(hostId)
     if (!host) return false
@@ -574,7 +503,6 @@ export class HostConnections {
     return answersAsSavedHost(this.deps.fetch, route, savedIdentity(host), signal, this.deps.healthNonce)
   }
 
-  /** The proof a dial on `url` needs before its credential goes; null when the route needs none. */
   private routeProof(hostId: string, url: string): Promise<boolean> | null {
     const host = this.deps.registry.host(hostId)
     const route = host?.routes.find((candidate) => candidate.url === url) ?? { url }
@@ -582,8 +510,6 @@ export class HostConnections {
     return host ? answersAsSavedHost(this.deps.fetch, route, savedIdentity(host), AbortSignal.timeout(ROUTE_CHECK_TIMEOUT_MS), this.deps.healthNonce) : Promise.resolve(false)
   }
 
-  /** A socket that answers must be the host we saved. Only a successful health
-   *  read can reject it; a transient failure does not. */
   private async verifyIdentity(hostId: string, url: string): Promise<boolean> {
     const host = this.deps.registry.host(hostId)
     const health = host ? await readHostHealth(this.deps.fetch, url, AbortSignal.timeout(HEALTH_TIMEOUT_MS)) : null
@@ -600,16 +526,9 @@ function connectionCheckOf(connection: HostConnection | undefined): Pick<HostDia
   return { connectionCheck: connection?.link.connectionCheck ?? null, isCheckingConnection: connection?.link.isCheckingConnection ?? false }
 }
 
-// Shared objects, so a screen that reads readiness on each change sees the same value.
 const NOT_RUNNING: HostReadinessState = { readiness: 'unreachable', away: true, unreachableReason: 'not-running', refusedReason: null, lastSeenAt: null }
 const NO_ADDRESS: HostReadinessState = { readiness: 'unreachable', away: true, unreachableReason: 'no-address', refusedReason: null, lastSeenAt: null }
 
-/**
- * A host with no link: a managed host Solus Cloud has not made ready is
- * `checking` while it is set up or started, `unreachable` while it must be
- * started, and `gone` while it is deleted. A host with no route has no address.
- * Any other host is about to be dialed.
- */
 function undialedReadiness(host: KnownHost): HostReadinessState {
   if (awaitsManagedCompute(host.uplink)) {
     const lifecycle = host.uplink?.managedState
@@ -619,11 +538,9 @@ function undialedReadiness(host: KnownHost): HostReadinessState {
   return dialableRoutes(routesForMachine(host.routes, host.uplink?.kind), '', null, dialChoicesOf(host)).length ? CHECKING_HOST : NO_ADDRESS
 }
 
-/** Whether a host's server info grants a permission; the owner's standing until it answers. */
 export function serverInfoAllows(fact: HostFact<Pick<ConnectionsServerInfo, 'permissions' | 'principal'>>, permission: Permission): boolean {
   if (fact.state !== 'ready') return true
   if (Array.isArray(fact.value.permissions)) return permissionsAllow(fact.value.permissions, permission)
-  // A host that sends no permissions gives a local owner's standing to its local owner only.
   return fact.value.principal === 'local-owner'
 }
 

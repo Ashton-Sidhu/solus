@@ -23,7 +23,6 @@ export interface GitHubRestResponse {
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly body: string;
   readonly truncated: boolean;
-  /** Invalid UTF-8 indicates a binary raw file. */
   readonly invalidUtf8: boolean;
 }
 
@@ -31,17 +30,12 @@ export interface GitHubRestInput {
   readonly host: string;
   readonly operation: string;
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Relative to the API root, including query string. */
   readonly path: string;
   readonly body?: unknown;
-  /** Defaults to `application/vnd.github+json`. */
   readonly accept?: string;
-  /** Revalidate cached answers; 304 returns successfully without spending quota. */
   readonly ifNoneMatch?: string;
   readonly maxResponseBytes?: number;
-  /** Defaults to 30 seconds; a whole pull request's patch may need longer. */
   readonly timeout?: Duration.Input;
-  /** Overrides `SourceControlRateLimit.Interactive` for this one request. */
   readonly allowReserve?: boolean;
 }
 
@@ -93,7 +87,6 @@ function restErrorMessages(body: string): ReadonlyArray<string> | undefined {
   });
 }
 
-/** Accept 304 only for cache revalidation. */
 function classify(input: {
   readonly answer: GitHubRestResponse;
   readonly acceptNotModified: boolean;
@@ -111,7 +104,6 @@ function classify(input: {
   return { _tag: "Failed", messages: restErrorMessages(body), ...meta };
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
@@ -126,7 +118,6 @@ export const make = Effect.gen(function* () {
     readonly acceptNotModified: boolean;
   }) {
     const host = normalizeHost(input.host);
-    // Query strings can expose SHAs or branches in traces.
     yield* Effect.annotateCurrentSpan({
       "github.kind": "rest",
       "http.request.method": input.request.method,
@@ -136,7 +127,6 @@ export const make = Effect.gen(function* () {
       {
         host,
         operation: input.operation,
-        // All current paths spend `core`; search would need a different resource.
         resource: "core",
         allowReserve: input.allowReserve,
         timeout: input.timeout,
@@ -146,7 +136,6 @@ export const make = Effect.gen(function* () {
           const response: HttpClientResponse.HttpClientResponse = yield* httpClient
             .execute(input.request.pipe(HttpClientRequest.setHeaders(headers)))
             .pipe(
-              // Client spans expose SHAs and branches through url.full/url.query.
               Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
             );
           const collected = yield* collectUint8StreamText({
@@ -219,11 +208,6 @@ export const layer = Layer.effect(GitHubRest, make).pipe(
   Layer.provideMerge(GitHubRequestPolicy.layer),
 );
 
-/**
- * REST and the request policy, with the credential and quota reserve the policy reads through.
- * Built once, so every GitHub reader shares one view of each quota per host. The rate-limit pause
- * comes from the server, which every host's change request reads share.
- */
 export const layerWithDependencies = layer.pipe(
   Layer.provideMerge(GitHubCredentials.layer),
   Layer.provideMerge(GitHubAppSignIn.layer),

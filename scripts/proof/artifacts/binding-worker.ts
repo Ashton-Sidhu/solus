@@ -23,7 +23,6 @@ export default {
     if (url.pathname === '/revocation' && request.method === 'POST') {
       const token = await repo.createToken('read', 900)
       const revoked = await repo.revokeToken(token.plaintext)
-      // Only a synthetic repo-scoped token travels to the proof client, never to a report.
       return Response.json({ revoked, token: token.plaintext })
     }
     return new Response('Missing', { status: 404 })

@@ -4,7 +4,6 @@ import { AppText } from "../components/ui/AppText";
 import { cn } from "../lib/cn";
 import type { AtlassianCliAction } from "./use-atlassian-cli";
 
-/** The one request of the setup that the host did not answer yet. */
 export type SetupBusy = AtlassianCliAction["action"] | "remove" | null;
 
 export function Waiting(props: { readonly text: string }) {
@@ -16,7 +15,6 @@ export function Waiting(props: { readonly text: string }) {
   );
 }
 
-/** A link below the content of a step. */
 export function TextButton(props: {
   readonly label: string;
   readonly disabled?: boolean;

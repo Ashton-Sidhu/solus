@@ -29,7 +29,6 @@ export function attachmentUploadError(cause: unknown): AttachmentUploadError {
 }
 
 export type AttachmentUploadStatus =
-  /** `retrying` marks an upload started again after it failed. */
   | { readonly status: "uploading"; readonly progress: number; readonly retrying?: true }
   | { readonly status: "ready" }
   | { readonly status: "failed"; readonly reason: string };
@@ -37,7 +36,6 @@ export type AttachmentUploadStatus =
 const uploading = (progress: number, retry: boolean): AttachmentUploadStatus =>
   retry ? { status: "uploading", progress, retrying: true } : { status: "uploading", progress };
 
-/** Equal by id; the request and retry flag only matter when starting a transfer. */
 class UploadKey<Request> implements Equal.Equal {
   readonly id: string;
   readonly request: Request | null;
@@ -55,22 +53,14 @@ class UploadKey<Request> implements Equal.Equal {
   }
 }
 
-/**
- * Every upload of an attachment, shared by key. Holders keep an upload running, and anyone who
- * needs its result joins the running upload instead of starting another. An upload is
- * interrupted once nothing holds it.
- */
 export function createAttachmentUploadRegistry<Request>(options: {
   readonly key: (request: Request) => string;
   readonly environmentId: (request: Request) => EnvironmentId;
-  /** Uploads running at once against one environment; the rest wait their turn. */
   readonly concurrencyPerEnvironment: number;
-  /** Uploads one attachment and returns its uploaded id; interrupting it cancels the transfer. */
   readonly upload: (
     request: Request,
     reportProgress: (progress: number) => void,
   ) => Effect.Effect<string, AttachmentUploadError>;
-  /** Saves a finished upload's id; the upload is ready once this succeeds. */
   readonly onUploaded?: (
     request: Request,
     uploadedId: string,
@@ -105,8 +95,6 @@ export function createAttachmentUploadRegistry<Request>(options: {
     return semaphore;
   };
   const running = new Map<string, Fiber.Fiber<string, AttachmentUploadError>>();
-  // The entry that owns each key's status: an invalidated entry finishing or closing late must
-  // not overwrite or clear the status of the entry that replaced it.
   const owners = new Map<string, object>();
   const setOwnStatus = (owner: object, key: string, status: AttachmentUploadStatus | undefined) => {
     if (owners.get(key) === owner) setStatus(key, status);
@@ -149,7 +137,6 @@ export function createAttachmentUploadRegistry<Request>(options: {
               if (owners.get(key.id) === owner) owners.delete(key.id);
             }),
           );
-          // Starts in the holder's call, so an upload begins as soon as something holds it.
           const fiber = yield* Effect.forkScoped(transfer(key, owner), {
             startImmediately: true,
           });
@@ -191,12 +178,10 @@ export function createAttachmentUploadRegistry<Request>(options: {
     }
   }
 
-  /** Drops a failed upload so the next holder starts it again. */
   function invalidate(key: string) {
     Effect.runSync(RcMap.invalidate(uploads, new UploadKey<Request>(key, null)));
   }
 
-  /** Drops the key's upload and replaces it if `sync` holds it. */
   function restart(key: string) {
     const retry = statuses[key]?.status === "failed";
     invalidate(key);
@@ -206,20 +191,14 @@ export function createAttachmentUploadRegistry<Request>(options: {
   }
 
   return {
-    /** Keeps the request's upload running until the returned release is called. */
     hold(request: Request): () => void {
       return holdUpload(new UploadKey(options.key(request), request));
     },
-    /** Holds exactly these uploads; anything no longer requested and held nowhere else stops. */
     sync(requests: ReadonlyArray<Request>) {
       syncUploads(requests);
     },
     invalidate,
     restart,
-    /**
-     * Uploads the request, joining its running or finished upload. A failed one starts again,
-     * so a retrying send never just rejoins the failure.
-     */
     upload(request: Request): Effect.Effect<string, AttachmentUploadError> {
       return Effect.suspend(() => {
         if (disposed) return Effect.fail(attachmentUploadError(new Error("Upload cancelled.")));
@@ -232,11 +211,9 @@ export function createAttachmentUploadRegistry<Request>(options: {
         );
       });
     },
-    /** Starts a failed upload that `sync` holds again. */
     retry(key: string) {
       if (statuses[key]?.status === "failed") restart(key);
     },
-    /** The key's running upload, to await it without holding it. */
     current(key: string): Fiber.Fiber<string, AttachmentUploadError> | undefined {
       return running.get(key);
     },

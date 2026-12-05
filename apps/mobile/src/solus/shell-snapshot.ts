@@ -48,8 +48,7 @@ function byHost<T extends { readonly environmentId: EnvironmentId }>(values: rea
 const projects = Atom.make((get) => get(directory).projects).pipe(Atom.map(byHost<EnvironmentProject>));
 const threads = Atom.make((get) => get(directory).threads).pipe(Atom.map(byHost<ShellDirectory["threads"][number]>));
 
-// The selectors share each host's snapshot. A change on another host keeps
-// the same source arrays, so a point read does not rebuild that host's index.
+
 export const hostShellSnapshot = Atom.family((hostId: EnvironmentId) => {
   let previous: OrchestrationV2ShellSnapshot | undefined;
   return Atom.make((get): OrchestrationV2ShellSnapshot => {

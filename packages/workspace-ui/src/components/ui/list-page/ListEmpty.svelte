@@ -1,9 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** A filter miss: a quiet statement where the rows would be, with the way
-   *  back out. No panel and no fill, so it reads as the list saying it is
-   *  empty rather than as a box placed on the page. */
   interface Props {
     title: string;
     children?: Snippet;

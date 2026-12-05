@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** The lines under a managed setting: which organizations lock it on this host (plans/030 §7). */
   import { Lock } from "@lucide/svelte";
   import OpenPolicyLink from "./OpenPolicyLink.svelte";
   import type { ManagedSettingNote } from "./lib/managed-setting-note";

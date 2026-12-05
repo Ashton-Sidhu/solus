@@ -30,24 +30,15 @@
 
   interface Props {
     preview: PreviewExtraction | null;
-    /** A search hit and its neighbours. The hit is shown between the
-     *  transcript's ends when the row was found by its words: the reader
-     *  searched for a passage, so the pane reads the opening prompt, the
-     *  passage, and the last reply. */
     hitWindow?: HitWindow | null;
     additionalMatches?: readonly SessionSearchHit[];
     loading: boolean;
     title?: string;
     byline?: string;
     timeAgo?: string | null;
-    /** The picker's live search term. The row only shows a truncated title, so
-     *  a query can match deep in the first message with nothing marked in the
-     *  list — the preview is where that match becomes visible. Every word is
-     *  marked on its own, the rule the list matched by. */
     query?: string;
     onContinue?: () => void;
     attention?: AttentionState;
-    /** The agent activity and the host's reach, for a live state mark. */
     live?: LiveMarkFacts;
   }
   let {
@@ -96,7 +87,6 @@
   {/each}
 {/snippet}
 
-<!-- The opening prompt, as the reader typed it. -->
 {#snippet openingPrompt(message: BoundedPreviewMessage)}
   <div class="flex justify-end pb-1.5 pt-3">
     <div
@@ -112,7 +102,6 @@
   </div>
 {/snippet}
 
-<!-- The passage the words were found in, marked, in the voice that said it. -->
 {#snippet hitPassage(message: HitWindowMessage)}
   {#if message.role === "user"}
     <div class="flex justify-end pb-1.5 pt-1.5">
@@ -200,10 +189,6 @@
       <Skeleton class="ml-auto h-8 w-[48%] rounded-2xl" />
     </div>
   {:else}
-    <!-- The opening prompt, then the passage the words were found in when the
-         row was found by them, then the last reply, each part under a rule.
-         The words are marked, so the eye lands on the reason this session is
-         listed. -->
     <div class="flex flex-1 flex-col overflow-y-auto px-[1.125rem] pb-4 pt-0.5">
       {#if parts.opening}
         {@render openingPrompt(parts.opening)}

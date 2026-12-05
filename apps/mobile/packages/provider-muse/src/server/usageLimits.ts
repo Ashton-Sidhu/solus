@@ -6,7 +6,6 @@ import { LATEST_DATE_MS, type MuseSubscriptionUsage } from "./protocol.ts";
 
 const isoMillis = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
-/** Muse's account-wide report as Limits windows, with its tier as the plan. */
 export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLimitsReport {
   const tier = usage.tier.trim();
   return {
@@ -33,7 +32,6 @@ export function museUsageToLimits(usage: MuseSubscriptionUsage): ProviderUsageLi
   };
 }
 
-/** Credential proxies may omit error.quota from 429 refusals; inspect text too. */
 export function isMuseUsageLimitFailure(message: string | undefined): boolean {
   return message !== undefined && /\b429\b/.test(message) && /quota|usage limit/i.test(message);
 }
@@ -41,7 +39,6 @@ export function isMuseUsageLimitFailure(message: string | undefined): boolean {
 const NAMED_RESET =
   /\bresets at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
 
-/** Resume only after all exhausted windows reset; use the latest future reset from quota, refusal, or usage. */
 export function museUsageLimitResetAt(
   usage: MuseSubscriptionUsage | undefined,
   nowMs: number,

@@ -6,22 +6,11 @@
   ).matches;
 
   interface Props {
-    /** 13px in the sidebar's margin, 12px on a session row — the same box as
-     *  the status glyphs beside it, so the column stays aligned. */
     size?: number;
   }
   let { size = 13 }: Props = $props();
 </script>
 
-<!--
-  A dashed ring for finished work you have not read yet. Finished work wants
-  you, so it takes terracotta like the other marks that want you; the broken
-  outline separates it from the solid glyphs of a question or a plan.
-
-  It sits in the same margin column as the glyphs, and like them it is exempt
-  from the list's focus falloff, so it holds at full contrast on a row that has
-  otherwise stepped back.
--->
 <span
   class="flex shrink-0 items-center justify-center text-(--primary)"
   style:width="{size}px"

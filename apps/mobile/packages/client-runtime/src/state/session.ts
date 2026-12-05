@@ -33,7 +33,6 @@ import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
 
-/** @public Required to name the error in consumers' inferred session results. */
 export class SessionHttpClientUnavailable extends Schema.TaggedError<SessionHttpClientUnavailable>()(
   "SessionHttpClientUnavailable",
   {},
@@ -69,10 +68,6 @@ const isSessionResponse = Schema.is(AuthSessionState);
 const isUndeclaredStatusError = Schema.is(RemoteEnvironmentAuthUndeclaredStatusError);
 const isAuthFetchError = Schema.is(RemoteEnvironmentAuthFetchError);
 
-/**
- * True only when the host said no: its session lacks the scope, or it rejected the credential.
- * A lookup that is still pending or failed on the network is not a denial.
- */
 export function sessionDeniesScope(
   result: AsyncResult.AsyncResult<AuthSessionState, unknown>,
   scope: AuthEnvironmentScope,
@@ -86,7 +81,6 @@ function isSessionRejection(cause: Cause.Cause<unknown>): boolean {
   if (isUndeclaredStatusError(error)) {
     return error.status === 401 || error.status === 403;
   }
-  // A twice-rejected relay credential arrives wrapping the `authenticated: false` response.
   if (isAuthFetchError(error)) return isSessionResponse(error.cause);
   return isSessionRejectionError(error);
 }
@@ -111,10 +105,8 @@ export const fetchEnvironmentSessionState = Effect.fn(
       url: (urls) => urls.session(),
       timeoutMs,
       request: ({ client, headers }) => client.session({ headers }),
-      // This endpoint returns 200 with authenticated:false for expired credentials.
       isUnauthorizedResponse: (response) => !response.authenticated,
     }).pipe(
-      // A timeout says nothing about grants; failing would show a busy host as read-only.
       Effect.catchTags({
         RemoteEnvironmentAuthTimeoutError: (error) => {
           const nextTimeoutMs = Math.min(timeoutMs * 2, MAX_SESSION_STATE_TIMEOUT_MS);
@@ -151,9 +143,6 @@ function makeEnvironmentSessionAtoms<R, E>(
     ),
   );
 
-  // This is only the bootstrap config captured when a transport session is
-  // established. Consumers that need current provider/settings state must use
-  // createServerEnvironmentAtoms(...).configValueAtom instead.
   const initialConfigValueAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ServerConfig | null =>
       pipe(
@@ -207,8 +196,6 @@ function makeEnvironmentSessionAtoms<R, E>(
     return runtime
       .atom((get) => {
         const prepared = Option.getOrNull(get(preparedConnectionValueAtom(environmentId)));
-        // Each established connection fetches anew, and a failure retries while it stays up,
-        // so a fetch that failed mid-reconnect cannot outlive the socket that recovered.
         const connection = AsyncResult.getOrElse(get(transportSessionAtom(environmentId)), () =>
           Option.none(),
         );

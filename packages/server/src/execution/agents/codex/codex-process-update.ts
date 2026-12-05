@@ -7,7 +7,6 @@ export type CodexReleaseUpdate = {
   progress(phase: 'waiting' | 'switching'): void
 } & ({ inPlace: true } | { inPlace?: false; restore(): Promise<void> })
 
-/** Switches a host installation without closing a process that still owns work. */
 export class CodexProcessUpdate {
   private readonly lifetime = new AbortController()
   private readonly held = new Set<CodexAppServerClient>()
@@ -47,8 +46,6 @@ export class CodexProcessUpdate {
     try {
       update.progress('switching')
       if (update.inPlace) {
-        // Windows keeps the running executable open. Stop these idle processes
-        // before npm replaces the file and hold new requests until it is ready.
         try {
           checkOutcomes(await Promise.allSettled(running.map((client) => client.stopForUpdate())))
           signal.throwIfAborted()

@@ -1,13 +1,8 @@
-// A small stdio MCP server that tests own (docs/plans/mcp-first-class.md §7.10).
-// It speaks newline-delimited JSON-RPC on standard input and output.
-//
-//   --era modern|legacy   modern answers `server/discover`; legacy refuses it and needs `initialize`
-//   --starts <file>       appends this process's PID to <file> once at each start
-//   --stderr-env <name>   writes the value of <name> to standard error at start
-//   --tools <a,b>         the tool names it lists (default echo,env,cwd,crash)
-//
-// Tools: `echo` answers its text, `env` the value of one variable (or "(unset)"),
-// `cwd` the working directory, and `crash` ends the process without an answer.
+
+
+
+
+
 import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
@@ -30,12 +25,10 @@ function send(message) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
 }
 
-/** A modern result says it is complete; a legacy one has no `resultType`. */
 function result(id, body) {
   send({ id, result: era === 'modern' ? { resultType: 'complete', ...body } : body })
 }
 
-/** A modern list is cacheable: it names how long and for whom. */
 function listResult(id, body) {
   result(id, era === 'modern' ? { ttlMs: 60_000, cacheScope: 'private', ...body } : body)
 }
@@ -72,5 +65,4 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       return send({ id: message.id, error: { code: -32601, message: 'Method not found' } })
   }
 })
-// End-of-file on standard input: the host stopped or crashed, so this process stops by itself.
 process.stdin.on('end', () => process.exit(0))

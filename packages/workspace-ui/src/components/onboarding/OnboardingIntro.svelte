@@ -1,13 +1,4 @@
 <script lang="ts">
-  /**
-   * The Draw intro, on the desktop's first launch and on the web at a Solus
-   * Cloud origin until onboarding is done (docs/plans/one-page-onboarding.md
-   * decision 8). It starts as the loading screen, in the loading mark's own
-   * cycle, and flows from it into the lockup ("Solus" and its line), then into
-   * the page (`playIntro`). It lies over the page, which is already laid out
-   * behind it. Any key or click ends it (the page handles keys); reduced motion
-   * never shows it.
-   */
   import { onMount } from "svelte";
   import { LOADING_MARK } from "../../lib/boot-splash";
   import { keepLoadingMarkInPhase } from "../../lib/loading-mark";
@@ -22,7 +13,6 @@
 
   onMount(() => {
     if (!cover || !mark || !word || !line) return;
-    // First the loading screen's cycle, so the intro goes on from the frame it showed.
     keepLoadingMarkInPhase(mark);
     const playing = new AbortController();
     void playIntro({ cover, mark, word, line }, playing.signal).then((hasEnded) => {
@@ -40,7 +30,6 @@
   onclick={onend}
 >
   <div class="flex items-center gap-4">
-    <!-- The loading mark, which keeps its own colours, as `WorkspaceMark` does. -->
     <span bind:this={mark} class="size-14 shrink-0 *:size-full">{@html LOADING_MARK}</span>
     <span bind:this={word} class="text-[48px] leading-13 font-semibold tracking-[-0.035em] text-(--solus-text-primary) opacity-0">Solus</span>
   </div>

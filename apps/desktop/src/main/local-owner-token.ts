@@ -5,34 +5,18 @@ import type { AccountCipher } from './account/account-store'
 
 const log = createLogger('main', 'local-owner-token')
 
-/** A local token older than this is signed again with the same device id. */
 const REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface LocalOwnerTokenDeps {
-  /** The token, encrypted with the OS keychain (`safeStorage`). */
   file: string
-  /** The plaintext file of earlier versions: removed unread. */
   legacyFile: string
   cipher: AccountCipher
-  /** A new host session token for this window, labelled as this machine. */
   issue: () => string
-  /** The token's issue time, or null when this host does not accept it. */
   issuedAt: (token: string) => number | null
   refresh: (token: string) => string | null
   now: () => number
 }
 
-/**
- * The window's credential for its own host (docs/adr/0001-standard-authentication.md
- * stage 6). The window and the host run on one machine, in one app, so the window is
- * this machine's owner (`local-owner`) whether or not anyone is signed in: it works
- * offline and before the host is linked. It is a host session token, and it carries
- * no account. Account access comes only from main's own sign-in, which presents its
- * token to the host (`account/local-host-client.ts`).
- *
- * The token is kept encrypted with the keychain, so the window keeps one device id
- * across restarts. With no keychain it is kept in memory only, never in plaintext.
- */
 export class LocalOwnerToken {
   private token: string | null = null
 
@@ -40,7 +24,6 @@ export class LocalOwnerToken {
     if (existsSync(deps.legacyFile)) rmSync(deps.legacyFile, { force: true })
   }
 
-  /** A token this host accepts now: the one held, then the one stored, then a new one. */
   current(): string {
     const held = this.token ? this.accepted(this.token) : null
     if (held) return held
@@ -50,7 +33,6 @@ export class LocalOwnerToken {
     return this.keep(this.deps.issue())
   }
 
-  /** The token, signed again when it is old; null when the host does not accept it. */
   private accepted(token: string): string | null {
     const issuedAt = this.deps.issuedAt(token)
     if (issuedAt === null) return null

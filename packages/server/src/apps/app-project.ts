@@ -5,13 +5,7 @@ import { z } from 'zod'
 import { appIconProblem } from './app-icon'
 import type { AppFile } from './app-repository'
 
-/**
- * An app project as the host reads it (docs/plans/apps.md §3): its own files,
- * which a save commits as a revision; where it came from (`.solus/app.json`);
- * and the build that the bundler wrote into `dist/app/` of a build folder.
- */
 
-/** Where a build is in a project. */
 export const APP_BUILD_FOLDER = 'dist/app'
 export const DESCRIPTOR_FILE = 'descriptor.json'
 export const BACKEND_FILE = 'backend.cjs'
@@ -26,11 +20,9 @@ const MAX_SOURCE_FILES = 2000
 const MAX_SOURCE_FILE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 32 * 1024 * 1024
 
-/** Folders that are never source: what a tool installed or built. */
 const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', '.git', '.artifact', '.cache', '.turbo', '.solus'])
 const SKIPPED_FILES = new Set(['bundle.html', '.DS_Store'])
 
-/** A migration's name: four digits, an underscore, a name, `.sql`. Its order is its number. */
 export const MIGRATION_NAME = /^\d{4}_[a-z0-9_]+\.sql$/
 
 export interface AppMigration {
@@ -38,16 +30,11 @@ export interface AppMigration {
   sql: string
 }
 
-/** One build: what a version runs. */
 export interface AppBuild {
   descriptor: AppDescriptor
-  /** The backend module, CommonJS for Node; null when the app declares no operation. */
   backend: string | null
-  /** The UI, one built HTML file; null when the app has none. */
   ui: string | null
-  /** The menu-bar page, one built HTML file (`menubar.html`); null when the app has none. */
   menuBar: string | null
-  /** The project's `icon.svg`, checked; null when it has none and the tile is the monogram. */
   icon: string | null
   migrations: AppMigration[]
 }
@@ -61,7 +48,6 @@ async function readOptional(path: string, limit: number, what: string): Promise<
   return readFile(path, 'utf8')
 }
 
-/** The build of a project, checked: the descriptor is valid, and its parts agree with the files. */
 export async function readAppBuild(project: string): Promise<AppBuild> {
   const folder = join(project, APP_BUILD_FOLDER)
   const descriptorText = await readOptional(join(folder, DESCRIPTOR_FILE), MAX_BACKEND_BYTES, 'The descriptor')
@@ -87,18 +73,15 @@ export async function readAppBuild(project: string): Promise<AppBuild> {
   return { descriptor: descriptor.data, backend, ui, menuBar, icon: await readAppIcon(project), migrations: await readMigrations(join(folder, MIGRATIONS_FOLDER)) }
 }
 
-/** The project's icon, as the build keeps it. An icon that is not a plain, self-contained SVG stops the build with the reason. */
 async function readAppIcon(project: string): Promise<string | null> {
   const path = join(project, APP_ICON_FILE)
   const isFile = await stat(path).then((entry) => entry.isFile(), () => false)
   if (!isFile) return null
-  // A save keeps a source file to 2 MiB, so the read is small; the check refuses more than 64 KiB.
   const bytes = await readFile(path)
   checkAppIcon(bytes)
   return Buffer.from(bytes).toString('utf8')
 }
 
-/** Refuses an icon that is not a plain, self-contained SVG. A save and a build both check it. */
 export function checkAppIcon(bytes: Uint8Array): void {
   const problem = appIconProblem(bytes)
   if (problem) throw new AppProjectError(problem)
@@ -116,7 +99,6 @@ async function readMigrations(folder: string): Promise<AppMigration[]> {
   return migrations
 }
 
-/** The files of a build as its commit holds them. */
 export function buildFiles(build: AppBuild): AppFile[] {
   const files: AppFile[] = [{ path: DESCRIPTOR_FILE, bytes: Buffer.from(JSON.stringify(build.descriptor)) }]
   if (build.backend !== null) files.push({ path: BACKEND_FILE, bytes: Buffer.from(build.backend) })
@@ -127,7 +109,6 @@ export function buildFiles(build: AppBuild): AppFile[] {
   return files
 }
 
-/** The project's own files, for the source commit: everything but what a tool installed or built. */
 export async function readProjectSource(project: string): Promise<AppFile[]> {
   const files: AppFile[] = []
   let total = 0
@@ -151,11 +132,9 @@ export async function readProjectSource(project: string): Promise<AppFile[]> {
   return files
 }
 
-// ─── Where a project came from (decision 7) ───
 
 const ORIGIN_FILE = '.solus/app.json'
 
-/** The app a project folder is for, and the revision its files came from; `revision` is null before the first save. */
 export interface AppProjectOrigin {
   app: string
   revision: string | null
@@ -163,7 +142,6 @@ export interface AppProjectOrigin {
 
 const originSchema = z.object({ app: z.string().min(1), revision: z.string().regex(/^[a-f0-9]{40}$/).nullable() })
 
-/** What `checkout_app` or the last `save_app` wrote into the project; null for a folder with no such file. */
 export async function readProjectOrigin(project: string): Promise<AppProjectOrigin | null> {
   const text = await readFile(join(project, ORIGIN_FILE), 'utf8').catch(() => null)
   if (text === null) return null

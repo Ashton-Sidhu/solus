@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * What the one field of Add server reads as (docs/integrations.md): a
-   * server's URL, or a command the host starts. It sits at the end of the
-   * field, so the person sees the choice Solus made before they continue.
-   */
   import { Globe, SquareTerminal } from "@lucide/svelte";
 
   let { kind }: { kind: "url" | "command" } = $props();

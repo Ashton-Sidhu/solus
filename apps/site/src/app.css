@@ -1,9 +1,5 @@
 @import "tailwindcss";
 
-/* The site uses the app's own theme (packages/workspace-ui/src/workspace.css):
-   a light warm off-white for the page, white for cards so they lift, a warm
-   grey for the bands, the hairline, the three text inks, and one accent, the
-   terracotta, for labels, icons, and the mark. */
 @theme {
   --font-display: 'Satoshi', system-ui, sans-serif;
   --font-sans: 'Inter', system-ui, sans-serif;
@@ -52,8 +48,6 @@
     color: var(--color-ink);
   }
 
-  /* The nav is sticky, so an in-page link lands its heading under the bar
-     without this. */
   [id] {
     scroll-margin-top: 96px;
   }
@@ -128,8 +122,6 @@
     width: 100%;
     height: auto;
   }
-  /* The app's own container shadow, so a capture sits on the page the way a
-     Solus window sits on a desktop. */
   .shot-frame {
     overflow: hidden;
     border-radius: 14px;
@@ -141,8 +133,6 @@
   }
 }
 
-/* Scroll reveal. The hidden state applies only when JS runs (html.js), so
-   content stays visible for no-JS visitors, reader mode, and crawlers. */
 html.js .reveal {
   opacity: 0;
   transform: translateY(14px);

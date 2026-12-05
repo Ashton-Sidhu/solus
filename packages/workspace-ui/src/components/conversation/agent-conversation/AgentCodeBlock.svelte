@@ -1,14 +1,4 @@
 <script lang="ts">
-  /**
-   * A fenced block inside an exchange card. Deliberately not the transcript's
-   * CodeBlock: no syntax highlighting, because colour in this component means
-   * agent identity and a second colour system would fight it; and no per-block
-   * copy chrome, because the card is a conversation, not a log viewer.
-   *
-   * Both axes scroll rather than reflow — a wrapped code line is worse than a
-   * scrollbar, and twelve rows is as tall as a quoted block gets before the
-   * card stops being readable at a glance.
-   */
   interface Props {
     text: string;
     lang?: string;

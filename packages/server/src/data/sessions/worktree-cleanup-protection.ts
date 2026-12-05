@@ -12,7 +12,6 @@ const protectionRow = z.object({
   protected: z.union([z.boolean(), z.number()]).transform(Boolean),
 })
 
-/** Include unloaded sessions, sessions admitted before the provider starts, and attached folders. */
 export async function readWorktreeCleanupProtection(since: number, ownerSessionId: string | null) {
   const protects = sql`(settled_at IS NULL OR settled_at >= ${since} OR last_activity_at >= ${since}
     OR status = 'running' OR (organization_id <> ${LOCAL_ORGANIZATION_ID} AND publication = 'published'))`

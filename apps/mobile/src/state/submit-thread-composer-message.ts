@@ -11,7 +11,6 @@ import {
 } from "./use-composer-drafts";
 import { appAtomRegistry } from "./atom-registry";
 
-/** An approval response may finish after the user changes the draft or pastes context. */
 export async function confirmComposerDispatch(
   key: string,
   draft: ComposerDraft,
@@ -36,7 +35,6 @@ export async function confirmComposerDispatch(
   return response === true;
 }
 
-/** A follow-up gets its feed anchor at submission. Only a failed local save restores its draft. */
 export function submitThreadComposerMessage(
   key: string,
   message: QueuedThreadMessage,

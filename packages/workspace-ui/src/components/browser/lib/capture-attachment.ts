@@ -7,7 +7,6 @@ import { toasts, type ToastAction } from '../../../lib/toasts'
 
 type Capture = { assetId: string; chat?: BrowserCaptureChatRef }
 
-/** Capture the destination before sending a capture or recording start request. */
 export function browserCaptureSession(workspace: WorkspaceContext, serverId: string): string | undefined {
   const tabId = workspace.chatTabIn(workspace.router.leadingPane.id) ?? workspace.chatSurfaceTabId
   const session = tabId ? workspace.sessionFor(tabId) : undefined

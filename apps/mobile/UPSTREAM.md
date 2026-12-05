@@ -54,7 +54,6 @@ organization cloud host opens its Solus Cloud settings.
 
 The fork import through T3 Code revision `620cf4770d992d642f822a13dc2539c2605a3500` uses the saved Solus candidate `c64d1f0ab74698d6d03006cf255e995cb0159176`. Its changes were applied to the promoted app with a three-way merge. Composer file links with punctuation also include the separate T3 Code fix `0d2d6a0233ff8e84c2ee287d4a9533633d7acff3`. Password-protected ZIP archive unlocking and Android PDF password entry follow T3 Code PR #44008 (`@zip.js/zip.js@2.25.0` with the Hermes codec-import patch, `FilePasswordPrompt`, `ZipArchiveView`, and `PdfPreview.android.tsx`).
 
-
 Mobile extends T3's image paragraph rule to screenshots on a separate line beside a caption. The native image view draws a cached bitmap as soon as it is ready. The loading label sits behind the bitmap while the load event is in flight.
 
 The Solus chat composer keeps external links from native rich text transfers.
@@ -656,14 +655,12 @@ Remaining route and adapter work:
   gaps below also remain.
 
 The frozen root and mobile installs passed. The focused mobile tests passed
-720 cases in the iOS configuration and 110 in the Android configuration.
-After the final filter-scope fix, the affected iOS suites passed 199 cases
+720 cases in the iOS configuration and 110 in the Android configuration. After the final filter-scope fix, the affected iOS suites passed 199 cases
 and the Android filter fixture passed. Seven focused host test files and
 the native iOS composer tests passed. The host and route fixtures cover
 cold and saved reads, a scope change, failed saves and commits, and draft
 and signed attachment reads. The mobile type check reports the same 62
-errors as captured main. The host `session-open-rpc.test.ts` suite reported
-four failures on the clean captured revision. Production Expo exports
+errors as captured main. Production Expo exports
 contain Hermes bundles for both platforms and configure `sh.solus.mobile`
 for each. Native layout and Android native behavior were not tested on a
 device.

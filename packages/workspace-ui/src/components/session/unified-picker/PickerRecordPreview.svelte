@@ -15,23 +15,14 @@
   import { previewBody, workKindLabel, workPreviewBody } from "./lib/picker-record-view";
   import PickerRecordIcon from "./PickerRecordIcon.svelte";
 
-  /**
-   * The selected record in miniature: a work's opening, a pull request's
-   * description, an automation's schedule and instructions, or a project's
-   * home. It reads; it never edits. ⏎ opens the record; the key hints under
-   * the list say so, and for a pull request also offer the browser.
-   */
   interface Props {
     record: PickerRecord;
-    /** The search's live query. A row only shows a passage; the title here marks the words too. */
     query?: string;
   }
   let { record, query = "" }: Props = $props();
 
   const session = getWorkspaceContext();
 
-  // A work's body is read once the row is selected. Until it lands the
-  // listing's own snippet stands in, so the pane never opens empty.
   let loadedWork = $state<{ id: string; content: string } | null>(null);
   let failedWorkId = $state<string | null>(null);
   const workId = $derived(record.type === "work" ? record.item.id : null);
@@ -51,8 +42,6 @@
   );
 
   const updatedAt = $derived(recordTimestamp(record));
-  // The machine a record is on. A host this client does not list has no name
-  // to show, so the pane says nothing of it.
   const automationHost = $derived(
     record.type === "automation" ? serversStore.hostFor(session.automationsStore.hostFor(record.automation.id)) : null,
   );
@@ -103,7 +92,6 @@
     {#if item.type === "doc" && workContent !== null}
       <div class="prose min-w-0"><GithubMarkdown source={workPreviewBody(item.title, workContent)} policy="local" /></div>
     {:else if item.type === "doc" && failedWorkId !== item.id}
-      <!-- The snippet first, so the pane has words while the body is read. -->
       {#if item.snippet}<p class="mb-4 text-workspace-chrome leading-[1.7] text-pretty text-muted-foreground">{item.snippet}</p>{/if}
       <div class="flex flex-col gap-2" aria-hidden="true">
         <Skeleton class="h-3 w-[82%] rounded-[0.375rem]" />
@@ -111,8 +99,6 @@
         <Skeleton class="h-3 w-[74%] rounded-[0.375rem]" />
       </div>
     {:else if item.snippet}
-      <!-- An artifact or an app is a page that runs. The preview does not run
-           it: it shows the words the listing holds. -->
       <p class="whitespace-pre-wrap text-workspace-chrome leading-[1.7] text-pretty text-muted-foreground">{@render marked(highlightWordRuns(item.snippet, query))}</p>
     {:else}
       <p class="text-workspace-chrome leading-[1.7] text-muted-foreground opacity-70">No preview text.</p>

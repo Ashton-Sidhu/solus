@@ -20,7 +20,6 @@
   let findQuery = $state("");
   let findBar: FindBar | null = $state(null);
 
-  // One document per URL. pdf.js loads on the first PDF, not with the pane.
   $effect(() => {
     const url = src;
     if (!container || !viewerElement) return;
@@ -132,7 +131,6 @@
           />
         </div>
       {/if}
-      <!-- pdf.js positions pages against this box, so it must be absolute. -->
       <div
         bind:this={container}
         class="absolute inset-0 overflow-auto outline-none"
@@ -157,8 +155,6 @@
 </div>
 
 <style>
-  /* pdf.js creates the pages, so they cannot carry utility classes. Each page
-     reads as a sheet of paper on the gutter, in light and dark mode alike. */
   [data-testid="pdf-file-preview"] :global(.pdfViewer .page) {
     margin: 12px auto;
     box-shadow:

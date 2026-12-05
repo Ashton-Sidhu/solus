@@ -20,19 +20,9 @@ import { agentAttribution } from '../stored-attribution'
 import { readSessionOutputs } from './session-outputs'
 import { TASK_ACTIVITY_LIMIT } from './task-activity'
 import { claimSessionOutputLink, deleteTaskLink, readTaskLinks, setTaskLinkPin, writeTaskLink, type TaskLinkWrite } from './task-links'
-import { deleteSessionLink, taskSessions, writeSessionLink, type SessionLinkDetails } from './task-sessions'
+import { deleteSessionLink, emitSessionIssuesChanged, taskSessions, writeSessionLink, type SessionLinkDetails } from './task-sessions'
 import { assertTaskKey, database, emitChanged, normalizedOptional } from './task-store'
 
-/**
- * The attachments of a task: what Solus owns about it
- * (docs/plans/provider-owned-tasks.md §4.3). Session links, links to works,
- * plans, automations and pull requests, pins, and the activity of those
- * (`linked`, `unlinked`, `session_started`). They key on the task key and need
- * no copy of the task on this host, so a host that never read a task (the
- * organization's Solus API) holds its attachments all the same. An attachment
- * has an organization: the session's for a session link, else the one of who
- * made it. A read names the scope the caller may see.
- */
 
 const log = createLogger('main', 'task-attachments')
 
@@ -49,16 +39,6 @@ interface PrLinkIdentity {
   originSessionId: string | null
 }
 
-/**
- * Who a pull request link belongs to once the row exists.
- *
- * A system write only reports what one checkout observed, so a second session
- * observing the same pull request must not take the row over: rewriting the
- * title and the origin on every discovery pass makes two mounted checkouts
- * trade the row back and forth, and each trade broadcasts a task change that
- * starts the next pass. User and agent writes are explicit intent, so they
- * stay authoritative and may still fill a gap the system left.
- */
 function nextPrLinkIdentity(
   existing: z.infer<typeof existingPrLinkRowSchema>,
   input: { title?: string; originSessionId: string | null; claimsRow: boolean },
@@ -82,11 +62,9 @@ export interface TaskPullRequestInput {
   url?: string | null
   targetScope: string
   originSessionId?: string | null
-  /** Solus made the link by itself, so it is recorded as the system's. */
   automatic?: boolean
 }
 
-/** The links and the activity of a task in `scope`. Needs no copy of the task. */
 export async function taskAttachments(scope: RecordScope, taskId: string): Promise<IssueAttachments> {
   assertTaskKey(taskId)
   const db = database()
@@ -96,11 +74,6 @@ export async function taskAttachments(scope: RecordScope, taskId: string): Promi
   }
 }
 
-/**
- * Link a work, a plan, an automation or a pull request to a task.
- * `organizationId` is where a new link is made; `by` is who linked it: the
- * admitted actor, or the agent that asked.
- */
 export async function linkTask(organizationId: string, taskId: string, input: IssueLinkInput, by: Attribution): Promise<void> {
   if (input.kind === 'pr') {
     await linkTaskPullRequest(organizationId, taskId, {
@@ -113,11 +86,9 @@ export async function linkTask(organizationId: string, taskId: string, input: Is
     }, by)
     return
   }
-  // A deliberate link: `IssueLinkInput` cannot name a session's output.
   await linkWorkspaceObject(organizationId, taskId, input, by)
 }
 
-/** Shared persistence for the three workspace-owned link kinds. Answers whether anything changed. */
 async function linkWorkspaceObject(organizationId: string, taskId: string, input: TaskLinkWrite, by: Attribution): Promise<boolean> {
   assertTaskKey(taskId)
   const changed = await database().transaction(async (db) => {
@@ -132,9 +103,6 @@ async function linkWorkspaceObject(organizationId: string, taskId: string, input
         AND resource_links.source_kind = 'issue' AND resource_links.source_id = ${taskId} AND resource_links.target_kind = ${target.kind}
         AND resource_links.target_scope = ${target.targetScope} AND resource_links.target_key = ${target.targetKey}
     `)
-    // Already linked: the only thing left to say is which artifact the page
-    // opens with, and that is a pin, not a second link. A deliberate link
-    // of a session's output also makes the link stay when the session leaves.
     if (existing) {
       const claimed = input.outputOfSessionId ? false : await claimSessionOutputLink(db, organizationId, taskId, target)
       const pinChanged = input.pinned === undefined
@@ -149,9 +117,6 @@ async function linkWorkspaceObject(organizationId: string, taskId: string, input
   return changed
 }
 
-/** Link a pull request to the task itself. Idempotent. A pull request that a
- * session works on is that session's link (`linkSessionPullRequest`), which
- * the task reads and does not copy. */
 export async function linkTaskPullRequest(
   organizationId: string,
   taskId: string,
@@ -176,8 +141,6 @@ export async function linkTaskPullRequest(
     throw new Error(`Task pull request #${input.number} needs its full GitHub pull request URL.`)
   }
   const url = parsedUrl.url
-  // A project path is only where Solus discovered the PR. The repository is
-  // the PR's durable identity, so every entry point must persist one scope.
   const targetScope = [
     parsedUrl.baseRepo.host,
     parsedUrl.baseRepo.owner,
@@ -185,7 +148,6 @@ export async function linkTaskPullRequest(
   ].join('/').toLowerCase()
   const targetKey = String(input.number)
   const originSessionId = normalizedOptional(input.originSessionId)
-  // The task's compact pull request (`Task.pr`) is read from this edge; nothing else captures it.
   const changed = await database().transaction(async (db) => {
     const existingLink = existingPrLinkRowSchema.nullish().parse(await db.get(sql`
       SELECT resource_links.target_scope, resource_links.url, resource_links.title, resource_links.origin_session_id
@@ -238,7 +200,6 @@ export async function linkTaskPullRequest(
   }
 }
 
-/** Remove a link of a task in `scope`. The reverse of `linkTask`. */
 export async function unlinkTask(
   scope: RecordScope,
   taskId: string,
@@ -248,8 +209,6 @@ export async function unlinkTask(
   by: Attribution,
 ): Promise<void> {
   let removed = await database().transaction((db) => deleteTaskLink(db, scope, taskId, kind, targetKey, targetScope, by))
-  // A pull request the task reads through its sessions has no row here:
-  // removing it from the task removes it from each session that owns it.
   const number = Number(targetKey)
   if (!removed && kind === 'pr' && Number.isSafeInteger(number)) {
     const owners = (await taskSessions(scope, taskId))[taskId] ?? []
@@ -261,11 +220,6 @@ export async function unlinkTask(
   if (removed) emitChanged(taskId)
 }
 
-/**
- * Attach a task to one session attempt. The link is in the session's
- * organization; `organizationId` is the caller's, for a session that has no
- * record yet.
- */
 export async function linkTaskSession(
   organizationId: string,
   taskId: string,
@@ -274,8 +228,6 @@ export async function linkTaskSession(
   details: SessionLinkDetails = {},
 ): Promise<void> {
   const isNewLink = await database().transaction((db) => writeSessionLink(db, organizationId, taskId, sessionId, role, details, Date.now()))
-  // A session that joins the task brings what it made. Only a first link
-  // does this, so an output that a person removed from the task stays removed.
   if (isNewLink && role !== 'referenced') {
     const linkOrganizationId = (await sessionIdentityOf(sessionId))?.organizationId ?? organizationId
     for (const output of await readSessionOutputs(linkOrganizationId, sessionId)) {
@@ -296,58 +248,45 @@ export async function linkTaskSession(
     }
   }
   emitChanged(taskId)
+  emitSessionIssuesChanged(sessionId)
 }
 
-/** The reverse of `linkTaskSession`: drop the relationship and record it. */
 export async function unlinkTaskSession(scope: RecordScope, taskId: string, sessionId: string, by: Attribution): Promise<void> {
   const removed = await database().transaction((db) => deleteSessionLink(db, scope, taskId, sessionId, by))
-  if (removed) emitChanged(taskId)
+  if (!removed) return
+  emitChanged(taskId)
+  emitSessionIssuesChanged(sessionId)
 }
 
-/**
- * Show what a session made on the task the session works on
- * (docs/plans/session-outputs.md). The link follows the session: it leaves
- * the task when the session does. A session with no task is left alone, and
- * the item waits until the session joins one. A session that a task only
- * references brings nothing. Answers the task, or null when the session works
- * on none.
- */
 export async function linkSessionOutput(
   scope: RecordScope,
   sessionId: string,
   input: Omit<IssueLinkInput, 'automatic' | 'originSessionId'>,
 ): Promise<string | null> {
-  const owner = workingOwnerRowSchema.nullish().parse(await database().get(sql`
+  const owners = workingOwnerRowSchema.array().parse(await database().all(sql`
     SELECT resource_links.source_id AS issue_id, resource_links.target_key AS session_id, resource_links.organization_id
     FROM ${resourceLinks}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)}
       AND resource_links.source_kind = 'issue' AND resource_links.target_kind = 'session'
       AND resource_links.target_key = ${sessionId}
       AND resource_links.relation = 'works-on' AND resource_links.status = 'active'
-    ORDER BY resource_links.created_at DESC
-    LIMIT 1
+    ORDER BY resource_links.created_at, resource_links.source_id
   `))
-  if (!owner) {
-    // A task-free session is ordinary, so this is not a warning. It is the
-    // only trace a missed artifact link leaves, so it must be greppable.
+  if (!owners.length) {
     log.debug('task_for_session_unresolved', { sessionId })
     return null
   }
-  await linkWorkspaceObject(
-    owner.organization_id,
-    owner.issue_id,
-    { ...input, originSessionId: sessionId, outputOfSessionId: owner.session_id },
-    agentAttribution(sessionId),
-  )
-  return owner.issue_id
+  for (const owner of owners) {
+    await linkWorkspaceObject(
+      owner.organization_id,
+      owner.issue_id,
+      { ...input, originSessionId: sessionId, outputOfSessionId: owner.session_id },
+      agentAttribution(sessionId),
+    )
+  }
+  return owners[0]!.issue_id
 }
 
-/**
- * Link a pull request that a session of this task works on. The session
- * owns that link and the task reads it
- * (docs/plans/session-pull-requests.md). Returns false for a session that
- * does not work on this task: the link then belongs on the task itself.
- */
 export async function linkWorkingSessionPullRequest(
   scope: RecordScope,
   taskId: string,

@@ -62,7 +62,6 @@ type NewTaskRouteParams = {
   readonly environmentId?: string;
   readonly currentCodebase?: DraftCodebaseContext;
   readonly incomingShareId?: string | string[];
-  /** An existing draft whose project is gone; the chosen project takes it over. */
   readonly draftId?: string | string[];
   readonly prompt?: string | string[];
   readonly repo?: string | string[];
@@ -354,7 +353,6 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       }
       return;
     }
-    // Restamp only on choice, so backing out leaves the draft as it was.
     const retargeted =
       routeDraftId === undefined
         ? false
@@ -462,7 +460,6 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       return;
     }
     if (!isFocused) {
-      // Reset on return so reserved-draft resume can retry without leaving project rows disabled.
       resumedDestinationKeyRef.current = null;
       return;
     }

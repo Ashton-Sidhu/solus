@@ -11,25 +11,8 @@ import { formatSshTarget, parseSshTarget } from './ssh-targets'
 
 const log = createLogger('main', 'forwarded-hosts')
 
-/**
- * The hosts this host reaches through an `ssh -L` forward it holds
- * (docs/plans/host-routes.md D7, D9): Solus with no account. A forward is a
- * loopback port on this machine, so only this machine dials its route: the
- * desktop on it, and this host's own agents for host-to-host work. Only the
- * owner of this host uses the forwards.
- *
- * A forward that stops (sleep, a network change, a restart on either side) opens
- * again with backoff, on the same local port when it is free, so the route a
- * client saved stays the same. At boot every saved forward opens again.
- *
- * A password or key passphrase stays in `authSecrets`, in this process's memory
- * only (docs/plans/ssh-forward-password.md). No record says that one exists. When
- * SSH refuses, a forward waits in `needs-auth` for the person: a retry cannot
- * succeed, and a refused password counts against the account on the machine.
- */
 
 const FIRST_RETRY_MS = 1_000
-/** A forward retries at most this often; a linked host also has its tunnel meanwhile (D9). */
 const MAX_RETRY_MS = EARLIER_ROUTE_RECHECK_MS
 
 interface ForwardRecord {
@@ -45,7 +28,6 @@ interface ForwardRecord {
   startedBySolus: boolean
 }
 
-/** What a new forward needs: the host an add made, and this host's session there. */
 export interface NewForward {
   installationId: string
   label: string
@@ -55,16 +37,12 @@ export interface NewForward {
   identityKey: string
   sessionToken: string
   startedBySolus: boolean
-  /** A password or key passphrase. It stays in memory, for the life of this process. */
   authSecret?: string
 }
 
 export interface ForwardedHostsDeps {
-  /** Reaches a machine over SSH, or a WSL distro of this host. */
   ssh: Pick<MachineClient, 'forward'>
-  /** This host's installation id: a forwarded route names it as the one machine that can dial it. */
   selfInstallationId: () => string
-  /** The port the server there listens on now; it can change when the server restarts. Throws `AuthNeeded` when SSH refuses. */
   remotePort: (target: SshTarget, authSecret?: string) => Promise<number | null>
   onChange: (hosts: ForwardedHost[]) => void
   setTimeoutFn?: typeof setTimeout
@@ -81,7 +59,6 @@ interface LiveForward {
 
 export class ForwardedHosts {
   private readonly live = new Map<string, LiveForward>()
-  /** The password or passphrase of each forward that has one, by installation id. */
   private readonly authSecrets = new Map<string, string>()
   private isClosed = false
 
@@ -96,7 +73,6 @@ export class ForwardedHosts {
     })
   }
 
-  /** Opens every saved forward. */
   start(): void {
     for (const record of this.load()) void this.open(record)
   }
@@ -105,7 +81,6 @@ export class ForwardedHosts {
     return this.load().map((record) => this.describe(record))
   }
 
-  /** Saves the host and opens its forward. Resolves when the forward answers, or fails. */
   async add(host: NewForward): Promise<ForwardedHost> {
     const record: ForwardRecord = {
       installationId: host.installationId,
@@ -129,22 +104,15 @@ export class ForwardedHosts {
     return this.describe(this.find(host.installationId) ?? record)
   }
 
-  /** The session token for a dial through the forward; null for a host this host does not forward to. */
   credential(installationId: string): string | null {
     return this.find(installationId)?.sessionToken ?? null
   }
 
-  /** The SSH target, secret, and system of a forwarded host, for the steps that reach it again. */
   record(installationId: string): (Pick<ForwardRecord, 'os' | 'startedBySolus' | 'label'> & { target: SshTarget; authSecret: string | undefined }) | null {
     const record = this.find(installationId)
     return record ? { target: recordTarget(record), authSecret: this.authSecrets.get(installationId), os: record.os, startedBySolus: record.startedBySolus, label: record.label } : null
   }
 
-  /**
-   * The person gave the password or passphrase of a forward in `needs-auth`.
-   * Resolves when the forward answers, or stops again. A forward that no longer
-   * waits, because another client gave it first, does not change.
-   */
   async unlock(installationId: string, authSecret: string): Promise<ForwardedHost> {
     const record = this.find(installationId)
     if (!record) throw new Error('This host does not forward to that machine.')
@@ -159,14 +127,12 @@ export class ForwardedHosts {
     return this.describe(this.find(installationId) ?? record)
   }
 
-  /** Closes the forward and forgets the host. */
   remove(installationId: string): boolean {
     const removed = removeHostListing(installationId)
     if (removed) log.info('forwarded_host_removed', { installationId })
     return removed
   }
 
-  /** Closes every forward; the records stay for the next start. */
   async closeAll(): Promise<void> {
     this.isClosed = true
     this.stopRemoval()
@@ -181,7 +147,6 @@ export class ForwardedHosts {
     const target = recordTarget(record)
     const authSecret = this.authSecrets.get(record.installationId)
     try {
-      // The server there can listen on another port after a restart: read it again first.
       const remotePort = await this.deps.remotePort(target, authSecret).catch((error: Error) => {
         if (error instanceof AuthNeeded) throw error
         return null
@@ -212,7 +177,6 @@ export class ForwardedHosts {
     this.notify()
   }
 
-  /** SSH refused: no timer runs, and a refused secret leaves memory. */
   private waitForAuth(installationId: string, live: LiveForward, refusal: string | undefined): void {
     if (this.isClosed || this.live.get(installationId) !== live) return
     live.state = 'needs-auth'

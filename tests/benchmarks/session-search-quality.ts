@@ -1,5 +1,3 @@
-/** Same deterministic corpus before and after. All data is disposable.
- * bun tests/benchmarks/session-search-quality.ts --output <result.json> */
 import { plugin } from 'bun'
 import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

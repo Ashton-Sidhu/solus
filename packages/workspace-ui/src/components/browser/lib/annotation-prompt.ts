@@ -6,24 +6,9 @@ import type {
 import { snapshotViewportLabel } from '@solus/contracts/browser-types'
 import type { BrowserMark } from '@solus/contracts/types'
 
-/** Opens the mark list. The attachment merge and the history reader find it. */
 export const MARKS_HEADING = 'Marks, numbered as they appear in the image:'
 
-/**
- * Turn what the user pointed at into something an agent can act on.
- *
- * This is the whole reason the annotation tools exist: a screenshot says "this
- * looks wrong somewhere", and a screenshot plus a numbered mark carrying a file
- * and a line says which component to open. Marks made with `pick` name their
- * Svelte source; a box names every element it collected; freehand names a
- * rectangle, which is still better than prose about "the button near the top".
- *
- * Stable mark numbers keep the comment popup, attachment, and prompt aligned
- * after an earlier mark is removed.
- */
 
-/** How one mark reads. Exported for the test that pins the file:line rule —
- *  the source location is the thing that turns a circle into an edit. */
 function elementText(element: NonNullable<BrowserAnnotation['element']>): string {
   const { role, label, identifier, source } = element
   const parts = [`<${role}>`]
@@ -34,9 +19,6 @@ function elementText(element: NonNullable<BrowserAnnotation['element']>): string
 }
 
 export function annotationLine(annotation: BrowserAnnotation, index: number): string {
-  // The mark's own stable number when it has one, so the line matches the
-  // comment and attachment after an earlier mark was removed; the position is
-  // only the fallback for a mark from an older read.
   const parts = [`${annotation.number ?? index + 1}.`]
   if (annotation.element) {
     parts.push(elementText(annotation.element))
@@ -52,10 +34,6 @@ export function annotationLine(annotation: BrowserAnnotation, index: number): st
     parts.push(annotation.tool === 'draw' ? 'drawn around' : 'region')
     parts.push(`${width}×${height} at ${x},${y}`)
   }
-  // Last, because the user's own words are what the agent should weigh most,
-  // and a reader stops at the end of the line.
-  // One mark is one line: a chip removed from the composer takes its line with
-  // it, and that only stays exact while a note cannot open a second line.
   if (annotation.note) parts.push(`— ${annotation.note.replace(/\s+/g, ' ').trim()}`)
   return parts.join(' ')
 }
@@ -63,19 +41,9 @@ export function annotationLine(annotation: BrowserAnnotation, index: number): st
 export interface AnnotationPromptInput {
   page: BrowserPage
   state: BrowserAnnotationState
-  /** The capture taken with the marks up, as a host asset id. Absent when the
-   *  capture failed — the words are still worth sending. */
   assetId?: string | undefined
 }
 
-/**
- * The message the user sends.
- *
- * Markdown, because it lands in the composer as a normal prompt and the asset
- * link renders as the image the agent and the user both look at. Returns null
- * when there is nothing to say, so an empty annotation set cannot produce a
- * message that only wastes a turn.
- */
 export function composeAnnotationPrompt(input: AnnotationPromptInput): string | null {
   const { annotations } = input.state
   if (!annotations.length) return null
@@ -95,7 +63,6 @@ export function composeAnnotationPrompt(input: AnnotationPromptInput): string | 
   return lines.join('\n')
 }
 
-/** What a sent annotation still says once only its words are left. */
 export interface ReadAnnotation {
   pageURL: string
   viewport: { width: number; height: number }
@@ -109,15 +76,12 @@ const BOX_HEAD = /^box selected (\d+) elements? in (\d+)×(\d+) at (-?\d+),(-?\d
 const SHAPE_HEAD = /^(region|drawn around) (\d+)×(\d+) at (-?\d+),(-?\d+)/
 const SOURCE = /^ — \S+:\d+(?=$|; | — )/
 
-/** One `elementText`, read from the start of `text`. Returns what a chip names
- *  it by (the same form `markSelector` writes) and the text after it. */
 function readElement(text: string): { selector: string; identifier?: string; rest: string } | null {
   const role = /^<([^>]+)>/.exec(text)
   if (!role) return null
   let rest = text.slice(role[0].length)
   let label: string | undefined
   if (rest.startsWith(' "')) {
-    // A label may hold a quote; it closes at the quote the next part follows.
     const end = /"(?=$| #| — |; )/.exec(rest.slice(2))
     if (!end) return null
     label = rest.slice(2, 2 + end.index)
@@ -133,7 +97,6 @@ function readElement(text: string): { selector: string; identifier?: string; res
   return { selector, identifier: identifier?.[1], rest }
 }
 
-/** The note `annotationLine` puts last, or undefined when `rest` is not one. */
 function readNote(rest: string): string | undefined | null {
   if (!rest) return undefined
   return rest.startsWith(' — ') ? rest.slice(3) : null
@@ -181,11 +144,6 @@ function readMark(line: string): BrowserMark | null {
   return { ...mark, tool: 'pick', selector: element.selector, identifier: element.identifier, note }
 }
 
-/**
- * Read back what `composeAnnotationPrompt` wrote. Provider history keeps a
- * sent annotation only as these words, so a reloaded turn rebuilds its chips
- * from them. Returns null for text this module did not write.
- */
 export function readAnnotationPrompt(lines: string[]): ReadAnnotation | null {
   const [first, blank, heading, ...markLines] = lines
   const page = MARKED_UP_LINE.exec(first ?? '')

@@ -299,8 +299,7 @@ Members on a personal machine: `standingOf` ACL path, `visibleTo` `:162-166`,
 
 1. **D6, indexer-born sessions settled.** Small, and independent of the rest.
 2. **D2 role** — built: `standingOf` gives the host owner `owner`
-   (`admission/access.ts`). Tests updated: `access.test.ts`, `share-manager.test.ts`.
-   `organization-vm-records.test.ts:408` still expects `editor`; it changes with D3.
+   (`admission/access.ts`).
 3. **D1** — one owner key; delete the row moves; `ownerKeyOf` for every owner door.
 4. **D4** — map the key at delivery; prove that a mirrored row names the account.
 5. **D2 lists and personal state, D5** — §5.A, with a test that a non-owner's

@@ -19,7 +19,6 @@
         "@opentelemetry/resources": "^2.11.0",
         "@opentelemetry/sdk-metrics": "^2.11.0",
         "@opentelemetry/sdk-trace-node": "^2.11.0",
-        "@typesafe-ai/sdk": "^0.6.0",
         "croner": "^10.0.1",
         "drizzle-orm": "^0.45.2",
         "electron-updater": "^6.8.9",
@@ -266,6 +265,7 @@
     "packages/lab": {
       "name": "@solus/lab",
       "dependencies": {
+        "@modelcontextprotocol/sdk": "1.29.0",
         "@solus/client-core": "workspace:*",
         "@solus/contracts": "workspace:*",
         "postgres": "^3.4.9",
@@ -1559,7 +1559,6 @@
 
     "@types/yauzl": ["@types/yauzl@2.10.3", "", { "dependencies": { "@types/node": "*" } }, ""],
 
-    "@typesafe-ai/sdk": ["@typesafe-ai/sdk@0.6.0", "", {}, "sha512-IddX+Q0XM+VagOUZFeP7wZjaO4SHMdvnh2zEBdrZZnXedWI3BNK1lKhMx3ayrkFWvVLbVcUHJy6AVZlY+e6Jaw=="],
 
     "@ungap/structured-clone": ["@ungap/structured-clone@1.3.0", "", {}, ""],
 

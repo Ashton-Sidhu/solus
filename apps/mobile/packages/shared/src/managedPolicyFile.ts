@@ -32,22 +32,18 @@ export class ManagedPolicyFileError extends Schema.TaggedError<ManagedPolicyFile
   }
 }
 
-/** The system path an administrator deploys the policy to on `platform`. */
 export function managedPolicyPath(platform: NodeJS.Platform): string {
   switch (platform) {
     case "darwin":
       return "/Library/Application Support/T3Code/policy.json";
     case "win32":
-      // Not ProgramData, where a user can create the folder first and own it; and not
-      // %ProgramFiles%, which a user can point somewhere they write.
       return "C:\\Program Files\\T3Code\\policy.json";
     default:
       return "/etc/t3code/policy.json";
   }
 }
 
-// Unknown keys may be restrictions from a newer release; refusing them keeps a file this
-// build cannot fully enforce from looking enforced.
+
 const decodeDocumentJsonExit = Schema.decodeUnknownExit(
   Schema.fromJsonString(ManagedPolicyDocument),
   { onExcessProperty: "error" },
@@ -56,12 +52,10 @@ const decodeDocumentExit = Schema.decodeUnknownExit(ManagedPolicyDocument, {
   onExcessProperty: "error",
 });
 
-/** Decode a policy from JSON text, or from a value a profile already parsed. */
 const decodeDocument = (path: string, raw: unknown) => {
   const decoded = typeof raw === "string" ? decodeDocumentJsonExit(raw) : decodeDocumentExit(raw);
   if (Exit.isSuccess(decoded)) return Effect.succeed(decoded.value);
   const error = Cause.squash(decoded.cause);
-  // The schema message names the offending key, e.g. `Expected no excess property at ["limits"]`.
   const detail = Schema.isSchemaError(error) ? ` (${error.message.replace(/\s*\n\s*/g, " ")})` : "";
   return Effect.fail(
     new ManagedPolicyFileError({
@@ -72,7 +66,6 @@ const decodeDocument = (path: string, raw: unknown) => {
   );
 };
 
-/** Read the policy document at `path`; a missing file means no policy. */
 export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   const exists = yield* fs
@@ -94,17 +87,11 @@ export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function
   return yield* decodeDocument(path, raw);
 });
 
-/** Where a configuration profile's managed preferences land on macOS. */
 export const MACOS_MANAGED_PREFERENCES_PATH =
   "/Library/Managed Preferences/com.t3tools.t3code.plist";
 const WINDOWS_POLICY_SUBKEY = "SOFTWARE\\Policies\\T3Tools\\T3Code";
-/**
- * The registry key Group Policy and Intune write to on Windows. It holds either the Group Policy
- * template's values, one per control, or a `Policy` string with the whole policy as JSON.
- */
 export const WINDOWS_POLICY_KEY = `HKLM\\${WINDOWS_POLICY_SUBKEY}`;
 
-/** Each value a Group Policy control writes, and where it lands in the document. */
 export const WINDOWS_POLICY_VALUES = {
   Organization: { type: "string", path: ["organization"] },
   SupportUrl: { type: "string", path: ["supportUrl"] },
@@ -124,23 +111,19 @@ export const WINDOWS_POLICY_VALUES = {
   { readonly type: "string" | "json" | "boolean"; readonly path: ReadonlyArray<string> }
 >;
 
-/** Subkeys of checkboxes: every value set to 1 is one entry of the list at `path`. */
 export const WINDOWS_POLICY_LISTS = {
   Clients: ["limits", "clients"],
   AllowedDrivers: ["limits", "providers", "allowedDrivers"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
-// A disabled policy still writes its checkboxes' falseValue; its own DWORD disambiguates it.
 export const WINDOWS_POLICY_GROUPS = {
   ...WINDOWS_POLICY_LISTS,
   Updates: ["limits", "updates"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
-// An absolute path: an earlier PATH entry could otherwise answer that there is no policy.
 const PLUTIL = "/usr/bin/plutil";
 
 export class WindowsRegistryError extends Schema.TaggedError<WindowsRegistryError>()(
   "WindowsRegistryError",
   {
-    /** The Win32 error, such as 5 for access denied; absent when the registry API cannot load. */
     code: Schema.optional(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -150,7 +133,6 @@ export class WindowsRegistryError extends Schema.TaggedError<WindowsRegistryErro
   }
 }
 
-/** A registry value; REG_EXPAND_SZ and every other type read as `other`. */
 export type RegistryValue =
   | { readonly name: string; readonly type: "REG_SZ"; readonly data: string }
   | { readonly name: string; readonly type: "REG_DWORD"; readonly data: number }
@@ -161,21 +143,15 @@ export interface RegistryKey {
   readonly subkeys: ReadonlyArray<string>;
 }
 
-/**
- * Reads the registry through the Win32 API in this process. A missing key and a failed read come
- * back apart, and blocked registry tools such as reg.exe do not matter.
- */
 export class WindowsRegistry extends Context.Service<
   WindowsRegistry,
   {
-    /** The values and subkey names of HKLM\\`subkey` in the 64-bit view; undefined when absent. */
     readonly readMachineKey: (
       subkey: string,
     ) => Effect.Effect<RegistryKey | undefined, WindowsRegistryError>;
   }
 >()("@t3tools/shared/managedPolicyFile/WindowsRegistry") {}
 
-// (HKEY)(LONG)0x80000002, sign-extended to 64 bits.
 const HKEY_LOCAL_MACHINE = -0x7ffffffen;
 const KEY_READ = 0x20019;
 const KEY_WOW64_64KEY = 0x100;
@@ -184,7 +160,6 @@ const REG_DWORD = 4;
 const ERROR_FILE_NOT_FOUND = 2;
 const ERROR_MORE_DATA = 234;
 const ERROR_NO_MORE_ITEMS = 259;
-// Value and key names are at most 16,383 characters.
 const MAX_NAME_CHARS = 16_384;
 
 class Win32Failure extends Schema.TaggedError<Win32Failure>()("Win32Failure", {
@@ -197,10 +172,6 @@ class Win32Failure extends Schema.TaggedError<Win32Failure>()("Win32Failure", {
 
 const isWin32Failure = Schema.is(Win32Failure);
 
-/**
- * Each app passes how it loads ffi-rs: a server single-executable resolves packages on disk only
- * through `require`, and the desktop's CommonJS bundle loads them with `import()`.
- */
 export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-rs")>) =>
   Layer.effect(
     WindowsRegistry,
@@ -209,7 +180,6 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
       const loadApi = yield* Effect.cached(
         Effect.tryPromise({
           try: async () => {
-            // HKEY_LOCAL_MACHINE, key handles, and the null pointers below are 64-bit.
             if (architecture !== "x64" && architecture !== "arm64") {
               throw new Error(`no registry access on ${architecture}`);
             }
@@ -282,7 +252,6 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
               return api.enumValue(key, index, name, chars, type, data, bytes);
             };
             let code = attempt();
-            // The value is larger than the buffer; the API reported the size it needs.
             if (code === ERROR_MORE_DATA) {
               data = Buffer.alloc(bytes.readUInt32LE());
               code = attempt();
@@ -333,7 +302,6 @@ export const layerWindowsRegistry = (loadFfi: () => Promise<typeof import("ffi-r
     }),
   );
 
-// A hung query must not hang startup; a timeout reads as a failed query.
 const run = Effect.fnUntraced(
   function* (command: string, args: ReadonlyArray<string>) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -352,7 +320,6 @@ const run = Effect.fnUntraced(
 
 const decodeJsonExit = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 type PolicyRegistryValue = RegistryValue & {
-  /** The list subkey the value sits in, or "" for the policy key itself. */
   readonly key: string;
 };
 
@@ -373,15 +340,10 @@ const dwordBoolean = (value: RegistryValue) =>
         ? true
         : undefined;
 
-/**
- * The document the Group Policy template's values describe, undefined when they describe none, or
- * why they do not describe one.
- */
 function windowsPolicyDocument(
   values: ReadonlyArray<PolicyRegistryValue>,
   knownDrivers: ReadonlyArray<string>,
 ): { readonly document: unknown } | { readonly error: string } {
-  // Registry names ignore case; a hand-written `organization` is still Organization.
   const canonical = new Map(
     [...Object.keys(WINDOWS_POLICY_VALUES), ...Object.keys(WINDOWS_POLICY_GROUPS)].map((name) => [
       name.toLowerCase(),
@@ -438,7 +400,6 @@ function windowsPolicyDocument(
       continue;
     }
     if (value.type !== "REG_SZ") return { error: `${where} must be a string (REG_SZ)` };
-    // Group Policy writes an empty string for a box left blank.
     if (value.data === "") continue;
     if (field.type === "string") {
       put(field.path, value.data);
@@ -451,16 +412,13 @@ function windowsPolicyDocument(
   for (const [key, list] of lists) {
     put(WINDOWS_POLICY_LISTS[key as keyof typeof WINDOWS_POLICY_LISTS], list);
   }
-  // Policies set to Disabled leave values behind that restrict nothing.
   if (Object.keys(document).length === 1) return { document: undefined };
-  // The schema would name `["organization"]`, which an admin cannot map to a Group Policy setting.
   if (document.organization === undefined) {
     return { error: "set the Organization policy whenever another T3 Code policy is set" };
   }
   return { document };
 }
 
-// Strict: keys beside the wrapper, or more than one entry, decode as a plain document and fail.
 const decodeForcedExit = Schema.decodeUnknownExit(
   Schema.Struct({
     Forced: Schema.Tuple([Schema.Struct({ mcx_preference_settings: Schema.Unknown })]),
@@ -468,8 +426,7 @@ const decodeForcedExit = Schema.decodeUnknownExit(
   { onExcessProperty: "error" },
 );
 
-// macOS writes `PayloadUUID` and `_manualProfile` beside the profile's own keys; no policy key
-// starts with `Payload` or `_`, so dropping them cannot hide a restriction.
+
 const withoutProfileKeys = (value: unknown) =>
   value === null || typeof value !== "object" || Array.isArray(value)
     ? value
@@ -477,10 +434,6 @@ const withoutProfileKeys = (value: unknown) =>
         Object.entries(value).filter(([key]) => !key.startsWith("Payload") && !key.startsWith("_")),
       );
 
-/**
- * Installed managed preferences hold the profile's keys directly, but MCX-style profiles keep
- * them under `Forced[0].mcx_preference_settings`; read either rather than refuse a valid profile.
- */
 function unwrapForced(json: string): unknown {
   const parsed = decodeJsonExit(json);
   if (Exit.isFailure(parsed)) return json;
@@ -491,7 +444,6 @@ function unwrapForced(json: string): unknown {
     : preferences;
 }
 
-/** Read the policy a configuration profile or Group Policy set; absent means no such policy. */
 const readPlatformPolicy = Effect.fnUntraced(function* (
   platform: NodeJS.Platform,
   knownDrivers: ReadonlyArray<string>,
@@ -540,7 +492,6 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
     if (root === undefined) return undefined;
     const json = root.values.find((value) => value.name.toLowerCase() === "policy");
     if (json !== undefined) {
-      // Not Configured clears a list policy's values but can leave its empty subkey behind.
       let templateSettings = root.values.length > 1;
       for (const subkey of root.subkeys) {
         if (templateSettings) break;
@@ -558,7 +509,6 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
     }
     const values: Array<PolicyRegistryValue> = root.values.map((value) => ({ ...value, key: "" }));
     for (const subkey of root.subkeys) {
-      // Registry names ignore case.
       const list = Object.keys(WINDOWS_POLICY_LISTS).find(
         (name) => name.toLowerCase() === subkey.toLowerCase(),
       );
@@ -572,18 +522,12 @@ const readPlatformPolicy = Effect.fnUntraced(function* (
     }
     const built = windowsPolicyDocument(values, knownDrivers);
     if ("error" in built) return yield* refuse(built.error);
-    // An empty key, or one holding only policies set to Disabled, sets nothing.
     if (built.document === undefined) return undefined;
     return { source: path, document: yield* decodeDocument(path, built.document) };
   }
   return undefined;
 });
 
-/**
- * Read the machine's policy from wherever an administrator put it: a configuration profile on
- * macOS, the Policies registry key on Windows, or the policy file. Two sources are refused rather
- * than merged, so what applies is never a mix nobody wrote.
- */
 export const readManagedPolicy = Effect.fn("readManagedPolicy")(function* (
   platform: NodeJS.Platform,
   knownDrivers: ReadonlyArray<string> = [],

@@ -1,6 +1,5 @@
 import { PULL_REQUEST_CHANGE_BATCH_LIMIT } from "@t3tools/contracts";
 
-/** Picks that differ from the host, keyed by candidate. Nothing is sent until the picker closes. */
 export type SelectionDraft<T> = ReadonlyMap<
   string,
   { readonly item: T; readonly selected: boolean }
@@ -27,10 +26,6 @@ export function toggleSelection<T>(
   return next;
 }
 
-/**
- * What to send on close, diffed against the host's latest state rather than the state when the
- * pick was made, so a refresh while the picker was open does not resend anything.
- */
 export function selectionChanges<T>(
   draft: SelectionDraft<T>,
   hostSelected: (key: string, item: T) => boolean,
@@ -44,7 +39,6 @@ export function selectionChanges<T>(
   return { add, remove };
 }
 
-/** Splits a change into writes the contract accepts. */
 export function changeBatches<T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> {
   const batches: Array<ReadonlyArray<T>> = [];
   for (let start = 0; start < items.length; start += PULL_REQUEST_CHANGE_BATCH_LIMIT) {

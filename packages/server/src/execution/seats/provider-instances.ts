@@ -18,7 +18,6 @@ const storedSchema = providerInstancesSnapshotSchema.extend({
 })
 type StoredInstances = z.infer<typeof storedSchema>
 
-/** Each provider's built-in instance has the provider's own id. */
 const BUILT_IN_NAMES = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Google Antigravity' } as const
 
 function defaults(): StoredInstances {
@@ -29,7 +28,6 @@ function defaults(): StoredInstances {
   }
 }
 
-/** A document from before a provider had an instance gets that provider's built-in one. */
 function withBuiltIns(state: StoredInstances): StoredInstances {
   for (const provider of INSTANCE_PROVIDERS) {
     if (!state.instances.some((instance) => instance.id === provider)) state.instances.push(newProviderInstance(provider, provider, BUILT_IN_NAMES[provider]))
@@ -38,7 +36,6 @@ function withBuiltIns(state: StoredInstances): StoredInstances {
   return state
 }
 
-/** Private to one person on this host. No request can supply another person's key. */
 export class ProviderInstances {
   constructor(private readonly deps: { secrets: SecretStore; root: string }) {}
 
@@ -164,7 +161,6 @@ export class ProviderInstances {
     return this.read(personKey).threadHomes[`${provider}:${threadId}`]?.home
   }
 
-  /** A session keeps its instance when the person changes the default instance. */
   forRun(personKey: string, provider: InstanceProvider, sessionId?: string, continuation = false, projectRoot?: string, bind = true) {
     const state = this.read(personKey)
     const bindingKey = sessionId ? `${provider}:${sessionId}` : null
@@ -174,13 +170,11 @@ export class ProviderInstances {
     if (!instance) throw new Error('The provider instance for this session is unavailable.')
     if (!(project?.enabled[instance.id] ?? instance.enabled)) throw new Error(`${instance.displayName} is disabled. Check its availability in Settings → Projects or Providers.`)
     if (bind && bindingKey) this.rememberBinding(personKey, state, bindingKey, instance)
-    // A project choice wins over the instance; `default` keeps Claude's own setting.
     const autoMemory = provider === 'claude-code' ? project?.claudeAutoMemory ?? instance.autoMemory ?? 'default' : 'default'
     return { instance, idleCompaction: instance.idleCompaction === 'default' ? state.idleCompaction : instance.idleCompaction, autoMemory, revision: state.revision, authEpoch: state.authEpochs[instance.id] ?? 0 }
   }
 
   private rememberBinding(personKey: string, state: StoredInstances, bindingKey: string, instance: ProviderInstance): void {
-    // Avoid a write for the unchanged built-in defaults. No settings document exists yet.
     if (!state.bindings[bindingKey] && (state.revision || instance.id !== instance.provider)) {
       state.bindings[bindingKey] = instance.id
       this.save(personKey, state)

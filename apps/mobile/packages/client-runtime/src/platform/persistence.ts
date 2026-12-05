@@ -60,16 +60,10 @@ export class ConnectionTargetStore extends Context.Service<
 export class ConnectionRegistrationStore extends Context.Service<
   ConnectionRegistrationStore,
   {
-    /**
-     * Records of routes missing from `routes` are dropped.
-     */
     readonly register: (
       registration: ConnectionRegistration,
       routes: ReadonlyArray<PersistedConnectionTarget>,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
-    /**
-     * `routes` must not be empty.
-     */
     readonly setRoutes: (
       environmentId: EnvironmentId,
       routes: ReadonlyArray<PersistedConnectionTarget>,
@@ -90,7 +84,6 @@ export class EnvironmentCacheStore extends Context.Service<
     readonly loadShell: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<CachedShellSnapshot>, ConnectionPersistenceError>;
-    /** `origin` only when the rows descend from a server snapshot. */
     readonly saveShell: (
       environmentId: EnvironmentId,
       snapshot: OrchestrationV2ShellSnapshot,
@@ -118,10 +111,6 @@ export class EnvironmentCacheStore extends Context.Service<
       environmentId: EnvironmentId,
       config: ServerConfig,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
-    /**
-     * Query-specific lists are not cached because they are incomplete and unsafe
-     * to present as a full picker.
-     */
     readonly loadVcsRefs: (
       environmentId: EnvironmentId,
       cwd: string,
@@ -135,10 +124,6 @@ export class EnvironmentCacheStore extends Context.Service<
       environmentId: EnvironmentId,
       cwd: string,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
-    /**
-     * Git ref mutations are repository-wide, and linked worktrees may have
-     * cached the same refs under different working-directory keys.
-     */
     readonly clearVcsRefs: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, ConnectionPersistenceError>;

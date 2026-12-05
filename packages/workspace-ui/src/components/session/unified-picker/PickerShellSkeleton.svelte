@@ -7,22 +7,13 @@
   import PickerListSkeleton from "./PickerListSkeleton.svelte";
   import PickerPreviewSkeleton from "./PickerPreviewSkeleton.svelte";
 
-  /**
-   * The search's frame while its module loads: the card at its real size, with
-   * placeholders where the box, the types, the list and the preview will be.
-   * The search then replaces it in place. Without it, the first ⌘P of a
-   * session showed nothing until the code arrived.
-   */
   interface Props {
-    /** Close from the frame: a scrim click or Escape. */
     onClose: () => void;
   }
   let { onClose }: Props = $props();
 
   const layer = getPopoverLayer();
-  // The size the reader gave the search, so the search replaces this in place.
   const savedSizeStyle = modalSizeStyle(readSavedModalSize("session-picker"));
-  /** One placeholder for each type tab, in the measure of its label. */
   const TAB_WIDTHS = ["2rem", "4rem", "3rem", "3.25rem", "6rem", "5.5rem", "4rem"];
 </script>
 

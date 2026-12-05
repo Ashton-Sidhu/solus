@@ -58,17 +58,12 @@ function draftTitle(draft: ComposerDraft, resolve: MessageResolver): string {
   );
 }
 
-/** A project's new-task defaults, as useNewTaskProjectDefaults resolves them. */
 export interface PendingDraftProjectDefaults {
   readonly canChooseWorkspace: boolean;
   readonly defaultMode: "local" | "worktree";
   readonly defaultModeSettled: boolean;
 }
 
-/**
- * True when the draft's branch is derived from refs rather than stored, so the list must load
- * refs to show it.
- */
 export function pendingDraftBranchNeedsRefs(
   draft: ComposerDraft,
   defaults: PendingDraftProjectDefaults,
@@ -77,7 +72,6 @@ export function pendingDraftBranchNeedsRefs(
   return selection === undefined ? defaults.defaultMode === "worktree" : selection.branch === null;
 }
 
-/** The branch a draft will start on, derived the same way the new-task flow and send path do. */
 export function resolvePendingDraftBranch(input: {
   readonly draft: ComposerDraft;
   readonly defaults: PendingDraftProjectDefaults;
@@ -103,7 +97,6 @@ export interface ThreadOutboxSendGate {
   readonly retryingMessageIds: Readonly<Partial<Record<MessageId, true>>>;
 }
 
-/** The outbox drain's gate for a creation: sendable, connected, shell live, operate granted, not backing off. */
 export function isQueuedCreationSending(
   message: QueuedThreadMessage,
   gate: ThreadOutboxSendGate,
@@ -122,7 +115,6 @@ export function isQueuedCreationSending(
   );
 }
 
-/** Render callers pass `useMessages()` so draft titles follow a language switch. */
 export function buildPendingNewTasks(
   input: {
     readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
@@ -133,7 +125,6 @@ export function buildPendingNewTasks(
 ): ReadonlyArray<PendingNewTask> {
   const tasks: PendingNewTask[] = [];
   for (const message of input.queuedMessages) {
-    // Listing a creation already being sent would flash an "Unsent" row.
     if (!message.creation || isQueuedCreationSending(message, input.sendGate)) {
       continue;
     }

@@ -3,17 +3,9 @@
   import * as TooltipUI from "../ui/tooltip";
   import type { DiffStyle } from "../../lib/diff-view-preferences.svelte";
 
-  /**
-   * Stacked or side by side, as a segmented control of two icons. The active
-   * one is raised, so the layout on screen reads without hovering; the name is
-   * the tooltip and the accessible label. The diff panel's toolbar and the Insights
-   * result both draw it.
-   */
   interface Props {
     diffStyle: DiffStyle;
     onSetStyle: (style: DiffStyle) => void;
-    /** Sits inside a PAGE_PILL_GROUP: a raised pill on a raised pill does not
-     *  read, so the active one takes the pill's pressed wash instead. */
     inPill?: boolean;
   }
 
@@ -49,7 +41,6 @@
 </div>
 
 <style>
-  /* No track behind the pair: the raised active pill carries the cue. */
   .view-toggle {
     display: flex;
     align-items: center;

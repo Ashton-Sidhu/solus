@@ -22,12 +22,6 @@
   } from "./lib/signal-actions";
   import { actionColumnLabel, payloadSummary, tailCell, tailTime } from "./lib/signal-flow";
 
-  /**
-   * The signals the active version declares (docs/plans/apps.md §8.4, §9.2).
-   * One signal at a time: its flow (what emits it, the signal, and the
-   * owner's actions, each with its own switch), and under it the live tail of
-   * its occurrences with how each action ended.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
   const session = getWorkspaceContext();
@@ -38,7 +32,6 @@
     const appId = app.id;
     return untrack(() => {
       const releaseSignals = appsStore.signals.watch(hostId, appId);
-      // The automations of the app's host, for `run_automation`.
       const releaseAutomations = session.automationsStore.watchHost(hostId);
       return () => {
         releaseSignals();
@@ -62,7 +55,6 @@
   });
   const tail = $derived(signal ? appsStore.signalTails.get(serverId, app.id, signal.name) : undefined);
 
-  /** The action the owner makes or changes now: one editor is open at a time. `actionId` is null for a new action. */
   let editing = $state<{ signal: string; actionId: string | null; draft: SignalActionDraft } | null>(null);
   let editError = $state<string | null>(null);
   let isBusy = $state(false);
@@ -137,7 +129,6 @@
     {@const editedAction = editing?.signal === signal.name && editing.actionId ? signal.actions.find((action) => action.id === editing?.actionId) : undefined}
     <div class="flex min-w-0 flex-col gap-4" data-testid="app-signals">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
-        <!-- The signals as chips of the list pages' filter band: the chosen one is on, with its count of the week on each. -->
         <div class="flex max-w-full flex-wrap items-center gap-1.5 text-workspace-chrome" role="group" aria-label="Signals">
           {#each signals as entry (entry.name)}
             {@const isChosen = entry.name === signal.name}

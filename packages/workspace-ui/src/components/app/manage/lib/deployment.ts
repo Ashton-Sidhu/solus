@@ -11,12 +11,10 @@ const DEPLOYMENT_MARKS = {
   'host-unreachable': 'warning',
 } satisfies { [State in ReturnType<typeof deploymentState>]: ManageState }
 
-/** The mark of the Manage page for how the published copy is. */
 export function deploymentMark(deployment: Pick<AppDeploymentView, 'running' | 'status' | 'host'>): ManageState {
   return DEPLOYMENT_MARKS[deploymentState(deployment)]
 }
 
-/** The organization's people and teams, as the list of who opens a published app names them. */
 export function subjectDirectoryOf(people: OrganizationPeople | null): SubjectDirectory | null {
   if (!people) return null
   return {

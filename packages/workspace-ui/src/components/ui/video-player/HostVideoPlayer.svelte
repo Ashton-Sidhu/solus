@@ -3,11 +3,9 @@
   import { HostMediaUrl, type HostMediaRequest } from "../../../lib/host-media-url.svelte";
 
   interface Props {
-    /** The host file or asset to play. Null shows the loading slot. */
     request: HostMediaRequest | null;
     label: string;
     poster?: string;
-    /** Width over height of the slot, when the video's shape is known. */
     aspectRatio?: number;
     class?: string;
   }

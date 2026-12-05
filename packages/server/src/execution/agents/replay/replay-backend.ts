@@ -11,14 +11,11 @@ import { materializeEvent, streamChunks, type ReplayLive, type ReplayScenario, t
 
 const log = createLogger('ReplayBackend', 'replay-backend.ts')
 
-/** Pace of the simulated stream (docs/replay-provider.md). */
 export const REPLAY_CHUNK_DELAY_MS = 30
 export const REPLAY_EVENT_DELAY_MS = 250
 export const REPLAY_MAX_RECORDED_DELAY_MS = 2_000
 
-/** How the backend waits. Tests pass one that does not. */
 export interface ReplayClock {
-  /** Resolves after `ms`, or at once when `signal` aborts. */
   sleep(ms: number, signal: AbortSignal): Promise<void>
 }
 
@@ -37,7 +34,6 @@ const realClock: ReplayClock = {
 
 export interface ReplayBackendOptions {
   scenarios: ReplayScenario[]
-  /** Where each replayed session keeps its history, so a reopened session shows it. */
   historyDirectory: string
   clock?: ReplayClock
 }
@@ -52,7 +48,6 @@ interface PendingAnswer {
   finish(answer: Answer): void
 }
 
-/** How a played turn ended. */
 type TurnEnd =
   | { kind: 'completed' }
   | { kind: 'denied'; toolName: string; toolUseId: string }
@@ -60,20 +55,12 @@ type TurnEnd =
 
 type HeldRequest = Extract<NormalizedEvent, { type: 'permission_request' | 'question_request' | 'plan' }>
 
-/** A request holds the turn until it is answered. A plan with no options
- *  (Codex) and a question answered by a message do not. */
 function holdsTurn(event: NormalizedEvent): event is HeldRequest {
   return event.type === 'permission_request'
     || (event.type === 'question_request' && event.responseMode !== 'message')
     || (event.type === 'plan' && event.options.length > 0)
 }
 
-/**
- * A free agent for development. It plays recorded turns through the real
- * session runtime, transcript, and clients, so a turn renders without a model.
- * Each scenario is a model; each prompt plays the scenario's next turn and wraps
- * around. Runs in the server process (docs/replay-provider.md).
- */
 export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
   readonly id: AgentId = 'replay'
   readonly permissions: PermissionResponder
@@ -81,7 +68,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
   private readonly scenarios: Map<string, ReplayScenario>
   private readonly history: KeptHistory
   private readonly clock: ReplayClock
-  /** Per provider session: the scenario it plays and the turn it plays next. */
   private readonly sessions = new Map<string, { scenarioId: string; nextTurn: number }>()
   private readonly pending = new Map<string, PendingAnswer>()
 
@@ -127,15 +113,12 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
       models: scenarios.map((scenario) => ({ id: scenario.id, label: scenario.label })),
       defaultModel: scenarios[0]!.id,
       available: true,
-      // A replay always asks what its recording asked: the modes change nothing.
       capabilities: { planMode: false, permissions: false },
     }
   }
 
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle {
     const conversation = request.conversation ?? { kind: 'start' }
-    // A resumed session keeps its id; a new or forked one gets a fresh random id,
-    // so ids never repeat across sessions or restarts.
     const nativeSessionId = conversation.kind === 'resume' ? conversation.threadId : randomUUID()
     let resolveRun!: () => void
     let rejectRun!: (err: Error) => void
@@ -154,7 +137,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
       _rejectRun: rejectRun,
     }
     this.pendingRuns.push(handle)
-    // After this returns, so the caller has registered the run before its first event.
     setImmediate(() => void this.playOrFail(handle, request, nativeSessionId))
     return handle
   }
@@ -196,7 +178,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
     this.finishRun(handle)
     handle._resolveRun()
     if (end.kind === 'cancelled') {
-      // As a stopped Claude run reports it: no result, an interrupt signal.
       this.emit('exit', nativeSessionId, null, 'SIGINT', handle)
       return
     }
@@ -246,14 +227,12 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
       const answer = await this.ask(handle, nativeSessionId, event)
       if (answer === 'cancelled' || signal.aborted) return { kind: 'cancelled' }
       if (answer !== 'deny') continue
-      // A denied plan is a stop: the session runtime cancels the run itself.
       if (event.type !== 'permission_request') return { kind: 'cancelled' }
       return this.denyTool(handle, event, toolIndexes, emit)
     }
     return { kind: 'completed' }
   }
 
-  /** Streams recorded text in small chunks. False when the run stopped mid-stream. */
   private async streamText(
     event: Extract<NormalizedEvent, { type: 'text_chunk' }>,
     recordedDelay: number | undefined,
@@ -268,8 +247,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
     return true
   }
 
-  /** The recording holds only the approved path, so a denial ends the turn
-   *  here, with the tool failed as a provider reports a declined call. */
   private denyTool(
     handle: RunHandle,
     event: Extract<NormalizedEvent, { type: 'permission_request' }>,
@@ -285,7 +262,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
     return { kind: 'denied', toolName: event.toolName, toolUseId }
   }
 
-  /** Shows a request and waits for its answer, or for the run to stop. */
   private ask(
     handle: RunHandle,
     nativeSessionId: string,
@@ -308,12 +284,10 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
         finish,
       })
       signal.addEventListener('abort', onAbort, { once: true })
-      // Registered first, so an answer given while the event is delivered is not lost.
       this.emit('normalized', nativeSessionId, event)
     })
   }
 
-  /** A turn the user sends while one plays waits for the next turn. */
   async steerSession(): Promise<RunHandle | null> {
     return null
   }

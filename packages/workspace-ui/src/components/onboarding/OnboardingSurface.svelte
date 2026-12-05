@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * First-run onboarding as one page (docs/plans/one-page-onboarding.md): the
-   * header, the timeline of steps, and the footer with Skip (`esc`) and the
-   * one primary (`↵`). Desktop and web mount it over the workspace; it holds
-   * an exclusive keybinding scope while it is up, so no shortcut acts on the
-   * workspace behind it.
-   */
   import { onMount, tick } from "svelte";
   import { cloudAccount } from "@solus/client-core/cloud-account";
   import { localApi } from "@solus/client-core/local-api";
@@ -87,16 +80,10 @@
     void focusPrimary();
   }
 
-  /**
-   * Ends onboarding where the next natural step is typing: a draft in the
-   * repository or the first chosen project, else a new chat, with the
-   * composer focused.
-   */
   function finish() {
     if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close();
     void workspace.lifecycle.refreshAgentAvailability().catch(() => {});
     if (store.flow === "cloud") {
-      // Reopened from a "Get started" row: the person is already in the workspace.
       const wasReopened = cloud.reopenedAt !== null;
       if (store.isReady && cloud.firstChosenRepositoryKey) cloud.openChosenRepository(workspace);
       else if (!wasReopened) {
@@ -127,17 +114,14 @@
       return;
     }
     const target = event.target instanceof HTMLElement ? event.target : null;
-    // A dialog or menu opened from a step (the folder picker, the size menu) keeps its own keys.
     if (target && target !== document.body && !shell?.contains(target)) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      // Escape in a field leaves the field first.
       if (target && isTypingTarget(target)) target.blur();
       else runSecondary();
       return;
     }
     if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-    // Fields, buttons, and links answer Enter themselves; a radio row's Enter is the primary.
     if (target && (isTypingTarget(target) || (target.closest("button, a") && target.getAttribute("role") !== "radio"))) return;
     event.preventDefault();
     void runPrimary();
@@ -222,10 +206,6 @@
 
 <style>
   .onboarding-shell {
-    /* --background is translucent in dark mode (the app composites it over the
-       window edge), so it is layered over the opaque edge colour here; a plain
-       bg-background lets the workspace show through. The shell does not fade
-       in: it replaces the apps' opaque loading cover. */
     background: linear-gradient(var(--background), var(--background)) var(--solus-edge-bg);
   }
 </style>

@@ -4,10 +4,6 @@
   import type { Message } from "@solus/contracts/types";
   import HostNoticeRow from "./HostNoticeRow.svelte";
 
-  /** A change of a watched MCP resource as a host notice
-   *  (docs/plans/mcp-first-class.md §11.5): "Docs · Release notes", and the
-   *  contents open from the row. They are the server's data, so they show as
-   *  plain text, never as markdown (§3, rule 3). */
   let { message, skipMotion = false }: { message: Message; skipMotion?: boolean } = $props();
 
   const wake = $derived(resourceWatchWake(message.content));

@@ -5,8 +5,7 @@ import * as Schema from "effect/Schema";
 
 type CommandExecutionItem = Extract<OrchestrationV2TurnItem, { type: "command_execution" }>;
 
-// Only nightlies 20261003.2610 to 20261004.2644 stored raw Claude Bash envelopes; rows carry no
-// build stamp, so start time is the only discriminator. The cutoff leaves nightly laggards four days.
+
 const CLAUDE_RAW_BASH_RESULT_CUTOFF = DateTime.makeUnsafe("2026-10-08T00:00:00Z");
 
 const decodeClaudeBashResult = Schema.decodeUnknownOption(
@@ -22,7 +21,6 @@ function storesRawClaudeBashResult(item: CommandExecutionItem): boolean {
   );
 }
 
-/** The output a command row shows: the stored bytes, except early Claude rows' raw Bash envelopes. */
 export function commandItemOutput(item: CommandExecutionItem): string | undefined {
   const output = item.output;
   if (output === undefined || !storesRawClaudeBashResult(item)) return output;

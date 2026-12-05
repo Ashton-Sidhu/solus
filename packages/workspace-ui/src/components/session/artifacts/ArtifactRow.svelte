@@ -1,5 +1,6 @@
 <script lang="ts">
   import FileIcon from "../../ui/file-icon/FileIcon.svelte";
+  import TaskStatusGlyph from "../../tasks/TaskStatusGlyph.svelte";
   import {
     LayoutTemplate as HtmlArtifactIcon,
     LayoutGrid as AppIcon,
@@ -13,16 +14,10 @@
   import { highlightRuns } from "../../../lib/searchHighlight";
   import { artifactDetail, artifactIconLabel, artifactTitle, artifactTooltip, pullRequestState } from "./lib/artifact-list";
 
-  /**
-   * One artifact as a list row. The icon says what it is and where it stands —
-   * a work's type, a pull request's state — so the row spends no words on it.
-   */
   interface Props {
     artifact: SessionArtifact;
     query: string;
-    /** The artifact the session linked last, which takes a short wash. */
     highlighted: boolean;
-    /** The session this one started that linked it. Null when the session linked it itself. */
     startedSessionTitle: string | null;
     onOpen: () => void;
   }
@@ -43,8 +38,6 @@
     unknown: PullRequestIcon,
   };
 
-  // The Workspace page's hues for works (teal written, dusty blue drawn) and
-  // the pull request list's state tones.
   const WORK_ICON_COLOR = {
     doc: "text-[color-mix(in_oklch,var(--chart-4)_66%,var(--foreground))]",
     slides: "text-[color-mix(in_oklch,var(--chart-4)_66%,var(--foreground))]",
@@ -84,6 +77,8 @@
     {#if prState}
       {@const Icon = PR_ICONS[prState]}
       <Icon size={16} strokeWidth={1.75} />
+    {:else if artifact.kind === "issue"}
+      <TaskStatusGlyph category={artifact.link.category ?? "open"} size={14} />
     {:else if artifact.kind === "work"}
       {@const Icon = WORK_ICONS[artifact.workType]}
       <Icon size={16} strokeWidth={1.75} />

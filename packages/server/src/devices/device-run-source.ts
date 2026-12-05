@@ -7,18 +7,11 @@ import { resolveHomePath } from '../platform/paths'
 import { DeviceDomainError } from './device-errors'
 import type { DeviceCommandRunner } from './device-process'
 
-// A snapshot commit is referenced by nothing, so the project's upload-pack
-// must be allowed to send it to the owned checkout.
+
 const SNAPSHOT_UPLOAD_PACK = 'git -c uploadpack.allowAnySHA1InWant=true upload-pack'
-// A fixed identity and date give the same working state the same commit, so
-// an unchanged source skips setup on the next run.
+
 const SNAPSHOT_IDENTITY = { GIT_AUTHOR_NAME: 'Solus', GIT_AUTHOR_EMAIL: 'builds@solus.sh', GIT_AUTHOR_DATE: '@0 +0000', GIT_COMMITTER_NAME: 'Solus', GIT_COMMITTER_EMAIL: 'builds@solus.sh', GIT_COMMITTER_DATE: '@0 +0000' }
 
-/**
- * A checkout Solus owns, moved on each run to the current state of its source:
- * the newest commit plus the uncommitted and untracked changes of the working
- * tree that has the branch checked out.
- */
 export class DeviceRunSources {
   constructor(private readonly root: string, private readonly run: DeviceCommandRunner, private readonly env: NodeJS.ProcessEnv) {}
 
@@ -42,7 +35,6 @@ export class DeviceRunSources {
     return { path, commit, hasChangedSource: previous !== snapshot }
   }
 
-  /** The worktree that has the branch checked out, if any; a remote-only branch has none. */
   private async workingTreeOf(project: string, branch: string): Promise<string | null> {
     const list = await this.git(project, ['worktree', 'list', '--porcelain'])
     for (const entry of list.split('\n\n')) {
@@ -53,11 +45,6 @@ export class DeviceRunSources {
     return null
   }
 
-  /**
-   * Records the working tree, uncommitted and untracked files included, as a
-   * commit on top of HEAD. A copy of its index is used, so the person's
-   * staging and files stay as they are. Ignored files are left out.
-   */
   private async snapshot(workingTree: string, commit: string): Promise<string> {
     const head = await this.git(workingTree, ['rev-parse', '--verify', 'HEAD^{commit}'])
     if (head !== commit) return commit

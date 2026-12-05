@@ -13,7 +13,6 @@ const NO_PINS: ReadonlyArray<PinnedThreadRepository> = Object.freeze([]);
 
 const pinsKey = (ref: ScopedThreadRef) => `${ref.environmentId}\u0000${ref.threadId}`;
 
-// Kept for the session only: a relaunch shows the repositories the thread changed.
 const pinsByThreadAtom = Atom.make<Readonly<Record<string, ReadonlyArray<PinnedThreadRepository>>>>(
   {},
 ).pipe(Atom.keepAlive, Atom.withLabel("mobile:thread-repository-pins"));

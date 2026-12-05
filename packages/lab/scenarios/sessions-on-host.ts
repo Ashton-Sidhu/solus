@@ -9,21 +9,12 @@ import { ORGANIZATION_ID, personaForHost } from '../src/personas'
 import { expectOk, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi } from '../src/solus-api'
 
-/**
- * An organization does not save its sessions to Solus Cloud
- * (`sessions.limits.sessionCloudSync: false`, docs/session-cloud-copy.md). A
- * member runs a turn on a cloud machine that the organization runs. No row of
- * the conversation reaches the Solus API. The machine lists the session and
- * gives its conversation, so a client reads it from the machine.
- */
 
-/** `__MOCK_CLOUD__`: the mock agent keeps a transcript on disk, as a real provider does, so the host has rows that it could send. */
 const PROMPT = '__MOCK_CLOUD__ LAB-PROMPT-TEXT keep this on the host'
 
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: ORGANIZATION_ID }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as the cloud sessions scenario relies on too.
   return { session, statusBar } as IpcContext
 }
 
@@ -43,7 +34,6 @@ async function transcriptOn(client: LabClient, sessionId: string): Promise<WireS
 
 const shown = (rows: WireSessionLoadMessage[]) => JSON.stringify(rows.map((row) => ({ role: row.role, content: row.content.slice(0, 40) })))
 
-/** The host reads its transcript once the events settle (2 s) and then delivers it: after this time a row that was sent is on the Solus API. */
 const DELIVERY_WAIT_MS = 6_000
 
 export default scenario('sessions on the host: an organization that does not save its sessions sends no conversation to the Solus API', async (ctx) => {

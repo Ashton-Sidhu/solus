@@ -4,9 +4,6 @@ import {
   type ReviewProgressStepDef,
 } from "@solus/contracts/review";
 
-/** What a review generation screen is making. The guide and the lens run the
- *  same three host steps, so they share one progress screen and differ only in
- *  their words and glyph. */
 export type ReviewProgressSubject = "guide" | "lens";
 
 export const LENS_PROGRESS_STEPS: ReviewProgressStepDef[] = [
@@ -41,9 +38,6 @@ export function progressStepIndex(steps: readonly ReviewProgressStepDef[], step:
   return Math.max(0, steps.findIndex((s) => s.id === step));
 }
 
-/** How much of the ring is filled, 0 to 1. The active step counts as half
- *  done, so the ring moves on every step and is never full while a step still
- *  runs. A queued job has not started. */
 export function progressFraction(activeIndex: number, total: number, queued: boolean): number {
   if (queued || total === 0) return 0;
   return Math.min(1, (activeIndex + 0.5) / total);

@@ -56,7 +56,6 @@
 }}>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <!-- Match the Refresh chip's height. Hide the label in a narrow pane. -->
       <button
         {...props}
         type="button"

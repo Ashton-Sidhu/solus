@@ -58,8 +58,6 @@ const issueSchema = z.object({
   }),
   attachments: z.object({ nodes: z.array(z.object({ title: z.string(), url: z.string() })) })
 })
-/** What the provider section reads of an issue, as a selection the detail
- *  query adds to its own (`readIssue`), with `$before` for older history. */
 export const LINEAR_PROVIDER_FIELDS = `id creator { name } assignee { email avatarUrl } reactions { id emoji user { id } }
     comments(first: 100) { nodes { id reactions { id emoji user { id } } } pageInfo { hasNextPage } }
     history(last: 50, before: $before) { nodes { id createdAt actor { name } fromState { name } toState { name } fromTitle toTitle addedLabels { name } removedLabels { name } } pageInfo { hasPreviousPage startCursor } }
@@ -85,7 +83,6 @@ export async function inspectLinearIssue(
   return linearProviderData(result)
 }
 
-/** The provider section of one inspection answer. */
 export function linearProviderData(result: z.infer<typeof linearInspectionSchema>): TaskProviderData {
   const issue = result.issue
   const reactions: TaskProviderData['reactions'] = []
@@ -157,7 +154,6 @@ export async function reactToLinearIssue(
   content: TaskReactionContent,
   add: boolean
 ): Promise<void> {
-  // Prove the target is this issue or one of its comments. This does not trust a client-supplied UUID.
   const result = await linearRequest(
     'query($id: String!) { organization { id } viewer { id } issue(id: $id) { id reactions { id emoji user { id } } } }',
     { id: issueId },
@@ -241,7 +237,6 @@ export async function linearTemplates(
   )
   if (result.organization.id !== workspaceId)
     throw new TaskProviderError('no_access', 'This team belongs to another Linear workspace.')
-  // The native form preserves all template fields, including states, labels and assignees.
   return result.organization.templates.nodes
     .filter(
       (template) => template.type === 'issue' && (!template.team || template.team.id === teamId)

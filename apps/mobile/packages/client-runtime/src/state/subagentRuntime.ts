@@ -284,9 +284,6 @@ export function deriveWorkflowGroups(
 
   return workflows.map((workflow) => {
     const workflowMembers = Object.hasOwn(members, workflow.id) ? members[workflow.id]! : [];
-    // Union, not either/or: the declared plan lags the members, because the
-    // provider only admits a phase once something in it starts. Members seed
-    // the map; the declared titles then overwrite whatever they guessed.
     const phaseTitles = new Map<number, string>();
     for (const member of workflowMembers) {
       if (member.phaseIndex === null) continue;
@@ -307,8 +304,6 @@ export function deriveWorkflowGroups(
         .filter((member) => member.phaseIndex === phase.index)
         .sort((a, b) => (a.agentIndex ?? 0) - (b.agentIndex ?? 0));
       const hasActiveMember = phaseMembers.some(
-        // Idle members count as active for phase-liveness: a resumable Codex
-        // member has not finished the phase.
         (member) => isActiveSubagentStatus(member.status) || member.status === "idle",
       );
       const settledCount = phaseMembers.filter((member) =>
@@ -333,15 +328,10 @@ export function deriveWorkflowGroups(
   });
 }
 
-// Workflow scripts open with their `meta` export, after any leading comments.
-// Each comment has one way to match, so a prompt of `////` divider lines cannot backtrack.
+
 const WORKFLOW_SCRIPT_START =
   /^\s*(?:(?:\/\/[^\r\n\u2028\u2029]*(?:[\r\n\u2028\u2029]|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*export\s+const\s+meta\b/;
 
-/**
- * Whether a user message is the script a provider-native workflow runs. Servers mark every
- * subagent prompt either way; only threads recorded before the mark fall back to the text.
- */
 export function isWorkflowScriptMessage(message: {
   readonly role: string;
   readonly text: string;
@@ -362,15 +352,9 @@ export interface WorkflowOpening {
   readonly description: string | null;
   readonly driver: OrchestrationV2Subagent["driver"] | null;
   readonly providerInstanceId: OrchestrationV2Subagent["providerInstanceId"] | null;
-  /** Null until the parent thread's coordinator row is loaded. */
   readonly group: SubagentWorkflowGroup | null;
 }
 
-/**
- * The opening of a workflow coordinator's thread: its first user message is the workflow script,
- * shown as the workflow's plan. The coordinator row lives on the parent thread, so
- * `parentSubagents` is the parent projection's subagents, or null when it is not loaded.
- */
 export function resolveWorkflowOpening(
   input: {
     readonly thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "creationSource">;
@@ -406,11 +390,6 @@ export function resolveWorkflowOpening(
   };
 }
 
-/**
- * The parent thread whose subagent rows describe this thread's workflow, or null when the thread
- * does not open with a workflow script. Gates loading the parent so ordinary subagent threads
- * never subscribe to their parent's detail.
- */
 export function workflowOpeningParentThreadId(input: {
   readonly thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">;
   readonly messages: ReadonlyArray<Parameters<typeof isWorkflowScriptMessage>[0]>;
@@ -429,7 +408,6 @@ const WORKFLOW_AGENT_COUNTS = {
   stopped: msg("{count} stopped"),
 };
 
-/** The opening block's heading: the workflow, what it does, and how its agents stand. */
 export function workflowOpeningHeadline(
   opening: WorkflowOpening,
   resolve: MFunctionType = mFallback,

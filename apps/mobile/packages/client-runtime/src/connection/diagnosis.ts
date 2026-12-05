@@ -23,21 +23,17 @@ export interface ConnectionDiagnosisHop {
 }
 
 export interface ConnectionDiagnosis {
-  /** Names the part that failed, e.g. "Mac mini's tunnel is offline". */
   readonly headline: string;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending T3 Connect sign-in. */
   readonly moreInfoUrl: string | null;
 }
 
 export interface ConnectionDiagnosisInput {
   readonly hostLabel: string;
   readonly state: SupervisorConnectionState;
-  /** The environment's usual route, used when the failure does not name one. */
   readonly via: "relay" | "direct";
-  /** The relay's last health check, which can name a cause before any connect attempt. */
   readonly relayStatus?: Pick<
     RelayEnvironmentStatusResponse,
     "status" | "endpointFailure" | "endpointStatus" | "offlineReason"
@@ -55,7 +51,6 @@ interface Located {
     | "released"
     | "session_pending"
     | null;
-  /** The failure named no hop, so the hops before this one were never probed. */
   readonly guessed?: true;
 }
 
@@ -149,7 +144,6 @@ function headline(
         ? resolve(msg("T3 Connect did not accept this device's sign-in"))
         : resolve(msg("This device can't reach T3 Connect"));
     case "tunnel":
-      // The relay already reached the host when this device fails on its own.
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
@@ -251,7 +245,6 @@ function steps(
     case "origin_unreachable":
     case "invalid_response":
       return [resolve(msg("Open or restart T3 Code on {host}.", { host })), checkHost];
-    // The relay saw these on its way to the host, so the fix is on the host.
     case "dns":
     case "tls":
     case "refused":
@@ -376,10 +369,6 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): str
   }
 }
 
-/**
- * Turns a connection state into what failed, in order, and what to try. Returns
- * null when nothing has failed. Web and mobile render this same model.
- */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
   resolve: MFunctionType = mFallback,
@@ -406,7 +395,6 @@ export function presentConnectionDiagnosis(
           : "unchecked",
   }));
 
-  // The relay health check only explains the state when no attempt has failed yet.
   const httpStatus = failure !== null ? failure.httpStatus : input.relayStatus?.endpointStatus;
   const facts: Array<readonly [string, string]> = [];
   const add = (label: string, value: string | number | null | undefined) => {
@@ -450,7 +438,6 @@ export function presentConnectionDiagnosis(
 
 const HOP_MARK = { ok: "ok", failed: "FAILED", unchecked: "not checked" } as const;
 
-/** One plain-text block for bug reports. */
 export function connectionDiagnosisText(hostLabel: string, diagnosis: ConnectionDiagnosis): string {
   return [
     `T3 Code connection to ${hostLabel}: ${diagnosis.headline}`,

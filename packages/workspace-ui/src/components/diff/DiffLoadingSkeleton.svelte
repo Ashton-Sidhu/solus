@@ -3,21 +3,13 @@
 
   interface Props {
     variant?: "diff" | "preview" | "map";
-    /** See DiffEmptyState. Defaults false: the review surface renders this at
-     *  full width and has no pane to measure. */
     stacked?: boolean;
   }
 
   let { variant = "diff", stacked = false }: Props = $props();
 
-  // In a narrow pane the skeleton is the whole view, so a skeleton alone reads as
-  // a page that failed rather than one that is loading. A 2px seam and the word
-  // say what is happening — the same seam the header uses for a running turn,
-  // and never a spinner over a blank pane.
   const isPhone = $derived(stacked);
 
-  // Treemap tile layout, mirroring the heat map's few large cells over many
-  // small ones so the skeleton reads as the same view before the data lands.
   const mapTiles = [
     "col-span-2 row-span-2",
     "col-span-2",
@@ -86,7 +78,6 @@
     </div>
   </div>
 {:else}
-  <!-- No file-tree column: the panel opens with the tree closed. -->
   <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 overflow-hidden p-2">
       {#each Array(3) as _, i (i)}
@@ -120,7 +111,6 @@
 {/if}
 
 <style>
-  /* Indeterminate: a diff read has no total to be a fraction of. */
   .diff-seam {
     animation: diff-seam 1.4s ease-in-out infinite;
   }

@@ -8,14 +8,12 @@
   let { src, label, position, onNavigate, onClose, onSave }: {
     src: string;
     label: string;
-    /** Where this image is among the draft's images, when there is more than one. */
     position?: { index: number; count: number };
     onNavigate?: (direction: -1 | 1) => void;
     onClose: () => void;
     onSave?: (render: () => Promise<Blob>) => Promise<void>;
   } = $props();
 
-  // "Theme" paints in the primary color of the current theme.
   const colors = [
     { label: "Theme color", value: "theme" },
     { label: "Red", value: "#ef4444" },
@@ -89,7 +87,6 @@
     onClose();
   }
 
-  /** Leaves drawing mode and stays on the image. The marks are discarded. */
   async function exitEdit() {
     if (isSaving) return;
     editing = false;
@@ -119,7 +116,6 @@
     hasMarks = drawing?.hasMarks ?? false;
   }
 
-  /** Done: keep the marks and close the preview in one step. */
   async function save() {
     if (!editing || isSaving || drawing?.isDrawing) return;
     if (labelDraft) finishLabel(true);
@@ -141,7 +137,6 @@
     }
   }
 
-  /** Keys while the image is only shown: arrows step, D starts annotating. */
   function handlePreviewKeys(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "ArrowLeft") navigate(-1);
@@ -179,8 +174,6 @@
   }
 </script>
 
-<!-- The toolbar floats above the image when there is room. In a narrow
-     preview it reserves its own space so wrapped controls stay visible. -->
 <dialog
   bind:this={dialog}
   {@attach (element) => {
@@ -263,7 +256,6 @@
     {/if}
     <div class="relative">
       {#if !editing && onSave}
-        <!-- Annotate sits where the drawing toolbar opens, so the toolbar takes its place. -->
         <Button
           bind:ref={annotateButton}
           size="sm"
@@ -321,9 +313,6 @@
           onlostpointercapture={(event) => drawing?.end(event)}
         ></canvas>
         {#if labelDraft}
-          <!-- The input is the label as it will be drawn: a white note with the caret at the click.
-               The note is part of the image, so it stays white in dark mode. The ring in the mark color
-               shows only while the label is typed. -->
           <form class="absolute z-10 flex" style:left="{labelDraft.left}px" style:top="{labelDraft.top}px"
             style:max-width="{labelDraft.maxWidth}px"
             onsubmit={(event) => { event.preventDefault(); finishLabel(true); }}>

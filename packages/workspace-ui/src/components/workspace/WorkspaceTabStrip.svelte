@@ -3,20 +3,10 @@
   import type { PresencePerson } from "../presence/lib/presence-people";
   import PresenceStack from "../presence/PresenceStack.svelte";
 
-  /**
-   * The page's four groups as a strip: the reader's own works, the works and
-   * the sessions other people shared with them, then the apps. Soft pills: the current
-   * group sits on a quiet wash with a hairline edge, the others are plain text
-   * that takes the wash under the pointer.
-   *
-   * A shared tab also shows who is in its records right now, so activity is
-   * visible before the reader switches to it.
-   */
   interface Props {
     tabs: WorkspaceTabSpec[];
     tab: WorkspaceTab;
     onSelect: (tab: WorkspaceTab) => void;
-    /** Everyone present in the records a tab holds; empty for the reader's own tab. */
     presentIn: (tab: WorkspaceTab) => PresencePerson[];
   }
   let { tabs, tab, onSelect, presentIn }: Props = $props();
@@ -42,8 +32,6 @@
       onclick={() => onSelect(spec.id)}
     >
       {spec.label}
-      <!-- Zero is not drawn: an empty group is worth knowing about once, by
-           opening it, not on every glance at the strip. -->
       {#if spec.count}
         <span class="text-xs tabular-nums text-muted-foreground">{spec.count}</span>
       {/if}

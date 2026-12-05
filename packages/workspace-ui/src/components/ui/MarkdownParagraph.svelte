@@ -9,8 +9,6 @@
 
   interface Props {
     raw?: string;
-    /** The URL the player loads when it is not the link itself: a host's
-     *  signed copy of private GitHub media. */
     playbackSrc?: string;
     children?: Snippet;
   }
@@ -34,8 +32,6 @@
     dialog?.showModal();
   }
 
-  /** The poster is the video's own first frame: a muted, metadata-only load
-   *  and a tiny seek. */
   function showFirstFrame(event: Event & { currentTarget: HTMLVideoElement }) {
     const el = event.currentTarget;
     duration = formatVideoDuration(el.duration);
@@ -53,7 +49,6 @@
 
 {#if media}
   <div class="markdown-media-player my-3 flex flex-col gap-1.5">
-    <!-- A click opens the video in the lightbox, as an attached video does. -->
     <button
       type="button"
       class="group relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -93,10 +88,6 @@
       <ArrowSquareOutIcon size={11} aria-hidden="true" />
     </a>
   </div>
-  <!-- A native modal: Escape closes it, focus returns to the poster, and it
-       sits in the top layer above every pane. The player takes its own clicks,
-       so only the backdrop closes it. Closing unmounts the player, which stops
-       playback. -->
   <dialog
     bind:this={dialog}
     class="m-auto w-[min(90vw,64rem)] max-w-none overflow-visible bg-transparent p-0 outline-none backdrop:media-backdrop"

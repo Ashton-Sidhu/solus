@@ -3,7 +3,6 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Builds only the native voice helper, never the Electron or web bundles.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const targetArch = process.argv.find(arg => arg.startsWith('--arch='))?.slice(7) ?? process.arch
 if (targetArch !== process.arch && process.platform !== 'darwin')
@@ -21,8 +20,6 @@ function run(args: string[]): void {
 run([
   '-S', resolve(root, 'native/transcription'), '-B', build,
   '-DCMAKE_BUILD_TYPE=Release', `-DCMAKE_INSTALL_PREFIX=${output}`,
-  // Metal ships with macOS. Vulkan is enabled when CI supplies its SDK;
-  // CPU remains available in every build and on machines without a GPU.
   `-DTRANSCRIBE_VULKAN=${process.env.VULKAN_SDK ? 'ON' : 'OFF'}`,
   ...(process.platform === 'darwin' ? [`-DCMAKE_OSX_ARCHITECTURES=${targetArch}`, `-DTRANSCRIBE_METAL=${targetArch === 'arm64' ? 'ON' : 'OFF'}`, '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0'] : []),
 ])

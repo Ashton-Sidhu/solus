@@ -1,14 +1,3 @@
-/**
- * A live work rendered inside another work's markdown.
- *
- * `[title](work://embed?workId=…&type=…)` on a line of its own is the token. A
- * document or a plan turns it into the work's own render, an artifact frame,
- * and writes it back out unchanged, so the markdown stays portable and a round
- * trip through the editor is lossless.
- *
- * `type` names what a token embeds. A token of any other type is not an embed:
- * it stays a plain link.
- */
 export type WorkEmbedType = 'artifact'
 
 function toEmbedType(value: string | null): WorkEmbedType | null {
@@ -22,10 +11,6 @@ export interface WorkEmbedReference {
 }
 
 const EMBED_LINE_RE = /^[ \t]*\[((?:\\.|[^\]\\\n])*)\]\((work:\/\/embed\?[^)\s]+)\)[ \t]*$/
-/** The token with no link around it. Agents write the URL bare often enough
- *  that refusing it means a document shows a string where a render should be;
- *  the title then comes from the work itself. Serialization always writes the
- *  link form, so a round trip through the editor repairs it. */
 const BARE_EMBED_LINE_RE = /^[ \t]*<?(work:\/\/embed\?[^>\s]+)>?[ \t]*$/
 
 function escapeLabel(label: string): string {
@@ -41,15 +26,12 @@ export function serializeWorkEmbed(reference: WorkEmbedReference): string {
   return `[${escapeLabel(reference.title)}](work://embed?${params})`
 }
 
-/** The work a link target embeds, or null when it embeds nothing. */
 export function workEmbedTarget(href: string): { workId: string; type: WorkEmbedType } | null {
   try {
     const url = new URL(href)
     if (url.protocol !== 'work:' || url.hostname !== 'embed') return null
     const type = toEmbedType(url.searchParams.get('type'))
     if (!type) return null
-    // `id` is what an agent reaches for when it writes the token from memory
-    // rather than pasting the one a tool returned.
     const workId = (url.searchParams.get('workId') ?? url.searchParams.get('id'))?.trim()
     return workId ? { workId, type } : null
   } catch {

@@ -90,6 +90,32 @@ registered already ignores the code.
 - You cannot change its address from the command line. To change the address,
   remove the machine and join it again with a new data directory.
 
+## Work in the folder of another member
+
+Each member has their own folder in the projects folder of the machine. New
+clones and chats of a member go there. A member can also start a session in the
+folder of a different member.
+
+In the folder browser on desktop and web, the **Members** group of the places
+lists the folders of the other members. Select one, then select the folder to
+work in. The group shows only for a member of the organization, on a machine
+that has folders of other members. On mobile, use **..** in the folder list to
+go up to the projects folder.
+
+The project list of a member shows the projects in their own folder, and each
+project that they opened in the folder of a different member. Such a project
+stays in your list until you remove it. When you remove it, it leaves only your
+list: its owner keeps it. When its owner removes it from the machine's list, it
+leaves your list too. A project that you did not open does not show in your
+list.
+
+**Move to project** on a started session accepts a folder of a different member
+also.
+
+On a machine that Solus makes, every member can read and change the files in
+every member folder. The home of a member and their agent and GitHub logins
+stay private.
+
 ## Agent sign-in on the machine
 
 Each member signs in to Claude Code, Codex, and Google Antigravity on the

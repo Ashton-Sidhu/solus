@@ -6,7 +6,6 @@ type HostEventListener<K extends HostEventName> = (
 ) => void
 type HostEventDispatch = (event: HostEvent) => void
 
-/** Typed event subscriptions belonging to exactly one ServerConnection. */
 export class HostEventSubscriber {
   private readonly listeners = new Map<HostEventName, Set<HostEventDispatch>>()
 
@@ -18,9 +17,7 @@ export class HostEventSubscriber {
     }
     const dispatch: HostEventDispatch = (event) => {
       if (event.type !== type) return
-      // SAFETY: The runtime discriminant check above proves this event matches the subscription's type parameter.
       const typedEvent = event as HostEvent<K>
-      // SAFETY: the same discriminant fixes the payload's member of the map; the distributive union is too wide for the compiler to relate them.
       listener(typedEvent.payload as HostEventMap[K], typedEvent)
     }
     listeners.add(dispatch)

@@ -2,10 +2,8 @@ import { z } from 'zod'
 import { REVIEW_LENS_MAX_HTML_CHARS } from '@solus/contracts/review'
 import type { AgentTool } from '../execution/agents/tools/agent-tool'
 
-// ─── submit_review_lens: the lens agent's deliverable ───
-//
-// The arguments are the lens. No text scrape, and no `render_artifact`: a lens
-// is review cache, not a work, until the user saves it as one.
+
+
 
 export const SUBMIT_REVIEW_LENS_TOOL_NAME = 'submit_review_lens'
 
@@ -24,8 +22,6 @@ const fields = {
 
 export type LensArgsResult = { ok: true; lens: LensDraft } | { ok: false; error: string }
 
-/** The tool input is already parsed against `fields`; this checks what a schema
- * cannot say: an empty document, and the size limit. */
 export function parseLensArgs(args: { title: string; html: string }): LensArgsResult {
   const title = args.title.trim()
   const html = args.html.trim()

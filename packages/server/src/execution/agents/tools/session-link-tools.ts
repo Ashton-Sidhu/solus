@@ -17,6 +17,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { loadAutomation } from '../../../data/automations/automations-store'
 import { linkSessionItem, unlinkSessionItem } from '../../../data/sessions/session-links'
+import { taskKeyNamed } from '../../../data/tasks/task-store'
 import { readOwnSessionArtifacts } from '../../../data/sessions/session-artifacts'
 import { linkedAppNamed } from './app-tools'
 import type { WorkspaceLinkTarget } from '@solus/contracts/solus-api'
@@ -25,12 +26,6 @@ import { APP_NEEDS_SESSION_ID, findSession } from './session-tools'
 
 type ToolHome = Awaited<ReturnType<typeof workspaceToolContext>>
 
-/**
- * Link a work, file, or automation to the calling session through the home's
- * link operation, which checks access and writes the edge, on this host or on
- * an organization's Solus API. The tool only names the target as the agent
- * sees it.
- */
 export async function linkCallerItem(ctx: SessionLinkCtx, input: { kind: 'work' | 'automation' | 'file'; target_id?: string; path?: string; title?: string }): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'link needs a calling session id.' }
@@ -50,7 +45,6 @@ export async function linkCallerItem(ctx: SessionLinkCtx, input: { kind: 'work' 
   return { ok: true, text: `Linked ${input.kind} to this session.` }
 }
 
-/** The host that runs the session, and so holds its files, automations, and apps: this host. */
 async function executionHostId(home: ToolHome, sessionId: string): Promise<string> {
   if (home.context.home.kind === 'local') return home.context.home.hostId
   const hostId = readStoredRegistration()?.hostId ?? (await home.operations.getSession(home.context, sessionId)).runnerHostId
@@ -58,7 +52,6 @@ async function executionHostId(home: ToolHome, sessionId: string): Promise<strin
   return hostId
 }
 
-/** A file as the agent names it, relative to its working directory, and readable by the caller. */
 async function fileTarget(cwd: string, named: string | undefined, hostId: string, principal: Principal): Promise<Extract<WorkspaceLinkTarget, { kind: 'file' }>> {
   if (!named?.trim()) throw new Error('link with kind=file requires path.')
   if (await authorize(principal, 'host.files.read', null, { name: 'link' })) throw new Error('File access is not available.')
@@ -68,12 +61,6 @@ async function fileTarget(cwd: string, named: string | undefined, hostId: string
   return { kind: 'file', path, hostId }
 }
 
-/**
- * Links or unlinks an app and the calling session (docs/plans/apps.md decision
- * 18). An app is on the host that runs it, and the edge is written there: the
- * organization's Solus API holds no app links yet, so an organization session
- * is refused.
- */
 async function changeCallerAppLink(ctx: SessionLinkCtx, change: 'link' | 'unlink', input: { target_id?: string; title?: string }): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: `${change} needs a calling session id.` }
@@ -91,8 +78,6 @@ async function changeCallerAppLink(ctx: SessionLinkCtx, change: 'link' | 'unlink
   return { ok: true, text: 'Linked app to this session.' }
 }
 
-/** The pull request an agent names by number or URL, or null when the
- *  project's code host has none by that name. */
 export async function namedPullRequest(projectKey: string, named: string): Promise<{ repository: string; number: number; url: string } | null> {
   const trimmed = named.trim()
   const number = Number(trimmed.replace(/^#/, ''))
@@ -101,23 +86,14 @@ export async function namedPullRequest(projectKey: string, named: string): Promi
   return url ? pullRequestIdentityOf(url) : null
 }
 
-/**
- * Link a pull request to the calling session through the home's link
- * operation. The machine that runs the session always holds the link, because
- * its PR sync watches the pull request: for an organization session, whose home
- * is the organization's Solus API, this host writes its own row as well.
- */
 async function putSessionPullRequest(
   home: ToolHome, sessionId: string, url: string, title: string | undefined, ctx: SessionLinkCtx, source: 'agent' | 'created' = 'agent',
 ): Promise<void> {
   if (home.remote && source === 'agent') await linkSessionPullRequest(sessionId, { url, title, source, by: await toolAgentAttribution(ctx) })
   await home.operations.putLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url }, title })
-  // The workspace operation above admits the mutation. The execution host
-  // can now record that the agent opened this PR, including for a remote home.
   if (source === 'created') await linkSessionPullRequest(sessionId, { url, title, source, by: await toolAgentAttribution(ctx) })
 }
 
-/** Link the pull request an agent names by number or URL. */
 export async function linkCallerPullRequest(
   ctx: SessionLinkCtx,
   toolContext: () => ReturnType<typeof workspaceToolContext>,
@@ -125,7 +101,6 @@ export async function linkCallerPullRequest(
   input: { target_id?: string; title?: string },
   source: 'agent' | 'created' = 'agent',
 ): Promise<AgentToolResult> {
-  // Durable rows of a session are keyed by Solus's session id.
   const callerSessionId = ctx.sessionId
   if (!callerSessionId) return { ok: false, text: 'link with kind=pr needs a calling session, and this session has no id yet.' }
   const named = input.target_id?.trim() ?? ''
@@ -135,11 +110,6 @@ export async function linkCallerPullRequest(
   return { ok: true, text: `Linked pull request #${identity.number} (${identity.repository}) to this session.` }
 }
 
-/**
- * Link several pull requests to the calling session in one call, such as the
- * layers of a stack. A pull request the session already shows is not linked
- * again, and a name that is not a pull request does not stop the others.
- */
 export async function linkCallerPullRequests(
   ctx: SessionLinkCtx,
   toolContext: () => ReturnType<typeof workspaceToolContext>,
@@ -169,11 +139,6 @@ export async function linkCallerPullRequests(
   return { ok: invalid.length < named.length, text: lines.join('\n') }
 }
 
-/**
- * Remove a pull request from the calling session. The row stays as a
- * tombstone, so PR sync does not link it again. For an organization session
- * the Solus API holds the session too, so the link is removed there as well.
- */
 export async function unlinkCallerPullRequest(
   ctx: SessionLinkCtx,
   toolContext: () => ReturnType<typeof workspaceToolContext>,
@@ -192,12 +157,6 @@ export async function unlinkCallerPullRequest(
 const PULL_REQUEST_STATES = ['open', 'closed', 'merged'] as const
 type PullRequestState = (typeof PULL_REQUEST_STATES)[number]
 
-/**
- * Remove every pull request of the calling session whose state, as PR sync
- * last saw it, is one of `states`. A draft is open. A link that PR sync has
- * not answered for, or that the code host says is gone, has no known state
- * and stays.
- */
 export async function unlinkCallerPullRequestsInStates(
   ctx: SessionLinkCtx,
   toolContext: () => ReturnType<typeof workspaceToolContext>,
@@ -228,7 +187,6 @@ export async function unlinkCallerPullRequestsInStates(
   return { ok: true, text: lines.join('\n') }
 }
 
-/** The home checks edit access before the execution host changes its PR watch. */
 async function removeSessionPullRequest(home: Awaited<ReturnType<typeof workspaceToolContext>>, sessionId: string, identity: PullRequestIdentity): Promise<void> {
   await home.operations.deleteLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
   if (home.remote) await unlinkSessionPullRequest(sessionId, identity.repository, identity.number)
@@ -240,7 +198,6 @@ function pullRequestKey(identity: Pick<PullRequestIdentity, 'repository' | 'numb
   return `${identity.repository.toLowerCase()}#${identity.number}`
 }
 
-/** "github.com/acme/app #3, #2; github.com/acme/web #9" */
 function byRepository(identities: readonly PullRequestIdentity[]): string {
   const numbers = new Map<string, number[]>()
   for (const { repository, number } of identities) {
@@ -251,20 +208,62 @@ function byRepository(identities: readonly PullRequestIdentity[]): string {
   return [...numbers].map(([repository, list]) => `${repository} ${list.map(number => `#${number}`).join(', ')}`).join('; ')
 }
 
-/** A task the calling session works on. The link is the task's, so the task
- *  page lists the session; it is written where the session's records live. */
-async function changeCallerTaskLink(ctx: SessionLinkCtx, verb: 'link' | 'unlink', issueKey: string): Promise<AgentToolResult> {
+async function changeCallerIssueLinks(ctx: SessionLinkCtx, verb: 'link' | 'unlink', named: readonly string[]): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: `${verb} needs a calling session id.` }
   const home = await workspaceToolContext(sessionId)
-  const from = { kind: 'issue' as const, id: issueKey.trim() }
+  const shown = new Set((await home.operations.listSessionLinks(home.context, sessionId)).items
+    .flatMap((item) => item.target.kind === 'issue' ? [item.target.id] : []))
   const to = { kind: 'session' as const, id: sessionId }
-  if (verb === 'link') {
-    await home.operations.putLink(home.context, { from, to, role: 'working', originSessionId: sessionId })
-    return { ok: true, text: `Linked this session to issue ${from.id}.` }
+  const changed: string[] = []
+  const unchanged: string[] = []
+  const invalid: string[] = []
+  for (const name of named) {
+    const issueId = await taskKeyNamed(name)
+    if (!issueId) { invalid.push(name.trim()); continue }
+    const from = { kind: 'issue' as const, id: issueId }
+    if (verb === 'link') {
+      if (shown.has(issueId)) { unchanged.push(issueId); continue }
+      shown.add(issueId)
+      await home.operations.putLink(home.context, { from, to, role: 'working', originSessionId: sessionId })
+    } else {
+      if (!shown.has(issueId)) { unchanged.push(issueId); continue }
+      shown.delete(issueId)
+      await home.operations.deleteLink(home.context, { from, to })
+    }
+    changed.push(issueId)
   }
-  await home.operations.deleteLink(home.context, { from, to })
-  return { ok: true, text: `Removed this session from issue ${from.id}.` }
+  const lines = [verb === 'link'
+    ? `Linked ${countOf(changed.length, 'issue')} to this session.`
+    : `Removed ${countOf(changed.length, 'issue')} from this session.`]
+  if (changed.length) lines.push(`${verb === 'link' ? 'linked' : 'removed'}: ${changed.join(', ')}`)
+  if (unchanged.length) lines.push(`${verb === 'link' ? 'already linked' : 'not linked'}: ${unchanged.join(', ')}`)
+  if (invalid.length) lines.push(`invalid (not an issue key, URL, or reference this host knows): ${invalid.map((name) => JSON.stringify(name)).join(', ')}`)
+  return { ok: invalid.length < named.length, text: lines.join('\n') }
+}
+
+const ISSUE_CATEGORIES = ['open', 'active', 'done'] as const
+type IssueCategory = (typeof ISSUE_CATEGORIES)[number]
+
+async function unlinkCallerIssuesInStates(ctx: SessionLinkCtx, states: readonly IssueCategory[]): Promise<AgentToolResult> {
+  const sessionId = ctx.sessionId
+  if (!sessionId) return { ok: false, text: 'unlink with kind=issue needs a calling session, and this session has no id yet.' }
+  const home = await workspaceToolContext(sessionId)
+  const linked = (await home.operations.listSessionLinks(home.context, sessionId)).items.filter((item) => item.target.kind === 'issue')
+  const removed: string[] = []
+  let unknown = 0
+  for (const item of linked) {
+    if (item.target.kind !== 'issue') continue
+    const state = ISSUE_CATEGORIES.find((category) => category === item.state)
+    if (!state) unknown++
+    if (!state || !states.includes(state)) continue
+    await home.operations.deleteLink(home.context, { from: { kind: 'issue', id: item.target.id }, to: { kind: 'session', id: sessionId } })
+    removed.push(item.reference ?? item.target.id)
+  }
+  const lines = [`Removed ${countOf(removed.length, 'issue')} in state ${states.join(' or ')} from this session.`]
+  if (removed.length) lines.push(`removed: ${removed.join(', ')}`)
+  lines.push(`${countOf(linked.length - removed.length, 'issue')} stay linked${unknown ? `, ${unknown} with no known state` : ''}.`)
+  return { ok: true, text: lines.join('\n') }
 }
 
 function countOf(count: number, noun: string): string {
@@ -273,7 +272,6 @@ function countOf(count: number, noun: string): string {
 
 const listLinkKind = z.enum(['work', 'automation', 'pr', 'file', 'app', 'issue'])
 
-/** List only the calling session's links, from the home that owns them. */
 async function listCallerLinks(ctx: SessionLinkCtx, kind?: z.infer<typeof listLinkKind>): Promise<AgentToolResult> {
   if (!ctx.sessionId) return { ok: false, text: 'list_links needs a calling session id.' }
   const { operations, context } = await workspaceToolContext(ctx.sessionId)
@@ -286,10 +284,9 @@ async function listCallerLinks(ctx: SessionLinkCtx, kind?: z.infer<typeof listLi
     }
     if (target.kind === 'file') return `- file: ${JSON.stringify(target.path)} — ${item.title}`
     if (target.kind === 'work' || target.kind === 'automation') return `- ${target.kind}: ${target.id} — ${item.title}`
-    if (target.kind === 'issue') return `- issue: ${target.id}`
+    if (target.kind === 'issue') return `- issue: ${item.reference ?? target.id} [${item.state}]${item.title ? ` "${item.title}"` : ''}${item.url ? ` — ${item.url}` : ''} (linked by ${item.source})`
     return ''
   })
-  // An app link is on this host alone, so it is read here and not through the home's link list.
   if (!kind || kind === 'app') {
     for (const item of await readOwnSessionArtifacts(ANY_ORGANIZATION, ctx.sessionId)) {
       if (item.kind === 'app') lines.push(`- app: ${item.appId} — ${item.title}`)
@@ -305,21 +302,15 @@ export interface SessionLinkCtx {
 }
 
 const LINK_DESC =
-  "Link an item to this session. Files and images use kind=file and path; others use target_id. Use kind=issue with the issue key when this session works on a GitHub, Jira or Linear issue. Link each PR you create or work on immediately. For several PRs, such as a stack or a pasted list, pass them all as target_ids in one call; use target_id for one PR. Solus updates PR state and settles the session when its PRs end. Repeated links are safe."
+  "Link an item to this session. Files and images use kind=file and path; others use target_id. Use kind=issue when this session works on a GitHub, Jira or Linear issue; name it by its issue key, its URL, or its reference (owner/repo#12, PROJ-12). A session can have many issues. Link each PR you create or work on immediately. For several PRs or issues, such as a stack or a pasted list, pass them all as target_ids in one call; use target_id for one. Solus updates PR and issue state, and settles the session when its PRs end or all its issues are done. Repeated links are safe."
 const UNLINK_DESC =
-  "Remove a link from this session, keeping the target. Uses the same inputs as link. To remove every PR in some states, such as all closed or merged PRs, pass kind=pr and states in one call; use target_id for one PR. Removed PRs stay excluded from automatic linking until explicitly linked again. Missing files use their saved path from list_links."
+  "Remove a link from this session, keeping the target. Uses the same inputs as link. To remove every PR in some states, such as all closed or merged PRs, pass kind=pr and states (open, closed, merged) in one call; for issues, pass kind=issue and states (open, active, done). Use target_id for one PR or issue, or target_ids for several issues. Removed PRs stay excluded from automatic linking until explicitly linked again. Missing files use their saved path from list_links."
 const LIST_LINKS_DESC =
-  "List this session's links, with IDs or paths and last known PR states. Before finishing PR work, use kind=pr and link missing PRs."
+  "List this session's links, with IDs or paths and last known PR and issue states. Before finishing PR work, use kind=pr and link missing PRs."
 
 const sessionIdField = z.string().trim().min(1).optional()
   .describe('The session to act on. Omit to use this session. An outside app must pass it.')
 
-/**
- * The session a link tool acts on: `session_id` when the call names one, else
- * the calling session (plans/035 §8). A named session's working directory
- * resolves its relative paths and PR numbers. The access rule (`TOOL_ACCESS`)
- * already checked the person may act on it.
- */
 async function linkCtxFor(named: string | undefined, context: AgentToolContext): Promise<SessionLinkCtx | { error: string }> {
   const callerSessionId = context.sessionId()
   const ctx: SessionLinkCtx = { cwd: resolveHomePath(context.cwd), sessionId: callerSessionId, agentProvider: context.provider }
@@ -361,14 +352,15 @@ function sessionLinkTool<Fields extends NonNullable<AgentTool['inputFields']>>(
 
 export const linkAgentTool = sessionLinkTool('link', LINK_DESC, {
   kind: z.enum(['work', 'automation', 'pr', 'file', 'app', 'issue']).describe('The item to link to this session. Use file for plan files.'),
-  target_id: z.string().min(1).optional().describe('The work or automation id, an app\'s slug or id, a pull request number or URL, or an issue key. Required except for files and target_ids.'),
-  target_ids: z.array(z.string().min(1)).min(1).max(200).optional().describe('For kind=pr: several pull request numbers or URLs to link in one call.'),
+  target_id: z.string().min(1).optional().describe('The work or automation id, an app\'s slug or id, a pull request number or URL, or an issue key, URL, or reference. Required except for files and target_ids.'),
+  target_ids: z.array(z.string().min(1)).min(1).max(200).optional().describe('For kind=pr or kind=issue: several pull requests or issues to link in one call.'),
   path: z.string().min(1).optional().describe('For files: an absolute path on the execution host, or a path relative to this session’s working directory.'),
   title: z.string().optional().describe('Optional label; resolved from the target when omitted.'),
 }, true, async (input, ctx) => {
   if (input.target_ids) {
-    if (input.kind !== 'pr') return { ok: false, text: 'link accepts target_ids only for kind=pr.' }
-    if (input.target_id) return { ok: false, text: 'Pass target_id for one pull request or target_ids for several, not both.' }
+    if (input.kind !== 'pr' && input.kind !== 'issue') return { ok: false, text: 'link accepts target_ids only for kind=pr or kind=issue.' }
+    if (input.target_id) return { ok: false, text: `Pass target_id for one ${input.kind} or target_ids for several, not both.` }
+    if (input.kind === 'issue') return changeCallerIssueLinks(ctx, 'link', input.target_ids)
     return linkCallerPullRequests(ctx, () => workspaceToolContext(ctx.sessionId), await resolveRepoRoot(ctx.cwd) ?? ctx.cwd, input.target_ids)
   }
   if (input.kind !== 'file' && !input.target_id?.trim()) return { ok: false, text: `link requires target_id for kind=${input.kind}.` }
@@ -376,7 +368,7 @@ export const linkAgentTool = sessionLinkTool('link', LINK_DESC, {
     return linkCallerPullRequest(ctx, () => workspaceToolContext(ctx.sessionId), await resolveRepoRoot(ctx.cwd) ?? ctx.cwd, input)
   }
   if (input.kind === 'app') return changeCallerAppLink(ctx, 'link', input)
-  if (input.kind === 'issue') return changeCallerTaskLink(ctx, 'link', input.target_id!)
+  if (input.kind === 'issue') return changeCallerIssueLinks(ctx, 'link', [input.target_id!])
   return linkCallerItem(ctx, { ...input, kind: input.kind })
 })
 
@@ -386,19 +378,32 @@ export const listLinksAgentTool = sessionLinkTool('list_links', LIST_LINKS_DESC,
 
 export const unlinkAgentTool = sessionLinkTool('unlink', UNLINK_DESC, {
   kind: z.enum(['work', 'automation', 'pr', 'file', 'app', 'issue']).describe('Link kind.'),
-  target_id: z.string().min(1).optional().describe('The work or automation id, an app\'s slug or id, a PR number or URL, or an issue key. Required except for files and states.'),
-  states: z.array(z.enum(PULL_REQUEST_STATES)).min(1).optional().describe('For kind=pr without target_id: remove every linked PR whose last synced state is one of these. PRs with no synced state stay.'),
+  target_id: z.string().min(1).optional().describe('The work or automation id, an app\'s slug or id, a PR number or URL, or an issue key, URL, or reference. Required except for files, target_ids, and states.'),
+  target_ids: z.array(z.string().min(1)).min(1).max(200).optional().describe('For kind=issue: several issues to remove in one call.'),
+  states: z.array(z.enum([...PULL_REQUEST_STATES, ...ISSUE_CATEGORIES])).min(1).optional().describe('Without target_id: remove every linked PR (open, closed, merged) or issue (open, active, done) whose last known state is one of these. Links with no known state stay.'),
   path: z.string().min(1).optional().describe('Linked file path, absolute or relative to this session’s directory.'),
 }, true, async (input, ctx) => {
   if (!ctx.sessionId) return { ok: false, text: 'unlink needs a calling session id.' }
+  if (input.target_ids) {
+    if (input.kind !== 'issue') return { ok: false, text: 'unlink accepts target_ids only for kind=issue.' }
+    if (input.target_id || input.states) return { ok: false, text: 'Pass one of target_id, target_ids, or states.' }
+    return changeCallerIssueLinks(ctx, 'unlink', input.target_ids)
+  }
   if (input.states) {
-    if (input.kind !== 'pr') return { ok: false, text: 'unlink accepts states only for kind=pr.' }
-    if (input.target_id) return { ok: false, text: 'Pass target_id for one pull request or states for every pull request in those states, not both.' }
-    return unlinkCallerPullRequestsInStates(ctx, () => workspaceToolContext(ctx.sessionId), input.states)
+    if (input.kind !== 'pr' && input.kind !== 'issue') return { ok: false, text: 'unlink accepts states only for kind=pr or kind=issue.' }
+    if (input.target_id) return { ok: false, text: `Pass target_id for one ${input.kind} or states for every ${input.kind} in those states, not both.` }
+    if (input.kind === 'issue') {
+      const wrong = input.states.filter((state) => !ISSUE_CATEGORIES.some((category) => category === state))
+      if (wrong.length) return { ok: false, text: `Issue states are ${ISSUE_CATEGORIES.join(', ')}; not ${wrong.join(', ')}.` }
+      return unlinkCallerIssuesInStates(ctx, ISSUE_CATEGORIES.filter((category) => input.states!.includes(category)))
+    }
+    const wrong = input.states.filter((state) => !PULL_REQUEST_STATES.some((prState) => prState === state))
+    if (wrong.length) return { ok: false, text: `Pull request states are ${PULL_REQUEST_STATES.join(', ')}; not ${wrong.join(', ')}.` }
+    return unlinkCallerPullRequestsInStates(ctx, () => workspaceToolContext(ctx.sessionId), PULL_REQUEST_STATES.filter((prState) => input.states!.includes(prState)))
   }
   if (input.kind !== 'file' && !input.target_id?.trim()) return { ok: false, text: `unlink requires target_id for kind=${input.kind}.` }
   if (input.kind === 'app') return changeCallerAppLink(ctx, 'unlink', input)
-  if (input.kind === 'issue') return changeCallerTaskLink(ctx, 'unlink', input.target_id!)
+  if (input.kind === 'issue') return changeCallerIssueLinks(ctx, 'unlink', [input.target_id!])
   const home = await workspaceToolContext(ctx.sessionId)
   if (input.kind === 'pr') {
     return unlinkCallerPullRequest(ctx, async () => home, await resolveRepoRoot(ctx.cwd) ?? ctx.cwd, { target_id: input.target_id! })
@@ -411,7 +416,6 @@ export const unlinkAgentTool = sessionLinkTool('unlink', UNLINK_DESC, {
     if (input.kind === 'file') {
       if (!input.path?.trim()) return { ok: false, text: 'unlink with kind=file requires path.' }
       const resolved = resolve(resolveHomePath(ctx.cwd), resolveHomePath(input.path.trim()))
-      // A removed file can still have a link. Its saved absolute path is sufficient.
       const path = await realpath(resolved).catch(() => resolved)
       target = { kind: 'file', path, hostId }
     } else {

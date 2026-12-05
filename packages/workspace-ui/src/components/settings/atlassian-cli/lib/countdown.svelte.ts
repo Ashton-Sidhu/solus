@@ -1,6 +1,5 @@
 import { secondsLeft } from './cli-setup-steps'
 
-/** The clock a countdown reads and the timer it ticks with; a test gives its own. */
 export interface CountdownClock {
   now(): number
   every(milliseconds: number, tick: () => void): () => void
@@ -14,18 +13,12 @@ const systemClock: CountdownClock = {
   },
 }
 
-/**
- * The seconds until an instant, read again once each second. The component
- * that shows it starts it when it is on screen and stops it when it goes, so
- * the clock runs only while the step shows. It stops at zero.
- */
 export class Countdown {
   seconds = $state(0)
   private stopTimer: (() => void) | null = null
 
   constructor(private readonly clock: CountdownClock = systemClock) {}
 
-  /** Counts down to `expiresAt` (an ISO-8601 instant). The returned function stops the clock. */
   start(expiresAt: string): () => void {
     this.stop()
     const read = () => {

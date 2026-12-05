@@ -21,25 +21,19 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { solus } from "../../solus/runtime";
 import { openSettings } from "../settings/settings-navigation";
 
-// The Sign in card of `add_host` (question kind `host-providers`,
-// docs/host-provider-sign-in.md), with the parts of the Add machine card: the
-// card with its reason, a full-width action, and a quiet "Not now". The phone
-// signs in here, in its browser, with the new host's seat RPCs; the host keeps
-// the account. The session host closes the card when the host reports the
-// sign-in, so the card has no "done" step of its own.
+
+
+
 
 export function HostProvidersCard(props: {
   readonly question: PendingQuestion;
   readonly ask: HostProvidersAsk;
   readonly responding: boolean;
-  /** False for a reader who may only view the session: an editor answers. */
   readonly mayDrive: boolean;
-  /** Sends the card's answer to the host with `respondQuestion`. */
   readonly onAnswer: (answers: Record<string, string>) => Promise<void>;
 }) {
   const { ask } = props;
   const navigation = useNavigation();
-  // On the phone a host's id is its installation id.
   const hostId = ask.installationId;
   const isReachable = useListened(
     solus.connections.changes,

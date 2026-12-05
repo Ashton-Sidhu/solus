@@ -1,11 +1,8 @@
-// The changed-files sheet hands its pick to the diff screen beneath it. Picking the file the
-// screen already shows still jumps back to it, which a route param that did not change could not
-// say. A screen that is not mounted yet opens at its `path` param instead.
+
 type Listener = (path: string) => void;
 const listeners = new Map<string, Set<Listener>>();
 
-// The sheet pops to the nearest file diff (`StackActions.popTo`), so only that screen jumps; an
-// earlier diff of the same pull request further down the stack keeps its file and selection.
+
 export function requestPullRequestFileJump(
   routes: ReadonlyArray<{ readonly key: string; readonly name: string }>,
   path: string,

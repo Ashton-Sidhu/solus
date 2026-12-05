@@ -1,8 +1,5 @@
 <script lang="ts">
   import HostUpdateRow from "./HostUpdateRow.svelte";
-  /** Where a host stands: what runs on it, the
-   *  machine, its readiness, and the one way to remove it that fits its kind.
-   *  Each readiness row is a way into the tab that can change it. */
   import { Check as CheckIcon, Copy as CopyIcon, FolderGit2 as WorktreeIcon, GitBranch as GitBranchIcon } from "@lucide/svelte";
   import { getSessionSidebarStore, getWorkspaceContext, managedHostsStore, serversStore, type ServerItem } from "../../contexts";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
@@ -35,22 +32,17 @@
 
   let { host, setup, onOpenTab }: Props = $props();
   let addressCopied = $state(false);
-  /** Set by Test alone: the row reads "checked" only once the user asked. */
   let testing = $state(false);
-  /** The danger row asks once before it acts. */
   let isConfirmingRemove = $state(false);
 
   const workspace = getWorkspaceContext();
   const sidebarStore = getSessionSidebarStore();
   const running = $derived(runningSessionRows(workspace, sidebarStore, host.id));
-  // The elapsed time ticks only while a turn runs here.
   let now = $state(Date.now());
   $effect(() => {
     if (running.length === 0) return;
     return liveActivityClock.subscribe((value) => { now = value; });
   });
-  // An organization owner removes a cloud host. Solus Cloud destroys the machine only
-  // when it operates the compute; a machine that its operator runs keeps running.
   const hasManagedCompute = $derived(hostHasManagedCompute(host));
   const isCloud = $derived(isCloudHost(host.uplink));
   const principal = $derived(hosts.get(host.id).me.principal);
@@ -76,10 +68,6 @@
     ).map((provider) => provider.label),
   );
 
-  /**
-   * Two questions, and the row answers both: a dial now decides whether the host
-   * answers, and its setup is what the rest of the page is drawn from.
-   */
   async function testConnection() {
     testing = true;
     try {
@@ -90,7 +78,6 @@
     }
   }
 
-  // Signed out: whether this host takes the person's settings changes from their other hosts (docs/plans/settings-sync-hosts.md).
   const syncSettings = $derived(settingsSyncStore.switchOf(host.id));
   const isReady = $derived(serversStore.readinessFor(host.id).readiness === "ready");
 

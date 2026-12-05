@@ -2,16 +2,10 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
-/** The kinds of a notice, as the prose callouts of desktop and web name them. */
 export type AddMachineNoticeKind = "info" | "note" | "warning" | "error";
 
 const LABELS = { info: "Info", note: "Note", warning: "Warning", error: "Error" } satisfies Record<AddMachineNoticeKind, string>;
 
-/**
- * A notice on the Add machine sheet: a rule in the kind's colour above, a label,
- * and the text, as a prose callout draws it on desktop and web. No side bar.
- * On a phone the text wraps: there is no pointer to show a cut line in full.
- */
 export function AddMachineNotice(props: { readonly kind: AddMachineNoticeKind; readonly text: string }) {
   const isAlert = props.kind === "warning" || props.kind === "error";
   return (

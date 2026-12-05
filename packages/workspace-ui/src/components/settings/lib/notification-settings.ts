@@ -14,9 +14,6 @@ export interface NotificationSettingRow<Id extends string> {
   keywords: string[]
 }
 
-/** The one condition delivery turns on. A channel belongs to exactly one
- *  situation, so the page states the condition once per group and each row
- *  is only the channel. */
 export type DeliverySituation = 'in_front' | 'in_background'
 
 export interface DeliverySituationGroup {
@@ -42,7 +39,6 @@ export interface NotificationChannelRow extends NotificationSettingRow<Notificat
   situation: DeliverySituation
 }
 
-/** One row per channel. Order is the order within its situation. */
 export const NOTIFICATION_CHANNEL_ROWS: NotificationChannelRow[] = [
   {
     id: 'toast',
@@ -67,7 +63,6 @@ export const NOTIFICATION_CHANNEL_ROWS: NotificationChannelRow[] = [
   },
 ]
 
-/** One row per session event. Order is the order on the page. */
 export const SESSION_EVENT_ROWS: NotificationSettingRow<SessionNotificationEvent>[] = [
   {
     id: 'needs_approval',
@@ -125,7 +120,6 @@ export const SESSION_EVENT_ROWS: NotificationSettingRow<SessionNotificationEvent
   },
 ]
 
-/** One row per app notice. Order is the order on the page. */
 export const APP_NOTICE_ROWS: NotificationSettingRow<AppNoticeEvent>[] = [
   {
     id: 'review_guide_ready',
@@ -165,8 +159,6 @@ export const APP_NOTICE_ROWS: NotificationSettingRow<AppNoticeEvent>[] = [
   },
 ]
 
-/** Every list must cover its part of the contract in full: an event with no
- *  switch is one the user cannot turn off. */
 export function notificationSettingsCoverContract(): boolean {
   return (
     coversExactly(NOTIFICATION_CHANNEL_ROWS, NOTIFICATION_CHANNELS) &&

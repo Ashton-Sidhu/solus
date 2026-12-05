@@ -17,7 +17,6 @@ export function mergeBranchRefPages(pages: ReadonlyArray<VcsListRefsResult>) {
   for (const page of pages) {
     for (const ref of page.refs) {
       const previous = refs.get(ref.name);
-      // Older servers can return both refs for a short name that checks out the local branch.
       if (!ref.isRemote || previous === undefined || previous.isRemote) {
         refs.set(ref.name, ref);
       }

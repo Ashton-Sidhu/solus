@@ -6,7 +6,6 @@ interface ObservedPullRequest {
   readonly observedAt?: number | undefined;
 }
 
-/** Older than what is shown by host update time, then server read time, or a merge undone. */
 export function isStalePullRequestReply(
   shown: ObservedPullRequest,
   reply: ObservedPullRequest,

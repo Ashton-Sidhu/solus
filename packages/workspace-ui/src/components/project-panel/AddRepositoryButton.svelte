@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The "+" in the header of the Git card: one more repository for the
-   *  session. Each started session that this person may change has it; what
-   *  it does depends on where the session works (`addRepositoryPlace`): a
-   *  worktree in a task folder, a chosen folder in a project folder, and a
-   *  note in a single worktree, which holds no second repository. */
   import { Plus as PlusIcon } from "@lucide/svelte";
   import type { SessionFolder } from "@solus/contracts/codebases";
   import { getSessionEnvironmentStore, getWorkspaceContext, groupKeyFor } from "../../contexts";
@@ -17,7 +12,6 @@
   import { addSessionFolder, errorText } from "./lib/repository-actions";
 
   interface Props {
-    /** The tab or draft whose run the Git card describes: see `ProjectPanel`. */
     sourceId: string;
   }
   let { sourceId }: Props = $props();
@@ -33,7 +27,6 @@
       : null,
   );
 
-  // The repositories of a task folder session that have no worktree there. Read when the menu opens.
   let isOpen = $state(false);
   let button = $state<HTMLButtonElement | null>(null);
   let candidates = $state<{ state: "loading" | "ready" | "error"; rows: { path: string; name: string }[]; error: string | null }>({ state: "loading", rows: [], error: null });
@@ -41,9 +34,7 @@
   let isAdding = $state(false);
 
   function activate(event: MouseEvent) {
-    // The header toggles its section on a click: this click is the button's alone.
     event.stopPropagation();
-    // A session in its project folder reaches the original of each repository: the person chooses one.
     if (place === "folder") addSessionFolder(session, sourceId);
     else void openMenu();
   }
@@ -55,7 +46,6 @@
       return;
     }
     isOpen = true;
-    // One worktree inside its repository holds no second one: the menu says so, and reads nothing.
     if (place === "worktree") return;
     candidates = { state: "loading", rows: [], error: null };
     const read = ++candidatesRead;
@@ -67,7 +57,6 @@
     }
   }
 
-  /** The host's answer is the list now; its `session_folders` event says the same. One property changes. */
   function applyFolders(sessionId: string, next: SessionFolder[]) {
     const current = session.sessionFor(sourceId);
     if (current?.id === sessionId) current.sessionFolders = next;
@@ -79,7 +68,6 @@
     if (isAdding || !sessionId) return;
     isAdding = true;
     try {
-      // The host refuses a repository that cannot get a worktree here, with the reason.
       applyFolders(sessionId, await session.apiFor(sourceId).sessionAddRepositoryWorktree(sessionId, repositoryPath));
     } catch (error) {
       toasts.error("Couldn't add the repository", { description: errorText(error) });
@@ -144,7 +132,6 @@
 {/if}
 
 <style>
-  /* The icon buttons of the Environment header (`ProjectPanel` `.tiny-icon`). */
   .add-repository {
     display: inline-flex;
     align-items: center;

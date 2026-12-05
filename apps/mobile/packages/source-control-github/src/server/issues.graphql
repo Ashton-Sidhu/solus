@@ -430,8 +430,7 @@ query IssueCollections(
   }
 }
 
-# Issue statuses are a github.com preview. They live in their own documents because a server
-# without them rejects any document that names them, whatever `@include` says.
+
 fragment PlanningStatusFields on PlanningStatus {
   id
   name

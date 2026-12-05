@@ -15,9 +15,6 @@ export function createTokenBucketRateLimiter(
       const bucket = buckets.get(key)
       if (!bucket || bucket.resetAt <= now) {
         if (!bucket && buckets.size >= maxBuckets) {
-          // Map preserves insertion order, so this is a constant-time FIFO
-          // eviction. Scanning every attacker-controlled key at saturation
-          // turns an unauthenticated limiter into its own CPU denial path.
           const oldest = buckets.keys().next().value
           if (oldest !== undefined) buckets.delete(oldest)
         }

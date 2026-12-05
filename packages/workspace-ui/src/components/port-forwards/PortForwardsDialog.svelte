@@ -16,7 +16,6 @@
   let error = $state<string | null>(null);
   let portEl = $state<HTMLInputElement | null>(null);
 
-  /** The host is usually chosen already, so the dialog opens on the port. */
   function focusPort(event: Event): void {
     if (!canStart || !portEl) return;
     event.preventDefault();

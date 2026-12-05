@@ -11,20 +11,11 @@ import type { AppAuthority, AppLifecyclePart, Apps } from './apps'
 
 const log = createLogger('apps', 'app-webhooks.ts')
 
-/**
- * The webhooks an app declares (docs/plans/apps.md §8). The webhook owner
- * holds each one as an ordinary webhook record with one action, "call an app
- * mutation": the URL, the verification, the deliveries log, replay, and
- * holding while offline are its own. This part makes a record when a version
- * declares a webhook, changes it when the declaration changes, and deletes it
- * when the declaration or the app goes.
- */
 
 type WebhookRecords = Pick<WebhookService, 'create' | 'update' | 'delete' | 'readWithUrl'>
 
 const ACTION_ID = 'app'
 
-/** A new signing secret, as text a person pastes into the other service. Standard Webhooks has its own form. */
 function newSecret(scheme: AppWebhookDeclaration['verify']['scheme']): string {
   return scheme === 'standard_webhooks' ? `whsec_${randomBytes(24).toString('base64')}` : randomBytes(32).toString('base64url')
 }
@@ -35,14 +26,12 @@ function actionFor(app: AppRecord, declared: AppWebhookDeclaration): WebhookCrea
 
 const bodySchema = z.json()
 
-/** A webhook's request as the input of the mutation it runs. Header names are lower case. */
 export function webhookInput(data: WebhookRequestData) {
   const text = data.rawBody.toString('utf8')
   let body: z.infer<typeof bodySchema> = text
   try {
     body = bodySchema.parse(JSON.parse(text))
   } catch {
-    // Not JSON: the mutation gets the text.
   }
   return { headers: Object.fromEntries(data.headers), query: Object.fromEntries(data.query), body: text === '' ? null : body }
 }
@@ -50,14 +39,12 @@ export function webhookInput(data: WebhookRequestData) {
 export class AppWebhooks implements AppLifecyclePart {
   constructor(private readonly apps: Pick<Apps, 'record'>, private readonly webhooks: WebhookRecords) {}
 
-  /** The active version changed: each webhook it declares has a record, and the records of the others go. */
   async activated(app: AppRecord, descriptor: AppDescriptor): Promise<void> {
     const webhookIds = { ...app.webhookIds }
     for (const declared of descriptor.webhooks) {
       const existingId = webhookIds[declared.name]
       const name = `${app.name}: ${declared.name}`
       const updated = existingId
-        // A verification with no secret keeps the stored secret when the scheme is the same.
         ? await this.webhooks.update(existingId, { name, verification: declared.verify, replayKey: declared.replayKey ?? null, actions: actionFor(app, declared) }).catch(() => null)
         : null
       if (updated) continue
@@ -82,7 +69,6 @@ export class AppWebhooks implements AppLifecyclePart {
     for (const webhookId of Object.values(app.webhookIds)) await this.webhooks.delete(webhookId)
   }
 
-  /** The app's webhooks for its owner: the URL to give the other service, and the signing secret the host made. */
   async list(authority: AppAuthority, idOrSlug: string): Promise<AppWebhookView[]> {
     const app = await this.apps.record(authority, idOrSlug)
     const version = app.activeVersion === null ? null : await loadVersion(app.id, app.activeVersion)
@@ -92,7 +78,6 @@ export class AppWebhooks implements AppLifecyclePart {
       if (!webhookId || !webhook) {
         return { name: declared.name, run: declared.run, webhookId: null, enabled: false, reach: 'none', url: null, secret: null, problem: 'This webhook could not be made. Deploy the app again, or make it in Settings → Webhooks.' }
       }
-      // The widest URL the webhook takes now: `urls` is in reach order.
       const url = webhook.urls.find((candidate) => candidate.url !== null && webhook.addresses.includes(candidate.source))?.url ?? null
       return {
         name: declared.name, run: declared.run, webhookId, enabled: webhook.enabled, reach: webhook.reach, url,
@@ -102,7 +87,6 @@ export class AppWebhooks implements AppLifecyclePart {
     }))
   }
 
-  /** A new signing secret for one webhook the app declares: the old one stops working at once, so the sender needs the new one. */
   async rotateSecret(authority: AppAuthority, idOrSlug: string, name: string): Promise<AppWebhookView[]> {
     const app = await this.apps.record(authority, idOrSlug)
     const version = app.activeVersion === null ? null : await loadVersion(app.id, app.activeVersion)
@@ -117,7 +101,6 @@ export class AppWebhooks implements AppLifecyclePart {
   }
 }
 
-/** The stored secret as text, when it is text a person can paste: the one the host made is. */
 function secretText(webhookId: string, scheme: AppWebhookDeclaration['verify']['scheme']): string | null {
   const bytes = verificationSecretOf(readWebhookSecrets(webhookId))
   if (!bytes) return null

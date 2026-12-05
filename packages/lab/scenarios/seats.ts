@@ -4,29 +4,15 @@ import { checkSeatOfRun, recordedRuns, seatOfRun } from '../src/oracle'
 import { ORGANIZATION_ID, PERSONAS } from '../src/personas'
 import type { LabClient } from '../src/client'
 
-/**
- * Seats exit (docs/plans/provider-seats.md): a member with no seat is refused with
- * SEAT_REQUIRED and no process is spawned; a connected seat rides the run into the
- * provider; the owner's seat is the host login; a guest runs on the sharer's seat;
- * two members' turns record two seat users; a seat is the member's alone
- * to see; disconnecting it refuses the next prompt; removal is the administrator's.
- */
 
 const danUserId = PERSONAS.dan.kind === 'org-member' ? PERSONAS.dan.userId : ''
 const caraUserId = PERSONAS.cara.kind === 'org-member' ? PERSONAS.cara.userId : ''
 
-/**
- * The renderer's prompt context for a conversation in the Lab's working directory; a
- * provider thread id resumes it. The window has the Lab organization selected: a cloud
- * machine starts the session in it on the Solus API, and a personal host assigns the
- * session to it (plans/034-one-cloud-machine-kind.md §2).
- */
 function promptContext(ctx: ScenarioContext, sessionId: string, agentSessionId: string | null = null): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: ORGANIZATION_ID }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
   const context = { session, settings, statusBar }
-  // SAFETY: the host reads only the fields named here (run-input.ts); the rest of the snapshot is renderer presentation state, as `hostProviderContext` in setup-rpc.ts also relies on.
   return context as IpcContext
 }
 
@@ -67,7 +53,6 @@ async function connectStep(ctx: ScenarioContext, dan: LabClient, bob: LabClient)
   await settle(300)
   const danRun = checkSeatOfRun(ctx, 'dan with a seat', danUserId)
   ctx.check('the run carries dan\'s token in the env', danRun?.seat?.envToken === 'lab-token-dan')
-  // A member's seats live in their member folder: their name and the start of their account id (commit 010992d89).
   ctx.check('the seat lives beside the data directory, under dan\'s own directory', !!danRun?.seat?.home.startsWith(`${ctx.host.dataDir}-seats/claude/dan-`), danRun?.seat?.home)
 }
 
@@ -83,7 +68,6 @@ async function hostLoginStep(ctx: ScenarioContext, alice: LabClient): Promise<vo
   await settle(300)
   const ownerRun = checkSeatOfRun(ctx, 'alice as the owner', 'host-login')
   ctx.check('the run is the host login, not a member seat', !!ownerRun?.seat && !ownerRun.seat.home.includes('-seats/'), ownerRun?.seat?.home)
-  // The host login is not a user's seat: removing by the old owner id removes nothing.
   const removed = await expectOk(ctx, 'removing the old owner id as a seat removes nothing', alice.rpc('seatRemove', { userId: 'host-owner' }))
   ctx.check('the host login cannot be removed as a seat', removed?.removed === 0, JSON.stringify(removed))
   const after = await expectOk(ctx, 'alice still lists the host login', alice.rpc('seatList'))
@@ -91,8 +75,6 @@ async function hostLoginStep(ctx: ScenarioContext, alice: LabClient): Promise<vo
 }
 
 async function twoMembersStep(ctx: ScenarioContext, dan: LabClient, cara: LabClient): Promise<void> {
-  // One after the other: the mock backend keys every run on one fixed thread id,
-  // so simultaneous runs collide in the mock, not in the seat rule under test.
   ctx.step('two members each run on their own seat')
   await expectOk(ctx, 'cara pastes her token', cara.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-cara' }))
   await expectOk(ctx, 'dan prompts', prompt(dan, ctx, 'dan-second', 'dan second turn'))

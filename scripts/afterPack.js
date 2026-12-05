@@ -5,21 +5,11 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
-// electron-builder's Arch enum, which `context.arch` reports as an ordinal.
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64', 'universal']
 
 const PROBE_TIMEOUT_MS = 30_000
 const MAX_MAC_ARM64_APP_BYTES = 600_000_000
 
-/**
- * Runs inside the packaged app in node mode. Arguments are the fff entry point,
- * a scratch directory and the Claude SDK entry point.
- *
- * `findBinary()` is the function our fff-node patch rewrites: unpatched, it
- * hands back the path inside app.asar, which cannot be dlopen'd. Asserting the
- * path *and* constructing a finder covers both halves — a wrong path and a
- * right path whose native library was never unpacked.
- */
 const RUNTIME_PROBE_SOURCE = `
 const { pathToFileURL } = await import('node:url')
 const { sep, dirname, join } = await import('node:path')
@@ -47,19 +37,6 @@ if (anthropicPackages.some(name => name.startsWith('claude-agent-sdk-')))
 console.log('claude-sdk-probe-ok')
 `
 
-/**
- * Fails the build when the packaged native libraries or Claude SDK cannot load.
- *
- * The library lives in app.asar.unpacked, but fff resolves it from its own
- * location inside app.asar; `patches/@ff-labs%2Ffff-node@0.11.0.patch` redirects
- * that lookup. Nothing in dev exercises the patch — an unpacked checkout has no
- * archive to resolve out of — so a bad rebase stays invisible until file search
- * is dead in a shipped build. This runs the real resolution against the real
- * archive instead.
- *
- * Must run before `flipFuses`: the RunAsNode fuse we disable below is what
- * `ELECTRON_RUN_AS_NODE` needs, so afterwards the app can only boot its GUI.
- */
 function probePackagedRuntime(context) {
   const archName = ARCH_NAMES[context.arch]
   if (context.electronPlatformName !== process.platform || archName !== process.arch) {
@@ -85,18 +62,14 @@ function probePackagedRuntime(context) {
   const voiceVersion = execFileSync(voiceBinary, ['--probe'], { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS })
   if (!voiceVersion.startsWith('solus-transcription/2 transcribe.cpp/'))
     throw new Error('[afterPack] Packaged voice runtime failed its protocol check')
-  // `build-resource-monitor.ts` skips a local package without cargo; a release has the binary.
   const monitorBinary = path.join(resourcesDir, 'resource-monitor', process.platform === 'win32' ? 'solus-resource-monitor.exe' : 'solus-resource-monitor')
   if (process.env.CI || fs.existsSync(monitorBinary)) {
-    // Stdin closes at once, so the monitor says hello and exits.
     const hello = JSON.parse(execFileSync(monitorBinary, [], { input: '', encoding: 'utf8', timeout: PROBE_TIMEOUT_MS }).split('\n')[0])
     if (hello.type !== 'hello' || hello.version !== 3)
       throw new Error('[afterPack] Packaged resource monitor failed its protocol check')
   }
   const probeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'solus-runtime-probe-'))
 
-  // ELECTRON_NO_ASAR would let the probe read straight through the archive and
-  // mask the very resolution bug it exists to catch.
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: '', SOLUS_DATA_DIR: probeRoot }
   delete env.ELECTRON_NO_ASAR
   delete env.NODE_OPTIONS
@@ -136,10 +109,6 @@ module.exports = async function afterPack(context) {
   probePackagedRuntime(context)
   await flipFuses(fusePath, {
     version: FuseVersion.V1,
-    // The Windows app's `solus` command runs its CLI through ELECTRON_RUN_AS_NODE
-    // (docs/plans/windows.md §5.12). macOS keeps it off: there any script could
-    // borrow the Microphone, Screen Recording, and keychain grants given to Solus.
-    // Linux has no `solus` command from the app yet, so it stays off there too.
     [FuseV1Options.RunAsNode]: context.electronPlatformName === 'win32',
     [FuseV1Options.EnableCookieEncryption]: true,
     [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,

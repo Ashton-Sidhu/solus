@@ -8,11 +8,6 @@
   import MarkdownAlert from "../../../ui/MarkdownAlert.svelte";
   import { versionLabel, type AppProblem } from "../../lib/app-view";
 
-  /**
-   * What needs the owner, one callout band for each problem (an error or a
-   * warning), with the link to the section where the owner acts. A workflow run that failed on an older
-   * version is retried on the active version or dismissed in place.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
@@ -21,10 +16,8 @@
   }
   let { serverId, app, problems, onSelectSection }: Props = $props();
 
-  /** The run whose Retry or Dismiss waits for the host. */
   let actingRunId = $state<string | null>(null);
 
-  /** Retry or Dismiss of a run that failed on an older version. The summary the host says next takes the callout away. */
   async function actOnRun(runId: string, action: () => Promise<void>, failure: string) {
     if (actingRunId) return;
     actingRunId = runId;

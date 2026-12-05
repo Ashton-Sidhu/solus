@@ -1,4 +1,3 @@
-// Adapted from T3 Code McpAppWebView.tsx (MIT, see UPSTREAM.md).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -17,7 +16,6 @@ import type { ConversationStore } from "../conversation/conversation-store";
 
 const relayMessageSchema = z.object({ secret: z.string(), json: z.string().optional(), navigated: z.boolean().optional() });
 
-// An alert shows its text in the system font, so a sentence and tool arguments need no different format here.
 function confirmWithAlert(title: string, detail: string): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert(
@@ -32,15 +30,9 @@ function confirmWithAlert(title: string, detail: string): Promise<boolean> {
   });
 }
 
-/**
- * One app frame. The bridge belongs to one web view load: a retry, a new
- * snapshot, or an unmount disposes it, and a navigation of the app stops it.
- */
 export function McpAppWebView(props: {
   readonly snapshot: McpAppSnapshot | McpAppLiveDocument;
-  /** A live card's call as the transcript shows it now; null when the screen is hidden and the call runs. */
   readonly call?: McpAppLiveCall | null;
-  /** A live card's saved app, once its call ended. */
   readonly savedCall?: Pick<McpAppSnapshot, "toolInputJson" | "toolResultJson">;
   readonly api: HostApi;
   readonly request: McpAppRequest;
@@ -48,10 +40,8 @@ export function McpAppWebView(props: {
   readonly title: string;
   readonly hostRef: { current: McpAppHost | null };
   readonly displayMode: McpAppDisplayMode;
-  /** What the card can give this frame now (`mcpAppAvailableDisplayModes`). */
   readonly availableDisplayModes: McpAppDisplayMode[];
   readonly safeAreaInsets: { top: number; right: number; bottom: number; left: number };
-  /** Puts the card in a mode the bridge granted; answers the mode that results. */
   readonly onDisplayMode: (mode: McpAppDisplayMode) => McpAppDisplayMode;
   readonly onDeclaredDisplayModes?: (modes: readonly McpAppDisplayMode[] | null) => void;
   readonly onHeight: (height: number) => void;
@@ -96,7 +86,6 @@ export function McpAppWebView(props: {
       fontMono: "ui-monospace,Menlo,monospace",
     },
   });
-  // The bridge outlives renders; it reads the newest context and callbacks.
   const latest = useRef({ props, context });
   latest.current = { props, context };
 
@@ -105,10 +94,8 @@ export function McpAppWebView(props: {
       snapshot,
       title,
       context: () => latest.current.context,
-      // This client cannot hold a feature to one approved app inside the web view, so it grants none.
       permissions: () => [],
       post: (json) => webView.current?.injectJavaScript(nativeMcpAppPost(json)),
-      // A live card names its saved app only once its call ended; the bridge refuses these calls before that.
       toolInfo: (name) => api.mcpAppToolInfo({ ...latest.current.props.request, name }),
       callTool: (name, argumentsJson, approved) => api.mcpAppCallTool({ ...latest.current.props.request, name, argumentsJson, approved }),
       readResource: (uri) => api.mcpAppReadResource({ ...latest.current.props.request, uri }),
@@ -131,7 +118,6 @@ export function McpAppWebView(props: {
     };
   }, [app, snapshot, title, host, api, store, generation]);
 
-  // A live card follows its call; the bridge heals and limits partial input.
   useEffect(() => {
     if (call) host.current?.followCall(call);
   }, [call, generation, host]);
@@ -139,7 +125,6 @@ export function McpAppWebView(props: {
     if (savedCall) host.current?.toolResult(savedCall);
   }, [savedCall, generation, host]);
 
-  // Inline, the app's own height report is not a change of the app's box.
   const frameHeight = displayMode === "inline" ? undefined : frameSize.height;
   const availableModes = availableDisplayModes.join();
   useEffect(() => {
@@ -180,7 +165,6 @@ export function McpAppWebView(props: {
     );
   }
 
-  // The page itself never navigates; the app's frame inside it may, and its relay then stops.
   return (
     <WebView<object>
       key={generation}
@@ -192,7 +176,6 @@ export function McpAppWebView(props: {
       bounces={false}
       allowFileAccess={false}
       onShouldStartLoadWithRequest={(load) => load.isTopFrame === false || load.url.startsWith("about:") || load.url.startsWith("data:")}
-      // A docked frame folds to no height while the keyboard is open; the app keeps the size it last had.
       onLayout={({ nativeEvent: { layout } }) => {
         if (layout.height > 0) setFrameSize({ width: Math.round(layout.width), height: Math.round(layout.height) });
       }}

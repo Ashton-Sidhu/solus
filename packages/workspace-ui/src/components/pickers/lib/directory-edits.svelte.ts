@@ -2,10 +2,6 @@ import type { HostApi } from "@solus/client-core/host-api";
 import type { DirectoryEntry } from "@solus/contracts/types";
 import { joinBrowsePath, type BrowsePathPlatform } from "./browse-path";
 
-/**
- * The one folder operation the picker is part-way through. `delete` is the
- * permanent step, offered only after the host said it has no Trash.
- */
 export type DirectoryEdit =
   | { kind: "create"; name: string }
   | { kind: "rename"; entry: DirectoryEntry; name: string }
@@ -14,7 +10,6 @@ export type DirectoryEdit =
 
 export const NEW_FOLDER_NAME = "untitled folder";
 
-/** Why `name` cannot name a folder here, or null when it can. */
 export function folderNameProblem(
   name: string,
   siblingNames: readonly string[],
@@ -32,16 +27,12 @@ export function folderNameProblem(
 
 interface DirectoryEditsOptions {
   api: () => HostApi;
-  /** Host-resolved folder being browsed; new and renamed entries land in it. */
   directory: () => string;
   platform: () => BrowsePathPlatform;
-  /** Every name in the folder, files included, so a rename cannot collide. */
   siblingNames: () => readonly string[];
-  /** The listing changed. `landedPath` is the entry to highlight, if one remains. */
   onChanged: (landedPath: string | null) => void;
 }
 
-/** New folder, rename, and trash for the directory picker. */
 export class DirectoryEdits {
   edit = $state<DirectoryEdit | null>(null);
   isBusy = $state(false);
@@ -91,7 +82,6 @@ export class DirectoryEdits {
         this.error = outcome.error;
         return;
       }
-      // Trash may have handed over to the permanent step; that edit stays open.
       if (this.edit === edit) this.edit = null;
       if (outcome.changed) this.options.onChanged(outcome.landedPath);
     } catch {

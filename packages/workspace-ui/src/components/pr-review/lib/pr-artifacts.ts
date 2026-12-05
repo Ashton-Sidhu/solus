@@ -2,39 +2,22 @@ import { parseGitHubPullRequestUrl } from '@solus/contracts/providers'
 import type { IssueSidebarPrLink } from '@solus/contracts/task-types'
 import type { IssueLink } from '@solus/contracts/task-types'
 
-/**
- * The artifacts a pull request has behind it.
- *
- * No new link kind: a review session's task is linked to the PR at first
- * dispatch, and `render_artifact` links the work to that same task. So the PR
- * already reaches its renders through the task graph, and the page only has to
- * read the edges both ends already wrote.
- */
 export interface PrArtifact {
   workId: string
   title: string
-  /** The task the artifact reached this pull request through. */
   taskId: string
   taskTitle: string
-  /** When the artifact was linked to that task: the moment it joins the
-   *  pull request's timeline. */
   linkedAt: number
 }
 
-/** One task's contribution: its identity and the links it holds. */
 export interface PrArtifactSource {
   taskId: string
   taskTitle: string
   links: IssueLink[]
 }
 
-/** `liveStatus` on a `work` link is the work's type, kept live by the host so a
- *  link row can say what it points at without a second read. */
 const ARTIFACT_LINK = (link: IssueLink) => link.kind === 'work' && link.liveStatus === 'artifact'
 
-/** Deduped by work id, newest task first. Two tasks on the same pull request
- *  frequently link the same artifact — a review and its follow-up — and the
- *  reader wants one card, credited to the first task that produced it. */
 export function prArtifactsFrom(sources: PrArtifactSource[]): PrArtifact[] {
   const byWorkId = new Map<string, PrArtifact>()
   for (const source of sources) {
@@ -52,7 +35,6 @@ export function prArtifactsFrom(sources: PrArtifactSource[]): PrArtifact[] {
   return [...byWorkId.values()]
 }
 
-/** A PR number is only unique within its repository on its owning host. */
 export function taskLinksToPr(
   links: IssueSidebarPrLink[],
   taskServerId: string | null,

@@ -33,7 +33,6 @@
     workId: string;
     title: string;
     type: WorkType;
-    /** The body on screen now, for the "changes since my last review" comparison. */
     currentContent: () => string;
   }
 
@@ -51,7 +50,6 @@
   const selfId = $derived(serverId ? presenceStore.currentUserId(serverId) : null);
   const selfKey = $derived(selfId ? userKey(selfId) : null);
   const role = $derived(serverId ? sharesStore.listFor(serverId, { kind: "work", id: workId })?.callerRole : undefined);
-  // No share list is a host that keeps none: its owner.
   const canManage = $derived(role === undefined || role === "owner" || role === "editor");
   const canDecide = $derived(!!selfKey && role !== "viewer" && role !== "none");
   const mine = $derived(ownReviewer(review, selfKey));
@@ -74,13 +72,10 @@
 
   const candidates = $derived(open && canManage ? reviewCandidates(people, review, selfKey, query).filter((member) => !chosen.some((picked) => userKey(picked.id) === userKey(member.id))).slice(0, 6) : []);
 
-  // The review is read while the header is mounted; the store reads it again
-  // on every change.
   $effect(() => {
     const id = workId;
     untrack(() => void reviews.load(id));
   });
-  // A gallery or palette command asked for the popover.
   $effect(() => {
     if (reviews.pendingOpen === workId && untrack(() => reviews.takePendingOpen(workId))) open = true;
   });
@@ -144,9 +139,6 @@
   }
 </script>
 
-<!-- The button shows the review as icons: the reviewers' avatars, ringed
-     faintly in their verdict color, then the overall state. Hover on the
-     avatars names who did what. -->
 <Popover.Root bind:open>
   <Popover.Trigger>
     {#snippet child({ props })}
@@ -181,7 +173,6 @@
       if (!document.activeElement || document.activeElement === document.body) requestInputFocus();
     }}
   >
-    <!-- The work's review commands share the header row, as icons. -->
     <div class="flex items-center gap-2">
       <span class="font-medium text-(--solus-text-primary)">Review</span>
       <span class="flex-1"></span>
@@ -325,7 +316,6 @@
 </Popover.Root>
 
 {#if historyOpen && mine?.decidedRevisionId}
-  <!-- History brings the diff and Markdown renderers; load them on first open. -->
   {#await import("./WorkHistoryDialog.svelte") then module}
     {@const WorkHistoryDialog = module.default}
     <WorkHistoryDialog bind:open={historyOpen} {workId} {title} {type} {currentContent} initialPick="current" initialBase={mine.decidedRevisionId} />

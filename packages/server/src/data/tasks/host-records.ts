@@ -9,16 +9,6 @@ import { scopeClause } from '../scope'
 import { activeThreadOf } from '../sessions/session-lineage'
 import type { RecordScope } from '../../admission/principal'
 
-/**
- * The display fields tasks read from domains that are not ported yet
- * (docs/plans/cloud-service-model.md): a linked session's name and provider,
- * and the live title of a linked work, automation, or plan.
- *
- * Those tables still live in the host's SQLite file, so every read here goes
- * through `getDb()` on either engine and is a separate statement, never a JOIN
- * from a tasks query. When a domain is ported, its read moves out of this file
- * and back into the tasks query it belongs to.
- */
 
 const sessionRecordRowSchema = z.object({
   session_id: z.string(),
@@ -37,10 +27,6 @@ const sessionRecordRowSchema = z.object({
 
 export type SessionRecord = z.infer<typeof sessionRecordRowSchema>
 
-/** A session's display metadata, keyed by the id a task link holds. A session
- * that is not in the index yet has no entry. The link may hold the stable Solus
- * id while the index is keyed by the provider's thread, so the lineage's active
- * member decides which indexed row answers. */
 export function sessionRecordsFor(sessionIds: Iterable<string>): Map<string, SessionRecord> {
   const ids = [...new Set(sessionIds)]
   const records = new Map<string, SessionRecord>()
@@ -84,13 +70,6 @@ const indexedCheckoutRowSchema = z.object({
   project_scope: z.string(),
 })
 
-/**
- * Every indexed session on a branch that was active since `since`: the
- * sessions whose branch can name their pull request. A session on the shared
- * checkout counts as much as one in its own worktree; the branch is the one
- * the session last ran on. `session_id` is the provider's thread id, as the
- * index keys it.
- */
 export function recentBranchSessions(since: number): Array<{ sessionId: string; branch: string; projectScope: string }> {
   const rows = indexedCheckoutRowSchema.array().parse(getDb().prepare(`
     SELECT session_id, branch, COALESCE(project_root, cwd) AS project_scope
@@ -101,7 +80,6 @@ export function recentBranchSessions(since: number): Array<{ sessionId: string; 
   return rows.map((row) => ({ sessionId: row.session_id, branch: row.branch, projectScope: row.project_scope }))
 }
 
-/** The name a session shows, or null when it was never indexed. */
 export function sessionTitleFor(sessionId: string): string | null {
   const row = z.object({ title: z.string().nullable() }).nullish().parse(getDb().prepare(
     'SELECT COALESCE(custom_title, first_message) AS title FROM transcript_index WHERE session_id = ?',
@@ -111,7 +89,6 @@ export function sessionTitleFor(sessionId: string): string | null {
 
 export interface LinkTargetRecord {
   title: string | null
-  /** A work's type, an automation's `Active`/`Paused`, or a plan's review status. */
   status: string | null
 }
 
@@ -134,10 +111,6 @@ export function linkTargetRecordKey(target: LinkTargetKey): string {
   return `${target.kind}\0${target.targetScope}\0${target.targetKey}`
 }
 
-/** Live title and status per linked target. Works and plans are ported
- * domains, so their reads are `Db` queries scoped to the organization;
- * automations still live in the host's file. `pr` targets are a GitHub round
- * trip and are never looked up here. */
 export async function linkTargetRecordsFor(scope: RecordScope, targets: LinkTargetKey[]): Promise<Map<string, LinkTargetRecord>> {
   const records = new Map<string, LinkTargetRecord>()
   const workIds = [...new Set(targets.filter((target) => target.kind === 'work').map((target) => target.targetKey))]

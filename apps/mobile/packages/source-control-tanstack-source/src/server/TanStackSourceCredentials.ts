@@ -88,7 +88,6 @@ export type TanStackSourceCredentialUnavailableError =
   | TanStackSourceCliTimeoutError
   | SettingsSecretUnresolvedError;
 
-/** Where requests to a host get their token. The API layer asks; it never reads a source itself. */
 export class TanStackSourceCredentials extends Context.Service<
   TanStackSourceCredentials,
   {
@@ -99,7 +98,6 @@ export class TanStackSourceCredentials extends Context.Service<
   }
 >()("@t3tools/source-control-tanstack-source/server/TanStackSourceCredentials") {}
 
-/** `src` sends SRC_TOKEN only to SRC_HOST (default source.tanstack.com); so does T3. */
 export function environmentToken(
   host: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -109,7 +107,6 @@ export function environmentToken(
   return env.SRC_TOKEN?.trim() || null;
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const environment = yield* HostProcess.Environment;
@@ -128,7 +125,6 @@ export const make = Effect.gen(function* () {
           ...(account === undefined ? [] : ["--user", account]),
         ],
         cwd: workingDirectory,
-        // An inherited SRC_TOKEN would answer in place of the login asked for; it is read above.
         env: { SRC_TOKEN: "", SRC_NO_TELEMETRY: "1" },
         timeoutMs: 10_000,
       })
@@ -138,7 +134,7 @@ export const make = Effect.gen(function* () {
           error.cause instanceof PlatformError.PlatformError &&
           error.cause.reason._tag === "NotFound"
             ? new TanStackSourceCliMissingError({ host })
-            : // src exits 1 with "no oauth token found" when it has no login for the host.
+            :
               error._tag === "VcsProcessExitError"
               ? new TanStackSourceNotSignedInError({
                   host,
@@ -228,7 +224,6 @@ export const make = Effect.gen(function* () {
   return TanStackSourceCredentials.of({
     get: Effect.fn("TanStackSourceCredentials.get")(function* (rawHost) {
       const host = normalizeHost(rawHost);
-      // Only Source's own hosts get a token, whatever host a remote or link names.
       if (Hosts.tanStackSourceHost(host) === null)
         return yield* new TanStackSourceNotSignedInError({ host });
       const choice = yield* hostChoice(host);

@@ -294,9 +294,6 @@ export function detectMovedBlocks(files: FileDiffMetadata[]): DiffMoveAnalysis {
     }
   }
 
-  // Only run the bounded LCS comparison for blocks that share a meaningful
-  // line. This avoids an O(deletions × additions) scan on large generated
-  // diffs while still finding a moved function whose few edited lines changed.
   const additionsByAnchor = new Map<string, Candidate[]>()
   for (const destination of additions) {
     if (exactDestinations.has(destination)) continue
@@ -360,7 +357,6 @@ export function detectMovedBlocks(files: FileDiffMetadata[]): DiffMoveAnalysis {
   return result
 }
 
-/** Cross-file guide adapter, cached on the stable split-patch map. */
 export function detectMovedBlocksInPatches(patches: Map<string, string>): DiffMoveAnalysis {
   const cached = patchMapCache.get(patches)
   if (cached) return cached

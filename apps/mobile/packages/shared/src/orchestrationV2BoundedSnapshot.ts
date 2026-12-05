@@ -18,7 +18,6 @@ export function omitLocalVisibleTurnItems(
   let omitted = 0;
   for (const row of projection.visibleTurnItems) {
     if (!isLocalTimelineRow(projection, row)) continue;
-    // Require object identity so row restoration reproduces the exact entry.
     if (projection.turnItems[omitted] !== row.item) return null;
     omitted += 1;
   }
@@ -26,7 +25,6 @@ export function omitLocalVisibleTurnItems(
   return { ...projection, turnItems: projection.turnItems.slice(omitted) };
 }
 
-/** Restore marked snapshots before reducers or caches see them. */
 export function restoreLocalVisibleTurnItems(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadProjection {
@@ -37,7 +35,6 @@ export function restoreLocalVisibleTurnItems(
   return { ...projection, turnItems: [...local, ...projection.turnItems] };
 }
 
-/** Undoes both opt-in compactions; bodies carry their own markers, so they need no flag. */
 export function boundedSnapshotProjection(snapshot: {
   readonly projection: OrchestrationV2ThreadProjection;
   readonly turnItemsOmitLocalVisible?: true | undefined;

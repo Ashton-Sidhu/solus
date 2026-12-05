@@ -14,20 +14,17 @@ import { integrationGateway } from './integration-tools'
 
 const log = createLogger('integrations', 'connect-integration-tool.ts')
 
-/** Catalog matches offered when the name is not exact (docs/plans/mcp-integrations.md §13.2). */
 const MATCH_LIMIT = 5
 
 const ADD_BY_URL_HINT = 'The user can add a server by its URL in Settings → MCP, or call this tool with `custom: true` to ask for the address in a card.'
 
 interface ConnectIntegrationDeps {
   catalog: Pick<IntegrationCatalog, 'list'>
-  /** `IntegrationWrites.addServer` of the host: the same create path as Settings. */
   create(principal: Principal, owner: string, request: IntegrationUrlCreateRequest): Promise<Integration>
 }
 
 let deps: ConnectIntegrationDeps | null = null
 
-/** Installed once at boot, beside the integration handlers; null leaves the tool unavailable. */
 export function installConnectIntegrationTool(next: ConnectIntegrationDeps | null): void {
   deps = next
 }
@@ -42,7 +39,6 @@ function sameName(name: string, service: string): boolean {
   return name.toLowerCase() === service.toLowerCase()
 }
 
-/** The service as the person named it: an exact name, slug, or catalog entry id. Never a partial match. */
 function isExactEntry(entry: CatalogEntry, service: string): boolean {
   return entry.id === service || entry.slug === service || sameName(entry.name, service)
 }
@@ -51,12 +47,6 @@ function isInstalledService(integration: Integration, service: string): boolean 
   return integration.slug === integrationSlug(service) || sameName(integration.name, service)
 }
 
-/**
- * Connect the acting person to a service by name (docs/plans/mcp-integrations.md
- * §13.2): their installed integration if they have one, else the one catalog
- * entry the name matches exactly, which it adds for them. Either way the end is
- * the connect card; the person signs in there, never in the conversation.
- */
 async function connectIntegration(service: string, sessionId: string | undefined): Promise<AgentToolResult> {
   const personKey = currentPersonKey()
   const gateway = integrationGateway()
@@ -72,7 +62,6 @@ async function connectIntegration(service: string, sessionId: string | undefined
 
   let entries: CatalogEntry[]
   try {
-    // Google-hosted servers have built-in entries. Other exact matches can rank below popular partial ones.
     entries = google ? [google] : (await deps.catalog.list({ query: service })).entries
   } catch (error) {
     if (error instanceof IntegrationCatalogUnavailableError) return { ok: false, text: `${CATALOG_UNAVAILABLE_MESSAGE} ${ADD_BY_URL_HINT}` }
@@ -91,7 +80,6 @@ async function connectIntegration(service: string, sessionId: string | undefined
     }
   }
 
-  // The same server under another name is still the one they have.
   const sameServer = installed.find((integration) => integration.url === chosen.url)
   if (sameServer) return reportIntegrationConnection(sameServer, sessionId)
 
@@ -100,18 +88,12 @@ async function connectIntegration(service: string, sessionId: string | undefined
     log.info('integration_added_by_agent', { integrationId: integration.id, sessionId })
     return reportIntegrationConnection(integration, sessionId, { added: true })
   } catch (error) {
-    // A refused probe or a store refusal: the message is written for the person.
     const text = `${chosen.name} could not be added: ${error instanceof Error ? error.message : String(error)}`
     const need = error instanceof IntegrationProbeRefusedError ? setupNeedOfUndetermined(error.reason) : null
     return { ok: false, text: need ? `${text}\n\n${new SetupHandoff(need, chosen).steps}` : text }
   }
 }
 
-/**
- * Ask the person for a server that is not in the catalog, such as one on the
- * host's loopback. The agent never adds such a server: the address is the
- * person's to confirm, so `name` and `url` only prefill the card.
- */
 async function askForCustomServer(name: string | undefined, url: string | undefined, sessionId: string | undefined): Promise<AgentToolResult> {
   const personKey = currentPersonKey()
   const gateway = integrationGateway()
@@ -136,7 +118,6 @@ export const connectIntegrationAgentTool: AgentTool = {
     custom: z.boolean().optional().describe('true opens a card where the user enters a server address.'),
     url: z.string().optional().describe('With `custom`: the address, if the user gave it, to prefill the card.'),
   } as const,
-  // It can add a server to the person's integrations.
   requiresApproval: true,
   execute: async (input, context) => {
     const args = argsSchema.safeParse(input)
