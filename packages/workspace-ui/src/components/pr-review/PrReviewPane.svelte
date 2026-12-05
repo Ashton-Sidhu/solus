@@ -21,6 +21,7 @@
   import { resolveReviewAgent } from "../../lib/reviewAgent";
   import { requestInputFocus } from "../../lib/inputFocus";
   import type { HostApi } from "@solus/client-core/host-api";
+  import { serverConnections } from "@solus/client-core/server-connections";
   import type { PaneId } from "../../contexts/workspace/routing/location";
   import type { PaneSurfaceProps } from "../ui/lib/pane-surface";
   import { localApi } from "@solus/client-core/local-api";
@@ -35,7 +36,9 @@
   import { repoFileLoader } from "../diff/lib/repo-file-loader";
   import { parsePatchFileList } from "../../lib/pierre-diff";
   import ActivityFeed from "./ActivityFeed.svelte";
+  import PrCommentComposer from "./PrCommentComposer.svelte";
   import type { PrActivityTarget } from "./lib/activity-data";
+  import { prCommentDraftKey, prCommentDrafts } from "./lib/pr-comment-drafts";
   import SubmitReviewForm from "./SubmitReviewForm.svelte";
   import PrReviewDiff from "./PrReviewDiff.svelte";
   import { prReviewState } from "./lib/pr-review.store.svelte";
@@ -129,6 +132,10 @@
   const reviewDetail = $derived(
     pullRequests.projects.at(serverId, projectScope)?.prFor(target.number) ?? null,
   );
+  const commentDraftKey = $derived(prCommentDraftKey(
+    serverConnections.resolveId(serverId), projectCtx().session.organizationId ?? null,
+    accountStore.state, target, reviewDetail?.baseRepo ?? (pr?.number === target.number ? pr : null),
+  ));
 
   $effect(() => {
     const number = target.number;
@@ -332,6 +339,7 @@
 
   let showSubmit = $state(false);
   let activityFeedRef: ActivityFeed | null = $state(null);
+  let commentComposerRef: PrCommentComposer | null = $state(null);
   let pageComposerRef: ReturnType<typeof PageComposer> | null = $state(null);
   let commentOpen = $state(false);
   let agentOpen = $state(false);
@@ -476,8 +484,8 @@
 
   function openCommentComposer() {
     pageComposerRef?.foldComposer();
-    if (sub === "activity" && activityFeedRef) {
-      activityFeedRef.openCommentComposer();
+    if (sub === "activity" && commentComposerRef) {
+      commentComposerRef.openCommentComposer();
       return;
     }
     commentRequested = true;
@@ -485,9 +493,9 @@
   }
 
   $effect(() => {
-    if (!commentRequested || sub !== "activity" || !activityFeedRef) return;
+    if (!commentRequested || sub !== "activity" || !commentComposerRef) return;
     commentRequested = false;
-    activityFeedRef.openCommentComposer();
+    commentComposerRef.openCommentComposer();
   });
 
 
@@ -921,10 +929,12 @@
     {/if}
     {#if mountedActivity}
       <div class="absolute inset-0" class:hidden={sub !== "activity"}>
-        {#key target.number}
+        {#key JSON.stringify([serverId, projectScope, target.number, commentDraftKey])}
         <ActivityFeed
           bind:this={activityFeedRef}
+          bind:commentComposer={commentComposerRef}
           pr={target}
+          {commentDraftKey}
           status={statusKey}
           threads={reviewThreads}
           threadsFailed={threadsLoadFailed}
@@ -959,7 +969,7 @@
         bind:expanded={agentOpen}
         glyph={false}
         panelClass="right-auto left-1/2 -translate-x-1/2 origin-bottom"
-        onOpen={() => activityFeedRef?.foldCommentComposer()}
+        onOpen={() => commentComposerRef?.foldCommentComposer()}
         paneId={paneId ?? session.router.focusedPaneId}
         aim={{ withoutTask: true, serverId }}
         cwd={projectScopeOf(review.ctx.session) || undefined}
@@ -977,7 +987,8 @@
         {readiness}
         onAgentAction={runCapsuleAgentAction}
         composerOpen={commentOpen || agentOpen}
-        commentUnsent={activityFeedRef?.hasUnsentComment() ?? false}
+        commentUnsent={commentComposerRef?.hasUnsentComment() ??
+          (commentDraftKey !== null && prCommentDrafts.get(commentDraftKey).trim().length > 0)}
         agentUnsent={pageComposerRef?.hasUnsentDraft() ?? false}
         onComment={openCommentComposer}
         onAgent={pr ? () => pageComposerRef?.open() : undefined}
