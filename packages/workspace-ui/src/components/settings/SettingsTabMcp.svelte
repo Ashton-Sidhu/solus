@@ -126,7 +126,7 @@
       return;
     }
     if (group.hostId) {
-      toasts.success(result.needsValues ? `${server.name} added on ${group.host.label}. Enter its values on that host's Data connection page to start it.` : `${server.name} added on ${group.host.label}`);
+      toasts.success(result.needsValues ? `${server.name} added on ${group.host.label}. Enter its values on that host's Data connections page to start it.` : `${server.name} added on ${group.host.label}`);
       return;
     }
     if (result.needsValues) {

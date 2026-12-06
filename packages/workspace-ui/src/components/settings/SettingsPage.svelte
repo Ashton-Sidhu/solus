@@ -196,7 +196,7 @@
     },
     {
       id: "mcp",
-      label: "Data connection",
+      label: "Data connections",
       description: "MCP servers whose tools your agents can use.",
       icon: McpIcon,
       group: "Agents",

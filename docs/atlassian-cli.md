@@ -13,7 +13,7 @@ You can connect one method or both.
 
 ## Set up
 
-1. Open Settings → Data connection and choose Atlassian.
+1. Open Settings → Data connections and choose Atlassian.
 2. Choose **Atlassian CLI**.
 3. **Install.** Solus downloads the CLI for the host's platform from Atlassian
    and compares its checksum with the one that Atlassian publishes. You install
@@ -51,7 +51,7 @@ another account, and cannot give the CLI a file of the host.
 ## Sites
 
 Agents use your default site. A call can name another of your sites. To change
-the default, open the server in Settings → Data connection and choose "Change site". You
+the default, open the server in Settings → Data connections and choose "Change site". You
 do not sign in again.
 
 ## Rovo commands
