@@ -152,7 +152,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         refocusComposer();
         return;
       }
-      toasts.info(`Sign in to ${server.integrationName} in Settings → MCP to use its prompts.`);
+      toasts.info(`Sign in to ${server.integrationName} in Settings → Data connection to use its prompts.`);
       session.showSettings("mcp");
     },
     setComposerText: (text) => {

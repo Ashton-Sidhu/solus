@@ -111,7 +111,7 @@ function AtlassianSheet(props: {
           onRovoServer={async () => {
             const address = await rovoServerAddress(props.hostId);
             if (address === null) {
-              return `The catalog of ${props.hostName} does not list the Rovo MCP server. Enter its address below "Add an MCP server".`;
+              return `The catalog of ${props.hostName} does not list the Rovo MCP server. Enter its address under "Add a data connection".`;
             }
             return props.addServer(address);
           }}

@@ -10,7 +10,7 @@ The codebase's switches decide; the switches of its projects apply only to
 sessions in one project. When a project's server has the same name as a server
 for all projects, the project's server is used in the codebase.
 
-## Settings → MCP
+## Settings → Data connection
 
 The top of the page says "Applying settings for [All projects ▾] on [host ▾]".
 
@@ -35,7 +35,7 @@ command available in all projects, you must be an administrator of the host.
 
 Environment → **MCP servers** shows how many servers are on in the codebase of
 the session, or in its project. Click it to turn each server on or off in that project, or to
-open Settings → MCP for that project. The row shows only when the project has
+open Settings → Data connection for that project. The row shows only when the project has
 at least one server, so a chat or a project with no server has no row. You can hide the row in the panel's item list.
 
 ## The command palette
@@ -53,4 +53,4 @@ that project only.
 
 An agent uses `read_mcp_servers` and `update_mcp_server`. Each change names its
 scope, `project`, `codebase`, or `all_projects`, and you approve each change. Solus does not
-start a command that an agent added: you start it in Settings → MCP.
+start a command that an agent added: you start it in Settings → Data connection.

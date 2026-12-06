@@ -190,7 +190,7 @@ export function AgentProfileSettings() {
           />
         ))}
       </SettingsSection>
-      <SettingsSection title="Add an MCP server">
+      <SettingsSection title="Add a data connection">
         <AppTextInput
           accessibilityLabel="Server address or config"
           placeholder="https:// or the JSON from a setup page"

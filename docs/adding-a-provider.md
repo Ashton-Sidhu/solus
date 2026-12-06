@@ -30,7 +30,7 @@ Solus decides what a provider can do from a few lists. Add the provider to each 
 | `DEFAULT_TEXT_GENERATION_MODELS` | `contracts/src/settings.ts` | It can write titles and commit text. The key order is the fallback order. |
 | `SKILLS_CLI_AGENTS` | `server/src/skills/skills-cli.ts` | The `skills` CLI can install skills for it. Find its agent name with `npx skills --help`. |
 | `instanceProviderSchema`, `DEFAULT_INSTANCE_BINARIES` | `contracts/src/provider-instances.ts` | It has a tab in Settings → Providers (binary path and model controls). Also add its built-in instance name to `BUILT_IN_NAMES` (`server/src/execution/seats/provider-instances.ts`). A provider that keeps one sign-in for every profile gets only its built-in instance (see the Antigravity rule in `providerInstanceSchema`). |
-| `CONFIG_FILE_KINDS` | `contracts/src/integration-types.ts` | The agent keeps its own MCP servers in a file. Add the file to `userFiles` in `server/src/integrations/found-servers.ts`, so Settings → MCP lists its servers. |
+| `CONFIG_FILE_KINDS` | `contracts/src/integration-types.ts` | The agent keeps its own MCP servers in a file. Add the file to `userFiles` in `server/src/integrations/found-servers.ts`, so Settings → Data connection lists its servers. |
 | Model profiles | `contracts/src/model-profiles.json`, and the profile schema in `types.ts` | Always. The copy on `main` is the published list: hosts download it each day (`updates/model-profiles-service.ts`). |
 
 These copies of a list exist. Update them too, or replace them with a list above:
@@ -129,7 +129,7 @@ The host serves each run's Solus tools on its `/mcp` endpoint (`execution/agents
 
 Every client must show the provider. Desktop and web share the Svelte workspace UI. Mobile is its own app.
 
-- **Marks and labels:** `ui/ProviderMark.svelte`, `servers/ProviderLogo.svelte`, `pickers/SessionChip.svelte`, `insights/lib/provider.ts`, `lib/agentAvailability.ts`, `settings/ProviderInstancesSettings.svelte` (the Settings → Providers tab), and `settings/McpFoundSourceLogo.svelte` (its MCP file in Settings → MCP).
+- **Marks and labels:** `ui/ProviderMark.svelte`, `servers/ProviderLogo.svelte`, `pickers/SessionChip.svelte`, `insights/lib/provider.ts`, `lib/agentAvailability.ts`, `settings/ProviderInstancesSettings.svelte` (the Settings → Providers tab), and `settings/McpFoundSourceLogo.svelte` (its MCP file in Settings → Data connection).
 - **Subagents:** `conversation/lib/subagent-group.ts` (`subagentBackend`) maps a subagent's type to the provider.
 - **Slash menu:** an agent's reported commands come through `PluginCommandsResult.builtin` (`editor/autocomplete.svelte.ts`).
 - **Insights:** add a column to the volume query in `server/src/data/insights/turn-page.ts`, the field in `MetricsTurnVolumeBucket` (`contracts/src/observability-types.ts`), the band in `insights/VolumeChart.svelte` and `insights/lib/volume.ts`, and a colour in `workspace.css`. The organization scope's chart (`solus-cloud/src/lib/server/observability.ts`) counts only turns and failed turns, so it needs no change.
