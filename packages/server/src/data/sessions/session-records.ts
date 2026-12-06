@@ -638,7 +638,7 @@ export function setSessionRecordStatus(scope: RecordScope, sessionId: string, st
     const rows = storedRowSchema.array().parse(await getDatabase().all(sql`
       UPDATE ${session} SET status = ${status}, last_activity_at = ${Date.now()}
       WHERE ${scopeClause(scope)} AND session_id = ${sessionId}
-      RETURNING ${RECORD_COLUMNS}, session_records.started_at
+      RETURNING ${RECORD_COLUMNS}, session_records.started_at, session_records.checkout_moved
     `))
     const row = rows[0]
     if (row && row.started_at !== null) emitChanged(recordFromRow(recordRowSchema.parse(row)))

@@ -26,10 +26,10 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, t
   return last
 }
 
-function delegationsHeld(runner: LabHost): number {
+function delegationsHeld(runner: LabHost, since = ''): number {
   const logFile = join(runner.dataDir, 'dev.log')
   if (!existsSync(logFile)) return 0
-  return readFileSync(logFile, 'utf8').split('\n').filter((line) => line.includes('"msg":"delegation_held"') && line.includes(`"scope":"organization:${ORGANIZATION_ID}"`)).length
+  return readFileSync(logFile, 'utf8').split('\n').filter((line) => line.includes('"msg":"delegation_held"') && line.includes(`"scope":"organization:${ORGANIZATION_ID}"`) && line.slice(7, 31) >= since).length
 }
 
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {
@@ -110,10 +110,11 @@ async function killStep(proof: Proof, runner: LabHost, alice: LabClient, session
 async function restartStep(proof: Proof, dataDir: string, alice: LabClient, sessionId: string): Promise<LabHost> {
   const { ctx, tag } = proof
   ctx.step(`${tag} the runner restarts on its data directory and alice prompts the session again`)
+  const bootedAt = new Date().toISOString()
   const runner = await bootRunner(ctx, dataDir)
   const member = await memberClient(proof, runner)
   await expectOk(ctx, `${tag} alice prompts the session on the runner`, prompt(member, ctx, sessionId, SECOND_PROMPT))
-  ctx.check(`${tag} the restarted runner still acts for alice without a new exchange`, delegationsHeld(runner) === 0, String(delegationsHeld(runner)))
+  ctx.check(`${tag} the restarted runner still acts for alice without a new exchange`, delegationsHeld(runner, bootedAt) === 0, String(delegationsHeld(runner, bootedAt)))
   const grown = await until(() => transcriptOn(alice, sessionId), (rows) => rows.some((row) => row.content.includes(SECOND_PROMPT)) && rows.some(isAnswer), 20_000)
   ctx.check(`${tag} the new turn's rows reached the service`, grown.some((row) => row.role === 'user' && row.content.includes(SECOND_PROMPT)) && grown.some(isAnswer), rowsOf(grown))
   const settled = await until(() => alice.records.sessionRecordList({}).then((list) => list.records), (rows) => rows.find((row) => row.sessionId === sessionId)?.status === 'idle', 20_000)

@@ -114,7 +114,7 @@ export async function runCloudScenario(definition: CloudScenarioDefinition, file
       const bootedAt = new Date().toISOString()
       const restarted = await bootLabHost({ flavor: known.flavor, unregistered: true, accountRegistration, dataDir: host.dataDir, tunnelPort, port, environment: known.environment })
       known.running.current = restarted
-      const log = () => readHostLog(join(restarted.dataDir, 'dev.log'))
+      const log = () => readHostLog(join(restarted.dataDir, 'dev.log')).filter((entry) => (entry.ts ?? '') >= bootedAt)
       await ctx.until(() => log()[0]?.ts ?? '', (first) => first >= bootedAt, 10_000)
       return { ...restarted, log }
     },
