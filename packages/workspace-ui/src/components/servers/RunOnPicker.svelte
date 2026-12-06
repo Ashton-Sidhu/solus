@@ -36,6 +36,7 @@
   import { hostRowOf, type HostRow } from "./lib/host-row";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import HostRowContent from "./HostRowContent.svelte";
+  import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
 
   type Props = {
@@ -49,6 +50,7 @@
     anchor?: HTMLElement | null;
     layerEl?: HTMLElement | null;
     paneId?: string;
+    mode?: "run" | "continue";
   } & (
     | {
         variant: "project";
@@ -82,7 +84,9 @@
     open = $bindable(false),
     anchor = null,
     layerEl,
+    mode = "run",
   }: Props = $props();
+  const isContinue = $derived(mode === "continue");
 
   const workspace = getWorkspaceContext();
   const draft = $derived(run && variant !== "scope" ? workspace.drafts.sessionDrafts.get(requesterId) : undefined);
@@ -107,7 +111,7 @@
       : "Local",
   );
   const showPicker = $derived(
-    variant === "scope" || variant === "project" || shouldShowRunOnPicker({
+    variant === "scope" || variant === "project" || isContinue || shouldShowRunOnPicker({
       connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
       localHostId: hosts.device?.id ?? null,
       selectedHostId,
@@ -171,7 +175,7 @@
   });
 
   $effect(() => {
-    if (!run || variant === "scope") return;
+    if (!run || variant === "scope" || isContinue) return;
     const pairedId = serversStore.consumeJustPaired(requesterId);
     if (!pairedId) return;
     const server = serversStore.servers.find(
@@ -184,7 +188,7 @@
     const handler = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       if ((detail?.paneId ?? null) !== (paneId ?? null)) return;
-      if (!run || variant === "scope" || !showPicker || locked) return;
+      if (!run || variant === "scope" || isContinue || !showPicker || locked) return;
       if (triggerEl && triggerEl.offsetParent === null) return;
       open = !open;
     };
@@ -237,7 +241,20 @@
     }
   }
 
+  const continueList = $derived(isContinue
+    ? continueHostList({ hostId: selectedHostId, label: selectedServer?.label ?? "This host", os: selectedHostOs }, workspace.continuations.targetsFor(requesterId))
+    : null);
+
+  function chooseContinueHost(row: ContinueHostRow) {
+    open = false;
+    void pickContinueHost(workspace.continuations, requesterId, row);
+  }
+
   function handleOpenAutoFocus() {
+    if (isContinue) {
+      void workspace.continuations.loadTargets(requesterId);
+      return;
+    }
     const path = run ? checkoutRoot(run) : null;
     if (variant !== "scope" && !locked && currentHostId && path && path !== "~") {
       const serverId = currentHostId;
@@ -290,7 +307,7 @@
 {/snippet}
 
 {#if showPicker}
-  {#if locked}
+  {#if locked && !isContinue}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -444,16 +461,39 @@
         class="{variant === 'scope' ? 'w-[min(32rem,calc(100vw-2rem))]' : 'w-[300px]'} p-0 text-workspace-chrome [&_.menu-row]:text-workspace-chrome"
       >
         <div class="max-h-[288px] overflow-y-auto p-1.5">
-          <DropdownMenu.Label>{variant === "scope" ? "Settings host" : identitiesLoadingHostId ? "Loading project…" : "Run on"}</DropdownMenu.Label>
+          <DropdownMenu.Label>{isContinue ? "Continue on another host" : variant === "scope" ? "Settings host" : identitiesLoadingHostId ? "Loading project…" : "Run on"}</DropdownMenu.Label>
+          {#if continueList}
+            {#if continueList.state === "loading"}
+              <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">Loading hosts</p>
+            {:else if continueList.state === "failed"}
+              <DropdownMenu.Item closeOnSelect={false} onSelect={() => void workspace.continuations.loadTargets(requesterId)}>
+                <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+                <span class="min-w-0 flex-1 truncate" title={continueList.message}>{continueList.message}</span>
+                <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
+              </DropdownMenu.Item>
+            {:else}
+              {#each continueList.rows as row (row.hostId)}
+                {@render hostRow({ ...row, disabled: row.reason !== null }, () => chooseContinueHost(row))}
+              {/each}
+              {#if continueList.rows.length === 1}
+                <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
+              {/if}
+              {#if continueList.stayingNote}
+                <p class="m-0 px-2 pt-1 pb-1.5 text-chrome-dense text-pretty text-(--solus-text-tertiary)" data-testid="continue-staying-note">{continueList.stayingNote}</p>
+              {/if}
+            {/if}
+          {/if}
           {#if draft && workspace.settings.hostBalancing.enabled}
             {#await import("./AutoBalanceRow.svelte") then { default: AutoBalanceRow }}
               <AutoBalanceRow {draft} />
             {/await}
           {/if}
-          {#each runOnHosts as server (server.id)}
-            {@render serverRow(server)}
-          {/each}
-          {#if run && variant !== "scope"}
+          {#if !isContinue}
+            {#each runOnHosts as server (server.id)}
+              {@render serverRow(server)}
+            {/each}
+          {/if}
+          {#if run && variant !== "scope" && !isContinue}
             {#each serversStore.unreadHosts as unread (unread.answer)}
               {#if unread.state === "loading"}
                 <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
@@ -466,7 +506,7 @@
               {/if}
             {/each}
           {/if}
-          {#if run && variant !== "scope"}
+          {#if run && variant !== "scope" && !isContinue}
           <DropdownMenu.Separator />
           {#if copiedFilesHome}
             <DropdownMenu.Item onSelect={configureCopiedFiles}>

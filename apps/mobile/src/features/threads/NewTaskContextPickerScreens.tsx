@@ -1,4 +1,10 @@
 import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
+import { useAtomValue } from "@effect/atom-react";
+import { continuePickerRows } from "@solus-mobile/features/conversation/lib/session-continuation";
+import { sessionDetailAtom } from "../../solus/session-detail";
+import { continuationTargetsQuery, useContinueBlock } from "../../solus/session-continuation";
+import { stayingChangedFilesText } from "./continue-block-text";
+import { useEnvironmentQuery } from "../../state/query";
 import { StackActions, type StaticScreenProps } from "@react-navigation/native";
 import { useSessionController, useSessionStore } from "../../solus/use-session-controller";
 import { useDraftStart } from "../../solus/use-draft-start";
@@ -213,8 +219,90 @@ type DraftEnvironmentParams = { draftId: string; environmentId: string; source?:
 
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
-}: StaticScreenProps<DraftEnvironmentParams | undefined>) {
-  return <DraftEnvironmentPicker route={{ params: route.params }} />;
+}: StaticScreenProps<
+  DraftEnvironmentParams | { continueOn: { environmentId: string; threadId: string } } | undefined
+>) {
+  const params = route.params;
+  return params && "continueOn" in params
+    ? <ContinueEnvironmentPicker {...params.continueOn} />
+    : <DraftEnvironmentPicker route={{ params }} />;
+}
+
+function ContinueEnvironmentPicker(props: { environmentId: string; threadId: string }) {
+  const { environmentId, threadId } = props;
+  const gt = useGT();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const directory = useSolusWorkspace();
+  const store = useAtomValue(sessionDetailAtom(environmentId, threadId));
+  const block = useContinueBlock(environmentId, threadId);
+  const targets = useEnvironmentQuery(continuationTargetsQuery({ environmentId: EnvironmentId.make(environmentId), input: threadId }));
+  const [starting, setStarting] = useState<string | null>(null);
+  const current = directory.environments.find((environment) => environment.environmentId === environmentId);
+  const rows = continuePickerRows(
+    { hostId: environmentId, label: current?.environmentLabel ?? gt("This host") },
+    targets.data?.targets ?? [],
+    block,
+    starting,
+  );
+  const stayingNote = stayingChangedFilesText(targets.data?.stayingChangedFiles ?? 0, gt);
+  const choose = async (hostId: string) => {
+    if (!store) return;
+    void Haptics.selectionAsync();
+    setStarting(hostId);
+    const failure = await store.controller.continueOnHost(hostId).then(
+      () => null,
+      (error: Error) => error.message || gt("Could not continue on that host."),
+    );
+    setStarting(null);
+    if (failure !== null) {
+      Dialog.alert(gt("Could not continue on that host."), failure);
+      return;
+    }
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  return (
+    <View className="flex-1 bg-sheet" collapsable={false}>
+      <AppBar title={gt("Continue on another host")} hideBottomBorder onBack={() => navigation.goBack()} />
+      <ScreenContent>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            paddingBottom: Math.max(insets.bottom, 16) + 16,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {targets.data === null && targets.error ? (
+            <Text className="text-sm text-foreground-muted">{targets.error}</Text>
+          ) : targets.data === null ? (
+            <AppActivityIndicator accessibilityLabel={gt("Loading hosts")} />
+          ) : (
+            <PickerSurface>
+              {rows.map((row, index) => (
+                <PickerRow
+                  key={row.hostId}
+                  title={row.label}
+                  detail={row.reason}
+                  selected={row.isCurrent}
+                  disabled={row.disabled || !store}
+                  isLast={index === rows.length - 1}
+                  onPress={() => (row.isCurrent ? navigation.goBack() : void choose(row.hostId))}
+                />
+              ))}
+            </PickerSurface>
+          )}
+          {targets.data !== null && rows.length === 1 ? (
+            <Text className="pt-3 text-sm text-foreground-muted">{gt("No other host")}</Text>
+          ) : null}
+          {targets.data !== null && stayingNote ? (
+            <Text className="px-1 pt-2 text-xs text-foreground-muted">{stayingNote}</Text>
+          ) : null}
+        </ScrollView>
+      </ScreenContent>
+    </View>
+  );
 }
 
 function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentParams | undefined } }) {

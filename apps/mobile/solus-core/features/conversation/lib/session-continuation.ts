@@ -47,10 +47,32 @@ export function continueTargetRows(
   }))
 }
 
+export interface ContinuePickerRow {
+  hostId: string
+  label: string
+  reason: string | null
+  isCurrent: boolean
+  disabled: boolean
+}
+
+export function continuePickerRows(
+  current: { hostId: string; label: string },
+  targets: readonly SessionContinuationTarget[],
+  block: ContinueBlock | null,
+  startingHostId: string | null,
+): ContinuePickerRow[] {
+  return [
+    { ...current, reason: null, isCurrent: true, disabled: startingHostId !== null },
+    ...continueTargetRows(targets, block, startingHostId).map(({ target, disabled }) => ({
+      hostId: target.hostId, label: target.label, reason: target.reason, isCurrent: false, disabled,
+    })),
+  ]
+}
+
 export function continueHostChoice(ask: ContinueHostAsk, pickedHostId: string | null): SessionContinuationTarget | null {
   const hostId = pickedHostId ?? ask.chosenHostId
-  const open = ask.targets.filter((candidate) => candidate.reason === null)
-  return open.find((candidate) => candidate.hostId === hostId) ?? open[0] ?? null
+  const target = ask.targets.find((candidate) => candidate.hostId === hostId)
+  return target && target.reason === null ? target : null
 }
 
 export function answeredContinueHost(ask: ContinueHostAsk | undefined, answers: Readonly<Record<string, string>>): { kind: 'chosen'; label: string } | { kind: 'declined' } {

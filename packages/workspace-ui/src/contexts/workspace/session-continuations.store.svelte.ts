@@ -140,7 +140,6 @@ export class SessionContinuations {
       return
     }
     this.pickerTabId = tabId
-    void this.loadTargets(tabId)
   }
 
   closePicker(): void {
