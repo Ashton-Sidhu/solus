@@ -5705,5 +5705,14 @@
   "34723660ad963456": "{count} other changed files stay here.",
   "ec7b0cdfbad3781b": "Recent searches",
   "864ca44018ff0359": "Clear search history",
-  "023ea5007bca3f66": "Wait for draft changes to finish before saving."
+  "023ea5007bca3f66": "Wait for draft changes to finish before saving.",
+  "a33af25a3df08b0a": "No other host can take this session.",
+  "71b984fcb6f73b3a": "The session takes its conversation and its code there, uncommitted changes included. Its next turn runs on that host.",
+  "c48b9677710a41e6": "Only someone who can send prompts in this session can continue it or decline.",
+  "25969c180542bcb2": "Host",
+  "36056d19b9ee7679": "This session continues on {host}",
+  "bf1952ee761056fa": "Could not continue on {host}",
+  "b3da0064b6c4d977": "Sending a message keeps it here instead.",
+  "bd07db573369b739": "Its next turn runs there.",
+  "737d5b28b4b58d14": "Loading hosts…"
 }

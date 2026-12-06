@@ -8,9 +8,10 @@
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
+  import * as Select from "../ui/select";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import InterruptCard from "./InterruptCard.svelte";
-  import { nextOpenTarget } from "../servers/lib/continue-on-host";
+  import { chosenContinueTarget } from "../servers/lib/continue-on-host-picker";
 
   interface Props {
     tabId: string;
@@ -23,15 +24,10 @@
   const session = getWorkspaceContext();
   const sess = $derived(session.sessionFor(tabId));
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.prompt"));
-  const chosenIndex = $derived(ask.targets.findIndex((target) => target.hostId === ask.chosenHostId && target.reason === null));
-  let picked = $state<number | null>(null);
-  const selected = $derived(picked ?? (chosenIndex >= 0 ? chosenIndex : nextOpenTarget(ask.targets, -1, 1)));
-  const selectedTarget = $derived(ask.targets[selected]);
-  const isOneChoice = $derived(chosenIndex >= 0);
-  const title = $derived(isOneChoice && selectedTarget ? `Continue on ${selectedTarget.label}?` : "Continue on another host?");
+  let picked = $state<string | null>(null);
+  const target = $derived(chosenContinueTarget(ask.targets, picked ?? ask.chosenHostId));
   let isSending = $state(false);
   const closed = $derived(!!request.expired || !canDrive || isSending);
-  let listEl: HTMLDivElement | null = $state(null);
 
   async function send(choice: ContinueHostAnswer): Promise<void> {
     isSending = true;
@@ -42,55 +38,58 @@
     isSending = false;
     if (answered) requestInputFocus({ tabId });
   }
-
-  function onListKeydown(event: KeyboardEvent): void {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    picked = nextOpenTarget(ask.targets, selected, event.key === "ArrowDown" ? 1 : -1);
-    listEl?.querySelector<HTMLElement>(`[data-index="${picked}"]`)?.focus();
-  }
 </script>
 
 {#if request.expired}
   <p class="m-0 flex min-w-0 items-center gap-2 py-1 text-transcript-meta text-(--muted-foreground)" data-testid="continue-host-card">
     <HostIcon size={14} class="shrink-0" aria-hidden="true" />
-    <span class="min-w-0 truncate">{title} {requestExpiryText(request.expired)}</span>
+    <span class="min-w-0 truncate">Continue on another host? {requestExpiryText(request.expired)}</span>
   </p>
 {:else}
-  <InterruptCard type="question" {title} testId="continue-host-card">
-    {#if ask.reason}
-      <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">{ask.reason}</p>
-    {/if}
-    {#if !isOneChoice && ask.targets.length > 0}
-      <!-- svelte-ignore a11y_interactive_supports_focus -->
-      <div bind:this={listEl} class="flex flex-col gap-0.5" role="radiogroup" aria-label="Hosts" onkeydown={onListKeydown}>
-        {#each ask.targets as target, index (target.hostId)}
-          <button
-            type="button"
-            role="radio"
-            data-index={index}
-            aria-checked={index === selected}
-            disabled={target.reason !== null || closed}
-            tabindex={index === selected ? 0 : -1}
-            class="flex min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left outline-none hover:bg-(--solus-surface-hover) focus-visible:ring-2 focus-visible:ring-(--solus-accent) disabled:cursor-not-allowed aria-checked:bg-(--solus-surface-hover)"
-            onclick={() => (picked = index)}
-          >
-            <HostOperatingSystemIcon os={target.os ?? undefined} size={16} class="shrink-0 text-(--solus-text-secondary)" />
-            <span class="min-w-0 flex-1 truncate {target.reason ? 'text-(--muted-foreground)' : ''}">{target.label}</span>
-            {#if target.reason}
-              <span class="shrink-0 text-transcript-meta text-(--muted-foreground)">{target.reason}</span>
-            {/if}
-          </button>
+  <InterruptCard type="question" title="Continue on another host?" testId="continue-host-card">
+    <div class="flex min-w-0 flex-col gap-1">
+      {#if ask.reason}
+        <p class="m-0 text-pretty">{ask.reason}</p>
+      {/if}
+      <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">
+        The session takes its conversation and its code there, uncommitted changes included. Its next turn runs on that host.
+      </p>
+    </div>
+    <Select.Root
+      type="single"
+      value={target?.hostId ?? ""}
+      disabled={closed || ask.targets.length === 0}
+      onValueChange={(next) => {
+        if (next) picked = next;
+      }}
+    >
+      <Select.Trigger size="sm" aria-label="Host to continue on" class="w-full min-w-0 overflow-hidden">
+        {#if target}
+          <HostOperatingSystemIcon os={target.os ?? undefined} size={14} class="shrink-0 text-(--solus-text-secondary)" />
+          <span class="min-w-0 flex-1 truncate text-left">{target.label}</span>
+        {:else}
+          <span class="min-w-0 flex-1 truncate text-left text-(--muted-foreground)">No host can take this session</span>
+        {/if}
+      </Select.Trigger>
+      <Select.Content align="start">
+        {#each ask.targets as option (option.hostId)}
+          <Select.Item value={option.hostId} label={option.label} disabled={option.reason !== null}>
+            <HostOperatingSystemIcon os={option.os ?? undefined} size={14} class="shrink-0 text-(--solus-text-secondary)" />
+            <span class="truncate">{option.reason === null ? option.label : `${option.label}: ${option.reason}`}</span>
+          </Select.Item>
         {/each}
-      </div>
+      </Select.Content>
+    </Select.Root>
+    {#if !canDrive}
+      <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">Only someone who can send prompts in this session can continue it or decline.</p>
     {/if}
     {#snippet footer()}
       <div class="flex min-w-0 items-center justify-end gap-1">
         <Button size="sm" variant="ghost" disabled={closed} onclick={() => void send({ status: "declined" })}>Not now</Button>
         <Button
           size="sm"
-          disabled={closed || !selectedTarget || selectedTarget.reason !== null}
-          onclick={() => selectedTarget && void send({ status: "chosen", hostId: selectedTarget.hostId })}
+          disabled={closed || !target}
+          onclick={() => target && void send({ status: "chosen", hostId: target.hostId })}
         >Continue</Button>
       </div>
     {/snippet}

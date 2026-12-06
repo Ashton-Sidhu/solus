@@ -29,6 +29,3 @@ export function filterSessionActions(
 }
 
 
-export function continueOnHostAnchor(row: HTMLElement | null): HTMLElement | null {
-  return row?.querySelector<HTMLElement>('[data-session-action="continue-on-host"]') ?? row
-}

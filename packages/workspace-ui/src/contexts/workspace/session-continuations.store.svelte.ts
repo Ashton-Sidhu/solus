@@ -140,6 +140,7 @@ export class SessionContinuations {
       return
     }
     this.pickerTabId = tabId
+    void this.loadTargets(tabId)
   }
 
   closePicker(): void {
@@ -186,11 +187,6 @@ export class SessionContinuations {
       toasts.error('Could not continue on that host', { description: error instanceof Error ? error.message : String(error) })
       return false
     }
-  }
-
-  tryAgain(tabId: string): Promise<boolean> {
-    const continuation = this.continuationFor(tabId)
-    return continuation?.state === 'failed' ? this.continueOn(tabId, continuation.targetHostId) : Promise.resolve(false)
   }
 
   cancel(tabId: string): Promise<void> {
