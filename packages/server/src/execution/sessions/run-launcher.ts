@@ -15,6 +15,7 @@ import { warmFinder } from '../../files/file-finder'
 import { resolveHomePath } from '../../platform/paths'
 import { recordProjectUse } from '../../project-config/projects-manifest'
 import { resolvePromptImages } from '../agents/prompt-image-refs'
+import { resolvePromptFiles } from '../agents/prompt-file-refs'
 import { providerConversationFor } from '../agents/run-input'
 import { composeHandoffSeed } from '../agents/session-handoff'
 import { buildSystemPrompt } from '../agents/system-hint'
@@ -168,6 +169,7 @@ export class RunLauncher {
     const handle = await backend.steerSession(agentSessionId, {
       prompt: await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory),
       imageAttachments: await resolvePromptImages(request.options),
+      fileAttachments: await resolvePromptFiles(request.options),
     })
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
@@ -1091,6 +1093,7 @@ export class RunLauncher {
       ].filter(Boolean).join('\n\n')
       this.rt.sessionEmitter.recordSystemPrompt(request.sessionId, systemPrompt)
       const promptImages = await resolvePromptImages(options)
+      const promptFiles = await resolvePromptFiles(options)
       const seat = await this.rt.seatForTurn(request.actor, provider)
       const organizationId = await organizationOfSession(sessionId)
       const turnStartedAt = Date.now()
@@ -1142,6 +1145,7 @@ export class RunLauncher {
         codebase: this.rt.sessionFolders.promptFolders(sessionId),
         projectInstructions: runCodebase ? projectSetupOf(runCodebase)?.instructions : undefined,
         imageAttachments: promptImages,
+        fileAttachments: promptFiles,
         contextWindow: effectiveInput.contextWindow,
         fastMode: effectiveInput.fastMode,
         systemPrompt,

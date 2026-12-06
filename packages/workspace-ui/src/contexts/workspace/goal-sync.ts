@@ -19,7 +19,7 @@ interface GoalSyncState {
 
 type GoalSession = Session & {
   agentSessionId: string
-  run: Session['run'] & { provider: 'codex' | 'claude-code' }
+  run: Session['run'] & { provider: 'codex' | 'claude-code' | 'antigravity' }
 }
 
 type CodexGoalSession = GoalSession & {
@@ -139,7 +139,7 @@ export class GoalSync {
   }
 
   applyCleared(sessionId: string, threadId: string): void {
-    const session = this.codexSession(sessionId)
+    const session = this.goalSession(sessionId)
     if (!session?.agentSessionId || session.agentSessionId !== threadId) return
     this.stateFor(session).revision++
     session.goal = null
@@ -167,7 +167,8 @@ export class GoalSync {
 
   private goalSession(sessionId: string): Session | undefined {
     const session = this.deps.sessionById(sessionId)
-    return session?.run.provider === 'codex' || session?.run.provider === 'claude-code' ? session : undefined
+    const provider = session?.run.provider
+    return provider === 'codex' || provider === 'claude-code' || provider === 'antigravity' ? session : undefined
   }
 
   private requireGoalSession(sessionId: string): GoalSession {

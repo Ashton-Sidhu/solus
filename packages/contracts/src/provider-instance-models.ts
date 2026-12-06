@@ -107,8 +107,8 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
   const enabled = project?.enabled[instance.id] ?? instance.enabled
   const builtin = Object.entries(catalog.modelProfiles).find(([, profile]) => profile.isDefault)?.[0] ?? metadata.defaultModel
   const connected = metadata.needsConnection !== true
-  return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable && connected,
-    unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : !connected ? NOT_CONNECTED_REASON : undefined }
+  return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable && connected && !metadata.runtimeRefusal,
+    unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : metadata.runtimeRefusal ?? (!connected ? NOT_CONNECTED_REASON : undefined) }
 }
 
 export type ProjectProviderChange = { kind: 'enabled'; instanceId: string; enabled: boolean | null }

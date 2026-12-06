@@ -38,6 +38,7 @@ export async function agentReadablePath(path: string): Promise<string> {
 }
 
 export const promptImageRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional() })
+export const promptFileRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string() })
 
 export function uploadFolderName(bucketId: string): string {
   const label = bucketId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48) || 'session'

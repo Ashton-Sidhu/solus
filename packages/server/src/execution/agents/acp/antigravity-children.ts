@@ -5,7 +5,7 @@ import { createLogger } from '../../../logger'
 import type { AcpToolCall } from './acp-protocol'
 import type { AcpChildCalls } from './acp-turn-normalizer'
 import { ANTIGRAVITY_APP_DATA_DIR } from './antigravity-auth'
-import { antigravityLaunches } from './antigravity-subagents'
+import { antigravityChildCount, antigravityLaunches, isAntigravityChildControl, presentAntigravitySubagentTool } from './antigravity-subagents'
 import { AntigravityChildTranscript } from './antigravity-child-transcript'
 import { managedPath } from './antigravity-turn-outcome'
 
@@ -99,11 +99,18 @@ export class AntigravityChildCalls implements AcpChildCalls {
   ) {}
 
   note(toolCall: AcpToolCall): void {
-    if (CHILD_CALL.test(toolCall.toolCallId) || this.launches.some((launch) => launch.cardId === toolCall.toolCallId)) return
+    if (CHILD_CALL.test(toolCall.toolCallId)) return
+    if (isAntigravityChildControl(toolCall)) this.transcript?.rescan()
+    if (this.launches.some((launch) => launch.cardId === toolCall.toolCallId)) {
+      const input = toolCall.rawInput === undefined ? undefined : presentAntigravitySubagentTool(toolCall)?.toolInput
+      this.transcript?.noteLaunchUpdate(toolCall.toolCallId, toolCall.status, input)
+      return
+    }
     const launches = antigravityLaunches(toolCall)
     for (const launch of launches) this.launches.push({ cardId: toolCall.toolCallId, ...launch })
-    if (launches.length && /^Run(?:ning)? (?:invoke|start)_subagent\??$/.test(toolCall.title?.trim() ?? '')) {
-      this.transcript?.noteLaunch(toolCall.toolCallId, launches.length)
+    if (launches.length) {
+      this.transcript?.noteLaunch(toolCall.toolCallId, antigravityChildCount(toolCall), presentAntigravitySubagentTool(toolCall)?.toolInput)
+      this.transcript?.noteLaunchUpdate(toolCall.toolCallId, toolCall.status)
     }
   }
 
@@ -114,9 +121,10 @@ export class AntigravityChildCalls implements AcpChildCalls {
 
   parentOf(toolCallId: string): string | null {
     const childId = CHILD_CALL.exec(toolCallId)?.[1]
-    if (!childId || this.launches.length === 0) return null
-    const known = this.cardOfChild.get(childId) ?? this.transcript?.parentOf(childId)
+    if (!childId || childId === this.threadId) return null
+    const known = this.cardOfChild.get(childId) ?? this.transcript?.claim(childId)
     if (known) return known
+    if (this.launches.length === 0) return null
     const record = this.readRecord(childId)
     const card = this.cardFor(record)
     this.cardOfChild.set(childId, card)

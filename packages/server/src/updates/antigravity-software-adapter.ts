@@ -19,6 +19,7 @@
  */
 import { access, constants } from 'node:fs/promises'
 import { z } from 'zod'
+import { compareVersions } from '@solus/contracts/version'
 import { agentExecutables } from '../cli-env'
 import { httpsSource, providerMetadata } from './provider-download'
 import { readExecutableVersion } from './provider-versions'
@@ -27,6 +28,8 @@ import { assertNativePlatform, softwareVersionSchema, type AgentSoftwareAdapter,
 export const ANTIGRAVITY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'
 const PACKAGE_PREFIX = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/'
 const EXTERNAL_VERSION_TIMEOUT_MS = 60_000
+export const ANTIGRAVITY_MINIMUM_VERSION = '1.5.1'
+const RUNTIME_VERSION = /^(?:v|agy_acp_server_)?(\d+\.\d+\.\d+)(?![\d.])/
 
 const manifestSchema = z.object({
   version: softwareVersionSchema,
@@ -110,4 +113,14 @@ export async function verifyAntigravityPackage(binary: string): Promise<void> {
   } catch {
     throw new Error('The downloaded Google Antigravity package has no executable.')
   }
+}
+
+export function antigravityRuntimeVersion(reported: string | null | undefined): string | null {
+  return RUNTIME_VERSION.exec(reported?.trim() ?? '')?.[1] ?? null
+}
+
+export function antigravityRuntimeRefusal(reported: string | null | undefined): string | null {
+  const version = antigravityRuntimeVersion(reported)
+  if (!version || compareVersions(version, ANTIGRAVITY_MINIMUM_VERSION) >= 0) return null
+  return `Google Antigravity ${version} only serves allowlisted editors, not Solus. Update Google Antigravity on this host to ${ANTIGRAVITY_MINIMUM_VERSION} or newer, then retry.`
 }

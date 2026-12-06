@@ -657,6 +657,12 @@ export interface PromptImageRef {
   name?: string
 }
 
+export interface PromptFileRef {
+  mimeType: string
+  hostPath: string
+  name: string
+}
+
 export interface SessionMetadataAttachment {
   name: string
   type: 'image' | 'file' | 'design-selection'
@@ -1480,6 +1486,7 @@ export interface PromptOptions {
   displayPrompt?: string
   imageAttachments?: Array<{ mimeType: string; dataUrl: string }>
   imageAttachmentRefs?: PromptImageRef[]
+  fileAttachmentRefs?: PromptFileRef[]
   issueId?: string
   taskSnapshot?: IssueSnapshot
   goalObjective?: string
@@ -1969,6 +1976,8 @@ export interface AgentMetadata {
   instancePreferences?: import('./provider-instances').ProviderInstancePreferences
   modelProfiles?: Record<string, ModelProfile>
   modelsOffered?: boolean
+  modelsRefreshError?: string
+  runtimeRefusal?: string
   id: AgentId
   label: string
   models: Array<{ id: string; label: string }>

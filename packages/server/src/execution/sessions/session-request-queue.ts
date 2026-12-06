@@ -37,7 +37,10 @@ function editedPromptOptions(
 ): PromptOptions {
   const options = { ...previous, prompt, displayPrompt: edit.text }
   if (edit.attachmentContext !== undefined) options.queueAttachmentContext = edit.attachmentContext
-  if (edit.attachments !== undefined) options.queueAttachments = edit.attachments
+  if (edit.attachments !== undefined) {
+    options.queueAttachments = edit.attachments
+    delete options.fileAttachmentRefs
+  }
   if (edit.composer !== undefined || !isSameText || edit.attachments !== undefined) {
     options.queueComposer = edit.composer ?? undefined
   }

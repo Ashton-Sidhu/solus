@@ -62,11 +62,11 @@ export function parseAntigravityUsage(stdout: string): AgentUsageModelGroup[] {
 }
 
 export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<AgentUsageLimits | null> {
-  if (seat?.seat.kind === 'user') return null
   const profile = seat?.home ?? hostAntigravityProfile()
   const auth = antigravityAuthOf(profile)
   const snapshot = { provider: 'antigravity', fiveHour: null, weekly: null, planType: null, fetchedAt: Date.now(), stale: false } as const
   if (auth.method === 'gemini-api-key' || auth.method === 'agent-platform') return { ...snapshot, usageMode: 'api' }
+  if (seat?.seat.kind === 'user') return null
 
   const binary = agentExecutables.agy.binary
   const version = agentExecutables.agy.selection?.version

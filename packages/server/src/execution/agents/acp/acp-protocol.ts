@@ -13,7 +13,7 @@ export const initializeResultSchema = z.looseObject({
   protocolVersion: z.number(),
   agentCapabilities: z.looseObject({
     loadSession: z.boolean().optional(),
-    promptCapabilities: z.looseObject({ image: z.boolean().optional() }).optional(),
+    promptCapabilities: z.looseObject({ image: z.boolean().optional(), audio: z.boolean().optional(), embeddedContext: z.boolean().optional() }).optional(),
     mcpCapabilities: z.looseObject({ http: z.boolean().optional() }).optional(),
     sessionCapabilities: z.looseObject({ resume: z.looseObject({}).optional() }).optional(),
   }).optional(),
@@ -21,6 +21,7 @@ export const initializeResultSchema = z.looseObject({
   agentInfo: z.looseObject({ name: z.string().optional(), version: z.string().optional() }).optional(),
 })
 export type AcpInitializeResult = z.infer<typeof initializeResultSchema>
+export type AcpPromptCapabilities = NonNullable<NonNullable<AcpInitializeResult['agentCapabilities']>['promptCapabilities']>
 
 const selectOptionSchema = z.looseObject({ value: z.string(), name: z.string().optional() })
 export const configOptionSchema = z.looseObject({

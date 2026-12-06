@@ -1,6 +1,6 @@
 import type { NormalizedEvent, UsageData } from '@solus/contracts/types'
 import type { SpanAttributes, SpanStatus } from '../../data/insights/registries'
-import { modelTokenCostUsd } from './model-pricing'
+import { antigravityRateModel, modelTokenCostUsd } from './model-pricing'
 
 export type TurnOutcome = 'completed' | 'interrupted' | 'failed'
 
@@ -92,7 +92,7 @@ export function applyTaskCompleteAttrs(
 ): void {
   if (dimensions.provider !== 'codex') {
     setUsageAttrs(attrs, event.usage)
-    const costUsd = dimensions.provider === 'antigravity' ? modelTokenCostUsd(dimensions.model, event.usage) : event.costUsd
+    const costUsd = dimensions.provider === 'antigravity' ? modelTokenCostUsd(antigravityRateModel(dimensions.model), event.usage) : event.costUsd
     if (costUsd !== undefined) attrs.costUsd = costUsd
   }
   if (event.permissionDenials) attrs.permissionDenialCount = event.permissionDenials.length

@@ -53,6 +53,7 @@ interface ToolState {
   output: string
   done: boolean
   status: AcpToolCall['status']
+  exitCode: number | null
   transcriptOnly: boolean
 }
 
@@ -68,6 +69,11 @@ export function boundToolOutput(text: string): string {
 const commandInputSchema = z.looseObject({ command: z.string().optional(), CommandLine: z.string().optional(), cmd: z.string().optional() })
 const pathInputSchema = z.looseObject({ path: z.string().optional(), file_path: z.string().optional(), filePath: z.string().optional(), absolute_path: z.string().optional() })
 const outputFieldsSchema = z.looseObject({ output: z.string().optional(), stdout: z.string().optional(), content: z.string().optional(), result: z.string().optional() })
+const exitCodeSchema = z.number().int().nullish().catch(undefined)
+const exitFieldsSchema = z.looseObject({ exit_code: exitCodeSchema, exitCode: exitCodeSchema })
+const MCP_NAME = /^(?!.*__)[A-Za-z0-9_.-]+$/
+const RESERVED_MCP_SERVER = 'solus'
+const proxiedMcpInputSchema = z.looseObject({ ServerName: z.string().regex(MCP_NAME), ToolName: z.string().regex(MCP_NAME), Arguments: z.json().optional() })
 
 function commandOf(rawInput: JsonValue | undefined): string | null {
   const input = commandInputSchema.safeParse(rawInput)
@@ -79,7 +85,26 @@ function pathOf(rawInput: JsonValue | undefined): string | null {
   return input.success ? input.data.path || input.data.file_path || input.data.filePath || input.data.absolute_path || null : null
 }
 
+function exitCodeOf(rawOutput: JsonValue | undefined): number | null {
+  const fields = exitFieldsSchema.safeParse(rawOutput)
+  if (!fields.success) return null
+  return fields.data.exit_code ?? fields.data.exitCode ?? null
+}
+
+function presentProxiedMcpTool(title: string | null, rawInput: JsonValue | undefined): AcpToolPresentation | null {
+  const tool = /^MCP Tool (?<tool>\S+?)\??$/.exec((title ?? '').trim())?.groups?.tool
+  const input = proxiedMcpInputSchema.safeParse(rawInput)
+  if (!tool || !input.success || input.data.ToolName !== tool || input.data.ServerName.toLowerCase() === RESERVED_MCP_SERVER) return null
+  const presentation: AcpToolPresentation = { toolName: `mcp__${input.data.ServerName}__${tool}` }
+  if (input.data.Arguments !== undefined) presentation.toolInput = JSON.stringify(input.data.Arguments)
+  return presentation
+}
+
 export function presentAcpTool(tool: Pick<ToolState, 'kind' | 'title' | 'rawInput' | 'locations' | 'diff'>): AcpToolPresentation {
+  return presentProxiedMcpTool(tool.title, tool.rawInput) ?? presentKindTool(tool)
+}
+
+function presentKindTool(tool: Pick<ToolState, 'kind' | 'title' | 'rawInput' | 'locations' | 'diff'>): AcpToolPresentation {
   const path = tool.diff?.path ?? tool.locations?.[0]?.path ?? pathOf(tool.rawInput)
   if (tool.kind === 'edit') {
     if (!tool.diff) return path ? { toolName: 'Edit', toolInput: JSON.stringify({ file_path: path }) } : { toolName: 'Edit' }
@@ -239,10 +264,11 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return this.interrupted ? [] : this.closeThought()
   }
 
-  completeServedRead(path: string, isClientRead: (title: string) => boolean): NormalizedEvent[] {
+  completeServedRead(path: string, isClientRead: (title: string) => boolean, cwd?: string): NormalizedEvent[] {
+    const served = cwd ? resolve(cwd, path) : resolve(path)
     for (const [toolCallId, tool] of this.tools) {
       const target = tool.locations?.[0]?.path ?? pathOf(tool.rawInput)
-      if (tool.done || !tool.title || !isClientRead(tool.title) || !target || resolve(target) !== path) continue
+      if (tool.done || !tool.title || !isClientRead(tool.title) || !target || (cwd ? resolve(cwd, target) : resolve(target)) !== served) continue
       return this.updateTool({ toolCallId, status: 'completed' }, false)
     }
     return []
@@ -290,6 +316,7 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
       output: '',
       done: false,
       status: toolCall.status,
+      exitCode: null,
       transcriptOnly,
     }
     this.tools.set(toolCall.toolCallId, tool)
@@ -322,6 +349,8 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     const tool = this.tools.get(toolCall.toolCallId)
     if (!tool || tool.done) return []
     if (toolCall.status) tool.status = toolCall.status
+    const reportedExitCode = exitCodeOf(toolCall.rawOutput)
+    if (reportedExitCode !== null) tool.exitCode = reportedExitCode
     const events: NormalizedEvent[] = []
     const inputChanged = this.mergeInput(tool, toolCall, justStarted)
     const text = contentText(toolCall.content)
@@ -336,18 +365,22 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
       if (text) update.content = tool.output
       events.push(update)
     }
-    if (toolCall.status === 'completed' || toolCall.status === 'failed') {
-      tool.done = true
-      const failed = toolCall.status === 'failed'
-      const result = tool.output || boundToolOutput(outputText(toolCall.rawOutput))
-      const complete: NormalizedEvent = { type: 'tool_call_complete', index: tool.index, toolId: toolCall.toolCallId, completedAtMs: Date.now(), outcome: { status: failed ? 'failed' : 'completed' } }
-      const toolResult: NormalizedEvent = { type: 'tool_result', toolUseId: toolCall.toolCallId, content: result, isError: failed }
-      if (tool.parent) {
-        complete.parentToolUseId = tool.parent
-        toolResult.parentToolUseId = tool.parent
-      }
-      events.push(complete, toolResult)
-    }
+    if (toolCall.status === 'completed' || toolCall.status === 'failed') events.push(...this.completeTool(tool, toolCall))
     return events
+  }
+
+  private completeTool(tool: ToolState, toolCall: AcpToolCall): NormalizedEvent[] {
+    tool.done = true
+    const exitCode = tool.kind === 'execute' ? tool.exitCode : null
+    const failed = toolCall.status === 'failed' || (exitCode !== null && exitCode !== 0)
+    const result = tool.output || boundToolOutput(outputText(toolCall.rawOutput))
+    const outcome = exitCode === null ? { status: failed ? 'failed' : 'completed' } : { status: failed ? 'failed' : 'completed', exitCode }
+    const complete: NormalizedEvent = { type: 'tool_call_complete', index: tool.index, toolId: toolCall.toolCallId, completedAtMs: Date.now(), outcome }
+    const toolResult: NormalizedEvent = { type: 'tool_result', toolUseId: toolCall.toolCallId, content: result, isError: failed }
+    if (tool.parent) {
+      complete.parentToolUseId = tool.parent
+      toolResult.parentToolUseId = tool.parent
+    }
+    return [complete, toolResult]
   }
 }

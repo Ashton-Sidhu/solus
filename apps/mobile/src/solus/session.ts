@@ -10,6 +10,7 @@ import {
   type RuntimeMode,
   type ThreadIssueLink,
   type ThreadPullRequestLink,
+  type OrchestrationV2ProviderGoal,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +20,7 @@ import {
   type PermissionMode,
   type SessionRecord,
   type SessionStatus,
+  type ThreadGoal,
 } from "@solus/contracts/types";
 import { providerDefaultModel } from "@solus/contracts/provider-model-settings";
 import type { SessionIssueLink } from "@solus/contracts/task-types";
@@ -82,6 +84,27 @@ export function sessionIssueLinks(links: readonly SessionIssueLink[], projectId:
 export function toRuntimeMode(mode: PermissionMode): RuntimeMode {
   if (mode === "accept-edits") return "auto-accept-edits";
   return mode === "auto" || mode === "full-access" ? mode : "approval-required";
+}
+
+const goalStatus = {
+  active: "active",
+  paused: "paused",
+  complete: "complete",
+  blocked: "blocked",
+  budgetLimited: "budget_limited",
+  usageLimited: "usage_limited",
+} as const satisfies Record<ThreadGoal["status"], OrchestrationV2ProviderGoal["status"]>;
+
+export function toProviderGoal(goal: ThreadGoal | null): OrchestrationV2ProviderGoal | null {
+  const objective = goal?.objective.trim();
+  if (!goal || !objective) return null;
+  return {
+    objective,
+    status: goalStatus[goal.status],
+    ...(goal.tokensUsed !== undefined && { tokensUsed: goal.tokensUsed }),
+    ...(goal.tokenBudget !== undefined && { tokenBudget: goal.tokenBudget }),
+    ...(goal.timeUsedSeconds !== undefined && { timeUsedSeconds: Math.round(goal.timeUsedSeconds) }),
+  };
 }
 
 export function toThreadShell(

@@ -46,6 +46,7 @@ import { referencedAttachments, refsOnHost } from './lib/pasted-attachments'
 import type { AgentPlanAwaiting } from './lib/agent-plans'
 import { TranscriptModel, type TranscriptItem } from './lib/transcript-model'
 import { OpenTiming, type OpenPaintSource } from './lib/open-timing'
+import { readsThreadGoal, SessionGoal } from './lib/session-goal'
 import { LARGE_SESSION_BYTES } from '../threads/history-prefetch'
 import { isHandoffPending } from './lib/provider-handoff'
 import type { QueueAttachment, SessionQueueMutation, SessionQueueSnapshot } from '@solus/contracts/session-queue'
@@ -99,7 +100,7 @@ export interface ConversationDeps {
   onChange(changes: { items: string[]; order: boolean; meta: boolean }): void
 }
 
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation', 'session_workspace'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
 
 export function conversationOutboxKey(hostId: string, sessionId: string): string {
   return `${hostId}/${sessionId}`
@@ -231,6 +232,7 @@ export class ConversationController {
   cloudRead: SessionCloudReadStatus = { kind: 'idle' }
   private hasHostHistory = false
   private readonly settledTurnIds = new Set<string>()
+  readonly threadGoal = new SessionGoal()
 
   constructor(readonly target: ConversationTarget, private readonly deps: ConversationDeps) {
     this.attachments = target.newSession?.attachments ?? []
@@ -987,7 +989,7 @@ export class ConversationController {
 
   submit(text: string, options: SendPromptOptions = {}): PromptSubmission {
     const prompt = text.trim()
-    if (this.run.provider === 'codex' && /^\/compact(?:\s|$)/.test(prompt)) return { messageId: null, delivered: this.compact(prompt) }
+    if ((this.run.provider === 'codex' || this.run.provider === 'antigravity') && /^\/compact(?:\s|$)/.test(prompt)) return { messageId: null, delivered: this.compact(prompt) }
     const authCommand = parseAgentAuthCommand(prompt, this.run.provider)
     if (authCommand) return { messageId: null, delivered: this.auth.run(authCommand, this.run.workingDirectory) }
     for (const id of this.failedUploads.keys()) void this.retryAttachment(id)
@@ -1636,6 +1638,7 @@ export class ConversationController {
     if (event.type !== 'status_change') this.presentPendingText()
     this.model.apply(event)
     this.run.status = this.model.status
+    this.threadGoal.apply(event)
     this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
   }
@@ -1707,7 +1710,19 @@ export class ConversationController {
     return true
   }
 
+  private loadThreadGoal(): void {
+    const provider = this.run.provider
+    const threadId = this.run.agentSessionId
+    if (!threadId || !readsThreadGoal(provider)) return
+    const generation = this.loadGeneration
+    void this.threadGoal.load(() => this.deps.connection.api.getThreadGoal(threadId, this.context(), provider))
+      .then((changed) => {
+        if (changed && !this.closed && generation === this.loadGeneration) this.flush(true)
+      }, () => undefined)
+  }
+
   private applyWatch(watched: WatchSessionResult): void {
+    this.loadThreadGoal()
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })

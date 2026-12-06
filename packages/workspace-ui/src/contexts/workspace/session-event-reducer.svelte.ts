@@ -292,7 +292,10 @@ export class SessionEventReducer {
     }
 
     if (event.type === 'thinking') {
-      if (parentToolUseId) return
+      if (parentToolUseId) {
+        this.applyChildEvent(session, parentToolUseId, event)
+        return
+      }
       const span = this.thinkingSpan(session)
       if (event.state === 'start') {
         session.currentActivity = 'Thinking...'
@@ -1249,6 +1252,16 @@ export class SessionEventReducer {
     const subs = parent.subMessages
 
     switch (event.type) {
+      case 'thinking': {
+        const thought = event.text?.trim()
+        if (!thought || (event.state !== 'stop' && !event.thoughtId)) break
+        const id = event.thoughtId ? 'thought:' + event.thoughtId : nextMsgId()
+        const row = event.thoughtId ? subs.find((m) => m.id === id) : undefined
+        if (row?.thoughts) row.thoughts[0] = thought
+        else subs.push({ id, role: 'system', content: '', thoughts: [thought], timestamp: Date.now() })
+        break
+      }
+
       case 'text_chunk': {
         if (!event.text) break
         const lastSub = subs[subs.length - 1]

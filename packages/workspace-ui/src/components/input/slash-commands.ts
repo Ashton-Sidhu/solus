@@ -52,7 +52,7 @@ export const CODEX_SLASH_COMMANDS: SlashCommand[] = [
   {
     command: '/compact',
     description: 'Compact the context of this session',
-    providers: ['codex'],
+    providers: ['codex', 'antigravity'],
     run: async ({ api, ipcContext, sessionId, argument, addSystemMessage, requestInputFocus }) => {
       try {
         if (argument.trim()) addSystemMessage('Use /compact without arguments.');

@@ -679,6 +679,9 @@
               {/each}
             {/if}
           {/if}
+          {#if !modelUnavailable && modelMeta?.modelsRefreshError}
+            <p class="line-clamp-3 px-2 pt-2 pb-1 text-(--solus-text-tertiary)" role="status" title={modelMeta.modelsRefreshError}>Could not refresh models: {modelMeta.modelsRefreshError}</p>
+          {/if}
         </DropdownMenu.RadioGroup>
       </div>
       </div>

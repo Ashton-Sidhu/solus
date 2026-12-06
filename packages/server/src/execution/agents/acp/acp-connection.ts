@@ -11,11 +11,36 @@ export class AcpRequestError extends Error {
   }
 }
 
+const LOST_SESSION = /\b(?:session|conversation)\b[^\n]{0,80}\b(?:not found|does not exist|no longer exists)\b|\b(?:no such|unknown) (?:session|conversation)\b/i
+
+export function isLostSession(error: AcpRequestError): boolean {
+  return error.code === -32002 || LOST_SESSION.test(error.message)
+}
+
 export class AcpConnectionClosedError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'AcpConnectionClosedError'
   }
+}
+
+export class AcpRequestTimeoutError extends Error {
+  constructor(readonly method: string, readonly timeoutMs: number) {
+    super(`The agent did not answer ${method} within ${Math.max(1, Math.round(timeoutMs / 1000))} seconds.`)
+    this.name = 'AcpRequestTimeoutError'
+  }
+}
+
+export class AcpRequestAbortedError extends Error {
+  constructor(readonly method: string) {
+    super(`Solus stopped waiting for ${method}.`)
+    this.name = 'AcpRequestAbortedError'
+  }
+}
+
+export interface AcpRequestLimits {
+  signal?: AbortSignal
+  timeoutMs?: number
 }
 
 const messageSchema = z.looseObject({
@@ -80,11 +105,33 @@ export class AcpConnection {
     return [...this.stderrTail]
   }
 
-  request(method: string, params: JsonValue): Promise<JsonValue | undefined> {
+  request(method: string, params: JsonValue, limits: AcpRequestLimits = {}): Promise<JsonValue | undefined> {
     if (this.closedError) return Promise.reject(this.closedError)
+    const { signal, timeoutMs } = limits
+    if (signal?.aborted) return Promise.reject(new AcpRequestAbortedError(method))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.open.set(id, { method, resolve, reject })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const onAbort = () => abandon(new AcpRequestAbortedError(method))
+      const release = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+      }
+      const abandon = (error: Error) => {
+        if (!this.open.delete(id)) return
+        release()
+        reject(error)
+      }
+      this.open.set(id, {
+        method,
+        resolve: (result) => { release(); resolve(result) },
+        reject: (error) => { release(); reject(error) },
+      })
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => abandon(new AcpRequestTimeoutError(method, timeoutMs)), timeoutMs)
+        timer.unref?.()
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
       this.write({ jsonrpc: '2.0', id, method, params })
     })
   }

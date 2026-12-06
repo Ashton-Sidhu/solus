@@ -23,6 +23,20 @@ export function createGoalCommand(options: GoalCommandOptions) {
     const goalSessionId = goalSession?.id ?? "";
     const isCodexGoal = goalSession?.run.provider === "codex";
 
+    if (goalSession?.run.provider === "antigravity" && normalized && normalized !== "edit") {
+      if (normalized === "clear" || normalized === "pause" || normalized === "resume" || normalized.startsWith("edit ")) {
+        options.clearComposer();
+        session.addSystemMessage(
+          "Antigravity cannot pause, resume, edit, or clear a goal. Use Stop, then tell Antigravity to stop pursuing it.",
+          goalTabId,
+        );
+        options.refocusComposer();
+      } else {
+        options.sendPrompt(`/goal ${normalized}`);
+      }
+      return;
+    }
+
     if (!normalized) {
       options.clearComposer();
       await session.refreshThreadGoal(goalSessionId);

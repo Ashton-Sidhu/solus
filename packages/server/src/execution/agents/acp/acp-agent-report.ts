@@ -1,8 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { MODEL_PROFILES, reasoningEffortSchema, type AgentId, type AgentSlashCommand, type ModelProfile, type ReasoningEffort } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
+import { userKey } from '@solus/contracts/user'
+import type { TurnSeat } from '../../seats/seat-manager'
 import type { AcpSessionSetupResult } from './acp-protocol'
 
 const log = createLogger('AcpAgentReport', 'acp-agent-report.ts')
@@ -22,6 +25,7 @@ const selectOptionSchema = z.object({ value: z.string(), name: z.string().option
 const optionGroupSchema = z.object({ options: z.array(selectOptionSchema) })
 
 const FALLBACK_CONTEXT_WINDOW = 1_000_000
+const HOST_CATALOG = 'host'
 
 export function modelsOffered(setup: Pick<AcpSessionSetupResult, 'configOptions' | 'models'>): ReportedModel[] {
   const option = setup.configOptions?.find((candidate) => candidate.id === 'model')
@@ -37,8 +41,22 @@ export function modelsOffered(setup: Pick<AcpSessionSetupResult, 'configOptions'
   })
 }
 
+export function splitEffortSuffix(modelId: string, knownModelIds: Iterable<string>): { modelId: string; effort: ReasoningEffort } | null {
+  const known = new Set(knownModelIds)
+  for (const effort of reasoningEffortSchema.options) {
+    const base = modelId.endsWith(`-${effort}`) ? modelId.slice(0, -effort.length - 1) : null
+    if (base && known.has(base)) return { modelId: base, effort }
+  }
+  return null
+}
+
+export function catalogKeyOf(seat: TurnSeat | undefined): string {
+  return seat?.seat.kind === 'user' ? `${userKey(seat.seat.userId)}\u0000${seat.home}` : HOST_CATALOG
+}
+
 export class AcpAgentReport {
   private report: z.infer<typeof reportSchema>
+  private failure: string | null = null
 
   constructor(private readonly agentId: AgentId, private readonly file: string) {
     this.report = AcpAgentReport.read(file)
@@ -56,6 +74,10 @@ export class AcpAgentReport {
     return this.report.commands
   }
 
+  get refreshError(): string | null {
+    return this.failure
+  }
+
   keepCommands(commands: AgentSlashCommand[]): void {
     if (JSON.stringify(commands) === JSON.stringify(this.report.commands)) return
     this.report.commands = commands
@@ -66,10 +88,22 @@ export class AcpAgentReport {
     return this.report.models.find((model) => model.id === modelId)?.reasoningLevels
   }
 
+  catalogModelOf(executedModelId: string): string {
+    if (this.report.models.some((model) => model.id === executedModelId)) return executedModelId
+    return splitEffortSuffix(executedModelId, this.report.models.map((model) => model.id))?.modelId ?? executedModelId
+  }
+
   keepModels(models: ReportedModel[]): boolean {
+    if (models.length > 0) this.failure = null
     if (models.length === 0 || JSON.stringify(models) === JSON.stringify(this.report.models)) return false
     this.report.models = models
     this.write()
+    return true
+  }
+
+  refreshFailed(message: string): boolean {
+    if (this.failure === message) return false
+    this.failure = message
     return true
   }
 
@@ -95,6 +129,12 @@ export class AcpAgentReport {
     })
   }
 
+  remove(): void {
+    this.report = { commands: [], models: [] }
+    this.failure = null
+    rmSync(this.file, { force: true })
+  }
+
   private write(): void {
     try {
       mkdirSync(dirname(this.file), { recursive: true })
@@ -102,5 +142,39 @@ export class AcpAgentReport {
     } catch (error) {
       log.warn('acp_report_write_failed', { provider: this.agentId, error: error instanceof Error ? error.message : String(error) })
     }
+  }
+}
+
+export class AcpAgentReports {
+  private readonly reports = new Map<string, AcpAgentReport>()
+
+  constructor(private readonly agentId: AgentId, private readonly directory: string) {}
+
+  get host(): AcpAgentReport {
+    return this.forSeat(undefined)
+  }
+
+  forSeat(seat: TurnSeat | undefined): AcpAgentReport {
+    const key = catalogKeyOf(seat)
+    let report = this.reports.get(key)
+    if (!report) {
+      report = new AcpAgentReport(this.agentId, this.fileOf(key))
+      this.reports.set(key, report)
+    }
+    return report
+  }
+
+  forget(seat: TurnSeat): boolean {
+    const key = catalogKeyOf(seat)
+    if (key === HOST_CATALOG) return false
+    this.forSeat(seat).remove()
+    this.reports.delete(key)
+    return true
+  }
+
+  private fileOf(key: string): string {
+    if (key === HOST_CATALOG) return join(this.directory, `.${this.agentId}-report.json`)
+    const id = createHash('sha256').update(key).digest('hex').slice(0, 32)
+    return join(this.directory, `.${this.agentId}-reports`, `${id}.json`)
   }
 }

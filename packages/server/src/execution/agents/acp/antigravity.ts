@@ -28,7 +28,7 @@ import type { AcpAgent } from './acp-agent'
 import { ANTIGRAVITY_APP_DATA_DIR, antigravityAuthOf, antigravityEnvironment, hostAntigravityProfile, prepareAntigravityProfile } from './antigravity-auth'
 import { linkHostGeminiConfig, listAntigravitySkills } from './antigravity-skills'
 import { presentAntigravitySubagentTool } from './antigravity-subagents'
-import { antigravityFailureNotice, managedPath, watchAntigravityTurnOutcome } from './antigravity-turn-outcome'
+import { antigravityFailureNotice, watchAntigravityTurnOutcome } from './antigravity-turn-outcome'
 import { AcpRequestError } from './acp-connection'
 import type { AcpInitializeResult, AcpToolCall } from './acp-protocol'
 import type { AcpPlanTool, AcpStepsTool, AcpToolPresentation } from './acp-turn-normalizer'
@@ -36,7 +36,11 @@ import { TOOL_CALL, TOOL_SEARCH } from '../tools/deferred-tool-proxy'
 import { waitForAntigravityMcp } from './antigravity-mcp-readiness'
 import { antigravityChildCalls } from './antigravity-children'
 import { readAntigravityUsageLimits } from './antigravity-usage'
-import { antigravitySessionOfFile, exportAntigravitySession } from './antigravity-session-files'
+import { antigravityHasSession, antigravitySessionOfFile, antigravityStorageRoot, exportAntigravitySession, readAntigravityExecutedModel, readAntigravityPendingReply, removeAntigravityProbeSession } from './antigravity-session-files'
+import { antigravityLifecycle } from './antigravity-lifecycle'
+import { antigravityProfileListsMcpServers, antigravityWritingProfile, isAntigravityWritingRun, writingProfileFits } from './antigravity-writing-profile'
+import { antigravityRuntimeRefusal, antigravityRuntimeVersion } from '../../../updates/antigravity-software-adapter'
+import type { TurnSeat } from '../../seats/seat-manager'
 
 export const ANTIGRAVITY_COMMAND = 'agy'
 
@@ -107,7 +111,7 @@ export function nameAntigravityTool(toolCall: AcpToolCall): AcpToolPresentation 
 const PROMPT_STEERING_RELEASE = [1, 5, 0] as const
 
 export function antigravitySteersWithPrompt(initialize: AcpInitializeResult): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(initialize.agentInfo?.version?.trim() ?? '')
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(antigravityRuntimeVersion(initialize.agentInfo?.version) ?? '')
   if (!match) return false
   const version = [Number(match[1]), Number(match[2]), Number(match[3])]
   for (const [index, part] of PROMPT_STEERING_RELEASE.entries()) {
@@ -128,6 +132,27 @@ export const ANTIGRAVITY_SIGN_IN_MESSAGE = 'Sign in to Google Antigravity on thi
 
 function antigravityProfileOf(request: Pick<AgentRunRequest, 'seat'>): string {
   return request.seat?.home ?? hostAntigravityProfile()
+}
+
+const retainedStorageByPlace = new Map<string, string>()
+
+function retainedStorageOf(request: Pick<AgentRunRequest, 'seat'>): string | undefined {
+  const launch = request.seat?.launch
+  const home = launch?.user && launch.env.HOME
+  if (!home) return undefined
+  const retained = join(home, '.antigravity-sessions')
+  retainedStorageByPlace.set(antigravityProfileOf(request), retained)
+  return retained
+}
+
+function retainedStorageAt(place: string): string | undefined {
+  return retainedStorageByPlace.get(place)
+}
+
+export function antigravityWritingLoadsProfileMcp(seat: TurnSeat | undefined): boolean {
+  const profile = antigravityProfileOf({ seat })
+  if (!seat?.launch?.user && writingProfileFits(profile, antigravityAuthOf(profile))) return false
+  return antigravityProfileListsMcpServers(profile)
 }
 
 const updateStepsInputSchema = z.object({ steps: z.array(z.json()) })
@@ -166,6 +191,7 @@ export const antigravityPlanTool: AcpPlanTool = {
 }
 
 export const antigravityAgent: AcpAgent = {
+  ...antigravityLifecycle,
   id: 'antigravity',
   label: 'Google Antigravity',
   readUsageLimits: readAntigravityUsageLimits,
@@ -175,19 +201,22 @@ export const antigravityAgent: AcpAgent = {
   nameTool: nameAntigravityTool,
   stepsTool: antigravityStepsTool,
   planTool: antigravityPlanTool,
-  hasThread: (profile, agentSessionId) => /^[\w-]+$/.test(agentSessionId) && managedPath(profile, [ANTIGRAVITY_APP_DATA_DIR, 'conversations', `${agentSessionId}.db`], 'file') !== null,
-  exportSession: exportAntigravitySession,
+  hasThread: (place, agentSessionId) => antigravityHasSession(place, agentSessionId, retainedStorageAt(place)),
+  exportSession: (place, agentSessionId, outDir) => exportAntigravitySession(place, agentSessionId, outDir, retainedStorageAt(place)),
   sessionOfFile: antigravitySessionOfFile,
-  placeOf: (seat) => antigravityProfileOf({ seat }),
+  placeOf: (seat) => {
+    retainedStorageOf({ seat })
+    return antigravityProfileOf({ seat })
+  },
+  refusesRuntime: (initialize) => antigravityRuntimeRefusal(initialize.agentInfo?.version),
+  executedModel: (request, agentSessionId) => readAntigravityExecutedModel(antigravityStorageRoot(antigravityProfileOf(request), 'brain', retainedStorageOf(request)), agentSessionId),
+  hasPendingReply: (request, agentSessionId) => readAntigravityPendingReply(antigravityStorageRoot(antigravityProfileOf(request), 'brain', retainedStorageOf(request)), agentSessionId),
+  removeProbeSession: removeAntigravityProbeSession,
   startsDaemon: (toolCall) => daemonInputSchema.safeParse(toolCall.rawInput).success,
   isBackgroundCommand: (toolCall) => toolCall.kind === 'execute' &&
     toolCall.title !== 'Run schedule' && toolCall.title !== 'Running schedule' &&
     !daemonInputSchema.safeParse(toolCall.rawInput).success,
-  childCalls: (request, threadId) => {
-    const launch = request.seat?.launch
-    const home = launch?.user && launch.env.HOME
-    return antigravityChildCalls(antigravityProfileOf(request), threadId, home ? join(home, '.antigravity-sessions') : undefined)
-  },
+  childCalls: (request, threadId) => antigravityChildCalls(antigravityProfileOf(request), threadId, retainedStorageOf(request)),
   isClientRead: (title) => title === 'Running client_view_file' || title === 'Run client_view_file?',
   isSignInRequired: isAntigravitySignInRequired,
   isQuestion: isAntigravityQuestion,
@@ -201,15 +230,20 @@ export const antigravityAgent: AcpAgent = {
   },
   failureNotice: antigravityFailureNotice,
   watchTurnOutcome(request, threadId) {
-    return watchAntigravityTurnOutcome(antigravityProfileOf(request), threadId)
+    return watchAntigravityTurnOutcome(antigravityProfileOf(request), threadId, retainedStorageOf(request))
   },
   launch(request) {
-    const profile = antigravityProfileOf(request)
-    const auth = antigravityAuthOf(profile)
+    const source = antigravityProfileOf(request)
+    const auth = antigravityAuthOf(source)
     const base = request.seat?.launch ?? launchOptions()
-    prepareAntigravityProfile(profile, auth, base.user ?? null)
-    if (profile === hostAntigravityProfile()) linkHostGeminiConfig(profile)
-    const env = antigravityEnvironment(base.env, profile, auth)
+    retainedStorageOf(request)
+    const helper = !base.user && isAntigravityWritingRun(request) ? antigravityWritingProfile(source, auth) : null
+    if (!helper) {
+      prepareAntigravityProfile(source, auth, base.user ?? null)
+      if (source === hostAntigravityProfile()) linkHostGeminiConfig(source)
+    }
+    const profile = helper ?? source
+    const env = { ...antigravityEnvironment(base.env, source, auth), GEMINI_HOME: profile }
     const cwd = request.cwd === undefined ? undefined : resolve(resolveHomePath(request.cwd))
     const directories = [...new Set(request.additionalDirectories?.map((path) => resolve(resolveHomePath(path))))]
       .filter((path) => path !== cwd).sort()

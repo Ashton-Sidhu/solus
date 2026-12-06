@@ -29,6 +29,7 @@ import type { SessionExchanges } from './orchestration/session-exchanges'
 import type { SessionChildColumns } from '../data/sessions/session-delegations'
 import type { RateLimitHold } from './orchestration/session-orders'
 import { ClaudeGoalStore } from '../data/sessions/claude-goal-store'
+import { AntigravityGoals } from './sessions/antigravity-goals'
 import type { AgentBackend, RunHandle } from './agents/agent-backend'
 import type { AgentId, AgentMetadata, BackendSession, NormalizedEvent, IpcContext, PromptOptions, SessionRunInput, SessionStarter, AcceptPlanRequest, AcceptPlanResult } from '@solus/contracts/types'
 import { isSessionBusyStatus, isSteerableStatus, projectScopeOf } from '@solus/contracts/types'
@@ -195,6 +196,7 @@ export class SessionRuntime extends EventEmitter {
   private activeAgentRuns = new Set<AgentRun>()
   activeUnattendedAgentRuns = new Set<AgentRun>()
   readonly claudeGoals = new ClaudeGoalStore()
+  readonly antigravityGoals = new AntigravityGoals()
   readonly sessionEmitter = new SessionEmitter()
   readonly responseText = new ResponseTextBuffer()
   readonly activity = new SessionActivity((event) => this.emit('session-activity', event))

@@ -103,7 +103,7 @@ import {
 import { useListened } from "@solus-mobile/app/app-context";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { solus, useAutomationName, useSolusWorkspace } from "./runtime";
-import { toThreadShell } from "./session";
+import { toProviderGoal, toThreadShell } from "./session";
 const wip = () => Alert.alert("WIP");
 const EMPTY_THREAD_FEED: ReadonlyArray<ThreadFeedEntry> = [];
 export function useThreadScreenData({
@@ -502,7 +502,8 @@ export function useThreadScreenData({
     backgroundWorkRunning: meta.backgroundWorkRunning,
     status: meta.status,
   });
-  const selectedThread = { ...shell, pendingBackgroundTasks };
+  const goal = useMemo(() => toProviderGoal(meta.goal), [meta.goal]);
+  const selectedThread = { ...shell, pendingBackgroundTasks, goal };
   const requestStop = useRequestTurnStop(controller, hostCapabilities?.stopSessionTurn === true);
   const binding = {
     worktreeSetup,

@@ -9,6 +9,7 @@ function toolTraceStatus(tool: Message): 'Running' | 'Failed' | 'Completed' {
 export function subagentTranscriptText(messages: Message[]): string {
   return messages
     .map((message) => {
+      if (message.thoughts?.length) return `Thought:\n${message.thoughts.join('\n')}`
       if (message.role !== 'tool') return message.content
 
       const lines = [`Tool: ${message.toolName || 'Tool'}`, `Status: ${toolTraceStatus(message)}`]

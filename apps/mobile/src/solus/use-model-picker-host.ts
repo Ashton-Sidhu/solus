@@ -107,6 +107,10 @@ export function useModelPickerHost(host: string, cwd: string) {
           ? machine.message
           : undefined,
     providerNotice: (agent: AgentId) => {
+      const refreshError = agents?.find(
+        (entry) => entry.id === agent,
+      )?.modelsRefreshError;
+      if (refreshError) return `Could not refresh models: ${refreshError}`;
       const update = updates.data?.providers.find(
         (entry) => entry.agent === agent,
       )?.check;

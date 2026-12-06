@@ -2,7 +2,7 @@ import { HostPairings } from './host/host-pairings'
 import { registerHostPairingHandlers } from './transport/handlers/host-pairing-handlers'
 import { registerPairApprovalHandlers } from './transport/handlers/pair-approval-handlers'
 import { PairApprovals } from './admission/pair-approvals'
-import { refreshReportedModels } from './execution/agents/reported-models'
+import { forgetSeatModels, refreshReportedModels, refreshSeatModels } from './execution/agents/reported-models'
 import { setHostPairingTools } from './execution/agents/tools/host-pairing-tools'
 import { setHostDiscovery } from './execution/agents/tools/host-tools'
 import { setCloudMachineTools } from './execution/agents/tools/cloud-machine-tools'
@@ -775,6 +775,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     orchestrator,
     exchanges: { received: orchestrator.received, send: (clientId, update) => { void events.publish(clientId, 'exchange.updated', update) } },
     agentIdFromContext: opts.agentIdFromContext,
+    seats,
     shares,
     clientEvents,
     onResponseForkCreated: announceFork,
@@ -1347,7 +1348,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         .getBackendIds()
         .map((id) => opts.sessionRuntime.getMetadataFor(id))
         .filter((metadata): metadata is AgentMetadata => metadata !== undefined)
-        .map(async (metadata) => agentTargetFromMetadata(await enrichAgentMetadata(metadata, opts.sessionRuntime))),
+        .map(async (metadata) => agentTargetFromMetadata(await enrichAgentMetadata(metadata, opts.sessionRuntime, seats))),
     ),
     getSessionInfo: (sessionId) => opts.sessionRuntime.history.sessionInfoOrRecord(sessionId),
     loadSessionTail: (provider, sessionId, projectPath, limit) => opts.sessionRuntime.history.loadSession(provider, sessionId, projectPath, limit),
@@ -1583,11 +1584,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     opts.sessionRuntime.backendFor(id).on('models-reported', () => { events.broadcast('host.modelProfilesChanged', modelProfiles.status) })
   }
   server.register('modelProfilesStatus', () => modelProfiles.status)
-  const refreshAllReportedModels = () => Promise.all(opts.sessionRuntime.getBackendIds().map((id) => refreshReportedModels(opts.sessionRuntime.backendFor(id))))
-  server.register('modelProfilesRefresh', async () => (await Promise.all([modelProfiles.refresh(), refreshAllReportedModels()]))[0])
+  const reportingBackends = () => opts.sessionRuntime.getBackendIds().map((id) => opts.sessionRuntime.backendFor(id))
+  server.register('modelProfilesRefresh', async (_args, ctx) => {
+    const refreshed = ctx.principal.kind === 'guest' ? null : refreshSeatModels(reportingBackends(), seats, seatFor(ctx.actor))
+    return (await Promise.all([modelProfiles.refresh(), refreshed]))[0]
+  })
   server.register('modelProfilesCheck', () => modelProfiles.checkIfStale())
   modelProfiles.start()
-  void refreshAllReportedModels()
+  void refreshSeatModels(reportingBackends(), seats, HOST_LOGIN_SEAT)
   const modelPrices = new ModelPricesService({ cachePath: join(solusDir(), 'model-prices.json'), download: downloadLiteLlmPrices })
   modelPrices.start()
   const setup = registerSetupHandlers(server, { events, checkouts: opts.sessionRuntime.checkouts,
@@ -2167,6 +2171,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     events.publish(clientsForSeat(event.seat), 'host.seatChanged', event)
     if (event.state === 'connected' && opts.sessionRuntime.getBackendIds().includes(event.provider)) {
       void refreshReportedModels(opts.sessionRuntime.backendFor(event.provider), seats.connectedSeat(event.seat, event.provider) ?? undefined)
+    }
+    if (event.state === 'none' && opts.sessionRuntime.getBackendIds().includes(event.provider)) {
+      forgetSeatModels(opts.sessionRuntime.backendFor(event.provider), seats, event.seat)
     }
     if (event.state === 'connected' && event.seat.kind === 'user' && event.seat.userId.kind === 'account') {
       const target = memberProfileTarget(event.seat.userId.accountId)

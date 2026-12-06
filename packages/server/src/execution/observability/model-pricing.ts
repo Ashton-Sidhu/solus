@@ -93,6 +93,24 @@ export function modelPricing(model: string): ModelTokenPricing | null {
   return null
 }
 
+const ANTIGRAVITY_VARIANT = /-(?:extra-low|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r)$/
+const ANTIGRAVITY_RATE_MODELS = new Map([
+  ['gemini-3.7-flash-safety-le', 'gemini-3.7-flash'],
+  ['gemini-pro-orchestrator-neon', 'gemini-4-neon'],
+  ['gemini-pro-orchestrator-argon', 'gemini-4-argon'],
+  ['gemini-pro-orchestrator-g1-pro', 'gemini-4-argon'],
+  ['gemini-pro-orchestrator', 'gemini-4-carbon'],
+])
+
+export function antigravityRateModel(model: string): string {
+  const name = model.trim().toLowerCase().replace(/\s*\(([^)]*)\)\s*$/, '-$1').replace(/\s+/g, '-')
+  if (/^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/.test(name)) return 'gemini-3.5-flash'
+  const named = ANTIGRAVITY_RATE_MODELS.get(name)
+  if (named) return named
+  const base = name.replace(ANTIGRAVITY_VARIANT, '')
+  return base === 'gemini-3-flash' ? 'gemini-3-flash-preview' : base
+}
+
 function tokenCount(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0
 }

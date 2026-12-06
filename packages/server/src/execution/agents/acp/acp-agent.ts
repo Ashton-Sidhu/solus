@@ -4,6 +4,7 @@ import type { TurnSeat } from '../../seats/seat-manager'
 import type { AgentBackend } from '../agent-backend'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpInitializeResult, AcpStopReason, AcpToolCall } from './acp-protocol'
+import type { AcpAgentLifecycle } from './acp-session-state'
 import type { AcpChildCalls, AcpPlanTool, AcpStepsTool, AcpToolNamer } from './acp-turn-normalizer'
 
 type JsonValue = z.core.util.JSONType
@@ -20,11 +21,11 @@ export interface AcpAgentLaunch {
   waitForMcp?(startedAt: number, signal: AbortSignal): Promise<void>
 }
 
-export interface AcpAgent {
+export interface AcpAgent extends AcpAgentLifecycle {
   readonly id: AgentId
   readonly label: string
   readonly readUsageLimits?: AgentBackend['readUsageLimits']
-  launch(request: Pick<AgentRunRequest, 'seat' | 'providerRuntime' | 'additionalDirectories'> & { cwd?: string }): AcpAgentLaunch
+  launch(request: Pick<AgentRunRequest, 'seat' | 'providerRuntime' | 'additionalDirectories'> & Partial<Pick<AgentRunRequest, 'persistence' | 'service' | 'bare'>> & { cwd?: string }): AcpAgentLaunch
   sessionMeta(initializeResult: JsonValue | undefined, systemPrompt: string | undefined): JsonValue | undefined
   readonly nameTool: AcpToolNamer
   isClientRead?(title: string): boolean
@@ -41,6 +42,9 @@ export interface AcpAgent {
   isSignInRequired(error: Error): boolean
   isQuestion(toolCallId: string): boolean
   steersWithPrompt(initialize: AcpInitializeResult): boolean
+  refusesRuntime?(initialize: AcpInitializeResult): string | null
+  executedModel?(request: Pick<AgentRunRequest, 'seat'>, agentSessionId: string): string | undefined
+  removeProbeSession?(place: string, agentSessionId: string, cwd: string): Promise<boolean>
   acceptsHttpMcp?(initialize: AcpInitializeResult): boolean
   listCommands(workingDirectory: string, seat: TurnSeat | undefined): PluginCommandsResult
   readonly signInMessage: string
@@ -53,6 +57,12 @@ export interface AcpTurnFailure {
   message: string
   code: string | null
   usageLimit: { resetsAt: number | null } | null
+  continueWith?: string
+  sessionBroken?: boolean
 }
 
-export type AcpTurnOutcomeCheck = (stopReason: AcpStopReason) => AcpTurnFailure | null
+export interface AcpTurnOutcomeCheck {
+  (stopReason: AcpStopReason): AcpTurnFailure | null
+  retired?(): AcpTurnFailure | 'completed' | null
+  continued?(): AcpTurnOutcomeCheck
+}

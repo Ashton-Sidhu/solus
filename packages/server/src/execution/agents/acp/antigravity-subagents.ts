@@ -19,8 +19,10 @@
  *   WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
  */
 import { z } from 'zod'
+import { MODEL_PROFILES, reasoningEffortSchema } from '@solus/contracts/types'
 import type { AcpToolCall } from './acp-protocol'
 import type { AcpToolPresentation } from './acp-turn-normalizer'
+import type { AntigravityChildLaunch } from './antigravity-child-work'
 
 export const ANTIGRAVITY_SUBAGENT_TYPE = 'antigravity'
 
@@ -32,6 +34,9 @@ const SUBAGENT_TITLES = new Set([
   'Run invoke_subagent',
 ])
 
+const CHILD_CONTROL_TITLES = new Set(['send_message', 'manage_subagents'].flatMap((tool) => [`Running ${tool}`, `Run ${tool}?`, `Run ${tool}`]))
+const MAX_SWARM_WORKERS = 64
+
 type SwarmTool = 'swarm' | 'post_message' | 'read_board' | 'swarm_wait'
 const SWARM_TITLES = new Map<string, SwarmTool>()
 for (const tool of ['swarm', 'post_message', 'read_board', 'swarm_wait'] as const) {
@@ -42,7 +47,7 @@ const metaSchema = z.looseObject({
   is_mcp_tool_call: z.boolean().optional(),
   antigravity: z.looseObject({ swarm: z.looseObject({ tool: z.string().optional(), action: z.string().optional() }).optional() }).optional(),
 })
-const launchSchema = z.looseObject({ TypeName: z.string().optional(), Role: z.string().optional(), Prompt: z.string().optional() })
+const launchSchema = z.looseObject({ TypeName: z.string().optional(), Role: z.string().optional(), Prompt: z.string().optional(), Model: z.string().optional() })
 const launchesSchema = z.looseObject({ Subagents: z.array(launchSchema) })
 const swarmInputSchema = z.looseObject({
   action: z.string().optional(),
@@ -63,6 +68,12 @@ interface SubagentInput {
   description: string
   prompt: string
   subagent_type?: string
+  model?: string
+}
+
+const chosenModel = (model: string | undefined) => {
+  const name = model?.trim() ?? ''
+  return name && name.toLowerCase() !== 'inherit' ? name : undefined
 }
 
 function subagentCard(input: SubagentInput | null): AcpToolPresentation {
@@ -81,6 +92,8 @@ function launchInput(rawInput: AcpToolCall['rawInput']): SubagentInput | null {
     const [launch] = named
     const input: SubagentInput = { description: launch!.Role || 'Subagent', prompt: launch!.Prompt ?? '' }
     if (launch!.TypeName) input.subagent_type = launch!.TypeName
+    const model = chosenModel(launch!.Model)
+    if (model) input.model = model
     return input
   }
   return {
@@ -92,9 +105,13 @@ function launchInput(rawInput: AcpToolCall['rawInput']): SubagentInput | null {
 const handle = (value: string | undefined) => value?.trim().replace(/^@/, '') ?? ''
 const channel = (value: string | undefined) => value?.trim().replace(/^#/, '') ?? ''
 
+function swarmWorkers(input: SwarmInput): number {
+  return Math.max(input.tasks?.length ?? 0, Number.isFinite(input.n) ? Math.trunc(input.n!) : 0)
+}
+
 function swarmAddTitle(input: SwarmInput): string {
   const name = handle(input.name)
-  const count = Math.max(input.tasks?.length ?? 0, Number.isFinite(input.n) ? Math.trunc(input.n!) : 0)
+  const count = swarmWorkers(input)
   if (count > 1) return name ? `Add ${count} swarm workers (@${name}-1..${count})` : `Add ${count} swarm workers`
   return name ? `Add swarm worker @${name}` : 'Add swarm worker'
 }
@@ -139,7 +156,8 @@ function swarmPresentation(tool: SwarmTool, action: string, rawInput: AcpToolCal
   if (tool !== 'swarm') return { toolName: boardTitle(tool, input) }
   if (action !== 'add') return { toolName: swarmTitle(action, input) }
   const name = handle(input.name)
-  return subagentCard({ description: name ? `@${name}` : swarmAddTitle(input), prompt: input.brief ?? swarmAddTitle(input) })
+  const model = chosenModel(input.model)
+  return subagentCard({ description: name ? `@${name}` : swarmAddTitle(input), prompt: input.brief ?? swarmAddTitle(input), ...(model && { model }) })
 }
 
 type ToolMeta = z.infer<typeof metaSchema>
@@ -173,4 +191,42 @@ export function presentAntigravitySubagentTool(toolCall: AcpToolCall): AcpToolPr
   }
   if (!SUBAGENT_TITLES.has(title) || (toolCall.kind && toolCall.kind !== 'other')) return null
   return subagentCard(launchInput(toolCall.rawInput))
+}
+
+export function antigravityChildCount(toolCall: AcpToolCall): number {
+  const launches = antigravityLaunches(toolCall).length
+  if (!launches) return 0
+  const swarm = swarmInputSchema.safeParse(toolCall.rawInput).data
+  return swarm?.action?.trim().toLowerCase() === 'add' ? Math.min(Math.max(swarmWorkers(swarm), 1), MAX_SWARM_WORKERS) : launches
+}
+
+export function isAntigravityChildControl(toolCall: AcpToolCall): boolean {
+  const meta = metaSchema.safeParse(toolCall._meta).data
+  if (meta?.is_mcp_tool_call) return false
+  const title = toolCall.title?.trim() ?? ''
+  return CHILD_CONTROL_TITLES.has(title) || swarmToolOf(title, meta) !== undefined
+}
+
+export function antigravityLaunchCardInput(launch: AntigravityChildLaunch): string | undefined {
+  const title = launch.name === 'swarm' ? 'Run swarm' : 'Run invoke_subagent'
+  return presentAntigravitySubagentTool({ toolCallId: launch.id, title, kind: 'other', rawInput: launch.input })?.toolInput
+}
+
+export function withExecutedModel(toolInput: string, model: string): string {
+  const input = namedInputSchema.safeParse(decodeInput(toolInput)).data ?? {}
+  const [, base = '', level = ''] = /^(.+)-([a-z]+)$/.exec(model) ?? []
+  const effort = reasoningEffortSchema.safeParse(level)
+  const profiles = MODEL_PROFILES.antigravity ?? {}
+  const executed = effort.success && !profiles[model] && profiles[base] ? { model: base, reasoning_effort: effort.data } : { model }
+  return JSON.stringify({ ...input, ...executed })
+}
+
+const namedInputSchema = z.record(z.string(), z.json())
+
+function decodeInput(text: string): z.core.util.JSONType | undefined {
+  try {
+    return z.json().parse(JSON.parse(text))
+  } catch {
+    return undefined
+  }
 }

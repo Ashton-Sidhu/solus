@@ -1,6 +1,6 @@
 import { cutText } from '@solus/contracts/text-cut'
-import { attachmentPromptPath, composeAttachmentContext } from './prompt-composer'
-import type { IpcContext, Message, Session, OutboundPrompt, Prompt, PromptImageRef, PromptDelivery } from '@solus/contracts/types'
+import { attachmentPromptPath, composeAttachmentContext, composeFileRefs } from './prompt-composer'
+import type { IpcContext, Message, Session, OutboundPrompt, Prompt, PromptFileRef, PromptImageRef, PromptDelivery } from '@solus/contracts/types'
 import type { QueueAttachment } from '@solus/contracts/session-queue'
 import { parseReviewCommand, reviewGuideKeyForTarget, reviewGuideTargetId } from '@solus/contracts/review'
 import { sendRateLimitedNow } from '../../lib/rate-limit-actions'
@@ -161,7 +161,7 @@ export class PromptDispatch {
     requestConversationScrollToBottom(tabId)
   }
 
-  promptTab(tabId: string, options: { prompt: string; displayPrompt: string; clientPromptId?: string; delivery?: PromptDelivery; queueAttachments?: QueueAttachment[]; queueAttachmentContext?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; taskId?: string; goalObjective?: string }): void {
+  promptTab(tabId: string, options: { prompt: string; displayPrompt: string; clientPromptId?: string; delivery?: PromptDelivery; queueAttachments?: QueueAttachment[]; queueAttachmentContext?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; fileAttachmentRefs?: PromptFileRef[]; taskId?: string; goalObjective?: string }): void {
     this.workspace.runHosts.followRunningHost(tabId)
     const api = this.workspace.apiFor(tabId)
     const promptSession = this.workspace.sessionFor(tabId)
@@ -180,6 +180,7 @@ export class PromptDispatch {
           delivery: options.delivery,
           imageAttachments: options.imageAttachments,
           imageAttachmentRefs: options.imageAttachmentRefs,
+          fileAttachmentRefs: options.fileAttachmentRefs,
           queueAttachments: options.queueAttachments,
           queueAttachmentContext: options.queueAttachmentContext,
         },
@@ -258,6 +259,7 @@ export class PromptDispatch {
       delivery: record.payload.delivery === 'steer' ? 'steer' : 'queue',
       imageAttachments: record.payload.imageAttachments,
       imageAttachmentRefs: record.payload.imageAttachmentRefs,
+      fileAttachmentRefs: record.payload.fileAttachmentRefs,
       queueAttachments: record.payload.queueAttachments,
       queueAttachmentContext: record.payload.queueAttachmentContext,
     })
@@ -537,6 +539,7 @@ export class PromptDispatch {
         delivery,
         imageAttachments: imagePayload.inline,
         imageAttachmentRefs: imagePayload.refs,
+        fileAttachmentRefs: composeFileRefs(sent.attachments, runServerId),
         taskId: promptTaskId,
         goalObjective,
       })

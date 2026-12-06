@@ -8,7 +8,7 @@ import { ANY_ORGANIZATION } from '../../admission/principal'
 import { setSessionRecordStatus } from '../../data/sessions/session-records'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { getIndexedSession } from '../../db/session-indexer'
-import type { SessionStatus, NormalizedEvent, SessionRecordStatus, ThreadGoal } from '@solus/contracts/types'
+import type { BackendSession, SessionStatus, NormalizedEvent, SessionRecordStatus, ThreadGoal } from '@solus/contracts/types'
 import { isSessionBusyStatus, sessionRecordStatusOf } from '@solus/contracts/types'
 import type { HostEventMap } from '@solus/contracts/host-events'
 import type { SessionRuntime } from '../session-runtime'
@@ -387,5 +387,12 @@ export class SessionStatuses {
       this.queueTurnSettlement(sessionId, newStatus)
     }
     if (goalUpdate) this.rt.publish(sessionId, { type: 'goal_updated', goal: goalUpdate })
+    this.endAntigravityGoal(sessionId, session, newStatus)
+  }
+
+  private endAntigravityGoal(sessionId: string, session: BackendSession | undefined, status: SessionStatus): void {
+    const threadId = session?.agentSessionId
+    if (session?.backendId !== 'antigravity' || !threadId || isSessionBusyStatus(status)) return
+    if (this.rt.antigravityGoals.endTurn(threadId)) this.rt.publish(sessionId, { type: 'goal_cleared', threadId })
   }
 }

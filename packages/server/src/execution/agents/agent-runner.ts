@@ -5,6 +5,7 @@ import { ROOT_CONTEXT, type Span } from '@opentelemetry/api'
 import type { AgentBackend, RunHandle } from './agent-backend'
 import type { AgentTool } from './tools/agent-tool'
 import type { CodebaseBlock } from './runtime-instructions'
+import type { PromptFileAttachment } from './prompt-file-refs'
 import type { IntegrationInstruction } from '../../integrations/integration-tools'
 import type { RunCliSkip } from '../../integrations/cli-skips'
 import { assertUniqueAgentTools } from './tools/agent-tool'
@@ -58,6 +59,7 @@ export interface AgentRunRequest {
   codebase?: CodebaseBlock
   projectInstructions?: string
   imageAttachments?: PromptOptions['imageAttachments']
+  fileAttachments?: PromptFileAttachment[]
   contextWindow?: number | null
   fastMode?: boolean
   systemPrompt?: string

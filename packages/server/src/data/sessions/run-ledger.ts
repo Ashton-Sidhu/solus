@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { promptImageRefSchema } from '../assets/attachment-store'
+import { promptFileRefSchema, promptImageRefSchema } from '../assets/attachment-store'
 import type { PromptOptions, SessionRunInput } from '@solus/contracts/types'
 import { queueAttachmentSchema, queuedComposerSchema } from '@solus/contracts/session-queue'
 import { userSchema } from '@solus/contracts/user'
@@ -21,6 +21,7 @@ const optionFields = z.object({
   prompt: z.string(), displayPrompt: z.string().optional(), clientPromptId: z.string().optional(),
   imageAttachments: z.array(z.object({ mimeType: z.string(), dataUrl: z.string() })).optional(),
   imageAttachmentRefs: z.array(promptImageRefSchema).optional(),
+  fileAttachmentRefs: z.array(promptFileRefSchema).optional(),
   queueAttachments: z.array(queueAttachmentSchema).optional(),
   queueComposer: queuedComposerSchema.optional(),
 })

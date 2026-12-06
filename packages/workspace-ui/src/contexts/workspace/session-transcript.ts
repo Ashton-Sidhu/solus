@@ -207,9 +207,16 @@ export function materializeSessionTranscript(
       continue
     }
     if (m.role === 'reasoning') {
-      if (thinkingRunStartedAt === null) thinkingRunStartedAt = m.timestamp ?? null
+      if (thinkingRunStartedAt === null && !m.parentToolUseId) thinkingRunStartedAt = m.timestamp ?? null
       const thought = m.content.trim()
-      if (!m.parentToolUseId && thought) messages.push({ id: m.messageId ?? nextMsgId(), role: 'system', content: '', timestamp: m.timestamp ?? Date.now(), thoughts: [thought] })
+      if (!thought) continue
+      const row: Message = { id: m.messageId ?? nextMsgId(), role: 'system', content: '', timestamp: m.timestamp ?? Date.now(), thoughts: [thought] }
+      if (!m.parentToolUseId) messages.push(row)
+      else {
+        const parent = toolById.get(m.parentToolUseId)
+        if (parent) (parent.subMessages ??= []).push(row)
+        else if (before !== undefined) pendingMessages.push(m)
+      }
       continue
     }
     if (m.role === 'tool_result') {

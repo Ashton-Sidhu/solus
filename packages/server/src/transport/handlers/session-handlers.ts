@@ -34,7 +34,9 @@ import { forkSessionFromResponse, mayFork, responseForkStart } from '../../execu
 import { sessionReadsFor } from './session-reads'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { AGENT_BIN } from '@solus/contracts/types'
-import { findOnPath, launchProcess, warmCliPath } from '../../cli-env'
+import { agentExecutables, findOnPath, launchProcess, warmCliPath } from '../../cli-env'
+import { seatMetadata, type CatalogSeats } from '../../execution/agents/reported-models'
+import { antigravityRuntimeRefusal } from '../../updates/antigravity-software-adapter'
 import { createLogger } from '../../logger'
 import { appVersion, resolveHomePath, solusDir } from '../../platform/paths'
 import { warmFinder } from '../../files/file-finder'
@@ -100,6 +102,7 @@ export interface SessionDeps {
     send(clientId: string, update: ExchangeUpdate): void
   }
   agentIdFromContext(ctx?: IpcContext): AgentId
+  seats?: CatalogSeats
   shares?: ShareManager
   clientEvents?: Pick<ClientEventRegistry, 'delivered'>
   onResponseForkCreated?(sessionId: string): void
@@ -200,10 +203,18 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
   return result
 }
 
-export async function enrichAgentMetadata(metadata: AgentMetadata, runtime: Pick<SessionRuntime, 'needsConnection'>): Promise<AgentMetadata> {
-  if (!AGENT_BIN[metadata.id]) return metadata
-  const binaryPath = await resolveAgentBinary(metadata.id)
+function managedRuntimeRefusal(provider: AgentId, binaryPath: string | null): string | null {
+  if (provider !== 'antigravity' || !binaryPath || !agentExecutables.agy.owns(binaryPath)) return null
+  return antigravityRuntimeRefusal(agentExecutables.agy.selection?.version)
+}
+
+export async function enrichAgentMetadata(hostMetadata: AgentMetadata, runtime: Pick<SessionRuntime, 'needsConnection' | 'backendFor'>, seats?: CatalogSeats): Promise<AgentMetadata> {
+  if (!AGENT_BIN[hostMetadata.id]) return hostMetadata
+  const binaryPath = await resolveAgentBinary(hostMetadata.id)
   const scope = captureActingScope()
+  const seatCatalog = scope && seats ? seatMetadata(runtime.backendFor(hostMetadata.id), seats, scope.identity.seat) : hostMetadata
+  const runtimeRefusal = managedRuntimeRefusal(hostMetadata.id, binaryPath)
+  const metadata = runtimeRefusal ? { ...seatCatalog, runtimeRefusal } : seatCatalog
   const needsConnection = scope ? await runtime.needsConnection(scope.identity.seat, metadata.id) : false
   const personKey = scope?.personKey
   const provider = metadata.id
@@ -221,10 +232,10 @@ export async function enrichAgentMetadata(metadata: AgentMetadata, runtime: Pick
   }
   return {
     ...metadata,
-    available: !!binaryPath && !needsConnection,
+    available: !!binaryPath && !needsConnection && !runtimeRefusal,
     binaryPath: binaryPath ?? undefined,
     needsConnection,
-    unavailableReason: !binaryPath ? `${AGENT_BIN[metadata.id]} binary not found` : needsConnection ? NOT_CONNECTED_REASON : undefined,
+    unavailableReason: !binaryPath ? `${AGENT_BIN[metadata.id]} binary not found` : runtimeRefusal ?? (needsConnection ? NOT_CONNECTED_REASON : undefined),
   }
 }
 
@@ -298,7 +309,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
         .getBackendIds()
         .map((id) => sessionRuntime.getMetadataFor(id))
         .filter((metadata): metadata is AgentMetadata => metadata !== undefined)
-        .map((metadata) => enrichAgentMetadata(metadata, sessionRuntime)),
+        .map((metadata) => enrichAgentMetadata(metadata, sessionRuntime, deps.seats)),
     )
     if (handlerCtx.principal.kind === 'guest') {
       return { projectPath: '', homePath: '', version: appVersion(), agents: agents.map(({ binaryPath: _binaryPath, ...agent }) => agent) }

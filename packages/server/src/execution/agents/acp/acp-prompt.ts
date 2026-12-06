@@ -1,10 +1,15 @@
 import type { UsageData } from '@solus/contracts/types'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpConnection } from './acp-connection'
-import { promptResultSchema, type AcpPromptUsage, type AcpStopReason } from './acp-protocol'
+import { acpAttachmentBlocks, type AcpPromptFiles } from './acp-attachments'
+import { promptResultSchema, type AcpPromptUsage, type AcpSessionUpdate, type AcpStopReason } from './acp-protocol'
 import type { z } from 'zod'
 
 type JsonValue = z.core.util.JSONType
+
+export const ACP_CANCEL_RELEASE_MS = 15_000
+const SILENCE_SLICE_MS = 60_000
+const HOST_SLEEP_TOLERANCE_MS = 10_000
 
 function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   const add = (current: number | undefined, value: number | null | undefined) => value == null ? current : (current ?? 0) + value
@@ -15,9 +20,30 @@ function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens))
 }
 
+export class AcpPromptSilentError extends Error {
+  constructor(readonly silentMs: number) {
+    super(`The agent sent nothing for ${Math.round(silentMs / 1000)} seconds.`)
+    this.name = 'AcpPromptSilentError'
+  }
+}
+
+export interface AcpPromptWatch {
+  inactivityMs?: number
+  cancelReleaseMs?: number
+  opensWithoutPrompt?: boolean
+  isPaused(): boolean
+}
+
+type PromptResult = { stopReason: AcpStopReason } | { error: Error }
+
 export class AcpPrompt {
   private latest: Promise<AcpStopReason> | null = null
+  private result: PromptResult | null = null
   private settled = false
+  private lastProgressAt = 0
+  private poke: () => void = () => {}
+  private dispatching: Promise<void> | null = null
+  cancelIgnored = false
   readonly usage: UsageData = {}
 
   constructor(
@@ -25,48 +51,162 @@ export class AcpPrompt {
     private readonly sessionId: string,
     private readonly signal: AbortSignal,
     private readonly isCurrent: () => boolean,
+    private readonly watch: AcpPromptWatch = { isPaused: () => false },
   ) {}
 
   get canSteer(): boolean {
-    return !!this.latest && !this.settled && !this.signal.aborted
+    return (!!this.latest || this.watch.opensWithoutPrompt === true) && !this.settled && !this.signal.aborted
   }
 
-  send(prompt: string, images: AgentRunRequest['imageAttachments']): void {
+  get hasSent(): boolean {
+    return this.latest !== null
+  }
+
+  progress(): void {
+    this.lastProgressAt = Date.now()
+  }
+
+  send(prompt: string, images: AgentRunRequest['imageAttachments'], files?: AcpPromptFiles): void {
     const blocks: JsonValue[] = [{ type: 'text', text: prompt }]
     for (const image of images ?? []) {
       const match = /^data:([^;,]+);base64,(.*)$/s.exec(image.dataUrl)
       if (match) blocks.push({ type: 'image', mimeType: match[1]!, data: match[2]! })
     }
-    const answer = this.connection.request('session/prompt', { sessionId: this.sessionId, prompt: blocks })
+    const answer = this.dispatch(blocks, files)
+    if (!this.latest) this.progress()
+    this.latest = answer
+    this.result = null
+    answer.then(
+      (stopReason) => this.settle(answer, { stopReason }),
+      (error: Error) => this.settle(answer, { error }),
+    )
+    this.poke()
+  }
+
+  private dispatch(blocks: JsonValue[], files: AcpPromptFiles | undefined): Promise<AcpStopReason> {
+    const request = (prompt: JsonValue[]) => this.connection.request('session/prompt', { sessionId: this.sessionId, prompt })
       .then((result) => {
         const parsed = promptResultSchema.parse(result)
         if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
         return parsed.stopReason
       })
-    void answer.catch(() => {})
-    this.latest = answer
+    const before = this.dispatching
+    if (!files?.attachments?.length && !before) return request(blocks)
+    const ready = Promise.all([before, files?.attachments?.length ? acpAttachmentBlocks(files).catch(() => []) : []])
+      .then(([, attached]) => [...blocks, ...attached])
+    const sent = ready.then(request)
+    const dispatched = ready.then(() => {
+      if (this.dispatching === dispatched) this.dispatching = null
+    })
+    this.dispatching = dispatched
+    return sent
+  }
+
+  private settle(answer: Promise<AcpStopReason>, result: PromptResult): void {
+    if (answer !== this.latest) return
+    this.result = result
+    this.poke()
   }
 
   async follow(): Promise<AcpStopReason> {
-    const cancel = () => this.connection.notify('session/cancel', { sessionId: this.sessionId })
-    this.signal.addEventListener('abort', cancel, { once: true })
+    let cancelExpired = false
+    let cancelTimer: ReturnType<typeof setTimeout> | undefined
+    const onAbort = () => {
+      this.connection.notify('session/cancel', { sessionId: this.sessionId })
+      cancelTimer = setTimeout(() => {
+        cancelExpired = true
+        this.poke()
+      }, this.watch.cancelReleaseMs ?? ACP_CANCEL_RELEASE_MS)
+      cancelTimer.unref?.()
+      this.poke()
+    }
+    if (this.signal.aborted) onAbort()
+    else this.signal.addEventListener('abort', onAbort, { once: true })
     try {
-      let awaited = this.latest!
       while (true) {
-        let stopReason: AcpStopReason | null = null
-        try {
-          stopReason = await awaited
-        } catch (error) {
-          if (awaited === this.latest) throw error
-        }
-        if (stopReason !== null && awaited === this.latest) {
+        const result = this.result
+        if (result) {
           this.settled = true
-          return stopReason
+          if ('error' in result) throw result.error
+          return result.stopReason
         }
-        awaited = this.latest ?? awaited
+        if (cancelExpired) {
+          this.settled = true
+          this.cancelIgnored = true
+          return 'cancelled'
+        }
+        const silentMs = this.signal.aborted ? null : this.silentFor()
+        if (silentMs !== null) {
+          this.settled = true
+          throw new AcpPromptSilentError(silentMs)
+        }
+        await this.nextChange()
       }
     } finally {
-      this.signal.removeEventListener('abort', cancel)
+      clearTimeout(cancelTimer)
+      this.signal.removeEventListener('abort', onAbort)
+      this.poke = () => {}
     }
+  }
+
+  private silentFor(): number | null {
+    const limit = this.watch.inactivityMs
+    if (!limit) return null
+    if (this.watch.isPaused()) {
+      this.progress()
+      return null
+    }
+    return Date.now() - this.lastProgressAt >= limit ? limit : null
+  }
+
+  private async nextChange(): Promise<void> {
+    const limit = this.watch.inactivityMs
+    const startedAt = Date.now()
+    const slice = limit ? Math.max(1, Math.min(SILENCE_SLICE_MS, this.lastProgressAt + limit - startedAt)) : null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await new Promise<void>((resolve) => {
+      this.poke = resolve
+      if (slice !== null) timer = setTimeout(resolve, slice)
+    })
+    clearTimeout(timer)
+    if (slice !== null && Date.now() - startedAt > slice + HOST_SLEEP_TOLERANCE_MS) this.progress()
+  }
+}
+
+const NEW_OUTPUT = new Set<AcpSessionUpdate['sessionUpdate']>(['agent_message_chunk', 'agent_thought_chunk', 'tool_call'])
+
+export class AcpSteerOrder {
+  private replyOpen = false
+  private boundaryPassed = false
+  private held: string[] = []
+
+  constructor(private readonly afterReply: boolean) {}
+
+  hold(text: string): boolean {
+    if (!this.afterReply || (!this.replyOpen && this.held.length === 0)) return false
+    this.held.push(text)
+    return true
+  }
+
+  observe(update: AcpSessionUpdate): string[] {
+    if (update.sessionUpdate === 'usage_update') {
+      this.replyOpen = false
+      if (this.held.length > 0) this.boundaryPassed = true
+      return []
+    }
+    if (!NEW_OUTPUT.has(update.sessionUpdate)) return []
+    this.replyOpen = true
+    return this.boundaryPassed ? this.drain() : []
+  }
+
+  requested(): string[] {
+    return this.boundaryPassed ? this.drain() : []
+  }
+
+  drain(): string[] {
+    const held = this.held
+    this.held = []
+    this.boundaryPassed = false
+    return held
   }
 }

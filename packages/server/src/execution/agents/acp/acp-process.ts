@@ -1,5 +1,5 @@
 import { spawn as nodeSpawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createLogger } from '../../../logger'
@@ -21,17 +21,20 @@ export const defaultSpawn: SpawnAgent = (file, args, options) => nodeSpawn(file,
   windowsHide: true,
 })
 
-export function removeTemp(folder: string): void {
+function removeTemp(folder: string): void {
   void rm(folder, { recursive: true, force: true }).catch((error: Error) => log.warn('acp_temp_remove_failed', { folder, error: error.message }))
 }
 
-export function allocatePrivateTemp(root: string, sweptRoots: Set<string>): string {
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  if (!sweptRoots.has(root)) {
-    sweptRoots.add(root)
-    for (const entry of readdirSync(root)) if (entry.startsWith(TEMP_PREFIX)) removeTemp(join(root, entry))
+export function sweepLeftoverTemp(root: string, sweptRoots: Set<string>): void {
+  if (sweptRoots.has(root)) return
+  sweptRoots.add(root)
+  let entries: string[]
+  try {
+    entries = readdirSync(root)
+  } catch {
+    return
   }
-  return mkdtempSync(join(root, TEMP_PREFIX))
+  for (const entry of entries) if (entry.startsWith(TEMP_PREFIX)) removeTemp(join(root, entry))
 }
 
 export function stderrSummary(lines: string[]): string {

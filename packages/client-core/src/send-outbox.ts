@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { PromptImageRef } from '@solus/contracts/types'
+import type { PromptFileRef, PromptImageRef } from '@solus/contracts/types'
 import { queueAttachmentSchema, queuedComposerSchema, type QueueAttachment, type QueuedComposer } from '@solus/contracts/session-queue'
 import { forwardCompatibleArray } from './forward-compat'
 import { HostGoneError, TransportDisconnectedError } from './rpc-error'
@@ -15,6 +15,7 @@ export interface OutboxPromptPayload {
   delivery?: string
   imageAttachments?: Array<{ mimeType: string; dataUrl: string }>
   imageAttachmentRefs?: PromptImageRef[]
+  fileAttachmentRefs?: PromptFileRef[]
   queueAttachments?: QueueAttachment[]
   queueAttachmentContext?: string
   queueComposer?: QueuedComposer
@@ -64,6 +65,11 @@ const outboxRecordSchema = z.looseObject({
       mimeType: z.string(),
       hostPath: z.string(),
       name: z.string().optional(),
+    })).optional().catch(undefined),
+    fileAttachmentRefs: forwardCompatibleArray(z.looseObject({
+      mimeType: z.string(),
+      hostPath: z.string(),
+      name: z.string(),
     })).optional().catch(undefined),
   }).optional().catch(undefined),
 })

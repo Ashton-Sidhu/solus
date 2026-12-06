@@ -7,6 +7,7 @@ import { SPAN_SERVICES } from '../../data/insights/registries'
 import { runInputFromContext } from '../agents/run-input'
 import { actingPreferences } from '../person-settings'
 import type { SessionRuntime } from '../session-runtime'
+import { offersAdvertisedCommand } from './antigravity-goals'
 
 function compactionTarget(rt: SessionRuntime, ctx: IpcContext) {
   const sessionId = ctx.session.sessionId
@@ -14,19 +15,23 @@ function compactionTarget(rt: SessionRuntime, ctx: IpcContext) {
   const lineage = resolveSessionLineageById(sessionId)?.active
   const input = existing?.runInput ?? runInputFromContext(ctx, actingPreferences(ctx.session.organizationId))
   const provider = existing?.backendId ?? lineage?.provider ?? input.provider
-  if (provider !== 'codex') throw new Error('Manual compaction is only supported for Codex sessions.')
+  if (provider !== 'codex' && provider !== 'antigravity') throw new Error('Manual compaction is only supported for Codex and Antigravity sessions.')
   const threadId = existing ? existing.agentSessionId : lineage ? lineage.providerSessionId : input.agentSessionId
   if (!sessionId || !threadId || input.forked) {
     throw new Error('Send a first message before you compact this session.')
   }
-  return { sessionId, threadId, input }
+  return { sessionId, threadId, input, provider }
 }
 
 export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor: Actor): Promise<void> {
   rt.assertNewWorkAllowed()
-  const { sessionId, threadId, input } = compactionTarget(rt, ctx)
+  const { sessionId, threadId, input, provider } = compactionTarget(rt, ctx)
   if (rt.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before compacting its history.')
-  const backend = rt.backendFor('codex')
+  const backend = rt.backendFor(provider)
+  if (provider === 'antigravity'
+    && !await offersAdvertisedCommand(backend, 'compact', resolveHomePath(input.workingDirectory), (await rt.seatForTurn(actor, provider)) ?? undefined)) {
+    throw new Error('This Antigravity session does not offer /compact.')
+  }
   const controllers = rt.launcher.pendingSetupControllers
   if (rt.statuses.isSessionBusy(sessionId) || controllers.has(sessionId)
     || backend.isSessionRunning(threadId) || backend.getPendingHandles().some((handle) => handle.agentSessionId === threadId)) {
@@ -44,9 +49,9 @@ export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor:
   let session = rt.activeSessions.get(sessionId)
   if (!session) {
     session = {
-      sessionId, agentSessionId: threadId, backendId: 'codex',
+      sessionId, agentSessionId: threadId, backendId: provider,
       status: 'completed', pendingInputEvents: [],
-      runInput: { ...input, provider: 'codex', agentSessionId: threadId },
+      runInput: { ...input, provider, agentSessionId: threadId },
       lastActivityAt: Date.now(), promptCount: 0,
     }
     rt.activeSessions.set(sessionId, session)
@@ -54,12 +59,12 @@ export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor:
   session.lastActivityAt = Date.now()
   rt.statuses.refresh(sessionId)
   try {
-    const seat = await rt.seatForTurn(actor, 'codex')
+    const seat = await rt.seatForTurn(actor, provider)
     const organizationId = await organizationOfSession(sessionId)
     if (controller.signal.aborted || rt.isShuttingDown) throw new Error('Interrupted')
     const run = rt.runAgent({
       organizationId,
-      provider: 'codex', prompt: '', operation: 'compact', tools: [],
+      provider, prompt: provider === 'antigravity' ? '/compact' : '', operation: 'compact', tools: [],
       cwd: resolveHomePath(input.workingDirectory),
       permissionMode: input.permissionMode, model: input.model,
       persistence: 'session', service: SPAN_SERVICES.sessions,

@@ -79,7 +79,7 @@ export interface AgentBackend extends EventEmitter {
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle
   steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>,
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'>,
   ): Promise<RunHandle | null>
   cancelSession(sessionId: string): boolean
   keepHostEvent?(sessionId: string, event: NormalizedEvent): void
@@ -110,6 +110,8 @@ export interface AgentBackend extends EventEmitter {
   listPluginCommands(workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat): Promise<PluginCommandsResult>
   refreshPluginCommands(): Promise<void>
   refreshModels?(seat?: TurnSeat): Promise<void>
+  metadataFor?(seat: TurnSeat | undefined): AgentMetadata
+  forgetModels?(seat: TurnSeat): void
   requestSessionIndexRefresh?(): void
   readUsageLimits?(seat?: TurnSeat, runtime?: ProviderRuntime): Promise<AgentUsageLimits | null>
 

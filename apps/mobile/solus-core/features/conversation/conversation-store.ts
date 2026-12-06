@@ -1,5 +1,5 @@
 import type { ThreadHistoryMeta } from '@t3tools/client-runtime/state/thread-history-merge'
-import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionStarterFromHost, SessionStatus } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionStarterFromHost, SessionStatus, ThreadGoal } from '@solus/contracts/types'
 import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { setupActivityLabel } from '@solus/contracts/setup-card'
@@ -17,6 +17,7 @@ import type { PendingPermission, PendingQuestion, QueuedPrompt, TranscriptItem }
 
 export interface ConversationMeta {
   isCompacting: boolean
+  goal: ThreadGoal | null
   phase: ConversationPhase
   status: SessionStatus
   pendingText: ConversationController['pendingText']
@@ -201,6 +202,7 @@ export class ConversationStore {
       canStopTurn: this.controller.canStopTurn,
       backgroundWorkRunning: model.backgroundWorkRunning,
       isCompacting: model.isCompacting,
+      goal: this.controller.threadGoal.goal,
       permissions: model.permissions,
       questions: model.questions,
       rateLimit: model.rateLimit,

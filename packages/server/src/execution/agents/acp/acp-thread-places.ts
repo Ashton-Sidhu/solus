@@ -23,12 +23,20 @@ export class AcpThreadPlaces {
   }
 
   agentSession(threadId: string, place: string): string | undefined {
-    return this.places[threadId]?.[place]
+    return this.places[threadId]?.[place] || undefined
+  }
+
+  isForgotten(threadId: string, place: string): boolean {
+    return this.places[threadId]?.[place] === ''
   }
 
   last(threadId: string): { place: string; agentSessionId: string } | undefined {
-    const entry = Object.entries(this.places[threadId] ?? {}).at(-1)
+    const entry = Object.entries(this.places[threadId] ?? {}).filter(([, agentSessionId]) => agentSessionId).at(-1)
     return entry ? { place: entry[0], agentSessionId: entry[1] } : undefined
+  }
+
+  forget(threadId: string, place: string): void {
+    this.record(threadId, place, '')
   }
 
   record(threadId: string, place: string, agentSessionId: string): void {

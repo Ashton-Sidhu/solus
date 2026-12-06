@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { formatExchangeTag, formatSessionReport } from '@solus/contracts/session-exchange'
 import { attributionSchema } from '@solus/contracts/user'
-import type { AgentConversationUpdate, NormalizedEvent } from '@solus/contracts/types'
+import type { AgentConversationUpdate, ContextCompaction, NormalizedEvent } from '@solus/contracts/types'
 import { createLogger } from '../../logger'
 import { historyFileRevision, ProviderHistoryPages } from './history-page-cache'
 import {
@@ -37,6 +37,11 @@ const rowSchema = z.object({
   ).optional(),
   planContent: z.string().optional(),
   planToolUseId: z.string().optional(),
+  compaction: z.object({
+    trigger: z.enum(['manual', 'auto']).optional(),
+    preTokens: z.number().optional(),
+    postTokens: z.number().optional(),
+  }).optional(),
   updatesTool: z.literal(true).optional(),
 })
 type KeptHistoryRow = SessionLoadMessage & { updatesTool?: true }
@@ -266,7 +271,8 @@ export class TurnHistory {
     } else if (event.type === 'agent_conversation_update') this.recordExchange(event.update)
     else if (event.type === 'tool_call') this.recordToolCall(event)
     else if (event.type === 'tool_call_update' || event.type === 'tool_call_complete' || event.type === 'tool_result') this.recordToolProgress(event)
-    else if (event.type === 'thinking' && event.state === 'stop' && event.text) this.push({ role: 'reasoning', content: event.text, timestamp: Date.now() })
+    else if (event.type === 'thinking') this.recordThought(event)
+    else if (event.type === 'context_compaction') this.recordCompaction(event)
     else if (event.type === 'error') this.push({ role: 'system', content: `Error: ${event.message}`, timestamp: Date.now() })
     else if (event.type === 'plan' && event.planContent.trim()) {
       const row: SessionLoadMessage = { role: 'plan', content: '', planContent: event.planContent, timestamp: Date.now() }
@@ -310,6 +316,20 @@ export class TurnHistory {
       })
       this.exchanges.delete(update.messageId)
     }
+  }
+
+  private recordThought(event: Extract<NormalizedEvent, { type: 'thinking' }>): void {
+    if (event.state !== 'stop' || !event.text) return
+    this.push({ role: 'reasoning', content: event.text, timestamp: Date.now(), ...(event.parentToolUseId && { parentToolUseId: event.parentToolUseId }) })
+  }
+
+  private recordCompaction(event: Extract<NormalizedEvent, { type: 'context_compaction' }>): void {
+    if (event.state !== 'stop' || event.failed) return
+    const compaction: ContextCompaction = {}
+    if (event.trigger) compaction.trigger = event.trigger
+    if (event.preTokens !== undefined) compaction.preTokens = event.preTokens
+    if (event.postTokens !== undefined) compaction.postTokens = event.postTokens
+    this.push({ role: 'system', content: '', compaction, timestamp: Date.now() })
   }
 
   private push(row: SessionLoadMessage): void {

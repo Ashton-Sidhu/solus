@@ -16,6 +16,11 @@ export function providerSubagentMessages(rows: WireSessionLoadMessage[]): Messag
       }
       continue
     }
+    if (row.role === 'reasoning') {
+      const thought = row.content.trim()
+      if (thought) messages.push({ id: row.messageId ?? `child:${messages.length}:${row.timestamp}`, role: 'system', content: '', thoughts: [thought], timestamp: row.timestamp })
+      continue
+    }
     if (row.role !== 'user' && row.role !== 'assistant' && row.role !== 'tool' && row.role !== 'system' && row.role !== 'plan') continue
     const message: Message = {
       id: row.messageId ?? `child:${messages.length}:${row.timestamp}`,

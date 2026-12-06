@@ -17,6 +17,7 @@ import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPageRequ
 import { type TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { SessionRuntime } from '../session-runtime'
+import { ANTIGRAVITY_GOAL_CHANGE } from './antigravity-goals'
 
 const log = createLogger('SessionRuntime', 'session-history.ts')
 
@@ -358,6 +359,7 @@ export class SessionHistory {
 
   getThreadGoal(agentId: AgentId, threadId: string): Promise<ThreadGoal | null> {
     if (agentId === 'claude-code') return Promise.resolve(this.rt.claudeGoals.get(threadId))
+    if (agentId === 'antigravity') return Promise.resolve(this.rt.antigravityGoals.get(threadId))
     const backend = this.rt.backendFor(agentId)
     if (!backend.getThreadGoal) throw new Error(`${agentId} does not support thread goals`)
     return backend.getThreadGoal(threadId)
@@ -370,6 +372,7 @@ export class SessionHistory {
       if (sessionId) this.rt.publish(sessionId, { type: 'goal_updated', goal })
       return Promise.resolve(goal)
     }
+    if (agentId === 'antigravity') throw new Error(ANTIGRAVITY_GOAL_CHANGE)
     const backend = this.rt.backendFor(agentId)
     if (!backend.setThreadGoal) throw new Error(`${agentId} does not support thread goals`)
     return backend.setThreadGoal(request)
@@ -377,6 +380,7 @@ export class SessionHistory {
 
   clearThreadGoal(agentId: AgentId, threadId: string): Promise<boolean> {
     if (agentId === 'claude-code') throw new Error('Clearing goals is only supported for Codex sessions')
+    if (agentId === 'antigravity') throw new Error(ANTIGRAVITY_GOAL_CHANGE)
     const backend = this.rt.backendFor(agentId)
     if (!backend.clearThreadGoal) throw new Error(`${agentId} does not support thread goals`)
     return backend.clearThreadGoal(threadId)

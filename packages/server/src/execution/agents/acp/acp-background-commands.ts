@@ -22,7 +22,10 @@ export class AcpBackgroundCommands {
   private readonly detached = new Map<string, DetachedCommand>()
   private checkWait: (() => void) | undefined
 
-  constructor(private readonly isCommand: AcpAgent['isBackgroundCommand']) {}
+  constructor(
+    private readonly isCommand: AcpAgent['isBackgroundCommand'],
+    private readonly outlivesPrompt?: (toolCall: AcpToolCall) => boolean,
+  ) {}
 
   get hasDetached(): boolean {
     return this.detached.size > 0
@@ -32,8 +35,14 @@ export class AcpBackgroundCommands {
     return this.isCommand ? Array.from(normalizer.runningCommands(this.isCommand)) : []
   }
 
+  private outliving(normalizer: AcpTurnNormalizer) {
+    const { isCommand, outlivesPrompt } = this
+    if (!outlivesPrompt) return this.running(normalizer)
+    return Array.from(normalizer.runningCommands((toolCall) => outlivesPrompt(toolCall) || !!isCommand?.(toolCall)))
+  }
+
   holds(normalizer: AcpTurnNormalizer, released: ReadonlySet<string>): boolean {
-    return this.running(normalizer).some(({ id }) => !released.has(id))
+    return this.outliving(normalizer).some(({ id }) => !released.has(id))
   }
 
   changed(): void {
@@ -69,13 +78,13 @@ export class AcpBackgroundCommands {
       return 'cancelled'
     }
     if (connection.isClosed) throw new AcpConnectionClosedError('ACP connection closed while a command was running.')
-    if (timedOut) for (const { id } of this.running(normalizer)) released.add(id)
+    if (timedOut) for (const { id } of this.outliving(normalizer)) released.add(id)
     return 'end_turn'
   }
 
   detach(normalizer: AcpTurnNormalizer, history: TurnHistory, released: ReadonlySet<string>): SessionLoadMessage[] {
     if (!released.size) return history.rows()
-    const running = new Set(this.running(normalizer).filter(({ id }) => released.has(id)).map(({ id }) => id))
+    const running = new Set(this.outliving(normalizer).filter(({ id }) => released.has(id)).map(({ id }) => id))
     const rows = history.rows(running)
     for (const row of rows) {
       if (!row.toolId || !running.has(row.toolId)) continue

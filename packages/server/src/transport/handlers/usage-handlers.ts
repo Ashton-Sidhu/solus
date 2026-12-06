@@ -1,6 +1,6 @@
 import type { AgentId, AgentUsageLimits } from '@solus/contracts/types'
 import type { ProviderInstance } from '@solus/contracts/provider-instances'
-import type { Seat } from '@solus/contracts/seats'
+import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { createLogger } from '../../logger'
 import { isSeatProvider, seatKey, type SeatStore, type TurnSeat } from '../../execution/seats/seat-manager'
@@ -102,6 +102,11 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     return (await deps.seats.status(seat, agentId)).usageCapable ? turnSeat : null
   }
 
+  const keyringHeldByMember = (): boolean => {
+    const holder = deps.seats?.antigravityKeyringHolder() ?? null
+    return holder !== null && holder !== seatKey(HOST_LOGIN_SEAT)
+  }
+
   const configuredInstances = (): ProviderInstance[] => {
     if (!deps.providerInstances) return []
     const personKey = captureActingScope()?.personKey
@@ -193,6 +198,10 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       const builtIn = instances.find((instance) => instance.id === agentId)
       if (builtIn && !builtIn.enabled) {
         if (isHostLogin) store.clear(agentId)
+        return null
+      }
+      if (isHostLogin && agentId === 'antigravity' && keyringHeldByMember()) {
+        store.clear(agentId)
         return null
       }
       const turnSeat = await turnSeatFor(seat, agentId)
@@ -294,11 +303,14 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
   }
 
   deps.seats?.onChanged((event) => {
-    const key = seatKey(event.seat)
-    if (!reads.has(key)) return
     if (event.state === 'connecting') return
-    reads.delete(key)
-    void readSeat(event.seat).catch(() => [])
+    const changed = event.provider === 'antigravity' && event.seat.kind === 'user' ? [event.seat, HOST_LOGIN_SEAT] : [event.seat]
+    for (const seat of changed) {
+      const key = seatKey(seat)
+      if (!reads.has(key)) continue
+      reads.delete(key)
+      void readSeat(seat).catch(() => [])
+    }
   })
 
   const tick = async (): Promise<void> => {

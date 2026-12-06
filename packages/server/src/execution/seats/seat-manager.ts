@@ -1,7 +1,7 @@
 import { privateProviderInstances } from './provider-instances'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import type { AgentId } from '@solus/contracts/types'
@@ -12,7 +12,8 @@ import { solusDir } from '../../platform/paths'
 import { memberFolderFor, recordedMemberFolder } from '../../host/member-folders'
 import { hostClaudeDir, hostCodexHome, providerLoginConnected } from './seat-login'
 import { AGENT_LABELS } from '@solus/contracts/types'
-import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_TOKEN_FILE, antigravitySignedIn, antigravitySignInRecord, hostAntigravityProfile, type AntigravityAuth } from '../agents/acp/antigravity-auth'
+import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_APP_DATA_DIR, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_TOKEN_FILE, antigravityAuthOf, antigravitySignedIn, antigravitySignInRecord, hostAntigravityProfile, type AntigravityAuth } from '../agents/acp/antigravity-auth'
+import { managedPath } from '../agents/acp/antigravity-turn-outcome'
 import { ANTIGRAVITY_BROWSER_MARKER } from './antigravity-enterprise-sign-in'
 import type { AntigravityCredential } from '@solus/contracts/seats'
 import { identityFor } from './acting-identity'
@@ -110,7 +111,13 @@ const LOGIN_FILES = {
 const CREDENTIAL_FILES = {
   'claude-code': [CLAUDE_CREDENTIALS_FILE, CLAUDE_TOKEN_FILE],
   codex: [CODEX_AUTH_FILE],
-  antigravity: [ANTIGRAVITY_TOKEN_FILE, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_ADC_FILE],
+  antigravity: [
+    ANTIGRAVITY_TOKEN_FILE,
+    join(ANTIGRAVITY_APP_DATA_DIR, 'antigravity-oauth-token'),
+    join(ANTIGRAVITY_APP_DATA_DIR, 'cache', 'acp-auth-state.json'),
+    ANTIGRAVITY_SIGN_IN_FILE,
+    ANTIGRAVITY_ADC_FILE,
+  ],
 } as const satisfies Record<SeatProvider, readonly string[]>
 
 export class SeatRequiredError extends Error {
@@ -147,6 +154,8 @@ export interface SeatStore {
   needsConnection(seat: Seat, provider: AgentId): Promise<boolean>
   connectedSeat(seat: Seat, provider: SeatProvider): TurnSeat | null
   homeFor(seat: Seat, provider: SeatProvider): string
+  homePathOf(seat: Seat, provider: SeatProvider): string
+  antigravityKeyringHolder(): string | null
   shimBinDir(): string
   markConnecting(seat: Seat, provider: SeatProvider): Promise<SeatStatus>
   markConnected(seat: Seat, provider: SeatProvider, method: 'login' | 'token', antigravity?: AntigravityAuth): Promise<SeatStatus>
@@ -229,7 +238,7 @@ export class SeatManager implements SeatStore {
     const status: SeatStatus = {
       provider,
       state: row.state,
-      usageCapable: row.state === 'connected' && (isHostLogin || provider !== 'antigravity') && !(provider === 'claude-code' && row.method === 'token'),
+      usageCapable: row.state === 'connected' && (isHostLogin || provider !== 'antigravity' || antigravityBillsByKey(this.homePathOf(seat, provider))) && !(provider === 'claude-code' && row.method === 'token'),
     }
     if (row.method) status.method = row.method
     if (row.connected_at !== null) status.connectedAt = row.connected_at
@@ -290,6 +299,32 @@ export class SeatManager implements SeatStore {
     return seat.kind === 'host-login' ? this.hostHomeFor(provider) : this.userHome(seat, provider)
   }
 
+  homePathOf(seat: Seat, provider: SeatProvider): string {
+    return seat.kind === 'host-login' ? this.hostHomeFor(provider) : join(this.seatsRoot, SEAT_FOLDERS[provider], this.folderOf(seat))
+  }
+
+  antigravityKeyringHolder(): string | null {
+    try {
+      return keyringHolderSchema.parse(JSON.parse(readFileSync(this.keyringHolderFile(), 'utf8'))).seat
+    } catch {
+      return null
+    }
+  }
+
+  private recordKeyringHolder(seat: Seat): void {
+    const file = this.keyringHolderFile()
+    try {
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+      writeFileSync(file, JSON.stringify({ seat: seatKey(seat), at: this.now() }), { mode: 0o600 })
+    } catch (error) {
+      log.warn('antigravity_keyring_holder_write_failed', { error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  private keyringHolderFile(): string {
+    return join(this.seatsRoot, SEAT_FOLDERS.antigravity, ANTIGRAVITY_KEYRING_HOLDER_FILE)
+  }
+
   shimBinDir(): string {
     this.ensureShims()
     return join(this.seatsRoot, 'bin')
@@ -305,6 +340,7 @@ export class SeatManager implements SeatStore {
     if (provider === 'antigravity' && antigravity) {
       const user = processUserOf(seat)
       applyMemberFiles(user, [{ kind: 'write', path: join(this.homeFor(seat, provider), ANTIGRAVITY_SIGN_IN_FILE), content: antigravitySignInRecord(antigravity), mode: user ? 0o640 : 0o600 }])
+      if (!user && (antigravity.method === 'oauth-personal' || antigravity.method === 'oauth-business')) this.recordKeyringHolder(seat)
     }
     if (seat.kind === 'host-login' && method === 'login') {
       this.deleteRow(seat, provider)
@@ -352,8 +388,10 @@ export class SeatManager implements SeatStore {
 
   disconnect(seat: Seat, provider: SeatProvider): Promise<SeatStatus> {
     const home = this.homeFor(seat, provider)
+    const user = processUserOf(seat)
     const files = seat.kind === 'host-login' && provider !== 'antigravity' ? [CLAUDE_TOKEN_FILE] : credentialFiles(provider)
-    applyMemberFiles(processUserOf(seat), files.map((file) => ({ kind: 'remove', path: join(home, file) })))
+    const owned = user ? files.map((file) => join(home, file)) : seatOwnedFiles(home, files)
+    applyMemberFiles(user, owned.map((path) => ({ kind: 'remove', path })))
     this.deleteRow(seat, provider)
     log.info('seat_disconnected', { seat: seatKey(seat), provider })
     return this.announce(seat, provider)
@@ -536,6 +574,22 @@ export function credentialFiles(provider: SeatProvider): readonly string[] {
   return CREDENTIAL_FILES[provider]
 }
 
+function seatOwnedFiles(home: string, files: readonly string[]): string[] {
+  let root: string
+  try { root = realpathSync(home) } catch { return [] }
+  return files.flatMap((file) => {
+    const segments = file.split(sep)
+    const owned = managedPath(root, segments, 'file')
+    if (owned) return [owned.path]
+    if (lstatOrNull(join(root, ...segments))) log.warn('seat_credential_kept', { file })
+    return []
+  })
+}
+
+function lstatOrNull(path: string): ReturnType<typeof lstatSync> | null {
+  try { return lstatSync(path) } catch { return null }
+}
+
 
 export function memberHomeDirectory(seatsRoot: string, seat: Extract<Seat, { kind: 'user' }>): string {
   const folder = seatUserIdSchema.parse(memberFolderFor(seatUserIdSchema.parse(seatKey(seat)), seat.name))
@@ -586,6 +640,14 @@ function ensureLink(linkPath: string, target: string): void {
   }
   symlinkSync(target, linkPath, 'dir')
 }
+
+function antigravityBillsByKey(profile: string): boolean {
+  const method = antigravityAuthOf(profile).method
+  return method === 'gemini-api-key' || method === 'agent-platform'
+}
+
+const ANTIGRAVITY_KEYRING_HOLDER_FILE = '.keyring-holder.json'
+const keyringHolderSchema = z.object({ seat: z.string().min(1), at: z.number() })
 
 function readFileOrNull(path: string): string | null {
   try {

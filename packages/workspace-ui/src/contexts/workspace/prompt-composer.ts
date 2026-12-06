@@ -1,4 +1,4 @@
-import type { Attachment, Prompt, PromptImageRef, PromptOptions, Session, SessionMetadataGenerationContext } from '@solus/contracts/types'
+import type { Attachment, Prompt, PromptFileRef, PromptImageRef, PromptOptions, Session, SessionMetadataGenerationContext } from '@solus/contracts/types'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostReferenceContext } from '@solus/contracts/host-link'
@@ -138,6 +138,13 @@ export function attachmentPromptPath(attachment: Attachment, serverId: string): 
     return attachment.hostPath
   }
   return attachment.name
+}
+
+export function composeFileRefs(attachments: Attachment[], serverId: string): PromptFileRef[] {
+  return attachments.flatMap((attachment) => attachment.type === 'file' && attachment.hostPath
+    && (!attachment.hostServerId || attachment.hostServerId === serverId)
+    ? [{ mimeType: attachment.mimeType ?? 'application/octet-stream', hostPath: attachment.hostPath, name: attachment.name }]
+    : [])
 }
 
 export function composeAttachmentContext(attachments: Attachment[], serverId: string): string {

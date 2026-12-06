@@ -12,11 +12,12 @@ import type { AgentBackend, RunHandle } from '../agents/agent-backend'
 import type { BackendSession, NormalizedEvent, PromptVia, ThreadGoal } from '@solus/contracts/types'
 import { encodePathAsFolder, isSessionBusyStatus } from '@solus/contracts/types'
 import { indexLivePlan } from '../../plans/plan-index'
-import type { SessionRuntime } from '../session-runtime'
+import type { SessionRunRequest, SessionRuntime } from '../session-runtime'
 import { eventHasQuestionId } from './input-requests'
 import type { PendingStart } from './run-launcher'
 import type { BackgroundSessionTitleRequest } from './background-session-title'
 import { linkPreparedTask } from './run-task-context'
+import { antigravityGoalObjective, offersAdvertisedCommand } from './antigravity-goals'
 import type { TrackedTask } from './background-work'
 import type { TurnOutcome } from './derived-status'
 import type { ActivityKind } from '@solus/contracts/activity'
@@ -73,6 +74,17 @@ export class ProviderEvents {
     this.rt.statuses.refresh(sessionId)
     if (!this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length) this.rt.activeSessions.delete(sessionId)
     this.rt.orchestration?.received.backgroundEnded(sessionId)
+  }
+
+  private beginAntigravityGoal(backend: AgentBackend, sessionId: string, threadId: string, initializedRun: SessionRunRequest | undefined): void {
+    const run = this.rt.activeRunRequests.get(sessionId) ?? initializedRun
+    if (backend.id !== 'antigravity' || !run) return
+    this.rt.antigravityGoals.beginTurn(
+      threadId,
+      antigravityGoalObjective(run.options),
+      async () => offersAdvertisedCommand(backend, 'goal', run.input.workingDirectory, (await this.rt.seatForTurn(run.actor, backend.id)) ?? undefined),
+      (goal) => this.rt.publish(sessionId, { type: 'goal_updated', goal }),
+    )
   }
 
   private runWorks(sessionId: string, backend: AgentBackend, handle: RunHandle | undefined, newTurnId?: string): boolean {
@@ -324,6 +336,7 @@ export class ProviderEvents {
           initializedGoal = this.rt.claudeGoals.get(event.sessionId)
             ?? this.rt.claudeGoals.create({ threadId: event.sessionId, objective: goalObjective })
         }
+        this.beginAntigravityGoal(backend, initSessionId, event.sessionId, initializedRun)
         if (firstDispatchRun?.options.issueId) {
           void linkPreparedTask(firstDispatchRun, initSessionId)
         }

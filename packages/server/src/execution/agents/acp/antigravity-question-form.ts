@@ -1,21 +1,31 @@
 import { ANSWER_REMARK_SEPARATOR, chosenLabels } from '@solus/contracts/question-answer'
 import type { QuestionItem } from '@solus/contracts/types'
 
+const ASK_QUESTION_ID = /^q\d+$/
+
 function otherFieldId(question: QuestionItem): string | null {
   return question.id && question.options.length > 0 ? `${question.id}_other` : null
 }
 
-export function foldOtherFields(questions: QuestionItem[]): QuestionItem[] {
-  const folded = new Set(questions.map(otherFieldId).filter((id) => id !== null))
-  return questions.filter((question) => !question.id || !folded.has(question.id))
+function isOtherField(question: QuestionItem): boolean {
+  return question.options.length === 0 && !question.multiSelect
 }
 
-export function unfoldOtherAnswers(questions: QuestionItem[], shown: QuestionItem[], answers: Record<string, string>): Record<string, string> {
-  const fields = new Set(questions.map((question) => question.id))
+export function foldOtherFields(questions: QuestionItem[]): QuestionItem[] {
+  const otherFields = new Set(questions.filter(isOtherField).map((question) => question.id))
+  const folded = new Set(questions.map(otherFieldId).filter((id) => id !== null && otherFields.has(id)))
+  const shown = questions.filter((question) => !question.id || !folded.has(question.id))
+  return shown.every((question) => question.id && ASK_QUESTION_ID.test(question.id))
+    ? shown.toSorted((left, right) => Number(left.id!.slice(1)) - Number(right.id!.slice(1)))
+    : shown
+}
+
+export function unfoldOtherAnswers(questions: QuestionItem[], shown: QuestionItem[], answers: Record<string, string>) {
+  const otherFields = new Set(questions.filter(isOtherField).map((question) => question.id))
   const unfolded = { ...answers }
   for (const question of shown) {
     const otherId = otherFieldId(question)
-    if (!question.id || !otherId || !fields.has(otherId) || answers[question.id] === undefined) continue
+    if (!question.id || !otherId || !otherFields.has(otherId) || answers[question.id] === undefined) continue
     const { choice, remark } = splitAnswer(answers[question.id], question.options.map((option) => option.label))
     unfolded[question.id] = choice
     if (remark) unfolded[otherId] = remark
@@ -23,7 +33,7 @@ export function unfoldOtherAnswers(questions: QuestionItem[], shown: QuestionIte
   return unfolded
 }
 
-function splitAnswer(answer: string, labels: string[]): { choice: string; remark: string } {
+function splitAnswer(answer: string, labels: string[]) {
   const isChoice = (text: string) => chosenLabels(text, labels) !== null
   if (isChoice(answer)) return { choice: answer, remark: '' }
   const at = answer.indexOf(ANSWER_REMARK_SEPARATOR)
