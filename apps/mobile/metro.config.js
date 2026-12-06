@@ -24,6 +24,13 @@ config.watchFolders = [
 const resolveUpstream = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
   const resolve = resolveUpstream ?? context.resolveRequest;
+  if (name.startsWith("@t3tools/")) {
+    return resolve(
+      { ...context, unstable_conditionNames: [...context.unstable_conditionNames, "import"] },
+      name,
+      platform,
+    );
+  }
   if (name.startsWith("@solus-mobile/"))
     return resolve(context, path.join(solusMobile, name.slice("@solus-mobile/".length)), platform);
   if (context.originModulePath.startsWith(solusMobile + path.sep) && name.startsWith(".")) {
