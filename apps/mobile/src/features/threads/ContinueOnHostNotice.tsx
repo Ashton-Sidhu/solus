@@ -135,7 +135,7 @@ function ContinuationNotice(props: {
           <Button
             label={gt("Try again")}
             size="compact"
-            onPress={() => navigation.navigate("ContinueOnHost", props.threadRef)}
+            onPress={() => navigation.navigate("NewTaskEnvironment", { continueOn: props.threadRef })}
           />
           {dismiss}
         </View>

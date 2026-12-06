@@ -83,7 +83,6 @@ import type { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import type { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import type { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import type { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
-import type { ContinueOnHostSheet } from "./features/threads/ContinueOnHostSheet";
 import type { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
   FullscreenThreadRouteScreen,
@@ -405,9 +404,6 @@ const LazyThreadQueueSheet = lazyScreen<ComponentProps<typeof ThreadQueueSheet>>
 );
 const LazyThreadBackgroundWorkSheet = lazyScreen<ComponentProps<typeof ThreadBackgroundWorkSheet>>(
   () => require("./features/threads/ThreadBackgroundWorkSheet").ThreadBackgroundWorkSheet,
-);
-const LazyContinueOnHostSheet = lazyScreen<ComponentProps<typeof ContinueOnHostSheet>>(
-  () => require("./features/threads/ContinueOnHostSheet").ContinueOnHostSheet,
 );
 const LazyProviderAgentTranscript = lazyScreen<ComponentProps<typeof ProviderAgentTranscript>>(
   () => require("./features/threads/ProviderAgentTranscript").ProviderAgentTranscript,
@@ -1089,10 +1085,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadBackgroundWork: createNativeStackScreen({
       screen: LazyThreadBackgroundWorkSheet,
-      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
-    }),
-    ContinueOnHost: createNativeStackScreen({
-      screen: LazyContinueOnHostSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
     }),
     ProviderAgentTranscript: createNativeStackScreen({

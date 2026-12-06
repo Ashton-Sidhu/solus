@@ -41,3 +41,11 @@ export function continuationNotice(continuation: SessionContinuation | null, nam
       return { kind: 'caution', title: `Could not continue on ${host}`, detail: continuationFailureReason(continuation.reason, names) || null }
   }
 }
+
+export function nextOpenTarget(targets: ReadonlyArray<{ reason: string | null }>, from: number, delta: 1 | -1): number {
+  for (let step = 1; step <= targets.length; step++) {
+    const index = (from + delta * step + targets.length * step) % targets.length
+    if (targets[index]?.reason === null) return index
+  }
+  return from
+}

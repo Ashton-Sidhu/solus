@@ -16,7 +16,7 @@ export function useContinueOnHostAction(hostId: string, sessionId: string, hidde
     disabled: block !== null,
     overflowOnly: true,
     onPress: () =>
-      navigation.navigate("ContinueOnHost", { environmentId: hostId, threadId: sessionId }),
+      navigation.navigate("NewTaskEnvironment", { continueOn: { environmentId: hostId, threadId: sessionId } }),
   };
   if (block === null) return action;
   return { ...action, subtitle: continueBlockText(block, gt) };

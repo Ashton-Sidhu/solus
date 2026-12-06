@@ -101,8 +101,8 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
     own worktree, the whole worktree travels. For a session in a shared checkout
     (the project's own folder, `ownsWorktree: false`), only the session's own
     changed paths travel: the other changes in that checkout are the person's
-    and stay on the source host. The host picker then shows a note under its
-    rows, "{n} other changed files stay here." ("1 other changed file stays
+    and stay on the source host. The host picker then shows a muted line (a
+    subtext, not a callout) under its rows, "{n} other changed files stay here." ("1 other changed file stays
     here."), from `stayingChangedFiles` in the answer of
     `sessionContinuationTargets`: the changed and untracked files of each such
     repository that are not the session's own changed paths. The agent's card
@@ -223,32 +223,26 @@ sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
   while a continuation is `pending` or `continuing`, or for a person without
   `drive.prompt`. Mid-turn it stays enabled and makes a `pending` continuation.
 - Command palette and `SessionContextMenu.svelte`: the same action.
-- The host list is the **Continue on another host** dialog
-  (`servers/ContinueOnHostDialog.svelte`), opened by the host icon of the action
-  row, the palette, and the session menu. It follows T3's `ThreadHandoffDialog`
-  (b365b19): a line that says what travels, the targets from a store as a radio
-  list with each reason under its host (the first open host is chosen), the
-  staying note, and Cancel and **Continue on <host>**. It does not list the
-  session's own host. The pick calls `sessionContinue` after the dialog closes;
-  a failure is a toast. Focus goes back to the composer. Mobile uses the sheet
-  `ContinueOnHost`.
-- The `continue-host` question card in `components/conversation/` follows T3's
-  `HandoffRequestCard`: the question "Continue on another host?", the agent's
-  reason, what travels, a host select with the agent's host chosen, the line
-  "Only someone who can send prompts in this session can continue it or
-  decline." for a person without `drive.prompt`, and Not now and Continue.
-- A notice above the composer, a prose callout with a title and a detail, as
-  T3's `ThreadHandoffBanner`: `pending` ("Continues on <host> after this turn",
-  "Sending a message keeps it here instead.", **Keep here**), `continuing`
-  ("Continuing on <host>…"), `failed` (caution, "Could not continue on <host>",
-  the short reason, **Try again** opens the host picker, **Dismiss**), and
-  `continued` ("This session continues on <host>", "Its next turn runs there.",
-  **Open on <host>** when this device reaches it, **Dismiss**). Desktop, web,
-  and mobile use the same words.
-- The answered `continue-host` card stays as one line, "Continue on another
-  host · Continued on <host>" or "Continue on another host · Stayed here": the
-  host records the answer (`question_answered`, with the chosen host's
-  `hostLabel`).
+- The host list is the Run on picker (`RunOnPicker.svelte`) in its `continue`
+  mode, opened from the host icon of the action row (the palette and the session
+  menu open it there too): the session's host marked current, then the targets
+  from a store, each that cannot take the session disabled with its reason. A
+  pick calls `sessionContinue`. The picker keeps its keyboard handling and gives
+  focus back to the composer. Mobile uses the draft's Environment screen in the
+  same mode.
+- The `continue-host` question card in `components/conversation/`.
+- A notice above the composer, as T3's `ThreadHandoffBanner` (b365b19): its
+  header is the title of the state, never a generic label such as "Note", with
+  a detail line under it. `pending` (info, "Continues on <host> after this
+  turn", "Sending a message keeps it here instead.", **Keep here**),
+  `continuing` (info, "Continuing on <host>…", no detail), `failed` (caution,
+  "Could not continue on <host>", the short reason, **Try again** opens the host
+  picker, **Dismiss**), and `continued` (note, "This session continues on
+  <host>", "Its next turn runs there.", **Open on <host>** when this device
+  reaches it, **Dismiss**). Desktop, web, and mobile use the same words.
+- The answered `continue-host` card stays as one line, "Continued on <host>" or
+  "Stayed here": the host records the answer (`question_answered`, with the
+  chosen host's `hostLabel`).
 - On `continued`, the tab follows the session to the target host.
 - The `sync` setup step on the setup card, with Retry on a failed turn.
 - State in `session-continuations.store.svelte.ts`, not in components.
