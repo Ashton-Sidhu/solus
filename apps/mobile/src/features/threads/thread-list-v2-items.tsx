@@ -1149,9 +1149,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         navigation.navigate("ThreadWorkspace", { environmentId: thread.environmentId, threadId: thread.id });
       }
       if (nativeEvent.event === "continue-on-host" && continueBlock === null) {
-        navigation.navigate("NewTaskEnvironment", {
-          continueOn: { environmentId: thread.environmentId, threadId: thread.id },
-        });
+        navigation.navigate("ContinueOnHost", { environmentId: thread.environmentId, threadId: thread.id });
       }
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);

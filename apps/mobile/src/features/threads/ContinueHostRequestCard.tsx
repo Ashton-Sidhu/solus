@@ -35,6 +35,7 @@ export function ContinueHostRequestCard(props: {
           type="monochrome"
         />
         <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
+          {gt("Continue on another host")} ·{" "}
           {answered.kind === "chosen"
             ? gt("Continued on {host}", { host: answered.label })
             : gt("Stayed here")}
@@ -52,22 +53,36 @@ function PendingContinueHostCard(props: Parameters<typeof ContinueHostRequestCar
   const gt = useGT();
   const { ask } = props;
   const [picked, setPicked] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<"continue" | "decline" | null>(null);
   const chosen = continueHostChoice(ask, picked);
-  const named = continueHostChoice(ask, null);
   const expired = props.question.expired !== undefined;
   const locked = props.responding || !props.mayDrive || expired;
+  const answer = (key: "continue" | "decline", answers: Record<string, string>) => {
+    setPressed(key);
+    props.onAnswer(answers);
+  };
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
-        <Text className="font-t3-bold text-base text-foreground">
-          {named ? gt("Continue on {host}?", { host: named.label }) : gt("Continue on another host?")}
+        <Text className="font-t3-bold text-base text-foreground">{gt("Continue on another host?")}</Text>
+        {ask.reason ? <Text className="font-sans text-sm text-foreground">{ask.reason}</Text> : null}
+        <Text className="font-sans text-xs text-foreground-muted">
+          {props.hasUnsentPrompts
+            ? gt("A message is still waiting to send from this device. Send or discard it first.")
+            : ask.targets.length === 0
+              ? gt("No other host can take this session.")
+              : gt(
+                  "The session takes its conversation and its code there, uncommitted changes included. Its next turn runs on that host.",
+                )}
         </Text>
-        {ask.reason ? (
-          <Text className="font-sans text-sm text-foreground-muted">{ask.reason}</Text>
-        ) : null}
       </View>
-      {named === null && ask.targets.length > 0 ? (
-        <SettingsSection>
+      {props.mayDrive ? null : (
+        <Text className="font-sans text-xs text-foreground-muted">
+          {gt("Only someone who can send prompts in this session can continue it or decline.")}
+        </Text>
+      )}
+      {ask.targets.length > 0 ? (
+        <SettingsSection title={gt("Host")}>
           {ask.targets.map((target, index) => (
             <ListChoiceRow
               key={target.hostId}
@@ -85,17 +100,18 @@ function PendingContinueHostCard(props: Parameters<typeof ContinueHostRequestCar
         label={gt("Continue")}
         tone="primary"
         fullWidth
-        loading={props.responding}
+        loading={props.responding && pressed === "continue"}
         disabled={locked || props.hasUnsentPrompts || chosen === null}
         onPress={() => {
-          if (chosen) props.onAnswer(continueHostAnswers({ status: "chosen", hostId: chosen.hostId }));
+          if (chosen) answer("continue", continueHostAnswers({ status: "chosen", hostId: chosen.hostId }));
         }}
       />
       <Button
         label={gt("Not now")}
         tone="text"
+        loading={props.responding && pressed === "decline"}
         disabled={locked}
-        onPress={() => props.onAnswer(continueHostAnswers({ status: "declined" }))}
+        onPress={() => answer("decline", continueHostAnswers({ status: "declined" }))}
       />
     </View>
   );

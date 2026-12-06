@@ -14,7 +14,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { solus } from "../../solus/runtime";
 import { sessionDetailAtom } from "../../solus/session-detail";
 import { useSessionContinuation } from "../../solus/session-continuation";
-import { MobileCallout } from "../../solus/UsageSettingsViews";
+import { cn } from "../../lib/cn";
 
 export function ContinueOnHostNotice({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   return threadRef ? <ThreadContinuation threadRef={threadRef} /> : null;
@@ -69,7 +69,6 @@ function ContinuationNotice(props: {
     if (failure !== null) Dialog.alert(failureTitle, failure);
   };
 
-  const kind = continuation.state === "failed" ? "caution" : continuation.state === "continued" ? "note" : "info";
   const failureReason =
     continuation.state === "failed"
       ? continuationFailureReason(continuation.reason, {
@@ -77,16 +76,20 @@ function ContinuationNotice(props: {
           provider: AGENT_LABELS[controller.run.provider],
         })
       : null;
-  const text =
+  const title =
     continuation.state === "pending"
-      ? gt("Continues on {host} after this turn.", { host })
+      ? gt("Continues on {host} after this turn", { host })
       : continuation.state === "continuing"
         ? gt("Continuing on {host}…", { host })
         : continuation.state === "continued"
-          ? gt("This session continues on {host}.", { host })
-          : failureReason
-            ? `${gt("Could not continue on {host}.", { host })} ${failureReason}`
-            : gt("Could not continue on {host}.", { host });
+          ? gt("This session continues on {host}", { host })
+          : gt("Could not continue on {host}", { host });
+  const detail =
+    continuation.state === "pending"
+      ? gt("Sending a message keeps it here instead.")
+      : continuation.state === "continued"
+        ? gt("Its next turn runs there.")
+        : failureReason;
   const dismiss = (
     <Button
       label={gt("Dismiss")}
@@ -96,35 +99,47 @@ function ContinuationNotice(props: {
       onPress={() => void run(() => controller.dismissContinuation(), gt("Could not dismiss"))}
     />
   );
-  const actions =
-    continuation.state === "pending" ? (
-      mayDrive ? (
+
+  return (
+    <View className="mx-3 mb-2 gap-2 rounded-xl border border-border-subtle bg-screen p-3">
+      <Text
+        className={cn(
+          "text-sm font-t3-bold",
+          continuation.state === "failed" ? "text-danger-foreground" : "text-foreground",
+        )}
+      >
+        {title}
+      </Text>
+      {detail === null ? null : <Text className="text-sm text-foreground-secondary">{detail}</Text>}
+      {continuation.state === "pending" && mayDrive ? (
         <Button
           label={gt("Keep here")}
           size="compact"
           loading={busy}
           onPress={() => void run(() => controller.keepHere(), gt("Could not keep it here"))}
         />
-      ) : null
-    ) : continuation.state === "continued" ? (
-      <>
-        {props.onOpen ? (
-          <Button label={gt("Open on {host}", { host })} size="compact" onPress={() => props.onOpen?.()} />
-        ) : null}
-        {mayDrive ? dismiss : null}
-      </>
-    ) : continuation.state === "failed" && mayDrive ? (
-      <>
-        <Button label={gt("Try again")} size="compact" onPress={() => navigation.navigate("NewTaskEnvironment", { continueOn: props.threadRef })} />
-        {dismiss}
-      </>
-    ) : null;
-
-  return (
-    <View className="mx-3 mb-2">
-      <MobileCallout kind={kind} actions={actions ?? undefined}>
-        <Text className="text-sm text-foreground">{text}</Text>
-      </MobileCallout>
+      ) : continuation.state === "continued" && (props.onOpen || mayDrive) ? (
+        <View className="flex-row gap-2">
+          {props.onOpen ? (
+            <Button
+              label={gt("Open on {host}", { host })}
+              size="compact"
+              icon="arrow.up.right"
+              onPress={() => props.onOpen?.()}
+            />
+          ) : null}
+          {mayDrive ? dismiss : null}
+        </View>
+      ) : continuation.state === "failed" && mayDrive ? (
+        <View className="flex-row gap-2">
+          <Button
+            label={gt("Try again")}
+            size="compact"
+            onPress={() => navigation.navigate("ContinueOnHost", props.threadRef)}
+          />
+          {dismiss}
+        </View>
+      ) : null}
     </View>
   );
 }

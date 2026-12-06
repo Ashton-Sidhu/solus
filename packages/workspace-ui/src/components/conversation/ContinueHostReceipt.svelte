@@ -15,10 +15,10 @@
   >
     {#if outcome.kind === "chosen"}
       <Check size={14} class="shrink-0" aria-hidden="true" />
-      <span class="min-w-0 truncate">Continued on {outcome.label}</span>
+      <span class="min-w-0 truncate">Continue on another host · Continued on {outcome.label}</span>
     {:else}
       <Minus size={14} class="shrink-0" aria-hidden="true" />
-      <span class="min-w-0 truncate">Stayed here</span>
+      <span class="min-w-0 truncate">Continue on another host · Stayed here</span>
     {/if}
   </p>
 {/if}

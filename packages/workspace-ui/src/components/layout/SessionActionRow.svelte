@@ -33,10 +33,11 @@
   import { openPromptStash, stashedPromptCount } from "../input/lib/prompt-stash.store.svelte";
   import { sessionComposerMode } from "../../contexts/sharing/resource-roles";
   import DiffSummaryCard from "../conversation/DiffSummaryCard.svelte";
-  import { continueOnHostAnchor, type SessionAction } from "./lib/session-actions";
+  import type { SessionAction } from "./lib/session-actions";
   import "./SessionActionRow.css";
   import { checkoutGit, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
+  import ContinueOnHostDialog from "../servers/ContinueOnHostDialog.svelte";
   import { isRunOnHostLocked } from "../servers/run-on";
   import { CONTINUE_ON_HOST_LABEL } from "../servers/lib/continue-on-host";
 
@@ -131,10 +132,6 @@
   let isActionListOpen = $state(false);
   let rootEl: HTMLDivElement | null = $state(null);
   const isContinuePickerOpen = $derived(session.continuations.pickerTabId === tabId);
-  function setContinuePickerOpen(next: boolean): void {
-    if (!next && isContinuePickerOpen) session.continuations.closePicker();
-  }
-  const continueAnchor = $derived(isContinuePickerOpen ? continueOnHostAnchor(rootEl) : null);
   const rowId = $props.id();
   const filesAnchorId = `${rowId}-files`;
 
@@ -332,16 +329,7 @@
 >
   <div class="relative mx-auto h-full max-w-(--solus-reading-max)">
     {#if sess && offersContinue}
-      <RunOnPicker
-        run={sess.run}
-        requesterId={tabId}
-        mode="continue"
-        variant="menu"
-        onRun={() => {}}
-        onDismiss={() => requestInputFocus({ tabId })}
-        anchor={continueAnchor}
-        bind:open={() => isContinuePickerOpen, setContinuePickerOpen}
-      />
+      <ContinueOnHostDialog {tabId} open={isContinuePickerOpen} onClose={() => session.continuations.closePicker()} />
     {/if}
     {#if isActionListOpen}
       <div class="pointer-events-auto absolute inset-x-0 bottom-0.5">

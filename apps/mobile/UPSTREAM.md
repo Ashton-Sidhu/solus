@@ -1286,43 +1286,52 @@ Ported from T3 Code PR #44775 at nightly `v0.1.14-nightly.20261130.5479`
 another host", never move or handoff, and the copy on the source host is not
 read-only.
 
-- **Host picker.** There is no sheet of its own: the entries open the
-  Environment screen that a draft uses to change its host
-  (`NewTaskEnvironmentPickerRouteScreen`, route `NewTaskEnvironment`), with
-  `continueOn: { environmentId, threadId }`. In that mode it lists the session's
-  host, checked, then the hosts from `sessionContinuationTargets` on the
-  session's host (`continuationTargetsQuery`, `continuePickerRows`), each one
-  that cannot take the session disabled with its reason ("Offline", "Not
-  reachable", "<Agent> not signed in", "<Agent> not installed") in the row's
-  muted line, with no connection details. A pick calls `sessionContinue`. T3's
-  project picker and link creation are not ported: a Solus target is a host
-  the source host already reaches, and the host restores the code.
+- **Host picker.** `ContinueOnHostSheet` is T3's `ThreadHandoffSheet`
+  (aligned with T3 Code `b365b194540eee2273ddbba6c08e6de89cd92b44`), on the
+  route `ContinueOnHost` with the options of upstream's `ThreadHandoff` route
+  (`sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 })`): `SheetHeader` on iOS,
+  the sheet `AppBar` on Android, a line that says what travels, the block reason
+  (pending, continuing, no `drive.prompt`, a message in this device's outbox),
+  then one row for each host from `sessionContinuationTargets` on the session's
+  host (`continuationTargetsQuery`, `continueTargetRows`), each that cannot take
+  the session disabled with its reason ("Offline", "Not reachable", "<Agent> not
+  signed in", "<Agent> not installed"). A tap calls `sessionContinue`; the row
+  reads "Continuing on <host>…" meanwhile, and a failure shows in the sheet.
+  Solus adds the staying note under the rows, from `stayingChangedFiles`. T3's
+  project picker, clone, and link creation are not ported: a Solus target is a
+  host the source host already reaches, and the host restores the code.
 - **Entry points.** The long-press menu of a session row
   (`continue-on-host`), the command palette (`continueOnHost`), and a Solus
   action in the thread header (plan decision 2; upstream has no header entry).
-  The header action and the sheet are disabled, with the reason, while a
-  continuation is pending or continuing, while a message waits in this
-  device's outbox, or for a person without `drive.prompt`. A row offers the
-  entry without opening the conversation; its sheet reads the continuation.
+  All open `ContinueOnHost`. The header action and the sheet are disabled, with
+  the reason, while a continuation is pending or continuing, while a message
+  waits in this device's outbox, or for a person without `drive.prompt`. A row
+  offers the entry without opening the conversation; its sheet reads the
+  continuation.
 - **Card.** `ContinueHostRequestCard` is T3's `HandoffRequestCard` for the
-  question kind `continue-host`. It opens with the agent's `chosenHostId`
-  chosen and answers with `respondQuestion` and `continueHostAnswers`. It shows
-  only its title ("Continue on <host>?" or "Continue on another host?"), the
-  agent's reason, the host list when no single host matched, and Continue and
-  Not now. An answered card stays in the transcript as one line, "Continued on
-  <host>" or "Stayed here" (`TranscriptModel` keeps its `answers`, which the
-  host records with the chosen host's label), as upstream's collapsed row does.
+  question kind `continue-host`. It shows the question "Continue on another
+  host?", the agent's reason, what travels (or the outbox line), the line
+  "Only someone who can send prompts in this session can continue it or
+  decline." for a person without `drive.prompt`, the **Host** list with the
+  agent's `chosenHostId` chosen (else the first open host), and Continue and
+  Not now, each with its own spinner. It answers with `respondQuestion` and
+  `continueHostAnswers`. An answered card stays in the transcript as one line,
+  "Continue on another host · Continued on <host>" or "Continue on another host
+  · Stayed here" (`TranscriptModel` keeps its `answers`, which the host records
+  with the chosen host's label), as upstream's collapsed row does.
 - **Notice.** `ContinueOnHostNotice` is T3's `ThreadHandoffCard`, above the
-  composer, drawn as the Solus prose callout (`MobileCallout`, the
-  `SOLUS_CALLOUT_COLORS` of desktop and web, no side bar) with one line, the
-  same words as desktop and web: pending (info, Keep here,
-  `sessionContinueCancel`), continuing (info, no step), failed (caution, the
-  short reason of `continuationFailureReason`, Try again opens the sheet, Dismiss
-  calls `sessionContinuationDismiss`), and continued (note). On
+  composer, with its card, a bold title, a detail line, and compact buttons; the
+  same words as desktop and web: pending ("Continues on <host> after this
+  turn", "Sending a message keeps it here instead.", Keep here,
+  `sessionContinueCancel`), continuing ("Continuing on <host>…"), failed (the
+  title in the danger colour, the short reason of `continuationFailureReason`,
+  Try again opens the sheet, Dismiss calls `sessionContinuationDismiss`), and
+  continued ("This session continues on <host>", "Its next turn runs there.").
+  Solus keeps "the copy here" writable, so it does not say read-only. On
   `continued` the screen follows the session: `SolusApp.followContinuation`
   resolves the target's installation id to this phone's host and calls
   `moveConversation` once for each continuation, and the route is replaced
-  with the thread on that host. Open on that host shows only when this phone
+  with the thread on that host. Open on <host> shows only when this phone
   reaches the target; else the notice has Dismiss alone.
 - **State.** `ConversationController.continuation` comes from the watch reply
   (`WatchSessionResult.continuation`) and each `session_continuation` event; the
