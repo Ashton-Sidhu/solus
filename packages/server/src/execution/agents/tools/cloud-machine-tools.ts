@@ -20,7 +20,6 @@ import {
   managedHostStopResponseSchema,
   uplinkErrorBodySchema,
   type CreateManagedHostRequest,
-  type DelegationScope,
   type DirectoryHost,
   type DirectoryResponse,
   type ManagedHostCatalog,
@@ -39,7 +38,8 @@ import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 
 export interface CloudMachineToolsDeps {
   reads: Pick<AccountReads, 'fetch'>
-  holders: () => Array<{ userId: string; scope: DelegationScope }>
+  people: () => Array<{ userId: string; organizations: Array<{ organizationId: string }> }>
+  owner: () => string | null
   thisHost: () => { hostId: string | null; installationId: string }
   listing?: { timeoutMs: number; pollMs: number }
   ssh: Pick<SshClient, 'run' | 'resolvesToThisMachine'>
@@ -56,25 +56,25 @@ export const DECLINED = 'The person declined. Do not ask again unless they ask y
 
 export interface CloudPerson {
   userId: string
-  scope: DelegationScope
+  tokenOrganizationId: string | null
   organizationId: string | null
 }
 
 function personOf(turnOrganizationId: string | null): CloudPerson | null {
   const principal = workspaceToolAuthority()
   if (!principal || !deps) return null
-  const held = deps.holders()
-  const holds = (userId: string, organizationId: string | null) => held.some((holder) => holder.userId === userId
-    && (organizationId === null ? holder.scope === 'personal' : holder.scope !== 'personal' && holder.scope.organizationId === organizationId))
+  const people = deps.people()
+  const holds = (userId: string, organizationId: string) => people.some((person) => person.userId === userId
+    && person.organizations.some((entry) => entry.organizationId === organizationId))
   if (principal.kind === 'org-member') {
     if (!holds(principal.userId, principal.organizationId)) return null
-    return { userId: principal.userId, scope: { organizationId: principal.organizationId }, organizationId: principal.organizationId }
+    return { userId: principal.userId, tokenOrganizationId: principal.organizationId, organizationId: principal.organizationId }
   }
   if (principal.kind !== 'owner') return null
-  const owner = held.find((holder) => holder.scope === 'personal')
+  const owner = deps.owner()
   if (!owner) return null
-  const scope: DelegationScope = turnOrganizationId && holds(owner.userId, turnOrganizationId) ? { organizationId: turnOrganizationId } : 'personal'
-  return { userId: owner.userId, scope, organizationId: turnOrganizationId }
+  const tokenOrganizationId = turnOrganizationId && holds(owner, turnOrganizationId) ? turnOrganizationId : null
+  return { userId: owner, tokenOrganizationId, organizationId: turnOrganizationId }
 }
 
 export const isCloudPersonOffered = (): boolean => personOf(null) !== null
@@ -132,7 +132,7 @@ export async function cloudRequest<T>(
     request.body = JSON.stringify(init.body)
     request.headers = { 'content-type': 'application/json' }
   }
-  const response = await deps.reads.fetch(person.userId, person.scope, path, request)
+  const response = await deps.reads.fetch(person.userId, person.tokenOrganizationId, path, request)
   if ('refused' in response) return { ok: false, status: null, text: response.refused === 'NO_DELEGATION' ? SIGN_IN : response.message }
   const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) {

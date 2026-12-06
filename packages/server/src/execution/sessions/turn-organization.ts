@@ -8,7 +8,7 @@ import { sessionIdOfThread } from '../../data/sessions/session-lineage'
 import { isChat } from '@solus/contracts/chat'
 import { parseUserKey } from '@solus/contracts/user'
 import { cloudAccountOf, hostKeyOf, hostUserKey, isHostUserKey } from '../../host/host-user'
-import { hostAccount } from '../../host/host-account'
+import { account } from '../../host/account'
 import { cloudOrganizationId, machineKind } from '../../host/machine-kind'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
@@ -24,7 +24,7 @@ const delegationRefusalSchema = z.object({
 
 export interface DelegationPort {
   actFor(input: { sessionId: string; userId: string; organizationId: string; admit: boolean; record?: AdmittedRecord }): Promise<void>
-  settledOrganizationsOf(userId: string): Promise<string[]>
+  presented(userId: string): Promise<void>
 }
 
 type AdmittedRecord = NonNullable<WorkspaceSessionAdmissionRequest['record']>
@@ -102,7 +102,7 @@ function cloudMachineRefusal(ctx: TurnAdmissionContext, principal: Principal): T
 
 function userStartingWork(principal: Principal): string | null {
   if (principal.kind === 'org-member') return principal.userId
-  return isHostOwner(principal) || principal.kind === 'system' ? hostAccount.accountId() : null
+  return isHostOwner(principal) || principal.kind === 'system' ? account.accountId() : null
 }
 
 async function sessionOrganization(ctx: TurnAdmissionContext, principal: Principal, deps: TurnOrganizationDeps): Promise<string | null> {
@@ -110,7 +110,8 @@ async function sessionOrganization(ctx: TurnAdmissionContext, principal: Princip
   const wanted = selected && selected !== LOCAL_ORGANIZATION_ID ? selected : cloudOrganizationId()
   const userId = userStartingWork(principal)
   if (!wanted || !userId || !deps.delegations) return null
-  return (await deps.delegations.settledOrganizationsOf(userId)).includes(wanted) ? wanted : null
+  await deps.delegations.presented(userId)
+  return account.organizationsOf(userId).includes(wanted) ? wanted : null
 }
 
 function accountActedFor(principal: Principal, deps: TurnOrganizationDeps, admit: boolean): string | null {

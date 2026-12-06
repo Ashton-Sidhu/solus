@@ -1,9 +1,9 @@
-import type { HostOwnerIdentity } from '@solus/contracts/uplink'
 import type { HostRegistrationRequest } from '@solus/contracts/uplink'
 import type { TokenVerdict } from '../admission/access-tokens'
 import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
 import { createLogger } from '../logger'
-import { delegateFromPresentedToken, type Delegations } from '../sync/delegations'
+import type { Delegations } from '../sync/delegations'
+import { account } from '../host/account'
 
 const log = createLogger('main', 'local-client')
 
@@ -12,7 +12,6 @@ export interface LocalClient {
   needsRegistration(): boolean
   register(request: HostRegistrationRequest): Promise<void>
   presentToken(token: string): Promise<void>
-  presentIdentity(owner: HostOwnerIdentity | null): void
   signedOut(): void
   onTokenWanted(listener: () => Promise<void> | void): () => void
 }
@@ -22,9 +21,7 @@ export interface LocalClientDeps {
   needsRegistration: () => boolean
   register: (request: HostRegistrationRequest) => Promise<void>
   verify: (token: string) => Promise<TokenVerdict>
-  delegations: () => Pick<Delegations, 'establish' | 'has' | 'forgetClient'> | null
-  onEstablished: () => void
-  onOwnerIdentity: (owner: HostOwnerIdentity | null) => void
+  delegations: () => Pick<Delegations, 'present'> | null
 }
 
 export class LocalClientDoor implements LocalClient {
@@ -53,21 +50,17 @@ export class LocalClientDoor implements LocalClient {
       log.info('local_client_token_rejected', { reason: verdict.reason })
       return
     }
-    const claims = verdict.claims
-    if (claims.act) {
+    if (verdict.claims.act) {
       log.info('local_client_token_rejected', { reason: 'delegated-token' })
       return
     }
-    await delegateFromPresentedToken(verdict, token, (subjectToken, scope) => delegations.establish(subjectToken, scope))
-    this.deps.onEstablished()
-  }
-
-  presentIdentity(owner: HostOwnerIdentity | null): void {
-    this.deps.onOwnerIdentity(owner)
+    await delegations.present(verdict, token)
   }
 
   signedOut(): void {
-    this.deps.delegations()?.forgetClient(SOLUS_CLIENT_IDS.desktop)
+    const ownerId = account.accountId()
+    const clientId = ownerId ? account.person(ownerId)?.clientId : undefined
+    if (ownerId && (clientId === null || clientId === SOLUS_CLIENT_IDS.desktop)) account.remove(ownerId)
   }
 
 
@@ -92,9 +85,8 @@ export class LocalClientDoor implements LocalClient {
   }
 
   standingChanged(ownerUserId: string | null): void {
-    const delegations = this.deps.delegations()
-    if (!ownerUserId || !delegations) return
-    if (delegations.has(ownerUserId, 'personal')) return
+    if (!ownerUserId || !this.deps.delegations()) return
+    if (account.person(ownerUserId)) return
     for (const listener of this.wantedListeners) void listener()
   }
 }

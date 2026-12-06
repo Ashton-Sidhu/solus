@@ -646,14 +646,11 @@ export const LINK_CODE_ENV = 'SOLUS_LINK_CODE'
 export const MACHINE_ADDRESS_ENV = 'SOLUS_MACHINE_ADDRESS'
 
 
-export const delegationScopeSchema = z.union([z.literal('personal'), z.object({ organizationId: z.string().min(1) })])
-export type DelegationScope = z.infer<typeof delegationScopeSchema>
-
 export const DELEGATION_TOKEN_TTL_SECONDS = 60 * 60
 
 export const hostDelegationTokenRequestSchema = z.object({
   userId: z.string().min(1),
-  scope: delegationScopeSchema,
+  organizationId: z.string().min(1).optional(),
   resource: z.string().min(1).refine(
     (resource) => resource === SOLUS_API_AUDIENCE || resource === ACCOUNT_AUDIENCE || hostIdOfAudience(resource) !== null,
     'The Solus API, the account plane, or one host.',
@@ -667,6 +664,27 @@ export const hostDelegationTokenResponseSchema = z.object({
   expires_in: z.number().int().positive(),
 })
 export type HostDelegationTokenResponse = z.infer<typeof hostDelegationTokenResponseSchema>
+
+export const hostDelegationOrganizationSchema = z.object({
+  organizationId: z.string().min(1),
+  name: z.string(),
+  role: organizationRoleSchema,
+})
+export type HostDelegationOrganization = z.infer<typeof hostDelegationOrganizationSchema>
+
+export const hostDelegationSchema = z.object({
+  userId: z.string().min(1),
+  clientId: z.string().min(1).nullable(),
+  displayName: z.string().nullable(),
+  email: z.string().nullable(),
+  organizations: z.array(hostDelegationOrganizationSchema),
+})
+export type HostDelegation = z.infer<typeof hostDelegationSchema>
+
+export const hostDelegationsResponseSchema = z.object({
+  delegations: z.array(hostDelegationSchema),
+})
+export type HostDelegationsResponse = z.infer<typeof hostDelegationsResponseSchema>
 
 export const delegationRefusalSchema = z.enum([
   'host_not_registered',

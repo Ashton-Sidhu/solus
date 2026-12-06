@@ -33,8 +33,7 @@ export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
     if (!registration?.apiUrl) throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'The Solus API is not available.')
     const separator = cloudScope.indexOf(':')
     const userId = cloudScope.slice(separator + 1)
-    const scope = cloudScope.startsWith('person:') ? 'personal' as const : { organizationId: userId }
-    const token = await this.delegations.accessToken(actorUserId, scope, { kind: 'api' })
+    const token = await this.delegations.accessToken(actorUserId, cloudScope.startsWith('person:') ? null : userId, { kind: 'api' })
     return this.fetchImpl(new URL(path, registration.apiUrl).toString(), {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),

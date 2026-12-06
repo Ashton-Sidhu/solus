@@ -89,9 +89,9 @@ export default cloudModeScenario('organization work: a cloud machine runs an org
   ctx.check('the machine is a cloud machine', standing.kind === 'cloud', standing.kind)
   ctx.check('it works for her organization', standing.organizations.some((entry) => entry.organizationId === lab), JSON.stringify(standing.organizations.map((entry) => entry.organizationId)))
   ctx.check('nobody owns it', standing.owner === null, JSON.stringify(standing.owner))
-  const held = await ctx.until(() => host.log().find((entry) => entry.msg === 'delegation_held' && entry.userId === persona.userId && entry.scope === `organization:${lab}`), (entry) => entry !== undefined, 15_000)
+  const held = await ctx.until(() => host.log().find((entry) => entry.msg === 'delegation_held' && entry.userId === persona.userId && entry.organizationId === lab), (entry) => entry !== undefined, 15_000)
   ctx.check('the machine holds her delegation for the organization', held !== undefined, JSON.stringify(host.log().filter((entry) => entry.msg?.startsWith('delegation_'))))
-  ctx.check('it made no personal delegation: a cloud machine has no owner', !host.log().some((entry) => entry.msg === 'delegation_held' && entry.scope === 'personal'))
+  ctx.check('it made no personal delegation: a cloud machine has no owner', !host.log().some((entry) => entry.msg === 'delegation_held' && !entry.organizationId))
 
   ctx.step('alice starts a new session; the mock agent creates a work')
   const seat = await outcomeOf(member.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-alice' }))

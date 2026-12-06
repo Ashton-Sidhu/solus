@@ -16,6 +16,8 @@ import {
   linkHostRequestSchema,
   hostAudience,
   type HostOrganizationsResponse,
+  type HostDelegationsResponse,
+  hostDelegationTokenRequestSchema,
   TOKEN_EXCHANGE_GRANT_TYPE,
   tokenAudiences,
   SOLUS_API_AUDIENCE,
@@ -92,8 +94,8 @@ type OrganizationMember = Extract<Persona, { kind: 'org-member' }>
 interface Delegation {
   hostId: string
   userId: string
-  scope: 'personal' | { organizationId: string }
   grantId: string
+  clientId: string | null
 }
 
 interface TokenAnswer {
@@ -107,6 +109,7 @@ type IssuerReply =
   | { keys: Array<JsonWebKey & { kid: string }> }
   | HostLinkResponse
   | HostOrganizationsResponse
+  | HostDelegationsResponse
   | TokenAnswer
   | EnrollHostResponse
   | LinkHostResponse
@@ -118,18 +121,10 @@ const tokenRequestSchema = z.discriminatedUnion('grant_type', [
     grant_type: z.literal(TOKEN_EXCHANGE_GRANT_TYPE),
     subject_token: z.string().min(1),
     subject_token_type: z.literal(ACCESS_TOKEN_TYPE),
-    organization_id: z.string().min(1).optional(),
-    delegation_scope: z.literal('personal').optional(),
   }),
   z.object({ grant_type: z.literal('client_credentials'), resource: z.literal(CONTROL_AUDIENCE) }),
 ])
-const delegationTokenRequestSchema = z.object({
-  userId: z.string().min(1),
-  scope: z.union([z.literal('personal'), z.object({ organizationId: z.string().min(1) })]),
-  resource: z.string().min(1),
-})
-const delegationKey = (hostId: string, userId: string, scope: Delegation['scope']): string =>
-  `${hostId}\u0000${userId}\u0000${scope === 'personal' ? 'personal' : scope.organizationId}`
+const delegationKey = (hostId: string, userId: string): string => `${hostId}\u0000${userId}`
 const clientAssertionSchema = z.object({ client_assertion_type: z.literal(CLIENT_ASSERTION_TYPE), client_assertion: z.string().min(1) })
 const assertionClaimsSchema = z.object({ iss: z.string().min(1), sub: z.string().min(1), exp: z.number() })
 const controlClaimsSchema = z.object({ aud: z.literal(CONTROL_AUDIENCE), host_id: z.string().min(1), host_generation: z.number(), exp: z.number() })
@@ -257,10 +252,10 @@ export class LabIssuer {
   }
 
   issueDelegatedToken(hostId: string, persona: OrganizationMember, grantId = `${persona.id}-grant`): string {
-    return this.signDelegated(hostId, persona, { organizationId: persona.organizationId }, grantId)
+    return this.signDelegated(hostId, persona, persona.organizationId, grantId)
   }
 
-  private signDelegated(hostId: string, persona: SignedInPersona, scope: Delegation['scope'], grantId: string): string {
+  private signDelegated(hostId: string, persona: SignedInPersona, organizationId: string | null, grantId: string): string {
     const nowSeconds = Math.floor(Date.now() / 1000)
     this.minted += 1
     const clientId = hostClientId(hostId)
@@ -277,9 +272,9 @@ export class LabIssuer {
       hostKind: 'api' as const,
       displayName: persona.displayName,
     }
-    if (scope === 'personal') return this.sign({ ...base, access: 'owner' })
+    if (!organizationId) return this.sign({ ...base, access: 'owner' })
     if (persona.kind !== 'org-member') throw new Error(`${persona.id} is in no organization`)
-    return this.sign({ ...base, access: 'org-member', organizationId: scope.organizationId, organizationRole: persona.organizationRole, teamIds: [...persona.teamIds] })
+    return this.sign({ ...base, access: 'org-member', organizationId, organizationRole: persona.organizationRole, teamIds: [...persona.teamIds] })
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -302,9 +297,9 @@ export class LabIssuer {
       sendJson(response, 200, this.standingOf(hostId))
       return
     }
-    const delegationTokenMatch = /^\/v1\/hosts\/([^/]+)\/delegation-token$/.exec(url.pathname)
-    if (delegationTokenMatch && request.method === 'POST') {
-      await this.handleDelegationToken(delegationTokenMatch[1]!, request, response)
+    const delegationMatch = /^\/v1\/hosts\/([^/]+)\/(delegations|delegation-token)$/.exec(url.pathname)
+    if (delegationMatch) {
+      await this.handleDelegation(delegationMatch[1]!, delegationMatch[2]!, request, response)
       return
     }
     if (url.pathname === '/api/auth/oauth2/token' && request.method === 'POST') {
@@ -398,46 +393,67 @@ export class LabIssuer {
     const subject = this.verified(form.subject_token)
     if (!subject || !tokenAudiences(subject).includes(hostAudience(client.hostId))) return refuse(400, 'invalid_grant', 'The subject token is not for this host.')
     if (subject.act || !subject.grant_id) return refuse(400, 'invalid_grant', 'The subject is not a person\'s token.')
-    const scope = form.delegation_scope === 'personal' && !form.organization_id ? 'personal' as const
-      : form.organization_id && !form.delegation_scope ? { organizationId: form.organization_id } : null
-    if (!scope) return refuse(400, 'invalid_request', 'Name one scope: an organization or personal.')
-    if (scope === 'personal' && subject.access !== 'owner') return refuse(400, 'invalid_grant', 'not_the_owner')
-    const delegation: Delegation = { hostId: client.hostId, userId: subject.sub, scope, grantId: subject.grant_id }
-    const checked = this.liveCheck(delegation)
+    const cloudOrganization = this.links.get(client.hostId)?.organizationId ?? null
+    if (!cloudOrganization && subject.access !== 'owner') return sendJson(response, 400, { error: 'invalid_grant', error_description: 'Only the owner of a personal host acts there.', solus_refusal: 'not_the_owner' })
+    const delegation: Delegation = { hostId: client.hostId, userId: subject.sub, grantId: subject.grant_id, clientId: subject.client_id ?? null }
+    const checked = this.liveCheck(delegation, cloudOrganization)
     if ('error' in checked) return sendJson(response, 400, checked)
-    this.delegations.set(delegationKey(delegation.hostId, delegation.userId, scope), delegation)
-    sendJson(response, 200, { access_token: this.signDelegated(client.hostId, checked.persona, scope, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS, issued_token_type: ACCESS_TOKEN_TYPE })
+    this.delegations.set(delegationKey(delegation.hostId, delegation.userId), delegation)
+    sendJson(response, 200, { access_token: this.signDelegated(client.hostId, checked.persona, cloudOrganization, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS, issued_token_type: ACCESS_TOKEN_TYPE })
   }
 
-  private async handleDelegationToken(hostId: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async handleDelegation(hostId: string, route: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (!this.controlCaller(hostId, request.headers.authorization)) return sendJson(response, 401, { error: 'invalid_host_credential' })
+    if (route === 'delegations' && request.method === 'GET') return sendJson(response, 200, this.delegationsOf(hostId))
+    if (route !== 'delegation-token' || request.method !== 'POST') return sendJson(response, 404, { error: 'not_found' })
     let body = ''
     for await (const chunk of request) body += chunk
-    const parsed = delegationTokenRequestSchema.safeParse(JSON.parse(body || 'null'))
+    const parsed = hostDelegationTokenRequestSchema.safeParse(JSON.parse(body || 'null'))
     if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
-    const { userId, scope, resource } = parsed.data
-    const delegation = this.delegations.get(delegationKey(hostId, userId, scope))
+    const { userId, resource } = parsed.data
+    const organizationId = parsed.data.organizationId ?? null
+    const delegation = this.delegations.get(delegationKey(hostId, userId))
     if (!delegation) return sendJson(response, 403, { error: 'no_delegation', solus_refusal: 'no_delegation' })
     if (resource !== SOLUS_API_AUDIENCE && resource !== ACCOUNT_AUDIENCE) return sendJson(response, 403, { error: 'host_not_reachable', solus_refusal: 'host_not_reachable' })
-    const checked = this.liveCheck(delegation)
+    const checked = this.liveCheck(delegation, organizationId)
     if ('error' in checked) {
-      this.delegations.delete(delegationKey(hostId, userId, scope))
+      if (checked.solus_refusal === 'no_delegation') this.delegations.delete(delegationKey(hostId, userId))
       return sendJson(response, 403, checked)
     }
-    sendJson(response, 200, { access_token: this.signDelegated(hostId, checked.persona, scope, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS })
+    sendJson(response, 200, { access_token: this.signDelegated(hostId, checked.persona, organizationId, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS })
   }
 
-  private liveCheck(delegation: Delegation): { persona: SignedInPersona } | { error: string; error_description: string; solus_refusal: string } {
+  private delegationsOf(hostId: string): HostDelegationsResponse {
+    const cloudOrganization = this.links.get(hostId)?.organizationId ?? null
+    const delegations = [...this.delegations.values()].flatMap((delegation) => {
+      if (delegation.hostId !== hostId) return []
+      const persona = this.personaOf(delegation.userId)
+      if (!persona) return []
+      const organizations = persona.kind === 'org-member' && (!cloudOrganization || cloudOrganization === persona.organizationId)
+        ? [{ organizationId: persona.organizationId, name: 'Lab', role: persona.organizationRole }]
+        : []
+      if (cloudOrganization && organizations.length === 0) return []
+      return [{ userId: delegation.userId, clientId: delegation.clientId, displayName: persona.displayName, email: null, organizations }]
+    })
+    return { delegations }
+  }
+
+  private personaOf(userId: string): SignedInPersona | null {
     const personas: readonly Persona[] = Object.values(PERSONAS)
-    const persona = personas.find((candidate): candidate is SignedInPersona => candidate.kind !== 'guest' && candidate.userId === delegation.userId)
-    if (!persona) return { error: 'invalid_grant', error_description: 'Unknown person.', solus_refusal: 'not_a_member' }
-    const scope = delegation.scope
-    if (scope !== 'personal') {
-      if (persona.kind !== 'org-member' || persona.organizationId !== scope.organizationId) return { error: 'invalid_grant', error_description: 'The person is not a member of the organization.', solus_refusal: 'not_a_member' }
-      const cloudOrganization = this.links.get(delegation.hostId)?.organizationId
-      if (cloudOrganization && cloudOrganization !== scope.organizationId) return { error: 'invalid_grant', error_description: 'The host does not work for the organization.', solus_refusal: 'host_not_in_organization' }
-      if (!cloudOrganization && persona.userId !== PERSONAS.alice.userId) return { error: 'invalid_grant', error_description: 'Only the owner of a personal host acts there.', solus_refusal: 'not_the_owner' }
+    return personas.find((candidate): candidate is SignedInPersona => candidate.kind !== 'guest' && candidate.userId === userId) ?? null
+  }
+
+  private liveCheck(delegation: Delegation, organizationId: string | null): { persona: SignedInPersona } | { error: string; error_description: string; solus_refusal: string } {
+    const persona = this.personaOf(delegation.userId)
+    if (!persona) return { error: 'invalid_grant', error_description: 'Unknown person.', solus_refusal: 'no_delegation' }
+    const cloudOrganization = this.links.get(delegation.hostId)?.organizationId
+    if (!cloudOrganization && persona.userId !== PERSONAS.alice.userId) return { error: 'invalid_grant', error_description: 'Only the owner of a personal host acts there.', solus_refusal: 'not_the_owner' }
+    if (!organizationId) {
+      if (cloudOrganization) return { error: 'invalid_grant', error_description: 'A cloud machine acts only in its organization.', solus_refusal: 'not_the_owner' }
+      return { persona }
     }
+    if (persona.kind !== 'org-member' || persona.organizationId !== organizationId) return { error: 'invalid_grant', error_description: 'The person is not a member of the organization.', solus_refusal: 'not_a_member' }
+    if (cloudOrganization && cloudOrganization !== organizationId) return { error: 'invalid_grant', error_description: 'The host does not work for the organization.', solus_refusal: 'host_not_in_organization' }
     return { persona }
   }
 

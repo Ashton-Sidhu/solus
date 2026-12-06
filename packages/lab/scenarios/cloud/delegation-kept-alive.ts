@@ -1,6 +1,6 @@
 import { decodeJwtClaims } from '@solus/client-core/oauth-session'
 import { z } from 'zod'
-import { cloudModeScenario } from '../../src/cloud-mode'
+import { cloudEndedDelegation, cloudModeScenario } from '../../src/cloud-mode'
 import { accountMcpServer, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
 import { localOwnerClient } from '../../src/cloud-sign-in'
 
@@ -17,7 +17,7 @@ export default cloudModeScenario('delegation kept alive: a second client on a tr
   const accountToken = await desktop.oauth.accessToken({ kind: 'account' })
   const claims = accountToken ? decodeJwtClaims(accountToken, accessClaimsSchema) : null
   ctx.check('the cloud\'s account tokens live the stack\'s life (development only)', claims !== null && claims.exp - claims.iat === ctx.stack.accessTokenTtlSeconds, claims ? `${claims.exp - claims.iat} s` : 'none')
-  const heldBy = () => host.log().filter((entry) => entry.msg === 'delegation_held' && entry.userId === persona.userId && entry.scope === 'personal').map((entry) => entry.grantId)
+  const heldBy = () => host.log().filter((entry) => entry.msg === 'delegation_held' && entry.userId === persona.userId && !entry.organizationId).map((entry) => entry.grantId)
   const desktopGrant = heldBy()[0]
 
   ctx.step('alice\'s mobile client reaches the host on its trusted local route and presents its host token')
@@ -47,9 +47,9 @@ export default cloudModeScenario('delegation kept alive: a second client on a tr
     await trusted.rpc('agentProfilePull').catch(() => undefined)
     return host.log().find((entry) => entry.msg === 'delegation_revoked' && entry.userId === persona.userId)
   }, (entry) => entry !== undefined, tokenLifeMs + 30_000)
-  const refused = host.log().find((entry) => entry.msg === 'delegation_refused' && entry.userId === persona.userId)
-  ctx.check('the refresh is refused as GRANT_REVOKED', refused?.code === 'GRANT_REVOKED', JSON.stringify(refused))
-  ctx.check('the host forgets the delegation', revoked?.scope === 'personal', JSON.stringify(revoked))
+  const refused = host.log().find((entry) => cloudEndedDelegation(entry, persona.userId))
+  ctx.check('the refresh is refused as GRANT_REVOKED, or the delegation list leaves her out', refused !== undefined, JSON.stringify(refused))
+  ctx.check('the host forgets the delegation', revoked?.left === true, JSON.stringify(revoked))
   ctx.check('within one access-token life of the sign-out', Date.now() - signedOutAt <= tokenLifeMs, `${Math.round((Date.now() - signedOutAt) / 1000)} s of ${ctx.stack.accessTokenTtlSeconds} s`)
   const gone = await trusted.rpc('agentProfilePull').then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
   ctx.check('with no delegation, an account read fails', gone !== 'ok', gone)

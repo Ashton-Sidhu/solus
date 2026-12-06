@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { FetchLike } from '../admission/access-tokens'
-import { DelegationError, type DelegationScope, type Delegations } from '../sync/delegations'
+import { DelegationError, type Delegations } from '../sync/delegations'
+import { cloudOrganizationId } from '../host/machine-kind'
 
 
 export type AccountReadRefusalCode =
@@ -15,7 +16,7 @@ export interface AccountReadRefusal {
 
 export interface AccountReadsDeps {
   origin: () => string | null
-  delegations: () => Pick<Delegations, 'holders' | 'accessToken'> | null
+  delegations: () => Pick<Delegations, 'accessToken'> | null
   ownToken?: (userId: string) => string | null
   fetchImpl?: FetchLike
 }
@@ -62,11 +63,11 @@ function ownTokenClaimsOf(token: string): z.infer<typeof ownTokenClaimsSchema> |
 export class AccountReads {
   constructor(private readonly deps: AccountReadsDeps) {}
 
-  async fetch(userId: string, scope: DelegationScope | null, path: string, init: RequestInit = {}): Promise<Response | AccountReadRefusal> {
+  async fetch(userId: string, organizationId: string | null, path: string, init: RequestInit = {}): Promise<Response | AccountReadRefusal> {
     const origin = this.deps.origin()
     if (!origin) return NOT_LINKED
     const own = this.deps.ownToken?.(userId)
-    const bearer = own ? { token: own } : await this.delegatedToken(userId, scope)
+    const bearer = own ? { token: own } : await this.delegatedToken(userId, organizationId ?? cloudOrganizationId())
     if ('refused' in bearer) return bearer
     const headers = new Headers(init.headers)
     headers.set('authorization', `Bearer ${bearer.token}`)
@@ -82,13 +83,11 @@ export class AccountReads {
     }
   }
 
-  private async delegatedToken(userId: string, scope: DelegationScope | null): Promise<{ token: string } | AccountReadRefusal> {
+  private async delegatedToken(userId: string, organizationId: string | null): Promise<{ token: string } | AccountReadRefusal> {
     const delegations = this.deps.delegations()
     if (!delegations) return NOT_LINKED
-    const held = scope ?? scopeFor(delegations, userId)
-    if (!held) return { refused: 'NO_DELEGATION', message: 'Reconnect to your host to authorize your account connections.' }
     try {
-      return { token: await delegations.accessToken(userId, held, { kind: 'account' }) }
+      return { token: await delegations.accessToken(userId, organizationId, { kind: 'account' }) }
     } catch (error) {
       if (error instanceof DelegationError && error.code === 'ORGANIZATION_API_UNAVAILABLE') return { refused: 'UNREACHABLE', message: error.message }
       return { refused: 'NO_DELEGATION', message: error instanceof Error ? error.message : String(error) }
@@ -99,11 +98,6 @@ export class AccountReads {
     const origin = this.deps.origin()
     return origin ? new URL('/connections', origin).toString() : null
   }
-}
-
-function scopeFor(delegations: Pick<Delegations, 'holders'>, userId: string): DelegationScope | null {
-  const held = delegations.holders().filter((holder) => holder.userId === userId)
-  return held.find((holder) => holder.scope === 'personal')?.scope ?? held[0]?.scope ?? null
 }
 
 

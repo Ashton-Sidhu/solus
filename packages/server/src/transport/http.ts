@@ -32,7 +32,7 @@ import { registerSessionRepositoryRoutes, type SessionRepositoryRoutes } from '.
 import { registerSessionBundleRoute } from './session-bundle-route'
 import { SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../sync/sessions/session-bundle-transfers'
 import type { SessionBundleReceipts } from '../sync/sessions/session-bundle-receipts'
-import { delegateFromPresentedToken, type DelegationScope } from '../sync/delegations'
+import type { PresentToken } from '../sync/delegations'
 import { createTokenBucketRateLimiter } from './rate-limit'
 import { filePathsToAttachments } from './attachment-utils'
 import { createLogger } from '../logger'
@@ -79,7 +79,7 @@ export interface HttpServerOptions {
   enableTailscaleServe?: (port: number) => Promise<{ url: string | null }>
   isApiMode?: boolean
   verifyAccessToken?: (token: string) => Promise<TokenVerdict>
-  establishDelegation?: (subjectToken: string, scope: DelegationScope) => Promise<void>
+  presentToken?: PresentToken
   resolveShareSecret?: (secret: string) => Promise<ResolvedLinkShare | null>
   shareLinks?: ShareLinkResolver
   runner?: RunnerDeliveryIntake
@@ -177,13 +177,13 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
       || pathname.startsWith(SESSION_BUNDLE_ROUTE_PREFIX)
     return offered ? next() : c.notFound()
   })
-  const establishDelegation = opts.establishDelegation
+  const presentToken = opts.presentToken
   const doors = createDoors({
     place: opts.isApiMode ? 'api' : 'host',
     pairingDisabled,
     verifyAccessToken: opts.verifyAccessToken,
     resolveShareSecret: opts.resolveShareSecret,
-    onPersonToken: establishDelegation ? (verdict, token) => void delegateFromPresentedToken(verdict, token, establishDelegation) : undefined,
+    onPersonToken: presentToken ? (verdict, token) => void presentToken(verdict, token) : undefined,
   })
   let solusApiRouter: SolusApiRouter | null = null
   if (opts.solusApi) {

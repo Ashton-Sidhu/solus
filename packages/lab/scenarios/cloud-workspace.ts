@@ -28,7 +28,7 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, t
 
 function runnerActsForSomeone(runner: LabHost): boolean {
   const logFile = join(runner.dataDir, 'dev.log')
-  return existsSync(logFile) && readFileSync(logFile, 'utf8').split('\n').some((line) => line.includes('"msg":"delegation_held"') && line.includes(`"scope":"organization:${ORGANIZATION_ID}"`))
+  return existsSync(logFile) && readFileSync(logFile, 'utf8').split('\n').some((line) => line.includes('"msg":"delegation_held"') && line.includes(`"organizationId":"${ORGANIZATION_ID}"`))
 }
 
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {

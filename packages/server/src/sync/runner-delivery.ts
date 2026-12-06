@@ -17,7 +17,7 @@ import { getSessionRecord, isOrganizationWork, onSessionRecordChanged } from '..
 import { isChat } from '@solus/contracts/chat'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import type { FetchLike } from '../admission/access-tokens'
-import { DelegationError, type DelegationScope } from './delegations'
+import { DelegationError } from './delegations'
 import { personOfMirrorScope } from '../data/sessions/mirror-scope'
 import { RUNNER_BATCH_BYTES, RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, runnerDeliverResponseSchema, unknownKindError, type DeliveryKind, type RunnerDeliverRequest } from './runner-protocol'
 
@@ -27,7 +27,7 @@ const log = createLogger('main', 'runner-delivery')
 
 
 export interface DeliveryDelegations {
-  accessToken(userId: string, scope: DelegationScope, resource: { kind: 'api' }): Promise<string>
+  accessToken(userId: string, organizationId: string | null, resource: { kind: 'api' }): Promise<string>
 }
 
 export interface RunnerDeliveryDeps {
@@ -205,9 +205,9 @@ export class RunnerDelivery {
   private async tokenFor(destination: DeliveryDestination): Promise<TokenOutcome> {
     const actor = destination.actorUserId || this.deps.owner()
     if (!actor) return this.wait(destination, 'nobody to deliver as yet')
-    const scope: DelegationScope = personOfMirrorScope(destination.organizationId) ? 'personal' : { organizationId: destination.organizationId }
+    const organizationId = personOfMirrorScope(destination.organizationId) ? null : destination.organizationId
     try {
-      const token = await this.deps.delegations.accessToken(actor, scope, { kind: 'api' })
+      const token = await this.deps.delegations.accessToken(actor, organizationId, { kind: 'api' })
       this.waiting.delete(keyOf(destination))
       return { kind: 'ok', token }
     } catch (error) {

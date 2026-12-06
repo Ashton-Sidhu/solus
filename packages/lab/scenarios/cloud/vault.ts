@@ -56,7 +56,7 @@ async function signInOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudH
   ctx.defer('alice closes her socket', async () => owner.close())
   const dialed = await owner.connect()
   if (!dialed.ok) throw new Error(`alice could not dial the host: ${JSON.stringify(dialed)}`)
-  const held = await ctx.until(() => host.log().some((entry) => entry.msg === 'delegation_held' && entry.userId === alice.persona.userId && entry.scope === 'personal'), (yes) => yes, 20_000)
+  const held = await ctx.until(() => host.log().some((entry) => entry.msg === 'delegation_held' && entry.userId === alice.persona.userId && !entry.organizationId), (yes) => yes, 20_000)
   if (!held) throw new Error('The host made no personal delegation for alice')
   return { hostId, owner }
 }

@@ -2,7 +2,6 @@ import type { SolusApiClient } from '@solus/contracts/solus-api/client'
 import type { WorkspaceSession, WorkspaceTranscriptPart } from '@solus/contracts/solus-api/schemas'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { SessionMeta } from '@solus/contracts/types'
-import type { DelegationScope } from '@solus/contracts/uplink'
 import type { Principal } from '../../admission/principal'
 import { createLogger } from '../../logger'
 import type { RemoteHost } from './remote-hosts'
@@ -22,18 +21,17 @@ export interface OrganizationApi {
 
 export function organizationApisOf(
   principal: Principal | null,
-  holders: readonly { userId: string; scope: DelegationScope }[],
-  clientOf: (userId: string, scope: DelegationScope) => SolusApiClient,
+  people: readonly { userId: string; organizations: readonly { organizationId: string }[] }[],
+  ownerId: string | null,
+  clientOf: (userId: string, organizationId: string) => SolusApiClient,
 ): OrganizationApi[] {
   const owner = !principal || principal.kind === 'owner'
-  const ownerId = owner ? holders.find((holder) => holder.scope === 'personal')?.userId : undefined
-  return holders.flatMap((holder) => {
-    if (holder.scope === 'personal') return []
+  return people.flatMap((person) => person.organizations.flatMap(({ organizationId }) => {
     const reads = owner
-      ? holder.userId === ownerId
-      : principal.kind === 'org-member' && holder.userId === principal.userId && holder.scope.organizationId === principal.organizationId
-    return reads ? [{ organizationId: holder.scope.organizationId, client: clientOf(holder.userId, holder.scope) }] : []
-  })
+      ? person.userId === ownerId
+      : principal.kind === 'org-member' && person.userId === principal.userId && organizationId === principal.organizationId
+    return reads ? [{ organizationId, client: clientOf(person.userId, organizationId) }] : []
+  }))
 }
 
 const TRANSCRIPT_PAGE_LIMIT = 50

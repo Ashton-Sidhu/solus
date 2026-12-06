@@ -1,6 +1,6 @@
 import { userInfo } from 'os'
 import { parseUserKey, userKey, type User, type UserId } from '@solus/contracts/user'
-import { hostAccount } from './host-account'
+import { account } from './account'
 import type { HostUserSettings } from './settings'
 
 
@@ -23,10 +23,10 @@ export function hostUserId(): UserId | null {
 export function hostUser(): User | null {
   const id = hostUserId()
   if (!id || !current) return null
-  const account = hostAccount.current()
-  if (account.kind === 'signed-out') return { id, displayName: localDisplayName() }
-  const user: User = { id, displayName: account.displayName ?? account.email ?? localDisplayName() }
-  if (account.email) user.email = account.email
+  const state = account.current()
+  if (state.kind === 'signed-out') return { id, displayName: localDisplayName() }
+  const user: User = { id, displayName: state.displayName ?? state.email ?? localDisplayName() }
+  if (state.email) user.email = state.email
   return user
 }
 
@@ -48,13 +48,13 @@ function localDisplayName(): string {
 }
 
 export function cloudAccountOf(key: string): string | null {
-  if (isHostUserKey(key)) return hostAccount.accountId()
+  if (isHostUserKey(key)) return account.accountId()
   const id = parseUserKey(key)
   return id.kind === 'account' ? id.accountId : null
 }
 
 export function hostKeyOf(key: string): string {
-  return key === hostAccount.accountId() ? hostUserKey() : key
+  return key === account.accountId() ? hostUserKey() : key
 }
 
 export function keyForReader(key: string, isOwnerReading: boolean): string {
@@ -66,6 +66,6 @@ export function cloudKeyOf(key: string): string {
 }
 
 export function cloudUserIdOf(id: UserId): UserId {
-  const accountId = isHostUserKey(userKey(id)) ? hostAccount.accountId() : null
+  const accountId = isHostUserKey(userKey(id)) ? account.accountId() : null
   return accountId ? { kind: 'account', accountId } : id
 }

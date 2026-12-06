@@ -12,7 +12,8 @@ const hostLogEntrySchema = z.object({
   msg: z.string().optional(),
   level: z.string().optional(),
   userId: z.string().optional(),
-  scope: z.string().optional(),
+  organizationId: z.string().nullable().optional(),
+  left: z.boolean().optional(),
   grantId: z.string().optional(),
   code: z.string().optional(),
   hostId: z.string().optional(),
@@ -21,6 +22,9 @@ const hostLogEntrySchema = z.object({
   sourceHostId: z.string().nullable().optional(),
 })
 export type HostLogEntry = z.infer<typeof hostLogEntrySchema>
+
+export const cloudEndedDelegation = (entry: HostLogEntry, userId: string): boolean =>
+  entry.userId === userId && ((entry.msg === 'delegation_refused' && entry.code === 'GRANT_REVOKED') || entry.msg === 'delegation_unlisted')
 
 export interface CloudHost extends LabHost {
   log(): HostLogEntry[]

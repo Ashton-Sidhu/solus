@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cloudModeScenario } from '../../src/cloud-mode'
+import { cloudEndedDelegation, cloudModeScenario } from '../../src/cloud-mode'
 import { accountApi, accountMcpServer, localRpc, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
 import { hostClient } from '../../src/cloud-sign-in'
 
@@ -41,9 +41,9 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
     await localRpc(host, persona, 'agentProfilePull').catch(() => undefined)
     return host.log().find((entry) => entry.msg === 'delegation_revoked' && entry.userId === persona.userId)
   }, (entry) => entry !== undefined, tokenLifeMs + 30_000)
-  const refused = host.log().find((entry) => entry.msg === 'delegation_refused' && entry.userId === persona.userId)
-  ctx.check('the refresh is refused as GRANT_REVOKED', refused?.code === 'GRANT_REVOKED', JSON.stringify(refused))
-  ctx.check('the host forgets her delegation', revoked !== undefined && revoked.scope === 'personal', JSON.stringify(revoked))
+  const refused = host.log().find((entry) => cloudEndedDelegation(entry, persona.userId))
+  ctx.check('the refresh is refused as GRANT_REVOKED, or the delegation list leaves her out', refused !== undefined, JSON.stringify(refused))
+  ctx.check('the host forgets her delegation', revoked?.left === true, JSON.stringify(revoked))
   ctx.check('within one access-token life of the sign-out', Date.now() - signedOutAt <= tokenLifeMs, `${Math.round((Date.now() - signedOutAt) / 1000)} s of ${ctx.stack.accessTokenTtlSeconds} s`)
   const noToken = await localRpc(host, persona, 'agentProfilePull').then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
   ctx.check('the host now has no way to read her account', noToken.includes('Sign in again'), noToken)

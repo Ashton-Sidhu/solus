@@ -18,7 +18,7 @@ const log = createLogger('orchestration', 'remote-hosts.ts')
 
 export interface ReachActor {
   userId: string
-  scope: 'personal' | { organizationId: string }
+  organizationId: string | null
 }
 
 export interface ReachRequest {
@@ -27,7 +27,7 @@ export interface ReachRequest {
 }
 
 export function reachOfPrincipal(principal: Principal, ownerReach: () => ReachRequest): ReachRequest | null {
-  if (principal.kind === 'org-member') return { account: { userId: principal.userId, scope: { organizationId: principal.organizationId } }, isOwner: false }
+  if (principal.kind === 'org-member') return { account: { userId: principal.userId, organizationId: principal.organizationId }, isOwner: false }
   return principal.kind === 'owner' ? ownerReach() : null
 }
 
@@ -217,7 +217,7 @@ export class RemoteHosts {
     }
     const self = this.selfHostId()
     const identities = new Map([...this.introduced.list().hosts, ...this.pairings.snapshot().hosts.map(({ listing }) => listing)].map((host) => [host.installationId, host.identityKey]))
-    const scopeKey = actor.scope === 'personal' ? 'personal' : actor.scope.organizationId
+    const scopeKey = actor.organizationId ?? 'personal'
     const now = Date.now()
     return directory.flatMap((host): HostTarget[] => {
       const found = nearby.find((server) => server.installationId === host.installationId)
@@ -236,7 +236,7 @@ export class RemoteHosts {
         connectionKey: `account:${actor.userId}:${scopeKey}:${host.hostId}`,
         credential: () => reach.accessToken(host.hostId),
       }
-      if (actor.scope !== 'personal') target.organizationId = actor.scope.organizationId
+      if (actor.organizationId) target.organizationId = actor.organizationId
       return [target]
     })
   }

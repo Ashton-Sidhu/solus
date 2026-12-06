@@ -29,7 +29,7 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, t
 function delegationsHeld(runner: LabHost, since = ''): number {
   const logFile = join(runner.dataDir, 'dev.log')
   if (!existsSync(logFile)) return 0
-  return readFileSync(logFile, 'utf8').split('\n').filter((line) => line.includes('"msg":"delegation_held"') && line.includes(`"scope":"organization:${ORGANIZATION_ID}"`) && line.slice(7, 31) >= since).length
+  return readFileSync(logFile, 'utf8').split('\n').filter((line) => line.includes('"msg":"delegation_held"') && line.includes(`"organizationId":"${ORGANIZATION_ID}"`) && line.slice(7, 31) >= since).length
 }
 
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {

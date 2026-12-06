@@ -3,7 +3,7 @@ import { attributionSchema, parseUserKey, userKey, type Attribution, type User }
 import { z } from 'zod'
 import { getDb } from '../db'
 import type { Db } from '../db/database'
-import { hostAccount } from '../host/host-account'
+import { account } from '../host/account'
 import { currentHostUser, hostUser, hostUserKey, isHostUserKey } from '../host/host-user'
 import { sessionOwner } from './links/resource-links'
 
@@ -34,7 +34,7 @@ export function userOfStoredKey(key: string, displayName: string): User {
 
 export function followHostUser(attribution: Attribution): Attribution {
   const settings = currentHostUser()
-  if (!settings || hostAccount.current().kind === 'signed-out') return attribution
+  if (!settings || account.current().kind === 'signed-out') return attribution
   const follow = (user: User): User => user.id.kind === 'local' && user.id.localId === settings.localId ? hostUser() ?? user : user
   if (attribution.kind === 'user') return { kind: 'user', user: follow(attribution.user) }
   if ((attribution.kind === 'agent' || attribution.kind === 'automation') && attribution.for) return { ...attribution, for: follow(attribution.for) }

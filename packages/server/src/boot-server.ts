@@ -70,7 +70,7 @@ import { sweepExpiredReceipts } from './data/receipts/operation-receipts'
 import { mirrorWebhook, mirrorWebhookDelivery } from './sync/mirror/webhook-mirror'
 import { RunnerDelivery } from './sync/runner-delivery'
 import { unattendedOrganizationRefusal, type TurnOrganizationDeps } from './execution/sessions/turn-organization'
-import { Delegations, type DelegationScope } from './sync/delegations'
+import { Delegations, presentable, type PresentToken } from './sync/delegations'
 import { remoteWorkspaceOperations } from './sync/remote-operations'
 import { applyRunnerDelivery } from './sync/runner-intake'
 import { insightsEligible, useInsightsPolicy } from './sync/mirror/insight-mirror'
@@ -171,7 +171,7 @@ import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
 import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecretFiles, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
 import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
-import { hostAccount, type HeldAccount } from './host/host-account'
+import { account } from './host/account'
 import { parseUserKey } from '@solus/contracts/user'
 import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
 import { MemberFolders, useMemberFolders } from './host/member-folders'
@@ -954,13 +954,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const appRepositories = new AppRepositories()
   const apps = new Apps({ gateway: integrationGateway, integrations, connections: hostConnections, storage: appStorage, runners: appRunners, repositories: appRepositories, builder: appBuilder, files: appFiles })
   const appRuntimeImage = () => process.env.SOLUS_APPS_RUNTIME_IMAGE || `ghcr.io/ashton-sidhu/solus-apps-runtime:${packageJson.version}`
-  const ownerAccountId = () => delegations?.holders().find((holder) => holder.scope === 'personal')?.userId ?? null
   const cloudApps = new SolusCloudApps({
-    isSignedIn: () => ownerAccountId() !== null,
+    isSignedIn: () => account.accountId() !== null,
     request: async (path, init) => {
-      const userId = ownerAccountId()
+      const userId = account.accountId()
       if (!userId) return { refused: 'NO_DELEGATION', message: 'Sign in to Solus on the host of the app.' }
-      return accountReadsOfServer.fetch(userId, 'personal', path, { method: init.method, body: init.body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(120_000) })
+      return accountReadsOfServer.fetch(userId, null, path, { method: init.method, body: init.body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(120_000) })
     },
   })
   const tunnelOrigin = (): string | null => {
@@ -1077,20 +1076,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sharedProjects = new SharedProjects({
     reads: accountReadsOfServer,
     owner: () => {
-      const userId = hostAccount.accountId()
-      return userId ? { userId, organizationIds: hostAccount.organizationIds() } : null
+      const userId = account.accountId()
+      return userId ? { userId, organizationIds: account.organizationsOf(userId) } : null
     },
-    scopeFor: ({ userId, organizationId }) => delegations?.holders()
-      .find((holder) => holder.userId === userId && holder.scope !== 'personal' && holder.scope.organizationId === organizationId)?.scope ?? null,
     now: Date.now,
   })
   registerSharedProjectHandlers(server, sharedProjects)
   usePersonSettingsAccount({
     userFor: (personKey) => {
       const id = parseUserKey(personKey)
-      const userId = isHostUserKey(personKey) ? hostAccount.accountId() : id.kind === 'account' ? id.accountId : null
+      const userId = isHostUserKey(personKey) ? account.accountId() : id.kind === 'account' ? id.accountId : null
       if (!userId) return null
-      const holdsToken = presentedTokens?.tokenFor(userId) != null || delegations?.holders().some((holder) => holder.userId === userId) === true
+      const holdsToken = presentedTokens?.tokenFor(userId) != null || account.person(userId) !== null
       return holdsToken ? userId : null
     },
     read: (userId) => accountReadsOfServer.fetch(userId, null, ACCOUNT_SETTINGS_PATH),
@@ -1141,13 +1138,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       : { organizationId: cloudOrganizationId() ?? LOCAL_ORGANIZATION_ID, ownerKey: hostUserKey() },
     account: {
       reads: accountReadsOfServer,
-      userFor: (target) => target.kind === 'member' ? target.userId : hostAccount.accountId(),
+      userFor: (target) => target.kind === 'member' ? target.userId : account.accountId(),
       reconcile: (owner, cloudConnections) => integrationConnections.reconcile(owner, cloudConnections).then(() => undefined),
     },
   })
   registerSeatHandlers(server, { seats, connector: seatConnector, profiles, agentAuth, providerInstancesChanged: broadcastProviderInstancesChanged })
   const memberProfileTarget = (userId: string): AgentProfileTarget | null => {
-    const organizationId = delegations?.organizationsOf(userId)[0]
+    const organizationId = account.organizationsOf(userId)[0]
     return organizationId ? { kind: 'member', userId, organizationId } : null
   }
   const integrationCatalog = new IntegrationCatalog()
@@ -1211,22 +1208,20 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     register: async (request) => { await registrar.register(request) },
     verify: (token) => verifyHostAccessToken(token),
     delegations: () => apiMode ? null : delegations,
-    onEstablished: () => runnerDelivery?.retryWaiting(),
-    onOwnerIdentity: (owner) => { if (owner) hostAccount.identityKnown(owner) },
   })
   const accountReach = (actor: ReachActor): AccountReach | null => {
     const held = delegations
     if (apiMode || !held) return null
     return {
       hosts: async () => {
-        const response = await accountReadsOfServer.fetch(actor.userId, actor.scope, '/v1/hosts')
+        const response = await accountReadsOfServer.fetch(actor.userId, actor.organizationId, '/v1/hosts')
         if ('refused' in response || !response.ok) return null
         const parsed = directoryResponseSchema.safeParse(await response.json().catch(() => null))
         return parsed.success ? parsed.data.hosts : null
       },
       accessToken: async (hostId) => {
         try {
-          return await held.accessToken(actor.userId, actor.scope, { kind: 'host', hostId })
+          return await held.accessToken(actor.userId, actor.organizationId, { kind: 'host', hostId })
         } catch (error) {
           log.info('host_reach_token_unavailable', { hostId, error: error instanceof Error ? error.message : String(error) })
           return null
@@ -1235,8 +1230,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   }
   const ownerReach = (): ReachRequest => {
-    const owner = delegations?.holders().find((holder) => holder.scope === 'personal')
-    return { account: owner ? { userId: owner.userId, scope: 'personal' } : null, isOwner: true }
+    const owner = account.accountId()
+    return { account: owner ? { userId: owner, organizationId: null } : null, isOwner: true }
   }
   const reachOf = (principal: Principal): ReachRequest | null => reachOfPrincipal(principal, ownerReach)
   const reachingPrincipal = (caller: ReachCaller): Principal | null => {
@@ -1251,7 +1246,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   setHostPairingTools(hostPairings)
   setCloudMachineTools({
     reads: accountReadsOfServer,
-    holders: () => apiMode ? [] : delegations?.holders() ?? [],
+    people: () => apiMode ? [] : account.everyone(),
+    owner: () => account.accountId(),
     thisHost: () => ({ hostId: registrar.current()?.hostId ?? null, installationId: getInstallationId() }),
     ssh,
     accountOrigin: () => hostOrganizationsDeps.registration()?.directoryUrl ?? null,
@@ -1341,7 +1337,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     organizationApisFor: (caller) => {
       const held = delegations
-      return held ? organizationApisOf(reachingPrincipal(caller), held.holders(), (userId, scope) => held.apiClient(userId, scope)) : []
+      return held ? organizationApisOf(reachingPrincipal(caller), account.everyone(), account.accountId(), (userId, organizationId) => held.apiClient(userId, organizationId)) : []
     },
     listAgentTargets: async () => Promise.all(
       opts.sessionRuntime
@@ -1785,7 +1781,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       const key = `${approver.userId}:${approver.organizationId}`
       if ((memberAccessCache.get(key) ?? 0) > Date.now()) return true
       try {
-        await delegations?.accessToken(approver.userId, { organizationId: approver.organizationId }, { kind: 'api' })
+        await delegations?.accessToken(approver.userId, approver.organizationId, { kind: 'api' })
         if (!delegations) return false
         memberAccessCache.set(key, Date.now() + MEMBER_ACCESS_CHECK_MS)
         return true
@@ -1864,35 +1860,26 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       registration: () => registrar.current(),
       credential: () => registrar.credential(),
       controlToken: () => registrar.controlToken(),
-      onHeldChanged: () => hostAccount.delegationHeld(heldAccount()),
-      onRevoked: (userId, scope, refusal) => {
-        queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
-        connectionCredentials.forgetAll()
-        void integrationGateway.close()
-        if (scope === 'personal') {
-          log.info('delegation_revoked', { userId, scope, refusal })
-          return
-        }
-        const { organizationId } = scope
-        identities.revoke(userId)
-        const sessions = hostDelegations.sessionsActingFor(userId, scope)
-        for (const sessionId of sessions) opts.sessionRuntime.stopSession(sessionId, HOST_ACTOR)
-        const dropped = dropQueuedFor({ organizationId, actorUserId: userId })
-        void pauseAutomationsOf(userId, organizationId).then((paused) => {
-          log.info('delegation_revoked', { userId, organizationId, refusal, stoppedSessions: sessions.length, droppedRows: dropped, pausedAutomations: paused.length })
-        })
-      },
-      onEstablished: (_userId, scope) => {
-        if (scope === 'personal') return
+      onJoined: () => {
         sessionPusher?.established()
         runnerDelivery?.retryWaiting()
       },
       renew: (userId) => userId === hostOrganizations.owner()?.userId ? localClient.renew() : Promise.resolve(),
     })
-    const heldAccount = (): HeldAccount | null => {
-      const accountId = hostDelegations.holders().find((holder) => holder.scope === 'personal')?.userId
-      return accountId ? { accountId, organizationIds: hostDelegations.organizationsOf(accountId) } : null
-    }
+    domainEventUnsubscribes.push(account.onRemoved(({ userId, organizationIds, left }) => {
+      const sessions = hostDelegations.release(userId, organizationIds)
+      if (left) {
+        queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
+        connectionCredentials.forgetAll()
+        void integrationGateway.close()
+      }
+      if (organizationIds.length > 0) identities.revoke(userId)
+      for (const sessionId of sessions) opts.sessionRuntime.stopSession(sessionId, HOST_ACTOR)
+      const dropped = organizationIds.reduce((total, organizationId) => total + dropQueuedFor({ organizationId, actorUserId: userId }), 0)
+      void Promise.all(organizationIds.map((organizationId) => pauseAutomationsOf(userId, organizationId))).then((paused) => {
+        log.info('delegation_revoked', { userId, left, organizationIds, stoppedSessions: sessions.length, droppedRows: dropped, pausedAutomations: paused.flat().length })
+      })
+    }))
     delegations = hostDelegations
     sessionRemoteAccess = new DelegatedSessionRemoteAccess(() => registrar.current(), hostDelegations)
     sessionPusher = new SessionPusher({ repositories: sessionRepositories,
@@ -1908,19 +1895,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       for (const { userId } of added) events.broadcast('connection.memberWorkspaceReady', { userId })
       for (const { userId } of removed) {
         identities.revoke(userId)
-        for (const held of hostDelegations.holders()) {
-          if (held.userId !== userId) continue
-          for (const sessionId of hostDelegations.sessionsActingFor(userId, held.scope)) opts.sessionRuntime.stopSession(sessionId, HOST_ACTOR)
+        for (const organizationId of account.organizationsOf(userId)) {
+          for (const sessionId of hostDelegations.sessionsActingFor(userId, organizationId)) opts.sessionRuntime.stopSession(sessionId, HOST_ACTOR)
         }
       }
     })
     insightPull = new InsightPull({
-      userId: () => hostAccount.accountId(),
+      userId: () => account.accountId(),
       hostId: () => registrar.current()?.hostId ?? null,
-      organizations: () => hostAccount.organizationIds().filter(insightsEligible),
+      organizations: () => {
+        const userId = account.accountId()
+        return userId ? account.organizationsOf(userId).filter(insightsEligible) : []
+      },
       onChange: (state) => events.broadcast('metrics.insightPullChanged', state),
       source: async (userId, organizationId) => {
-        const client = hostDelegations.apiClient(userId, { organizationId })
+        const client = hostDelegations.apiClient(userId, organizationId)
         return {
           listInsights: (query) => client.request('listInsights', { query }),
           getInsightSpans: (insightId) => client.request('getInsightSpans', { id: insightId }),
@@ -1930,32 +1919,27 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runnerDelivery = startRunnerCloud({
       registrar,
       delegations: hostDelegations,
-      owner: () => hostAccount.accountId(),
+      owner: () => account.accountId(),
       transcriptMirror,
       interruptSweep,
     })
     domainEventUnsubscribes.push(followHostAccountLinks(getDatabase()))
-    domainEventUnsubscribes.push(hostAccount.onChanged((account, previous) => {
-      void events.broadcast('host.accountChanged', account)
-      if (account.kind === 'signed-out') {
-        sessionPusher?.signedOut()
+    domainEventUnsubscribes.push(account.onChanged((state, previous) => {
+      void events.broadcast('host.accountChanged', state)
+      if (state.kind === 'signed-out') {
+        if (previous) sessionPusher?.signedOut()
         githubCredentials().forgetOwnerAccountCopy()
         return
       }
-      if (previous.kind === 'signed-in' && previous.accountId === account.accountId) return
+      if (previous?.kind === 'signed-in' && previous.accountId === state.accountId) return
       sessionPusher?.established()
       runnerDelivery?.retryWaiting()
-      void integrationConnections.recheckCloud(account.accountId)
+      void integrationConnections.recheckCloud(state.accountId)
       void profiles.pullQuietly({ kind: 'owner' })
     }))
-    hostAccount.delegationHeld(heldAccount())
-    const knowOrganizationNames = (standing: HostStanding | null): void => {
-      hostAccount.organizationNamesKnown(new Map((standing?.organizations ?? []).map((entry) => [entry.organizationId, entry.name])))
-    }
-    knowOrganizationNames(hostOrganizations.current())
+    void hostDelegations.refresh()
+    domainEventUnsubscribes.push(hostOrganizations.onRefreshed(() => { void hostDelegations.refresh() }))
     domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
-      if (standing?.owner) hostAccount.identityKnown(standing.owner)
-      knowOrganizationNames(standing)
       broadcastUplinkStatus()
       localClient.standingChanged(standing?.owner?.userId ?? null)
     }))
@@ -1963,13 +1947,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     remoteToolOperations = (sessionId) => {
       const actor = hostDelegations.actorOf(sessionId)
       if (!actor) return null
-      return remoteWorkspaceOperations(hostDelegations.apiClient(actor.userId, { organizationId: actor.organizationId }))
+      return remoteWorkspaceOperations(hostDelegations.apiClient(actor.userId, actor.organizationId))
     }
   }
-  const heldDelegations = delegations
-  const establishPresented = heldDelegations
-    ? (token: string, scope: DelegationScope) => heldDelegations.establish(token, scope)
-    : presentedTokens ? async (token: string) => presentedTokens.keep(token) : undefined
+  const presentToken: PresentToken | undefined = delegations?.present ?? (presentedTokens ? async (verdict, token) => {
+    if (!verdict.ok || verdict.claims.act || !presentable(verdict.claims)) return false
+    presentedTokens.keep(token)
+    return true
+  } : undefined)
   registerOrganizationHandlers(server, {
     hostOrganizations,
     policyStore,
@@ -2106,7 +2091,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     enableTailscaleServe: async (port) => ({ url: (await enableServe(port)).url }),
     isApiMode: apiMode,
     verifyAccessToken: verifyHostAccessToken,
-    establishDelegation: establishPresented,
+    presentToken,
     resolveShareSecret: (secret) => shares.resolveLinkSecret(secret),
     runner: {
       deliver: (runner, request) => applyRunnerDelivery(runner, request, {
@@ -2181,10 +2166,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   }))
   domainEventUnsubscribes.push(sharedProjects.startPeriodic())
-  domainEventUnsubscribes.push(startPersonSettingsPulls(() => hostAccount.accountId() ? [hostUserKey()] : []))
+  domainEventUnsubscribes.push(startPersonSettingsPulls(() => account.accountId() ? [hostUserKey()] : []))
   domainEventUnsubscribes.push(profiles.startPeriodic(() => {
     const targets: AgentProfileTarget[] = seats.memberUserIds().map(memberProfileTarget).filter((target) => target !== null)
-    if (hostAccount.accountId()) targets.push({ kind: 'owner' })
+    if (account.accountId()) targets.push({ kind: 'owner' })
     return targets
   }))
   domainEventUnsubscribes.push(agentAuth.onFinished((event) => {
@@ -2452,7 +2437,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     void configureOtel(getHostConfig().config.otel, hostPolicies().hostSetting('otel') !== null).catch((error) => log.warn('policy_otel_configure_failed', { error: error instanceof Error ? error.message : String(error) }))
   })
 
-  registerAuthHandlers(server, establishPresented ? { verify: verifyHostAccessToken, establish: establishPresented } : null)
+  registerAuthHandlers(server, presentToken ? { verify: verifyHostAccessToken, present: presentToken } : null)
   registerRemoteMachinesHandlers(server, { provisioner: sshProvisioner, wslProvisioner, listWslDistros: () => listWslDistros(runDeviceCommand), forwardedHosts, ssh, hostName: hostDisplayName, broadcast: (topic, payload) => events.broadcast(topic, payload) })
   registerConnectionsHandlers(server, {
     getServerInfo: () => ({

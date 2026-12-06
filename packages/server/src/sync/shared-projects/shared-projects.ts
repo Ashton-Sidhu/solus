@@ -10,7 +10,6 @@ import {
 import { uplinkErrorBodySchema } from '@solus/contracts/uplink'
 import { forgetSharedProjectCopies, keepSharedProjectCopies } from '../../data/shared-projects/copies'
 import type { AccountReads } from '../../connection-credentials/account-reads'
-import type { DelegationScope } from '../delegations'
 import { isHostOwner, type Principal } from '../../admission/principal'
 import { createLogger } from '../../logger'
 
@@ -31,7 +30,6 @@ export interface SharedProjectOwner {
 export interface SharedProjectsDeps {
   reads: Pick<AccountReads, 'fetch'>
   owner: () => SharedProjectOwner | null
-  scopeFor: (reader: SharedProjectReader) => DelegationScope | null
   now: () => number
 }
 
@@ -204,7 +202,7 @@ export class SharedProjects {
       request.body = JSON.stringify(init.body)
       request.headers = { 'content-type': 'application/json' }
     }
-    const response = await this.deps.reads.fetch(reader.userId, this.deps.scopeFor(reader), path, request)
+    const response = await this.deps.reads.fetch(reader.userId, reader.organizationId, path, request)
     if (!(response instanceof Response)) {
       const text = response.refused === 'NOT_LINKED'
         ? 'This host is not linked to Solus Cloud.'

@@ -35,17 +35,7 @@ export function presentAccountToLocalHost(
     }
     await host.presentToken(token)
   }
-  let presentedIdentity: string | null = null
   const follow = (state: AccountState): void => {
-    if (state.kind === 'signed-in') {
-      const { sub, name, email } = state.identity
-      const owner = { userId: sub, email, ...(name ? { name } : {}) }
-      const key = JSON.stringify(owner)
-      if (key !== presentedIdentity) {
-        presentedIdentity = key
-        host.presentIdentity(owner)
-      }
-    }
     if ((state.kind === 'signed-in') === isSignedIn) return
     isSignedIn = state.kind === 'signed-in'
     if (isSignedIn) {
@@ -53,8 +43,6 @@ export function presentAccountToLocalHost(
       return
     }
     host.signedOut()
-    presentedIdentity = null
-    host.presentIdentity(null)
   }
   const stopAsking = host.onTokenWanted(present)
   const stopFollowing = session.onChange(follow)
