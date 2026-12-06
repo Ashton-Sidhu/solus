@@ -8,6 +8,7 @@ import type { HostFact, HostFacts } from '@solus/client-core/host-facts'
 import type { HostDiagnostics } from '@solus/client-core/host-diagnostics'
 import type { AddressReader } from '@solus/client-core/host-connection-check'
 import { HostIntroducer } from '@solus/client-core/host-introducer'
+import { hostName } from '@solus/client-core/host-name'
 import { answersAsSavedHost, HostLink, isSavedHost, type LinkTransport, type SavedHostIdentity } from '@solus/client-core/host-link'
 import { readHostHealth } from '@solus/client-core/host-http'
 import { routeNeedsProof } from '@solus/contracts/host-identity'
@@ -147,6 +148,10 @@ export class HostConnections {
         if (connection.transport.hasUntriedSessionToken()) connection.link.dialNow()
       }
     })
+  }
+
+  nameOf(hostId: string): string | undefined {
+    return hostName(this.deps.registry.host(hostId), this.connections.get(hostId)?.facts.value('capabilities')?.name)
   }
 
   connection(hostId: string): HostConnection | null {
@@ -337,7 +342,7 @@ export class HostConnections {
       if (!info || !canReadPairings(info) || !connection.pairings) return []
       const generation = connection.state.sessionGeneration
       return [{
-        label: this.deps.registry.host(connection.hostId)?.label ?? connection.hostId,
+        label: this.nameOf(connection.hostId) ?? connection.hostId,
         info,
         snapshot: connection.pairings.snapshot(),
         isCurrent: () => this.connections.get(connection.hostId) === connection
@@ -405,7 +410,7 @@ export class HostConnections {
     const connection = this.connections.get(hostId)
     const next: HostDiagnostics = {
       hostId: host?.uplink?.hostId ?? hostId,
-      label: host?.label ?? 'This host',
+      label: this.nameOf(hostId) ?? 'This host',
       installationId: host?.uplink ? host.id : null,
       state: this.readiness(hostId),
       dialedUrl: connection?.transport.serverUrl ?? null,

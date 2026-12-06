@@ -31,7 +31,12 @@
 
 <Tooltip.Provider>
   <AccountSettingsPage {page}>
-    {#if sync === "offline" || sync === "error"}
+    {#if sync === "paused"}
+      <div class="flex items-center gap-3">
+        <p role="status">Sync paused. Sign in again to sync these settings with your account.</p>
+        <Button variant="outline" size="sm" onclick={() => void accountStore.signInAgain()}>Sign in again</Button>
+      </div>
+    {:else if sync === "offline" || sync === "error"}
       <div class="flex items-center gap-3">
         <p role="status">{sync === "offline" ? "Offline. Changes stay on this device until it reconnects." : "Solus could not sync these settings with your account."}</p>
         <Button variant="outline" size="sm" onclick={() => accountSyncStore.refresh()}>Try again</Button>

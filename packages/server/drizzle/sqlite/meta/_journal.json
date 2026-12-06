@@ -246,6 +246,20 @@
       "when": 1796452078204,
       "tag": "0034_vault_items",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1796533122389,
+      "tag": "0035_session_checkout_moved",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796536309138,
+      "tag": "0036_session_pending_checkout_move",
+      "breakpoints": true
     }
   ]
 }

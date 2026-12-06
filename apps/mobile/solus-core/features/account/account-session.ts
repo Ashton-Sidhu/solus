@@ -6,6 +6,7 @@ import { ACTIVE_ORGANIZATION_KEY, OrganizationSelection } from '@solus/client-co
 import type { AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import type { SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import type { SyncAccount } from '@solus/client-core/document-sync'
+import { AccountUser } from '@solus/client-core/account-user'
 import { managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
 import type { HostDirectoryReader } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
@@ -52,6 +53,7 @@ export class AccountSession implements HostDirectoryReader {
   cloudAddress: CloudAddressState
   readonly changes = new Listeners()
   readonly organizations: OrganizationSelection
+  readonly user = new AccountUser()
   private readonly client: CloudAccountClient
   private readonly tokens: KeychainTokenStore
   private readonly oauth: OAuthSession
@@ -106,8 +108,8 @@ export class AccountSession implements HostDirectoryReader {
     return this.identity !== null
   }
 
-  get syncAccount(): SyncAccount | null {
-    return this.identity ? { origin: this.oauth.cloudOrigin, userId: this.identity.sub } : null
+  get syncAccount(): SyncAccount | null | undefined {
+    return this.user.syncAccount
   }
 
   setCloudAddress(input: string | null): CloudAddressChange {
@@ -296,6 +298,7 @@ export class AccountSession implements HostDirectoryReader {
   }
 
   private follow(state: AccountState): void {
+    this.user.follow(state)
     this.followState(state)
     this.followHostList()
   }

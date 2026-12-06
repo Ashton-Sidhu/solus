@@ -1,43 +1,68 @@
 import { localApi } from '@solus/client-core/local-api'
 import { cloudAccount } from '@solus/client-core/cloud-account'
+import { accountUser, type AccountPerson } from '@solus/client-core/account-user'
 import type { AccountState, SignInEnd } from '@solus/contracts/account-types'
 import type { CloudAddressChange, CloudAddressState } from '@solus/contracts/cloud-address'
+import { createSubscriber } from 'svelte/reactivity'
 import { askBeforeDiscardingUnsent } from '../works/work-live-discard'
 
 class AccountStore {
-  state = $state<AccountState>({ kind: 'signed-out' })
-  hasAnswered = $state(false)
   readonly isAvailable = localApi.accountState !== undefined
   cloudAddress = $state<CloudAddressState | null>(null)
   private hasStarted = false
   private isSigningIn = false
+  private readonly subscribe = createSubscriber((update) => accountUser.subscribe(update))
+
+  get state(): AccountState {
+    this.subscribe()
+    return accountUser.state
+  }
+
+  get hasAnswered(): boolean {
+    this.subscribe()
+    return accountUser.hasAnswered
+  }
+
+  get person(): AccountPerson | null {
+    this.subscribe()
+    return accountUser.person
+  }
 
   start(): void {
     if (this.hasStarted) return
     this.hasStarted = true
     if (!this.isAvailable) {
       const session = cloudAccount()?.session
-      if (session) {
-        this.state = session.state()
-        session.onChange((state) => { this.state = state })
-      }
-      this.hasAnswered = true
+      accountUser.follow(session ? session.state() : { kind: 'signed-out' })
+      session?.onChange((state) => accountUser.follow(state))
       return
     }
+    let hasChanged = false
     localApi.onAccountStateChange((state) => {
-      this.state = state
-      this.hasAnswered = true
+      hasChanged = true
+      accountUser.follow(state)
     })
     void localApi.accountState().then((state) => {
-      this.state = state
-      this.hasAnswered = true
+      if (!hasChanged) accountUser.follow(state)
     })
     localApi.onCloudAddressChange((address) => { this.cloudAddress = address })
     void localApi.cloudAddress().then((address) => { this.cloudAddress = address })
   }
 
   get isSignedIn(): boolean {
-    return this.state.kind === 'signed-in'
+    this.subscribe()
+    return accountUser.isSignedIn
+  }
+
+  get canSignIn(): boolean {
+    return this.isAvailable || cloudAccount() !== null
+  }
+
+  async signInAgain(): Promise<SignInEnd | null> {
+    if (this.isAvailable) return this.signIn()
+    const account = cloudAccount()
+    if (account) location.assign(`${account.consoleUrl}/sign-in?next=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`)
+    return null
   }
 
   async signIn(): Promise<SignInEnd | null> {

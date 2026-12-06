@@ -27,7 +27,7 @@ export function useHostLoads(): readonly HostLoadOfHost[] {
           facts.ensure("load");
         }
         const load = facts.value("load");
-        if (load) loads.push({ hostId: host.id, label: host.label, load });
+        if (load) loads.push({ hostId: host.id, label: solus.connections.nameOf(host.id) ?? host.id, load });
       }
       setHostLoads((previous) => keepEqual(loads, previous));
     };

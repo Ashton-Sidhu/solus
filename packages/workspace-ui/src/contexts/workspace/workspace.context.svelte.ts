@@ -28,6 +28,7 @@ import type { PrReviewTab } from '../prs/pr-view.svelte'
 import { projectsStore } from '../projects/projects.store.svelte'
 import { projectListStore } from '../project-list/project-list.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
+import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { presenceStore } from '../presence/presence.store.svelte'
 import { seatProviderOf, seatsStore } from '../seats/seats.store.svelte'
 import { projectOptionsFor, projectScopeOptions, scopeForProject, type LogicalProject, type ProjectPageScope, type ProjectRef } from '../projects/project-catalog'
@@ -378,7 +379,7 @@ export class WorkspaceContext implements SurfaceContext {
       activeOrganizationId: () => serversStore.activeOrganizationId,
       statusBar: this.statusBar,
     })
-    serversStore.onOrganizationChange(() => {
+    organizationSelection.onChange(() => {
       void this.worksStore.loadAll()
       void this.automationsStore.loadAll()
     })

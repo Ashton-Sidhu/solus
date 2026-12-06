@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Check as CheckIcon, Copy as CopyIcon } from "@lucide/svelte";
-  import { connectionsStore } from "../../contexts";
+  import { connectionsStore, hosts } from "../../contexts";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { Switch } from "../ui/switch";
@@ -28,7 +28,7 @@
   let addressCopied = $state(false);
   let servePort = $state(443);
 
-  const info = $derived(connections.serverInfo);
+  const info = $derived(hosts.get(serverId).serverInfoRecord);
   $effect(() => { if (info?.tailscaleServe) servePort = info.tailscaleServe.port; });
   const servePreview = $derived(tailscaleServePreview(info?.tailscaleServe?.url ?? null, servePort));
   $effect(() => forwardedHostsStore.watch(serverId));

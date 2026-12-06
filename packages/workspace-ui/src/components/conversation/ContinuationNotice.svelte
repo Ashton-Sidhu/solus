@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Session } from "@solus/contracts/types";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext, hosts } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -8,7 +8,6 @@
   import { Button } from "../ui/button";
   import { ArrowUpRight } from "@lucide/svelte";
   import { continuationNotice } from "../servers/lib/continue-on-host";
-  import { knownHostLabel } from "./lib/session-sync-view";
 
   interface Props {
     sess: Session;
@@ -20,7 +19,7 @@
   const continuation = $derived(session.continuations.continuationFor(tabId));
   const canDrive = $derived(canDriveSession(runHost(sess.run), sess.id, "drive.prompt"));
   const notice = $derived(continuationNotice(continuation, {
-    sourceHost: knownHostLabel(runHost(sess.run)) ?? "This host",
+    sourceHost: hosts.get(runHost(sess.run)).name ?? "This host",
     provider: agentLabel(sess.run.provider ?? "claude-code"),
   }));
   const reachesTarget = $derived(!!continuation && session.continuations.reaches(continuation.targetHostId));

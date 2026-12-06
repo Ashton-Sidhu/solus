@@ -4,7 +4,6 @@ import {
   uplinkErrorBodySchema,
   type AccountResponse,
   type CreateManagedHostRequest,
-  type HostShareRequest,
   type ManagedHostSpecRequest,
 } from '@solus/contracts/uplink'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
@@ -36,7 +35,6 @@ export interface CloudAccount {
     organizationId: string,
     options?: { label?: string; spec?: ManagedHostSpecRequest },
   ): Promise<CreateManagedHostOutcome>
-  shareHost(hostId: string, organizationId: string, enabled: boolean): Promise<boolean>
   renameOrganization(organizationId: string, name: string): Promise<boolean>
   readonly connectionsUrl: string
   readonly consoleUrl: string
@@ -115,14 +113,6 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
     },
     async renameOrganization(organizationId, name) {
       const response = await call(`/v1/orgs/${encodeURIComponent(organizationId)}/settings`, { method: 'PATCH', body: { name } })
-      return !!response?.ok
-    },
-    async shareHost(hostId, organizationId, enabled) {
-      const host = encodeURIComponent(hostId)
-      const body: HostShareRequest = { organizationId }
-      const response = enabled
-        ? await call(`/v1/hosts/${host}/organizations`, { method: 'POST', body })
-        : await call(`/v1/hosts/${host}/organizations/${encodeURIComponent(organizationId)}`, { method: 'DELETE' })
       return !!response?.ok
     },
   }

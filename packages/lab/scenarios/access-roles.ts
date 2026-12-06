@@ -164,4 +164,4 @@ export default scenario('access-roles: automations, notifications, Insights, and
   if (automationId) await expectOk(ctx, 'bob deletes his automation', bob.rpc('automationDelete', automationId))
   await expectOk(ctx, 'dan disconnects his seat', dan.rpc('seatDisconnect', { provider: 'claude-code' }))
   await expectOk(ctx, 'bob disconnects his seat', bob.rpc('seatDisconnect', { provider: 'claude-code' }))
-})
+}, { only: 'cloud' })

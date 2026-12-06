@@ -31,8 +31,10 @@ VMs", so the two models must be one.
 1. **A machine kind is `personal` or `cloud`.** A `cloud` machine works for one
    organization. `HostCategory`, `EnrollHostCategory`, the `category` field, and
    `self-hosted` are gone. A standalone server that a person pairs is
-   `personal`, also when it is shared with an organization: it then behaves as
-   a shared desktop does.
+   `personal`. A personal host has no organization: only a cloud machine is
+   linked to one. Organization work on a personal host comes from the user who
+   is signed in there ([host account](../docs/plans/host-account.md) decisions
+   10 to 13).
 2. **The registration sets the kind.** A registration that names
    `organizationId` is a cloud machine's. Nothing else makes a cloud machine.
    A desktop account ticket registers only its identity. An organization enrollment code
@@ -171,9 +173,8 @@ filter, and removal follow the kind.
   managed compute.
 - An organization owner removes a cloud machine with the existing delete route.
   With no managed compute there is no provider step.
-- `allowPersonalHosts` now covers each personal host that is shared with the
-  organization, standalone servers included. `allowCloudHosts` covers each
-  cloud machine.
+- `allowCloudHosts` covers each cloud machine. `allowPersonalHosts` is
+  removed: a personal host is never linked to an organization.
 - Provider seam (`src/lib/server/managed/provider.ts`): `ensureMachine` now
   also writes the boot configuration, `bootReport` is optional, there is one
   in-memory provider for development and tests, and one conformance suite runs

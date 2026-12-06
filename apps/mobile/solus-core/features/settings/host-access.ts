@@ -40,17 +40,37 @@ export type HostAccessState =
   | ({ kind: 'loaded' } & HostAccessSnapshot)
   | { kind: 'error'; message: string }
 
+type HeldAccessState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | ({ kind: 'loaded' } & Omit<HostAccessSnapshot, 'info'>)
+  | { kind: 'error'; message: string }
+
 const IDLE = { kind: 'idle' } as const
 
 export class HostAccess {
   readonly changes = new Listeners()
-  private readonly states = new Map<string, HostAccessState>()
+  private readonly states = new Map<string, HeldAccessState>()
+  private readonly views = new Map<string, { held: HeldAccessState; info: ConnectionsServerInfo | undefined; state: HostAccessState }>()
   private readonly addressTests = new Map<string, AppAddressTestState>()
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void }>()
 
   constructor(private readonly connectionFor: (hostId: string) => HostConnection | null) {}
 
-  stateOf = (hostId: string): HostAccessState => this.states.get(hostId) ?? IDLE
+  stateOf = (hostId: string): HostAccessState => {
+    const held = this.heldOf(hostId)
+    if (held.kind !== 'loaded') return held
+    const info = this.connectionFor(hostId)?.facts.value('serverInfo')
+    const view = this.views.get(hostId)
+    if (view?.held === held && view.info === info) return view.state
+    const state: HostAccessState = info ? { ...held, info } : { kind: 'loading' }
+    this.views.set(hostId, { held, info, state })
+    return state
+  }
+
+  private heldOf(hostId: string): HeldAccessState {
+    return this.states.get(hostId) ?? IDLE
+  }
 
   addressTestOf = (hostId: string): AppAddressTestState | null => this.addressTests.get(hostId) ?? null
 
@@ -77,9 +97,9 @@ export class HostAccess {
 
   async refreshAppEndpoint(hostId: string): Promise<void> {
     const connection = this.connectionFor(hostId)
-    if (!connection || this.stateOf(hostId).kind !== 'loaded') return
+    if (!connection || this.heldOf(hostId).kind !== 'loaded') return
     const appEndpoint = await readAppEndpoint(connection.api)
-    const latest = this.stateOf(hostId)
+    const latest = this.heldOf(hostId)
     if (this.connectionFor(hostId) !== connection || latest.kind !== 'loaded') return
     this.dropFinishedAddressTest(hostId)
     this.set(hostId, { ...latest, appEndpoint: appEndpoint.endpoint, appEndpointError: appEndpoint.error })
@@ -87,9 +107,9 @@ export class HostAccess {
 
   async refreshPairedDevices(hostId: string): Promise<void> {
     const connection = this.connectionFor(hostId)
-    if (!connection || this.stateOf(hostId).kind !== 'loaded') return
+    if (!connection || this.heldOf(hostId).kind !== 'loaded') return
     const paired = await readPairedDevices(connection.api)
-    const latest = this.stateOf(hostId)
+    const latest = this.heldOf(hostId)
     if (this.connectionFor(hostId) !== connection || latest.kind !== 'loaded') return
     this.set(hostId, { ...latest, pairedDevices: paired.devices, pairedDevicesError: paired.error })
   }
@@ -101,11 +121,11 @@ export class HostAccess {
       return
     }
     this.watch(hostId, connection)
-    const current = this.stateOf(hostId)
+    const current = this.heldOf(hostId)
     if (current.kind !== 'loaded') this.set(hostId, { kind: 'loading' })
     try {
-      const [info, endpoints, devices, paired, organizations, appEndpoint] = await Promise.all([
-        connection.api.connectionsGetServerInfo(),
+      const [, endpoints, devices, paired, organizations, appEndpoint] = await Promise.all([
+        connection.facts.refresh('serverInfo').then(() => connection.facts.when('serverInfo')),
         connection.api.connectionsListEndpoints(),
         connection.api.connectionsListSessions(),
         readPairedDevices(connection.api),
@@ -113,11 +133,10 @@ export class HostAccess {
         readAppEndpoint(connection.api),
       ])
       if (this.connectionFor(hostId) !== connection) return
-      const latest = this.stateOf(hostId)
+      const latest = this.heldOf(hostId)
       this.dropFinishedAddressTest(hostId)
       this.set(hostId, {
         kind: 'loaded',
-        info,
         endpoints,
         devices,
         pairedDevices: paired.devices,
@@ -196,6 +215,7 @@ export class HostAccess {
     this.watches.get(hostId)?.stop()
     this.watches.delete(hostId)
     this.states.delete(hostId)
+    this.views.delete(hostId)
     this.addressTests.delete(hostId)
     this.changes.notify()
   }
@@ -207,15 +227,17 @@ export class HostAccess {
   ): Promise<void> {
     const connection = this.connectionFor(hostId)
     const current = this.stateOf(hostId)
-    if (!connection || current.kind !== 'loaded') throw new Error('This host cannot be reached now.')
-    if (current.busy) return
-    this.set(hostId, { ...current, busy: action })
+    const held = this.heldOf(hostId)
+    if (!connection || current.kind !== 'loaded' || held.kind !== 'loaded') throw new Error('This host cannot be reached now.')
+    if (held.busy) return
+    this.set(hostId, { ...held, busy: action })
     try {
-      const answer = await run(connection.api, current)
-      const latest = this.stateOf(hostId)
+      const { info, ...answer } = await run(connection.api, current)
+      if (info) connection.facts.set('serverInfo', info)
+      const latest = this.heldOf(hostId)
       if (latest.kind === 'loaded') this.set(hostId, { ...latest, ...answer, busy: null })
     } catch (error) {
-      const latest = this.stateOf(hostId)
+      const latest = this.heldOf(hostId)
       if (latest.kind === 'loaded') this.set(hostId, { ...latest, busy: null })
       throw error
     }
@@ -226,16 +248,17 @@ export class HostAccess {
     if (existing?.connection === connection) return
     existing?.stop()
     const stopOrganizations = connection.events.subscribe('host.organizationsChanged', (status) => {
-      const current = this.stateOf(hostId)
+      const current = this.heldOf(hostId)
       if (current.kind === 'loaded') this.set(hostId, { ...current, organizations: status, organizationsError: null })
     })
     const stopServe = connection.events.subscribe('host.tailscaleServeChanged', (status) => {
-      const current = this.stateOf(hostId)
-      if (current.kind === 'loaded') this.set(hostId, { ...current, info: { ...current.info, tailscaleServe: status } })
+      const info = connection.facts.value('serverInfo')
+      if (info) connection.facts.set('serverInfo', { ...info, tailscaleServe: status })
       void this.load(hostId)
     })
     const stopConfig = connection.events.subscribe('config.changed', () => void this.refreshAppEndpoint(hostId))
-    this.watches.set(hostId, { connection, stop: () => { stopOrganizations(); stopServe(); stopConfig() } })
+    const stopInfo = connection.facts.subscribe((key) => { if (key === 'serverInfo') this.changes.notify() })
+    this.watches.set(hostId, { connection, stop: () => { stopOrganizations(); stopServe(); stopConfig(); stopInfo() } })
   }
 
   private dropFinishedAddressTest(hostId: string): void {
@@ -247,7 +270,7 @@ export class HostAccess {
     this.changes.notify()
   }
 
-  private set(hostId: string, state: HostAccessState): void {
+  private set(hostId: string, state: HeldAccessState): void {
     this.states.set(hostId, state)
     this.changes.notify()
   }

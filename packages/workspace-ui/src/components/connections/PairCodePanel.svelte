@@ -8,7 +8,7 @@
     Plus as PlusIcon,
     Wifi as WifiHighIcon,
   } from "@lucide/svelte";
-  import { connectionsStore, type ConnectionEndpoint } from "../../contexts";
+  import { connectionsStore, hosts, type ConnectionEndpoint } from "../../contexts";
   import { Button } from "../ui/button";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import { pairQrSvgPath } from "./lib/qrcode";
@@ -71,7 +71,7 @@
     connections.activePair ? formatTimeRemaining(pairMsLeft) : "",
   );
   let bestEndpoint = $derived(bestPairEndpoint(connections.endpoints));
-  let serveRoute = $derived(connections.serverInfo?.routes.find((route) => route.kind === 'tailnet' && route.url.startsWith('https://')));
+  let serveRoute = $derived(hosts.get(serverId).serverInfoRecord?.routes.find((route) => route.kind === 'tailnet' && route.url.startsWith('https://')));
   let bestPairLink = $derived(connections.activePair && serveRoute
     ? hostedPairLink(serveRoute.url, connections.activePair.token)
     : bestEndpoint ? pairLinkFor(bestEndpoint) : "");

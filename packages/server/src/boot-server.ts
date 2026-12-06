@@ -58,6 +58,7 @@ import { CloudflaredConnector, resolveCloudflaredBinary } from './transport/upli
 import { createHostSelfTest } from './transport/uplink/self-test'
 import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
+import { moveHostFilesToSolusDir } from './host/host-files-repair'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
 import { createWebhookService } from './execution/webhooks/webhook-service'
 import { onWebhookChanged, onWebhookDelivery } from './execution/webhooks/webhook-events'
@@ -170,7 +171,7 @@ import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
 import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecretFiles, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
 import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
-import { hostAccount } from './host/host-account'
+import { hostAccount, type HeldAccount } from './host/host-account'
 import { parseUserKey } from '@solus/contracts/user'
 import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
 import { MemberFolders, useMemberFolders } from './host/member-folders'
@@ -188,6 +189,7 @@ import { attentionVisibleTo, eventVisibleTo } from './sharing/event-audience'
 import { getDb } from './db'
 import { closeDatabaseForShutdown, getDatabase } from './db/database'
 import { announceSessionRecordChanged, assignSessionOrganization, markOwnRunningSessionRecordsInterrupted, onSessionRecordChanged, onSessionRecordDeleted, ownPublishedSessionIds, useSessionIndexState } from './data/sessions/session-records'
+import { sessionSettings } from './execution/sessions/session-settings'
 import { sessionIndexComplete } from './db/session-indexer'
 import { assertRpcAccess } from './admission/access-policy'
 import { LOCAL_ORGANIZATION_ID } from './admission/principal'
@@ -233,7 +235,7 @@ import { fetchSessionBundle } from './execution/sessions/session-bundle-source'
 import { chooseSessionRepositorySource, fetchSessionArtifacts, type SessionCodeReadUrl, type SessionReadAccess } from './execution/sessions/session-artifacts-source'
 import { sessionCloudSyncDecision } from './host/policy/host-policy-store'
 import { insightsAccountOf } from './admission/actor'
-import { getSessionRecord, hasSessionRecords, sessionIdsLastActiveBetween, sessionRecordsIndexing } from './data/sessions/session-records'
+import { getSessionRecord, hasSessionRecords, heldSessionCheckoutMoves, sessionIdsLastActiveBetween, sessionRecordsIndexing } from './data/sessions/session-records'
 import { readSessionStorage } from './data/sessions/session-storage'
 import { registerWorktreeHandlers } from './transport/handlers/worktree-handlers'
 import { registerGitPublishHandlers } from './transport/handlers/git-publish-handlers'
@@ -512,6 +514,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const phaseDone = (phase: 'db_opened' | 'host_handlers_registered' | 'domain_handlers_registered' | 'update_services_ready'): void => {
     log.info('server_boot_phase', { phase, elapsedMs: Math.round(performance.now() - bootStartedAt) })
   }
+  moveHostFilesToSolusDir()
   const enrolledAtBoot = await adoptStartupRegistration(opts.startupEnrollment)
   applyApiMode()
   const apiMode = isApiMode()
@@ -763,7 +766,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   const orchestrator = orchestrateSessions(opts.sessionRuntime)
   const turnAdmission: TurnOrganizationDeps = {
-    hostOrganizations,
     adoptSession: (sessionId, organizationId, ownerKey, options) => shares.adoptForOrganization({ kind: 'session', id: sessionId }, organizationId, ownerKey, options),
   }
   opts.sessionRuntime.dispatch.admission = turnAdmission
@@ -800,7 +802,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     trackWorktreeMove: (sessionId, controller) => sessionCheckouts.trackWorktreeMove(sessionId, controller),
     moveSessionCheckout: (sessionId, directory, checkout) => sessionCheckouts.moveSessionCheckout(sessionId, directory, checkout),
     boundDirectories: () => sessionCheckouts.sessionCheckoutPaths.entries(),
-    holdNextTurn: (sessionId, finish) => sessionCheckouts.holdNextTurn(sessionId, finish),
+    holdNextTurn: (sessionId, finish, move) => sessionCheckouts.holdNextTurn(sessionId, finish, move),
+    storedHeldMoves: heldSessionCheckoutMoves,
+    moveContext: (sessionId) => ({ actor: opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR, preferences: sessionSettings(sessionId)?.preferences }),
     continueSession: async (sessionId, prompt) => { await opts.sessionRuntime.dispatch.promptSession(sessionId, prompt, 'queue', { sender: { kind: 'agent', sessionId } }) },
     recordActivity: (subject, actor, kind) => opts.sessionRuntime.recordActivity(subject, actor, kind),
     nameWorktreeBranch: (...args) => sessionCheckouts.nameWorktreeBranch(...args),
@@ -811,6 +815,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     taskFolders: opts.sessionRuntime.taskFolders,
   })
   setWorktreeMover(worktreeMover, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId))
+  await worktreeMover.restoreHeldMoves().catch((error) => log.warn('held_checkout_moves_restore_failed', { error: String(error) }))
   setFolderToolHost(opts.sessionRuntime.sessionFolders, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR)
   const worktreeOffers = new WorktreeOffers({
     mover: worktreeMover,
@@ -1072,11 +1077,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     reads: accountReadsOfServer,
     owner: () => {
       const userId = hostAccount.accountId()
-      if (!userId) return null
-      const delegated = delegations?.holders().flatMap((holder) => holder.userId === userId && holder.scope !== 'personal' ? [holder.scope.organizationId] : []) ?? []
-      const cloudOrganization = cloudOrganizationId()
-      const organizationIds = [...(cloudOrganization ? [cloudOrganization] : []), ...hostOrganizations.organizations().map((entry) => entry.organizationId), ...delegated]
-      return { userId, organizationIds: [...new Set(organizationIds)] }
+      return userId ? { userId, organizationIds: hostAccount.organizationIds() } : null
     },
     scopeFor: ({ userId, organizationId }) => delegations?.holders()
       .find((holder) => holder.userId === userId && holder.scope !== 'personal' && holder.scope.organizationId === organizationId)?.scope ?? null,
@@ -1145,8 +1146,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   registerSeatHandlers(server, { seats, connector: seatConnector, profiles, agentAuth, providerInstancesChanged: broadcastProviderInstancesChanged })
   const memberProfileTarget = (userId: string): AgentProfileTarget | null => {
-    const held = delegations?.holders().find((holder) => holder.userId === userId && holder.scope !== 'personal')?.scope
-    const organizationId = (held && held !== 'personal' ? held.organizationId : null) ?? cloudOrganizationId()
+    const organizationId = delegations?.organizationsOf(userId)[0]
     return organizationId ? { kind: 'member', userId, organizationId } : null
   }
   const integrationCatalog = new IntegrationCatalog()
@@ -1210,7 +1210,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     register: async (request) => { await registrar.register(request) },
     verify: (token) => verifyHostAccessToken(token),
     delegations: () => apiMode ? null : delegations,
-    organizationIds: () => hostOrganizations.organizations().map((entry) => entry.organizationId),
     onEstablished: () => runnerDelivery?.retryWaiting(),
     onOwnerIdentity: (owner) => { if (owner) hostAccount.identityKnown(owner) },
   })
@@ -1802,7 +1801,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (registrationKey(registration) !== registeredKey) delegations?.clear()
     registeredKey = registrationKey(registration)
     runnerDelivery?.registrationChanged()
-    hostOrganizations.registrationChanged()
+    hostOrganizations.registrationChanged(registration?.hostId ?? null)
     uplinkManager?.registrationChanged(registration)
     localClient.registrationChanged()
   }
@@ -1834,10 +1833,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onStatusChanged: broadcastUplinkStatus,
     onOnline: (reason) => drainWebhooks(reason),
   })
-  followRegistration(registrar.current())
   hostOrganizationsDeps.registration = () => registrar.current()
   hostOrganizationsDeps.credential = () => registrar.credential()
   hostOrganizationsDeps.registrationRefused = () => { void registrar.check() }
+  followRegistration(registrar.current())
   const managedHostActivity = new ManagedHostActivity({
     isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake(),
     nextDueAt: nextAutomationDueAt,
@@ -1861,7 +1860,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       registration: () => registrar.current(),
       credential: () => registrar.credential(),
       controlToken: () => registrar.controlToken(),
-      onHeldChanged: () => hostAccount.delegationHeld(personalHolder()),
+      onHeldChanged: () => hostAccount.delegationHeld(heldAccount()),
       onRevoked: (userId, scope, refusal) => {
         queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
         connectionCredentials.forgetAll()
@@ -1886,7 +1885,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       },
       renew: (userId) => userId === hostOrganizations.owner()?.userId ? localClient.renew() : Promise.resolve(),
     })
-    const personalHolder = (): string | null => hostDelegations.holders().find((held) => held.scope === 'personal')?.userId ?? null
+    const heldAccount = (): HeldAccount | null => {
+      const accountId = hostDelegations.holders().find((holder) => holder.scope === 'personal')?.userId
+      return accountId ? { accountId, organizationIds: hostDelegations.organizationsOf(accountId) } : null
+    }
     delegations = hostDelegations
     sessionRemoteAccess = new DelegatedSessionRemoteAccess(() => registrar.current(), hostDelegations)
     sessionPusher = new SessionPusher({ repositories: sessionRepositories,
@@ -1911,7 +1913,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     insightPull = new InsightPull({
       userId: () => hostAccount.accountId(),
       hostId: () => registrar.current()?.hostId ?? null,
-      organizations: () => hostOrganizations.organizations().map((entry) => entry.organizationId).filter(insightsEligible),
+      organizations: () => hostAccount.organizationIds().filter(insightsEligible),
       onChange: (state) => events.broadcast('metrics.insightPullChanged', state),
       source: async (userId, organizationId) => {
         const client = hostDelegations.apiClient(userId, { organizationId })
@@ -1942,9 +1944,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       void integrationConnections.recheckCloud(account.accountId)
       void profiles.pullQuietly({ kind: 'owner' })
     }))
-    hostAccount.delegationHeld(personalHolder())
+    hostAccount.delegationHeld(heldAccount())
+    const knowOrganizationNames = (standing: HostStanding | null): void => {
+      hostAccount.organizationNamesKnown(new Map((standing?.organizations ?? []).map((entry) => [entry.organizationId, entry.name])))
+    }
+    knowOrganizationNames(hostOrganizations.current())
     domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
       if (standing?.owner) hostAccount.identityKnown(standing.owner)
+      knowOrganizationNames(standing)
       broadcastUplinkStatus()
       localClient.standingChanged(standing?.owner?.userId ?? null)
     }))
@@ -1973,7 +1980,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     hostId: () => registrar.current()?.hostId ?? null,
     forwarderSecret: () => uplinkManager?.forwarderSecret() ?? null,
     isPausedByAdmin: (webhookId: string) => hostOrganizations.isWebhookPausedByAdmin(webhookId),
-    organizationRefusal: (organizationId: string, work: { unverified: boolean }) => unattendedOrganizationRefusal(hostOrganizations.organization(organizationId)?.hostRules ?? null, hostPolicies().forWork(organizationId), work.unverified)?.message ?? null,
+    organizationRefusal: (organizationId: string, work: { unverified: boolean }) => unattendedOrganizationRefusal(hostPolicies().forWork(organizationId), work.unverified)?.message ?? null,
   }
   const webhooks = createWebhookServices(opts.sessionRuntime, webhookFacts, async ({ appId, operation, data, webhookId }) => {
     await apps.callOperation(appId, operation, webhookInput(data), { kind: 'webhook', webhookId }, null)

@@ -235,7 +235,7 @@ export function startSolus() {
           timer = undefined;
           pendingRecords.clear();
           deltas.clear();
-          solus.shells.follow(host.id, host.label);
+          solus.shells.follow(host.id, solus.connections.nameOf(host.id) ?? host.label);
         } else {
           solus.shells.stop(host.id);
           automationRequest = 0;
@@ -395,9 +395,10 @@ const projectThreads = createSessionListProjection(
 function readHosts() {
   const environments = solus.registry.hosts().map((host): WorkspaceEnvironment & {supportsListControls: boolean} => {
     const state = solus.connections.state(host.id);
+    const label = solus.connections.nameOf(host.id) ?? host.label;
     return {
       environmentId: EnvironmentId.make(host.id),
-      environmentLabel: host.label,
+      environmentLabel: label,
       supportsListControls: solus.connections.connection(host.id)?.facts.value("capabilities") !== undefined,
       displayUrl: host.routes[0]?.url ?? "",
       isRelayManaged: false,
@@ -410,7 +411,7 @@ function readHosts() {
             : "offline",
       connectionError:
         state && !isWaitingForHost(state.readiness)
-          ? hostReadinessCopy(state, host.label).detail
+          ? hostReadinessCopy(state, label).detail
           : null,
       connectionErrorTraceId: null,
     };

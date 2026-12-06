@@ -85,8 +85,6 @@ export const TOOL_ACCESS = {
   restart_host: hostUse,
   update_host: hostUse,
   check_host: hostUse,
-  share_host: hostUse,
-  unshare_host: hostUse,
   delete_host: hostUse,
   list_organization_members: hostUse,
   read_organization_policy: hostUse,

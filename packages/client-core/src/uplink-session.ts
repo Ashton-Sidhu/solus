@@ -14,7 +14,8 @@ import {
   type UplinkDirectory,
 } from '@solus/contracts/uplink'
 import type { ConnectionTokenResource } from '@solus/contracts/auth/clients'
-import type { AccountState, CreateManagedHostOutcome } from '@solus/contracts/account-types'
+import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
+import { isSignedOutState } from './account-user'
 import type { ResourceRefusal } from './oauth-session'
 import type { WebTokenSession } from './web-token-session'
 import { httpClient, type HttpRequest } from './http-request'
@@ -111,10 +112,6 @@ export function webUplinkAccountSource(
       return response?.ok === true
     },
   }
-}
-
-export function isSignedOutState(state: AccountState | undefined): boolean {
-  return state?.kind === 'signed-out' || state?.kind === 'invalid' || state?.kind === 'unavailable'
 }
 
 export function organizationIdFor(

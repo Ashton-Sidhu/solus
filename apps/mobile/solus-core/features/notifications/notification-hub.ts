@@ -175,7 +175,7 @@ export class NativeNotificationHub {
   }
 
   private hostSources(): NotificationSource[] {
-    return this.deps.registry.hosts().map((host) => ({ sourceId: `host:${host.id}`, serverId: host.id, kind: 'host', label: host.label }))
+    return this.deps.registry.hosts().map((host) => ({ sourceId: `host:${host.id}`, serverId: host.id, kind: 'host', label: this.deps.connections.nameOf(host.id) ?? host.id }))
   }
 
   private link(hostId: string): NotificationSourceLink {

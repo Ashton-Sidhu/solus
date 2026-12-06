@@ -39,17 +39,22 @@ export class OrganizationSelection {
     return () => { this.listeners.delete(listener) }
   }
 
-  reconcile(workspaces: readonly SelectableWorkspace[]): string | null {
+  organizationIdIn(workspaces: readonly SelectableWorkspace[]): string | null {
     if (this.selected === undefined && workspaces.length === 0) return null
     const storages = this.storages()
     const choice = this.selected === undefined
       ? read(storages.window, ACTIVE_ORGANIZATION_KEY) ?? read(storages.device, ACTIVE_ORGANIZATION_KEY)
       : this.selected
-    const next = workspaces.some((workspace) => workspace.organizationId === choice)
+    return workspaces.some((workspace) => workspace.organizationId === choice)
       ? choice
       : (workspaces.find((workspace) => workspace.isActive) ?? workspaces[0])?.organizationId ?? null
+  }
+
+  reconcile(workspaces: readonly SelectableWorkspace[]): string | null {
+    if (this.selected === undefined && workspaces.length === 0) return null
+    const next = this.organizationIdIn(workspaces)
     this.update(next)
-    write(storages.window, next)
+    write(this.storages().window, next)
     return next
   }
 

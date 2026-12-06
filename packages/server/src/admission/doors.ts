@@ -1,5 +1,6 @@
 import { hostPolicies } from '../host/policy/host-policy-store'
 import { normalizeDisplayName, type AccessTokenClaims, type HandshakeCredential, type HostKind } from '@solus/contracts/uplink'
+import { cloudOrganizationId, machineKind } from '../host/machine-kind'
 import type { ResolvedLinkShare } from '../sharing/share-manager'
 import type { TokenVerdict } from './access-tokens'
 import { isDeviceRevoked, verifySessionToken } from './auth'
@@ -15,6 +16,13 @@ export type AdmissionRefusal =
   | 'pairing-refused'
   | 'not-shared'
   | 'not-accepted'
+  | 'personal-host'
+
+export const PERSONAL_HOST_REFUSAL_MESSAGE = 'This is a personal host. Only its owner connects to it. Run organization work on a cloud machine of your organization.'
+
+export function admissionRefusalMessage(reason: AdmissionRefusal): string {
+  return reason === 'personal-host' ? PERSONAL_HOST_REFUSAL_MESSAGE : 'unauthorized'
+}
 
 export type Admission =
   | { ok: true; principal: Principal; actingHostId?: string }
@@ -22,12 +30,17 @@ export type Admission =
 
 export type AdmissionPlace = 'host' | 'api'
 
+interface MemberStanding {
+  id: string
+  role: 'owner' | 'member'
+  teamIds: string[]
+}
+
 export const GUEST_VISIT_TTL_MS = 12 * 60 * 60 * 1000
 
 export function principalForClaims(claims: AccessTokenClaims, organizationId: string | undefined, place: AdmissionPlace): Admission {
   const expiresAt = claims.exp * 1000
   const displayName = normalizeDisplayName(claims.displayName) ?? undefined
-  const hostKind = claims.hostKind ?? 'personal'
   if (claims.act) {
     const actingHostId = claims.act.host_id
     if (!actingHostId) return { ok: false, reason: 'no-acting-host' }
@@ -37,17 +50,21 @@ export function principalForClaims(claims: AccessTokenClaims, organizationId: st
       if (organizationId) return { ok: false, reason: 'organization-not-listed' }
       return { ok: true, principal: grantOwner(claims.sub, actingHostId, expiresAt, displayName), actingHostId }
     }
-    if (organizationId && organizationId !== claims.organizationId) return { ok: false, reason: 'organization-not-listed' }
-    return { ok: true, principal: member(claims, { id: claims.organizationId, role: claims.organizationRole, teamIds: claims.teamIds }, actingHostId, hostKind), actingHostId }
+    const named = !organizationId || organizationId === claims.organizationId
+    return memberAdmission(claims, named ? { id: claims.organizationId, role: claims.organizationRole, teamIds: claims.teamIds } : undefined, place, actingHostId)
   }
   if (isDeviceRevoked(claims.grant_id)) return { ok: false, reason: 'device-revoked' }
-  if (claims.access === 'org-member') {
-    const listed = claims.organizations?.find((entry) => entry.id === organizationId)
-    if (!listed) return { ok: false, reason: 'organization-not-listed' }
-    return { ok: true, principal: member(claims, listed, claims.grant_id, hostKind) }
-  }
+  if (claims.access === 'org-member') return memberAdmission(claims, claims.organizations?.find((entry) => entry.id === organizationId), place)
   if (place === 'api') return { ok: false, reason: 'member-required' }
   return { ok: true, principal: grantOwner(claims.sub, claims.grant_id, expiresAt, displayName) }
+}
+
+function memberAdmission(claims: AccessTokenClaims, standing: MemberStanding | undefined, place: AdmissionPlace, actingHostId?: string): Admission {
+  const hostKind: HostKind | null = place === 'api' ? 'api' : machineKind() === 'cloud' ? 'cloud' : null
+  if (!hostKind) return { ok: false, reason: 'personal-host' }
+  if (!standing || (hostKind === 'cloud' && standing.id !== cloudOrganizationId())) return { ok: false, reason: 'organization-not-listed' }
+  if (!actingHostId) return { ok: true, principal: member(claims, standing, claims.grant_id, hostKind) }
+  return { ok: true, principal: member(claims, standing, actingHostId, hostKind), actingHostId }
 }
 
 export async function guestPrincipalFor(
@@ -129,7 +146,7 @@ function grantOwner(userId: string, deviceId: string, expiresAt: number, display
   return owner
 }
 
-function member(claims: AccessTokenClaims, standing: { id: string; role: 'owner' | 'member'; teamIds: string[] }, deviceId: string, hostKind: HostKind): Principal {
+function member(claims: AccessTokenClaims, standing: MemberStanding, deviceId: string, hostKind: HostKind): Principal {
   const principal: Extract<Principal, { kind: 'org-member' }> = {
     kind: 'org-member',
     userId: claims.sub,

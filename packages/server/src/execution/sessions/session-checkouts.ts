@@ -1,9 +1,10 @@
-import { organizationOfSession } from '../../data/sessions/session-records'
+import { holdSessionCheckoutMove, moveSessionRecordCheckout, movedSessionCheckouts, organizationOfSession, takeMovedSessionCheckout, type PendingCheckoutMove } from '../../data/sessions/session-records'
 import { createLogger } from '../../logger'
 import { type ExecutionPreferences } from '@solus/contracts/settings'
 import { setSessionBranch } from '../../db/session-indexer'
 import { moveSessionLineageThread, resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import type { GitCheckout } from '@solus/contracts/types'
+import { encodePathAsFolder, isEncodedSolusWorktreeFolder, type GitCheckout } from '@solus/contracts/types'
+import { projectRootOfPath } from '../../git/task-folder-store'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
 import { type Actor } from '../../admission/actor'
 import type { SessionRuntime, SessionRunRequest } from '../session-runtime'
@@ -12,7 +13,6 @@ const log = createLogger('SessionRuntime', 'session-checkouts.ts')
 
 export class SessionCheckouts {
   worktreeMoves = new Map<string, AbortController>()
-  private movedCheckouts = new Set<string>()
   sessionCheckoutPaths = new Map<string, string>()
   private heldMoves = new Map<string, () => Promise<void>>()
 
@@ -53,27 +53,47 @@ export class SessionCheckouts {
     return () => { if (this.worktreeMoves.get(sessionId) === controller) this.worktreeMoves.delete(sessionId) }
   }
 
-  moveSessionCheckout(sessionId: string, directory: string, checkout: GitCheckout): void {
+  async moveSessionCheckout(sessionId: string, directory: string, checkout: GitCheckout): Promise<void> {
+    const cwd = checkout.worktreePath ?? directory
+    await moveSessionRecordCheckout(sessionId, {
+      cwd,
+      projectRoot: projectRootOfPath(cwd),
+      isWorktree: isEncodedSolusWorktreeFolder(encodePathAsFolder(cwd)),
+      branch: checkout.branch ?? null,
+    })
     this.setSessionGitEnvironment(sessionId, directory, checkout)
-    this.movedCheckouts.add(sessionId)
     this.rt.publish(sessionId, { type: 'git_context', cwd: this.sessionCheckoutPaths.get(sessionId) ?? directory, gitContext: this.getGitContext(sessionId) ?? checkout })
   }
 
-  holdNextTurn(sessionId: string, finish: (() => Promise<void>) | null): void {
+  async restoreMovedCheckouts(): Promise<void> {
+    for (const { sessionId, cwd } of await movedSessionCheckouts()) await this.bindStoredCheckout(sessionId, cwd)
+  }
+
+  private async bindStoredCheckout(sessionId: string, cwd: string): Promise<void> {
+    if (this.sessionCheckoutPaths.get(sessionId) === cwd) return
+    const checkout = (await this.rt.checkouts.refresh(cwd).catch(() => null))?.checkout
+    if (checkout) this.setSessionGitEnvironment(sessionId, cwd, checkout)
+  }
+
+  holdNextTurn(sessionId: string, finish: (() => Promise<void>) | null, move: PendingCheckoutMove | null): void {
     if (finish) this.heldMoves.set(sessionId, finish)
     else this.heldMoves.delete(sessionId)
+    if (!finish && this.rt.isShuttingDown) return
+    void holdSessionCheckoutMove(sessionId, finish ? move : null)
+      .catch((error) => log.warn('held_checkout_move_save_failed', { sessionId, error: String(error) }))
   }
 
   async finishHeldMove(sessionId: string): Promise<void> {
     await this.heldMoves.get(sessionId)?.()
   }
 
-  continueInMovedCheckout(request: SessionRunRequest): SessionRunRequest {
+  async continueInMovedCheckout(request: SessionRunRequest): Promise<SessionRunRequest> {
     const { sessionId, input } = request
-    const moved = this.movedCheckouts.delete(sessionId)
+    const movedCwd = await takeMovedSessionCheckout(sessionId)
     const active = resolveSessionLineageById(sessionId)?.active
     const backend = active ? this.rt.backends.get(active.provider) : undefined
-    if (moved) {
+    if (movedCwd) {
+      await this.bindStoredCheckout(sessionId, movedCwd)
       const checkout = this.getGitContext(sessionId)
       const directory = this.sessionCheckoutPaths.get(sessionId)
       if (!active?.providerSessionId || !checkout || !directory) return request

@@ -134,6 +134,7 @@ export class ThreadDirectory {
   constructor(
     private readonly registry: HostRegistry,
     private readonly connectionFor: (hostId: string) => HostConnection | null,
+    private readonly nameOf: (hostId: string) => string | undefined,
     private readonly runHosts?: Pick<SessionRunHosts, 'turnsFor' | 'readOnce' | 'changes'>,
     private readonly cloud?: Pick<CloudSessions, 'onlyInCloud' | 'changes'>,
     private readonly readPins: (hostId: string, connection: HostConnection) => Promise<readonly PinnedSession[]> = (_hostId, connection) => connection.api.pinnedSessionsList(),
@@ -312,14 +313,15 @@ export class ThreadDirectory {
       && this.connectionFor(hostId) === connection
       && connection.state.sessionGeneration === generation
     try {
-      const knownRevision = previous?.revision && (!previous.threads.length || previous.threads[0]?.hostLabel === host.label) ? previous.revision : undefined
+      const hostLabel = this.nameOf(hostId) ?? hostId
+      const knownRevision = previous?.revision && (!previous.threads.length || previous.threads[0]?.hostLabel === hostLabel) ? previous.revision : undefined
       let rowSource = previous
       let positions = this.positions.get(hostId)
       const shell = (record: SessionRecord): SolusThreadShell => {
         const position = positions?.get(record.sessionId)
         const row = position === undefined ? undefined : rowSource?.threads[position]
-        if (row?.hostLabel === host.label && keepEqual(record, row.record) === row.record) return row
-        return { key: threadKey(hostId, record.sessionId), hostId, hostLabel: host.label, record }
+        if (row?.hostLabel === hostLabel && keepEqual(record, row.record) === row.record) return row
+        return { key: threadKey(hostId, record.sessionId), hostId, hostLabel, record }
       }
       const showFirstRows = (threads: readonly SolusThreadShell[], indexing: boolean) => {
         if (!threads.length || !isCurrent()) return
@@ -339,7 +341,7 @@ export class ThreadDirectory {
         const value: HostThreads = {
           opening: openingFacts, indexing: page.indexing, threads: present.map(shell),
           unlisted: page.pinnedRecords.filter(row => row.listed === false).map(shell),
-          projects: projectRows(hostId, host.label, page.projects, previous?.projects),
+          projects: projectRows(hostId, hostLabel, page.projects, previous?.projects),
         }
         const showing = this.stateOf(hostId)
         if (!page.nextCursor || showing.kind !== 'loading' || !showing.previous?.threads.length) {
@@ -377,7 +379,7 @@ export class ThreadDirectory {
       const missingPins = page ? page.pinnedRecords.filter(row => !knownSessions.has(row.sessionId)) : await Promise.all(pins.filter((pin) => !knownSessions.has(pin.sessionId))
         .map((pin) => connection.api.sessionRecordGet(pin.sessionId).catch(() => null)))
       const pinnedRecords = missingPins.filter((record): record is SessionRecord => record !== null)
-      const projectShells = projects === null ? previous?.projects ?? [] : projectRows(hostId, host.label, projects, rowSource?.projects)
+      const projectShells = projects === null ? previous?.projects ?? [] : projectRows(hostId, hostLabel, projects, rowSource?.projects)
       next = {
         kind: 'loaded',
         value: {
@@ -534,7 +536,7 @@ export class ThreadDirectory {
       this.openedSearchResults.delete(key)
       children.delete(key)
       if (!record) continue
-      const row = { key, hostId, hostLabel: host.label, record }
+      const row = { key, hostId, hostLabel: this.nameOf(hostId) ?? hostId, record }
       if (record.parentSessionId) children.set(key, row)
       else if (record.listed === false) unlisted.push(row)
       else listed.push(row)
@@ -569,7 +571,7 @@ export class ThreadDirectory {
     const children = new Map(this.children)
     for (const record of answer.records) {
       const key = threadKey(hostId, record.sessionId)
-      children.set(key, { key, hostId, hostLabel: host.label, record })
+      children.set(key, { key, hostId, hostLabel: this.nameOf(hostId) ?? hostId, record })
     }
     this.children = children
     this.changes.notify()
@@ -678,7 +680,7 @@ export class ThreadDirectory {
   private cloudOnlyShells(listedByHost: ReadonlySet<string>): Map<string, SolusThreadShell> {
     const shells = new Map<string, SolusThreadShell>()
     for (const { hostId, isLastRunHost, record } of this.cloud?.onlyInCloud((sessionId) => listedByHost.has(sessionId)) ?? []) {
-      const hostLabel = isLastRunHost ? this.registry.host(hostId)?.label ?? CLOUD_LABEL : CLOUD_LABEL
+      const hostLabel = isLastRunHost ? this.nameOf(hostId) ?? CLOUD_LABEL : CLOUD_LABEL
       const kept = this.cloudShellOf.get(record)
       const shell: SolusThreadShell = kept?.hostId === hostId && kept.hostLabel === hostLabel
         ? kept

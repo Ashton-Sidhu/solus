@@ -3,6 +3,8 @@ import { actorFor } from '../admission/actor'
 import { verifyAppToken, type AppGrant } from '../admission/auth'
 import { appAccessChecks } from '../admission/app-sign-in'
 import type { Principal } from '../admission/principal'
+import { PERSONAL_HOST_REFUSAL_MESSAGE } from '../admission/doors'
+import { machineKind } from '../host/machine-kind'
 import { appToolServer, isRunToolToken, runToolBindingFor, runToolServer } from '../execution/agents/tools/agent-tool-endpoint'
 import { publicOrigin } from './mcp-oauth'
 
@@ -24,6 +26,7 @@ async function appRefusal(app: AppGrant): Promise<string | null> {
   const checks = appAccessChecks()
   const denied = checks.appDenial(app.appId, app.approver)
   if (denied) return denied
+  if (app.approver.kind === 'member' && machineKind() !== 'cloud') return PERSONAL_HOST_REFUSAL_MESSAGE
   if (app.approver.kind === 'member' && !await checks.memberHasAccess(app.approver)) return 'The person who approved this app no longer has access to this host.'
   return null
 }

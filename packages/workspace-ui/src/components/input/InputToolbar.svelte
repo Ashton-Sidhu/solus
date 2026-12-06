@@ -64,11 +64,7 @@
     sess?.status === "running" || sess?.status === "connecting",
   );
   const serverId = $derived(runHost(sess?.run) ?? runHost(run) ?? LOCAL_SERVER_ID);
-  const hostLabel = $derived(
-    serversStore.hostFor(serverId)?.label ??
-      serverConnections.connectionFor(serverId)?.target.label ??
-      "this host",
-  );
+  const hostLabel = $derived(hosts.get(serverId).name ?? "this host");
   const hostCapabilities = $derived(hosts.get(serverId)?.capabilityRecord);
   const folderSourceId = $derived(tabId ?? draftId);
   const canPickFolder = $derived(
@@ -101,7 +97,7 @@
       }),
   );
   const chatHostLabel = $derived(
-    chatOffersHosts && chatHostId ? (serversStore.hostFor(chatHostId)?.label ?? "This host") : null,
+    chatOffersHosts && chatHostId ? (hosts.get(chatHostId).name ?? "This host") : null,
   );
   let runOnOpen = $state(false);
   let runOnAnchor = $state<HTMLElement | null>(null);

@@ -443,7 +443,7 @@ export interface SolusAPI {
   connectionsDisableTailscaleServe(): Promise<TailscaleServeStatus>
   connectionsSetTrustLocalNetwork(args: { trustLocalNetwork: boolean }): Promise<{ trustLocalNetwork: boolean }>
   authRenew(request: { accessToken: string }): Promise<{ expiresAt: number }>
-  accountPresent(request: { accessToken: string; organizationId?: string }): Promise<{ delegated: boolean }>
+  accountPresent(request: { accessToken: string }): Promise<{ delegated: boolean }>
   solusApiRequest(request: SolusApiRequest): Promise<SolusApiResponse>
   hostIntroductionsList(): Promise<IntroducedHostsSummary>
   hostIntroductionIssue(args: { installationId: string; label: string }): Promise<HostIntroduction>

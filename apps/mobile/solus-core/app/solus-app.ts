@@ -283,16 +283,16 @@ export class SolusApp {
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.codebases.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.codebases.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
-        const snapshot = this.shells.restoreSync(hostId, this.registry.host(hostId)?.label)
+        const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
         this.threadList.receiveShell(hostId, snapshot.rows, false)
         this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
         return shellHostThreads(hostId, this.shellLabel(hostId), snapshot, null)
       },
       restore: async (hostId) => {
-        const snapshot = await this.shells.restore(hostId, this.registry.host(hostId)?.label)
+        const snapshot = await this.shells.restore(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
         this.threadList.receiveShell(hostId, snapshot.rows, false)
         this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
@@ -389,7 +389,7 @@ export class SolusApp {
         return {
           hostId: host.id,
           installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId,
-          label: host.label,
+          label: this.connections.nameOf(host.id) ?? host.id,
           connection,
           generation: state?.sessionGeneration ?? 0,
         }
@@ -496,7 +496,7 @@ export class SolusApp {
   }
 
   private shellLabel(hostId: string): string {
-    return this.registry.host(hostId)?.label ?? this.shells.savedLabelOf(hostId) ?? ''
+    return this.connections.nameOf(hostId) ?? this.shells.savedLabelOf(hostId) ?? ''
   }
 
   private showShell(hostId: string): void {
@@ -853,7 +853,7 @@ export class SolusApp {
     this.rememberSessionList()
     this.threads.selectOrganization(this.account.organizationId)
     const account = this.account.syncAccount
-    this.accountSync.followAccount(account)
+    if (account !== undefined) this.accountSync.followAccount(account, this.account.user.isPaused)
     this.followCloudSessions()
     this.history.chooseHome()
   }

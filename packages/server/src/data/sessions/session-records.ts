@@ -78,6 +78,7 @@ const storedRowSchema = recordRowSchema.extend({
   provider: agentIdSchema.nullable(),
   project_path: z.string().nullable(),
   started_at: z.number().nullable(),
+  checkout_moved: z.number(),
 })
 
 const RECORD_COLUMN_NAMES = [
@@ -360,7 +361,7 @@ export function moveSessionRecord(
       const updated = await db.run(sql`
         UPDATE ${session} SET cwd = ${cwd}, project_path = ${encodePathAsFolder(cwd)},
           project_root = ${projectRoot}, project_remote = NULL, branch = NULL, is_worktree = 0,
-          place = ${projectRoot ? 'project' : 'chat'}, codebase_id = NULL, attached_folders = '[]'
+          place = ${projectRoot ? 'project' : 'chat'}, codebase_id = NULL, attached_folders = '[]', checkout_moved = 0, pending_checkout_move = NULL
         WHERE session_id = ${record.sessionId} AND organization_id = ${record.organizationId}
           AND cwd = ${record.cwd} AND status <> 'running' AND runner_host_id IS NULL
       `)
@@ -472,13 +473,17 @@ export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bo
   return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false, undefined, options.indexedThreadId))
 }
 
-async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecordUpsert): Promise<{ record: SessionRecord; startedAt: number | null } | null> {
+async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecordUpsert): Promise<{ record: SessionRecord; startedAt: number | null; checkoutMoved: boolean } | null> {
   const row = storedRowSchema.nullish().parse(await db.get(sql`
-    SELECT ${RECORD_COLUMNS}, session_records.started_at FROM ${session}
+    SELECT ${RECORD_COLUMNS}, session_records.started_at, session_records.checkout_moved FROM ${session}
     WHERE ${scopeClause(scope)} AND session_id = ${input.sessionId}
   `))
   if (!row) return null
-  return { record: recordFromRow({ ...row, provider: row.provider ?? input.provider, project_path: row.project_path ?? input.projectPath }), startedAt: row.started_at }
+  return {
+    record: recordFromRow({ ...row, provider: row.provider ?? input.provider, project_path: row.project_path ?? input.projectPath }),
+    startedAt: row.started_at,
+    checkoutMoved: row.checkout_moved === 1,
+  }
 }
 
 async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, birth: SessionBirth | null, bornSettled = false, forkActivity?: Extract<Activity, { kind: 'forked' }>, indexedThreadId?: string): Promise<SessionRecord> {
@@ -489,6 +494,9 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
       const lineage = resolveSessionLineageById(input.sessionId)
       if (lineage && lineage.active.providerSessionId !== indexedThreadId) return stored.record
       if (workspaceThreadWasMoved(lineage) && stored.record.title) input = { ...input, title: stored.record.title }
+      if (stored.checkoutMoved) {
+        input = { ...input, projectPath: stored.record.projectPath, cwd: undefined, projectRoot: undefined, projectRemote: undefined, isWorktree: undefined, branch: undefined }
+      }
     }
     if (forkActivity && stored) throw new Error('The fork session already exists.')
     const organizationId = isAnyOrganization(scope) ? birth?.organizationId ?? machineSessionHome().organizationId : scope
@@ -635,6 +643,83 @@ export function setSessionRecordStatus(scope: RecordScope, sessionId: string, st
     const row = rows[0]
     if (row && row.started_at !== null) emitChanged(recordFromRow(recordRowSchema.parse(row)))
   })
+}
+
+export interface SessionCheckoutPlace {
+  cwd: string
+  projectRoot: string
+  isWorktree: boolean
+  branch: string | null
+}
+
+export function moveSessionRecordCheckout(sessionId: string, place: SessionCheckoutPlace): Promise<void> {
+  return serialized(sessionId, async () => {
+    const result = await getDatabase().run(sql`
+      UPDATE ${session} SET cwd = ${place.cwd}, project_path = ${encodePathAsFolder(place.cwd)}, project_root = ${place.projectRoot},
+        is_worktree = ${place.isWorktree ? 1 : 0}, branch = ${place.branch}, checkout_moved = 1
+      WHERE session_id = ${sessionId} AND runner_host_id IS NULL
+    `)
+    if (result.changes > 0) await announceSessionRecordChanged(sessionId)
+  })
+}
+
+export function takeMovedSessionCheckout(sessionId: string): Promise<string | null> {
+  return serialized(sessionId, async () => {
+    const row = z.object({ cwd: z.string() }).nullish().parse(await getDatabase().get(sql`
+      UPDATE ${session} SET checkout_moved = 0
+      WHERE session_id = ${sessionId} AND checkout_moved = 1 AND cwd IS NOT NULL
+      RETURNING cwd
+    `))
+    return row?.cwd ?? null
+  })
+}
+
+export async function movedSessionCheckouts(): Promise<Array<{ sessionId: string; cwd: string }>> {
+  const rows = z.array(z.object({ session_id: z.string(), cwd: z.string() })).parse(await getDatabase().all(sql`
+    SELECT session_id, cwd FROM ${session} WHERE checkout_moved = 1 AND cwd IS NOT NULL AND runner_host_id IS NULL
+  `))
+  return rows.map((row) => ({ sessionId: row.session_id, cwd: row.cwd }))
+}
+
+export const pendingCheckoutMoveSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('leave'), from: z.string().min(1), projectFolder: z.string().min(1) }).strict(),
+  z.object({
+    kind: z.literal('move'),
+    cwd: z.string().min(1),
+    checkout: z.string().min(1),
+    branch: z.string().min(1).optional(),
+    baseBranch: z.string().min(1).optional(),
+    removeWorktree: z.boolean().optional(),
+  }).strict(),
+])
+export type PendingCheckoutMove = z.infer<typeof pendingCheckoutMoveSchema>
+
+export function holdSessionCheckoutMove(sessionId: string, move: PendingCheckoutMove | null): Promise<void> {
+  return serialized(sessionId, async () => {
+    await getDatabase().run(sql`
+      UPDATE ${session} SET pending_checkout_move = ${move ? JSON.stringify(move) : null}
+      WHERE session_id = ${sessionId} AND runner_host_id IS NULL
+    `)
+  })
+}
+
+export async function heldSessionCheckoutMoves(): Promise<Array<{ sessionId: string; move: PendingCheckoutMove }>> {
+  const rows = z.array(z.object({ session_id: z.string(), pending_checkout_move: z.string() })).parse(await getDatabase().all(sql`
+    SELECT session_id, pending_checkout_move FROM ${session}
+    WHERE pending_checkout_move IS NOT NULL AND runner_host_id IS NULL
+  `))
+  return rows.flatMap((row) => {
+    const move = parseStoredCheckoutMove(row.pending_checkout_move)
+    return move ? [{ sessionId: row.session_id, move }] : []
+  })
+}
+
+function parseStoredCheckoutMove(stored: string): PendingCheckoutMove | null {
+  try {
+    return pendingCheckoutMoveSchema.safeParse(JSON.parse(stored)).data ?? null
+  } catch {
+    return null
+  }
 }
 
 export function setSessionRecordBranch(sessionId: string, branch: string): Promise<void> {

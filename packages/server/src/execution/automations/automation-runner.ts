@@ -139,7 +139,7 @@ async function automationActor(automation: Automation): Promise<Actor> {
     user = { id: parseUserKey(key), displayName: key }
   }
   const actor = unattendedActorFor(user, automation.organizationId ?? LOCAL_ORGANIZATION_ID, 'Automation')
-  if (!actor) throw new Error('This automation was made by a guest, and a guest’s work does not run unattended.')
+  if (!actor) throw new Error('Only the owner of this host, or a member of the organization of this cloud machine, runs an automation here.')
   return actor
 }
 

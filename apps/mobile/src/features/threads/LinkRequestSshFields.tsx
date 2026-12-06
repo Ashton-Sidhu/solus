@@ -36,7 +36,7 @@ export function SshDetails(props: {
 }) {
   const { flow } = props;
   const { ssh } = flow;
-  const hostLabel = solus.registry.host(flow.sessionHostId)?.label ?? "the session's host";
+  const hostLabel = solus.connections.nameOf(flow.sessionHostId) ?? "the session's host";
   const destination = withSshUser(props.step.sshTarget, "");
   return (
     <View className="gap-4">

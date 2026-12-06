@@ -26,7 +26,7 @@ export function useHostAccounts(): readonly HostAccountOfHost[] {
         }
         accounts.push({
           hostId: host.id,
-          label: host.label,
+          label: solus.connections.nameOf(host.id) ?? host.id,
           text: hostAccountText(facts?.get("account") ?? { state: "loading" }, isConnected && facts !== undefined),
         });
       }

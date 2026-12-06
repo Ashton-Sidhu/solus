@@ -11,7 +11,7 @@ export interface PairToken {
 }
 
 export type { ConnectionsServerInfo, PairedDevice } from '@solus/contracts/host-api'
-import type { AppAccess, AppAddressSource, ConnectionsServerInfo, PairedDevice, SolusAPI, TailscaleServeStatus } from '@solus/contracts/host-api'
+import type { AppAccess, AppAddressSource, PairedDevice, SolusAPI, TailscaleServeStatus } from '@solus/contracts/host-api'
 
 export type AppEndpoint = Awaited<ReturnType<SolusAPI['connectionsAppEndpoint']>>
 export type AppAddressTestState =
@@ -40,17 +40,14 @@ export interface ConnectionSession {
 export class ConnectionsStore {
   constructor() {
     subscribeAllHosts('host.tailscaleServeChanged', (serverId, status) => {
-      if (this.metadataServerId === serverId && this.serverInfo) {
-        this.serverInfo.tailscaleServe = status
-        void this.refreshServerMetadata(serverId)
-      }
+      hosts.get(serverId).patchServerInfo({ tailscaleServe: status })
+      if (this.metadataServerId === serverId) void this.refreshServerMetadata(serverId)
       if (this.appEndpoints.has(serverId)) {
         this.appTailscale.set(serverId, status)
         void this.loadAppEndpoint(serverId)
       }
     })
   }
-  serverInfo = $state<ConnectionsServerInfo | null>(null)
   endpoints = $state<ConnectionEndpoint[]>([])
   sessions = $state<ConnectionSession[]>([])
   pairedDevices = $state<PairedDevice[]>([])
@@ -102,7 +99,6 @@ export class ConnectionsStore {
       this.metadataServerId = serverId
       this.remoteAccessError = null
       this.tailscaleServeError = null
-      this.serverInfo = null
       this.endpoints = []
       this.sessions = []
       this.pairedDevices = []
@@ -113,14 +109,13 @@ export class ConnectionsStore {
     this.refreshing = true
     try {
       const api = serverConnections.apiFor(serverId)
-      const [serverInfo, endpoints, sessions] = await Promise.all([
-        serverConnections.serverInfoFor(serverId, true),
+      const [, endpoints, sessions] = await Promise.all([
+        hosts.get(serverId).refresh('serverInfo'),
         api.connectionsListEndpoints(),
         api.connectionsListSessions(),
         this.refreshPairedDevices(serverId),
       ])
       if (this.metadataServerId === serverId) {
-        this.serverInfo = serverInfo
         this.endpoints = endpoints
         this.sessions = sessions
       }
@@ -261,21 +256,19 @@ export class ConnectionsStore {
   }
 
   async setRemoteAccess(serverId: string, remoteAccess: import('@solus/contracts/host-api').RemoteAccessMode): Promise<void> {
-    if (!this.serverInfo || this.remoteAccessUpdating) return
+    const host = hosts.get(serverId)
+    const current = host.serverInfoRecord
+    if (!current || this.remoteAccessUpdating) return
     this.remoteAccessError = null
-    const previousRemoteAccess = this.serverInfo.remoteAccess
-    this.serverInfo.remoteAccess = remoteAccess
+    const previousRemoteAccess = current.remoteAccess
+    host.patchServerInfo({ remoteAccess })
     this.remoteAccessUpdating = true
     try {
       const info = await serverConnections.apiFor(serverId).connectionsSetRemoteAccess({ remoteAccess })
-      this.serverInfo.remoteAccess = info.remoteAccess
-      this.serverInfo.host = info.host
-      this.serverInfo.port = info.port
-      this.serverInfo.allowLan = info.allowLan
-      this.serverInfo.requireAuth = info.requireAuth
+      host.patchServerInfo({ remoteAccess: info.remoteAccess, host: info.host, port: info.port, allowLan: info.allowLan, requireAuth: info.requireAuth })
       await this.refreshServerMetadata(serverId)
     } catch (e) {
-      this.serverInfo.remoteAccess = previousRemoteAccess
+      host.patchServerInfo({ remoteAccess: previousRemoteAccess })
       this.remoteAccessError = e instanceof Error ? e.message : String(e)
       console.error('set remote access failed', e)
     } finally {
@@ -284,7 +277,7 @@ export class ConnectionsStore {
   }
 
   async setTailscaleServe(serverId: string, enabled: boolean, port: number): Promise<void> {
-    if (!this.serverInfo || this.tailscaleServeUpdating) return
+    if (!hosts.get(serverId).serverInfoRecord || this.tailscaleServeUpdating) return
     this.tailscaleServeUpdating = true
     this.tailscaleServeError = null
     try {
@@ -292,7 +285,7 @@ export class ConnectionsStore {
       const status = enabled
         ? await api.connectionsEnableTailscaleServe({ port })
         : await api.connectionsDisableTailscaleServe()
-      if (this.metadataServerId === serverId && this.serverInfo) this.serverInfo.tailscaleServe = status
+      hosts.get(serverId).patchServerInfo({ tailscaleServe: status })
       await this.refreshServerMetadata(serverId)
     } catch (error) {
       this.tailscaleServeError = error instanceof Error ? error.message : String(error)
@@ -302,15 +295,17 @@ export class ConnectionsStore {
   }
 
   async setTrustLocalNetwork(serverId: string, trustLocalNetwork: boolean): Promise<void> {
-    if (!this.serverInfo || this.trustLocalNetworkUpdating) return
-    const previousTrustLocalNetwork = this.serverInfo.trustLocalNetwork
-    this.serverInfo.trustLocalNetwork = trustLocalNetwork
+    const host = hosts.get(serverId)
+    const current = host.serverInfoRecord
+    if (!current || this.trustLocalNetworkUpdating) return
+    const previousTrustLocalNetwork = current.trustLocalNetwork
+    host.patchServerInfo({ trustLocalNetwork })
     this.trustLocalNetworkUpdating = true
     try {
       const result = await serverConnections.apiFor(serverId).connectionsSetTrustLocalNetwork({ trustLocalNetwork })
-      this.serverInfo.trustLocalNetwork = result.trustLocalNetwork
+      host.patchServerInfo({ trustLocalNetwork: result.trustLocalNetwork })
     } catch (e) {
-      this.serverInfo.trustLocalNetwork = previousTrustLocalNetwork
+      host.patchServerInfo({ trustLocalNetwork: previousTrustLocalNetwork })
       console.error('set trust local network failed', e)
     } finally {
       this.trustLocalNetworkUpdating = false

@@ -3,7 +3,7 @@ import type { HostRegistrationRequest } from '@solus/contracts/uplink'
 import type { TokenVerdict } from '../admission/access-tokens'
 import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
 import { createLogger } from '../logger'
-import { delegateFromPresentedToken, type Delegations, type DelegationScope } from '../sync/delegations'
+import { delegateFromPresentedToken, type Delegations } from '../sync/delegations'
 
 const log = createLogger('main', 'local-client')
 
@@ -23,7 +23,6 @@ export interface LocalClientDeps {
   register: (request: HostRegistrationRequest) => Promise<void>
   verify: (token: string) => Promise<TokenVerdict>
   delegations: () => Pick<Delegations, 'establish' | 'has' | 'forgetClient'> | null
-  organizationIds: () => string[]
   onEstablished: () => void
   onOwnerIdentity: (owner: HostOwnerIdentity | null) => void
 }
@@ -59,7 +58,7 @@ export class LocalClientDoor implements LocalClient {
       log.info('local_client_token_rejected', { reason: 'delegated-token' })
       return
     }
-    await delegateFromPresentedToken(verdict, token, [undefined, ...this.deps.organizationIds()], (subjectToken, scope) => delegations.establish(subjectToken, scope))
+    await delegateFromPresentedToken(verdict, token, (subjectToken, scope) => delegations.establish(subjectToken, scope))
     this.deps.onEstablished()
   }
 
@@ -95,8 +94,7 @@ export class LocalClientDoor implements LocalClient {
   standingChanged(ownerUserId: string | null): void {
     const delegations = this.deps.delegations()
     if (!ownerUserId || !delegations) return
-    const scopes: DelegationScope[] = ['personal', ...this.deps.organizationIds().map((organizationId) => ({ organizationId }))]
-    if (scopes.every((scope) => delegations.has(ownerUserId, scope))) return
+    if (delegations.has(ownerUserId, 'personal')) return
     for (const listener of this.wantedListeners) void listener()
   }
 }

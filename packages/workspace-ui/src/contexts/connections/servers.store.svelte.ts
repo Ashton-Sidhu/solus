@@ -1,4 +1,4 @@
-import { hostReadinessCopy, isHostAvailable, type HostReadiness, type HostReadinessState } from '@solus/client-core/host-readiness'
+import { GONE_HOST, hostReadinessCopy, isHostAvailable, type HostReadiness, type HostReadinessState } from '@solus/client-core/host-readiness'
 import type { HostDiagnostics } from '@solus/client-core/host-diagnostics'
 import {
   dismissSkew,
@@ -20,15 +20,12 @@ import { hostListSourceFor } from '@solus/client-core/host-list-source'
 import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import { workspaceTarget, type KnownWorkspace } from '@solus/client-core/workspace-registry'
 import { hostCatalog, type AnswerState } from '@solus/client-core/host-catalog'
-import { windowOrganizationSelection } from '@solus/client-core/organization-selection'
 import { organizationSelection } from './organization-selection.store.svelte'
 import { taskCommentDrafts } from '../tasks/comment-drafts'
-import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { createSubscriber, SvelteMap, SvelteSet } from 'svelte/reactivity'
 import {
-  getActiveServerId,
   LOCAL_SERVER_ID,
   managedHostNeedsStart,
-  setActiveServerId,
   type KnownHost,
   type KnownHostUplink,
 } from '@solus/client-core/known-host'
@@ -48,7 +45,7 @@ import {
   type NearbyHost,
 } from './discovery'
 import { hosts } from '../hosts/hosts.svelte'
-import { hostRowLabel, SOLUS_CLOUD_LABEL } from './host-label'
+import { SOLUS_CLOUD_LABEL } from './host-label'
 import { hostAffinityGlyph, type HostAffinityGlyph } from './host-affinity'
 import { DIRECTORY_FOCUS_GAP_MS, directoryRefreshDelayMs } from './directory-refresh'
 import { askBeforeDiscardingUnsent } from '../works/work-live-discard'
@@ -93,18 +90,16 @@ export interface OrganizationChoice {
   isActive: boolean
 }
 
-type OrganizationListener = (organizationId: string | null) => void
 
 class ServersStore {
   private readonly pendingRemovals = new SvelteSet<string>()
   local = $state<LocalConnectionInfoLike | null>(null)
-  private localIdentity = $state<{ name: string; os?: HostOperatingSystem } | null>(null)
+  private localOs = $state<HostOperatingSystem | undefined>(undefined)
   knownHosts = $state<KnownHost[]>([...hostCatalog.hosts()])
   workspaces = $state<KnownWorkspace[]>([...hostCatalog.workspaces()])
   listState = $state<AnswerState>(hostCatalog.listState())
   directoryState = $state<AnswerState>(hostCatalog.directoryState())
-  private readonly organizationListeners = new Set<OrganizationListener>()
-  activeServerId = $state(serverConnections.defaultServerId() ?? getActiveServerId())
+  readonly #followPrimary = createSubscriber((update) => serverConnections.onPrimaryChange(update))
   addServerOpen = $state(false)
   addServerUrl = $state('')
   addServerMode = $state<AddHostMode>('address')
@@ -175,27 +170,23 @@ class ServersStore {
     return hostCatalog.rename(serverId, label)
   }
 
-  get localHostName(): string | undefined {
-    return this.localIdentity?.name
-  }
-
   get servers(): ServerItem[] {
     const rows: ServerItem[] = []
     for (const server of this.knownHosts) {
       const row: ServerItem = server.local
         ? {
             id: server.id,
-            label: this.localHostName ?? server.label,
+            label: hosts.get(server.id).name ?? server.label,
             url: server.routes[0]?.url ?? '',
             installationId: server.installationId,
-            os: this.localIdentity?.os,
+            os: this.localOs,
             local: true,
             readiness: this.readinessFor(server.id).readiness,
             routes: server.routes,
           }
         : {
             id: server.id,
-            label: hostRowLabel(server, hosts.get(server.id)?.capabilityRecord?.name),
+            label: hosts.get(server.id).name ?? server.label,
             url: preferredRouteUrl(server),
             installationId: server.installationId,
             os: server.os,
@@ -247,21 +238,21 @@ class ServersStore {
   }
 
   selectOrganization(organizationId: string): void {
-    if (!this.workspaces.some((workspace) => workspace.organizationId === organizationId)) return
-    const previousServiceId = this.activeCloudServerId
-    if (!windowOrganizationSelection.set(organizationId)) return
-    serverConnections.switchSolusApi(previousServiceId, solusApiId(organizationId))
-    for (const listener of this.organizationListeners) listener(organizationId)
-    requestInputFocus()
-  }
-
-  onOrganizationChange(listener: OrganizationListener): () => void {
-    this.organizationListeners.add(listener)
-    return () => this.organizationListeners.delete(listener)
+    if (organizationSelection.select(organizationId, this.workspaces)) requestInputFocus()
   }
 
   cloudHomeLabel(serverId: string | null | undefined): string | null {
     return isSolusApiId(serverId) ? SOLUS_CLOUD_LABEL : null
+  }
+
+  get activeServerId(): string | null {
+    this.#followPrimary()
+    return serverConnections.defaultServerId()
+  }
+
+  get activeReadiness(): HostReadinessState {
+    const serverId = this.activeServerId
+    return serverId ? this.readinessFor(serverId) : GONE_HOST
   }
 
   private get isWebClient(): boolean {
@@ -273,11 +264,12 @@ class ServersStore {
   }
 
   get activeServer(): ServerItem | null {
-    return this.servers.find((server) => server.id === this.activeServerId) ?? this.servers[0] ?? null
+    return this.servers.find((server) => server.id === this.activeServerId) ?? null
   }
 
   get activeTarget(): SolusServerTarget | null {
-    return serverConnections.connectionFor(this.activeServerId)?.target ?? null
+    const serverId = this.activeServerId
+    return serverId ? serverConnections.connectionFor(serverId)?.target ?? null : null
   }
 
   get nearbyHosts(): NearbyHost[] {
@@ -293,17 +285,12 @@ class ServersStore {
     if (this.connectionsTracked) return
     this.connectionsTracked = true
 
-    const followPrimary = () => {
-      const primaryId = serverConnections.defaultServerId()
-      if (primaryId) this.activeServerId = primaryId
-      onActiveChange?.()
-    }
-    serverConnections.onPrimaryChange(followPrimary)
-    followPrimary()
+    serverConnections.onPrimaryChange(() => onActiveChange?.())
+    onActiveChange?.()
 
     serverConnections.onReadinessChange((serverId) => {
       this.readinessVersion += 1
-      if (serverId === this.activeServerId) onActiveChange?.()
+      if (serverId === serverConnections.defaultServerId()) onActiveChange?.()
     })
     serverConnections.onConnectionCreated(() => { this.readinessVersion += 1 })
     serverConnections.onDialOutcome(() => { this.readinessVersion += 1 })
@@ -327,7 +314,7 @@ class ServersStore {
         this.updateAutoDiscovery()
         if (!local) return
         void serverConnections.probeHealth(LOCAL_SERVER_ID).then((health) => {
-          if (health) this.localIdentity = { name: health.name, os: health.os }
+          if (health) this.localOs = health.os
         })
       })
     }
@@ -405,9 +392,7 @@ class ServersStore {
     this.listState = hostCatalog.listState()
     this.directoryState = hostCatalog.directoryState()
     this.directorySignedIn = hostCatalog.directorySignedIn()
-    if (organizationSelection.reconcile(this.workspaces)) {
-      for (const listener of this.organizationListeners) listener(this.activeOrganizationId)
-    }
+    organizationSelection.reconcile(this.workspaces)
   }
 
   private scheduleDirectoryRefresh(): void {
@@ -613,9 +598,7 @@ class ServersStore {
   }
 
   switchTo(serverId: string): void {
-    serverConnections.setPrimary(serverId)
-    setActiveServerId(serverId)
-    this.activeServerId = serverConnections.resolveId(serverId)
+    serverConnections.choosePrimary(serverId)
     if (serverId !== LOCAL_SERVER_ID) hostCatalog.touchLastConnected(serverId)
     requestInputFocus()
   }

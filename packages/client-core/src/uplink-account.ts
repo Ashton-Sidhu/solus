@@ -1,8 +1,8 @@
 import type { NativeSolusAPI } from '@solus/contracts/host-api'
 import type { AccountResponse, DirectoryResponse, UplinkDirectory } from '@solus/contracts/uplink'
 import { configureCloudAccount, webCloudAccount, type CloudAccountSession } from './cloud-account'
-import type { AccountState } from '@solus/contracts/account-types'
-import { isSignedOutState, webUplinkAccountSource, type UplinkAccountSource } from './uplink-session'
+import { accountUser } from './account-user'
+import { webUplinkAccountSource, type UplinkAccountSource } from './uplink-session'
 
 
 let configuredSource: UplinkAccountSource | null | undefined
@@ -11,13 +11,10 @@ let startupDirectory: Promise<UplinkDirectory | null> | null = null
 function detectSource(): UplinkAccountSource | null {
   const native = (globalThis as { window?: { solusNative?: NativeSolusAPI } }).window?.solusNative
   if (!native) return null
-  let state: AccountState | undefined
-  native.onAccountStateChange((next) => { state = next })
-  void native.accountState().then((next) => { state ??= next }, () => {})
   return {
     listDirectory: () => native.uplinkListDirectory(),
     accessToken: (resource, options) => native.accountAccessToken(resource, options),
-    isSignedOut: () => isSignedOutState(state),
+    isSignedOut: () => accountUser.isSignedOut,
     loadOrganizationDirectory: (organizationId) => native.uplinkOrganizationDirectory(organizationId),
     startManagedHost: (hostId) => native.uplinkStartManagedHost(hostId),
     stopManagedHost: (hostId) => native.uplinkStopManagedHost(hostId),

@@ -163,7 +163,6 @@ actions that apply to it.
 | `start_host`, `stop_host`, `restart_host` | A cloud machine that Solus makes |
 | `update_host` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
 | `check_host` | Every host: its self test, and its CPU and memory |
-| `share_host`, `unshare_host` | Your personal host, with one of your organizations |
 | `remove_host` | Forget a host here. The machine and its sessions stay |
 | `delete_host` | A cloud machine. Solus destroys a machine that it makes, with its disk |
 
@@ -185,18 +184,17 @@ The rules:
   you, with the token it holds for you. A conversation of a person who is not
   signed in to Solus on that host does not get the tools that need it
   (`create_host`, `start_host`, `stop_host`, `restart_host`, `delete_host`,
-  `share_host`, `unshare_host`, and the organization tools). `list_hosts`,
+  and the organization tools). `list_hosts`,
   `add_host`, `update_host` with `release`, `check_host`, and `remove_host`
   work signed out too.
 - **Not this host.** An agent never stops, restarts, updates, or deletes the
   host that runs its conversation, because that ends the conversation. Do that
-  from another host, or in **Settings → Machines**. It can check and share this
-  host.
+  from another host, or in **Settings → Machines**. It can check this host.
 - **Only a machine that Solus makes has a stored setup.** On any other host,
   `update_host` refuses `packages` and `setup_script`: install packages there
   yourself, or start a session there.
-- **Approval.** `delete_host`, `remove_host`, `share_host`, and a change of the
-  host rules ask for your approval first.
+- **Approval.** `delete_host`, `remove_host`, and a change of the host rules
+  ask for your approval first.
 - **The machine card.** When you did not say a choice, the agent shows a card
   in the conversation: the organization of a new machine or of a join, when
   you are in more than one, or the packages and setup script of a machine to

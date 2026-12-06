@@ -18,7 +18,7 @@
   const workspace = getWorkspaceContext();
   const host = $derived(hosts.get(target.serverId));
   const api = $derived(serverConnections.apiFor(target.serverId));
-  const hostLabel = $derived(host.capabilityRecord?.name ?? "Session host");
+  const hostLabel = $derived(host.name ?? "Session host");
   const title = $derived(target.scratch ? "Continue without project" : target.recovery ? "Choose a replacement folder" : "Move to project");
   let workspaceState = $state<SessionWorkspaceState | null>(null);
   let error = $state("");

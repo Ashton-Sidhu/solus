@@ -26,7 +26,7 @@ Preconditions:
 ## Gotchas
 
 - PASS (2026-10-13), after the triage in `TRIAGE.md`. Providers are always mocked; real provider logins are proved by hand.
-- A member's turn on a shared host needs the host to act for them (a delegation) and the Solus API to admit a new session. The Lab's personal host is shared with the organization and holds its key (`runnerOf` in `src/cli.ts`); the owner's client names the organization (`src/scenario.ts`).
+- A member's turn on a cloud machine needs the machine to act for them (a delegation) and the Solus API to admit a new session. A personal host admits no member, so `seats` checks only the owner's host login on the personal flavor (docs/plans/host-account.md decision 16).
 - On a host attached for organization work, the owner's new root needs the window's organization, or it is refused with `ORGANIZATION_REQUIRED` (plans/009 §1). The owner's turn still runs on the host login.
 - A member's seat lives in their member folder, `<dataDir>-seats/<provider>/<name>-<id slug>` (commit 010992d89).
 - The Solus API has no seat methods: `seatConnectToken` there answers `Unknown method` (`expectNotServed`).

@@ -226,7 +226,7 @@ export function LinkedThreadView(props: {
   const view = useLinkedSession(target, focused && appActive, props.parentSessionId);
   const label = target.label;
   const via = view.connected ? gt("direct connection") : view.relayed
-    ? solus.registry.host(target.viaEnvironmentId)?.label ?? target.viaEnvironmentId
+    ? solus.connections.nameOf(target.viaEnvironmentId) ?? target.viaEnvironmentId
     : "Solus Cloud";
   const openThread = useOpenLinkedThread();
   const connection = useConnectSolusMachine();

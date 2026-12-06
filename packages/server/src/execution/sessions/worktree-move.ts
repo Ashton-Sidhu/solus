@@ -15,6 +15,7 @@ import { findTaskFolderContaining } from '../../git/task-folder-store'
 import { getDefaultBranch } from '../../git/worktree-manager'
 import { worktreePathFor } from '../../git/worktree-path'
 import { createLogger } from '../../logger'
+import type { PendingCheckoutMove } from '../../data/sessions/session-records'
 import { resolveHomePath } from '../../platform/paths'
 import { projectSetupScriptOf, runProjectSetupScript, type ProjectSetupScriptResult } from '../projects/project-setup-script'
 import type { SessionTaskFolders } from './session-task-folders'
@@ -68,18 +69,27 @@ interface AgentMoveStart {
   removeFrom: MoveStep
 }
 
+interface LeftWorktree {
+  from: string
+  projectFolder: string
+}
+
+type DeferredMovePlan = { directory: string; branch: string; steps: MoveStep[]; sameCheckout: boolean; from: string; projectFolder: string }
+
 type AgentMovePlan =
   | { refusal: string }
-  | { moveNow: WorktreeMoveTarget; steps: MoveStep[] }
-  | { directory: string; branch: string; steps: MoveStep[]; sameCheckout: boolean; from: string; projectFolder: string }
+  | { moveNow: WorktreeMoveTarget; steps: MoveStep[]; leaves: LeftWorktree | null }
+  | DeferredMovePlan
 
 export interface WorktreeMoveRuntime {
   readonly checkouts: Pick<CheckoutService, 'create' | 'refresh'>
   getGitContext(sessionId: string): GitCheckout | undefined
   trackWorktreeMove(sessionId: string, controller: AbortController): () => void
-  moveSessionCheckout(sessionId: string, directory: string, checkout: GitCheckout): void
+  moveSessionCheckout(sessionId: string, directory: string, checkout: GitCheckout): Promise<void>
   boundDirectories(): Iterable<[sessionId: string, directory: string]>
-  holdNextTurn(sessionId: string, finish: (() => Promise<void>) | null): void
+  holdNextTurn(sessionId: string, finish: (() => Promise<void>) | null, move: PendingCheckoutMove | null): void
+  storedHeldMoves(): Promise<Array<{ sessionId: string; move: PendingCheckoutMove }>>
+  moveContext(sessionId: string): Pick<WorktreeMoveRequest, 'actor' | 'preferences'>
   continueSession(sessionId: string, prompt: string): Promise<void>
   recordActivity(subject: ActivitySubject & { kind: 'session' }, actor: Actor, kind: ActivityKind): Promise<Activity>
   nameWorktreeBranch(sessionId: string, checkout: GitCheckout, prompt: string, actor: Actor | undefined, preferences?: ExecutionPreferences): Promise<void>
@@ -143,6 +153,7 @@ export class WorktreeMover {
   }
 
   async moveForAgent(request: AgentMoveRequest): Promise<AgentMoveResult> {
+    if (this.turnEndMoves.has(request.sessionId)) return refused('A move already waits for this turn to end.')
     const plan = await this.agentMovePlan(request)
     if ('refusal' in plan) return refused(plan.refusal)
     const busy = await this.refusalForSteps(plan.steps, request.sessionId)
@@ -154,26 +165,53 @@ export class WorktreeMover {
       if (!moved.success || !moved.gitContext) return refused(moved.error ?? 'The move failed.')
       const directory = moved.gitContext.worktreePath ?? moved.gitContext.repoRoot
       if (plan.steps.length > 0 || continueWith) {
-        this.holdForTurnEnd(sessionId, { work: () => this.runSteps(plan.steps, sessionId), continueWith })
+        const stored: PendingCheckoutMove | null = plan.leaves ? { kind: 'leave', ...plan.leaves } : null
+        this.holdForTurnEnd(sessionId, { work: () => this.runSteps(plan.steps, sessionId), continueWith }, stored)
       }
       const moveResult: AgentMoveResult = { success: true, directory, branch: moved.gitContext.branch ?? moved.gitContext.detachedHeadSha ?? null, steps, movesAtTurnEnd: false }
       if (setupNote) moveResult.notes = [setupNote]
       return moveResult
     }
-    const work = async () => {
-      let notes: string[]
-      try {
-        notes = await this.runSteps(plan.steps, sessionId)
-      } catch (error) {
-        if (!existsSync(plan.from)) await this.bindExisting(request, plan.projectFolder)
-        throw error
-      }
-      if (plan.sameCheckout) await this.runtime.checkouts.refresh(plan.directory)
-      else await this.bindExisting(request, plan.directory)
-      return notes
+    const stored: PendingCheckoutMove = {
+      kind: 'move', cwd: request.cwd, checkout: request.checkout, branch: request.branch, baseBranch: request.baseBranch, removeWorktree: request.removeWorktree,
     }
-    this.holdForTurnEnd(sessionId, { work, continueWith })
+    this.holdForTurnEnd(sessionId, { work: () => this.runDeferredMove(request, plan), continueWith }, stored)
     return { success: true, directory: plan.directory, branch: plan.branch, steps, movesAtTurnEnd: true }
+  }
+
+  async restoreHeldMoves(): Promise<void> {
+    for (const { sessionId, move } of await this.runtime.storedHeldMoves()) {
+      if (this.turnEndMoves.has(sessionId)) continue
+      log.info('held_checkout_move_restored', { sessionId, kind: move.kind })
+      this.holdForTurnEnd(sessionId, { work: () => this.runStoredMove(sessionId, move) }, move)
+    }
+  }
+
+  private async runStoredMove(sessionId: string, move: PendingCheckoutMove): Promise<string[]> {
+    if (move.kind === 'leave') return this.runSteps([await this.removalOf(sessionId, move.from, move.projectFolder)], sessionId)
+    const request: AgentMoveRequest = {
+      sessionId, cwd: move.cwd, checkout: move.checkout, branch: move.branch, baseBranch: move.baseBranch, removeWorktree: move.removeWorktree,
+      ...this.runtime.moveContext(sessionId),
+    }
+    const plan = await this.agentMovePlan(request)
+    if ('refusal' in plan) throw new Error(plan.refusal)
+    if (!('moveNow' in plan)) return this.runDeferredMove(request, plan)
+    const { result } = await this.moveNow({ ...request, target: plan.moveNow })
+    if (!result.success) throw new Error(result.error ?? 'The move failed.')
+    return this.runSteps(plan.steps, sessionId)
+  }
+
+  private async runDeferredMove(request: AgentMoveRequest, plan: DeferredMovePlan): Promise<string[]> {
+    let notes: string[]
+    try {
+      notes = await this.runSteps(plan.steps, request.sessionId)
+    } catch (error) {
+      if (!existsSync(plan.from)) await this.bindExisting(request, plan.projectFolder)
+      throw error
+    }
+    if (plan.sameCheckout) await this.runtime.checkouts.refresh(plan.directory)
+    else await this.bindExisting(request, plan.directory)
+    return notes
   }
 
   private async agentMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
@@ -197,11 +235,10 @@ export class WorktreeMover {
     if (!validName || await refExists(projectFolder, `refs/heads/${wanted}`)) return null
     const base = request.baseBranch || this.runtime.getGitContext(request.sessionId)?.targetBranch || await getDefaultBranch(projectFolder)
     if (!(await startPoint(projectFolder, base))) return null
-    return { moveNow: { kind: 'new', baseBranch: base, exactBranch: wanted }, steps: request.removeWorktree ? [start.removeFrom] : [] }
+    return { moveNow: { kind: 'new', baseBranch: base, exactBranch: wanted }, ...this.leaving(request, start) }
   }
 
   private async agentMoveStart(request: AgentMoveRequest): Promise<AgentMoveStart | { refusal: string }> {
-    if (this.turnEndMoves.has(request.sessionId)) return { refusal: 'A move already waits for this turn to end.' }
     const from = this.boundDirectory(request.sessionId, request.cwd)
     const checkouts = from ? await withRealPaths(await repositoryCheckouts(from)) : []
     const fromReal = from ? await realpathOrNull(from) : null
@@ -234,11 +271,16 @@ export class WorktreeMover {
   }
 
   private plainMovePlan(request: AgentMoveRequest, start: AgentMoveStart, target: string | null): AgentMovePlan {
-    const steps = request.removeWorktree ? [start.removeFrom] : []
-    if (!target) return { moveNow: { kind: 'new', baseBranch: request.baseBranch }, steps }
+    if (!target) return { moveNow: { kind: 'new', baseBranch: request.baseBranch }, ...this.leaving(request, start) }
     if (target === start.fromReal) return { refusal: 'This session is already in that checkout, on that branch.' }
     if (request.baseBranch) return { refusal: 'base_branch applies only to a branch that does not exist yet.' }
-    return { moveNow: { kind: 'existing', path: target }, steps }
+    return { moveNow: { kind: 'existing', path: target }, ...this.leaving(request, start) }
+  }
+
+  private leaving(request: AgentMoveRequest, start: AgentMoveStart) {
+    if (!request.removeWorktree) return { steps: [], leaves: null }
+    const leaves: LeftWorktree = { from: start.from, projectFolder: start.projectFolder }
+    return { steps: [start.removeFrom], leaves }
   }
 
   private async branchMovePlan(request: AgentMoveRequest, start: AgentMoveStart, target: string | null, wanted: string): Promise<AgentMovePlan> {
@@ -320,7 +362,7 @@ export class WorktreeMover {
     if (!move || move.started) return
     if (outcome !== 'completed') {
       this.turnEndMoves.delete(sessionId)
-      this.runtime.holdNextTurn(sessionId, null)
+      this.runtime.holdNextTurn(sessionId, null, null)
       log.info('session_move_cancelled', { sessionId, outcome })
       return
     }
@@ -333,9 +375,9 @@ export class WorktreeMover {
       .catch((error) => log.warn('session_move_continuation_failed', { sessionId, error: error instanceof Error ? error.message : String(error) }))
   }
 
-  private holdForTurnEnd(sessionId: string, move: TurnEndMove): void {
+  private holdForTurnEnd(sessionId: string, move: TurnEndMove, stored: PendingCheckoutMove | null): void {
     this.turnEndMoves.set(sessionId, move)
-    this.runtime.holdNextTurn(sessionId, async () => { await this.finishTurnEndMove(sessionId) })
+    this.runtime.holdNextTurn(sessionId, async () => { await this.finishTurnEndMove(sessionId) }, stored)
   }
 
   private finishTurnEndMove(sessionId: string): Promise<TurnEndMoveResult> {
@@ -349,7 +391,7 @@ export class WorktreeMover {
       })
       .finally(() => {
         this.turnEndMoves.delete(sessionId)
-        this.runtime.holdNextTurn(sessionId, null)
+        this.runtime.holdNextTurn(sessionId, null, null)
       })
     return move.started
   }
@@ -461,7 +503,7 @@ export class WorktreeMover {
 
   private async bind(request: WorktreeMoveRequest, directory: string, checkout: GitCheckout): Promise<void> {
     const { sessionId, target } = request
-    this.runtime.moveSessionCheckout(sessionId, directory, checkout)
+    await this.runtime.moveSessionCheckout(sessionId, directory, checkout)
     const activity: Extract<ActivityKind, { kind: 'moved_to_worktree' }> = { kind: 'moved_to_worktree', path: directory }
     const branch = checkout.branch ?? checkout.detachedHeadSha
     if (branch) activity.branch = branch

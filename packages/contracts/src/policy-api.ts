@@ -80,7 +80,6 @@ export const hostPolicyAssignmentPath = (organizationId: string, hostId: string)
 
 export const organizationHostRulesSchema = z.object({
   allowCloudHosts: z.boolean(),
-  allowPersonalHosts: z.boolean(),
   defaultPackages: z.array(z.string().min(1)),
   defaultSetupScript: z.string().nullable(),
 })

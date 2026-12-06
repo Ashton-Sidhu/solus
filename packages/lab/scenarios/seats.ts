@@ -100,6 +100,10 @@ async function removalStep(ctx: ScenarioContext, alice: LabClient, dan: LabClien
 
 export default scenario('seats: every turn runs on its author\'s own login', async (ctx) => {
   const alice = await ctx.as('alice')
+  if (ctx.hostKind === 'personal') {
+    await hostLoginStep(ctx, alice)
+    return
+  }
   const dan = await ctx.as('dan')
   const cara = await ctx.as('cara')
   const bob = await ctx.as('bob')

@@ -4,7 +4,6 @@ import { POLICY_REFUSAL_CODES } from './policy'
 
 
 export const turnRefusalSchema = z.enum([
-  'PERSONAL_HOSTS_NOT_ALLOWED',
   'ORGANIZATION_NOT_ALLOWED',
   'ORGANIZATION_REQUIRED',
   'ORGANIZATION_ACCESS_REFUSED',

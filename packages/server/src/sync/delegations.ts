@@ -18,7 +18,8 @@ import { SolusApiClient, SolusApiHttp, WorkspaceRequestError, type SolusApiHttpO
 import type { WorkspaceSessionAdmissionRequest } from '@solus/contracts/solus-api'
 import type { FetchLike, TokenVerdict } from '../admission/access-tokens'
 import type { HostCredential } from '../host/host-credential'
-import { dataDir } from '../platform/paths'
+import { solusDir } from '../platform/paths'
+import { cloudOrganizationId } from '../host/machine-kind'
 import { createLogger } from '../logger'
 
 const log = createLogger('main', 'delegations')
@@ -53,7 +54,7 @@ export interface DelegationsDeps {
 
 const REQUEST_TIMEOUT_MS = 15_000
 const RENEWAL_MARGIN_MS = 60_000
-const RECORD_FILE = 'delegations.json'
+export const DELEGATIONS_FILE = 'delegations.json'
 
 const recordSchema = z.object({
   version: z.literal(5),
@@ -102,6 +103,10 @@ export class Delegations {
     const subject = subjectOf(subjectToken)
     if (!subject) throw new DelegationError('ORGANIZATION_AUTHORITY_MISSING', 'This sign-in cannot let this machine act for you. Sign in to Solus again.')
     const userId = subject.sub
+    if (!heldOnThisMachine(scope)) {
+      log.info('delegation_outside_machine_organization', { userId, scope: scopeKey(scope) })
+      throw new DelegationError('ORGANIZATION_ACCESS_REFUSED', 'This machine works for one organization. It does not act for you in another one.')
+    }
     if (this.has(userId, scope)) return
     const key = keyOf(userId, scope)
     const existing = this.establishing.get(key)
@@ -202,6 +207,16 @@ export class Delegations {
   sessionsActingFor(userId: string, scope: DelegationScope): string[] {
     if (scope === 'personal') return []
     return [...this.actors].filter(([, actor]) => actor.userId === userId && actor.organizationId === scope.organizationId).map(([id]) => id)
+  }
+
+  organizationsOf(userId: string): string[] {
+    return [...this.load().values()].flatMap((held) => held.userId === userId && held.scope !== 'personal' ? [held.scope.organizationId] : [])
+  }
+
+  async settledOrganizationsOf(userId: string): Promise<string[]> {
+    const pending = [...this.establishing].filter(([key]) => key.endsWith(`\u0000${userId}`)).map(([, establishing]) => establishing.catch(() => undefined))
+    await Promise.all(pending)
+    return this.organizationsOf(userId)
   }
 
   holders(): Array<{ userId: string; scope: DelegationScope }> {
@@ -346,14 +361,14 @@ export class Delegations {
     } catch (error) {
       log.warn('delegation_record_unreadable', { error: error instanceof Error ? error.message : String(error) })
     }
-    this.held = new Map((stored?.delegations ?? []).map(({ userId, scope, grantId, clientId }) => [keyOf(userId, scope), { userId, scope, grantId, clientId, tokens: new Map(), asking: new Map() }]))
+    this.held = new Map((stored?.delegations ?? []).filter(({ scope }) => heldOnThisMachine(scope)).map(({ userId, scope, grantId, clientId }) => [keyOf(userId, scope), { userId, scope, grantId, clientId, tokens: new Map(), asking: new Map() }]))
     return this.held
   }
 
   private save(): void {
     const delegations = [...this.load().values()].map(({ userId, scope, grantId, clientId }) => ({ userId, scope, grantId, clientId }))
     const path = recordPath()
-    mkdirSync(dataDir(), { recursive: true })
+    mkdirSync(solusDir(), { recursive: true })
     writeFileSync(`${path}.tmp`, JSON.stringify({ version: 5, delegations }))
     renameSync(`${path}.tmp`, path)
   }
@@ -363,8 +378,13 @@ export class Delegations {
   }
 }
 
+function heldOnThisMachine(scope: DelegationScope): boolean {
+  const organizationId = cloudOrganizationId()
+  return !organizationId || (scope !== 'personal' && scope.organizationId === organizationId)
+}
+
 function recordPath(): string {
-  return join(dataDir(), RECORD_FILE)
+  return join(solusDir(), DELEGATIONS_FILE)
 }
 
 function notRegistered(): DelegationError {
@@ -376,26 +396,23 @@ function refusalCode(refusal: Refusal, status: number): DelegationRefusal {
   return status === 403 && !refusal.solus_refusal ? 'ORGANIZATION_AUTHORITY_MISSING' : 'ORGANIZATION_ACCESS_REFUSED'
 }
 
-export function delegationScopesFor(claims: PersonAccessTokenClaims, organizationId: string | undefined): DelegationScope[] {
-  const scopes: DelegationScope[] = claims.access === 'owner' ? ['personal'] : []
-  if (organizationId && (claims.access === 'owner' || claims.organizations?.some((entry) => entry.id === organizationId))) scopes.push({ organizationId })
-  return scopes
+export function delegationScopesFor(claims: PersonAccessTokenClaims, hostOrganizationId: string | null): DelegationScope[] {
+  const organizationIds = (claims.organizations ?? []).map((entry) => entry.id)
+  if (hostOrganizationId) return organizationIds.includes(hostOrganizationId) ? [{ organizationId: hostOrganizationId }] : []
+  if (claims.access !== 'owner') return []
+  return ['personal', ...organizationIds.map((organizationId) => ({ organizationId }))]
 }
 
 export async function delegateFromPresentedToken(
   verdict: TokenVerdict,
   token: string,
-  organizationIds: ReadonlyArray<string | undefined>,
   establish: (subjectToken: string, scope: DelegationScope) => Promise<void>,
 ): Promise<boolean> {
   const claims = verdict.ok ? verdict.claims : null
   if (!claims || claims.act) return false
-  const scopes = new Map<string, DelegationScope>()
-  for (const organizationId of organizationIds) {
-    for (const scope of delegationScopesFor(claims, organizationId)) scopes.set(scopeKey(scope), scope)
-  }
-  if (scopes.size === 0) return false
-  const outcomes = await Promise.all([...scopes.values()].map((scope) => establish(token, scope).then(() => true, (error: unknown) => {
+  const scopes = delegationScopesFor(claims, cloudOrganizationId())
+  if (scopes.length === 0) return false
+  const outcomes = await Promise.all(scopes.map((scope) => establish(token, scope).then(() => true, (error: unknown) => {
     log.info('delegation_not_established', { userId: claims.sub, scope: scopeKey(scope), error: error instanceof Error ? error.message : String(error) })
     return false
   })))

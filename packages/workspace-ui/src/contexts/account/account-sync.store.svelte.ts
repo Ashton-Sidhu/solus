@@ -2,6 +2,7 @@ import { AgentProfileSync, type AgentProfileSyncPorts, type AgentProfileSyncStat
 import { webAgentProfileRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import { accountDocumentCall, webAccountDocumentSend, type AccountDocumentCall } from '@solus/client-core/account-documents'
 import { cloudAccount } from '@solus/client-core/cloud-account'
+import { accountUser, type AccountUser } from '@solus/client-core/account-user'
 import {
   syncAccountKey,
   type DocumentSyncBroadcast,
@@ -16,10 +17,8 @@ import {
 import { localApi } from '@solus/client-core/local-api'
 import { webSettingsRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import { SettingsSync, type SettingsSyncPorts, type SettingsSyncStatus } from '@solus/client-core/settings-sync'
-import type { AccountState } from '@solus/contracts/account-types'
 import type { AgentProfileKey } from '@solus/contracts/agent-profile'
 import type { PersonalSettingKey } from '@solus/contracts/settings'
-import { untrack } from 'svelte'
 import type { PersonalSettingsStore } from '../app/personal-settings.store.svelte'
 import type { AgentProfileLocalStore } from '../seats/agent-profile-local.store.svelte'
 import { agentProfileStore, type AgentProfileStore } from '../seats/agent-profile.store.svelte'
@@ -45,12 +44,6 @@ export function accountAgentProfileRequests(): AgentProfileCloudRequests | null 
   return account ? webAgentProfileRequests(account.consoleUrl, account.session) : null
 }
 
-export function syncAccountOf(state: AccountState, hasAnswered: boolean): SyncAccount | null | undefined {
-  if (state.kind === 'signed-in') return { origin: state.consoleUrl, userId: state.identity.sub }
-  if (state.kind === 'signed-out') return hasAnswered ? null : undefined
-  return undefined
-}
-
 
 export type SyncedDocumentName = 'settings' | 'profile'
 
@@ -74,7 +67,7 @@ function signedOut<D, K extends string>(): DocumentSyncStatus<D, K> {
   return { state: 'signed-out', account: null, generation: null, lastSyncedAt: null, pendingKeys: [], conflicts: [], error: null }
 }
 
-const STATE_ORDER: DocumentSyncState[] = ['signed-out', 'error', 'conflict', 'offline', 'pending', 'loading', 'synced']
+const STATE_ORDER: DocumentSyncState[] = ['signed-out', 'paused', 'error', 'conflict', 'offline', 'pending', 'loading', 'synced']
 
 export function worseSyncState(left: DocumentSyncState, right: DocumentSyncState): DocumentSyncState {
   return STATE_ORDER.indexOf(left) <= STATE_ORDER.indexOf(right) ? left : right
@@ -164,11 +157,14 @@ export class AccountSyncStore {
     return () => this.stop()
   }
 
-  setAccount(account: SyncAccount | null): void {
+  setAccount(account: SyncAccount | null, isPaused = false): void {
     const previous = this.account
     if (previous && account && syncAccountKey(previous) === syncAccountKey(account)) {
-      this.settingsEngine?.setAccount(account)
-      this.profileEngine?.setAccount(account)
+      if (isPaused) this.pause()
+      else {
+        this.settingsEngine?.setAccount(account)
+        this.profileEngine?.setAccount(account)
+      }
       return
     }
     this.account = account
@@ -186,6 +182,7 @@ export class AccountSyncStore {
     this.local?.setAccount(accountKey)
     this.settingsEngine?.setAccount(account)
     this.profileEngine?.setAccount(account)
+    if (isPaused) this.pause()
     this.settingsCopyChanged()
   }
 
@@ -194,14 +191,15 @@ export class AccountSyncStore {
     return () => { this.settingsCopyListeners.delete(listener) }
   }
 
-  followAccount(account: { state: AccountState; hasAnswered: boolean; start(): void }): () => void {
+  followAccount(account: { start(): void }, user: AccountUser = accountUser): () => void {
+    const follow = () => {
+      const next = user.syncAccount
+      if (next !== undefined) this.setAccount(next, user.isPaused)
+    }
+    const stop = user.subscribe(follow)
     account.start()
-    return $effect.root(() => {
-      $effect(() => {
-        const next = syncAccountOf(account.state, account.hasAnswered)
-        if (next !== undefined) untrack(() => this.setAccount(next))
-      })
-    })
+    follow()
+    return stop
   }
 
   clearSettings(discardUnsent = false): Promise<void> {
@@ -227,6 +225,11 @@ export class AccountSyncStore {
 
   dismissNotice(): void {
     this.notice = null
+  }
+
+  private pause(): void {
+    this.settingsEngine?.pause()
+    this.profileEngine?.pause()
   }
 
   private async clear(document: SyncedDocumentName, engine: SettingsSync | AgentProfileSync | null, discardUnsent: boolean): Promise<void> {

@@ -156,7 +156,6 @@ export class LabIssuer {
   private minted = 0
   private readonly links = new Map<string, IssuedLink>()
   private readonly bootTickets = new Map<string, BootTicket>()
-  private readonly sharedOrganizations = new Map<string, string>()
   private readonly delegations = new Map<string, Delegation>()
   private organizationPolicy: PolicyDocument = organizationPolicyTemplate('Lab')
   private workspaceUrl: string | null = null
@@ -239,11 +238,6 @@ export class LabIssuer {
 
   issuedLink(hostId: string): HostLinkResponse | null {
     return this.links.get(hostId)?.link ?? null
-  }
-
-  shareHostWithOrganization(hostId: string, organizationId: string | null): void {
-    if (organizationId === null) this.sharedOrganizations.delete(hostId)
-    else this.sharedOrganizations.set(hostId, organizationId)
   }
 
   setOrganizationPolicy(document: PolicyDocument | null): void {
@@ -344,14 +338,11 @@ export class LabIssuer {
 
   private standingOf(hostId: string): HostOrganizationsResponse {
     const cloudOrganizationId = this.links.get(hostId)?.organizationId
-    const organizationId = cloudOrganizationId ?? this.sharedOrganizations.get(hostId)
     return {
       hostId,
       kind: cloudOrganizationId ? 'cloud' : 'personal',
       owner: cloudOrganizationId ? null : { userId: PERSONAS.alice.userId, name: PERSONAS.alice.displayName },
-      organizations: organizationId
-        ? [{ organizationId, name: 'Lab', shared: true, hostRules: DEFAULT_HOST_RULES, policy: this.organizationPolicy, hostPolicy: null }]
-        : [],
+      organizations: [{ organizationId: cloudOrganizationId ?? PERSONAS.alice.organizationId, name: 'Lab', shared: cloudOrganizationId !== undefined, hostRules: DEFAULT_HOST_RULES, policy: this.organizationPolicy, hostPolicy: null }],
       hostOwnerOrganizationId: null,
     }
   }
@@ -443,8 +434,9 @@ export class LabIssuer {
     const scope = delegation.scope
     if (scope !== 'personal') {
       if (persona.kind !== 'org-member' || persona.organizationId !== scope.organizationId) return { error: 'invalid_grant', error_description: 'The person is not a member of the organization.', solus_refusal: 'not_a_member' }
-      const hostOrganization = this.links.get(delegation.hostId)?.organizationId ?? this.sharedOrganizations.get(delegation.hostId)
-      if (hostOrganization !== scope.organizationId) return { error: 'invalid_grant', error_description: 'The host does not work for the organization.', solus_refusal: 'host_not_in_organization' }
+      const cloudOrganization = this.links.get(delegation.hostId)?.organizationId
+      if (cloudOrganization && cloudOrganization !== scope.organizationId) return { error: 'invalid_grant', error_description: 'The host does not work for the organization.', solus_refusal: 'host_not_in_organization' }
+      if (!cloudOrganization && persona.userId !== PERSONAS.alice.userId) return { error: 'invalid_grant', error_description: 'Only the owner of a personal host acts there.', solus_refusal: 'not_the_owner' }
     }
     return { persona }
   }

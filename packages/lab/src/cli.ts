@@ -7,7 +7,6 @@ import { runCloudScenario, type CloudScenarioDefinition, type CloudScenarioRun }
 import { LAB_CLOUD_DIR, readStack, startLocalCloud, stopLocalCloud, STACK_FILE } from './local-cloud'
 import { bootLabHost } from './host'
 import { LabIssuer } from './issuer'
-import { ORGANIZATION_ID } from './personas'
 import { bootLabSolusApi } from './solus-api'
 import { runScenario, type ScenarioDefinition, type ScenarioRun } from './scenario'
 
@@ -121,7 +120,7 @@ export async function main(argv: string[]): Promise<number> {
   const runs: ScenarioRun[] = []
   try {
     for (const flavor of flavors) {
-      const host = await bootLabHost({ flavor, issuer, sharedWith: flavor === 'personal' ? ORGANIZATION_ID : undefined })
+      const host = await bootLabHost({ flavor, issuer, enrolled: flavor === 'personal' })
       console.log(`\n== ${flavor} host ${host.hostId} · data ${host.dataDir} · tunnel ${host.tunnelUrl} · local ${host.localUrl}`)
       try {
         for (const definition of scenarios) {

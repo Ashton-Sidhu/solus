@@ -5,6 +5,8 @@ tools of [035](035-cloud-machine-tools.md) §5 with host tools. The organization
 tools (035 §10), the sharing tools (035 §11), the machine card (035 §6), and the
 Solus Cloud admission (035 §4) stay.
 
+History (2026-12-06): Solus no longer shares a personal host with an organization, and a personal host admits no organization member ([host account](../docs/plans/host-account.md) decisions 16 and 17). What this plan says about a personal host shared with an organization is history.
+
 ## 1. Problem
 
 The agent sees two lists of the same machines (`list_hosts` and

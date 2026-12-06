@@ -17,7 +17,7 @@ import { TurnRefusedError } from '../execution/sessions/turn-refusal'
 import { PolicyRefusedError } from '../host/policy/host-policy-store'
 import { WorkspacePreparingError } from '../host/member-users'
 import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, type Principal } from '../admission/principal'
-import type { Doors } from '../admission/doors'
+import { admissionRefusalMessage, type Admission, type Doors } from '../admission/doors'
 import {
   clientFrameSchema,
   encodeBrowserFrame,
@@ -283,8 +283,8 @@ export function attachWebSocketTransport(
   async function admitHello(connection: Connection, hello: HelloFrame): Promise<void> {
     const admitted = await admissionOf(hello, connection.facts)
     if (connection.state !== 'admitting') return
-    if (!admitted || admitted.principal.kind === 'runner') {
-      refuse(connection, 'UNAUTHORIZED', 'unauthorized')
+    if (!admitted?.ok || admitted.principal.kind === 'runner') {
+      refuse(connection, 'UNAUTHORIZED', admitted && !admitted.ok ? admissionRefusalMessage(admitted.reason) : 'unauthorized')
       return
     }
     const principal = principalSchema.safeParse(admitted.principal)
@@ -295,18 +295,18 @@ export function attachWebSocketTransport(
     admit(connection, principal.data, admitted.actingHostId, hello.clientInstanceId ?? randomBytes(16).toString('hex'), hello.resume)
   }
 
-  async function admissionOf(hello: HelloFrame, facts: UpgradeFacts): Promise<{ principal: Principal; actingHostId?: string } | null> {
+  async function admissionOf(hello: HelloFrame, facts: UpgradeFacts): Promise<Admission | null> {
     if (hello.credential) {
       const admission = opts.doors ? await opts.doors.admitCredential(hello.credential).catch(() => null) : null
       if (admission?.ok) return admission
       log.info('ws_credential_refused', { credential: hello.credential.kind, reason: admission ? admission.reason : 'no-door' })
-      return null
+      return admission
     }
     if (facts.viaTunnel) return null
     if (facts.couldBeForgedByWebPage) return null
-    if (!requireAuth()) return { principal: CREDENTIAL_FREE_PRINCIPAL }
+    if (!requireAuth()) return { ok: true, principal: CREDENTIAL_FREE_PRINCIPAL }
     const trusted = await Promise.resolve(opts.isTrustedRequester?.(facts.address) ?? false).catch(() => false)
-    return trusted ? { principal: CREDENTIAL_FREE_PRINCIPAL } : null
+    return trusted ? { ok: true, principal: CREDENTIAL_FREE_PRINCIPAL } : null
   }
 
   function admit(connection: Connection, principal: Principal, actingHostId: string | undefined, instanceId: string, resume: EventResume | undefined): void {

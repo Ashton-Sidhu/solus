@@ -29,7 +29,7 @@ export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
         linked: true,
       }) === "linked"
     ) {
-      const label = linked?.listing.label ?? solus.registry.host(thread.environmentId)?.label ?? thread.environmentId;
+      const label = linked?.listing.label ?? solus.connections.nameOf(thread.environmentId) ?? thread.environmentId;
       openLinkedRead(thread, { viaEnvironmentId: sourceId, label }, title);
       return;
     }

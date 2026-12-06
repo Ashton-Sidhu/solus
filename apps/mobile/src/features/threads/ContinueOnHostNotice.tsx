@@ -72,7 +72,7 @@ function ContinuationNotice(props: {
   const failureReason =
     continuation.state === "failed"
       ? continuationFailureReason(continuation.reason, {
-          sourceHost: solus.registry.host(controller.hostId)?.label ?? gt("This host"),
+          sourceHost: solus.connections.nameOf(controller.hostId) ?? gt("This host"),
           provider: AGENT_LABELS[controller.run.provider],
         })
       : null;

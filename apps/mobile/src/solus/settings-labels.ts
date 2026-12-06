@@ -73,6 +73,7 @@ export const APP_NOTICE_LABELS = {
 
 export const SYNC_STATE_LABELS = {
   "signed-out": "Signed out",
+  paused: "Sync paused. Sign in again.",
   loading: "Checking…",
   synced: "Synced",
   pending: "Waiting to send",

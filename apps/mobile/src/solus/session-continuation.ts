@@ -69,7 +69,7 @@ export function sessionSyncNames(store: ConversationStore): SessionSyncCardNames
   const { hostId, run } = store.controller;
   return {
     sourceHost: "the last host",
-    runHost: solus.registry.host(hostId)?.label ?? "this host",
+    runHost: solus.connections.nameOf(hostId) ?? "this host",
     provider: AGENT_LABELS[run.provider],
   };
 }

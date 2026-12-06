@@ -2,6 +2,7 @@ import { organizationOfSession } from '../../data/sessions/session-records'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import { HandoffCarryStore } from '../../data/sessions/handoff-carry-store'
 import { buildHandoff } from '../agents/session-handoff'
+import { runInputOnProvider } from '../agents/run-input'
 import { getIndexedSession } from '../../db/session-indexer'
 import { withAsyncTx } from '../../db'
 import { beginSessionHandoff, cancelProvisionalSessionHandoff, resolveSessionLineageById } from '../../data/sessions/session-lineage'
@@ -220,7 +221,7 @@ export class ProviderHandoffs {
     if (session) {
       this.rt.activeSessions.set(sessionId, {
         sessionId, backendId: newProvider, agentSessionId: null,
-        status: session.status, pendingInputEvents: [], runInput: session.runInput,
+        status: session.status, pendingInputEvents: [], runInput: session.runInput && runInputOnProvider(session.runInput, newProvider, options.model),
         gitContext: session.gitContext, lastActivityAt: session.lastActivityAt, promptCount: session.promptCount,
       })
       if (!options.atSend) this.rt.statuses.clearTurn(sessionId)

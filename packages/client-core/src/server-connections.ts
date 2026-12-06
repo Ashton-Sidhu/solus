@@ -6,7 +6,7 @@ import { forgetHostConnections, type HostConnectionOwner } from './forget-host'
 import type { ConnectionsServerInfo, NativeSolusAPI, SolusAPI } from '@solus/contracts/host-api'
 import { mergeNativeOnlySolusApi } from './native-api-overlay'
 import { catalogHostTarget, createSolusConnection, type SolusServerTarget } from './server-connection'
-import { awaitsManagedCompute, chooseRunOnHost, getActiveServerId, LOCAL_SERVER_ID, managedHostNeedsStart, type KnownHost } from './known-host'
+import { awaitsManagedCompute, chooseRunOnHost, LOCAL_SERVER_ID, managedHostNeedsStart, type KnownHost } from './known-host'
 import { hostCatalog, type HostCatalog } from './host-catalog'
 import { activeWorkspace, ambiguousOrganizationIds, workspaceTarget } from './workspace-registry'
 import { solusApiId } from '@solus/contracts/uplink'
@@ -28,6 +28,7 @@ import { readHostHealth, type HostHealth } from './host-http'
 import { dialChoicesOf, isEncryptedRouteUrl, routesForMachine, type HostRoute } from '@solus/contracts/host-routes'
 
 const CACHE_TTL_MS = 60_000
+const CHOSEN_PRIMARY_KEY = 'solus.activeServerId'
 const HEALTH_TIMEOUT_MS = 3_000
 
 export type ServerHealth = HostHealth
@@ -224,11 +225,27 @@ export class ServerConnections {
     return connection
   }
 
+  choosePrimary(serverId: string): ManagedConnection {
+    const connection = this.setPrimary(serverId)
+    try {
+      globalThis.localStorage?.setItem(CHOSEN_PRIMARY_KEY, connection.serverId)
+    } catch {}
+    return connection
+  }
+
+  chosenPrimaryId(): string | null {
+    try {
+      return globalThis.localStorage?.getItem(CHOSEN_PRIMARY_KEY) || null
+    } catch {
+      return null
+    }
+  }
+
   openWithoutLocalHost(): ManagedConnection {
     this.localHostOff = true
     const catalog = this.catalogServerIds()
-    const activeId = getActiveServerId()
-    return this.setPrimary(catalog.find((serverId) => serverId === activeId) ?? catalog[0] ?? LOCAL_SERVER_ID)
+    const chosenId = this.chosenPrimaryId()
+    return this.setPrimary(catalog.find((serverId) => serverId === chosenId) ?? catalog[0] ?? LOCAL_SERVER_ID)
   }
 
   isLocalHostOff(serverId: string = LOCAL_SERVER_ID): boolean {

@@ -6,22 +6,18 @@ import {
   SIGN_IN,
   answered,
   changeOnCard,
-  chosenOrganization,
   cloudPerson,
   type CloudPerson,
   cloudRequest,
   failed,
   hostField,
   hostPath,
-  isCloudPersonOffered,
   isThisHost,
   machineFacts,
   namesThisHost,
-  organizationNames,
   organizationsOf,
   packagesField,
   personAndHost,
-  personalPerson,
   readDirectory,
   reasonField,
   setupScriptField,
@@ -61,7 +57,6 @@ function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: L
   if (!isSignedIn) return actions
   if (row.kind === 'cloud' && row.hasManagedCompute && !row.isThisHost) actions.push('start_host', 'stop_host', 'restart_host', 'update_host packages setup_script')
   if (row.kind === 'cloud' && !row.isThisHost) actions.push('delete_host')
-  if (row.kind === 'personal') actions.push('share_host', 'unshare_host')
   return actions
 }
 
@@ -176,7 +171,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const known = new Set(hosts.map((row) => row.installationId))
     const nearby = found?.filter((server) => !known.has(server.installationId)).map((server) => ({ ...server, actions: ['add_host url'] }))
     return answered({
-      thisHost: { id: self, machine: ownMachine, actions: ['check_host', ...(isSignedIn ? ['share_host', 'unshare_host'] : [])], note: 'This host never stops, restarts, updates, or deletes itself.' },
+      thisHost: { id: self, machine: ownMachine, actions: ['check_host'], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
       ...(nearby ? { nearby } : {}),
       ...(directory ? {
@@ -287,64 +282,3 @@ export const checkHostAgentTool: AgentTool<typeof checkFields> = {
     return answered({ host: remote.label, selfTest, resources })
   },
 }
-
-const shareFields = {
-  host: z.string().max(200).optional().describe('The personal host: its id or exact name from list_hosts. This host when absent.'),
-  organization: z.string().max(200).optional().describe('An organization id or name; the only one when absent.'),
-}
-
-async function shareTarget(input: z.output<z.ZodObject<typeof shareFields>>, context: AgentToolContext): Promise<{ userId: string; hostId: string; hostName: string; organizationId: string; organizationName: string; person: NonNullable<Awaited<ReturnType<typeof personalPerson>>> } | AgentToolResult> {
-  const person = await personalPerson(context)
-  if (!person) return failed('Only the owner of a personal host, signed in to Solus on this host, can share it.')
-  const read = await readDirectory(person)
-  if (!read.ok) return failed(read.text)
-  const organizations = organizationsOf(read.value)
-  const chosen = chosenOrganization(person, organizations, input.organization)
-  if ('problem' in chosen) return failed(chosen.problem)
-  if (!chosen.organization) return failed(`Name the organization. Your organizations: ${organizationNames(organizations)}.`)
-  const named = input.host?.trim()
-  let hostId: string | null
-  let hostName: string
-  if (!named || namesThisHost(named)) {
-    hostId = thisHostId()
-    hostName = 'this host'
-    if (!hostId) return failed('This host is not linked to Solus Cloud, so it cannot be shared with an organization.')
-  } else {
-    const found = await personAndHost(context, named, { kind: 'personal', mayBeThisHost: true })
-    if ('ok' in found) return found
-    hostId = found.host.hostId
-    hostName = found.host.label
-  }
-  return { userId: person.userId, hostId, hostName, organizationId: chosen.organization.id, organizationName: chosen.organization.name, person }
-}
-
-export const shareHostAgentTool: AgentTool<typeof shareFields> = {
-  name: 'share_host',
-  description: 'Share your personal host with an organization, so its members run agent work on it. This host when host is absent. Only when the person asks. unshare_host takes it back.',
-  inputFields: shareFields,
-  requiresApproval: true,
-  isOffered: isCloudPersonOffered,
-  async execute(input, context) {
-    const target = await shareTarget(input, context)
-    if ('ok' in target) return target
-    const result = await cloudRequest(target.person, hostPath(target.hostId, 'organizations'), z.null(), { method: 'POST', body: { organizationId: target.organizationId } })
-    if (!result.ok) return failed(result.text)
-    return answered({ shared: true, host: target.hostName, organization: target.organizationName, note: 'Members of the organization can now run work on this host.' })
-  },
-}
-
-export const unshareHostAgentTool: AgentTool<typeof shareFields> = {
-  name: 'unshare_host',
-  description: 'Take your personal host back from an organization: its members can no longer start work on it. This host when host is absent.',
-  inputFields: shareFields,
-  requiresApproval: false,
-  isOffered: isCloudPersonOffered,
-  async execute(input, context) {
-    const target = await shareTarget(input, context)
-    if ('ok' in target) return target
-    const result = await cloudRequest(target.person, hostPath(target.hostId, `organizations/${encodeURIComponent(target.organizationId)}`), z.null(), { method: 'DELETE' })
-    if (!result.ok) return failed(result.text)
-    return answered({ shared: false, host: target.hostName, organization: target.organizationName })
-  },
-}
-

@@ -1,14 +1,12 @@
 <script lang="ts">
   import type { SessionCloudReadView } from "@solus/client-core/session-cloud-read";
   import { sessionCloudReadText } from "@solus/client-core/session-cloud-read-text";
-  import { serverConnections } from "@solus/client-core/server-connections";
-  import { accountStore, getWorkspaceContext } from "../../contexts";
+  import { accountStore, getWorkspaceContext, hosts } from "../../contexts";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
   import AwayHostCard from "./AwayHostCard.svelte";
   import ConversationLoading from "./ConversationLoading.svelte";
-  import { knownHostLabel } from "./lib/session-sync-view";
 
   let {
     tabId,
@@ -19,7 +17,7 @@
 
   const workspace = getWorkspaceContext();
   const sess = $derived(workspace.sessionFor(tabId));
-  const hostLabel = $derived((sess && knownHostLabel(serverConnections.resolveId(runHost(sess.run)))) || "This machine");
+  const hostLabel = $derived((sess && hosts.get(runHost(sess.run)).name) || "This machine");
   const text = $derived(sessionCloudReadText(view, hostLabel));
 
   function act(): void {

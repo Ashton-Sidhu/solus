@@ -39,6 +39,8 @@ export const session = defineTable('session_records', {
   execution_preferences: json(),
   codebase_id: text(),
   attached_folders: json({ notNull: true, default: '[]' }),
+  checkout_moved: integer({ notNull: true, default: 0 }),
+  pending_checkout_move: json(),
 }, {
   indexes: [
     { name: 'session_api_page', columns: ['organization_id', 'created_at', 'session_id'], descending: ['created_at', 'session_id'] },

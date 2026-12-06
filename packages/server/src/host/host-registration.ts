@@ -356,7 +356,6 @@ function registerRejectionMessage(status: number, code: string | undefined): str
   switch (code) {
     case 'invalid_ticket': return 'The registration ticket is invalid or has expired. Try again.'
     case 'not_a_member': return 'The account that made the code is no longer a member of that organization.'
-    case 'personal_hosts_not_allowed': return 'That organization does not allow personal computers.'
     case 'refused_by_host_policy': return 'That organization does not allow cloud machines.'
     case 'machine_address_invalid': return 'The address of this machine is not valid. Give an `https://` address with no path, for example `--address https://machine.example.com`.'
     case 'tunnel_not_configured': return 'This Solus cloud has no tunnels. Give the HTTPS address of this machine with `--address`.'

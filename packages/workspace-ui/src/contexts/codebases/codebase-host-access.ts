@@ -38,7 +38,7 @@ export const liveCodebaseHostAccess: CodebaseHostAccess = {
       .map((serverId) => ({
         serverId,
         installationId: installationIdOf(serverId),
-        label: serversStore.hostFor(serverId)?.label ?? serverConnections.connectionFor(serverId)?.target.label ?? serverId,
+        label: hosts.get(serverId).name ?? serverId,
         isReady: serversStore.readinessFor(serverId).readiness === 'ready',
       }))
   },

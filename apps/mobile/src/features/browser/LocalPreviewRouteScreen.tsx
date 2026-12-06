@@ -43,7 +43,7 @@ export function LocalPreviewScreen(props: {
   const gt = useGT();
   const initialUrl = forDevice(props.url);
   const environmentLabel =
-    solus.registry.host(environmentId)?.label ??
+    solus.connections.nameOf(environmentId) ??
     gt("the environment", { $context: "stands in for an environment name in a sentence" });
   const { themeVariables } = useAppearancePreferences();
 

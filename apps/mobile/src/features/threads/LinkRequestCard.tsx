@@ -82,7 +82,7 @@ function attemptOnSessionHost(
 ): Promise<AddMachineAttempt> {
   const session = solus.connections.connection(sessionHostId);
   if (!session) return Promise.resolve(failedAttempt("The session's host cannot be reached now."));
-  const deviceLabel = solus.registry.host(sessionHostId)?.label ?? "Solus";
+  const deviceLabel = solus.connections.nameOf(sessionHostId) ?? "Solus";
   const deps: AddMachineDeps = { session: session.api, target: readyApi, deviceLabel };
   return fixKey ? fixKeyThenAdd(deps, step, input) : attemptAddMachine(deps, step, input);
 }
@@ -227,7 +227,7 @@ function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolea
   return useMemo(() => {
     const known = solus.registry.hosts().map((host) => ({
       hostId: host.id,
-      label: host.label,
+      label: solus.connections.nameOf(host.id) ?? host.id,
       routes: host.routes,
       isConnected: solus.connections.state(host.id)?.readiness === "ready",
       mayReach: solus.connections.may(host.id, "host.local.reach"),

@@ -88,11 +88,7 @@ function switchOrganizationCommands(): Command[] {
       label: organization.name,
       group: "Organizations",
       icon: OrganizationIcon,
-      hint: organization.isActive
-        ? "Active"
-        : organization.hostRules.allowsPersonalHosts
-          ? undefined
-          : "Personal computers not allowed",
+      hint: organization.isActive ? "Active" : undefined,
       keywords: ["organization", "org", organization.organizationId],
       run: () => serversStore.selectOrganization(organization.organizationId),
     })),

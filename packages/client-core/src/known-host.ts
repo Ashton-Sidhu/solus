@@ -5,8 +5,6 @@ import { mergeRoutes, routeForUrl, routesFrom, type HostRoute } from '@solus/con
 import type { SshAddResult } from '@solus/contracts/remote-machines'
 import type { GuestCredential } from './ws-transport'
 
-const ACTIVE_KEY = 'solus.activeServerId'
-
 export const LOCAL_SERVER_ID = 'local'
 
 export interface KnownHostUplink {
@@ -106,18 +104,4 @@ export function installationIdDecision(
 ): InstallationIdDecision {
   if (uplink?.kind === 'cloud') return 'match'
   return storedInstallationId === reportedInstallationId ? 'match' : 'mismatch'
-}
-
-export function getActiveServerId(): string {
-  try {
-    return localStorage.getItem(ACTIVE_KEY) || LOCAL_SERVER_ID
-  } catch {
-    return LOCAL_SERVER_ID
-  }
-}
-
-export function setActiveServerId(id: string): void {
-  try {
-    localStorage.setItem(ACTIVE_KEY, id || LOCAL_SERVER_ID)
-  } catch {}
 }

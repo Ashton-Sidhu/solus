@@ -1,6 +1,6 @@
 import { addHostAgentTool, removeHostAgentTool } from './host-pairing-tools'
 import { createHostAgentTool, deleteHostAgentTool, restartHostAgentTool, startHostAgentTool, stopHostAgentTool } from './cloud-machine-tools'
-import { checkHostAgentTool, listHostsAgentTool, shareHostAgentTool, unshareHostAgentTool, updateHostAgentTool } from './host-tools'
+import { checkHostAgentTool, listHostsAgentTool, updateHostAgentTool } from './host-tools'
 import { createShareLinkAgentTool, readSharingAgentTool, removeShareLinkAgentTool, shareAgentTool } from './sharing-tools'
 import { listOrganizationMembersAgentTool, readOrganizationPolicyAgentTool, updateOrganizationPolicyAgentTool } from './organization-tools'
 import { startSessionsAgentTool } from './start-sessions-tool'
@@ -133,8 +133,6 @@ export const solusToolbox = {
     restart: restartHostAgentTool,
     update: updateHostAgentTool,
     check: checkHostAgentTool,
-    share: shareHostAgentTool,
-    unshare: unshareHostAgentTool,
     remove: removeHostAgentTool,
     delete: deleteHostAgentTool,
   },

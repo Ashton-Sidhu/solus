@@ -375,10 +375,7 @@
     const serverIds = serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId));
     return settingsHostOrder(serverIds, [activeTabId ? runHost(session.runFor(activeTabId)) : undefined, hosts.device?.id]).map((serverId) => ({
       serverId,
-      label:
-        serversStore.hostFor(serverId)?.label ??
-        serverConnections.connectionFor(serverId)?.target.label ??
-        serverId,
+      label: hosts.get(serverId).name ?? serverId,
       address: serversStore.sameNameAddress(serverId),
     }));
   });

@@ -86,7 +86,6 @@ const updatePolicyFields = {
   organization: organizationField,
   name: z.string().trim().min(1).max(MAX_ORGANIZATION_NAME_LENGTH).optional().describe('A new name for the organization.'),
   allow_cloud_hosts: z.boolean().optional(),
-  allow_personal_hosts: z.boolean().optional(),
   default_packages: z.array(z.string().max(128)).max(64).optional().describe('The full list of apt packages a new cloud machine starts with; [] clears it.'),
   default_setup_script: z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH).nullable().optional().describe('The setup script a new cloud machine starts with; null clears it.'),
 }
@@ -94,7 +93,6 @@ const updatePolicyFields = {
 function mergedRules(rules: OrganizationHostRules, input: z.output<z.ZodObject<typeof updatePolicyFields>>): OrganizationHostRules {
   return {
     allowCloudHosts: input.allow_cloud_hosts ?? rules.allowCloudHosts,
-    allowPersonalHosts: input.allow_personal_hosts ?? rules.allowPersonalHosts,
     defaultPackages: input.default_packages ?? rules.defaultPackages,
     defaultSetupScript: input.default_setup_script === undefined ? rules.defaultSetupScript : input.default_setup_script,
   }
@@ -116,7 +114,7 @@ export const updateOrganizationPolicyAgentTool: AgentTool<typeof updatePolicyFie
       const problem = cloudMachinePackagesProblem(input.default_packages)
       if (problem) return failed(problem)
     }
-    const changesRules = input.allow_cloud_hosts !== undefined || input.allow_personal_hosts !== undefined
+    const changesRules = input.allow_cloud_hosts !== undefined
       || input.default_packages !== undefined || input.default_setup_script !== undefined
     if (!changesRules && input.name === undefined) return failed('Give a name or a host rule to change.')
     const path = organizationSettingsPath(organization.id)

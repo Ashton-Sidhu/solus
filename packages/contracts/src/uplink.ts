@@ -78,13 +78,11 @@ export type HostKind = z.infer<typeof hostKindSchema>
 
 export const hostRulesSchema = z.object({
   allowsCloudHosts: z.boolean(),
-  allowsPersonalHosts: z.boolean(),
 })
 export type HostRules = z.infer<typeof hostRulesSchema>
 
 export const DEFAULT_HOST_RULES: HostRules = {
   allowsCloudHosts: true,
-  allowsPersonalHosts: true,
 }
 
 
@@ -579,11 +577,6 @@ export const liveActivityReportSchema = z.object({
 export type LiveActivityReport = z.infer<typeof liveActivityReportSchema>
 
 
-export const hostShareRequestSchema = z.object({
-  organizationId: z.string().min(1),
-})
-export type HostShareRequest = z.infer<typeof hostShareRequestSchema>
-
 export const directoryMemberSchema = z.object({
   userId: z.string().min(1),
   name: z.string(),
@@ -682,7 +675,6 @@ export const delegationRefusalSchema = z.enum([
   'not_the_owner',
   'not_a_member',
   'host_not_in_organization',
-  'personal_hosts_not_allowed',
   'host_not_reachable',
   'host_outside_organization',
   'host_not_ready',
@@ -716,7 +708,6 @@ export const uplinkErrorCodeSchema = z.enum([
   'refused_by_host_policy',
   'workspace_not_configured',
   'host_not_in_organization',
-  'personal_hosts_not_allowed',
   'invalid_user_grant',
   'settings_conflict',
   'settings_generation_changed',

@@ -59,7 +59,7 @@ class OnboardingStore {
 
   get serverId(): string {
     if (this.flow === 'cloud') return cloud.chosenServerId ?? ''
-    return serverConnections.runOnHostId() ?? serversStore.activeServerId
+    return serverConnections.runOnHostId() ?? serversStore.activeServerId ?? ''
   }
 
   get setup(): HostSetupSession {

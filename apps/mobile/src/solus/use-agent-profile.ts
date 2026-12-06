@@ -34,8 +34,9 @@ export function useAgentProfileHosts() {
     registered.filter((host) => app.connections.state(host.id)?.readiness === 'ready').map((host) => host.id).join('\0'))
   const hosts = useMemo<AgentProfileHostRow[]>(() => {
     const connected = new Set(connectedIds.split('\0').filter(Boolean))
-    const addresses = sameNameHostAddresses(registered.map((host) => ({ id: host.id, label: host.label, url: host.routes[0]?.url ?? '' })))
-    return registered.map((host) => ({ hostId: host.id, label: host.label, address: addresses.get(host.id) ?? null, connected: connected.has(host.id), state: hostStates.get(host.id) ?? { status: null, error: null, busy: false } }))
+    const named = registered.map((host) => ({ host, label: app.connections.nameOf(host.id) ?? host.id }))
+    const addresses = sameNameHostAddresses(named.map(({ host, label }) => ({ id: host.id, label, url: host.routes[0]?.url ?? '' })))
+    return named.map(({ host, label }) => ({ hostId: host.id, label, address: addresses.get(host.id) ?? null, connected: connected.has(host.id), state: hostStates.get(host.id) ?? { status: null, error: null, busy: false } }))
   }, [registered, connectedIds, hostStates])
 
   useFocusEffect(

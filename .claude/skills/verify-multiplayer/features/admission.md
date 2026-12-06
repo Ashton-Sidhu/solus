@@ -26,4 +26,4 @@ Preconditions:
 ## Gotchas
 
 - Lab-issuer mode mints grants with the Lab's own key; claim shapes must follow `packages/contracts/src/uplink.ts`. A claim change in the cloud needs the same change in `packages/lab/src/issuer.ts`, or Lab-issuer runs test an old token shape.
-- The Lab's personal host is now shared with the organization and holds its key (`runnerOf`), and a host owner's tunnel connection names the organization. `uplink-admission` passes on both flavors with this fixture (2026-10-13).
+- The Lab's personal host holds its key (`enrolled`), so it acts for alice, its owner, in her organization. It has no organization and refuses every member (`personal-host`, docs/plans/host-account.md decision 16): `uplink-admission` uses alice's grants on the personal flavor and checks that bob's member grant is refused (2026-12-06).

@@ -19,6 +19,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { upsertById } from '@solus/client-core/keep-equal'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serversStore } from '../connections/servers.store.svelte'
+import { hosts } from '../hosts/hosts.svelte'
 import { copyText } from '../../lib/toasts'
 import { organizationsStore } from '../../components/connections/organizations.store.svelte'
 import type { WebhookRow } from '../../components/webhooks/lib/webhooks-view'
@@ -93,7 +94,7 @@ class WebhooksStore {
     void serversStore.servers
     return this.machineIds().map((serverId) => ({
       serverId,
-      label: serversStore.hostFor(serverId)?.label ?? serverConnections.connectionFor(serverId)?.target.label ?? serverId,
+      label: hosts.get(serverId).name ?? serverId,
       connected: serversStore.readinessFor(serverId).readiness === 'ready',
       status: this.hostStatus.get(serverId) ?? null,
     }))

@@ -16,7 +16,6 @@ export function changedHostRules(rules: OrganizationHostRules, change: Partial<O
 
 export function sameHostRules(rules: OrganizationHostRules, next: OrganizationHostRules): boolean {
   return rules.allowCloudHosts === next.allowCloudHosts &&
-    rules.allowPersonalHosts === next.allowPersonalHosts &&
     rules.defaultSetupScript === next.defaultSetupScript &&
     rules.defaultPackages.join(' ') === next.defaultPackages.join(' ')
 }

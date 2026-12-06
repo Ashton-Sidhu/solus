@@ -183,7 +183,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     pairingDisabled,
     verifyAccessToken: opts.verifyAccessToken,
     resolveShareSecret: opts.resolveShareSecret,
-    onPersonToken: establishDelegation ? (verdict, token, organizationId) => void delegateFromPresentedToken(verdict, token, [organizationId], establishDelegation) : undefined,
+    onPersonToken: establishDelegation ? (verdict, token) => void delegateFromPresentedToken(verdict, token, establishDelegation) : undefined,
   })
   let solusApiRouter: SolusApiRouter | null = null
   if (opts.solusApi) {

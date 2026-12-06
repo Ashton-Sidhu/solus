@@ -183,18 +183,17 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   onMount(() => initializeRuntime(session, sessionSidebarStore));
 
   const detectReconnect = createReconnectDetector(
-    serversStore.readinessFor(serversStore.activeServerId).readiness,
+    serversStore.activeReadiness.readiness,
   );
   $effect(() => {
     const reconnected = detectReconnect(
-      serversStore.readinessFor(serversStore.activeServerId).readiness,
+      serversStore.activeReadiness.readiness,
     );
     untrack(() => {
       if (reconnected) {
         refreshTheme(settings.setSystemTheme.bind(settings));
-        sessionEnvironmentStore.invalidateRegistrationsForHost(
-          serversStore.activeServerId,
-        );
+        const activeServerId = serversStore.activeServerId;
+        if (activeServerId) sessionEnvironmentStore.invalidateRegistrationsForHost(activeServerId);
         refreshRuntime(session, sessionSidebarStore);
       }
     });

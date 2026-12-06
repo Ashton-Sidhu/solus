@@ -12,7 +12,6 @@ import { knownRunnerFor } from '@solus/client-core/session-runner'
 import { guestBoot, type GuestShare } from './lib/guest-boot.svelte'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { getActiveServerId, setActiveServerId } from '@solus/client-core/known-host'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
 import { accountDocumentCall, webAccountDocumentSend, type AccountDocumentCall } from '@solus/client-core/account-documents'
@@ -134,7 +133,7 @@ function installServiceWorkerMessageBridge(): void {
 async function connectToServer(serverId: string, intent?: BootIntent): Promise<void> {
   const generation = ++connectionGeneration
   toasts.dismiss()
-  const primary = serverConnections.setPrimary(serverId)
+  const primary = serverConnections.choosePrimary(serverId)
   installWindowSolusApi(primary.api)
   installServiceWorkerMessageBridge()
   const firstServerId = intent?.firstServerId
@@ -145,7 +144,6 @@ async function connectToServer(serverId: string, intent?: BootIntent): Promise<v
   if (!intent?.opensResource) void startupTranscript.prefetch()
   serverConnections.startCatalogSupervisors()
   hostCatalog.touchLastConnected(serverId)
-  setActiveServerId(serverId)
 
   if (pendingNotificationRoute) {
     history.replaceState(null, '', pendingNotificationRoute.replace(/^#/, ''))
@@ -207,7 +205,6 @@ async function pairFromLocation(pairToken: string, hostUrl: string | null): Prom
     if (!hostUrl) serverConnections.setServingHostId(server.id)
     const { listError } = await hostCatalog.pair(server)
     if (listError) toasts.error(`${server.label} is paired here but not yet on your host list`)
-    setActiveServerId(server.id)
     await connectToServer(server.id)
   } catch (err) {
     await bootFromCatalog()
@@ -246,12 +243,9 @@ async function bootFromCatalog(intent?: BootIntent): Promise<void> {
     deviceStorage: localStorage,
   }))
   if (!servingHost) await Promise.all([directory, list])
-  let activeId: string | null = null
-  try {
-    activeId = getActiveServerId()
-  } catch {}
+  const chosenId = serverConnections.chosenPrimaryId()
   const catalog = serverConnections.catalogServerIds()
-  const firstId = catalog.find((serverId) => serverId === activeId) ?? servingHost?.id ?? catalog[0]
+  const firstId = catalog.find((serverId) => serverId === chosenId) ?? servingHost?.id ?? catalog[0]
   if (firstId) void connectToServer(firstId, intent)
   else if (webSession && intent?.hostlessPage) {
     const [{ default: AccountSettings }] = await Promise.all([import('./routes/AccountSettings.svelte'), pageStyled])

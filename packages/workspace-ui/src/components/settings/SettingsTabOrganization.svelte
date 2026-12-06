@@ -173,16 +173,6 @@
             />
           {/snippet}
         </SettingsRow>
-        <SettingsRow {...settingsDefinitions["organization.allow-personal-hosts"]}>
-          {#snippet control()}
-            <Switch
-              checked={ready.settings.hostRules.allowPersonalHosts}
-              disabled={!isOwner || ready.isSaving}
-              onCheckedChange={(next) => void saveRules({ allowPersonalHosts: next })}
-              aria-label="Allow personal hosts"
-            />
-          {/snippet}
-        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection label="Policy">

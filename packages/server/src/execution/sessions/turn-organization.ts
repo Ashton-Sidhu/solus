@@ -8,9 +8,8 @@ import { sessionIdOfThread } from '../../data/sessions/session-lineage'
 import { isChat } from '@solus/contracts/chat'
 import { parseUserKey } from '@solus/contracts/user'
 import { cloudAccountOf, hostKeyOf, hostUserKey, isHostUserKey } from '../../host/host-user'
-import type { HostOrganizations } from '../../host/organizations'
+import { hostAccount } from '../../host/host-account'
 import { cloudOrganizationId, machineKind } from '../../host/machine-kind'
-import type { HostRules, MachineKind } from '@solus/contracts/uplink'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 import type { TurnRefusal } from '@solus/contracts/organization-scope'
@@ -25,12 +24,12 @@ const delegationRefusalSchema = z.object({
 
 export interface DelegationPort {
   actFor(input: { sessionId: string; userId: string; organizationId: string; admit: boolean; record?: AdmittedRecord }): Promise<void>
+  settledOrganizationsOf(userId: string): Promise<string[]>
 }
 
 type AdmittedRecord = NonNullable<WorkspaceSessionAdmissionRequest['record']>
 
 export interface TurnOrganizationDeps {
-  hostOrganizations: HostOrganizations
   delegations?: DelegationPort
   adoptSession?: (sessionId: string, organizationId: string, ownerKey: string, options: { shareWithOrganization: boolean }) => Promise<void>
 }
@@ -80,10 +79,8 @@ async function admitOnCloudMachine(ctx: TurnAdmissionContext, principal: Princip
   }
   const admitted = forked ? null : await sessionIdentityOf(sessionId)
   if (admitted?.admittedAt !== null && admitted?.admittedAt !== undefined) return { organizationId: admitted.organizationId, decided: false }
-  const organizationId = forked && record ? record.organizationId : memberOrganization(ctx, principal)
-  if (!organizationId || organizationId !== cloudOrganizationId()) {
-    throw new TurnRefusedError('ORGANIZATION_REQUIRED', 'This machine runs new work for one organization. Choose that organization in Solus, then send again.')
-  }
+  const organizationId = forked && record ? record.organizationId : await sessionOrganization(ctx, principal, deps)
+  if (!organizationId || organizationId !== cloudOrganizationId()) throw cloudMachineRefusal(ctx, principal)
   const isPrivate = isChat(ctx.session.workingDirectory)
   const provider = ctx.session.provider
   const firstFacts: AdmittedRecord | undefined = provider
@@ -94,10 +91,26 @@ async function admitOnCloudMachine(ctx: TurnAdmissionContext, principal: Princip
   return { organizationId, decided: true, birth: { ownerKey: hostKeyOf(userId), published: true, admittedAt: Date.now() } }
 }
 
-function memberOrganization(ctx: TurnAdmissionContext, principal: Principal): string | null {
-  if (principal.kind !== 'org-member') return null
+function cloudMachineRefusal(ctx: TurnAdmissionContext, principal: Principal): TurnRefusedError {
   const selected = ctx.session.organizationId
-  return !selected || selected === principal.organizationId ? principal.organizationId : null
+  const machineOrganization = cloudOrganizationId()
+  if (principal.kind === 'org-member' && principal.organizationId === machineOrganization && (!selected || selected === machineOrganization)) {
+    return new TurnRefusedError('ORGANIZATION_AUTHORITY_MISSING', 'This machine does not act for you yet. Sign in to Solus again, then send again.')
+  }
+  return new TurnRefusedError('ORGANIZATION_REQUIRED', 'This machine runs new work for one organization. Choose that organization in Solus, then send again.')
+}
+
+function userStartingWork(principal: Principal): string | null {
+  if (principal.kind === 'org-member') return principal.userId
+  return isHostOwner(principal) || principal.kind === 'system' ? hostAccount.accountId() : null
+}
+
+async function sessionOrganization(ctx: TurnAdmissionContext, principal: Principal, deps: TurnOrganizationDeps): Promise<string | null> {
+  const selected = ctx.session.organizationId
+  const wanted = selected && selected !== LOCAL_ORGANIZATION_ID ? selected : cloudOrganizationId()
+  const userId = userStartingWork(principal)
+  if (!wanted || !userId || !deps.delegations) return null
+  return (await deps.delegations.settledOrganizationsOf(userId)).includes(wanted) ? wanted : null
 }
 
 function accountActedFor(principal: Principal, deps: TurnOrganizationDeps, admit: boolean): string | null {
@@ -130,7 +143,7 @@ async function admitOnPersonalMachine(ctx: TurnAdmissionContext, principal: Prin
   const sessionId = ctx.session.sessionId
   const organizationId = record?.organizationId ?? (await sessionIdentityOf(sessionId))?.organizationId ?? LOCAL_ORGANIZATION_ID
   if (organizationId !== LOCAL_ORGANIZATION_ID) return { organizationId, decided: false }
-  const wanted = wantedOrganization(ctx, principal, deps)
+  const wanted = await sessionOrganization(ctx, principal, deps)
   return wanted ? { organizationId: wanted, decided: true } : { organizationId: LOCAL_ORGANIZATION_ID, decided: false }
 }
 
@@ -146,14 +159,6 @@ export async function mayAnswerFor(principal: Principal, sessionId: string, deps
   }
 }
 
-function wantedOrganization(ctx: TurnAdmissionContext, principal: Principal, deps: TurnOrganizationDeps): string | null {
-  const selected = ctx.session.organizationId
-  if (!selected || selected === LOCAL_ORGANIZATION_ID) return null
-  if (principal.kind === 'org-member') return principal.organizationId === selected ? selected : null
-  if (!isHostOwner(principal) && principal.kind !== 'system') return null
-  return deps.hostOrganizations.organization(selected) ? selected : null
-}
-
 export async function inheritSessionOrganization(sessionId: string, organizationId: string): Promise<void> {
   const born = await claimSessionOwner(sessionId, { ownerKey: hostUserKey(), organizationId })
   if (!born) await assignSessionOrganization(sessionId, organizationId)
@@ -164,15 +169,7 @@ export interface UnattendedWorkRefusal {
   message: string
 }
 
-export function unattendedOrganizationRefusal(
-  hostRules: HostRules | null,
-  work: WorkPolicy,
-  unverified: boolean,
-  kind: MachineKind = machineKind(),
-): UnattendedWorkRefusal | null {
-  if (hostRules && kind === 'personal' && !hostRules.allowsPersonalHosts) {
-    return { code: 'PERSONAL_HOSTS_NOT_ALLOWED', message: 'This organization does not allow its work to start on a personal computer. Set up the webhook on a cloud machine of the organization.' }
-  }
+export function unattendedOrganizationRefusal(work: WorkPolicy, unverified: boolean): UnattendedWorkRefusal | null {
   if (unverified && !work.allowsUnverifiedWebhooks()) {
     return { code: 'ORGANIZATION_NOT_ALLOWED', message: 'A policy does not allow unverified webhooks here. Choose a verification scheme.' }
   }

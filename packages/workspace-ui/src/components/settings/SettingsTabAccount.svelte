@@ -10,6 +10,7 @@
   import { relativeTime } from "../../lib/relative-time";
   import { messageTimestampClock } from "../../lib/shared-clock";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import { accountInitial } from "../session/lib/account-menu";
   import SettingsSection from "./SettingsSection.svelte";
@@ -52,6 +53,10 @@
   function syncNow() {
     sync.refresh();
     requestInputFocus();
+  }
+
+  function signInAgain() {
+    void accountStore.signInAgain().catch((error) => toasts.error(error instanceof Error ? error.message : "Could not sign in."));
   }
 
   const isVisible = $derived(!searchQuery || searchWords.some((keyword) => keyword.includes(searchQuery.toLowerCase())));
@@ -121,10 +126,14 @@
     bodyVisible={hasSyncDetail}
   >
     {#snippet control()}
-      <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable || sync.state === "loading"} onclick={syncNow}>
-        <SyncIcon size={13} class={sync.state === "loading" ? "animate-spin motion-reduce:animate-none" : ""} />
-        {sync.state === "error" || sync.state === "offline" ? "Try again" : "Sync now"}
-      </Button>
+      {#if sync.state === "paused"}
+        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!accountStore.canSignIn} onclick={signInAgain}>Sign in again</Button>
+      {:else}
+        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable || sync.state === "loading"} onclick={syncNow}>
+          <SyncIcon size={13} class={sync.state === "loading" ? "animate-spin motion-reduce:animate-none" : ""} />
+          {sync.state === "error" || sync.state === "offline" ? "Try again" : "Sync now"}
+        </Button>
+      {/if}
     {/snippet}
     {#snippet body()}
       <div class="flex flex-col gap-3" aria-live="polite">
@@ -182,7 +191,7 @@
       {#if sync.notice?.kind === "has-unsent" && sync.notice.document === "settings"}
         <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy} onclick={() => void clearSettings(true)}>Discard and clear</Button>
       {:else}
-        <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable} onclick={() => void clearSettings(false)}>Clear settings</Button>
+        <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable || sync.state === "paused"} onclick={() => void clearSettings(false)}>Clear settings</Button>
       {/if}
     {/snippet}
   </SettingsRow>
@@ -195,7 +204,7 @@
       {#if sync.notice?.kind === "has-unsent" && sync.notice.document === "profile"}
         <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy} onclick={() => void clearProfile(true)}>Discard and clear</Button>
       {:else}
-        <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable} onclick={() => void clearProfile(false)}>Clear profile</Button>
+        <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={sync.busy || !sync.isAvailable || sync.state === "paused"} onclick={() => void clearProfile(false)}>Clear profile</Button>
       {/if}
     {/snippet}
   </SettingsRow>

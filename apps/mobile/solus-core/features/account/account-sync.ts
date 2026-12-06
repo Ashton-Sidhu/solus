@@ -50,7 +50,7 @@ export interface AccountSyncPorts {
   clock: DocumentSyncClock
 }
 
-const STATE_ORDER: DocumentSyncState[] = ['signed-out', 'error', 'conflict', 'offline', 'pending', 'loading', 'synced']
+const STATE_ORDER: DocumentSyncState[] = ['signed-out', 'paused', 'error', 'conflict', 'offline', 'pending', 'loading', 'synced']
 
 export function worseSyncState(left: DocumentSyncState, right: DocumentSyncState): DocumentSyncState {
   return STATE_ORDER.indexOf(left) <= STATE_ORDER.indexOf(right) ? left : right
@@ -143,16 +143,20 @@ export class AccountSync {
     return this.hosts.get(hostId) ?? IDLE_HOST
   }
 
-  followAccount(account: SyncAccount | null): void {
+  followAccount(account: SyncAccount | null, isPaused = false): void {
     const accountKey = account ? syncAccountKey(account) : null
     this.personal.setAccount(account)
     this.local.setAccount(account)
     if (accountKey === null && this.accountKey !== null) {
       this.settingsEngine.signOut()
       this.profileEngine.signOut()
-    } else {
+    } else if (!isPaused || accountKey !== this.accountKey) {
       this.settingsEngine.setAccount(account)
       this.profileEngine.setAccount(account)
+    }
+    if (isPaused) {
+      this.settingsEngine.pause()
+      this.profileEngine.pause()
     }
     const changed = accountKey !== this.accountKey
     this.accountKey = accountKey

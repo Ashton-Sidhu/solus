@@ -13,12 +13,12 @@ import type { LabIssuer } from './issuer'
 
 export interface LabHostOptions {
   flavor: MachineKind
-  issuer?: Pick<LabIssuer, 'issuer' | 'jwksUrl'> & Partial<Pick<LabIssuer, 'issueBootLinkCode' | 'issueEnrolledLink' | 'shareHostWithOrganization'>>
+  issuer?: Pick<LabIssuer, 'issuer' | 'jwksUrl'> & Partial<Pick<LabIssuer, 'issueBootLinkCode' | 'issueEnrolledLink'>>
   hostId?: string
   entry?: string
   tempRoot?: string
   operatedFor?: string
-  sharedWith?: string
+  enrolled?: boolean
   dataDir?: string
   unregistered?: boolean
   accountRegistration?: HostRegistrationRequest
@@ -99,14 +99,13 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number, what: s
   throw new Error(`Timed out waiting for ${what}`)
 }
 
-function writeEnrolledRecords(host: { dataDir: string; hostId: string; proxiedPort: number; issuer: LabHostOptions['issuer']; operatedFor?: string; sharedWith?: string }): void {
+function writeEnrolledRecords(host: { dataDir: string; hostId: string; proxiedPort: number; issuer: LabHostOptions['issuer']; operatedFor?: string }): void {
   const { dataDir, hostId, proxiedPort, issuer } = host
-  if (!issuer?.issueEnrolledLink || !issuer.shareHostWithOrganization) throw new Error('A host with its own key needs the Lab issuer')
+  if (!issuer?.issueEnrolledLink) throw new Error('A host with its own key needs the Lab issuer')
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const privateJwk = privateKey.export({ format: 'jwk' })
   const publicJwk = hostPublicJwkSchema.parse({ kty: privateJwk.kty, crv: privateJwk.crv, x: privateJwk.x, y: privateJwk.y })
   const enrolled = issuer.issueEnrolledLink(hostId, proxiedPort, publicJwk, host.operatedFor)
-  if (host.sharedWith) issuer.shareHostWithOrganization(hostId, host.sharedWith)
   writeFileSync(join(dataDir, 'host-registration.json'), JSON.stringify({ version: 1, registration: enrolled.registration }, null, 2), { mode: 0o600 })
   if (host.operatedFor) {
     const tunnel = { hostname: `h-${hostId}.lab.invalid`, proxiedPort }
@@ -132,7 +131,7 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   const hostId = options.hostId ?? HOST_ID
   const issuer = options.issuer
   if (options.operatedFor && options.flavor !== 'cloud') throw new Error('A machine that an operator runs for an organization is a cloud machine')
-  if (options.sharedWith && options.flavor !== 'personal') throw new Error('Only a personal host is shared with an organization')
+  if (options.enrolled && options.flavor !== 'personal') throw new Error('Only a personal host enrolls with its own key here; a cloud machine enrolls with a link code')
   const bootLinkCode = !restarting && !options.unregistered && options.flavor === 'cloud' && !options.operatedFor
     ? issuer?.issueBootLinkCode?.({ hostId, organizationId: ORGANIZATION_ID, address: `https://h-${hostId}.lab.invalid`, hasManagedCompute: true }) ?? null
     : null
@@ -154,16 +153,13 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   }
   if (restarting) {
     rmSync(join(dataDir, 'server.lock'), { force: true })
-    if (options.sharedWith && issuer?.shareHostWithOrganization) {
-      issuer.shareHostWithOrganization(hostId, options.sharedWith)
-    }
   } else if (options.unregistered) {
     writeConnectorShim(dataDir)
   } else if (bootLinkCode) {
     env[LINK_CODE_ENV] = bootLinkCode
     writeConnectorShim(dataDir)
-  } else if (options.operatedFor || options.sharedWith) {
-    writeEnrolledRecords({ dataDir, hostId, proxiedPort, issuer, operatedFor: options.operatedFor, sharedWith: options.sharedWith })
+  } else if (options.operatedFor || options.enrolled) {
+    writeEnrolledRecords({ dataDir, hostId, proxiedPort, issuer, operatedFor: options.operatedFor })
     writeConnectorShim(dataDir)
   } else {
     if (!issuer) throw new Error('A registered Lab host needs an issuer')

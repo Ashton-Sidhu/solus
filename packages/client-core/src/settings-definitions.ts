@@ -387,10 +387,6 @@ export const settingsDefinitions = {
     label: "Allow cloud hosts",
     description: "Members can create cloud hosts, add the organization's own machines, and run work on them.",
   },
-  "organization.allow-personal-hosts": {
-    label: "Allow personal hosts",
-    description: "Members can share a personal computer or server with this organization and run its work on it.",
-  },
   "organization.default-packages": {
     label: "Default packages",
     description: "The apt packages a new cloud host starts with.",

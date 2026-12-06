@@ -9,7 +9,7 @@
 
   let { serverId }: { serverId: string } = $props();
 
-  const rights = $derived(sharingAccessRights(connectionsStore.serverInfo, (permission) => !!hosts.get(serverId)?.me.may(permission)));
+  const rights = $derived(sharingAccessRights(hosts.get(serverId).serverInfoRecord ?? null, (permission) => hosts.get(serverId).me.may(permission)));
 
   $effect(() => {
     const targetServerId = serverId;

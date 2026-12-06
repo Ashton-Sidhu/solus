@@ -219,9 +219,7 @@
         const capabilities = await serverConnections.capabilitiesFor(serverId);
         if (capabilities.attachUpload !== true) {
           const hostLabel =
-            serversStore.hostFor(serverId)?.label ??
-            serverConnections.connectionFor(serverId)?.target.label ??
-            "this host";
+            hosts.get(serverId).name ?? "this host";
           toasts.info(unsupportedOnHost("File attachments", hostLabel));
           return;
         }

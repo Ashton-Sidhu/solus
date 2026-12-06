@@ -2,8 +2,7 @@
   import { agentProfileSearchWords as searchWords } from "./lib/settings-search-data";
   import { LoaderCircle, HardDriveDownload, Laptop } from "@lucide/svelte";
   import AccountConnectionsLink from "./AccountConnectionsLink.svelte";
-  import { serverConnections } from "@solus/client-core/server-connections";
-  import { agentProfileLocalStore, agentProfileStore, hosts, serversStore } from "../../contexts";
+  import { agentProfileLocalStore, agentProfileStore, hosts } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
   import { settingsHost } from "./lib/settings-host.svelte";
@@ -19,11 +18,7 @@
   const sections = $derived(sectionsOf(agentProfileLocalStore.entries));
   const settingsToolHost = $derived(hosts.get(settingsHost.serverId));
   const toolHost = $derived(settingsToolHost?.presence === "present" ? settingsToolHost : hosts.device ?? hosts.runOn);
-  const toolHostLabel = $derived.by(() => {
-    const id = toolHost?.id;
-    if (!id) return "this host";
-    return serversStore.hostFor(id)?.label ?? serverConnections.connectionFor(id)?.target.label ?? "this host";
-  });
+  const toolHostLabel = $derived(toolHost?.name ?? "this host");
   const isVisible = $derived(!searchQuery || searchWords.some((keyword) => keyword.toLowerCase().includes(searchQuery.toLowerCase())));
 
   async function importComputer() {

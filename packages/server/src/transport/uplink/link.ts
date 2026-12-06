@@ -20,7 +20,7 @@ import {
   type UplinkObservedState,
 } from '@solus/contracts/uplink'
 import { createLogger } from '../../logger'
-import { dataDir, solusDir } from '../../platform/paths'
+import { solusDir } from '../../platform/paths'
 import { secretStore } from '../../platform/secrets'
 import type { FetchLike } from '../../admission/access-tokens'
 import { HostRegistrationError, type HostRegistrar } from '../../host/host-registration'
@@ -31,6 +31,7 @@ const log = createLogger('main', 'uplink-link')
 
 const LINK_FILE = 'host-link.json'
 const TOKENS_KEY = 'uplink-tokens'
+export const UPLINK_TOKENS_FILE = 'uplink-tokens.bin'
 const REQUEST_TIMEOUT_MS = 10_000
 
 const persistedLinkSchema = z.object({
@@ -373,7 +374,7 @@ function linkFile(): string {
 }
 
 function tokensElectronPath(): string {
-  return join(dataDir(), 'uplink-tokens.bin')
+  return join(solusDir(), UPLINK_TOKENS_FILE)
 }
 
 function readPersistedLink(): PersistedLink | null {

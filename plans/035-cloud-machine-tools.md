@@ -5,6 +5,8 @@ Status: BUILT and on `main` in both repositories (2026-11-26). Decisions 1–9 a
 `drizzle/0004_audit_acting_host.sql`. Not verified: a real turn against a real
 Solus Cloud, the mobile card on a device, and a real SSH join.
 
+History (2026-12-06): Solus no longer shares a personal host with an organization, and a personal host admits no organization member ([host account](../docs/plans/host-account.md) decisions 16 and 17). What this plan says about a personal host shared with an organization is history.
+
 ## 1. Problem
 
 A signed-in person can create, change, restart, and delete the cloud machines

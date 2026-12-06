@@ -13,6 +13,7 @@ export interface AccountSyncSummary {
 export function accountSyncStateLabel(summary: AccountSyncSummary): string {
   switch (summary.state) {
     case 'signed-out': return 'Signed out'
+    case 'paused': return 'Sync paused. Sign in again to sync your settings and agent profile.'
     case 'loading': return 'Checking your account…'
     case 'synced': return 'Synced'
     case 'pending': return summary.pendingCount === 1 ? '1 change waiting to sync' : `${summary.pendingCount} changes waiting to sync`
@@ -79,6 +80,7 @@ export function accountSyncTone(state: DocumentSyncState): AccountSyncTone {
     case 'loading':
     case 'pending':
     case 'signed-out': return 'working'
+    case 'paused':
     case 'offline':
     case 'conflict': return 'attention'
     case 'error': return 'stopped'
@@ -88,6 +90,7 @@ export function accountSyncTone(state: DocumentSyncState): AccountSyncTone {
 export function accountSyncBadge(summary: AccountSyncSummary): string {
   switch (summary.state) {
     case 'signed-out': return 'Signed out'
+    case 'paused': return 'Paused'
     case 'loading': return 'Checking…'
     case 'synced': return 'Synced'
     case 'pending': return 'Syncing'

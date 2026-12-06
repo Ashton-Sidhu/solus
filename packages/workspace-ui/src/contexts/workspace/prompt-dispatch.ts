@@ -653,7 +653,7 @@ export class PromptDispatch {
       return true
     }
     let activeStep: 'connection' | 'repository' = 'connection'
-    let hostLabel = serverId
+    let hostLabel = hosts.get(serverId).name ?? serverId
     requestConversationScrollToBottom(tabId)
 
     try {
@@ -662,13 +662,12 @@ export class PromptDispatch {
         throw new Error('This repository does not have a cloneable remote.')
       }
       if (hostHasManagedCompute(serversStore.hostFor(serverId)) && serversStore.readinessFor(serverId).readiness !== 'ready') {
-        session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel: serversStore.hostFor(serverId)?.label ?? hostLabel, phase: 'connecting' })
+        session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: 'connecting' })
         const started = await serversStore.startManagedHost(serverId)
         if (bailIfStale()) return
         if (!started) throw new Error('The Cloud host did not start. Try again, or choose another host.')
       }
-      const connection = serverConnections.ensure(serverId)
-      hostLabel = connection.target.label
+      serverConnections.ensure(serverId)
       session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: 'connecting' })
       await serverConnections.capabilitiesFor(serverId)
       if (bailIfStale()) return

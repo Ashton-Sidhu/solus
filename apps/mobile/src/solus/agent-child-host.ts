@@ -10,7 +10,7 @@ export function remoteAgentChild(hostId: string): AgentFeedContext["child"] {
     return {
       environmentId: EnvironmentId.make(childHost),
       threadId: ThreadId.make(item.sessionId),
-      label: solus.registry.host(childHost)?.label ?? childHost,
+      label: solus.connections.nameOf(childHost) ?? childHost,
     };
   };
 }

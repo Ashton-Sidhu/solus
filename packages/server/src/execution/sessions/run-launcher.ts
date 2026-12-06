@@ -457,7 +457,7 @@ export class RunLauncher {
       request.repository = undefined
       request.codebaseCopy = undefined
     }
-    request = this.rt.sessionCheckouts.continueInMovedCheckout(request)
+    request = await this.rt.sessionCheckouts.continueInMovedCheckout(request)
     if (request.input.forkPointId) {
       const active = resolveSessionLineageById(request.sessionId)?.active
       if (active?.providerSessionId) {

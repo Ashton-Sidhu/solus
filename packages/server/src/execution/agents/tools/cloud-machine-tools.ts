@@ -85,12 +85,6 @@ export async function cloudPerson(context: AgentToolContext): Promise<CloudPerso
   return personOf(organizationId === LOCAL_ORGANIZATION_ID ? null : organizationId)
 }
 
-export async function personalPerson(context: AgentToolContext): Promise<CloudPerson | null> {
-  const person = await cloudPerson(context)
-  if (!person || person.scope === 'personal') return person
-  return deps?.holders().some((holder) => holder.userId === person.userId && holder.scope === 'personal') ? { ...person, scope: 'personal' } : null
-}
-
 export const thisHostId = (): string | null => deps?.thisHost().hostId ?? null
 
 export type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; text: string; body?: unknown }

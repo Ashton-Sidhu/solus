@@ -8,7 +8,7 @@ import {
   type HostPublicJwk,
 } from '@solus/contracts/uplink'
 import type { FetchLike } from '../admission/access-tokens'
-import { dataDir } from '../platform/paths'
+import { solusDir } from '../platform/paths'
 import { secretStore } from '../platform/secrets'
 
 export interface HostCredential {
@@ -139,6 +139,7 @@ export function clientCredential(input: {
 
 
 const SECRET_KEY = 'host-credential'
+export const HOST_KEY_FILE = 'host-credential.bin'
 
 const storedKeySchema = z.object({
   version: z.literal(1),
@@ -148,8 +149,8 @@ const storedKeySchema = z.object({
 })
 export type StoredHostKey = z.infer<typeof storedKeySchema>
 
-export function loadHostKey(): StoredHostKey | null {
-  return secretStore().loadJson(SECRET_KEY, electronPath(), storedKeySchema)
+export function loadHostKey(dir: string = solusDir()): StoredHostKey | null {
+  return secretStore().loadJson(SECRET_KEY, electronPath(dir), storedKeySchema)
 }
 
 export function saveHostKey(key: Omit<StoredHostKey, 'version'>): void {
@@ -160,6 +161,6 @@ export function forgetHostKey(): void {
   secretStore().remove(SECRET_KEY, electronPath())
 }
 
-function electronPath(): string {
-  return join(dataDir(), 'host-credential.bin')
+function electronPath(dir: string = solusDir()): string {
+  return join(dir, HOST_KEY_FILE)
 }

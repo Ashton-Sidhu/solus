@@ -188,7 +188,7 @@ class ProjectListStore {
       const stopReadiness = serverConnections.onReadinessChange((_serverId, readiness) => {
         if (readiness === 'ready') void this.load()
       })
-      const stopOrganization = serversStore.onOrganizationChange(() => void this.load())
+      const stopOrganization = organizationSelection.onChange(() => void this.load())
       this.#stopWatching = () => { stopCodebases(); stopChanged(); stopReadiness(); stopOrganization() }
       void this.load()
     }

@@ -51,8 +51,6 @@ export const SOLUS_TOOL_GROUPS = [
     'restart_host',
     'update_host',
     'check_host',
-    'share_host',
-    'unshare_host',
     'remove_host',
     'delete_host',
   ] },

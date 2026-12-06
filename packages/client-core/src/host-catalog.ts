@@ -7,7 +7,7 @@ import type { ForwardedHost } from '@solus/contracts/remote-machines'
 import { routeForUrl, routesFrom, withReadRoutes, type HostRoute, type RouteSource } from '@solus/contracts/host-routes'
 import type { HostListSource } from './host-list-source'
 import { DEVICE_ROUTE_SOURCES, deviceRoutes, localStorageCredentials, type HostCredential, type HostCredentialStorage } from './host-credentials'
-import { getActiveServerId, LOCAL_SERVER_ID, pairedAddress, setActiveServerId, type KnownHost } from './known-host'
+import { pairedAddress, type KnownHost } from './known-host'
 import { workspaceFor, type KnownWorkspace } from './workspace-registry'
 import { windowOrganizationSelection } from './organization-selection'
 import { takeStartupDirectoryRead, uplinkAccountSource } from './uplink-account'
@@ -373,7 +373,6 @@ export class HostCatalog {
       this.learned.delete(id)
       if (host) this.announceForgotten(host)
       if (this.credentials.delete(id)) await this.options.credentials.remove(id)
-      if (getActiveServerId() === id) setActiveServerId(LOCAL_SERVER_ID)
       this.rejoin()
     })
   }
@@ -604,5 +603,5 @@ function browserHostCatalog(): HostCatalog {
 }
 
 export function activeOrganizationId(): string | null {
-  return windowOrganizationSelection.reconcile(hostCatalog.workspaces())
+  return windowOrganizationSelection.organizationIdIn(hostCatalog.workspaces())
 }

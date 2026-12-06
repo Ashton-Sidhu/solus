@@ -94,7 +94,7 @@ function offerPrompts(open: readonly OpenPairApproval[]) {
   for (const hostId of hostIds) {
     const prompts = pairApprovalPrompts({
       hostId,
-      hostLabel: solus.registry.host(hostId)?.label ?? hostId,
+      hostLabel: solus.connections.nameOf(hostId) ?? hostId,
       approvals: open.filter((entry) => entry.hostId === hostId).map((entry) => entry.request),
       shownIds: approvalPrompts.known,
       now,

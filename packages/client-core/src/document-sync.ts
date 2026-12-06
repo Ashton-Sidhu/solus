@@ -92,7 +92,7 @@ export interface DocumentSyncPorts<D, K extends string> {
 }
 
 
-export type DocumentSyncState = 'signed-out' | 'loading' | 'synced' | 'pending' | 'offline' | 'conflict' | 'error'
+export type DocumentSyncState = 'signed-out' | 'paused' | 'loading' | 'synced' | 'pending' | 'offline' | 'conflict' | 'error'
 
 export interface DocumentConflict<D, K extends string> {
   key: K
@@ -262,6 +262,13 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     if (accountKey) void this.schedule(true)
   }
 
+  pause(): void {
+    if (!this.accountKey || this.isAuthLost) return
+    this.isAuthLost = true
+    this.cancelTimers()
+    this.afterChange()
+  }
+
   signOut(): void {
     const accountKey = this.accountKey
     this.setAccount(null)
@@ -280,7 +287,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
 
 
   async clearCloud(options: { discardUnsent?: boolean } = {}): Promise<ClearOutcome<K>> {
-    if (!this.accountKey) return { kind: 'signed-out' }
+    if (!this.isSignedIn()) return { kind: 'signed-out' }
     if (!this.ports.environment.isOnline()) return { kind: 'offline' }
     const unsent = this.pendingKeys(this.record)
     if (unsent.length > 0 && !options.discardUnsent) return { kind: 'has-unsent', keys: unsent }
@@ -735,17 +742,19 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const record = this.record
     const failure = this.failure
     const isStarted = record.generation !== null
-    const state: DocumentSyncState = !this.isSignedIn()
+    const state: DocumentSyncState = !this.accountKey
       ? 'signed-out'
-      : isStarted && record.conflicts.length > 0
-        ? 'conflict'
-        : failure?.kind === 'offline' || !this.ports.environment.isOnline()
-          ? 'offline'
-          : failure?.kind === 'error'
-            ? 'error'
-            : !isStarted
-              ? 'loading'
-              : this.pendingKeys(record).length > 0 ? 'pending' : 'synced'
+      : this.isAuthLost
+        ? 'paused'
+        : isStarted && record.conflicts.length > 0
+          ? 'conflict'
+          : failure?.kind === 'offline' || !this.ports.environment.isOnline()
+            ? 'offline'
+            : failure?.kind === 'error'
+              ? 'error'
+              : !isStarted
+                ? 'loading'
+                : this.pendingKeys(record).length > 0 ? 'pending' : 'synced'
     return {
       state,
       account: this.account,

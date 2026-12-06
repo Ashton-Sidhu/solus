@@ -43,6 +43,20 @@
       "when": 1796450347802,
       "tag": "0005_drop_workspace_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796533123474,
+      "tag": "0006_session_checkout_moved",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796536311684,
+      "tag": "0007_session_pending_checkout_move",
+      "breakpoints": true
     }
   ]
 }

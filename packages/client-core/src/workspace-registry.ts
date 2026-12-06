@@ -27,7 +27,7 @@ export function workspaceFor(workspaces: readonly KnownWorkspace[], serviceId: s
 export function activeWorkspace(
   workspaces: readonly KnownWorkspace[],
 ): KnownWorkspace | null {
-  const organizationId = windowOrganizationSelection.reconcile(workspaces)
+  const organizationId = windowOrganizationSelection.organizationIdIn(workspaces)
   return workspaces.find((workspace) => workspace.organizationId === organizationId) ?? null
 }
 

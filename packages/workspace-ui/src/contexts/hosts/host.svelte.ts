@@ -12,6 +12,8 @@ import type { DetectedTools, HostFact, HostFactKey, HostFactValues, HostFacts, H
 import type { HostBooleanCapability } from '@solus/client-core/host-capabilities'
 import { hostRolesOf, type HostRole } from '@solus/client-core/host-roles'
 import { serverConnections } from '@solus/client-core/server-connections'
+import { hostCatalog } from '@solus/client-core/host-catalog'
+import { hostName } from '@solus/client-core/host-name'
 import { createSubscriber } from 'svelte/reactivity'
 import { z } from 'zod'
 import { HostStanding } from './host-standing.svelte'
@@ -59,6 +61,7 @@ export class Host {
   readonly #requested = new Set<HostFactKey>()
   readonly #subscribers = new Map<HostFactKey, () => void>()
   readonly #presenceListeners = new Set<() => void>()
+  readonly #subscribeCatalog = createSubscriber((update) => hostCatalog.onChange(update))
   readonly #subscribePresence = createSubscriber((update) => {
     this.#presenceListeners.add(update)
     return () => { this.#presenceListeners.delete(update) }
@@ -89,6 +92,13 @@ export class Host {
     return this.#facts.presence
   }
 
+  get name(): string | undefined {
+    this.#subscribeCatalog()
+    const saved = hostCatalog.find(this.id) ?? hostCatalog.workspaceFor(this.id)
+      ?? (this.presence === 'present' ? serverConnections.connectionFor(this.id)?.target : undefined)
+    return hostName(saved, this.capabilityRecord?.name)
+  }
+
   get capabilities(): HostFact<HostCapabilities> { return this.#read('capabilities') }
   get serverInfo(): HostFact<ConnectionsServerInfo> { return this.#read('serverInfo') }
   get machine(): HostFact<StartInfo> { return this.#read('machine') }
@@ -115,6 +125,11 @@ export class Host {
 
   get hasDesktopHandlers(): boolean {
     return this.capabilityRecord?.desktopHandlers !== false
+  }
+
+  get serverInfoRecord(): ConnectionsServerInfo | undefined {
+    const fact = this.serverInfo
+    return fact.state === 'ready' ? fact.value : undefined
   }
 
   get machineInfo(): StartInfo | undefined {
@@ -180,6 +195,11 @@ export class Host {
   patchCapabilities(patch: Partial<HostCapabilities>): void {
     const current = this.#facts.value('capabilities')
     if (current) this.#facts.set('capabilities', { ...current, ...patch })
+  }
+
+  patchServerInfo(patch: Partial<ConnectionsServerInfo>): void {
+    const current = this.#facts.value('serverInfo')
+    if (current) this.#facts.set('serverInfo', { ...current, ...patch })
   }
 
   isBoundTo(facts: HostFacts): boolean {

@@ -1,0 +1,1 @@
+ALTER TABLE "session_records" ADD COLUMN "checkout_moved" integer DEFAULT 0 NOT NULL;

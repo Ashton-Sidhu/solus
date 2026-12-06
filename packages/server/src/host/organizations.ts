@@ -107,8 +107,8 @@ export class HostOrganizations {
     this.clearTimer()
   }
 
-  registrationChanged(): void {
-    this.forget()
+  registrationChanged(hostId: string | null): void {
+    if (this.standing?.hostId !== hostId) this.forget()
     if (!this.stopped) void this.refresh()
   }
 

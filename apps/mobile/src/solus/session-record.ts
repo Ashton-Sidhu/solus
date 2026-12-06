@@ -32,7 +32,7 @@ export async function rememberSession(hostId: string, sessionId: string, confirm
     throw new Error("This session is unavailable on this host.");
   solus.threads.rememberSearchResult({
     hostId,
-    hostLabel: solus.registry.host(hostId)?.label ?? hostId,
+    hostLabel: solus.connections.nameOf(hostId) ?? hostId,
     key: threadKey(hostId, sessionId),
     record,
   });

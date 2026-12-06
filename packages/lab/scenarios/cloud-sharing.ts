@@ -7,8 +7,8 @@ import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
 import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi, createLabDatabase, type SolusApiEngine } from '../src/solus-api'
 
-function isAlicesSharedPersonalHost(standing: HostOrganizationsStatus): boolean {
-  return standing.kind === 'personal' && standing.owner?.userId === PERSONAS.alice.userId && standing.organizations.some((entry) => entry.organizationId === ORGANIZATION_ID && entry.shared)
+function isAlicesPersonalHost(standing: HostOrganizationsStatus): boolean {
+  return standing.kind === 'personal' && standing.owner?.userId === PERSONAS.alice.userId && standing.organizations.every((entry) => !entry.shared)
 }
 
 async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?: string): Promise<void> {
@@ -27,12 +27,12 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     const carol = client('carol')
     ctx.check(`${engine}: owner admitted`, (await alice.connect()).ok)
     ctx.check(`${engine}: other organization admitted`, (await carol.connect()).ok)
-    sourceHost = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer, hostId: `labpublish${engine}`, sharedWith: ORGANIZATION_ID })
+    sourceHost = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer, hostId: `labpublish${engine}`, enrolled: true })
     const source = new LabClient({ persona: personaForHost('alice', 'personal'), issuer: ctx.issuer, hostId: sourceHost.hostId, hostKind: 'personal', hostUrl: sourceHost.localUrl })
     clients.push(source)
     ctx.check(`${engine}: publication source admitted`, (await source.connect()).ok)
     const standing = await source.rpc('hostOrganizations')
-    ctx.check(`${engine}: a shared server stays alice's personal host`, isAlicesSharedPersonalHost(standing), JSON.stringify({ kind: standing.kind, owner: standing.owner, organizations: standing.organizations.map((entry) => [entry.organizationId, entry.shared]) }))
+    ctx.check(`${engine}: the publication source is alice's personal host, shared with no organization`, isAlicesPersonalHost(standing), JSON.stringify({ kind: standing.kind, owner: standing.owner, organizations: standing.organizations.map((entry) => [entry.organizationId, entry.shared]) }))
     const localWork = await source.records.createWork('Push with history', 'doc', 'before', '', undefined, 'claude-code', ctx.cwd)
     await source.rpc('agentSaveWork', localWork.id, { content: 'after' }, localWork.contentVersion)
     await source.rpc('applyWorkComment', localWork.id, { kind: 'add', comment: { id: 'push-comment', selectedText: 'after', comment: 'Keep the comment' } })

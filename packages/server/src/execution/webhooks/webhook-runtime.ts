@@ -24,7 +24,7 @@ export function webhookActor(webhook: WebhookRecord): Actor {
   if (isHostUserKey(webhook.ownerKey)) return HOST_ACTOR
   const user = webhook.createdBy.kind === 'user' ? webhook.createdBy.user : { id: parseUserKey(webhook.ownerKey), displayName: webhook.ownerKey }
   const actor = unattendedActorFor(user, webhook.organizationId, 'Webhook')
-  if (!actor) throw new Error('A guest’s webhook does not run unattended work.')
+  if (!actor) throw new Error('Only the owner of this host, or a member of the organization of this cloud machine, runs a webhook here.')
   return actor
 }
 

@@ -84,10 +84,7 @@
       .filter((serverId) => !isSolusApiId(serverId))
       .map((serverId) => {
         const host = hosts.get(serverId);
-        const label =
-          serversStore.hostFor(serverId)?.label ??
-          serverConnections.connectionFor(serverId)?.target.label ??
-          serverId;
+        const label = host.name ?? serverId;
         const connected = serversStore.readinessFor(serverId).readiness === "ready";
         const canReadUsage = host?.me.may("host.usage.read") ?? true;
         return { serverId, label, host, connected, canReadUsage };

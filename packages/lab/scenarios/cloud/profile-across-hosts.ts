@@ -7,15 +7,15 @@ import { integrationToolName } from '@solus/contracts/integration-types'
 import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
 import type { LabClient } from '../../src/client'
 import { cloudModeScenario, type CloudHost, type CloudScenarioContext } from '../../src/cloud-mode'
-import { accountApi, accountMcpServer, localRpc, ownedRegisteredHost, pullAndRead, type AccountMcp } from '../../src/cloud-fixtures'
+import { accountApi, accountMcpServer, ownedRegisteredHost, pullAndRead, type AccountMcp } from '../../src/cloud-fixtures'
 import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import { recordedRuns } from '../../src/oracle'
 
 
 const PROFILE_PATH = '/v1/agent-profile'
 
-function promptContext(sessionId: string, cwd: string, organizationId: string | undefined): IpcContext {
-  const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: cwd, projectPath: cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId }
+function promptContext(sessionId: string, cwd: string): IpcContext {
+  const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: cwd, projectPath: cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
   return { session, settings, statusBar } as IpcContext
@@ -50,16 +50,15 @@ async function checkPulledOn(ctx: CloudScenarioContext, label: string, host: Clo
   ctx.check(`${label}: that home is inside the host's data directory`, existsSync(applied) && realpathSync(applied).startsWith(`${realpathSync(host.dataDir)}${sep}`), existsSync(applied) ? realpathSync(applied) : 'missing')
 }
 
-async function promptNewSession(client: LabClient, host: CloudHost, text: string, organizationId: string | undefined): Promise<string> {
+async function promptNewSession(client: LabClient, host: CloudHost, text: string): Promise<string> {
   const sessionId = randomUUID()
   const cwd = join(host.dataDir, 'project')
   mkdirSync(cwd, { recursive: true })
   await client.rpc('watchSession', { sessionId })
-  return client.rpc('prompt', promptContext(sessionId, cwd, organizationId), { prompt: text, clientPromptId: `${sessionId}-1` }).then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
+  return client.rpc('prompt', promptContext(sessionId, cwd), { prompt: text, clientPromptId: `${sessionId}-1` }).then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
 }
 
 export default cloudModeScenario('profile across hosts: one profile on two hosts, and a remote run gets its person\'s MCP tools', async (ctx) => {
-  const lab = ctx.stack.organizations.lab
   const persona = ctx.stack.personas.alice
 
   ctx.step('alice registers two hosts and dials each with her host token')
@@ -91,7 +90,7 @@ export default cloudModeScenario('profile across hosts: one profile on two hosts
   ctx.step('alice prompts a new session on host B; the run reaches the agent with her MCP server\'s tools')
   const seenBefore = mcp.fake.mcpAuthorizations.length
   const aliceMarker = `alice remote run ${randomBytes(3).toString('hex')}`
-  const sent = await promptNewSession(remote, hostB, aliceMarker, undefined)
+  const sent = await promptNewSession(remote, hostB, aliceMarker)
   ctx.check('host B admits alice\'s prompt', sent === 'ok', sent)
   const aliceRun = (await ctx.until(() => recordedRuns({ host: hostB }), (runs) => runs.some((run) => run.prompt.includes(aliceMarker)), 20_000)).find((run) => run.prompt.includes(aliceMarker))
   ctx.check('the run reached the mock agent backend', aliceRun !== undefined)
@@ -99,45 +98,4 @@ export default cloudModeScenario('profile across hosts: one profile on two hosts
   const sinceRestart = mcp.fake.mcpAuthorizations.slice(seenBefore)
   ctx.check('the server was called with alice\'s key', sinceRestart.includes(`Bearer ${mcp.key}`), JSON.stringify(sinceRestart.map((header) => header?.slice(0, 16) ?? 'anonymous')))
   ctx.check('and never anonymously or with another key', sinceRestart.every((header) => header === `Bearer ${mcp.key}`), JSON.stringify(sinceRestart.map((header) => header?.slice(0, 16) ?? 'anonymous')))
-  const aliceIntegration = (await remote.rpc('integrationList')).find((row) => row.slug === mcp.slug)
-
-  ctx.step('alice shares host B with her organization; bob, a member, reaches it')
-  const bob = await ctx.signIn('bob')
-  const shared = await accountApi(ctx.stack, b.alice, `/v1/hosts/${b.hostId}/organizations`, { body: { organizationId: lab } })
-  ctx.check('the cloud records the share (204)', shared.status === 204, `${shared.status} ${await shared.text().catch(() => '')}`)
-  ctx.defer('alice takes host B back from her organization', async () => {
-    const removed = await accountApi(ctx.stack, b.alice, `/v1/hosts/${b.hostId}/organizations/${lab}`, { method: 'DELETE' })
-    if (removed.status !== 204 && removed.status !== 404) throw new Error(`Removing the share answered ${removed.status}`)
-  })
-  remote.close()
-  const sharedHostB = await ctx.restartHost(hostB)
-  const isShared = (read: { organizations: Array<{ organizationId: string; shared: boolean }> }) => read.organizations.some((entry) => entry.organizationId === lab && entry.shared)
-  const standing = await ctx.until(() => localRpc(sharedHostB, persona, 'hostOrganizations'), isShared, 15_000)
-  ctx.check('host B stands in her organization, shared', isShared(standing), JSON.stringify(standing.organizations.map((entry) => [entry.organizationId, entry.shared])))
-  ctx.check('host B stays her personal host', standing.kind === 'personal' && standing.owner?.userId === persona.userId, JSON.stringify({ kind: standing.kind, owner: standing.owner }))
-  const member = hostClient(sharedHostB, bob, b.hostId, { asOwner: false, organizationId: lab, organizationRole: 'member' })
-  ctx.defer('bob closes his socket', async () => member.close())
-  const bobDial = await member.connect()
-  ctx.check('bob passes host B\'s ticket door as a member', bobDial.ok, JSON.stringify(bobDial))
-  if (!bobDial.ok) return
-
-  ctx.step('bob cannot list or read alice\'s server')
-  const bobIntegrations = await member.rpc('integrationList')
-  ctx.check('bob\'s integration list has no server of alice\'s', bobIntegrations.every((row) => row.slug !== mcp.slug && row.ownerKey !== persona.userId), JSON.stringify(bobIntegrations.map((row) => [row.slug, row.ownerKey])))
-  if (aliceIntegration) {
-    const read = await member.rpc('integrationTools', { id: aliceIntegration.id }).then((tools) => `listed ${tools.length}`, (error: unknown) => error instanceof Error ? error.message : String(error))
-    ctx.check('bob cannot list the tools of alice\'s server by its id', !read.startsWith('listed'), read)
-  } else {
-    ctx.check('alice\'s integration id was read on host B', false, 'missing')
-  }
-
-  ctx.step('bob runs on his own seat; his run gets none of alice\'s tools')
-  const seat = await member.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-bob' }).then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
-  ctx.check('bob connects a Claude seat by token', seat === 'ok', seat)
-  const bobMarker = `bob member run ${randomBytes(3).toString('hex')}`
-  const bobSent = await promptNewSession(member, sharedHostB, bobMarker, lab)
-  ctx.check('host B admits bob\'s prompt in the organization', bobSent === 'ok', bobSent)
-  const bobRun = (await ctx.until(() => recordedRuns({ host: sharedHostB }), (runs) => runs.some((run) => run.prompt.includes(bobMarker)), 20_000)).find((run) => run.prompt.includes(bobMarker))
-  ctx.check('bob\'s run reached the mock agent backend', bobRun !== undefined)
-  ctx.check('bob\'s run was handed none of alice\'s MCP tools', bobRun !== undefined && bobRun.tools !== undefined && !bobRun.tools.some((name) => name.startsWith(`${mcp.slug}__`)), JSON.stringify(bobRun?.tools?.filter((name) => name.includes('__'))))
 })

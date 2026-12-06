@@ -1,7 +1,7 @@
 import type { HostPresenceSnapshot } from '@solus/contracts/presence'
 import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
 import type { LabClient } from '../src/client'
-import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
+import { expectOk, scenario, type ScenarioContext } from '../src/scenario'
 import { ORGANIZATION_ID } from '../src/personas'
 
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {
@@ -53,15 +53,11 @@ export default scenario('presence: rooms, typing, focus, and leaving', async (ct
   await expectOk(ctx, 'alice heard bob arrive', alice.waitForEvent('host.presenceChanged', (event) => hasName(event.payload.participants, 'Bob')))
 
   ctx.step('alice starts a session; the organization gets editor access to it')
-  if (ctx.hostKind !== 'personal') await expectOk(ctx, 'alice pastes a seat to run on', alice.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-alice' }))
+  await expectOk(ctx, 'alice pastes a seat to run on', alice.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-alice' }))
   await alice.rpc('watchSession', { sessionId })
   const startedAt = Date.now()
   await expectOk(ctx, 'alice sends the first turn', alice.rpc('prompt', promptContext(ctx, sessionId), { prompt: 'presence first turn', clientPromptId: `${sessionId}-${startedAt}` }))
   await expectOk(ctx, 'the first turn settles', alice.waitForEvent('session.eventReceived', (event) => event.payload.sessionId === sessionId && event.payload.event.type === 'turn_settled'))
-  if (ctx.hostKind === 'personal') {
-    await expectRefused(ctx, 'on her own machine, bob cannot watch the session before alice shares it', bob.rpc('watchSession', { sessionId }))
-    await expectOk(ctx, 'alice shares the session with the organization', alice.rpc('shareSet', { resource: { kind: 'session', id: sessionId }, entries: [{ subject: { kind: 'organization', id: ORGANIZATION_ID }, role: 'editor' }] }))
-  }
 
   ctx.step('two watchers make a room of two')
   await expectOk(ctx, 'bob watches the session', bob.rpc('watchSession', { sessionId }))
@@ -86,5 +82,5 @@ export default scenario('presence: rooms, typing, focus, and leaving', async (ct
   const roomAfter = await expectOk(ctx, 'alice sees bob leave the session', alice.waitForEvent('session.presenceChanged', (event) => event.occurredAt >= closedAt && event.payload.sessionId === sessionId && !hasName(event.payload.participants, 'Bob'), 2_000))
   ctx.check('the room keeps alice', !!roomAfter && hasName(roomAfter.payload.participants, 'Alice'))
   await expectOk(ctx, 'alice sees bob leave the host', alice.waitForEvent('host.presenceChanged', (event) => event.occurredAt >= closedAt && !hasName(event.payload.participants, 'Bob'), 2_000))
-  if (ctx.hostKind !== 'personal') await expectOk(ctx, 'alice disconnects the seat again', alice.rpc('seatDisconnect', { provider: 'claude-code' }))
-})
+  await expectOk(ctx, 'alice disconnects the seat again', alice.rpc('seatDisconnect', { provider: 'claude-code' }))
+}, { only: 'cloud' })

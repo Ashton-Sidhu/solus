@@ -86,7 +86,7 @@ export function seatFor(actor: Actor): Seat {
 
 export function unattendedActorFor(user: User, organizationId: string, label: string): Actor | null {
   if (isHostUserKey(userKey(user.id))) return { principal: { kind: 'owner', via: 'local', deviceId: null, deviceLabel: label, expiresAt: null }, user }
-  if (user.id.kind !== 'account') return null
+  if (user.id.kind !== 'account' || machineKind() !== 'cloud') return null
   return {
     principal: {
       kind: 'org-member',

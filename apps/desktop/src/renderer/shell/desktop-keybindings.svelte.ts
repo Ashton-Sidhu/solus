@@ -76,7 +76,7 @@ export function installDesktopKeybindings(
     const pageServerId =
       session.projectPageScope.kind === "project"
         ? session.projectPageScope.checkout?.serverId
-        : serversStore.activeServerId;
+        : serversStore.activeServerId ?? undefined;
     if (session.hasProjectPageOpen) {
       window.dispatchEvent(
         new CustomEvent("solus:open-directory-picker", {
@@ -97,7 +97,8 @@ export function installDesktopKeybindings(
           requesterId: session.focusedSourceId ?? undefined,
           serverId:
             runHost(session.runFor(session.focusedSourceId ?? "")) ??
-            serversStore.activeServerId,
+            serversStore.activeServerId ??
+            undefined,
         },
       }),
     );

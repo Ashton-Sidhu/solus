@@ -15,7 +15,7 @@ function appOwnerActor(app: AppRecord): Actor {
   if (isHostUserKey(app.ownerKey)) return HOST_ACTOR
   const user = app.createdBy.kind === 'user' ? app.createdBy.user : { id: parseUserKey(app.ownerKey), displayName: app.ownerKey }
   const actor = unattendedActorFor(user, app.organizationId, 'App')
-  if (!actor) throw new Error('A guest’s app does not run unattended work.')
+  if (!actor) throw new Error('Only the owner of this host, or a member of the organization of this cloud machine, runs an app here.')
   return actor
 }
 

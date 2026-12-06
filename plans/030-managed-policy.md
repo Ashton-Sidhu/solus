@@ -8,6 +8,7 @@
 - Reference: t3code managed policy (`pingdotgg/t3code` at `8657eecb`:
   `docs/user/managed-policy.md`, `packages/contracts/src/managedPolicy.ts`,
   `apps/server/src/policy/`, `apps/server/src/orchestration-v2/DispatchModeLimit.ts`).
+- History (2026-12-06): Solus no longer shares a personal host with an organization, and a personal host admits no organization member ([host account](../docs/plans/host-account.md) decisions 16 and 17). What this plan says about a personal host shared with an organization is history.
 
 > **2026-11-10.** [Provider-owned tasks](../docs/plans/provider-owned-tasks.md) replaced the task model. GitHub and Jira own every task; Solus has no local task, no task in an organization and no task sharing. In this plan, the task as a kind of work that has an organization (§3) and the stored preferences of a task (§6.6) are history.
 

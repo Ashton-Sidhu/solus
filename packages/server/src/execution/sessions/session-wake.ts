@@ -33,7 +33,7 @@ export function isPullRequestMergeWake(options: Pick<PromptOptions, 'via' | 'cli
 
 export class UnattendedWakeRefusedError extends Error {
   constructor() {
-    super('This was started by a guest, and a guest’s work does not run unattended.')
+    super('Only the owner of this host, or a member of the organization of this cloud machine, runs unattended work here.')
     this.name = 'UnattendedWakeRefusedError'
   }
 }

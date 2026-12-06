@@ -44,6 +44,9 @@ export class RestartRecovery {
   }
 
   async recoverSessionsAfterRestart(): Promise<void> {
+    if (this.rt.isShuttingDown) return
+    await this.rt.sessionCheckouts.restoreMovedCheckouts()
+      .catch((error) => log.warn('moved_checkouts_restore_failed', { error: String(error) }))
     if (!this.restartRuns || this.rt.isShuttingDown) return
     for (const saved of this.restartRuns.list()) {
       if (!restartRecoveryEnabled()) {

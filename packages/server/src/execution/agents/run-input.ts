@@ -2,6 +2,7 @@ import type { ProviderConversation } from './agent-runner'
 import type { AgentId, IpcContext, SessionRunInput } from '@solus/contracts/types'
 import { MODEL_PROFILES } from '@solus/contracts/types'
 import { DEFAULT_EXECUTION_PREFERENCES, type ExecutionPreferences } from '@solus/contracts/settings'
+import { providerModelOptions } from '@solus/contracts/provider-model-settings'
 
 export function instructionsFor(
   preferences: ExecutionPreferences | undefined,
@@ -27,6 +28,12 @@ export function unattendedModelInputFor(
     preferredModel,
     ...instructionsFor(preferences, model),
   }
+}
+
+export function runInputOnProvider(input: SessionRunInput, provider: AgentId, modelId: string | null | undefined): SessionRunInput {
+  const modelInput = unattendedModelInputFor(provider, modelId, input.executionPreferences)
+  const options = providerModelOptions(provider, modelInput.model || null)
+  return { ...input, provider, ...modelInput, reasoningEffort: options.reasoningEffort, fastMode: options.fastMode }
 }
 
 export function runInputFromContext(ctx: IpcContext, preferences: ExecutionPreferences): SessionRunInput {

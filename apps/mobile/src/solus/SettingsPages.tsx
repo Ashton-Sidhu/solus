@@ -284,7 +284,9 @@ export function SolusAccount() {
       ) : null}
       <SettingsSection title="Settings sync">
         <AppText className="px-4 py-3 text-foreground">
-          {account.kind === "signed-in"
+          {sync.state === "paused"
+            ? SYNC_STATE_LABELS.paused
+            : account.kind === "signed-in"
             ? sync.error?.message ??
               sync.error?.code ??
               SYNC_STATE_LABELS[sync.state]
@@ -292,12 +294,21 @@ export function SolusAccount() {
               ? `Your settings and your agent profile are kept on ${homeHostLabel}. Each host keeps its own. Sign in to Solus to keep them in your account and use them on every host and device.`
               : "Your settings and your agent profile are kept on your host. Sign in to Solus to keep them in your account and use them on every host and device."}
         </AppText>
-        <SettingsRow
-          label="Sync now"
-          icon="arrow.clockwise"
-          disabled={account.kind !== "signed-in" || sync.state === "loading"}
-          onPress={() => run(solus.accountSync.syncNow())}
-        />
+        {sync.state === "paused" ? (
+          <SettingsRow
+            label="Sign in again"
+            icon="person.crop.circle"
+            disabled={account.kind === "loading" || account.kind === "signing-in"}
+            onPress={() => run(solus.account.startSignIn())}
+          />
+        ) : (
+          <SettingsRow
+            label="Sync now"
+            icon="arrow.clockwise"
+            disabled={account.kind !== "signed-in" || sync.state === "loading"}
+            onPress={() => run(solus.accountSync.syncNow())}
+          />
+        )}
       </SettingsSection>
       {settings.conflicts.map((c) => (
         <SettingsSection key={c.key} title={c.key}>

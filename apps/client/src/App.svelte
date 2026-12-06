@@ -348,9 +348,9 @@
         host.id === serversStore.activeServerId || host.readiness === "ready"))),
   );
 
-  const detectReconnect = createReconnectDetector(serversStore.readinessFor(serversStore.activeServerId).readiness);
+  const detectReconnect = createReconnectDetector(serversStore.activeReadiness.readiness);
   $effect(() => {
-    const readiness = serversStore.readinessFor(serversStore.activeServerId).readiness;
+    const readiness = serversStore.activeReadiness.readiness;
     const reconnected = detectReconnect(readiness);
     untrack(() => {
       if (readiness === 'ready') track(reconnected ? 'client_reconnected' : 'client_connected', {});
