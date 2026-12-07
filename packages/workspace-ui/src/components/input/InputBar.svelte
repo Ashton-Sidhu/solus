@@ -37,10 +37,11 @@
     WorkReference,
     SessionReference,
   } from "@solus/contracts/types";
-  import { isSteerableStatus } from "@solus/contracts/types";
+  import { isSessionBusyStatus, isSteerableStatus } from "@solus/contracts/types";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
   import { isEditableTarget } from "../../lib/keybindings/dispatcher.svelte";
-  import { isMac } from "../../lib/keybindings/match";
+  import { effectiveCombo } from "../../lib/keybindings/editing";
+  import { formatComboText, isMac } from "../../lib/keybindings/match";
   import { comboHint } from "../../lib/keybindings/manifest";
   import AttachmentChips from "./AttachmentChips.svelte";
   import ComposerStash from "./ComposerStash.svelte";
@@ -274,9 +275,15 @@
 
   const voice = dictation;
   const voiceOwnerId = $props.id();
+  const advanceCombo = $derived(
+    sess && !onDispatch && !onDispatchInBackground && !isSessionBusyStatus(sess.status) &&
+    !sess.queueHeld && !sess.outboundPrompts.some((entry) => !!entry.queueId) &&
+    !pendingPlan && !pendingQuestion && !permissionTakesFeedback && composerMode !== "suggest"
+      ? effectiveCombo("composer.send-and-next", theme.keybindings) : null,
+  );
   const commands = useComposerCommands(() => ({
     isReadOnly, suggestsOnly: composerMode === "suggest", isConnecting, isTouch, run, prompt, sessionId, targetTabId,
-    draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground,
+    draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground, advanceCombo,
     onSent, editor: composerEl, refocusComposer, connectsFirst: !!connectAgent,
   }));
   const { handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste } = commands;
@@ -814,7 +821,9 @@
               ? "Queue message (Enter)"
               : onDispatchInBackground
                 ? `Send (Enter) · Start in the background and keep composing (${isMac ? "⌘" : "Ctrl+"}Enter)`
-                : "Send (Enter)"}
+                : advanceCombo
+                  ? `Send (Enter) · Send and open next session (${formatComboText(advanceCombo)})`
+                  : "Send (Enter)"}
       />
     </TooltipUI.Root>
   {/if}

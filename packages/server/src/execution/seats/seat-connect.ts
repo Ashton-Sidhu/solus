@@ -2,7 +2,7 @@ import { execFile, spawn as nodeSpawn, type ChildProcess } from 'node:child_proc
 import { delimiter, join } from 'node:path'
 import type { Seat, SeatConnectStartResult, SeatProvider } from '@solus/contracts/seats'
 import { isOlderVersion } from '@solus/contracts/version'
-import { launchOptions, launchProcess, launchedProcess, type LaunchedProcess, type LaunchOptions } from '../../cli-env'
+import { resolveHostAntigravity, launchOptions, launchProcess, launchedProcess, type LaunchedProcess, type LaunchOptions } from '../../cli-env'
 import { ANTIGRAVITY_COMMAND, antigravityArgs, antigravitySignInUrl } from '../agents/acp/antigravity'
 import { antigravityAuthOf, antigravityEnvironment, antigravitySignedIn, prepareAntigravityProfile } from '../agents/acp/antigravity-auth'
 import { EnterpriseAlreadySignedIn, startEnterpriseSignIn, type EnterpriseSignIn, type EnterpriseSignInOptions } from './antigravity-enterprise-sign-in'
@@ -68,7 +68,7 @@ export class SeatConnector {
     const seatHome = target ? home : seat.kind === 'host-login' ? null : home
     const spec = loginCommand(provider, home)
     const run = target ? launchedProcess(target.launch, target.binaryPath, spec.args)
-      : provider === 'antigravity' ? antigravityLoginProcess(home, spec.args)
+      : provider === 'antigravity' ? await antigravityLoginProcess(home, spec.args)
       : launchProcess(spec.command, spec.args, { FORCE_COLOR: '0', ...seatEnv(provider, seatHome) })
     const { env } = run
     env.PATH = `${this.deps.seats.shimBinDir()}${delimiter}${env.PATH ?? ''}`
@@ -315,10 +315,11 @@ function loginCommand(provider: SeatProvider, home: string) {
   }
 }
 
-function antigravityLoginProcess(profile: string, args: string[]): LaunchedProcess {
+async function antigravityLoginProcess(profile: string, args: string[]): Promise<LaunchedProcess> {
   const base = launchOptions()
   prepareAntigravityProfile(profile, { method: 'oauth-personal' }, base.user ?? null)
-  return launchedProcess({ ...base, env: antigravityEnvironment(base.env, profile, { method: 'oauth-personal' }) }, ANTIGRAVITY_COMMAND, args)
+  const binary = base.user ? null : await resolveHostAntigravity()
+  return launchedProcess({ ...base, env: antigravityEnvironment(base.env, profile, { method: 'oauth-personal' }) }, binary ?? ANTIGRAVITY_COMMAND, args)
 }
 
 export function parseAgentSignInVerification(output: string): { url: string; code?: string; requiresCodeInput?: boolean } | null {

@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { listActions } from "../../solus/list-actions";
 import { useSolusWorkspace } from "../../solus/runtime";
 import { uuidv4 } from "../../lib/uuid";
@@ -104,6 +105,7 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
+  const display = useHostDisplay();
   const environments = homeListFilterEnvironments(workspaceEnvironments);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
@@ -171,7 +173,7 @@ export function HomeRouteScreen() {
             customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
             items: buildHomeListFilterMenuItems(
               {
-                environments,
+                environments: display.rows(environments, (host) => host.environmentId),
                 projects: projectFilterOptions,
                 selectedEnvironmentId,
                 selectedProjectKey,

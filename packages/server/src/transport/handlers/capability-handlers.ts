@@ -1,6 +1,7 @@
 import type { HostCapabilities } from '@solus/contracts/types'
-import { hostDisplayName } from '../../platform/host-display-name'
-import { appVersion } from '../../platform/paths'
+import { readEnvironmentName, writeEnvironmentName } from '../../host/environment-name'
+import { machineDisplayName } from '../../platform/host-display-name'
+import { appVersion, solusDir } from '../../platform/paths'
 import type { SolusServer } from '../server'
 import { browserRecordingEncoderHost } from '../../browser/surface-driver'
 import type { Principal } from '../../admission/principal'
@@ -10,13 +11,16 @@ export function registerCapabilityHandlers(
   server: SolusServer,
   probe: (principal: Principal) => Promise<ProbedHostCapabilities>,
 ): void {
+  server.register('environmentNameSet', ([name]) => writeEnvironmentName(solusDir(), name))
   server.register('serverGetCapabilities', async (_args, ctx): Promise<HostCapabilities> => {
     const probed = await probe(ctx.principal)
 
+    const environmentName = readEnvironmentName(solusDir())
     const capabilities: HostCapabilities = {
       ...probed,
       version: appVersion(),
-      name: hostDisplayName(),
+      name: machineDisplayName(),
+      environmentName,
       sessionDirectoryOpen: server.hasHandler('sessionDirectoryOpen') && server.hasHandler('solusApiRequest'),
       sessionShell: server.hasHandler('sessionShellOpen') && server.hasHandler('solusApiRequest'),
       sessionWorkspace: ctx.principal.kind !== 'guest' && server.hasHandler('sessionWorkspace'),
@@ -47,6 +51,7 @@ export function registerCapabilityHandlers(
     }
     if (ctx.principal.kind === 'guest') {
       delete capabilities.name
+      delete capabilities.environmentName
     }
     return capabilities
   })

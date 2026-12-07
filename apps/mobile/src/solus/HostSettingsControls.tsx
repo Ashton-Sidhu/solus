@@ -195,7 +195,7 @@ function providerMaintenanceDetail(status: ProviderUpdateStatus, isCloud: boolea
   return [
     status.installedVersion ?? (status.installation?.path ? "Version unknown" : "Not installed"),
     providerUpdateManagementText(status, isCloud),
-    status.check.kind === "available" && offersManagement ? `${status.check.latestVersion} available` : null,
+    status.check.kind === "available" && (offersManagement || status.installation?.canUpdate === false) ? `${status.check.latestVersion} available` : null,
     status.check.kind === "error" ? status.check.message : null,
     providerOperationText(status.update),
   ].filter(Boolean).join(" · ");

@@ -1,23 +1,45 @@
 # Host Map
 
-**Settings → Hosts → Map** shows every machine your agents can run on, how
+**Settings → Hosts → Map** shows each visible machine your agents can run on, how
 this device reaches each one, and which of your hosts reach each other. It is
 on desktop and web. Below a width of 37.5rem, the map shows the same routes as
 a tree.
 
+## Pin or hide a host on this device
+
+On desktop and web, open **Settings → Hosts → List**. Choose **Pin** to move a host above unpinned hosts, or **Hide** to remove it from host choices. To restore a host, choose **Show hidden hosts**, then **Show** beside its name. The map also offers **Pin host** and **Hide host** in the host menu.
+
+On mobile, open **Settings → Environments**, choose the host, and use **Pin host** or **Hide host** under **On this device**. Turn on **Show hidden environments** in the list to reach a hidden host. You can also pin or unpin directly in the run host picker.
+
+A hidden host keeps its pin. Showing it again restores its place in the pinned group. Each device or browser profile keeps its own preferences. Existing sessions, connections, and automatic target selection keep using the full host directory.
+
+## Set the environment name
+
+On desktop and web, select the host in **Settings → Hosts → Overview → Machine**.
+On mobile, select it in **Settings → Environments → Connection**. Choose
+**Environment name** to change the name the host reports. Clear the field and
+save to restore the machine name. The control requires a connected host with
+name support and host administrator access.
+
+On the host, run `solus host name "Build machine"` to set the name,
+`solus host name` to read it, or `solus host name --reset` to restore the machine
+name. These commands work when the host is stopped. Use `--data-dir PATH` for
+a different Solus data directory. The CLI and Settings write the same
+`environment-name` file. Connected clients receive changes without a reconnect.
+An explicit saved label or organization label keeps its display priority.
+
 ## Rename a saved host
 
 On desktop and web, open **Settings → Hosts**, select a saved host, and
-choose **Rename** in **Overview → Machine**. On mobile, open
-**Settings → Environments**, select the saved host, and choose **Rename host**
+choose **Saved host label → Rename** in **Overview → Machine**. On mobile, open
+**Settings → Environments**, select the saved host, and choose **Saved host label**
 under **Connection**.
 
 The label is saved in your host list. When signed in, the account keeps that
 list. When signed out, the host that serves the client or the device keeps it.
 Your sessions stay connected to the same host and use the same routes.
 
-For an organization cloud host, choose **Rename in Solus Cloud** to open
-the settings for its shared name.
+For an organization cloud host, choose **Organization label** to change its shared name.
 
 ## Routes
 

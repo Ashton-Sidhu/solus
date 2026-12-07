@@ -167,6 +167,7 @@
 
 <SettingsSection label="Machine">
   {#key host.id}
+    <HostNameRow {host} environment />
     <HostNameRow {host} />
   {/key}
   <HostUpdateRow {host} />

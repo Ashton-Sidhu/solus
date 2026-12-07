@@ -1,5 +1,7 @@
 import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
+import { readEnvironmentName } from '../host/environment-name'
+import { solusDir } from './paths'
 import { hostname } from 'os'
 
 interface HostDisplayNameProbe {
@@ -48,6 +50,10 @@ export function resolveHostDisplayName(probe: HostDisplayNameProbe): string {
 let cachedHostDisplayName: string | null = null
 
 export function hostDisplayName(): string {
+  return readEnvironmentName(solusDir()) ?? machineDisplayName()
+}
+
+export function machineDisplayName(): string {
   if (cachedHostDisplayName) return cachedHostDisplayName
   cachedHostDisplayName = resolveHostDisplayName({
     platform: process.platform,

@@ -1,5 +1,17 @@
 # Chat composer
 
+## Send and open the next session
+
+In an idle session, press **Cmd+Enter** on macOS or **Ctrl+Enter** on Windows
+and Linux. You can change this shortcut in **Settings → Keybindings**.
+On a phone or tablet, press and hold **Send**, then select **Send
+and open next session**. A normal send keeps the current session open.
+
+After the host accepts the reply, Solus opens the next eligible session in
+sidebar order. It skips completed and snoozed sessions. After the last session,
+it opens a new draft. A failed send keeps the current session open. New drafts
+and busy sessions keep their existing send, background, queue, and steer actions.
+
 ## Run on
 
 When you change **Run on**, the project or codebase stays selected. Solus uses
@@ -68,6 +80,18 @@ message with the chip, the agent gets the draft text if the draft is still
 unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
+
+On desktop, a Full access session on this machine can use a local file
+reference when the host cannot receive an upload. Pick or drop the file,
+or paste it into the composer. Paste also accepts a path when the file
+exceeds the upload limit or the desktop cannot paste its image format.
+The reference is editable before you send. Large files that the desktop
+can attach directly still use the normal attachment chip.
+
+A remote host, web browser, or mobile device uses the existing attachment
+flow. The composer needs a real desktop file to insert a path. A screenshot
+copied to the clipboard can contain only image data. This behavior follows
+the [T3 Code attachment fallback](https://github.com/pingdotgg/t3code/pull/49745).
 
 On mobile, the composer shows a preview when the photo library returns a
 selected image. Solus prepares and uploads the image to the selected host.

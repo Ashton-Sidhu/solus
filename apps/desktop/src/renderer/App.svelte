@@ -6,7 +6,6 @@
   import { installDesktopKeybindings } from "./shell/desktop-keybindings.svelte";
   import type { createDesktopPalette } from "./shell/desktop-palette.svelte";
   import {
-    attachmentTarget,
     createDesktopAttachments,
   } from "./shell/desktop-attachments.svelte";
 
@@ -36,8 +35,6 @@
   import type { GitCheckout } from "@solus/contracts/types";
 
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { hostPolicy } from "@solus/client-core/host-policy";
-  import { unsupportedOnHost } from "@solus/client-core/host-capabilities";
 
   import { desktopCaptureSupport } from "@solus/client-core/desktop-capture";
 
@@ -45,7 +42,6 @@
 
   import BrowserWebviewLayer from "./shell/BrowserWebviewLayer.svelte";
   import HistorySwipeIndicator from "@solus/workspace-ui/components/layout/HistorySwipeIndicator.svelte";
-  import { attachmentUploads, uploadFileObjects } from "@solus/workspace-ui/components/input/lib/attachment-uploads.svelte";
 
   import { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
   import { installGlobalDispatcher } from "@solus/workspace-ui/lib/keybindings/use-keybinding.svelte";
@@ -213,41 +209,7 @@
       isDraggingFile = false;
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
-      const { targetTabId, serverId, ctx } = attachmentTarget(session);
-      const finish = attachmentUploads.beginPreparation(serverId, ctx);
-      try {
-        const capabilities = await serverConnections.capabilitiesFor(serverId);
-        if (capabilities.attachUpload !== true) {
-          const hostLabel =
-            hosts.get(serverId).name ?? "this host";
-          toasts.info(unsupportedOnHost("File attachments", hostLabel));
-          return;
-        }
-        if (!hostPolicy.isClientMachine(serverId)) {
-          const attachments = await uploadFileObjects(
-            serverConnections.apiFor(serverId),
-            ctx,
-            serverId,
-            Array.from(files),
-          );
-          session.addAttachments(attachments, targetTabId);
-          return;
-        }
-        const paths = Array.from(files)
-          .map((file) => localApi.getPathForFile(file))
-          .filter(Boolean);
-        if (paths.length === 0) return;
-        const attachments = await serverConnections
-          .localHostApi()
-          ?.attachFilePaths(paths, ctx);
-        if (attachments) session.addAttachments(attachments, targetTabId);
-      } catch (error) {
-        toasts.error(
-          error instanceof Error ? error.message : "Couldn't attach files",
-        );
-      } finally {
-        finish();
-      }
+      await handleAttachFile(undefined, Array.from(files));
     };
     document.addEventListener("dragenter", onDragEnter);
     document.addEventListener("dragover", onDragOver);

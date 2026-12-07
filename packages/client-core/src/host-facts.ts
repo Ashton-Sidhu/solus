@@ -79,6 +79,7 @@ export class HostFacts {
         void this.refresh('capabilities')
         if (this.requested.has('usage')) void this.refresh('usage', { force: true })
       }),
+      source.events.subscribe('host.environmentNameChanged', () => void this.refresh('capabilities', { force: true })),
       source.events.subscribe('host.modelProfilesChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
       source.events.subscribe('host.seatChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
       source.events.subscribe('usage.limitsChanged', ({ snapshots }) => this.set('usage', snapshots)),
@@ -224,7 +225,7 @@ export class HostFacts {
     const generation = this.generation
     const promise = this.read(key, force)
       .then((fact) => {
-        if (this.disposed || generation !== this.generation) return
+        if (this.disposed || generation !== this.generation || this.inFlight.get(key) !== promise) return
         if (fact.state === 'ready') this.readAt.set(key, this.now())
         else this.readAt.delete(key)
         this.write(key, fact)

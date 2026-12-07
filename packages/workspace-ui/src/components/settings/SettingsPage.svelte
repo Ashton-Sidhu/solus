@@ -1,4 +1,6 @@
 <script lang="ts">
+  import HostPinItem from "../servers/HostPinItem.svelte";
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { GitPullRequestIcon } from "../ui/octicons";
   import { isSolusApiId } from "@solus/contracts/uplink";
   import { onDestroy, untrack, type Component } from "svelte";
@@ -313,6 +315,7 @@
     providers: ["claude", "claude code", "codex", "agent", "harness", "seat", "sign in", "login", "cli", "default", "default model", "model options", "model", "reasoning", "context", "fast", "instructions", "project", "projects", "override"],
     usage: usageSearch,
     telemetry: analyticsSearch,
+    "api-access": ["pin host", "hide host", "hidden hosts", "show hidden hosts"],
     host: hostSearch,
     webhooks: webhooksSearch,
     vault: vaultSearch,
@@ -556,13 +559,16 @@
             <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}>All servers</DropdownMenu.RadioItem>
             <DropdownMenu.Separator />
           {/if}
-          {#each settingsHosts as host (host.serverId)}
-            <DropdownMenu.RadioItem
-              value={host.serverId}
-              onSelect={() => selectHost(host.serverId)}
-            >
-              <HostRowContent row={{ ...hostRowForId(host.serverId, host.label, serversStore), detail: host.address }} />
-            </DropdownMenu.RadioItem>
+          {#each hostDisplay.rows(settingsHosts, (host) => host.serverId) as host (host.serverId)}
+            <div class="flex items-center">
+              <DropdownMenu.RadioItem class="min-w-0 flex-1"
+                value={host.serverId}
+                onSelect={() => selectHost(host.serverId)}
+              >
+                <HostRowContent row={{ ...hostRowForId(host.serverId, host.label, serversStore), detail: host.address }} />
+              </DropdownMenu.RadioItem>
+              <HostPinItem hostId={host.serverId} label={host.label} />
+            </div>
           {/each}
         </DropdownMenu.RadioGroup>
       </DropdownMenu.Content>

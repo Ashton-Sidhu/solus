@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
     Check as CheckIcon,
     HardDrive as DesktopTowerIcon,
@@ -35,6 +36,7 @@
   import { canRunOnHost, hostIsCloud } from "./lib/managed-host";
   import { hostRowOf, type HostRow } from "./lib/host-row";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
+  import HostPinItem from "./HostPinItem.svelte";
   import HostRowContent from "./HostRowContent.svelte";
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
@@ -155,6 +157,8 @@
       : listRunOnHosts(serversStore.executionServers, actionFor, hasProject),
   );
 
+  const visibleRunOnHosts = $derived(hostDisplay.rows(runOnHosts, (host) => host.id));
+
   const copiedFilesHome = $derived(
     sourceRepoKey && projectRoot(run) &&
       (pendingClone(run) || runOnHosts.some((server) => actionFor(server).kind === "clone"))
@@ -245,6 +249,8 @@
     ? continueHostList({ hostId: selectedHostId, label: selectedServer?.label ?? "This host", os: selectedHostOs }, workspace.continuations.targetsFor(requesterId))
     : null);
 
+  const continueRows = $derived(continueList?.state === "ready" ? hostDisplay.rows(continueList.rows, (host) => host.hostId) : []);
+
   function chooseContinueHost(row: ContinueHostRow) {
     open = false;
     void pickContinueHost(workspace.continuations, requesterId, row);
@@ -283,22 +289,25 @@
   }
 </script>
 
-{#snippet hostRow(row: HostRow & { isCurrent: boolean; disabled: boolean }, select: () => void)}
-  <DropdownMenu.Item
-    data-menu-current={row.isCurrent ? "" : undefined}
-    disabled={row.disabled}
-    onSelect={select}
-  >
-    <HostRowContent {row} wrap={variant === "scope"} />
-    {#if row.isCurrent}
-      <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
-    {/if}
-  </DropdownMenu.Item>
+{#snippet hostRow(hostId: string, row: HostRow & { isCurrent: boolean; disabled: boolean }, select: () => void)}
+  <div class="flex items-center">
+    <DropdownMenu.Item class="min-w-0 flex-1"
+      data-menu-current={row.isCurrent ? "" : undefined}
+      disabled={row.disabled}
+      onSelect={select}
+    >
+      <HostRowContent {row} wrap={variant === "scope"} />
+      {#if row.isCurrent}
+        <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
+      {/if}
+    </DropdownMenu.Item>
+    <HostPinItem {hostId} label={row.label} />
+  </div>
 {/snippet}
 
 {#snippet serverRow(server: ServerItem)}
   {@const action = actionFor(server)}
-  {@render hostRow({
+  {@render hostRow(server.id, {
     ...hostRowOf(server, serversStore),
     label: hostLabel(server),
     isCurrent: action.kind === "current",
@@ -472,10 +481,10 @@
                 <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
               </DropdownMenu.Item>
             {:else}
-              {#each continueList.rows as row (row.hostId)}
-                {@render hostRow({ ...row, disabled: row.reason !== null }, () => chooseContinueHost(row))}
+              {#each continueRows as row (row.hostId)}
+                {@render hostRow(row.hostId, { ...row, disabled: row.reason !== null }, () => chooseContinueHost(row))}
               {/each}
-              {#if continueList.rows.length === 1}
+              {#if !continueRows.some((row) => !row.isCurrent)}
                 <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
               {/if}
               {#if continueList.stayingNote}
@@ -489,8 +498,12 @@
             {/await}
           {/if}
           {#if !isContinue}
-            {#each runOnHosts as server (server.id)}
+            {#each visibleRunOnHosts as server (server.id)}
               {@render serverRow(server)}
+            {:else}
+              {#if runOnHosts.length}
+                <p class="px-2 py-1.5 text-chrome-dense text-muted-foreground">Hosts are hidden. Show them in Settings → Hosts → List.</p>
+              {/if}
             {/each}
           {/if}
           {#if run && variant !== "scope" && !isContinue}

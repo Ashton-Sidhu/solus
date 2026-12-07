@@ -10,7 +10,7 @@ import { runHost } from '@solus/workspace-ui/contexts/workspace/run-location'
 export function createWebAttachments(session: WorkspaceContext) {
   async function attach(sourceId: string | undefined, files?: File[]) {
     const targetId = sourceId ?? session.focusedSourceId ?? session.activeTabId;
-    const draft = targetId ? session.drafts.sessionDrafts.get(targetId) : undefined;
+    const prompt = targetId ? session.inputFor(targetId) : session.currentInput;
     const serverId = (targetId ? runHost(session.runFor(targetId)) : undefined)
       ?? serverConnections.runOnHostId();
     if (!serverId) return;
@@ -35,10 +35,14 @@ export function createWebAttachments(session: WorkspaceContext) {
         return;
       }
       const picked = await picking;
-      if (picked.length === 0) return;
-      const attachments = await uploadFileObjects(api, ctx, serverId, picked);
-      if (draft) draft.prompt.attachments.push(...attachments);
-      else session.addAttachments(attachments, targetId);
+      for (const file of picked) {
+        try {
+          const uploaded = await uploadFileObjects(api, ctx, serverId, [file]);
+          prompt.attachments.push(...uploaded);
+        } catch (error) {
+          toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
+        }
+      }
     } catch (error) {
       toasts.error(error instanceof Error ? error.message : "Couldn't attach files");
     } finally {

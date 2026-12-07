@@ -6,6 +6,17 @@ This workspace contains the T3 mobile app, its workspace dependencies, native in
 
 Make Solus mobile changes here. See `AGENTS.md` for the frontend and backend integration rules. Installation and tests use the source in this repository.
 
+Solus adds **Send and open next session** to the native Send button's long-press
+menu on phones and tablets. The list order and end-of-list behavior follow
+[T3 Code #49032](https://github.com/pingdotgg/t3code/pull/49032). Navigation
+waits for the host to accept the specific reply.
+
+Host pins follow the device-local ordering in [T3 Code #49354](https://github.com/pingdotgg/t3code/pull/49354). Solus stores pins and hidden hosts in mobile preferences because its connection catalog can sync across devices. The Solus host detail screen adds a hide switch. The Environments list can show hidden hosts for recovery.
+
+The environment name follows [T3 Code #49799](https://github.com/pingdotgg/t3code/pull/49799).
+The Solus environment detail screen uses its existing rename prompt and the host's administrator permission.
+Solus keeps its separate saved and organization labels.
+
 Session search takes its host scoping and result timing from [T3 Code #47191](https://github.com/pingdotgg/t3code/pull/47191). The T3 search adapter sends each environment's project paths to the Solus session search operation. It uses a repository key for a Workspace project that supplies one. Solus maps delegated children to T3's child lineage and keeps independent sessions and forks searchable. The native palette holds the message order when the user navigates, hovers, or presses a result.
 
 Changing the host of a Solus draft uses a checkout of the same repository or
@@ -45,6 +56,8 @@ The vault (maintainer sign-off of `docs/plans/password-vault.md`, 2026-12-05). T
 The Solus `request_secret` card (`solus-core/features/threads/PendingSecretCard.tsx`) offers the vault when the host marks the prompt `vault`. The plan names the T3 `src/features/threads/SecretRequestCard.tsx`, but the Solus card is the one that `RequestCards.tsx` renders, so the T3 card does not change. The card reads the same `vault.ts` query, picks the item that the agent named (`@solus/client-core/secret-vault`, shared with desktop and web), and opens T3's `Sheet` to pick another item or a field. A typed value can be saved to the vault with a name and "Always allow agents". An app secret request shows which app and secret it is for. `answerSecretRequest` sends `SecretAnswerValue`s: an item id and field, never its value.
 
 A session that an automation started goes by its automation's current name in the thread header, as its list row does (approved by the maintainer). The upstream header shows the thread title, which for an automation run is the run's prompt. `useAutomationName` in `src/solus/runtime.ts` reads the same automation names that the list projection reads, and `use-thread-screen-data.tsx` puts that name in the header. Desktop and web use the same rule (`sessionName` in `packages/workspace-ui/src/lib/sessionUtils.ts`).
+
+The Agent profile page shows the installed MCP servers on the selected environment. T3 Code [groups configured servers on the web](https://github.com/pingdotgg/t3code/pull/49729) and has no mobile Tools page. Solus uses its existing mobile Settings controls and scoped host queries for the installed list and connection state. Profile entry actions still apply to the synced profile.
 
 The header of a project thread has a Solus **MCP servers** menu (product decision, 2026-11-29; `docs/plans/project-mcp-servers.md`). The upstream mobile client has no MCP server list of a host, so no upstream screen can show it. The place of the menu is the session's codebase when it has one, else its project folder. The top line gives the count that joins the runs there. Each server shows "All projects", "This project" or "This codebase", the member project that has it, or "Replaced here", and a press turns it on or off in that place only through `integrationUpdate({ id, inPlace })`. `src/solus/use-mcp-project-menu.ts` reads `integrationList` and `integrationPlace` once per host and place, reads them again on `integration.changed`, and uses the shared rules in `@solus/client-core/mcp-scope`. The entry does not show for a chat, for a place with no server, or for a host without the integration methods.
 
@@ -1654,3 +1667,9 @@ change fails to resolve `@t3tools/shared/themePalettes` in both exports. The
 mobile frozen install fails on the unchanged PDF patch hash in both the
 primary checkout and a clean copy of captured main. These checks leave the
 partial import pending.
+
+New session placement follows the uptime rule from
+[T3 Code #49772](https://github.com/pingdotgg/t3code/pull/49772).
+Mobile uses the Solus host resource RPC and the same scheduler as desktop and
+web. It checks the person's host preferences when choosing a machine for a
+fresh task. An explicit environment, branch, or saved draft keeps its host.

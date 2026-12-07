@@ -12,6 +12,7 @@ export function enqueueHostThreadMessage(
   controller: Pick<ConversationController, "submit">,
   message: HostComposerMessage,
   reportDeliveryError: (error: unknown) => void,
+  onAccepted?: () => void,
 ): Promise<void> | null {
   const { messageId, commandId, createdAt, context, dispatchMode } = message;
   const prompt = sessionPromptText(message.text, context);
@@ -19,6 +20,7 @@ export function enqueueHostThreadMessage(
   try {
     submission = controller.submit(prompt, {
       clientPromptId: messageId,
+      ...(onAccepted && { onAccepted }),
       ...(context && { queueComposer: queuedComposer(message.text, context) }),
       pendingMessage: !context && !prompt.trimStart().startsWith("/")
         ? { messageId, commandId, createdAt }

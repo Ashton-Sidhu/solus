@@ -71,7 +71,9 @@
   const connection = $derived(hostState?.connections.get(integration.id) ?? null);
   const flow = $derived(hostState?.connectFlows.get(integration.id) ?? null);
   const labels = $derived(new IntegrationLabels(integration));
-  const status = $derived(labels.statusText(connection));
+  const status = $derived(labels.needsConnection && (hostState?.connectionsStatus !== "loaded" || hostState.isDisconnected)
+    ? { text: hostState?.connectionsStatus === "loading" && !hostState.isDisconnected ? "Checking connection…" : "Connection unknown", tone: "muted" as const, canConnect: false }
+    : labels.statusText(connection));
   const toolsListable = $derived(labels.canListTools(connection));
   const isBusy = $derived(!!hostState?.saving);
   const isOffline = $derived(!!hostState?.isDisconnected);
@@ -109,6 +111,8 @@
       ? { text: NOT_RUNNING_LABEL, tone: "muted" }
       : { text: status.text, tone: status.tone });
   const subtitle = $derived(integration.launch ? commandLineText(integration.launch) : isCli ? "Atlassian CLI" : urlHost(integration.url));
+  const addressLine = $derived(integration.kind === "mcp" && !integration.launch ? integration.url : subtitle);
+  const scopeLabel = $derived(availabilityLabel(integration, choices));
   const showsSetupSteps = $derived(!isCommand && integration.auth.kind !== "none" && !toolsListable);
   const setupSteps = $derived([
     { key: "server", title: "Server", hint: [subtitle, signInWords(integration.auth)].filter(Boolean).join(" · "), state: "done" as const },
@@ -285,20 +289,20 @@
   {/if}
 {/snippet}
 
-<li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-3 rounded-xl px-3 py-3 transition-colors duration-100 hover:bg-muted/50'}"
+<li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-2 rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
   <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''}">
     <button
       type="button"
-      class="flex min-w-0 flex-1 items-center gap-3.5 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      class="group/server flex min-w-0 flex-1 items-center gap-3.5 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       aria-expanded={isOpen}
-      aria-label="{integration.name}, {availabilityLabel(integration, choices)}, {status.text}{isNotRunning ? `, ${NOT_RUNNING_LABEL}` : ''}"
+      aria-label="{integration.name}, {scopeLabel}, {rowStatus.text}, {addressLine}"
       onclick={toggleOpen}
     >
       <McpServerIcon name={integration.name} url={isCli ? ATLASSIAN_LOGO_ADDRESS : integration.url} serverIcon={integration.icon} />
-      <span class="flex min-w-0 flex-1 flex-col">
+      <span class="flex min-w-0 flex-1 flex-col @min-[44rem]/mcp:grid @min-[44rem]/mcp:grid-cols-2 @min-[44rem]/mcp:items-center @min-[44rem]/mcp:gap-4">
         <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground">{integration.name}</span>
+          <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground" title={integration.name}>{integration.name}</span>
           <span title={rowStatus.isIconOnly ? rowStatus.text : undefined} class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
             {#if rowStatus.tone === "ready"}<CircleCheck size={14} class="shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
             {:else if rowStatus.tone === "error"}<CircleX size={14} class="shrink-0" aria-hidden="true" />
@@ -308,7 +312,7 @@
           </span>
         </span>
         {#if !(isCommand && isOpen)}
-          <span class="truncate text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{subtitle}</span>
+          <span title={addressLine} class="truncate group-focus-visible/server:whitespace-normal group-focus-visible/server:break-all text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{!scope && (integration.projectKey || integration.codebaseId) ? scopeLabel + " · " : ""}{addressLine}</span>
         {/if}
       </span>
     </button>

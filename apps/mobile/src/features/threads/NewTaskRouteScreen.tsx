@@ -1,3 +1,4 @@
+import { balanceNewTask, newTaskCheckouts } from "../../solus/balance-new-task";
 import { prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
 import { NEW_CHAT_DIRECTORY, isChat } from "@solus/contracts/chat";
 import { sameHostPath } from "@solus/contracts/host-path";
@@ -187,7 +188,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     ? environments.filter((e) => e.environmentId === hostFilter)
     : environments;
   const [searchText, setSearchText] = useState("");
-  const { projectScopes, selectedEnvironmentId, setProject } = useNewTaskFlow();
+  const { projectScopes, selectedEnvironmentId, hasChosenEnvironment, setProject } = useNewTaskFlow();
 
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
@@ -386,7 +387,25 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     });
   }
 
-  function chooseProject(project: EnvironmentProject): void {
+  const canBalanceNewTask = !hostFilter && !routeDraftId && !current && !hasChosenEnvironment;
+
+  async function chooseProject(project: EnvironmentProject, members: readonly EnvironmentProject[]): Promise<void> {
+    if (members.length > 1 && canBalanceNewTask && solus.personal.current().hostBalancing.enabled) {
+      cancelPendingSelection();
+      const request = new AbortController();
+      pendingSelection.current = request;
+      const checkouts = newTaskCheckouts(project.environmentId, project.id);
+      const chosen = await balanceNewTask(members.filter(member => isPickableProjectMember(member) &&
+        checkouts.some(ref => ref.environmentId === member.environmentId && ref.projectId === member.id),
+      ));
+      if (request.signal.aborted) return;
+      pendingSelection.current = null;
+      if (!chosen) {
+        Dialog.alert(gt("No environment is available for automatic selection."));
+        return;
+      }
+      project = chosen;
+    }
     const sameProject = current?.hostId === project.environmentId && sameHostPath(current.path, project.workspaceRoot);
     startSelection(project, sameProject && current.codebaseId !== null ? null : undefined);
   }
@@ -420,10 +439,19 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
 
   async function startScratch(): Promise<void> {
     if (!canStartScratch || !scratchOption || pendingSelection.current) return;
-    const environmentId = scratchOption.environmentId;
+    let environmentId = scratchOption.environmentId;
     const request = new AbortController();
     pendingSelection.current = request;
     try {
+      if (canBalanceNewTask && solus.personal.current().hostBalancing.enabled) {
+        const chosen = await balanceNewTask(connectedEnvironments);
+        if (request.signal.aborted) return;
+        if (!chosen) {
+          Dialog.alert(gt("No environment is available for automatic selection."));
+          return;
+        }
+        environmentId = chosen.environmentId;
+      }
       await waitForComposerDraftsLoaded();
       if (request.signal.aborted) return;
       const now = new Date().toISOString();
@@ -694,7 +722,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       subtitleNumberOfLines={1}
                       subtitleEllipsizeMode="middle"
                       disabled={reservedDestinationProject !== null}
-                      onPress={() => chooseProject(selectionTarget)}
+                      onPress={() => void chooseProject(selectionTarget, scope.projects)}
                       leading={
                         <ProjectFavicon
                           environmentId={scope.representative.environmentId}
@@ -717,7 +745,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       accessibilityRole="button"
                       accessibilityLabel={scope.title}
                       disabled={reservedDestinationProject !== null}
-                      onPress={() => chooseProject(selectionTarget)}
+                      onPress={() => void chooseProject(selectionTarget, scope.projects)}
                       className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5"
                     >
                       <View className="h-7 w-7 items-center justify-center">

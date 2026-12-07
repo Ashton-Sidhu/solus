@@ -139,6 +139,7 @@ interface SendPromptOptions {
   delivery?: 'queue' | 'steer'
   clientPromptId?: string
   pendingMessage?: { messageId: string; commandId: string; createdAt: string }
+  onAccepted?: () => void
   onSubmitted?: (clientPromptId: string) => void
   onQueued?: (clientPromptId: string) => void
   onUploadFailed?: () => void
@@ -187,6 +188,7 @@ export class ConversationController {
     this.model.addOptimisticUser(pending.messageId, pending.text, 'sending', [], false, Date.parse(pending.createdAt))
   }
 
+  private pendingAdvance: { messageId: string; open: () => void } | null = null
   private heldSend: Promise<void> | null = null
   queue: SessionQueueSnapshot = { held: false, entries: [] }
   threadProvider: AgentId | null
@@ -1058,8 +1060,10 @@ export class ConversationController {
             }
           }
           this.model.setOptimisticAttachments(clientPromptId, uploadedMessageAttachments(kept))
+          if (!waitsForTurn && connected && options.onAccepted) this.pendingAdvance = { messageId: clientPromptId, open: options.onAccepted }
           await this.enqueuePrompt(clientPromptId, prompt, ready, busy, options.delivery, options.queueComposer)
         } catch (error) {
+          if (this.pendingAdvance?.messageId === clientPromptId) this.pendingAdvance = null
           if (this.pendingText?.messageId === clientPromptId) this.pendingText = null
           this.model.dropOptimisticUser(clientPromptId)
           this.attachments = [...ready, ...this.attachments]
@@ -1768,6 +1772,8 @@ export class ConversationController {
     do {
       rounds += 1
       await this.deps.outbox.drain(this.outboxKey, async (record) => {
+        const advance = this.pendingAdvance?.messageId === record.clientPromptId ? this.pendingAdvance.open : undefined
+        if (advance) this.pendingAdvance = null
         this.model.markDelivery(record.clientPromptId, 'sending')
         this.flush()
         if (!this.watching) this.watchBeside()
@@ -1810,6 +1816,7 @@ export class ConversationController {
         this.threadProvider ??= ctx.session.provider
         if (this.pendingText?.messageId === record.clientPromptId) this.presentPendingText()
         this.model.markDelivery(record.clientPromptId, result.disposition === 'queued' ? 'queued' : 'sent')
+        if (!this.closed && (result.disposition === 'started' || result.disposition === 'duplicate') && advance) queueMicrotask(advance)
       }, this.deps.accountScope)
       this.syncDeliveryFromOutbox()
     } while (rounds < 5 && this.deps.outbox.entriesFor(this.outboxKey, this.deps.accountScope).some((entry) => entry.attempts === 0 && entry.lastError === null))

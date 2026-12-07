@@ -4,6 +4,7 @@ import { homedir } from 'os'
 import { isAbsolute, join, relative, resolve, win32 } from 'path'
 import { z } from 'zod'
 import type { SetupAgent } from '@solus/contracts/types'
+import { probeAntigravityPath, selectAntigravityPath } from './updates/antigravity-path'
 
 let cachedPath: string | null = null
 let warmPromise: Promise<string> | null = null
@@ -180,6 +181,7 @@ export function getCliPath(): string {
 
 export function findOnPath(bin: string, path: string, includeManaged = true): string | null {
   const managed = includeManaged && isManagedAgentCommand(bin) ? agentExecutables[bin].binary : null
+  if (managed && bin === 'agy') return selectAntigravityPath(findOnPath(bin, path, false), managed)
   if (managed) return managed
   if (isWindows) return findWindowsCommand(bin, path, process.env.PATHEXT)
   for (const dir of path.split(':')) {
@@ -187,11 +189,29 @@ export function findOnPath(bin: string, path: string, includeManaged = true): st
     const candidate = join(dir, bin)
     try {
       accessSync(candidate, constants.X_OK)
+      if (bin === 'agy' && (!isAbsolute(candidate) || !statSync(candidate).isFile())) continue
       return candidate
     } catch {
     }
   }
   return null
+}
+
+export function configuredAntigravityPath(configured: string, home: string | undefined, path: string): string | null {
+  const binary = home && configured.startsWith('~/') ? join(home, configured.slice(2)) : configured
+  if (!isAbsolute(binary)) return /[\\/]/.test(binary) ? null : findOnPath(binary, path, false)
+  try {
+    accessSync(binary, constants.X_OK)
+    return statSync(binary).isFile() ? binary : null
+  } catch { return null }
+}
+
+export async function resolveHostAntigravity(): Promise<string | null> {
+  const path = await warmCliPath()
+  const existing = findOnPath('agy', path, false)
+  const managed = agentExecutables.agy.binary
+  if (managed) await probeAntigravityPath(existing)
+  return selectAntigravityPath(existing, managed)
 }
 
 export function hostCliEnv(extraEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

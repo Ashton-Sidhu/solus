@@ -204,7 +204,7 @@ export function installDesktopKeybindings(
   useKeybinding("global.group-tabs", () => {
     session.config.toggleTabGroupMode();
   });
-  useKeybinding("global.attach-file", () => handleAttachFile(keyboardTabId));
+  useKeybinding("global.attach-file", () => handleAttachFile());
   useKeybinding("global.toggle-reasoning", () => {
     const isComposingDraft = session.router.destination.name === "draft";
     const targetTabId = isComposingDraft ? undefined : keyboardTabId;

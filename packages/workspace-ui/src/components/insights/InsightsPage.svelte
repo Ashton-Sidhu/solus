@@ -83,6 +83,7 @@
   import { lastCompleteTurn } from "./lib/session-summary";
   import TurnList from "./TurnList.svelte";
   import VolumeChart from "./VolumeChart.svelte";
+  import { displayHostChoices } from "./lib/display-host-choices";
   import { turnHostChoices, turnHostLabel, turnHostServerId } from "./lib/turn-hosts";
   import { hostRowForId } from "../servers/lib/host-row";
 
@@ -113,6 +114,7 @@
       ? organizationHostChoices(organization.summary, hostRow)
       : turnHostChoices(store.turnListingSummary?.hosts ?? [], (host) => hostRow(host.hostId, hostLabel(host))),
   );
+  const visibleHostChoices = $derived(displayHostChoices(hostChoices, store.serverId));
   const range = $derived(isOrganization ? organization.range : store.range);
 
   $effect(() => {
@@ -556,7 +558,7 @@
     {statusFilter}
     onStatusFilterChange={changeTurnStatus}
     counts={railStatusCounts}
-    hostChoices={pagedTurns ? hostChoices : []}
+    hostChoices={pagedTurns ? visibleHostChoices : []}
     hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
     onHostFilterChange={changeTurnHost}
   />
@@ -696,7 +698,8 @@
           search={turnSearch}
           onSearchChange={changeTurnSearch}
           {hostLabel}
-          hostChoices={pagedTurns ? hostChoices : []}
+          hostChoices={pagedTurns ? visibleHostChoices : []}
+          hostFilterLabel={hostChoices.find((choice) => choice.hostId === (isOrganization ? organization.hostId ?? undefined : store.turnHost))?.label}
           hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
           onHostFilterChange={changeTurnHost}
           showUser={isOrganization}

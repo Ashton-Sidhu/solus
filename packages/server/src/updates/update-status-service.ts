@@ -115,7 +115,12 @@ export class UpdateStatusService {
   }
 
   refreshInstallations(): void {
-    if (this.deps.install !== 'cloud') for (const agent of Object.values(this.agents)) agent.refreshInstallation()
+    if (this.deps.install === 'cloud') return
+    for (const agent of Object.values(this.agents)) {
+      void agent.refreshInstallation().catch((error) => {
+        log.warn('provider_installation_read_failed', { agent: agent.agent, error: String(error) })
+      })
+    }
   }
 
   private readonly canCheck = (): boolean => !this.stopped && this.deps.install !== 'cloud' && this.deps.canCheck?.() !== false

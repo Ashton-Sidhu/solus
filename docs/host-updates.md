@@ -54,3 +54,12 @@ and every surface on desktop, web, and mobile uses it.
 Desktop and web read update status when the connection comes back. While an
 update is active and the host is connected, they read it again every five
 seconds if the host has not yet reported the result.
+
+## Antigravity CLI updates
+
+Open the host's provider settings on desktop or web, or Maintenance on mobile.
+For a supported standalone Antigravity installation, **Update to** runs
+`agy update` on the host. Solus checks the version after the command finishes.
+For a Solus-managed installation, the same action downloads and verifies Google's
+release. If you set a custom binary path or use a package manager, use the
+original installer to update that copy.

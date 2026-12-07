@@ -5,6 +5,7 @@ import type { ReferenceParseOptions } from "../../editor/reference-tokens";
 export interface ComposerPaste {
   text: string;
   literal: boolean;
+  replaceSelection: (text: string) => boolean;
 }
 
 export function isPasteAsTextChord(event: KeyboardEvent): boolean {
@@ -18,7 +19,7 @@ export function readComposerPaste(
   to: number,
   literal: boolean,
   references?: ReferenceParseOptions,
-): ComposerPaste & { restored: boolean } {
+): Omit<ComposerPaste, "replaceSelection"> & { restored: boolean } {
   const plain = data.getData("text/plain");
   const html = literal ? "" : data.getData("text/html");
   const inCode = HTML_ANCHOR.test(html) && isComposerCode(value, from, to);

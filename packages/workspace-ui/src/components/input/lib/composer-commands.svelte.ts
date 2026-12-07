@@ -1,4 +1,4 @@
-import { getWorkspaceContext, getSettingsContext, getClientShellContext, resourceAttachments } from '../../../contexts';
+import { getWorkspaceContext, getSettingsContext, getClientShellContext, getSessionSidebarStore, resourceAttachments } from '../../../contexts';
 import { openAgentConnect } from '../../../contexts/seats/agent-connection'
 import type { Attachment, Prompt, PromptDelivery, RunConfig, PluginCommandsResult } from '@solus/contracts/types';
 import type PromptEditor from '../../ui/PromptEditor.svelte';
@@ -10,7 +10,8 @@ import { pendingPlanForPrompt } from './pending-plan';
 import { pendingQuestionForPrompt, answersForQuestionNote, promptHasMoreThanText } from './pending-question';
 import { isTextOnly, permissionForFeedback, promptSendPath, type PermissionFeedbackTarget } from './pending-permission';
 import { requestInputFocus } from '../../../lib/inputFocus';
-import { isMac } from '../../../lib/keybindings/match';
+import type { KeyCombo } from '../../../lib/keybindings/types';
+import { eventMatches, isMac } from '../../../lib/keybindings/match';
 import { toasts } from '../../../lib/toasts';
 import { parseAttachmentClipboardHtml, refsMatchHost } from '@solus/client-core/attachment-clipboard';
 import { reattachedAttachment } from '../../../lib/attachment-clipboard';
@@ -18,13 +19,14 @@ import { LOCAL_SERVER_ID } from '@solus/client-core/known-host';
 import { hostPolicy } from '@solus/client-core/host-policy';
 import { serverConnections } from '@solus/client-core/server-connections';
 import {
-  clipboardMedia,
+  AttachmentEligibilityError,
   isLargePaste,
   pastedImageAttachment,
   pastedTextFile,
   readFileDataUrl,
   uploadPastedImage,
 } from './attachment-upload';
+import { canInsertAttachmentPath, localFileReference } from './attachment-path';
 import { attachmentKind } from '@solus/contracts/media-types';
 import { uuid } from '@solus/contracts/uuid';
 import { attachmentUploads, uploadFileObjects } from './attachment-uploads.svelte';
@@ -42,6 +44,7 @@ interface ComposerCommandOptions {
   suggestsOnly?: boolean;
   isConnecting: boolean;
   isTouch: boolean;
+  advanceCombo: KeyCombo | null;
   run?: RunConfig;
   prompt: Prompt;
   sessionId: string | null;
@@ -59,6 +62,7 @@ interface ComposerCommandOptions {
 
 export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   const session = getWorkspaceContext();
+  const sidebar = getSessionSidebarStore();
   const theme = getSettingsContext();
   const clientShell = getClientShellContext();
 
@@ -194,6 +198,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       refocus?: boolean;
       delivery?: PromptDelivery;
       background?: boolean;
+      advance?: boolean;
     } = {},
   ): boolean {
     const { prompt, sessionId, targetTabId, onDispatch, onDispatchInBackground, onSent, refocusComposer, editor: composerEl } = getOptions();
@@ -248,6 +253,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         undefined,
         targetTabId,
         options.delivery,
+        options.advance && targetTabId ? sidebar.afterAcceptedReply(targetTabId) : undefined,
       );
     }
 
@@ -345,7 +351,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
 
   function handleSend(
     delivery: PromptDelivery = "steer",
-    options: { refocus?: boolean; background?: boolean } = {},
+    options: { refocus?: boolean; background?: boolean; advance?: boolean } = {},
   ): boolean {
     const { isReadOnly, isConnecting, prompt, refocusComposer, pluginCommands, editor: composerEl } = getOptions();
     const inputText = prompt.text;
@@ -399,6 +405,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       delivery,
       refocus: options.refocus,
       background: options.background,
+      advance: options.advance,
     });
   }
 
@@ -435,8 +442,24 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     composerEl?.setValueAndCursor(next);
   }
 
+  function submitFromKeyboard(e: KeyboardEvent): boolean {
+    const { isTouch, advanceCombo, onDispatchInBackground } = getOptions();
+    const advance = !!advanceCombo && eventMatches(e, advanceCombo);
+    if (!advance && (e.key !== "Enter" || e.shiftKey)) return false;
+    e.preventDefault();
+    const modifier = isMac ? e.metaKey : e.ctrlKey;
+    const otherModifier = isMac ? e.ctrlKey : e.metaKey;
+    const background = !!onDispatchInBackground && modifier && !e.altKey && !otherModifier;
+    const delivery: PromptDelivery = !advance && e.altKey ? "queue" : "steer";
+    const send = () => handleSend(delivery, { background, advance });
+    if (isTouch) setTimeout(send, 0);
+    else send();
+    return true;
+  }
+
   function handleKeyDown(e: KeyboardEvent) {
-    const { isTouch, run, onDispatchInBackground, editor: composerEl } = getOptions();
+    if (e.isComposing || submitFromKeyboard(e)) return;
+    const { editor: composerEl } = getOptions();
     if (
       e.key === "ArrowUp" &&
       !e.shiftKey &&
@@ -456,20 +479,6 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       e.preventDefault();
       navigateHistory(1);
       return;
-    }
-
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      const modifier = isMac ? e.metaKey : e.ctrlKey;
-      const otherModifier = isMac ? e.ctrlKey : e.metaKey;
-      const background =
-        modifier && !e.altKey && !otherModifier && !!onDispatchInBackground;
-      const delivery: PromptDelivery = e.altKey ? "queue" : "steer";
-      if (isTouch) {
-        setTimeout(() => handleSend(delivery, { background }), 0);
-      } else {
-        handleSend(delivery, { background });
-      }
     }
   }
 
@@ -542,11 +551,17 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   }
 
   async function handlePaste(e: ClipboardEvent, paste: ComposerPaste) {
-    const { isReadOnly, run, prompt, targetTabId, draftId } = getOptions();
+    const { isReadOnly, run, prompt } = getOptions();
     if (isReadOnly) return;
     const clipboard = e.clipboardData;
     if (!clipboard) return;
-    const blobs = clipboardMedia(clipboard);
+    const blobs = Array.from(clipboard.files);
+    if (!blobs.length) {
+      for (const item of clipboard.items) {
+        const file = item.getAsFile();
+        if (file) blobs.push(file);
+      }
+    }
     const refs = parseAttachmentClipboardHtml(clipboard.getData("text/html"));
     if (refs) {
       const runServerId = runHost(run) ?? LOCAL_SERVER_ID;
@@ -570,29 +585,46 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (blobs.length === 0) return;
     e.preventDefault();
 
+    await attachClipboardFiles(blobs, paste);
+  }
+
+  async function attachClipboardFiles(blobs: File[], paste: ComposerPaste) {
+    const { run, prompt, targetTabId, draftId } = getOptions();
     const api = session.apiForRun(run);
     const composerSourceId = targetTabId ?? draftId;
     const ctx = composerSourceId
       ? session.ctxFor(composerSourceId)
       : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
     const serverId = runHost(run) ?? LOCAL_SERVER_ID;
+    const nativePaste = clientShell.supportsLocalAttachments && hostPolicy.isClientMachine(serverId);
+    const references: string[] = [];
+    const canUsePaths = () => {
+      const current = getOptions();
+      return clientShell.supportsLocalAttachments && !current.isReadOnly && !current.suggestsOnly &&
+        current.prompt === prompt && !!composerSourceId && session.runFor(composerSourceId) === current.run &&
+        canInsertAttachmentPath(serverId, current.run, session.sessionFor(composerSourceId));
+    };
     const imageUploads: Promise<void>[] = [];
     for (const blob of blobs) {
       try {
         const kind = attachmentKind({ name: blob.name, mimeType: blob.type });
         if (kind.type === "file") {
           if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
-            throw new Error(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
+            throw new AttachmentEligibilityError(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
           }
-          prompt.attachments.push(...await uploadFileObjects(api, ctx, serverId, [blob]));
+          const uploaded = await uploadFileObjects(api, ctx, serverId, [blob]);
+          prompt.attachments.push(...uploaded);
           continue;
+        }
+        if (nativePaste && !/^image\/\w+$/i.test(kind.mimeType)) {
+          throw new AttachmentEligibilityError("The desktop cannot attach this image format.");
         }
         const dataUrl = await readFileDataUrl(blob);
         const placeholder = pastedImageAttachment(dataUrl, serverId);
         prompt.attachments.push(placeholder);
         imageUploads.push(finishPastedImage(placeholder, async () => {
           const capabilities = await serverConnections.capabilitiesFor(serverId);
-          if (clientShell.supportsLocalAttachments && hostPolicy.isClientMachine(serverId)) {
+          if (nativePaste) {
             return api.pasteImage(dataUrl, ctx);
           }
           return capabilities.attachUpload === true
@@ -600,8 +632,13 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
             : placeholder;
         }));
       } catch (error) {
-        toasts.error(error instanceof Error ? error.message : "Couldn't attach pasted image");
+        const reference = error instanceof AttachmentEligibilityError && canUsePaths() ? localFileReference(blob) : null;
+        if (reference) references.push(reference);
+        else toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
       }
+    }
+    if (references.length && (!canUsePaths() || !paste.replaceSelection(references.join(" ")))) {
+      toasts.info("The composer changed. Paste the files again to insert their paths.");
     }
     await Promise.all(imageUploads);
 

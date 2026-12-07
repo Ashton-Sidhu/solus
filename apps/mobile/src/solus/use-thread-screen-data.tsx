@@ -69,6 +69,7 @@ import {
 import { sessionFeed, sessionFeedSummary } from "./session-feed";
 import type { ThreadFeedEntry } from "../lib/threadActivity";
 
+import { useReplyDestination } from "../features/threads/use-reply-destination";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
@@ -149,6 +150,7 @@ export function useThreadScreenData({
   }, [meta.pendingText, meta.queue.entries, environmentId, threadId, store]);
   const directory = useSolusWorkspace();
   const navigation = useNavigation();
+  const replyDestination = useReplyDestination();
   const [openedAt] = useState(Date.now);
   const listed = useSyncExternalStore(
     solus.threads.changes.subscribe,
@@ -575,7 +577,7 @@ export function useThreadScreenData({
       await submission.delivered;
       return submission.messageId === null ? null : MessageId.make(submission.messageId);
     },
-    onSendMessage: async (action, before, onWillEnqueue) => {
+    onSendMessage: async (action, before, onWillEnqueue, advance) => {
       const isCurrent = () => accountScope === solus.sessionCache.scope();
       if (
         !isCurrent() ||
@@ -682,7 +684,10 @@ export function useThreadScreenData({
           size: attachment.sizeBytes,
         }));
         if (files.length) void controller.attach(files).catch(report);
-        return enqueueHostThreadMessage(controller, message, report);
+        const open = advance && !showingDraft && !busy && !edit ? replyDestination(shell) : null;
+        return enqueueHostThreadMessage(controller, message, report, open ? () => {
+          if (isCurrent() && connectionScope === hostQueryScope(hostId) && navigation.isFocused() && activeComposer.current === composerKey) open();
+        } : undefined);
       };
       onWillEnqueue?.(message.messageId);
       if (showingDraft) {

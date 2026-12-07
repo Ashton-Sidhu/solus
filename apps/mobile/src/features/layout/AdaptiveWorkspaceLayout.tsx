@@ -92,6 +92,7 @@ import { startOpeningDetail } from "./workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
 import { HomeListOptionsProvider } from "../home/home-list-options";
 import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "../home/homeThreadList";
+import { balanceNewTask, newTaskCheckouts } from "../../solus/balance-new-task";
 import { newTaskDestination, newTaskFilteredProject } from "../threads/new-task-project-selection";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import { PaneContext } from "../../components/ui/Pane";
@@ -554,7 +555,10 @@ function AdaptiveWorkspaceLayoutContent(
   const projects = useProjects();
   const compactAndroidSettings =
     Platform.OS === "android" && androidSettingsOpen && !layout.usesSplitView;
-  const handleStartNewTask = () => {
+  const latestNewTask = useRef<symbol | null>(null);
+  const handleStartNewTask = async () => {
+    const request = Symbol();
+    latestNewTask.current = request;
     const state = rootStackState(navigation);
     const currentRoute = workspaceRoutesOf(
       state?.routes.slice(0, state.index + 1) ?? [],
@@ -607,6 +611,17 @@ function AdaptiveWorkspaceLayoutContent(
     });
     if (destination.draft.projectId === undefined) {
       navigation.dispatch(CommonActions.navigate("NewTaskProject"));
+      return;
+    }
+    if (listEnvironmentId === null && solus.personal.current().hostBalancing.enabled) {
+      const { environmentId, projectId } = destination.draft;
+      const chosen = await balanceNewTask(newTaskCheckouts(environmentId, projectId));
+      if (latestNewTask.current !== request || rootStackState(navigation) !== state) return;
+      if (!chosen) {
+        navigation.dispatch(CommonActions.navigate("NewTaskProject"));
+        return;
+      }
+      handleSelectThreadRoute({ draft: { ...destination.draft, ...chosen } });
       return;
     }
     handleSelectThreadRoute(destination);

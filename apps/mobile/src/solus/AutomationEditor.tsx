@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import {
   WeeklyScheduleFields,
   OnceScheduleFields,
@@ -37,6 +38,7 @@ export function TaskEditor({
   environmentId: EnvironmentId;
   task?: Automation;
 }) {
+  const display = useHostDisplay();
   const [task] = useState(openedTask);
   const nav = useNavigation(),
     directory = useSolusWorkspace();
@@ -228,7 +230,7 @@ export function TaskEditor({
           value: directory.hostsById[host]?.environmentLabel ?? host,
           actions: task
             ? []
-            : scopedTargets.map((h) => ({
+            : display.rows(scopedTargets, (host) => host.environmentId).map((h) => ({
                 id: h.environmentId,
                 title: h.environmentLabel,
               })),

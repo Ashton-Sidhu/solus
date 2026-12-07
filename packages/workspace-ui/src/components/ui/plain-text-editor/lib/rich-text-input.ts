@@ -1,3 +1,4 @@
+import { dictationInsertion } from "../../../input/lib/dictation-text";
 import { EditorView } from "@codemirror/view";
 import { HTML_ANCHOR } from "@solus/client-core/composer-rich-text";
 import type { ReferenceParseOptions } from "../../../editor/reference-tokens";
@@ -25,8 +26,14 @@ export function richTextInput(
       const data = event.clipboardData;
       if (!enabled() || !data || !view.state.facet(EditorView.editable)) return false;
       const { from, to } = view.state.selection.main;
-      const paste = readComposerPaste(data, view.state.doc.toString(), from, to, literal, getReferences());
-      onPaste(event, paste);
+      const doc = view.state.doc;
+      const paste = readComposerPaste(data, doc.toString(), from, to, literal, getReferences());
+      onPaste(event, { ...paste, replaceSelection(text) {
+        if (!view.dom.isConnected || view.state.doc !== doc || !view.state.facet(EditorView.editable)) return false;
+        const insert = dictationInsertion(text, doc.sliceString(0, from), doc.sliceString(to));
+        view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.paste" });
+        return true;
+      } });
       if (event.defaultPrevented) return true;
       if ((!paste.restored && !paste.literal) || !paste.text) return false;
       view.dispatch({ ...view.state.replaceSelection(paste.text), userEvent: "input.paste", scrollIntoView: true });

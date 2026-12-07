@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, symlinkSync, lstatSync, readlinkSync, chownSync 
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { DEFAULT_INSTANCE_BINARIES, isInstanceProvider, type ProviderInstance } from '@solus/contracts/provider-instances'
 import type { AgentRunRequest, AgentRunSessionState } from '../agents/agent-runner'
-import type { LaunchOptions } from '../../cli-env'
+import { configuredAntigravityPath, getCliPath, type LaunchOptions } from '../../cli-env'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { resolveHomePath } from '../../platform/paths'
 import { privateProviderInstances } from './provider-instances'
@@ -160,13 +160,22 @@ function instancePaths(instance: ProviderInstance, launch: LaunchOptions, owner:
   const baseHome = instance.homePath ? privatePath(instance.homePath, home, owner, seatHome) : undefined
   const shadowHome = instance.shadowHomePath ? privatePath(instance.shadowHomePath, home, owner, seatHome) : undefined
   if (shadowHome && (instance.provider !== 'codex' || !baseHome)) throw new Error('A Codex shadow home needs a CODEX_HOME path.')
-  const binaryPath = instance.binaryPath.startsWith('~/') ? join(home, instance.binaryPath.slice(2)) : instance.binaryPath || DEFAULT_INSTANCE_BINARIES[instance.provider]
-  if ((binaryPath.includes('/') || binaryPath.includes('\\')) && !isAbsolute(binaryPath)) throw new Error('Use an absolute binary path or an executable name on PATH.')
-  const result: InstancePaths = { binaryPath }
+  const result: InstancePaths = { binaryPath: instanceBinary(instance, launch, owner, home) }
   const providerHome = shadowHome ?? baseHome
   if (providerHome) result.homePath = providerHome
   if (shadowHome && baseHome) result.sharedHomePath = baseHome
   return result
+}
+
+function instanceBinary(instance: ProviderInstance, launch: LaunchOptions, owner: boolean, home: string): string {
+  const binaryPath = instance.binaryPath.startsWith('~/') ? join(home, instance.binaryPath.slice(2)) : instance.binaryPath || DEFAULT_INSTANCE_BINARIES[instance.provider]
+  if ((binaryPath.includes('/') || binaryPath.includes('\\')) && !isAbsolute(binaryPath)) throw new Error('Use an absolute binary path or an executable name on PATH.')
+  if (owner && instance.provider === 'antigravity' && instance.binaryPath) {
+    const found = configuredAntigravityPath(binaryPath, home, launch.env.PATH ?? getCliPath())
+    if (!found) throw new Error(`The configured Antigravity executable ${binaryPath} is unavailable.`)
+    return found
+  }
+  return binaryPath
 }
 
 function authenticationStamp(provider: ProviderInstance['provider'], providerHome: string | undefined, env: NodeJS.ProcessEnv): number | null {

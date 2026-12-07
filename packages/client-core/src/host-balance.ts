@@ -35,6 +35,7 @@ export interface HostBalanceCandidate {
 export function chooseBalancedHost(candidates: readonly HostBalanceCandidate[]): string | null {
   let selected: string | null = null
   let bestScore = 0
+  let selectedOftenOffline = true
   for (const { hostId, preference, resources } of candidates) {
     const weight = HOST_BALANCE_WEIGHTS[preference]
     if (
@@ -48,7 +49,9 @@ export function chooseBalancedHost(candidates: readonly HostBalanceCandidate[]):
     const memoryAvailable = resources.availableMemoryBytes / resources.totalMemoryBytes
     if (memoryAvailable <= FULL_MEMORY_AVAILABLE) continue
     const score = weight * resources.cpuCount * (1 - resources.cpuUtilization) * memoryAvailable
-    if (score > bestScore) {
+    const oftenOffline = resources.alwaysOn === false
+    if (score > 0 && (oftenOffline === selectedOftenOffline ? score > bestScore : !oftenOffline)) {
+      selectedOftenOffline = oftenOffline
       selected = hostId
       bestScore = score
     }

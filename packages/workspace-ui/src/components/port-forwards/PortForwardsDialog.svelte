@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { Dialog } from 'bits-ui';
   import { Square } from '@lucide/svelte';
   import { hostSettingsStore } from '../../contexts/app/host-settings.store.svelte';
@@ -87,8 +88,12 @@
             <label class="flex min-w-32 flex-1 flex-col gap-1">
               <span>Host</span>
               <select value={selectedHostId} onchange={(event) => { hostId = event.currentTarget.value; }} disabled={busy} class="h-8 rounded-md border border-(--solus-tool-border) bg-(--solus-container-bg) px-2">
-                {#if !selectedHostId}<option value="" disabled>Select a host</option>{/if}
-                {#each remoteHosts as host (host.id)}
+                {#if !selectedHostId}
+                  <option value="" disabled>Select a host</option>
+                {:else if hostDisplay.has("hidden", selectedHostId)}
+                  <option value={selectedHostId} hidden>{serversStore.hostFor(selectedHostId)?.label ?? selectedHostId}</option>
+                {/if}
+                {#each hostDisplay.rows(remoteHosts, (host) => host.id) as host (host.id)}
                   <option value={host.id} disabled={!eligibleHosts.includes(host)}>{host.label}</option>
                 {/each}
               </select>

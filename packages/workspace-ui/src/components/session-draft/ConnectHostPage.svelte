@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
     ChevronRight as ChevronIcon,
     Laptop as LocalHostIcon,
@@ -47,7 +48,8 @@
   let connectingHostId = $state<string | null>(null);
   let failedHostId = $state<string | null>(null);
   const connectingHost = $derived(hosts.find((host) => host.id === connectingHostId) ?? null);
-  const rows = $derived(hosts.map((host) => connectHostRow(host, now)));
+  const visibleHosts = $derived(hostDisplay.rows(hosts, (host) => host.id));
+  const rows = $derived(visibleHosts.map((host) => connectHostRow(host, now)));
   const nearby = $derived(serversStore.nearbyHosts);
   const headline = $derived(connectHostHeadline(hosts, connectingHost?.label ?? null));
   const isSettingUp = $derived(isSettingUpWorkspace(hosts));
@@ -196,7 +198,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div bind:this={optionList} class="flex flex-col gap-2" onkeydown={moveFocus}>
         {#each rows as row, index (row.hostId)}
-          {@const host = hosts[index]}
+          {@const host = visibleHosts[index]}
           {@render option(
             null,
             host,

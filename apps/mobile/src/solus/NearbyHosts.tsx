@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { hostReadinessCopy } from "@solus/client-core/host-readiness";
@@ -18,6 +19,7 @@ export function NearbyHosts({
   disabled: boolean;
   syncSettings: boolean | null;
 }) {
+  const display = useHostDisplay();
   const { environments } = useSolusWorkspace();
   const state = useSyncExternalStore(nearby.changes.subscribe, nearby.snapshot);
   const [batch] = useState(
@@ -30,7 +32,7 @@ export function NearbyHosts({
   }, []);
   useEffect(() => () => batch.stop(), [batch]);
   if (!solus.canScanNearby) return null;
-  const found = state.hosts.filter(
+  const found = display.rows(state.hosts, (host) => host.installationId).filter(
     (host) =>
       !environments.some(
         (env) => env.environmentId === host.installationId && env.connectionState === "connected",
@@ -72,7 +74,7 @@ export function NearbyHosts({
           <AppText>{state.scanning ? "Scanning…" : "Scan again"}</AppText>
         </Pressable>
       </View>
-      {environments.map((env) => (
+      {display.rows(environments, (env) => env.environmentId).map((env) => (
         <View key={env.environmentId} className="rounded-2xl bg-grouped-card px-4 py-3">
           <AppText>{env.environmentLabel}</AppText>
           <AppText accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">

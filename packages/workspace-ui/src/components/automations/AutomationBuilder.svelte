@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
     Play as PlayIcon,
     Square as StopIcon,
@@ -653,8 +654,8 @@
           <AutomationRailSelect
             label="Machine"
             value={selectedServerId}
-            options={hostOptions}
-            placeholder={NO_MACHINE_LABEL}
+            options={hostDisplay.rows(hostOptions, (host) => host.value)}
+            placeholder={selectedHostLabel}
             onSelect={(serverId) => {
               selectedServerId = serverId;
               pickerOpen = false;

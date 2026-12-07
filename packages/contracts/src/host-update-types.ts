@@ -18,13 +18,14 @@ export interface ProviderUpdateStatus {
 }
 
 export interface ProviderInstallation {
-  method: 'native' | 'npm' | 'homebrew' | 'winget' | 'external' | 'absent'
+  method: 'native' | 'npm' | 'homebrew' | 'winget' | 'external' | 'standalone' | 'override' | 'absent'
   managed: boolean
   path: string | null
   canUpdate: boolean
   remediation: string | null
   source: 'vendor' | 'mirror' | 'npm'
   automatic: boolean
+  canSelectManaged?: boolean
   existingPath?: string | null
 }
 

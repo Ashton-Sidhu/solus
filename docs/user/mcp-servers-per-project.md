@@ -22,6 +22,8 @@ The top of the page says "Applying settings for [All projects ▾] on [host ▾]
   when the project has its own server with the same name. A server that you
   add or connect here is available in that project only.
 
+Under **Installed**, servers with OAuth or CLI sign-in appear under **Signed in** or **Needs sign-in** according to your connection on the selected host. **Other servers** includes servers with stored values, servers that need no sign-in, and servers whose connection state is unknown. If all rows belong to Other servers, the list omits the heading. Open **On your hosts** to see servers found in configuration files.
+
 To move a server, open its menu (⋯):
 
 - **Make available in all projects** — on a server of one project.
@@ -44,6 +46,8 @@ Open the palette and type the name of a server: "Turn off <server> in this
 project" or "Turn on <server> in this project".
 
 ## Mobile
+
+On **Settings → Agent profile**, select an environment to see its installed servers grouped by sign-in state. Each row shows the server’s connection status and project scope.
 
 In the header of a project thread that has MCP servers, the **MCP servers**
 menu shows how many are on in the thread's project. Tap a server to turn it on or off in

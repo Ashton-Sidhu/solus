@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../../contexts/hosts/host-display.svelte";
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { AgentId } from "@solus/contracts/types";
@@ -287,7 +288,7 @@
                 <span class="text-xs tabular-nums text-muted-foreground">{connectedHosts.length}</span>
               </DropdownMenu.CheckboxItem>
               <DropdownMenu.Separator />
-              {#each connectedHosts as host (host.serverId)}
+              {#each hostDisplay.rows(connectedHosts, (host) => host.serverId) as host (host.serverId)}
                 <DropdownMenu.CheckboxItem
                   checked={selectedHostIds.has(host.serverId)}
                   closeOnSelect={false}

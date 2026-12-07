@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useHostDisplay } from "./use-host-display";
+import { useState, useSyncExternalStore } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsScreen } from "../features/settings/components/SettingsScreen";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
@@ -23,6 +24,8 @@ import { solus, useSolusWorkspace } from "./runtime";
 
 export function SolusHosts() {
   const navigation = useNavigation();
+  const display = useHostDisplay();
+  const [showHidden, setShowHidden] = useState(false);
   const { environments } = useSolusWorkspace();
   return (
     <SettingsScreen title="Environments">
@@ -31,12 +34,15 @@ export function SolusHosts() {
         contentContainerClassName="gap-6 px-5 py-4"
       >
         <SettingsSection title="Local environments">
-          {environments.map((env) => (
+          {environments.some((env) => display.hidden.includes(env.environmentId)) && (
+            <SettingsSwitchRow label="Show hidden environments" icon="eye" value={showHidden} onValueChange={setShowHidden} />
+          )}
+          {display.rows(environments, (env) => env.environmentId, showHidden).map((env) => (
             <SettingsRow
               key={env.environmentId}
               icon="desktopcomputer"
               label={env.environmentLabel}
-              value={[env.displayUrl, hostReadinessCopy(solus.connections.readiness(env.environmentId), env.environmentLabel).label]
+              value={[display.hidden.includes(env.environmentId) && "Hidden", display.pinned.includes(env.environmentId) && "Pinned", env.displayUrl, hostReadinessCopy(solus.connections.readiness(env.environmentId), env.environmentLabel).label]
                 .filter(Boolean).join(" · ")}
               onPress={() =>
                 navigation.navigate("SettingsEnvironmentDetail", {

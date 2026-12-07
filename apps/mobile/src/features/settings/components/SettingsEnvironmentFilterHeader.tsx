@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../../solus/use-host-display";
 import { useGT } from "gt-react-native";
 
 
@@ -6,6 +7,7 @@ import type { AppBarMenu } from "../../../components/ui/AppBar.types";
 import { useSolusSettingsFilter } from "../settings-environment-filter";
 
 export function useSettingsEnvironmentMenu(): AppBarMenu {
+  const display = useHostDisplay();
   const gt = useGT();
   const {
     availableTargets,
@@ -39,7 +41,7 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
             selected: selectedIds === null,
             onPress: selectAll,
           },
-          ...availableTargets.map((entry) => ({
+          ...display.rows(availableTargets, (host) => host.environmentId).map((entry) => ({
             id: `environment:${entry.environmentId}`,
             title: entry.environmentLabel,
             icon: "desktopcomputer",

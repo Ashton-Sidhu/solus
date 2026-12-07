@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { hostUpdatesStore } from "../../contexts/updates/host-updates.store.svelte";
   import { onMount } from "svelte";
   import {
@@ -27,6 +28,8 @@
   import WslDistroRows from "./WslDistroRows.svelte";
   import HostBalancingSection from "../connections/HostBalancingSection.svelte";
   import { addWslDistroStore } from "./add-wsl-distro.store.svelte";
+
+  let { showHidden }: { showHidden: boolean } = $props();
 
   onMount(() => {
     void serversStore.refreshDirectory();
@@ -73,35 +76,39 @@
       No hosts have been added yet.
     </p>
   {:else}
-    {#each serversStore.servers as server (server.id)}
-      <button
-        type="button"
-        data-host-row={server.id}
-        class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors [@media(hover:hover)]:hover:bg-muted"
-        onclick={() => connectionsNav.open(server.id)}
-      >
-        <span
-          class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)"
+    {#each hostDisplay.rows(serversStore.servers, (host) => host.id, showHidden) as server (server.id)}
+      <div class="flex items-center gap-1 pr-3">
+        <button
+          type="button"
+          data-host-row={server.id}
+          class="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition-colors [@media(hover:hover)]:hover:bg-muted"
+          onclick={() => connectionsNav.open(server.id)}
         >
-          {#if server.local}
-            <DesktopTowerIcon size={15} />
-          {:else}
-            <HostOperatingSystemIcon os={server.os} cloud={isCloudHost(server.uplink)} size={15} />
+          <span
+            class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)"
+          >
+            {#if server.local}
+              <DesktopTowerIcon size={15} />
+            {:else}
+              <HostOperatingSystemIcon os={server.os} cloud={isCloudHost(server.uplink)} size={15} />
+            {/if}
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-workspace-chrome font-medium text-(--solus-text-primary)">
+              {server.label}
+            </span>
+            <span class="mt-0.5 block truncate text-chrome-dense text-(--solus-text-tertiary)">
+              {hostAddress(server.url || server.routes[0]?.url)}
+            </span>
+          </span>
+          {#if hostNotice(server)}
+            <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{hostNotice(server)}</span>
           {/if}
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="block truncate text-workspace-chrome font-medium text-(--solus-text-primary)">
-            {server.label}
-          </span>
-          <span class="mt-0.5 block truncate text-chrome-dense text-(--solus-text-tertiary)">
-            {hostAddress(server.url || server.routes[0]?.url)}
-          </span>
-        </span>
-        {#if hostNotice(server)}
-          <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{hostNotice(server)}</span>
-        {/if}
-        <CaretRightIcon size={13} class="shrink-0 text-(--solus-text-quaternary)" />
-      </button>
+          <CaretRightIcon size={13} class="shrink-0 text-(--solus-text-quaternary)" />
+        </button>
+        <Button variant="ghost" size="sm" aria-label={`${hostDisplay.has("pinned", server.id) ? "Unpin" : "Pin"} ${server.label}`} onclick={() => hostDisplay.toggle("pinned", server.id)}>{hostDisplay.has("pinned", server.id) ? "Unpin" : "Pin"}</Button>
+        <Button variant="ghost" size="sm" aria-label={`${hostDisplay.has("hidden", server.id) ? "Show" : "Hide"} ${server.label}`} onclick={() => hostDisplay.toggle("hidden", server.id)}>{hostDisplay.has("hidden", server.id) ? "Show" : "Hide"}</Button>
+      </div>
     {/each}
     {#each serversStore.unreadHosts as unread (unread.answer)}
       {#if unread.state === "loading"}

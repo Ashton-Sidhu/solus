@@ -8,6 +8,7 @@
   } from "../../contexts";
   import type { RunConfig } from "@solus/contracts/types";
   import type { PickerSelection } from "../pickers/lib/picker-selection";
+  import { canInsertAttachmentPath } from "./lib/attachment-path";
   import ComposerAddMenu from "./ComposerAddMenu.svelte";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import { shouldShowRunOnPicker } from "../servers/run-on";
@@ -73,7 +74,9 @@
       hosts.get(serverId).me.may("host.local.window"),
   );
   const mayAttach = $derived(canDriveSession(serverId, sess?.id, "drive.attach"));
-  const canAttachFiles = $derived(hostCapabilities?.attachUpload === true && mayAttach);
+  const canAttachFiles = $derived(mayAttach && (hostCapabilities?.attachUpload === true ||
+    (!!hostCapabilities && clientShell.supportsLocalAttachments && !suggestsOnly &&
+      hosts.get(serverId).me.may("host.local.window") && canInsertAttachmentPath(serverId, sess?.run ?? run, sess))));
   const attachNote = $derived(
     hostCapabilities === undefined
       ? "Checking file attachment support…"

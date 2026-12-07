@@ -57,6 +57,7 @@ const PERMISSION_OF_METHOD = {
   hostIntroductionForget: 'host.local.reach',
   hostIntroductionAllow: 'host.local.reach',
   configUpdate: 'host.admin',
+  environmentNameSet: 'host.admin',
   setProjectsBaseDirectory: 'host.admin',
   deleteProject: 'host.admin',
   agentHistoryProjects: 'host.admin',

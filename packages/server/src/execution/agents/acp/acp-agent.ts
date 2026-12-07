@@ -25,7 +25,7 @@ export interface AcpAgent extends AcpAgentLifecycle {
   readonly id: AgentId
   readonly label: string
   readonly readUsageLimits?: AgentBackend['readUsageLimits']
-  launch(request: Pick<AgentRunRequest, 'seat' | 'providerRuntime' | 'additionalDirectories'> & Partial<Pick<AgentRunRequest, 'persistence' | 'service' | 'bare'>> & { cwd?: string }): AcpAgentLaunch
+  launch(request: Pick<AgentRunRequest, 'seat' | 'providerRuntime' | 'additionalDirectories'> & Partial<Pick<AgentRunRequest, 'persistence' | 'service' | 'bare'>> & { cwd?: string }): AcpAgentLaunch | Promise<AcpAgentLaunch>
   sessionMeta(initializeResult: JsonValue | undefined, systemPrompt: string | undefined): JsonValue | undefined
   readonly nameTool: AcpToolNamer
   isClientRead?(title: string): boolean

@@ -55,6 +55,10 @@ export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateS
     }
     const isCloud = !actions.maySelectInstallation
     const action = providerInstallAction(status, isCloud)
+    if (status.installation?.method === 'override' && row.actionLabel === 'Add') {
+      row.disabled = true
+      row.detail = 'Configured binary unavailable'
+    }
     row.detail = versionDetail(row, status, isCloud, action?.kind)
     if (action) {
       row.update = {
@@ -97,6 +101,7 @@ function providerCheckLine(check: UpdateCheckState): string | null {
 
 function installedWith(method: ProviderInstallation['method']): string {
   switch (method) {
+    case 'override': return 'Custom binary'
     case 'npm': return 'Installed with npm'
     case 'homebrew': return 'Installed with Homebrew'
     case 'winget': return 'Installed with WinGet'

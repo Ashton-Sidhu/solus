@@ -150,7 +150,7 @@
           </DropdownMenu.RadioItem>
         {/each}
       </DropdownMenu.RadioGroup>
-      {#if hostChoices.length > 2 && onHostFilterChange}
+      {#if (hostChoices.length > 2 || hostFilter !== undefined) && onHostFilterChange}
         <DropdownMenu.Separator />
         <DropdownMenu.Label>Host</DropdownMenu.Label>
         <DropdownMenu.RadioGroup

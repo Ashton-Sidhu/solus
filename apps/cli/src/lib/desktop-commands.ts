@@ -13,6 +13,7 @@ export const DESKTOP_USAGE = `Usage (the solus command of the desktop app):
   solus pair
   solus host pair <url> (--code CODE | --code-file PATH) [--label NAME]
   solus host add-ssh <user@host> [--identity-file PATH] [--fix-key-permissions] [--json]
+  solus host name [NAME | --reset] [--data-dir PATH]
   solus host list [--json]
   solus host remove <installation-id>
   solus policy check FILE

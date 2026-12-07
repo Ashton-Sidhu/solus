@@ -2,7 +2,8 @@ import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contrac
 import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { createContext, createElement, useContext, useState, type PropsWithChildren } from "react";
+import type { ThreadListV2Layout } from "../threads/threadListV2";
+import { createContext, createElement, useContext, useLayoutEffect, useState, type PropsWithChildren } from "react";
 
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { saveMobilePreferences } from "../../state/preferences";
@@ -30,7 +31,10 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   };
 }
 
+type ListSource = "home" | "sidebar";
+type ListLayouts = Partial<Record<ListSource, { layout: ThreadListV2Layout; visible: boolean }>>;
 interface HomeListOptionsContextValue {
+  readonly layouts: ListLayouts;
   readonly options: HomeListOptions;
   readonly updateOptions: (patch: Partial<HomeListOptions>) => void;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
@@ -66,11 +70,22 @@ export function HomeListOptionsProvider({
       });
     }
   };
-  const value = { options, updateOptions, projectGroupingMode };
+  const [layouts] = useState<ListLayouts>(() => ({}));
+  const value = { layouts, options, updateOptions, projectGroupingMode };
   return createElement(HomeListOptionsContext, { value }, children);
 }
 
-export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<EnvironmentId>) {
+export function useDisplayedThreadLayout(source: ListSource, layout: ThreadListV2Layout, visible: boolean) {
+  const layouts = useContext(HomeListOptionsContext)?.layouts;
+  useLayoutEffect(() => {
+    if (!layouts) return;
+    const current = { layout, visible };
+    layouts[source] = current;
+    return () => { if (layouts[source] === current) delete layouts[source]; };
+  }, [layouts, source, layout, visible]);
+}
+
+export function useHomeListOptions(availableEnvironmentIds?: ReadonlySet<EnvironmentId>) {
   const shared = useContext(HomeListOptionsContext);
   const [localOptions, setLocalOptions] = useState<HomeListOptions>(defaultHomeListOptions);
   const options = shared?.options ?? localOptions;
@@ -79,7 +94,8 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     ((patch: Partial<HomeListOptions>) => setLocalOptions((current) => ({ ...current, ...patch })));
   const selectedEnvironmentId =
     options.selectedEnvironmentId !== null &&
-    availableEnvironmentIds.has(options.selectedEnvironmentId)
+    (!availableEnvironmentIds?.size ||
+      availableEnvironmentIds.has(options.selectedEnvironmentId))
       ? options.selectedEnvironmentId
       : null;
   const availableOptions =
@@ -101,6 +117,7 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
     updateOptions({ projectSortOrder: value });
   };
   return {
+    layouts: shared?.layouts,
     options: resolvedOptions,
     setSelectedEnvironmentId,
     setSelectedProjectKey,

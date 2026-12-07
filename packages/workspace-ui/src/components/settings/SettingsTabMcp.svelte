@@ -11,6 +11,7 @@
   import { isChat } from "@solus/contracts/chat";
   import { codebasesStore, getSettingsContext, getWorkspaceContext, hosts, projectsStore } from "../../contexts";
   import { isReplacedInScope, mcpPlaceChoices, mcpPlaceOf, mcpServersInScope, type McpScope } from "@solus/client-core/mcp-scope";
+  import { mcpSignInRows } from "@solus/client-core/mcp-sign-in-groups";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { canOpenInConfiguredEditor, openInConfiguredEditor } from "../../lib/openExternalEditor";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
@@ -72,6 +73,7 @@
     installed.filter((integration) => !catalog.query.trim() || wordsMatch(catalog.query, [integration.name, integration.slug, urlHost(integration.url), integration.launch?.command ?? ""])),
   );
   const isOffline = $derived(!!hostState?.isDisconnected);
+  const installedRows = $derived(mcpSignInRows(visibleInstalled, hostState?.connectionsStatus === "loaded" && !isOffline ? hostState.connections : undefined));
   const typedUrl = $derived(/^https?:\/\//i.test(catalog.query.trim()) ? catalog.query.trim() : "");
   const typedUrlProblem = $derived(typedUrl ? customUrlProblem(typedUrl) : null);
   const viewCategory = $derived(CATALOG_CATEGORIES.find((category) => category.id === view) ?? null);
@@ -311,8 +313,17 @@
           : "No MCP servers yet. Connect one from the catalog, or add a server by its command or URL."}
       </p>
     {:else}
-      <ul class="grid grid-flow-row-dense grid-cols-1 gap-x-14 @min-[56rem]/mcp:grid-cols-2" aria-label="Installed">
-        {#each visibleInstalled as integration (integration.id)}
+      {#if hostState?.connectionsStatus === "error" && !isOffline}
+        <div class="flex items-center gap-2 text-chrome-dense text-muted-foreground">
+          <span role="status">Could not check sign-in status.</span>
+          <Button variant="ghost" size="sm" onclick={() => mcpStore.integrations.loadConnections(serverId)}>Retry</Button>
+        </div>
+      {/if}
+      <ul class="divide-y divide-border/60" aria-label="Installed">
+        {#each installedRows as { integration, heading } (integration.id)}
+          {#if heading}
+            <li class="pt-3 pb-1"><h3 class="text-chrome-dense font-medium text-muted-foreground">{heading}</h3></li>
+          {/if}
           <McpServerRow
             {serverId}
             {hostLabel}

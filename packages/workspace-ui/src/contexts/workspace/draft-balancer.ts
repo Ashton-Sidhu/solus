@@ -53,7 +53,8 @@ export class DraftBalancer {
     const requested = !from
     this.placed.set(draft, from ?? draft.run.location)
     const candidates = draftBalanceCandidates(this.settings, draft.run)
-    if (candidates.length < 2) {
+    if (!candidates.length || (candidates.length === 1 && candidates[0].serverId === runHost(draft.run))) {
+      this.checks.delete(draft)
       draft.balance = null
       return
     }
@@ -67,7 +68,8 @@ export class DraftBalancer {
     })))
     if (this.checks.get(draft) !== check || this.drafts.get(draft.id) !== draft) return
     this.checks.delete(draft)
-    draft.balance = this.apply(draft, candidates.find((candidate) => candidate.serverId === hostId), requested)
+    const chosen = draftBalanceCandidates(this.settings, draft.run).find(candidate => candidate.serverId === hostId)
+    draft.balance = this.apply(draft, chosen, requested)
   }
 
   private apply(draft: SessionDraft, chosen: BalanceCandidate | undefined, requested: boolean): SessionDraft['balance'] {

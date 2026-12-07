@@ -7,7 +7,8 @@ import { z } from 'zod'
 import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
 import type { AgentUsageLimits, AgentUsageModelGroup } from '@solus/contracts/types'
 import { compareVersions } from '@solus/contracts/version'
-import { agentExecutables } from '../../../cli-env'
+import { antigravityVersion } from '../../../updates/antigravity-software-adapter'
+import { resolveHostAntigravity, startableCommand } from '../../../cli-env'
 import { resolveHomePath } from '../../../platform/paths'
 import { identityFor } from '../../seats/acting-identity'
 import type { TurnSeat } from '../../seats/seat-manager'
@@ -68,15 +69,17 @@ export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<Agent
   if (auth.method === 'gemini-api-key' || auth.method === 'agent-platform') return { ...snapshot, usageMode: 'api' }
   if (seat?.seat.kind === 'user') return null
 
-  const binary = agentExecutables.agy.binary
-  const version = agentExecutables.agy.selection?.version
-  if (!binary || !version || compareVersions(version, '1.5.22') < 0 || auth.method !== 'oauth-personal') return null
+  if (auth.method !== 'oauth-personal') return null
   const hasFileLogin = existsSync(join(profile, ANTIGRAVITY_TOKEN_FILE))
     || existsSync(join(profile, ANTIGRAVITY_APP_DATA_DIR, 'antigravity-oauth-token'))
   const base = seat?.launch?.env ?? identityFor(HOST_LOGIN_SEAT).launchOptionsSync().env
   if (hasFileLogin || base.AGY_CLI_FORCE_FILE_TOKEN_STORAGE) return null
   if (auth.verifiedAt === undefined) return { ...snapshot, usageMode: 'signed_out' }
 
+  const binary = await resolveHostAntigravity()
+  if (!binary) return null
+  const version = await antigravityVersion(binary)
+  if (!version || compareVersions(version, '1.5.22') < 0) return null
   const modelGroups = await queryAntigravityUsage(binary, base, auth)
   return modelGroups
     ? { ...snapshot, fetchedAt: Date.now(), usageMode: 'subscription', modelGroups }
@@ -94,7 +97,8 @@ async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, au
     env.TMP = directory
     env.TEMP = directory
     const stdout = await new Promise<string | null>((resolve, reject) => {
-      const child = execFile(binary, ['usage', '--json'], {
+      const command = startableCommand(binary, env)
+      const child = execFile(command.file, [...command.args, 'usage', '--json'], {
         cwd: resolveHomePath(directory), env, timeout: 20_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', windowsHide: true,
       }, (error, output, stderr) => {
         if (error?.code === 1 && stderr.includes('Please sign in to view account usage.')) resolve(null)

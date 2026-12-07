@@ -41,6 +41,7 @@ import { publishedDestination } from './sync/mirror/transcript-mirror'
 import { appendDelivery, deliveryBacklog, dropQueuedFor, retryUnsupportedKinds } from './sync/delivery-queue'
 import { RemoteUpdateService } from './updates/remote-update-service'
 import { serverArchiveName, type ServerUpdateSupport, type SupervisorMessage } from '@solus/contracts/server-update'
+import { antigravityBinaryOverride, providerUpdateStatusFor } from './updates/antigravity-update-status'
 import { UpdateStatusService } from './updates/update-status-service'
 import { ModelProfilesService, downloadModelProfiles } from './updates/model-profiles-service'
 import { ModelPricesService, downloadLiteLlmPrices } from './updates/model-prices-service'
@@ -55,7 +56,8 @@ import { buildHttpServer } from './transport/http'
 import { answerSocketRequest } from './transport/solus-api/router'
 import { AccessTokenVerifier, type TokenVerdict } from './admission/access-tokens'
 import { CloudflaredConnector, resolveCloudflaredBinary } from './transport/uplink/connector'
-import { createHostSelfTest } from './transport/uplink/self-test'
+import { HostUptime } from './host/host-uptime'
+import { createHostSelfTest, probeAddress } from './transport/uplink/self-test'
 import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
 import { moveHostFilesToSolusDir } from './host/host-files-repair'
@@ -169,7 +171,7 @@ import { SeatManager, memberHomeDirectory, seatKey } from './execution/seats/sea
 import { CodexBackend } from './execution/agents/codex/codex-backend'
 import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
 import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecretFiles, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
-import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
+import { actorFor, ownerKeyOf, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
 import { account } from './host/account'
 import { parseUserKey } from '@solus/contracts/user'
@@ -195,7 +197,8 @@ import { assertRpcAccess } from './admission/access-policy'
 import { LOCAL_ORGANIZATION_ID } from './admission/principal'
 import { resolveRoles, type SolusRole } from './host/roles'
 import { hostOperatingSystem } from './platform/host-operating-system'
-import { hostDisplayName } from './platform/host-display-name'
+import { watchEnvironmentName } from './host/environment-name'
+import { hostDisplayName, machineDisplayName } from './platform/host-display-name'
 import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
 import { TailscaleServe } from './host/tailscale-serve'
 import { capabilityDeniedMessage } from '@solus/contracts/policy'
@@ -426,7 +429,7 @@ async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistra
   if (isApiMode()) return null
   adoptRegistration(readStoredCloudMachine())
   const enrolled = code
-    ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: hostDisplayName(), os: hostOperatingSystem() }, holdsWork: hasSessionRecords })
+    ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() }, holdsWork: hasSessionRecords })
     : null
   adoptRegistration(enrolled ?? readStoredRegistration())
   return enrolled
@@ -680,6 +683,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const codeIntel = new CodeIntelManager()
   const personConnections = new PersonConnections(() => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
   const domainEventUnsubscribes = [
+    watchEnvironmentName(solusDir(), () => events.broadcast('host.environmentNameChanged', {})),
     codeIntel.onStatusChanged((status) => events.broadcast('codeIntel.statusChanged', status)),
     onAutomationsChanged((event) => events.broadcast('automation.changed', event)),
     onWebhookChanged((event) => events.broadcast('webhook.changed', event)),
@@ -782,9 +786,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   }
   const { startPromptTurn } = registerSessionHandlers(server, sessionDeps)
   registerSessionRepositoryHandlers(server, sessionBundleTransfers, opts.sessionRuntime, sessionArchive, sessionBundleReceipts)
+  const antigravityOverrides = new Map<string, string | null>()
   let onUsageProviderInstancesChanged: (() => void) | null = null
   const broadcastProviderInstancesChanged = (): void => {
     events.broadcast('provider-instances.changed', {})
+    antigravityOverrides.clear()
+    publishProviderUpdateStatus(hostUpdates.status)
     onUsageProviderInstancesChanged?.()
   }
   registerSettingsHandlers(server, {
@@ -1504,7 +1511,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     now: Date.now,
   })
   const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
-  registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
+  const uptime = new HostUptime(join(dataDir(), 'host-uptime.json'))
+  registerHostResourceHandlers(server, { uptime, reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats, events })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
@@ -1513,6 +1521,24 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   phaseDone('domain_handlers_registered')
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
   const supervisor = opts.updateSupervisor
+  function publishProviderUpdateStatus(status: UpdateStatusService['status']): void {
+    const recipients = new Map<string | null, string[]>()
+    const people = new Set<string>()
+    for (const clientId of clientEvents.routableClientIds()) {
+      const actor = actorFor(ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
+      const person = ownerKeyOf(actor)
+      if (person) {
+        people.add(person)
+        if (!antigravityOverrides.has(person)) antigravityOverrides.set(person, antigravityBinaryOverride(actor))
+      }
+      const path = person ? antigravityOverrides.get(person) ?? null : null
+      const group = recipients.get(path)
+      if (group) group.push(clientId)
+      else recipients.set(path, [clientId])
+    }
+    for (const person of antigravityOverrides.keys()) if (!people.has(person)) antigravityOverrides.delete(person)
+    for (const [path, clients] of recipients) void events.publish(clients, 'host.updateStatusChanged', providerUpdateStatusFor(status, path))
+  }
   const hostUpdates = new UpdateStatusService({
     currentVersion: packageJson.version,
     install: hasManagedCompute() ? 'cloud' : detectInstallKind(),
@@ -1521,7 +1547,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     automaticUpdates: () => getServerSettings().hostConfig.agentAutoUpdates,
     canCheck: updatesAllowed,
     assertInstallAllowed: assertUpdatesAllowed,
-    publish: (status) => { events.broadcast('host.updateStatusChanged', status) },
+    publish: publishProviderUpdateStatus,
   })
   let activeSetupSteps = 0
   server.setUpdateTrial(supervisor?.support.operation?.phase === 'restarting')
@@ -1564,10 +1590,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const rule = hostPolicies().hostSetting('updates')
     if (rule?.value.mode === 'off') throw new PolicyRefusedError('UPDATES_MANAGED', `${rule.source.document.organization.name} manages Solus updates.`)
   }
-  server.register('hostInstallUpdate', async () => { assertUpdatesAllowed(); await remoteUpdates.install(); return structuredClone(hostUpdates.status) })
-  server.register('hostCancelUpdate', () => { remoteUpdates.cancel(); return structuredClone(hostUpdates.status) })
-  server.register('hostUpdateStatus', () => structuredClone(hostUpdates.status))
-  server.register('hostCheckForUpdates', () => { assertUpdatesAllowed(); return hostUpdates.check() })
+  server.register('hostInstallUpdate', async (_args, ctx) => { assertUpdatesAllowed(); await remoteUpdates.install(); return providerUpdateStatusFor(structuredClone(hostUpdates.status), antigravityBinaryOverride(ctx.actor)) })
+  server.register('hostCancelUpdate', (_args, ctx) => { remoteUpdates.cancel(); return providerUpdateStatusFor(structuredClone(hostUpdates.status), antigravityBinaryOverride(ctx.actor)) })
+  server.register('hostUpdateStatus', (_args, ctx) => providerUpdateStatusFor(structuredClone(hostUpdates.status), antigravityBinaryOverride(ctx.actor)))
+  server.register('hostCheckForUpdates', async (_args, ctx) => { assertUpdatesAllowed(); return providerUpdateStatusFor(await hostUpdates.check(), antigravityBinaryOverride(ctx.actor)) })
   hostUpdates.refreshInstallations()
   hostUpdates.start()
   const modelProfiles = new ModelProfilesService({
@@ -1810,7 +1836,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const broadcastUplinkStatus = () => { if (uplinkManager) events.broadcast('host.uplinkStatusChanged', uplinkStatus()) }
   const registrar = new HostRegistrar({
     installationId: getInstallationId,
-    hostLabel: hostDisplayName,
+    hostLabel: machineDisplayName,
     os: hostOperatingSystem,
     owner: () => hostOrganizations.owner(),
     onRegistrationChanged: followRegistration,
@@ -2441,6 +2467,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerRemoteMachinesHandlers(server, { provisioner: sshProvisioner, wslProvisioner, listWslDistros: () => listWslDistros(runDeviceCommand), forwardedHosts, ssh, hostName: hostDisplayName, broadcast: (topic, payload) => events.broadcast(topic, payload) })
   registerConnectionsHandlers(server, {
     getServerInfo: () => ({
+      alwaysOn: uptime.alwaysOn,
       host,
       port: actualPort,
       allowLan: !isLoopbackHost(host),
@@ -2508,6 +2535,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
   })
 
+  if (roles.has('execution')) uptime.start(async () => {
+    const link = uplinkManager.status()
+    if (!link.linked) return !link.error
+    const answer = await probeAddress(fetch, `https://${link.tunnel.hostname}/health`, 8_000)
+    return answer.kind === 'status' && answer.status === 200 && answer.installationId === getInstallationId()
+  })
+
   log.info('server_listening', { host, port: actualPort })
   console.log(`\n  Solus web UI → http://localhost:${actualPort}\n`)
   meshHosts()
@@ -2529,6 +2563,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if (shutdownPromise) return shutdownPromise
       const isRestarting = isStoppingForUpdate || options?.isRestarting === true
       shutdownPromise = (async () => {
+        await uptime.stop()
         await stopWorktreeCleanup()
         await tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) }))
         setHostPairingTools(null)

@@ -53,6 +53,7 @@ const hostNameFiles = new Map([
   ['packages/server/src/code-intel/code-intel-manager.ts', 'language servers are shared host tools'],
   ['packages/server/src/code-intel/tool-installer.ts', 'installs host tools'],
   ['packages/server/src/transport/handlers/setup-commands.ts', 'probes and installs host tools'],
+  ['packages/server/src/updates/antigravity-path.ts', 'probes and updates the shared Antigravity CLI on the host PATH'],
   ['packages/server/src/updates/provider-versions.ts', 'reads the host’s CLI versions'],
   ['packages/server/src/updates/agent-software.ts', 'owns installation and update of shared host agent software'],
   ['packages/server/src/updates/provider-download.ts', 'downloads shared host agent software with the host’s network settings'],

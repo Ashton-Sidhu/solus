@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { launchedProcess, launchOptions } from '../../../cli-env'
+import { resolveHostAntigravity, launchedProcess, launchOptions } from '../../../cli-env'
 import { resolveHomePath } from '../../../platform/paths'
 import type { TodoItem } from '@solus/contracts/types'
 import type { AgentRunRequest } from '../agent-runner'
@@ -232,7 +232,7 @@ export const antigravityAgent: AcpAgent = {
   watchTurnOutcome(request, threadId) {
     return watchAntigravityTurnOutcome(antigravityProfileOf(request), threadId, retainedStorageOf(request))
   },
-  launch(request) {
+  async launch(request) {
     const source = antigravityProfileOf(request)
     const auth = antigravityAuthOf(source)
     const base = request.seat?.launch ?? launchOptions()
@@ -248,7 +248,9 @@ export const antigravityAgent: AcpAgent = {
     const directories = [...new Set(request.additionalDirectories?.map((path) => resolve(resolveHomePath(path))))]
       .filter((path) => path !== cwd).sort()
     const args = antigravityArgs(profile)
-    const run = launchedProcess({ ...base, env }, request.providerRuntime?.binaryPath ?? ANTIGRAVITY_COMMAND, args)
+    const binary = request.providerRuntime?.binaryPath || ANTIGRAVITY_COMMAND
+    const selected = !base.user && binary === ANTIGRAVITY_COMMAND ? await resolveHostAntigravity() : null
+    const run = launchedProcess({ ...base, env }, selected ?? binary, args)
     const connectionKey = createHash('sha256').update(JSON.stringify({ profile, file: run.file, args: run.args, auth: auth.method, key: auth.apiKey ?? null, gcp: [auth.gcpProject, auth.gcpLocation] })).digest('hex')
     const tempRoot = base.user ? null : join(profile, ANTIGRAVITY_APP_DATA_DIR, 'tmp')
     return {

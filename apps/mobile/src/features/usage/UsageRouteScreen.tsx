@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -94,6 +95,7 @@ function UsageScreen(props: {
   readonly workspace?: boolean;
   readonly tabParam: string | undefined;
 }) {
+  const display = useHostDisplay();
   const gt = useGT();
   const m = useMessages();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
@@ -230,7 +232,7 @@ function UsageScreen(props: {
         selected: selectedEnvironmentIds === null,
         onPress: () => selectEnvironment("all"),
       },
-      ...environments.map((environment) => ({
+      ...display.rows(environments, (host) => host.environmentId).map((environment) => ({
         id: environment.environmentId,
         title: environment.label,
         subtitle: usageEnvironmentStatus(environment, refreshingUsage, m),

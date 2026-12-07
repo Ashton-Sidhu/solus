@@ -103,7 +103,7 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
     { enrollAtBoot, readStoredCloudMachine },
     { adoptRegistration },
     { getInstallationId },
-    { hostDisplayName },
+    { machineDisplayName },
     { hostOperatingSystem },
   ] = await Promise.all([
     import('fs'),
@@ -128,7 +128,7 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
   }
   const enrollment = enrollAtBoot({
     code,
-    machine: { installationId: getInstallationId(), label: hostDisplayName(), os: hostOperatingSystem() },
+    machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() },
     holdsWork: async () => false,
     fetchImpl: fetchAndSignal,
   })

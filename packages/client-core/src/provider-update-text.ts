@@ -7,6 +7,8 @@ export function providerUpdateManagementText(status: ProviderUpdateStatus, isClo
   if (isCloud) return status.installedVersion ? 'Updated by Solus Cloud' : null
   const installation = status.installation
   if (!installation || installation.method === 'absent') return null
+  if (installation.method === 'override') return 'Custom binary · update manually'
+  if (installation.method === 'standalone') return 'Updates through Solus with agy update'
   if (installation.method === 'npm' && installation.canUpdate) return 'Updates through Solus with npm'
   if (!installation.managed) return 'Updates outside Solus'
   return installation.automatic ? 'Automatic updates on' : 'Automatic updates off'
@@ -14,6 +16,7 @@ export function providerUpdateManagementText(status: ProviderUpdateStatus, isClo
 
 export function providerInstallAction(status: ProviderUpdateStatus, isCloud: boolean): { kind: 'manage' | 'update'; label: string } | null {
   if (isCloud || status.installation?.method === 'absent') return null
+  if (status.installation?.canUpdate === false && status.installation.canSelectManaged === false) return null
   if (status.installation?.canUpdate === false) return { kind: 'manage', label: 'Manage with Solus' }
   if (status.check.kind !== 'available') return null
   const verb = status.update?.phase === 'failed' ? 'Retry update to' : 'Update to'

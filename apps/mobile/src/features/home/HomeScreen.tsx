@@ -1,3 +1,4 @@
+import { useDisplayedThreadLayout } from "./home-list-options";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { useAtomValueWhileVisible } from "./home-route-visibility";
 import { solusDirectoryAtom } from "../../solus/runtime";
@@ -440,6 +441,7 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     selectedThreadKey,
   });
+  useDisplayedThreadLayout("home", threadListV2Layout, props.visible);
   const { onSelectThread } = props;
   const selectThread = (thread: EnvironmentThreadShell) => {
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });

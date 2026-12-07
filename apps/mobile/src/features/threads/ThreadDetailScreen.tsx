@@ -350,6 +350,7 @@ export interface ThreadDetailScreenProps {
       hasAttachmentsOrContext: boolean,
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: (messageId: MessageId) => void,
+    advance?: boolean,
   ) => Promise<MessageId | null>;
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
   readonly onReconnectEnvironment: () => void;
@@ -1358,6 +1359,7 @@ function ThreadDetailBody(
   const handleSendMessage = async (
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
+    advance?: boolean,
   ) => {
     const scope = threadScope.current.signal;
     const targetThreadKey = selectedThreadKey;
@@ -1424,7 +1426,7 @@ function ThreadDetailBody(
       }
       if ((!hasUserMessage && !wasDraft) || !KeyboardController.isVisible()) return;
       dismissingKeyboard = true;
-    }).catch((error) => {
+    }, advance).catch((error) => {
       discardFailedAnchor();
       throw error;
     });

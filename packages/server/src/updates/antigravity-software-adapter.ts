@@ -18,17 +18,17 @@
  *   WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
  */
 import { access, constants } from 'node:fs/promises'
+import { ANTIGRAVITY_MINIMUM_VERSION, readAntigravityCliVersion, standaloneAntigravity } from './antigravity-path'
 import { z } from 'zod'
 import { compareVersions } from '@solus/contracts/version'
 import { agentExecutables } from '../cli-env'
 import { httpsSource, providerMetadata } from './provider-download'
-import { readExecutableVersion } from './provider-versions'
 import { assertNativePlatform, softwareVersionSchema, type AgentSoftwareAdapter, type ExternalInstallation, type NativeRelease, type SoftwareSourceOptions } from './software-adapter'
 
 export const ANTIGRAVITY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'
 const PACKAGE_PREFIX = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/'
 const EXTERNAL_VERSION_TIMEOUT_MS = 60_000
-export const ANTIGRAVITY_MINIMUM_VERSION = '1.5.1'
+export { ANTIGRAVITY_MINIMUM_VERSION } from './antigravity-path'
 const RUNTIME_VERSION = /^(?:v|agy_acp_server_)?(\d+\.\d+\.\d+)(?![\d.])/
 
 const manifestSchema = z.object({
@@ -77,8 +77,13 @@ export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
   private get arch(): string { return this.options.arch ?? process.arch }
   private get musl(): boolean { return this.options.musl ?? hostUsesMusl() }
 
-  detectInstallation(path: string): ExternalInstallation {
-    return { method: 'external', remediation: `Update agy at ${path} with the installer you used, or install the Solus copy.` }
+  detectInstallation(path: string, realPath: string): ExternalInstallation {
+    const locations = [path, realPath].map((name) => name.replaceAll('\\', '/'))
+    if (locations.some((name) => /\/(Cellar|Caskroom)\//.test(name))) return { method: 'homebrew', remediation: 'Update the Antigravity installation with Homebrew.' }
+    if (locations.some((name) => /\/Microsoft\/WinGet\//i.test(name))) return { method: 'winget', remediation: 'Update the Antigravity installation with WinGet.' }
+    if (locations.some((name) => name.startsWith('/nix/store/'))) return { method: 'external', remediation: 'Update the Antigravity installation with Nix.' }
+    if (standaloneAntigravity(realPath)) return { method: 'standalone', remediation: null }
+    return { method: 'external', remediation: `Update agy at ${path} with the installer you used.` }
   }
 
   async release(): Promise<NativeRelease> {
@@ -89,6 +94,8 @@ export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
     if (!packageMatches(manifest.url, manifest.version, this.platform, this.arch, this.musl)) {
       throw new Error(`The Google Antigravity release for ${this.platform}/${this.arch} names an unexpected download address.`)
     }
+    const refusal = antigravityRuntimeRefusal(manifest.version)
+    if (refusal) throw new Error(refusal)
     const windows = this.platform === 'win32'
     return {
       version: manifest.version,
@@ -103,8 +110,8 @@ export class AntigravitySoftwareAdapter implements AgentSoftwareAdapter {
 export async function antigravityVersion(binary: string): Promise<string | null> {
   const executable = agentExecutables.agy
   const selection = executable.selection
-  if (selection && executable.owns(binary)) return selection.version
-  return readExecutableVersion(binary, undefined, EXTERNAL_VERSION_TIMEOUT_MS)
+  if (selection && executable.binary === binary) return selection.version
+  return readAntigravityCliVersion(binary, EXTERNAL_VERSION_TIMEOUT_MS)
 }
 
 export async function verifyAntigravityPackage(binary: string): Promise<void> {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { hostAccountText } from "@solus/client-core/host-account-text";
   import { accountSearchWords as searchWords } from "./lib/settings-search-data";
@@ -109,7 +110,7 @@
 </SettingsSection>
 
 <SettingsSection {...settingsDefinitions["account.section-hosts"]} visible={isVisible && serversStore.executionServers.length > 0}>
-  {#each serversStore.executionServers as server (server.id)}
+  {#each hostDisplay.rows(serversStore.executionServers, (host) => host.id) as server (server.id)}
     <SettingsRow label={server.label} description={hostAccountText(hosts.get(server.id).account, server.readiness === "ready")} />
   {/each}
 </SettingsSection>

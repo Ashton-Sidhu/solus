@@ -148,6 +148,7 @@ type NewTaskFlowContextValue = {
   readonly activeNewTask: { readonly pendingKey: string | null } | null;
   readonly projectScopes: ReadonlyArray<HomeProjectScope>;
   readonly selectedEnvironmentId: EnvironmentId | null;
+  readonly hasChosenEnvironment: boolean;
   readonly selectedProjectKey: string | null;
   readonly selectedModelKey: string | null;
   readonly workspaceMode: WorkspaceMode;
@@ -904,6 +905,7 @@ export function NewTaskFlowProvider(
   const value = {
     activeNewTask,
     projectScopes,
+    hasChosenEnvironment: stampedProject !== undefined || selectedEnvironmentIdOverride !== null,
     selectedEnvironmentId,
     selectedProjectKey,
     selectedModelKey,

@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { createProject, cloneProject, addLocalProject, addCodebaseFolder, makeCodebase, useProjectHosts, browseProjectFolders } from "../../solus/project-host";
 import { plainCodebaseName } from "@solus/contracts/codebases";
 import { hostPathBaseName } from "@solus/contracts/host-path";
@@ -481,6 +482,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
   const navigation = useNavigation();
   const { environmentOptions, selectedEnvironment, setSelectedEnvironmentId } =
     useSelectedEnvironment(stringParam(props.environmentId) as EnvironmentId | null);
+  const visibleHosts = useHostDisplay().rows(environmentOptions, (host) => host.environmentId);
   const isConnected = canCreateProjectInEnvironment(selectedEnvironment?.connectionState);
   const canCloneProject = isConnected;
   const canCreateProject = isConnected;
@@ -495,11 +497,11 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
     <AddProjectShell title={gt("Add project")}>
       {selectedEnvironment === null ? <EmptyEnvironmentState /> : null}
 
-      {environmentOptions.length > 1 || (selectedEnvironment !== null && !isConnected) ? (
+      {visibleHosts.length > 0 && (environmentOptions.length > 1 || (selectedEnvironment !== null && !isConnected)) ? (
         <>
           <SectionTitle>{gt("Environments")}</SectionTitle>
           <ListSection>
-            {environmentOptions.map((environment, index) => (
+            {visibleHosts.map((environment, index) => (
               <EnvironmentOptionRow
                 key={environment.environmentId}
                 environment={environment}
@@ -864,11 +866,12 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       ? getNewProjectPathPreview(environment.newProjectsRoot, trimmedName)
       : null;
 
+  const visibleHosts = useHostDisplay().rows(environmentOptions, (host) => host.environmentId);
   const showMachines =
-    environmentOptions.length > 1 || (environment === null && environmentOptions.length > 0);
+    visibleHosts.length > 0 && (environmentOptions.length > 1 || environment === null);
   const machineRows = showMachines ? (
     <ListSection>
-      {environmentOptions.map((option, index) => {
+      {visibleHosts.map((option, index) => {
         const selected = option.environmentId === environment?.environmentId;
         return (
           <ListRow

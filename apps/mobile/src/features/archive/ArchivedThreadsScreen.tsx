@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { Button } from "../../components/ui/Button";
 import type {
@@ -47,6 +48,7 @@ function ArchivedThreadsHeader(props: {
   readonly onSearchQueryChange: (query: string) => void;
   readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
 }) {
+  const display = useHostDisplay();
   const navigation = useNavigation();
   const gt = useGT();
   const { width } = useWindowDimensions();
@@ -80,7 +82,7 @@ function ArchivedThreadsHeader(props: {
                   selected: props.selectedEnvironmentId === null,
                   onPress: () => props.onEnvironmentChange(null),
                 },
-                ...props.environments.map((environment) => ({
+                ...display.rows(props.environments, (host) => host.environmentId).map((environment) => ({
                   id: `environment:${environment.environmentId}`,
                   title: environment.label,
                   selected: props.selectedEnvironmentId === environment.environmentId,

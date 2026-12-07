@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -94,6 +95,7 @@ function CodebaseSection(props: {
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const display = useHostDisplay();
   const { codebase, environmentId, hosts } = props;
   const canEdit = useAtomValue(codebaseFolders.update.permissionAtom(environmentId));
   const [isBusy, setIsBusy] = useState(false);
@@ -240,7 +242,7 @@ function CodebaseSection(props: {
       {hosts.length > 1 ? (
         <Menu
           title={gt("Add folder")}
-          actions={hosts.map((host) => ({
+          actions={display.rows(hosts, (host) => host.hostId).map((host) => ({
             id: host.hostId,
             title: host.label,
             attributes: { disabled },

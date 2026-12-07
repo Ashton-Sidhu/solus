@@ -22,7 +22,7 @@
  */
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import { request as httpRequest } from 'node:http'
-import { launchedProcess, type LaunchOptions } from '../../cli-env'
+import { resolveHostAntigravity, launchedProcess, type LaunchOptions } from '../../cli-env'
 import { resolveHomePath } from '../../platform/paths'
 import { AcpConnection, methodNotFound } from '../agents/acp/acp-connection'
 import { ACP_PROTOCOL_VERSION } from '../agents/acp/acp-protocol'
@@ -129,7 +129,8 @@ export async function startEnterpriseSignIn(options: EnterpriseSignInOptions): P
   const env = antigravityEnvironment(options.launch.env, options.profile, auth)
   env.BROWSER = options.browserHelper
   env.PATH = `${options.shimBin}:${env.PATH ?? ''}`
-  const run = launchedProcess({ ...options.launch, env }, ANTIGRAVITY_COMMAND, antigravityArgs(options.profile))
+  const binary = options.launch.user ? null : await resolveHostAntigravity()
+  const run = launchedProcess({ ...options.launch, env }, binary ?? ANTIGRAVITY_COMMAND, antigravityArgs(options.profile))
   const spawn = options.spawnProcess ?? ((file, args, spawnOptions) => nodeSpawn(file, args, { ...spawnOptions, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }))
   const child = spawn(run.file, run.args, { cwd: resolveHomePath(options.profile), env: run.env })
 

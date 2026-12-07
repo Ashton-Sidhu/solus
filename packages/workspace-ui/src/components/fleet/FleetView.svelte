@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { onMount, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { CircleArrowUp, Pause, Plus, Radar, Radio, Search } from "@lucide/svelte";
@@ -39,6 +40,8 @@
   const workspace = getWorkspaceContext();
 
   let view = $state<"map" | "list">("map");
+  let showHidden = $state(false);
+  const hiddenCount = $derived(serversStore.servers.filter((host) => hostDisplay.has("hidden", host.id)).length);
   let colorMode = $state<TileColorMode>("status");
   let query = $state("");
   let pointedId = $state<string | null>(null);
@@ -65,7 +68,8 @@
     }
     return busy;
   });
-  const machines = $derived(fleetStore.machines(busyByHost));
+  const allMachines = $derived(fleetStore.machines(busyByHost));
+  const machines = $derived(hostDisplay.rows(allMachines, (machine) => machine.serverId));
   const byId = $derived(new Map(machines.map((machine) => [machine.serverId, machine])));
   const focusId = $derived(pointedId);
   const focused = $derived(byId.get(focusId ?? "") ?? null);
@@ -73,11 +77,11 @@
   const picked = $derived(machines.filter((machine) => pickedIds.has(machine.serverId)));
 
   const isOwner = (serverId: string) => hosts.get(serverId).me.principal === "local-owner" && hosts.get(serverId).me.may("host.local.reach");
-  const owned = $derived(machines.filter((machine) => (machine.zone === "own" || machine.zone === "device") && machine.state !== "unreachable" && isOwner(machine.serverId)));
+  const owned = $derived(allMachines.filter((machine) => (machine.zone === "own" || machine.zone === "device") && machine.state !== "unreachable" && isOwner(machine.serverId)));
   const ownedIds = $derived(owned.map((machine) => machine.serverId).join("\n"));
   const serverIdByInstallation = $derived(new Map(machines.flatMap((machine) => (machine.installationId ? [[machine.installationId, machine.serverId] as const] : []))));
   const edges = $derived(reachEdges(
-    owned.map((machine) => ({
+    owned.filter((machine) => byId.has(machine.serverId)).map((machine) => ({
       serverId: machine.serverId,
       reached: reachedMachines(reachedMachinesStore.pairingsByServer.get(machine.serverId) ?? null, reachedMachinesStore.introductionsByServer.get(machine.serverId) ?? null, Date.now()),
     })),
@@ -102,7 +106,7 @@
   const matchCount = $derived(machines.filter((machine) => machineMatches(machine, query)).length);
   const foundCount = $derived(discoverStore.found.length);
   const isLive = $derived(view === "map" && isInView && isWindowVisible && !isPaused);
-  const serverIds = $derived(machines.map((machine) => machine.serverId).join("\n"));
+  const serverIds = $derived(allMachines.map((machine) => machine.serverId).join("\n"));
 
   onMount(() => {
     void serversStore.refreshDirectory();
@@ -269,6 +273,12 @@
         {/each}
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
+        {#if hiddenCount}
+          <Button variant="ghost" size="sm" aria-pressed={view === "list" && showHidden} onclick={() => {
+            showHidden = view !== "list" || !showHidden;
+            view = "list";
+          }}>{view === "list" && showHidden ? "Hide hidden hosts" : `Show hidden hosts (${hiddenCount})`}</Button>
+        {/if}
         {#if withUpdate.length}
           <Button variant="ghost" size="sm" onclick={() => fleetStore.updateHosts(withUpdate)}><CircleArrowUp size={14} />Update {withUpdate.length}</Button>
         {/if}
@@ -278,7 +288,7 @@
   </div>
 
   {#if view === "list"}
-    <HostDirectory />
+    <HostDirectory {showHidden} />
   {:else}
     <FleetLoad {machines} onOpen={(serverId) => connectionsNav.open(serverId)} onShowAll={() => (view = "list")} />
 

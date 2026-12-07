@@ -1,3 +1,5 @@
+import { readEnvironmentName, writeEnvironmentName } from '@solus/server/host/environment-name'
+import { machineDisplayName } from '@solus/server/platform/host-display-name'
 import { randomInt } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseFlags } from '@solus/contracts/entrypoint'
@@ -97,9 +99,25 @@ function hostCommandOptions(rest: string[]) {
   return options
 }
 
+function hostNameCommand(name: string | undefined, args: string[]): string {
+  let dir = defaultDataDir()
+  let reset = false
+  parseFlags(args, {
+    '--reset': { set: () => { reset = true } },
+    '--data-dir': { value: (path) => { dir = path } },
+  }, () => new Error('Usage: solus host name [NAME | --reset] [--data-dir PATH]'))
+  if (reset && name !== undefined) throw new Error('Give a name or --reset.')
+  if (reset || name !== undefined) writeEnvironmentName(dir, name ?? null)
+  return readEnvironmentName(dir) ?? machineDisplayName()
+}
+
 export async function runHostCommand(argv: string[], log: (line: string) => void): Promise<void> {
   const [command, ...rest] = argv
   const positional = rest[0] && !rest[0].startsWith('-') ? [rest.shift()!] : []
+  if (command === 'name') {
+    log(hostNameCommand(positional[0], rest))
+    return
+  }
   const options = hostCommandOptions(rest)
   const serverUrl = requireRunningServerUrl(runtimePaths(options.dataDir))
   if (command === 'list') {

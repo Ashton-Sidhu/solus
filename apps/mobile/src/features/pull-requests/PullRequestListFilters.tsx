@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { useAtomValue } from "@effect/atom-react";
 import { sortProjectsByGroupOrder } from "@t3tools/client-runtime/state/project-grouping";
 import type { ScopedProjectRef, SidebarProjectGroupingMode } from "@t3tools/contracts";
@@ -136,6 +137,7 @@ export function usePullRequestListFilters(props: {
   readonly onSearch: (kind: "labels" | "authors") => void;
 }) {
   const { value } = props;
+  const display = useHostDisplay();
   const m = useMessages();
   const projects = useProjectsInSidebarOrder(props.projects);
   const selectedLabels = distinctIgnoringCase(value.filters.labels?.flat() ?? []);
@@ -312,7 +314,7 @@ export function usePullRequestListFilters(props: {
     "environment",
     Object.fromEntries([
       ["", m(msg("All environments"))],
-      ...props.environments.map((environment) => [environment.id, environment.label]),
+      ...display.rows(props.environments, (host) => host.id).map((environment) => [environment.id, environment.label]),
     ]),
     props.environmentId ?? "",
   );

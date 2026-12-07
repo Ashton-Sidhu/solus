@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -77,11 +78,12 @@ function AddOverSshSheet(props: { readonly syncSettings: boolean | null; readonl
 
 function SshAddFields(props: { readonly flow: AddOverSshFlow; readonly disabled: boolean }) {
   const { flow } = props;
+  const display = useHostDisplay();
   const runnerLabel = flow.runner?.label ?? "the host";
   return (
     <>
       <SettingsSection title="Run from">
-        {flow.runners.map((host, index) => (
+        {display.rows(flow.runners, (host) => host.hostId).map((host, index) => (
           <ListChoiceRow
             key={host.hostId}
             label={host.label}

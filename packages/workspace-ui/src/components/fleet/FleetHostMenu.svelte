@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { ArrowUpRight, Bot, CircleArrowUp, Link2, Play, Plus, RefreshCw, RotateCw, Square, Trash2 } from "@lucide/svelte";
   import * as ContextMenu from "../ui/context-menu";
   import type { FleetMachine } from "./lib/fleet-model";
@@ -51,6 +52,8 @@
 >
   <ContextMenu.PointTrigger {x} {y} />
   <ContextMenu.Content class="min-w-44">
+    <ContextMenu.Item onSelect={() => select(() => hostDisplay.toggle("pinned", machine.serverId))}>{hostDisplay.has("pinned", machine.serverId) ? "Unpin host" : "Pin host"}</ContextMenu.Item>
+    <ContextMenu.Item onSelect={() => select(() => hostDisplay.toggle("hidden", machine.serverId))}>Hide host</ContextMenu.Item>
     <ContextMenu.Item onSelect={() => select(onAsk)}>
       <Bot />
       Ask an agent

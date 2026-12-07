@@ -13,6 +13,8 @@ import { createLogger } from '../logger'
 import { reduceCheckState } from './check-state'
 import { downloadProviderFile } from './provider-download'
 import { softwareVersionSchema, type AgentSoftwareAdapter } from './software-adapter'
+import { compareVersions } from '@solus/contracts/version'
+import { compatibleAntigravityPath, probeAntigravityPath, selectAntigravityPath, updateStandaloneAntigravity } from './antigravity-path'
 import { readExecutableVersion } from './provider-versions'
 
 const log = createLogger('updates', 'agent-software.ts')
@@ -59,7 +61,12 @@ export class AgentSoftware extends EventEmitter {
 
   get isUpdating(): boolean { return this.installing !== null }
 
-  refreshInstallation(): void {
+  async refreshInstallation(): Promise<void> {
+    if (this.agent === 'agy') await probeAntigravityPath(this.existingBinary)
+    this.publishInstallation()
+  }
+
+  private publishInstallation(): void {
     this.status.installation = this.discoverInstallation().status
     this.changed()
   }
@@ -74,14 +81,15 @@ export class AgentSoftware extends EventEmitter {
     return this.checking
   }
 
-  install(selection?: 'native' | 'existing'): Promise<void> {
+  install(selection?: 'native' | 'existing', assertTarget?: () => void): Promise<void> {
+    assertTarget?.()
     if (this.installing) {
       if (selection === 'existing') return Promise.reject(new Error('Wait for the current agent update to finish, then change installations.'))
       return this.installReply ?? this.installing
     }
     const staged = Promise.withResolvers<void>()
-    if (this.options.activate) this.operationId = randomUUID()
-    this.installing = this.installOnce(selection, staged.resolve).finally(() => {
+    if (this.options.activate || this.agent === 'agy') this.operationId = randomUUID()
+    this.installing = this.installOnce(selection, staged.resolve, assertTarget).finally(() => {
       this.installing = null
       this.installReply = null
     })
@@ -99,27 +107,41 @@ export class AgentSoftware extends EventEmitter {
 
   private discoverInstallation(): InstallationDiscovery {
     const source = this.adapter.source
-    const path = this.executable.binary ?? this.existingBinary
+    const existing = this.existingBinary
+    const managed = this.executable.binary
+    const path = this.agent === 'agy' ? selectAntigravityPath(existing, managed) : managed ?? existing
     if (!path) return { status: { method: 'absent', managed: false, path: null, canUpdate: true, remediation: null, source, automatic: false } }
     let real: string
     try { real = realpathSync(path) } catch { real = path }
-    if (this.executable.owns(real)) return { status: { method: 'native', managed: true, path, canUpdate: true, remediation: null, source, automatic: this.options.automatic?.() === true && this.options.canCheck?.() !== false, existingPath: this.existingBinary } }
+    if (this.executable.owns(real)) return { status: { method: 'native', managed: true, path, canUpdate: true, remediation: null, source, automatic: this.options.automatic?.() === true && this.options.canCheck?.() !== false, existingPath: this.agent === 'agy' ? null : existing } }
     const { method, remediation, npmPrefix } = this.adapter.detectInstallation(path, real)
-    return { status: { method, managed: false, path, canUpdate: !!npmPrefix, remediation, source: method === 'npm' ? 'npm' : source, automatic: false }, npmPrefix }
+    return {
+      status: {
+        method, managed: false, path, remediation, automatic: false,
+        canUpdate: !!npmPrefix || method === 'standalone',
+        source: method === 'npm' ? 'npm' : source,
+        ...(this.agent === 'agy' && { canSelectManaged: !compatibleAntigravityPath(path) }),
+      },
+      npmPrefix,
+    }
   }
 
   private async checkOnce(): Promise<void> {
+    const previousPath = this.status.installation?.path
     const revision = this.revision
     const previous = this.status.check
     const latestVersion = 'latestVersion' in previous ? previous.latestVersion : null
     this.status.check = { kind: 'checking' }
     try {
+      if (this.agent === 'agy') await probeAntigravityPath(this.existingBinary)
       const { status: installation } = this.discoverInstallation()
       this.status.installation = installation
+      if (installation.path !== previousPath) this.status.installedVersion = null
       this.changed()
       const current = installation.path ? await (this.options.version ?? readExecutableVersion)(installation.path) : null
       if (revision !== this.revision) return
       this.status.installedVersion = current
+      if (!current && installation.path) throw new Error('The selected agent executable is unavailable.')
       if (!current) this.status.check = { kind: 'idle', reason: 'Not installed' }
       else {
         const latest = installation.method === 'npm' ? await this.npmVersion() : (await this.adapter.release()).version
@@ -140,30 +162,85 @@ export class AgentSoftware extends EventEmitter {
     if (this.installing || this.status.check.kind !== 'available' || !installation?.managed || !installation.automatic || this.options.canInstall?.() === false) return
     if (this.now - this.lastAutomaticAttempt < 4 * 60 * 60 * 1000) return
     this.lastAutomaticAttempt = this.now
-    void this.install().catch((error) => { log.warn('provider_auto_update_failed', { agent: this.agent, error: error instanceof Error ? error.message : String(error) }) })
+    void this.install(this.agent === 'agy' ? 'native' : undefined).catch((error) => { log.warn('provider_auto_update_failed', { agent: this.agent, error: error instanceof Error ? error.message : String(error) }) })
   }
 
-  private async installOnce(selection: 'native' | 'existing' | undefined, staged: () => void): Promise<void> {
+  private async installOnce(selection: 'native' | 'existing' | undefined, staged: () => void, assertTarget?: () => void): Promise<void> {
     this.assertInstallAllowed()
+    const previous = this.status.installation
+    if (this.agent === 'agy') await probeAntigravityPath(this.existingBinary)
     const { status: installation, npmPrefix } = this.discoverInstallation()
-    if (!selection && !installation.canUpdate) throw new Error(installation.remediation ?? 'Update this agent with its existing installer on the host.')
+    this.assertSelectionAllowed(installation, previous, selection)
     if (selection === 'existing' && !this.existingBinary) throw new Error('There is no other installation on this host’s PATH.')
     if (selection === 'existing') await this.selectExisting()
-    else if (!selection && npmPrefix && installation.path) {
+    else if (!selection && installation.method === 'standalone' && installation.path) {
+      try { await this.installStandalone(installation.path, assertTarget) }
+      finally {
+        await this.checking
+        await this.check()
+      }
+      return
+    } else if (!selection && npmPrefix && installation.path) {
       try { await this.installNpm(npmPrefix, installation.path, staged) }
       finally {
         await this.checking
         await this.check()
       }
       return
-    } else await this.installNative(staged)
+    } else {
+      const beforeSelect = this.agent === 'agy' ? async () => {
+        await probeAntigravityPath(this.existingBinary)
+        this.assertInstallAllowed()
+        this.assertSelectionAllowed(this.discoverInstallation().status, installation, 'native')
+        assertTarget?.()
+      } : undefined
+      await this.installNative(staged, beforeSelect)
+    }
     await this.checking
     await this.check()
+  }
+
+  private assertSelectionAllowed(installation: ProviderInstallation, previous: ProviderInstallation | undefined, selection?: 'native' | 'existing'): void {
+    if (this.agent === 'agy' && previous && (previous.path !== installation.path || previous.method !== installation.method)) {
+      this.publishInstallation()
+      throw new Error('The Antigravity installation changed. Check for updates again.')
+    }
+    if (!selection && !installation.canUpdate) throw new Error(installation.remediation ?? 'Update this agent with its existing installer on the host.')
+    if (selection === 'native' && installation.canSelectManaged === false) throw new Error('This host already uses a compatible Antigravity CLI on PATH.')
+    if (selection === 'existing' && this.agent === 'agy') throw new Error('Solus selects the compatible Antigravity CLI on PATH automatically.')
   }
 
   private assertInstallAllowed(): void {
     this.options.assertInstallAllowed?.()
     if (this.options.canInstall?.() === false) throw new Error('Agent updates are not allowed on this host now.')
+  }
+
+  private async installStandalone(binary: string, assertTarget?: () => void): Promise<void> {
+    let version: string | null = null
+    let unlock: (() => Promise<void>) | undefined
+    try {
+      const real = realpathSync(binary)
+      await mkdir(this.executable.root, { recursive: true })
+      unlock = await lockInstaller(this.executable.root)
+      this.setOperation('downloading', null)
+      version = (await this.adapter.release()).version
+      this.assertInstallAllowed()
+      const selected = this.discoverInstallation().status
+      if (selected.method !== 'standalone' || selected.path !== binary || realpathSync(binary) !== real) {
+        throw new Error('The Antigravity installation changed. Check for updates again.')
+      }
+      assertTarget?.()
+      await updateStandaloneAntigravity(real)
+      this.setOperation('verifying', version)
+      const installed = await (this.options.version ?? readExecutableVersion)(binary)
+      if (!installed || compareVersions(installed, version) < 0) {
+        throw new Error(`Antigravity reported ${installed ?? 'no version'} after the update. Expected ${version} or newer.`)
+      }
+      this.setOperation('succeeded', installed, `Antigravity ${installed} is ready.`)
+    } catch (error) {
+      this.setOperation('failed', version, error instanceof Error ? error.message : String(error))
+      throw error
+    } finally { await unlock?.() }
   }
 
   private async installNpm(prefix: string, binary: string, staged: () => void): Promise<void> {
@@ -212,7 +289,7 @@ export class AgentSoftware extends EventEmitter {
       const latest = 'latestVersion' in this.status.check ? this.status.check.latestVersion : null
       this.status.check = reduceCheckState(this.status.check, { kind: 'result', current: version, latest: latest ?? version, now: this.now })
     }
-    this.refreshInstallation()
+    this.publishInstallation()
   }
 
   private async selectExisting(): Promise<void> {
@@ -236,7 +313,7 @@ export class AgentSoftware extends EventEmitter {
     } finally { await rm(next, { force: true }) }
   }
 
-  private async installNative(staged: () => void): Promise<void> {
+  private async installNative(staged: () => void, beforeSelect?: () => Promise<void>): Promise<void> {
     const root = this.executable.root
     await mkdir(root, { recursive: true })
     let unlock: (() => Promise<void>) | null = null
@@ -268,6 +345,7 @@ export class AgentSoftware extends EventEmitter {
       const binary = join(packagePath, release.binary)
       if (this.options.verify) await this.options.verify(binary, version)
       else await this.verifyPackage(binary, version)
+      await beforeSelect?.()
       releaseName = `${version}-${randomUUID()}`
       await mkdir(join(root, 'releases'), { recursive: true })
       await rename(packagePath, join(root, 'releases', releaseName))

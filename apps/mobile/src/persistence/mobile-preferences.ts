@@ -1,3 +1,4 @@
+import { readHostDisplay, type HostDisplay } from "@solus/client-core/host-display";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -160,6 +161,7 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
+  readonly hostDisplay?: HostDisplay;
   readonly hostLoadDismissals?: readonly HostLoadDismissal[];
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
@@ -257,6 +259,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
+    hostDisplay?: HostDisplay;
     hostLoadDismissals?: readonly HostLoadDismissal[];
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
@@ -377,6 +380,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       (value): value is string => typeof value === "string",
     );
   }
+  if (parsed.hostDisplay) preferences.hostDisplay = readHostDisplay(parsed.hostDisplay);
   if (Array.isArray(parsed.hostLoadDismissals)) {
     preferences.hostLoadDismissals = readHostLoadDismissals(parsed.hostLoadDismissals);
   }

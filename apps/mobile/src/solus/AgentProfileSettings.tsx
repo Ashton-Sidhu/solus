@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import {
@@ -17,10 +18,12 @@ import { SettingsPage, TextSetting } from "./SettingsPages";
 import { AppText, AppTextInput } from "../components/ui/AppText";
 import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
+import { InstalledMcpServers } from "./InstalledMcpServers";
 import { AtlassianConnection } from "./AtlassianConnection";
 import { useAgentProfile } from "./use-agent-profile";
 
 export function AgentProfileSettings() {
+  const display = useHostDisplay();
   const profile = useAgentProfile();
   const [query, setQuery] = useState("");
   const [address, setAddress] = useState("");
@@ -132,7 +135,7 @@ export function AgentProfileSettings() {
             target="SettingsEnvironments"
           />
         )}
-        {profile.connectedHosts.map((h) => (
+        {display.rows(profile.connectedHosts, (host) => host.hostId).map((h) => (
           <SettingsRow
             key={h.hostId}
             icon={
@@ -190,6 +193,7 @@ export function AgentProfileSettings() {
           />
         ))}
       </SettingsSection>
+      {profile.toolHost && <InstalledMcpServers key={profile.toolHost.hostId} hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       <SettingsSection title="Add a data connection">
         <AppTextInput
           accessibilityLabel="Server address or config"
@@ -240,7 +244,7 @@ export function AgentProfileSettings() {
           }}
         />
       )}
-      {profile.hosts.map((h) => (
+      {display.rows(profile.hosts, (host) => host.hostId).map((h) => (
         <SettingsSection key={h.hostId} title={h.label}>
           <AppText className="px-4 py-3 text-foreground-muted">
             {hostProfileText(h.state.status, h.state.error, (ms) =>

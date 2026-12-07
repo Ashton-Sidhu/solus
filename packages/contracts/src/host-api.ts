@@ -197,6 +197,7 @@ export interface AppSignInRequest {
 }
 
 export interface ConnectionsServerInfo {
+  alwaysOn?: boolean
   accountConnectionsUrl?: string
   host: string
   port: number
@@ -607,6 +608,7 @@ export interface SolusAPI {
   vaultOnePasswordItems(): Promise<OnePasswordItemSummary[]>
   vaultImport(request: VaultImportRequest): Promise<VaultImportResult>
   configGet(): Promise<HostConfigSnapshot>
+  environmentNameSet(name: string | null): Promise<void>
   configUpdate(patch: HostConfigPatch): Promise<HostConfigSnapshot>
   textGenerationSettingsGet(): Promise<TextGenerationSettingsSnapshot>
   otelSettingsGet(): Promise<OtelSettingsSnapshot>

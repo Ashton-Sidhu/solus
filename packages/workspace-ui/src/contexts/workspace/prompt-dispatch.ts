@@ -161,7 +161,7 @@ export class PromptDispatch {
     requestConversationScrollToBottom(tabId)
   }
 
-  promptTab(tabId: string, options: { prompt: string; displayPrompt: string; clientPromptId?: string; delivery?: PromptDelivery; queueAttachments?: QueueAttachment[]; queueAttachmentContext?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; fileAttachmentRefs?: PromptFileRef[]; taskId?: string; goalObjective?: string }): void {
+  promptTab(tabId: string, options: { prompt: string; displayPrompt: string; clientPromptId?: string; delivery?: PromptDelivery; queueAttachments?: QueueAttachment[]; queueAttachmentContext?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; fileAttachmentRefs?: PromptFileRef[]; taskId?: string; goalObjective?: string }, onAccepted?: () => void): void {
     this.workspace.runHosts.followRunningHost(tabId)
     const api = this.workspace.apiFor(tabId)
     const promptSession = this.workspace.sessionFor(tabId)
@@ -205,7 +205,8 @@ export class PromptDispatch {
         const syncFields = this.workspace.runHosts.promptFields(session)
         this.workspace.runHosts.confirm(session.id)
         return api.prompt(ctx, { ...resolved, ...syncFields })
-          .then(() => {
+          .then((result) => {
+            if (onAccepted && (result.disposition === 'started' || result.disposition === 'duplicate')) queueMicrotask(onAccepted)
             if (options.clientPromptId) sendOutbox.remove(outboxServerId, options.clientPromptId)
           })
       })
@@ -359,6 +360,7 @@ export class PromptDispatch {
     projectPath?: string,
     tabId?: string,
     delivery: PromptDelivery = 'steer',
+    onAccepted?: () => void,
   ): boolean {
     const focusedSourceId = this.workspace.focusedSourceId
     if (!tabId && focusedSourceId && this.workspace.drafts.sessionDrafts.has(focusedSourceId)) {
@@ -399,10 +401,10 @@ export class PromptDispatch {
     if (needsHostPreparation(session)) {
       session.currentTurnStartedAt = Date.now()
       session.status = 'connecting'
-      void this.prepareHostDispatchAndSend(targetTabId, prompt, resolvedPath, delivery)
+      void this.prepareHostDispatchAndSend(targetTabId, prompt, resolvedPath, delivery, onAccepted)
       return true
     }
-    return this.dispatchPrompt(targetTabId, session, prompt, resolvedPath, delivery)
+    return this.dispatchPrompt(targetTabId, session, prompt, resolvedPath, delivery, onAccepted)
   }
 
   private dispatchPrompt(
@@ -411,6 +413,7 @@ export class PromptDispatch {
     prompt: string,
     resolvedPath: string,
     asked: PromptDelivery,
+    onAccepted?: () => void,
   ): boolean {
     const isBusy = isSessionBusyStatus(session.status) || !!session.queueHeld || session.outboundPrompts.some((entry) => !!entry.queueId)
     const delivery = deliveryFor(session, asked)
@@ -542,7 +545,7 @@ export class PromptDispatch {
         fileAttachmentRefs: composeFileRefs(sent.attachments, runServerId),
         taskId: promptTaskId,
         goalObjective,
-      })
+      }, isBusy ? undefined : onAccepted)
     }
     const before = this.heldSends.get(session.id)
     if (isUploading || before) this.sendWhenUploaded(targetTabId, session, sent, { clientPromptId, isQueued: isBusy, before }, send)
@@ -636,6 +639,7 @@ export class PromptDispatch {
     prompt: string,
     resolvedPath: string,
     delivery: PromptDelivery,
+    onAccepted?: () => void,
   ): Promise<void> {
     const tab = this.workspace.tabs[tabId]
     const session = this.workspace.sessionFor(tabId)
@@ -676,7 +680,7 @@ export class PromptDispatch {
       if (bailIfStale()) return
       session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: clone ? 'repository' : 'ready' })
       session.status = 'idle'
-      this.dispatchPrompt(tabId, session, prompt, resolvedPath, delivery)
+      this.dispatchPrompt(tabId, session, prompt, resolvedPath, delivery, onAccepted)
     } catch (error) {
       if (superseded()) return
       const message = error instanceof Error ? error.message : String(error)

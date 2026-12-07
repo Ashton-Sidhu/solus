@@ -554,7 +554,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private async connectionFor(handle: RunHandle, request: AgentRunRequest, tools: RunToolAccess | null, sessionState?: AgentRunSessionState): Promise<LiveSession> {
     const conversation = request.conversation ?? { kind: 'start' }
     const resumeId = conversation.kind === 'resume' ? conversation.threadId : null
-    const launch = this.agent.launch(request)
+    const launch = await this.agent.launch(request)
     let live = resumeId ? this.live.get(resumeId) : undefined
     if (live?.turn) throw new Error('This session already has a running turn.')
     const toolsKey = tools ? listedToolNamesKey(enabledAgentTools(request.tools), this.useDeferProxy(request)) : ''
@@ -752,7 +752,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
 
   private async readOfferedModels(seat: TurnSeat | undefined): Promise<void> {
     const report = this.reports.forSeat(seat)
-    const launch = this.agent.launch({ seat })
+    const launch = await this.agent.launch({ seat })
     const memberHome = launch.place && seat?.launch?.user ? seat.launch.env.HOME : undefined
     const cwd = memberHome ?? (launch.place ? await mkdtemp(join(tmpdir(), 'solus-acp-probe-')) : homedir())
     const disposable = cwd !== memberHome && cwd !== homedir()

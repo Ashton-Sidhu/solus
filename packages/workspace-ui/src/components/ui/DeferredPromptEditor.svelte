@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import { dictationInsertion } from "../input/lib/dictation-text";
   import { isPasteAsTextChord, readComposerPaste } from "../input/lib/composer-clipboard";
   import type { SessionReference } from "@solus/contracts/types";
 
@@ -31,7 +32,14 @@
     const paste = readComposerPaste(
       event.clipboardData, field.value, selectionStart, selectionEnd, literal, {},
     );
-    props.onPaste(event, paste);
+    const original = field.value;
+    props.onPaste(event, { ...paste, replaceSelection(text) {
+      if (field !== standIn || field.value !== original || field.readOnly || field.disabled) return false;
+      const insert = dictationInsertion(text, original.slice(0, selectionStart), original.slice(selectionEnd));
+      field.setRangeText(insert, selectionStart, selectionEnd, "end");
+      publishStandIn(field);
+      return true;
+    } });
     if (event.defaultPrevented || !paste.restored) return;
     event.preventDefault();
     field.setRangeText(paste.text, selectionStart, selectionEnd, "end");

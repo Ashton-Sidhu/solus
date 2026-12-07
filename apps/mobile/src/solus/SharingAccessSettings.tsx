@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import { Fragment, useEffect, useState } from "react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ export function SharingAccessSettings({
   const { environments } = useSolusWorkspace();
   const { selectedIds } = useSolusSettingsFilter();
   const [chosen, setChosen] = useState<string | null>(null);
+  const display = useHostDisplay();
   const hosts = sharingAccessHosts(environments);
   const hostId = sharingAccessHost(hosts, {
     chosen,
@@ -38,7 +40,7 @@ export function SharingAccessSettings({
         {hosts.length === 0 ? (
           <Note>Connect to a host to share it.</Note>
         ) : (
-          hosts.map((entry, index) => (
+          display.rows(hosts, (host) => host.id).map((entry, index) => (
             <ListChoiceRow
               key={entry.id}
               label={entry.label}

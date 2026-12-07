@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../../contexts/hosts/host-display.svelte";
   import {
     ArrowDownUp as SortIcon,
     ChevronDown as CaretDownIcon,
@@ -48,7 +49,7 @@
   const offersHosts = $derived(hosts.length > 1 || filters.host !== "any");
   const hostOptions = $derived([
     { value: "any", label: "Any host" },
-    ...hosts.map((host) => ({ value: host.id, label: host.label })),
+    ...hostDisplay.rows(hosts, (host) => host.id).map((host) => ({ value: host.id, label: host.label })),
     ...(filters.host === "any" || hosts.some((host) => host.id === filters.host)
       ? []
       : [{ value: filters.host, label: serversStore.hostFor(filters.host)?.label ?? filters.host }]),

@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -17,6 +18,7 @@ export function ThreadListFilters(props: {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly gutter: number;
 }) {
+  const display = useHostDisplay();
   const gt = useGT();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
@@ -44,7 +46,7 @@ export function ThreadListFilters(props: {
             title: gt("All environments"),
             state: props.selectedEnvironmentId === null ? "on" : "off",
           },
-          ...props.environments.map((environment) => ({
+          ...display.rows(props.environments, (host) => host.environmentId).map((environment) => ({
             id: JSON.stringify(environment.environmentId),
             title: environment.label,
             state:

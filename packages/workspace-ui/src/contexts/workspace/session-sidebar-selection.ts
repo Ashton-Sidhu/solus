@@ -31,3 +31,9 @@ export function nextTaskAfterLeaving<T extends { id: string }>(
     task.id !== currentTaskId && !leavingTaskIds.has(task.id),
   )
 }
+
+export function replySuccessors(rows: readonly { id: string; lifecycle: string }[], sourceId: string): string[] {
+  const index = rows.findIndex((row) => row.id === sourceId)
+  if (index < 0) return []
+  return rows.slice(index + 1).filter((row) => row.lifecycle === 'active').map((row) => row.id)
+}

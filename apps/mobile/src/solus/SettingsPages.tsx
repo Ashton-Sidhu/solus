@@ -1,3 +1,4 @@
+import { useHostDisplay } from "./use-host-display";
 import {
   useCallback,
   useEffect,
@@ -338,6 +339,52 @@ export function SolusAccount() {
   );
 }
 
+function NameSetting(props: { title: string; value: string; initialValue: string; message?: string; save(name: string): Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  function edit() {
+    Dialog.prompt({
+      title: props.title,
+      message: props.message,
+      initialValue: props.initialValue,
+      confirmText: "Save",
+      onConfirm: (input) => {
+        const name = input.trim();
+        if (name === props.initialValue) return;
+        setSaving(true);
+        void props.save(name)
+          .catch((error) => Alert.alert("Could not rename host", error instanceof Error ? error.message : String(error)))
+          .finally(() => setSaving(false));
+      },
+    });
+  }
+  return <SettingsRow label={props.title} value={props.value} icon="pencil" disabled={saving} onPress={edit} />;
+}
+
+function HostNameSettings({ id, connected, label }: { id: string; connected: boolean; label?: string }) {
+  const connection = solus.connections.connection(id);
+  const capabilities = connection?.facts.value("capabilities");
+  return <>
+    {connected && connection && capabilities?.environmentName !== undefined &&
+      connection.facts.value("serverInfo") && solus.connections.may(id, "host.admin") ? (
+      <NameSetting
+        title="Environment name"
+        message="Leave empty to use the machine name."
+        initialValue={capabilities.environmentName ?? ""}
+        value={capabilities.environmentName ?? capabilities.name ?? ""}
+        save={(name) => connection.api.environmentNameSet(name || null)}
+      />
+    ) : null}
+    {label && solus.registry.canRename(id) ? (
+      <NameSetting
+        title={solus.registry.host(id)?.uplink?.kind === "cloud" ? "Organization label" : "Saved host label"}
+        value={label}
+        initialValue={label}
+        save={(name) => solus.registry.rename(id, name)}
+      />
+    ) : null}
+  </>;
+}
+
 export function SolusHostDetail({
   route,
 }: StaticScreenProps<{
@@ -345,12 +392,11 @@ export function SolusHostDetail({
   pairCode?: "new";
 }>) {
   const id = route.params.environmentId;
+  const display = useHostDisplay();
   const nav = useNavigation();
   const directory = useSolusWorkspace();
   const host = directory.hostsById[id];
   const uplink = solus.registry.host(id)?.uplink;
-  const canRename = solus.registry.canRename(id);
-  const [renaming, setRenaming] = useState(false);
   const policies = useHostSettingsPolicies(id);
   const previewTunnelLock = hostLockMessage(policies, "previewTunnelEnabled");
   const updatesLock = updatesLockMessage(policies);
@@ -362,34 +408,14 @@ export function SolusHostDetail({
   useEffect(() => {
     if (isConnected) void solus.hostSettings.load(id);
   }, [id, isConnected]);
-  function renameHost() {
-    if (!host || renaming) return;
-    Dialog.prompt({
-      title: "Rename host",
-      initialValue: host.environmentLabel,
-      confirmText: "Save",
-      onConfirm: (label) => {
-        if (label.trim() === host.environmentLabel) return;
-        setRenaming(true);
-        void solus.registry.rename(id, label)
-          .catch((error) =>
-            Alert.alert("Could not rename host", error instanceof Error ? error.message : String(error)),
-          )
-          .finally(() => setRenaming(false));
-      },
-    });
-  }
   return (
     <SettingsPage title={host?.environmentLabel ?? "Environment"}>
+      <SettingsSection title="On this device">
+        <SettingsSwitchRow label="Pin host" icon="pin" value={display.pinned.includes(id)} onValueChange={() => display.toggle("pinned", id)} />
+        <SettingsSwitchRow label="Hide host" icon="eye.slash" value={display.hidden.includes(id)} onValueChange={() => display.toggle("hidden", id)} />
+      </SettingsSection>
       <SettingsSection title="Connection">
-        {canRename ? (
-          <SettingsRow
-            label={renaming ? "Saving host name…" : "Rename host"}
-            icon="pencil"
-            disabled={renaming}
-            onPress={renameHost}
-          />
-        ) : null}
+        <HostNameSettings id={id} connected={isConnected} label={host?.environmentLabel} />
         <SettingsRow
           label="Reconnect"
           icon="arrow.clockwise"

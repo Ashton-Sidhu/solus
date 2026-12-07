@@ -131,6 +131,7 @@ export interface HostEventMap {
   'device.stateChanged': { state: DeviceState }
   'host.sshProgress': SshAddProgress
   'host.forwardedHostsChanged': { hosts: ForwardedHost[] }
+  'host.environmentNameChanged': Record<string, never>
   'host.listChanged': Record<string, never>
   'host.pairApprovalsChanged': { approvals: PairApprovalRequest[] }
   'device.surfaceRequested': { sessionId: string; devicePreviewId: string; openedBy: 'user' | 'agent' }
@@ -249,6 +250,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'browser.profilesChanged': { owner: 'browser', category: 'snapshot', recovery: 'reload', description: "One person's named browser profiles in a project changed." },
   'host.sshProgress': { owner: 'connections', category: 'targeted', recovery: 'reset', description: 'A step of adding a machine over SSH; the request id names the add.' },
   'host.forwardedHostsChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The forwarded hosts, or the state of a forward, changed; the payload is the whole list.' },
+  'host.environmentNameChanged': { owner: 'connections', category: 'invalidation', recovery: 'reload', description: 'Read the environment name from the host capabilities.' },
   'host.listChanged': { owner: 'connections', category: 'invalidation', recovery: 'reload', description: "The owner's host list changed; read it again." },
   'host.pairApprovalsChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The open approval requests changed; the payload is the whole list.' },
   'device.stateChanged': { owner: 'devices', category: 'snapshot', recovery: 'reload', description: 'Device inventory, helper status, previews or control changed; the payload is the bounded snapshot.' },

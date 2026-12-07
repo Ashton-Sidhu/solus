@@ -199,6 +199,7 @@ export interface ThreadComposerProps {
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
+    advance?: boolean,
   ) => Promise<MessageId | null>;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly canSwitchProvider: boolean;
@@ -236,6 +237,7 @@ const FOLLOW_UP_ACTION_SUBTITLE = {
 function SendActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
+  readonly onSendAndNext?: (() => void) | undefined;
   readonly presentation: ComposerSendPresentation;
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
@@ -253,6 +255,15 @@ function SendActionButton(props: {
       onPress={() => props.onSend()}
     />
   );
+  if (props.onSendAndNext && !props.disabled) {
+    return (
+      <Menu accessibilityLabel={gt("Choose how to send this message")} shouldOpenOnLongPress
+        actions={[{ id: "next", title: gt("Send and open next session") }]}
+        onPressAction={props.onSendAndNext}>
+        {button}
+      </Menu>
+    );
+  }
   if (!presentation.offersFollowUpChoice || presentation.action === null || props.disabled) {
     return button;
   }
@@ -593,9 +604,10 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+  const handleSend = async (followUp?: ActiveTurnComposerAction, advance = false) => {
     if (imageEdit.editorProps) return;
     if (isSubmissionLocked || sendBlockedReason !== null) return;
+    if (advance && nativeImageSubmit.hasPendingImages()) return;
     if (nativeImageSubmit.deferSend(followUp)) return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
@@ -619,7 +631,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         )
       );
     };
-    const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
+    const sent = await settlePromise(() => onSendMessage(followUp, stillSendable, advance));
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
@@ -641,6 +653,11 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     onSubmit: (followUp) => void handleSend(followUp),
   });
 
+  const sendAndNext = !props.isDraft && props.connectionState === "connected" &&
+    !props.activeThreadBusy && !props.redirectsApproval && props.queueCount === 0 &&
+    !props.onResumeQueue && !queuedEdit && !nativeImageSubmit.hasPendingImages()
+    ? () => void handleSend(undefined, true)
+    : undefined;
   const pendingNativeImageCount = nativeImageSubmit.preparingImageCount;
   const compactPendingImageCount = Math.min(compactAttachmentLimit, pendingNativeImageCount);
   const compactOverflow = stripAttachments.length + pendingNativeImageCount - compactAttachmentLimit;
@@ -1132,6 +1149,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                     accessibilityLabel={sendBlockedReason ?? sendLabel}
                     presentation={sendPresentation}
                     disabled={!canSend}
+                    onSendAndNext={sendAndNext}
                     onSend={handleSend}
                   />
                 )}
@@ -1205,6 +1223,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                       accessibilityLabel={sendBlockedReason ?? sendLabel}
                       presentation={sendPresentation}
                       disabled={!canSend}
+                      onSendAndNext={sendAndNext}
                       onSend={handleSend}
                     />
                   ) : null}

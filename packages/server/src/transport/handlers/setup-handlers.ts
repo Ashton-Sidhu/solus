@@ -17,7 +17,7 @@ import type { HostEventPublisher } from '../events/host-event-publisher'
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { COPIED_FILE_MAX_BYTES, COPIED_FILES_MAX_TOTAL_BYTES } from '@solus/contracts/types'
 import type { DispatchCheckoutPathOf, PrepareDispatchCheckout, RepositoryProgress } from '../../execution/sessions/dispatch-repository'
-import { agentExecutables, findOnPath, launchedProcess, launchProcess, warmCliPath } from '../../cli-env'
+import { configuredAntigravityPath, resolveHostAntigravity, agentExecutables, findOnPath, launchedProcess, launchProcess, warmCliPath } from '../../cli-env'
 import { runAsync } from '../../git/exec'
 import { withBareRepositoryGuard } from '../../git/bare-repository-guard'
 import { isGitUsable } from '../../git/git-availability'
@@ -53,6 +53,7 @@ import { DELEGATION_OWNER_CONFIG_KEY, DISPATCH_CLONE_CONFIG_KEY, dispatchCheckou
 import type { CheckoutService } from '../../git/checkout-service'
 import { PARTIAL_CLONE_ARGS, ensureFullHistory } from '../../git/partial-clone'
 import { hostFileManager } from '../../platform/file-manager'
+import { antigravityBinaryOverride } from '../../updates/antigravity-update-status'
 import type { AgentSoftware } from '../../updates/agent-software'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
@@ -188,6 +189,7 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
 
 export function whichAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
+  if (bin === 'agy') return resolveHostAntigravity()
   if (!bin) return Promise.resolve(null)
   const setupAgent = setupAgentSchema.safeParse(bin)
   const managed = setupAgent.success ? agentExecutables[setupAgent.data].binary : null
@@ -302,7 +304,13 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     if (!seats) return deps
     const seat = seatFor(ctx.actor)
     const connected = async (provider: SeatProvider) => (await seats.status(seat, provider)).state === 'connected'
-    return { ...deps, hasClaudeAuth: () => connected('claude-code'), hasCodexAuth: () => connected('codex'), hasAntigravityAuth: () => connected('antigravity') }
+    const resolveAgentBinary = async (provider: AgentId) => {
+      const override = provider === 'antigravity' ? antigravityBinaryOverride(ctx.actor) : null
+      if (!override) return (deps.resolveAgentBinary ?? whichAgentBinary)(provider)
+      const env = currentIdentity().launchOptionsSync().env
+      return configuredAntigravityPath(override, env.HOME ?? env.USERPROFILE, env.PATH ?? await warmCliPath())
+    }
+    return { ...deps, resolveAgentBinary, hasClaudeAuth: () => connected('claude-code'), hasCodexAuth: () => connected('codex'), hasAntigravityAuth: () => connected('antigravity') }
   }
   const activeSteps = new Set<SetupStreamStep>()
   let lastFailedCloneDestination: string | null = null
@@ -345,7 +353,9 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
         emitLog({ step, line: selectedInstallation === 'existing'
           ? `Selecting the existing ${setupAgent} installation on this host.`
           : `Preparing the ${setupAgent} installation on this host.` })
-        await software.install(selectedInstallation)
+        await software.install(selectedInstallation, setupAgent === 'agy' ? () => {
+          if (antigravityBinaryOverride(ctx.actor)) throw new Error('Update the custom Antigravity binary with its installer.')
+        } : undefined)
         emitStatus({ step, status: 'done' })
         const operation = software.status?.update
         return { step, status: 'done' as const, ...(isProviderUpdateActive(operation) && { providerUpdate: operation }) }

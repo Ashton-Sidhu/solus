@@ -7,6 +7,7 @@ export const MAX_TELEMETRY_COMMAND_LENGTH = 200
 export const MAX_TELEMETRY_HISTORY_POINTS = 150
 
 export interface HostResources {
+  alwaysOn?: boolean
   sampledAt: number
   cpuUtilization: number | null
   cpuCount: number

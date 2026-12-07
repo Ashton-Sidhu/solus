@@ -59,6 +59,7 @@ export const DEFAULT_DESKTOP_SERVER_PORT = 3001
 export type FileManagerKind = 'finder' | 'file-explorer' | 'files'
 
 export interface HostCapabilities {
+  environmentName?: string | null
   checkoutStatus?: boolean
   version?: string
   name?: string

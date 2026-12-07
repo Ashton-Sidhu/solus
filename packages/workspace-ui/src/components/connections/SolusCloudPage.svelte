@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { onMount } from "svelte";
   import { Plus, X } from "@lucide/svelte";
   import { accountStore, getWorkspaceContext, managedHostsStore, serversStore } from "../../contexts";
@@ -164,7 +165,7 @@
             {/if}
           {/snippet}
 
-          {#each cloudHosts as host (host.id)}
+          {#each hostDisplay.rows(cloudHosts, (host) => host.id) as host (host.id)}
             {@const hostStartSteps = startStepsFor(host)}
             <SettingsRow label={host.label} description={hostStatus(host)} bodyVisible={!!hostStartSteps}>
               {#snippet control()}

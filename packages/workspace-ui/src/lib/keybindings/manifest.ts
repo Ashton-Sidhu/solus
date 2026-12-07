@@ -67,6 +67,7 @@ export const KEYBINDINGS = {
   'orb.sync':                 { combo: { alt: true, shift: true, code: 'Period' },        scope: 'global',             label: 'Sync (pull)',              group: 'General' },
   'orb.pin':                  { combo: { alt: true, shift: true, code: 'KeyX' },          scope: 'global',             label: 'Pin / unpin session',      group: 'General' },
 
+  'composer.send-and-next':       { combo: { mod: true, code: 'Enter' },                   scope: 'composer',           label: 'Send and open next session', group: 'Compose' },
   'conversation.scroll-top':      { combo: { alt: true, code: 'KeyH' },                   scope: 'global',             label: 'Scroll to first message',  group: 'Conversation' },
   'conversation.scroll-bottom':   { combo: { alt: true, code: 'KeyE' },                   scope: 'global',             label: 'Scroll to bottom',         group: 'Conversation' },
   'conversation.find':            { combo: { mod: true, code: 'KeyF' }, web: { alt: true, shift: true, code: 'KeyF' }, scope: 'global', label: 'Find in conversation',     group: 'Conversation' },

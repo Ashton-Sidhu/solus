@@ -96,7 +96,8 @@ export class Host {
     this.#subscribeCatalog()
     const saved = hostCatalog.find(this.id) ?? hostCatalog.workspaceFor(this.id)
       ?? (this.presence === 'present' ? serverConnections.connectionFor(this.id)?.target : undefined)
-    return hostName(saved, this.capabilityRecord?.name)
+    const capabilities = this.capabilityRecord
+    return hostName(saved, capabilities?.name, capabilities?.environmentName)
   }
 
   get capabilities(): HostFact<HostCapabilities> { return this.#read('capabilities') }

@@ -433,6 +433,7 @@ export const RPC_INVOKE_METHODS = [
   'vaultImport',
   'configGet',
   'configUpdate',
+  'environmentNameSet',
 
   'textGenerationSettingsGet',
   'otelSettingsGet',

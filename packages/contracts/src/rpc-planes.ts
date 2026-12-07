@@ -349,6 +349,7 @@ export const RPC_PLANES = {
   vaultImport: 'execution',
   configGet: 'collaboration',
   configUpdate: 'collaboration',
+  environmentNameSet: 'collaboration',
   textGenerationSettingsGet: 'collaboration',
   otelSettingsGet: 'collaboration',
   discoverServers: 'collaboration',

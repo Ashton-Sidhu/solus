@@ -31,7 +31,7 @@ import { z } from 'zod'
 const log = createLogger('main', 'connections-handlers')
 
 export interface ConnectionsDeps {
-  getServerInfo(): Pick<ConnectionsServerInfo, 'host' | 'port' | 'allowLan' | 'remoteAccess' | 'requireAuth' | 'trustLocalNetwork' | 'hostKind' | 'roles'>
+  getServerInfo(): Pick<ConnectionsServerInfo, 'host' | 'port' | 'allowLan' | 'remoteAccess' | 'requireAuth' | 'trustLocalNetwork' | 'hostKind' | 'roles' | 'alwaysOn'>
   getActiveSessions(): ActiveConnectionSession[]
   discoverServers(): Promise<DiscoveredServer[]>
   setRemoteAccess(remoteAccess: RemoteAccessMode): Promise<{ remoteAccess: RemoteAccessMode; host: string; port: number; allowLan: boolean; requireAuth: boolean }>

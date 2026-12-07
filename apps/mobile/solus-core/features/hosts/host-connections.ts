@@ -151,7 +151,8 @@ export class HostConnections {
   }
 
   nameOf(hostId: string): string | undefined {
-    return hostName(this.deps.registry.host(hostId), this.connections.get(hostId)?.facts.value('capabilities')?.name)
+    const capabilities = this.connections.get(hostId)?.facts.value('capabilities')
+    return hostName(this.deps.registry.host(hostId), capabilities?.name, capabilities?.environmentName)
   }
 
   connection(hostId: string): HostConnection | null {

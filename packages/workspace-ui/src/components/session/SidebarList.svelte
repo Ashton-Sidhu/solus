@@ -22,7 +22,8 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { getSessionSidebarStore } from "../../contexts";
+  import { onMount, tick } from "svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import DraftRow from "./DraftRow.svelte";
   import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
@@ -58,6 +59,12 @@
   }: Props = $props();
 
   let treeEl: HTMLDivElement | undefined = $state();
+  const sidebar = getSessionSidebarStore();
+  onMount(() => {
+    const rows = () => items.flatMap((item) => item.kind === "session" ? [item.session] : []);
+    sidebar.displayedRows = rows;
+    return () => { if (sidebar.displayedRows === rows) sidebar.displayedRows = undefined; };
+  });
   const list = $derived(groupSidebarListItems(items));
 
   async function toggleCompletedShelf() {

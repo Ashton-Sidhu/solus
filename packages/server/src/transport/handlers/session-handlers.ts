@@ -34,7 +34,7 @@ import { forkSessionFromResponse, mayFork, responseForkStart } from '../../execu
 import { sessionReadsFor } from './session-reads'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { AGENT_BIN } from '@solus/contracts/types'
-import { agentExecutables, findOnPath, launchProcess, warmCliPath } from '../../cli-env'
+import { configuredAntigravityPath, resolveHostAntigravity, agentExecutables, findOnPath, launchProcess, warmCliPath } from '../../cli-env'
 import { seatMetadata, type CatalogSeats } from '../../execution/agents/reported-models'
 import { antigravityRuntimeRefusal } from '../../updates/antigravity-software-adapter'
 import { createLogger } from '../../logger'
@@ -165,6 +165,7 @@ async function probeAgentBinary(agentId: AgentId): Promise<string | null> {
 
 async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
+  if (bin === 'agy') return resolveHostAntigravity()
   if (bin === 'claude' || bin === 'codex') {
     const selected = findOnPath(bin, await warmCliPath())
     if (selected) {
@@ -222,13 +223,20 @@ export async function enrichAgentMetadata(hostMetadata: AgentMetadata, runtime: 
     const snapshot = privateProviderInstances().snapshot(personKey)
     const cliPath = await warmCliPath()
     const home = scope?.identity.launchOptionsSync().env.HOME
+    let activeBinary = binaryPath
     const instances = snapshot.instances.filter((instance) => instance.provider === provider).map((instance) => {
       const path = instance.binaryPath.startsWith('~/') && home ? join(home, instance.binaryPath.slice(2)) : instance.binaryPath
-      const customBinary = path ? isAbsolute(path) ? existsSync(path) ? path : null : findOnPath(path, cliPath) : binaryPath
+      let customBinary = binaryPath
+      if (path && instance.provider === 'antigravity') {
+        activeBinary = configuredAntigravityPath(path, home, cliPath)
+        customBinary = activeBinary
+      } else if (path) {
+        customBinary = isAbsolute(path) ? existsSync(path) ? path : null : findOnPath(path, cliPath)
+      }
       const { id, provider, displayName, enabled, customModels, hiddenModels, favoriteModels, modelOrder, modelGroups } = instance
       return { id, provider, displayName, enabled, customModels, hiddenModels, favoriteModels, modelOrder, modelGroups, binaryAvailable: !!customBinary }
     })
-    return agentForProject({ ...metadata, binaryPath: binaryPath ?? undefined, needsConnection, instancePreferences: { selected: snapshot.selected[provider] ?? provider, instances, projects: snapshot.projects } })
+    return agentForProject({ ...metadata, runtimeRefusal: activeBinary === binaryPath ? metadata.runtimeRefusal : managedRuntimeRefusal(provider, activeBinary) ?? undefined, binaryPath: activeBinary ?? undefined, needsConnection, instancePreferences: { selected: snapshot.selected[provider] ?? provider, instances, projects: snapshot.projects } })
   }
   return {
     ...metadata,

@@ -100,6 +100,7 @@
     hostLabel: (row: TurnRow) => string;
     showUser?: boolean;
     hostChoices?: TurnHostChoice[];
+    hostFilterLabel?: string;
     hostFilter?: string | null;
     onHostFilterChange?: (hostId: string | null | undefined) => void;
     userChoices?: TurnUserChoice[];
@@ -136,6 +137,7 @@
     hostLabel,
     showUser = false,
     hostChoices = [],
+    hostFilterLabel,
     hostFilter,
     onHostFilterChange,
     userChoices = [],
@@ -423,7 +425,7 @@
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
         <InsightsPill {...props} class="max-w-48" aria-label="Filter by host">
-          <span class="truncate">{activeHost?.label ?? "All hosts"}</span>
+          <span class="truncate">{activeHost?.label ?? hostFilterLabel ?? "All hosts"}</span>
           <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
         </InsightsPill>
       {/snippet}
@@ -642,7 +644,7 @@
     {#if pullError}
       <span class="shrink-0 text-insights-chrome text-muted-foreground" title={pullError}>Other hosts unavailable</span>
     {/if}
-    {#if hostChoices.length > 1 && onHostFilterChange}
+    {#if (hostChoices.length > 1 || hostFilter !== undefined) && onHostFilterChange}
       {@render hostMenu(onHostFilterChange)}
     {/if}
     {#if onUserFilterChange && (userChoices.length > 0 || activeUser)}

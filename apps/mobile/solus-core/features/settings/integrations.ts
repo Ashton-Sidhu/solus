@@ -242,11 +242,12 @@ export class InstalledIntegration extends IntegrationSignIn {
   }
 
   status(connections: ConnectionListState): InstalledStatus {
-    if (!this.needsConnection) return { text: 'Ready', tone: 'muted', action: null }
+    if (this.integration.usesHostCredentials) return { text: 'Host environment', tone: 'muted', action: null }
+    if (!this.needsConnection) return { text: 'No sign-in', tone: 'muted', action: null }
     if (connections.kind === 'loading') return { text: 'Checking connection…', tone: 'muted', action: null }
     if (connections.kind !== 'loaded') return { text: 'Connection unknown', tone: 'muted', action: null }
     const connection = connections.byIntegration.get(this.integrationId)
-    if (this.integration.auth.kind === 'env') return commandValuesStatus(connection)
+    if (this.valueNames.length) return commandValuesStatus(connection)
     if (connection?.status === 'connected') {
       const label = connection.label ?? connection.info?.displayName ?? connection.info?.email ?? null
       if (connection.source === 'cloud') return { text: 'Connected to your Solus account', tone: 'muted', action: null }

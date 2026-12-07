@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
 import { useAtomValue } from "@effect/atom-react";
 import { continuePickerRows } from "@solus-mobile/features/conversation/lib/session-continuation";
@@ -69,6 +70,7 @@ import { environmentStatusText } from "../connection/environmentStatusText";
 const BRANCH_SEARCH_DEBOUNCE_MS = 150;
 
 function EnvironmentPickerRow(props: {
+  pin: { pinned: boolean; toggle: () => void };
   environment: ReturnType<typeof useSolusWorkspace>["environments"][number];
   environmentId: EnvironmentId;
   title: string;
@@ -96,6 +98,7 @@ function EnvironmentPickerRow(props: {
 function PickerRow(props: {
   title: string;
   detail: string | null;
+  pin?: { pinned: boolean; toggle: () => void };
   connection?: { phase: ReturnType<typeof useSolusWorkspace>["environments"][number]["connectionState"]; error: string | null | undefined; environmentId: EnvironmentId };
   selected: boolean;
   disabled: boolean;
@@ -139,6 +142,11 @@ function PickerRow(props: {
             <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" />
           ) : null}
         </Pressable>
+        {props.pin && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${props.pin.pinned ? "Unpin" : "Pin"} ${props.title}`} onPress={props.pin.toggle} className="min-h-11 min-w-11 items-center justify-center">
+            <SymbolView name={props.pin.pinned ? "pin.slash" : "pin"} size={16} tintColorClassName="accent-icon" />
+          </Pressable>
+        )}
         {connection ? (
         <Pressable
           accessibilityRole="button"
@@ -239,12 +247,13 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
   const targets = useEnvironmentQuery(continuationTargetsQuery({ environmentId: EnvironmentId.make(environmentId), input: threadId }));
   const [starting, setStarting] = useState<string | null>(null);
   const current = directory.environments.find((environment) => environment.environmentId === environmentId);
-  const rows = continuePickerRows(
+  const display = useHostDisplay();
+  const rows = display.rows(continuePickerRows(
     { hostId: environmentId, label: current?.environmentLabel ?? gt("This host") },
     targets.data?.targets ?? [],
     block,
     starting,
-  );
+  ), (host) => host.hostId);
   const stayingNote = stayingChangedFilesText(targets.data?.stayingChangedFiles ?? 0, gt);
   const choose = async (hostId: string) => {
     if (!store) return;
@@ -283,6 +292,7 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
               {rows.map((row, index) => (
                 <PickerRow
                   key={row.hostId}
+                  pin={{ pinned: display.pinned.includes(row.hostId), toggle: () => display.toggle("pinned", row.hostId) }}
                   title={row.label}
                   detail={row.reason}
                   selected={row.isCurrent}
@@ -293,7 +303,7 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
               ))}
             </PickerSurface>
           )}
-          {targets.data !== null && rows.length === 1 ? (
+          {targets.data !== null && !rows.some((row) => !row.isCurrent) ? (
             <Text className="pt-3 text-sm text-foreground-muted">{gt("No other host")}</Text>
           ) : null}
           {targets.data !== null && stayingNote ? (
@@ -310,6 +320,8 @@ function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentPa
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const directory = useSolusWorkspace();
+  const display = useHostDisplay();
+  const visible = display.rows(directory.environments, (host) => host.environmentId);
   const selectDetail = useSelectWorkspaceDetail();
   const insets = useSafeAreaInsets();
   return (
@@ -325,13 +337,17 @@ function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentPa
           }}
           showsVerticalScrollIndicator={false}
         >
+          {visible.length === 0 && directory.environments.length > 0 && (
+            <Text className="text-sm text-foreground-muted">{gt("Hosts are hidden. Show them in Settings → Environments.")}</Text>
+          )}
           <PickerSurface>
-            {directory.environments.map((environment, index) => (
+            {visible.map((environment, index) => (
               <EnvironmentPickerRow
                 key={String(environment.environmentId)}
+                pin={{ pinned: display.pinned.includes(environment.environmentId), toggle: () => display.toggle("pinned", environment.environmentId) }}
                 environment={environment}
                 environmentId={environment.environmentId}
-                isLast={index === directory.environments.length - 1}
+                isLast={index === visible.length - 1}
                 disabled={
                   environment.connectionState !== "connected" ||
                   flow.switchingToEnvironmentId !== null

@@ -5,9 +5,11 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, isDngFile, videoMimeType } from '@solus/contracts/media-types'
 import { z } from 'zod'
 
+export class AttachmentEligibilityError extends Error {}
+
 function assertUploadSize(size: number): void {
   if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new Error('Attachments can be up to 10 MB each.')
+    throw new AttachmentEligibilityError('Attachments can be up to 10 MB each.')
   }
 }
 
@@ -17,15 +19,15 @@ export function attachmentUploadRoute(
 ): 'rpc' | 'stream' {
   const { isVideo } = attachmentKind(file)
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
-    throw new Error(`Videos can be up to ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB.`)
+    throw new AttachmentEligibilityError(`Videos can be up to ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB.`)
   }
   if (!isVideo && file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new Error('Files other than videos can be up to 10 MB.')
+    throw new AttachmentEligibilityError('Files other than videos can be up to 10 MB.')
   }
   if (!isVideo) return 'rpc'
   if (capabilities.attachStreamUpload === true) return 'stream'
   if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new Error('Update the host to attach videos larger than 10 MB.')
+    throw new AttachmentEligibilityError('Update the host to attach videos larger than 10 MB.')
   }
   return 'rpc'
 }

@@ -63,7 +63,8 @@ import type { PrChecksStore } from '../prs/pr-checks.store.svelte'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { checksPresentation } from '../../components/prs/lib/checks'
 import type { Via } from '@solus/contracts/analytics-events'
-import { nextOpenSidebarTabAfterClose } from './session-sidebar-selection'
+import { requestInputFocus } from '../../lib/inputFocus'
+import { replySuccessors, nextOpenSidebarTabAfterClose } from './session-sidebar-selection'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostReadiness } from '@solus/client-core/host-readiness'
 import { hostKey } from '@solus/client-core/host-key'
@@ -1186,8 +1187,31 @@ export class SessionSidebarStore {
     else await this.openListedSession(task)
   }
 
+  displayedRows?: () => readonly SidebarSession[]
+
+  private navigationRows = $derived([...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows])
+
+  afterAcceptedReply(tabId: string): () => void {
+    const source = this.session.sessionFor(tabId)
+    const rowId = this.rowForTab(tabId)?.id ?? ''
+    const ids = replySuccessors(this.displayedRows?.() ?? this.navigationRows, this.nestedParentRowIds.get(rowId) ?? rowId)
+    return () => {
+      if (!source || this.session.sessionFor(tabId) !== source || this.session.focusedSourceId !== tabId) return
+      const active = new Map((this.displayedRows?.() ?? this.navigationRows).filter((row) => row.lifecycle === 'active').map((row) => [row.id, row]))
+      for (const id of ids) {
+        const row = active.get(id)
+        if (row) {
+          void this.selectTask(row).then(() => requestInputFocus())
+          return
+        }
+      }
+      this.session.drafts.openSessionDraft({ freshTask: true, sourceId: tabId, via: 'keybinding' })
+      requestInputFocus()
+    }
+  }
+
   async selectAdjacentRow(delta: 1 | -1): Promise<void> {
-    const rows = [...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows]
+    const rows = this.navigationRows
     if (!rows.length) return
     const index = rows.findIndex((row) => row.id === this.onScreenRowId)
     const next = index === -1

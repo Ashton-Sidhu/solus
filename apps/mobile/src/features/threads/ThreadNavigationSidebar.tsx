@@ -1,3 +1,4 @@
+import { useHostDisplay } from "../../solus/use-host-display";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
 import { isWorkspaceCatalogPending } from "../../state/workspaceModel";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
@@ -49,7 +50,7 @@ import { useSidebarRowThreadKey } from "./useSidebarRowThreadKey";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { useThreadListSearchMatches } from "./useThreadListSearchMatches";
-import { useHomeListOptions } from "../home/home-list-options";
+import { useDisplayedThreadLayout, useHomeListOptions } from "../home/home-list-options";
 import {
   buildHomeListFilterMenuItems,
   homeListFilterEnvironments,
@@ -165,6 +166,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { confirmDeletePendingTask } = usePendingTaskListActions((params) =>
     selectDetail({ name: "Thread", params }),
   );
+  const display = useHostDisplay();
   const environments = homeListFilterEnvironments(workspaceEnvironments);
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
@@ -299,6 +301,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     selectedThreadKey,
   });
+  useDisplayedThreadLayout("sidebar", threadListV2Layout, props.visible);
   const listItems: readonly SidebarListItem[] =
     settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
       ? [
@@ -546,7 +549,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
         items: buildHomeListFilterMenuItems(
           {
-            environments,
+            environments: display.rows(environments, (host) => host.environmentId),
             projects: projectFilterOptions,
             selectedEnvironmentId: options.selectedEnvironmentId,
             selectedProjectKey,
