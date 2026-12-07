@@ -319,8 +319,8 @@ function useCall<T>(callName: string, input: object): QueryState<T> {
 }
 
 type Operations<App> = App extends { operations: infer Declared } ? Declared : never
-type NameOf<App, Kind extends 'query' | 'mutation'> = { [Name in keyof Operations<App>]: Operations<App>[Name] extends { kind: Kind } ? Name : never }[keyof Operations<App>] & string
-type InputOf<App, Name extends keyof Operations<App>> = Operations<App>[Name] extends { readonly inputType?: infer Input } ? Input : never
+export type NameOf<App, Kind extends 'query' | 'mutation'> = { [Name in keyof Operations<App>]: Operations<App>[Name] extends { kind: Kind } ? Name : never }[keyof Operations<App>] & string
+export type InputOf<App, Name extends keyof Operations<App>> = Operations<App>[Name] extends { readonly inputType?: infer Input } ? Input : never
 type OutputOf<App, Name extends keyof Operations<App>> = Operations<App>[Name] extends { readonly outputType?: infer Output } ? Output : never
 type ConfigOf<App> = App extends { config?: infer Declared } ? { readonly [Name in keyof NonNullable<Declared>]: NonNullable<Declared>[Name] extends { type: 'model' } ? string : NonNullable<Declared>[Name] extends { default: infer Value } ? Value : never } : never
 

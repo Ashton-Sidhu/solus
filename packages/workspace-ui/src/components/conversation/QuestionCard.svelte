@@ -318,13 +318,13 @@
             {#each trail as entry (entry.index)}
               <button
                 type="button"
-                class="trail-row flex w-full items-baseline gap-2 text-left text-transcript-meta text-(--muted-foreground)"
+                class="trail-row flex w-full items-baseline gap-2 overflow-hidden text-left text-transcript-meta text-(--muted-foreground)"
                 disabled={closed}
                 onclick={() => goTo(entry.index)}
               >
-                <CheckIcon size={11} class="trail-check self-center {entry.answer ? '' : 'invisible'}" />
+                <CheckIcon size={11} class="trail-check shrink-0 self-center {entry.answer ? '' : 'invisible'}" />
                 <span class="min-w-0 truncate">{entry.question.question}</span>
-                <span class="shrink-0 {entry.answer ? 'text-(--solus-text-secondary)' : 'italic'}">{entry.answer || "Skipped"}</span>
+                <span class="min-w-0 truncate {entry.answer ? 'text-(--solus-text-secondary)' : 'italic'}">{entry.answer || "Skipped"}</span>
               </button>
             {/each}
             <div class="interrupt-divider my-2" aria-hidden="true"></div>
@@ -351,13 +351,13 @@
         </div>
 
         {#if hasOptions}
-          <div class="-mx-2 flex flex-col gap-0.5" role={currentQuestion.multiSelect ? "group" : "radiogroup"}>
+          <div class="flex flex-col gap-1.5" role={currentQuestion.multiSelect ? "group" : "radiogroup"}>
             {#each currentQuestion.options as opt, i (opt.label)}
               {@const selected = isSelected(currentQuestion, opt.label)}
               {@const label = optionLabelParts(opt.label)}
               <button
                 type="button"
-                class="option-row flex items-start gap-2.5 px-2 py-1.5 text-left"
+                class="option-row interrupt-choice flex items-start gap-3 px-3 py-2.5 text-left"
                 class:is-selected={selected}
                 role={currentQuestion.multiSelect ? "checkbox" : "radio"}
                 aria-checked={selected}
@@ -373,7 +373,7 @@
                   {#if currentQuestion.multiSelect}<CheckIcon size={10} strokeWidth={3} />{/if}
                 </span>
                 <span class="flex min-w-0 flex-1 flex-col gap-px">
-                  <span class="option-label text-xs leading-relaxed">
+                  <span class="option-label text-sm leading-5 font-medium">
                     {#each inlineCodeParts(label.text) as part, p (p)}
                       {#if part.code}<code class="option-code">{part.text}</code
                         >{:else}{part.text}{/if}
@@ -382,7 +382,7 @@
                       >{/if}
                   </span>
                   {#if opt.description}
-                    <span class="text-[0.6875rem] leading-relaxed text-pretty text-(--muted-foreground)">
+                    <span class="text-[0.8125rem] leading-[1.1875rem] text-pretty text-(--solus-text-secondary)">
                       {#each inlineCodeParts(opt.description) as part, p (p)}
                         {#if part.code}<code class="option-code">{part.text}</code
                           >{:else}{part.text}{/if}
@@ -390,7 +390,7 @@
                     </span>
                   {/if}
                 </span>
-                <span class="interrupt-key option-index mt-0.5 shrink-0">{i + 1}</span>
+                <span class="option-index shrink-0 pointer-coarse:hidden">{i + 1}</span>
               </button>
             {/each}
           </div>
@@ -426,8 +426,8 @@
         {/if}
 
         {#if canDrive && !request.expired}
-          <div class="answer-row flex items-start gap-2 py-1.5 pr-2 pl-1.5 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
-            <span class="answer-mark" aria-hidden="true"><WriteIcon size={12} /></span>
+          <div class="answer-row flex items-start gap-3 py-2.5 pr-3 pl-3 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
+            <span class="answer-mark" aria-hidden="true"><WriteIcon size={16} /></span>
             <Textarea
               bind:ref={answerField}
               name="question-answer"
@@ -437,7 +437,7 @@
               disabled={closed}
               rows={1}
               mic
-              class="max-h-[7.5rem] min-h-0 mr-8 rounded-none border-0 bg-transparent p-0 text-xs leading-relaxed! font-normal shadow-none placeholder:leading-relaxed! focus-visible:ring-0 dark:bg-transparent"
+              class="max-h-[7.5rem] min-h-0 mr-8 rounded-none border-0 bg-transparent p-0 text-sm leading-5! font-normal shadow-none placeholder:leading-relaxed! focus-visible:ring-0 dark:bg-transparent"
               oninput={(e) => {
                 (request.remarks ??= {})[questionKey(currentQuestion)] = (e.target as HTMLTextAreaElement).value;
               }}
@@ -478,7 +478,7 @@
             {/if}
           </div>
           {#if canAttach && (files.length || isUploading || attachmentError)}
-            <div class="flex flex-wrap items-center gap-1.5 pl-7.5">
+            <div class="flex flex-wrap items-center gap-1.5 pl-10">
               {#each files as file, index}
                 <span class="flex max-w-[11.25rem] items-center gap-1 rounded-[0.625rem] bg-[color-mix(in_oklch,var(--foreground)_5%,transparent)] py-0.5 pr-1 pl-2 text-xs text-(--solus-text-secondary)">
                   <span class="min-w-0 truncate">{file.name}</span>
@@ -571,67 +571,46 @@
 
   .option-note {
     margin-left: 0.375rem;
-    font-size: 0.6875rem;
     font-weight: 400;
     color: var(--muted-foreground);
   }
 
-  .option-row {
-    border: none;
-    border-radius: 0.5rem;
-    background: transparent;
-    cursor: pointer;
-  }
-  .option-row:focus-visible {
-    outline: 0.125rem solid var(--solus-tx-focus-ring);
-    outline-offset: 0.125rem;
-  }
-  .option-row:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
   .option-label {
-    color: var(--solus-text-secondary);
-    transition: color var(--duration-quick) var(--ease-premium);
-  }
-  .option-row:hover:not(:disabled) .option-label,
-  .option-row.is-selected .option-label {
     color: var(--solus-text-primary);
   }
 
   .option-mark {
     position: relative;
     display: inline-flex;
-    width: 1rem;
-    height: 1rem;
-    margin-top: 0.1094rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-top: 0.0625rem;
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
     border-radius: 9999px;
     background: var(--solus-tx-card-bg);
-    box-shadow: inset 0 0 0 0.09375rem color-mix(in oklch, var(--foreground) 22%, transparent);
-    color: var(--primary-foreground);
+    box-shadow: inset 0 0 0 0.09375rem color-mix(in oklch, var(--foreground) 28%, transparent);
+    color: var(--background);
     transition:
       background var(--duration-quick) var(--ease-premium),
       box-shadow var(--duration-quick) var(--ease-premium);
   }
   .option-row:hover:not(:disabled) .option-mark:not(.is-on) {
-    box-shadow: inset 0 0 0 0.09375rem color-mix(in oklch, var(--foreground) 38%, transparent);
+    box-shadow: inset 0 0 0 0.09375rem color-mix(in oklch, var(--foreground) 45%, transparent);
   }
   .option-mark::after {
     content: "";
-    width: 0.375rem;
-    height: 0.375rem;
+    width: 0.4375rem;
+    height: 0.4375rem;
     border-radius: 9999px;
-    background: var(--primary-foreground);
+    background: var(--background);
     transform: scale(0);
     transition: transform var(--duration-quick) var(--ease-premium);
   }
   .option-mark.is-on {
-    background: var(--primary);
-    box-shadow: inset 0 0 0 0.09375rem var(--primary);
+    background: var(--foreground);
+    box-shadow: inset 0 0 0 0.09375rem var(--foreground);
   }
   .option-mark.is-on::after {
     transform: scale(1);
@@ -658,21 +637,21 @@
     font-size: 1em;
   }
 
-
   .answer-row {
-    border: 1px solid color-mix(in srgb, var(--solus-container-border) 60%, transparent);
-    border-radius: 0.5rem;
-    background: transparent;
-    transition: border-color var(--duration-quick) var(--ease-premium);
+    border-radius: 0.625rem;
+    background: color-mix(in oklch, var(--foreground) 2.5%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 10%, transparent);
+    transition: box-shadow var(--duration-quick) var(--ease-premium);
   }
   .answer-row:focus-within {
-    border-color: color-mix(in srgb, var(--solus-accent) 45%, transparent);
+    box-shadow:
+      inset 0 0 0 0.09375rem var(--foreground),
+      0 0 0 0.1875rem color-mix(in oklch, var(--foreground) 8%, transparent);
   }
   .answer-mark {
     display: inline-flex;
-    width: 1rem;
-    height: 1rem;
-    margin-top: 0.1094rem;
+    width: 1.125rem;
+    height: 1.25rem;
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
@@ -684,13 +663,22 @@
   }
 
   .option-index {
-    min-width: 0.75rem;
-    text-align: right;
+    display: inline-flex;
+    width: 1.25rem;
+    height: 1.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.3125rem;
+    background: color-mix(in oklch, var(--foreground) 5%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 10%, transparent);
+    font-size: 0.71875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--solus-text-secondary);
   }
-
-  @media (pointer: coarse) {
-    .option-row {
-      min-height: 3rem;
-    }
+  .option-row.is-selected .option-index {
+    background: var(--foreground);
+    box-shadow: none;
+    color: var(--background);
   }
 </style>

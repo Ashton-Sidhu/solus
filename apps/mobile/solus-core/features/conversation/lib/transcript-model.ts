@@ -792,6 +792,17 @@ export class TranscriptModel {
   }
 
 
+  get optimisticQueued(): readonly Extract<TranscriptItem, { kind: 'user' }>[] {
+    const result: Extract<TranscriptItem, { kind: 'user' }>[] = []
+    for (const id of this.order) {
+      const item = this.items.get(id)
+      if (item?.kind === 'user' && item.waitsForTurn && (item.delivery === 'sending' || item.delivery === 'queued')) {
+        result.push(item)
+      }
+    }
+    return result
+  }
+
   addOptimisticUser(clientPromptId: string, text: string, delivery: Delivery = 'sending', attachments: readonly MessageAttachment[] = [], waitsForTurn = false, timestamp?: number): void {
     if (this.items.has(clientPromptId)) return
     this.append({ kind: 'user', id: clientPromptId, text, timestamp, delivery, error: null, attachments, ...(waitsForTurn && { waitsForTurn }) })

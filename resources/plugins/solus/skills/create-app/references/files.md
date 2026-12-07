@@ -2,25 +2,7 @@
 
 The user gives the app a file in the UI, and the backend reads it:
 
-```tsx
-import { files } from '@solus/app'
-
-<input type="file" accept=".csv" onChange={async (event) => {
-  const picked = event.target.files?.[0]
-  if (!picked) return
-  const file = await files.upload(picked, picked.name, setProgress)   // { id, name, type, size }
-  await api.mutate('importCsv', { fileId: file.id })
-}} />
-```
-
-```ts
-importCsv: mutation({ input: z.object({ fileId: z.string() }), timeoutSeconds: 300 }, async (ctx, input) => {
-  const text = await ctx.files.text(input.fileId)
-  // ...
-  const report = await ctx.files.write('report.csv', csv, 'text/csv')
-  return { reportId: report.id }
-}),
-```
+Upload from an explicit page action with `const file = await files.upload(picked, picked.name, setProgress)`. Pass `{ fileId: file.id }` to the typed mutation. The [incident inbox](../examples/incident-inbox/index.ts) shows the complete backend handler, including a missing-file result and a size check. To write an output file in a mutation, use `yield* Effect.tryPromise(() => host.files.write(name, text, 'text/plain'))` and return the new ID.
 
 - In the UI: `files.upload(file, name?, onProgress?)`, `files.list()`, `useFiles()`, `files.read(file)` (a `Blob`), `files.url(file)` (an address for an `<img>`), `files.remove(id)`.
 - To give the user a file: `files.save(file)` for an app file, and `files.saveAs(name, blob)` for one the UI made, such as an export. It is a download on a computer and the share sheet on a phone. Do not use `<a download>`: it does not work on a phone.

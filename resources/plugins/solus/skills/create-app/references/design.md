@@ -1,52 +1,54 @@
-# Design a product
+# Page appearance
 
-An artifact in a reply matches the theme of Solus. An app does not have to: you have creative liberty with its layout, its palette, its type, and its components. An app is a product that the user opens every day. Design it to the standard of an application that a good product team ships. A column of inputs under a toolbar is a form over a database, and it is not an acceptable result. Decide the design before you write components.
+The app supplies its markup and styles in `ui/src/`. Solus supplies the window, the active color scheme, the Solus app theme, and optional workspace theme values.
 
-The starter's look is a sample for Notes, not a house style. Keep its patterns and replace its look. An app that keeps the starter's page color, accent, wordmark, and single column is not finished, unless the brief chose them for a reason that it states.
+## The Solus app theme
 
-## Write the brief
+`@solus/app/theme.css` gives a page the look of a Solus app as CSS variables. It has tokens only: no reset and no classes. Import it one time in `ui/src/main.tsx`, before the stylesheet of the app:
 
-Before you write a component, write a brief of about five lines, and keep it in your reply to the user:
+```tsx
+import '@solus/app/theme.css'
+import './styles.css'
+```
 
-- **Tone.** One word for how the app feels: calm, dense, playful, clinical, editorial, technical.
-- **Accent.** One color that comes from the subject, and why. A finance tool, a garden log, and an incident board do not share a color.
-- **Face.** The display face and the body face. The system face is a choice, not a default.
-- **Shell.** A sidebar, a top bar with tabs, a split view, a board, or a single page, and why this subject needs it.
-- **Signature.** One detail that belongs to this app only: a chart in the header, a status strip, a card shape, a way to show time.
+| Token | Use |
+| --- | --- |
+| `--app-background`, `--app-surface` | The page, and a card or a panel on it. |
+| `--app-hover`, `--app-selected` | A row under the pointer, and the current row or tab. |
+| `--app-foreground`, `--app-muted` | Body text and titles, and secondary text. |
+| `--app-border`, `--app-input` | Hairlines and card edges, and the edge of a field or an outline button. |
+| `--app-primary`, `--app-primary-foreground` | The main action of a view: the Solus orange, and the text on it. Use it for one control in a view. |
+| `--app-accent`, `--app-ring` | A link, and the focus outline. |
+| `--app-destructive`, `--app-warning`, `--app-success` | Status. Pair the color with a label or an icon. |
+| `--app-gradient` | The sky gradient of the palette, for a thin strip or a band. Do not put text on it. |
+| `--app-font-sans`, `--app-font-mono` | Text, and numbers, identifiers, and code. |
+| `--app-radius-sm`, `--app-radius-md`, `--app-radius-lg` | 4px for a chip, 6px for a control, 10px for a card. |
 
-Then build from the brief, and check each preview against it.
+Each color has a light value and a dark value, and follows the active Solus theme. Solus styles `html` and `body`, so apply `--app-background` to the root element of the app.
 
-## The parts
+With Tailwind, map the tokens into the theme in `ui/src/styles.css`, then use the utilities (`bg-primary`, `text-muted`):
 
-- **Identity.** Give the app a wordmark and an icon in its navigation, and the accent from the brief. Define your own colors for both modes with `light-dark()`, in the same form as the starter's `@theme` block (its values are Notes' own; do not keep them). The page's `color-scheme` follows the theme of Solus, so do not use Tailwind's `dark:` variant or a media query for them. For example, a recipe app:
-  ```css
-  @theme { --color-brand: light-dark(#c2410c, #fb923c); --color-brand-soft: light-dark(#fff1e8, #2a1a10); }
-  ```
-- **App icon.** Give the app an `icon.svg` beside `app.ts`, drawn from the brief: its accent and its signature. Solus shows it at 14px to 56px in the workspace, and on the desktop shortcut and the app's window. Draw a full square tile with its own background, as a phone app icon is, so it reads on light and dark: Solus shows it as it is, on any background. Keep it simple enough to read at 16px: one shape or one glyph, no text but one letter. The host checks it at each save and each deploy, and refuses one that is not a plain SVG:
-  - One `<svg xmlns="http://www.w3.org/2000/svg">` root with a `viewBox`, at most 64 KiB, UTF-8.
-  - Shapes, paths, gradients, and `<use href="#id">` only. No `<script>`, `<foreignObject>`, `<image>`, event attributes (`onload`), DOCTYPE, or link to a file or an address: `href` and `url()` name only an element of the icon (`#id`).
-  ```svg
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#c2410c"/><path d="M20 40c6-12 18-12 24 0" stroke="#fff1e8" stroke-width="6" fill="none" stroke-linecap="round"/></svg>
-  ```
-- **Light and dark.** The app follows the mode of Solus; never force one mode. Define each color of your palette for both modes with `light-dark()`, as the starter does, and check that text on the accent reads in both. Solus also puts its theme in the page (`--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`); use them when the app must look like a part of the workspace.
-- **Background.** Solus styles `html` and `body` of the page, and its styles win over yours. Paint the app's background on its root element (`<div className="min-h-dvh bg-page text-ink">` in the starter), not on `html` or `body`.
-- **Type.** Use a real scale: a page title of 24px to 30px with tight tracking (a headline on the first page can be larger, as in the starter), section labels, 13px to 14px body text, 11px to 12px for meta text, `tabular-nums` for numbers, and a mono face for code and ids. No text below 11px. `--font-sans` is the face of the workspace. For a face of your own, install a `@fontsource-variable/<name>` package and import it in `src/main.tsx`; the build puts the font in the page. Each family adds about 250 KiB to the page for each style, so use one display face and the system face for body text.
-- **Icons.** The starter has `lucide-react`. Use icons in the navigation, on buttons, in empty states, and for status. 16px, stroke width 1.75. An icon-only button needs an accessible name.
-- **Shell.** Navigation that fits the app: a sidebar with the wordmark, the sections, and the things the user made (connections, lists, boards), or a top bar with tabs. Each page has a header: where the user is, one line that says what the page is for, and the primary action. In a narrow window the sidebar becomes a drawer behind a menu button.
-- **First open.** Never a blank form. Show what the app is for and the one action that starts it, in a compact panel: once the user has things of their own, those come first. Where it helps, offer sample data to explore, marked as a sample, that the user can remove.
-- **Depth.** Build what a person expects from this kind of app, not only what the user named, and nothing that goes against the request (a reader of data gets no edit dialog): search, sort, filter, pages with counts, a detail view of one row, a `<dialog>` to create and to edit, copy and export, a confirm or an undo for a delete, and keyboard shortcuts for repeated actions.
-- **States.** A quiet busy state that keeps the last data on screen. An empty state with an icon, one sentence, and an action. An error with the message and a way to try again. A disabled control that says why. Status as a badge with a dot and a label.
-- **Finish.** Spacing in steps of 4px, hairline borders, one radius scale, hover and `focus-visible` on every control, color transitions of 150ms, `text-wrap: balance` on titles, and truncation with a `title` for long values. No placeholder text and no placeholder art.
+```css
+@import "tailwindcss" source(".");
+@theme inline {
+  --color-primary: var(--app-primary);
+  --color-primary-foreground: var(--app-primary-foreground);
+  --color-muted: var(--app-muted);
+}
+```
 
-Write the controls the app needs as its own components, in its own style. Native elements (`<button>`, `<input>`, `<select>`, `<dialog>`) with your classes are enough; add a component library only when the app needs what it has.
+## Host theme and assets
 
-## Access and motion
+To match the workspace in place of the app theme, use the host CSS variables `--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`, and `--font-sans`. For other app-specific colors, `light-dark()` follows the active Solus theme. Apply a custom background to the app root because Solus styles `html` and `body`.
 
-- Every control works with the keyboard and shows visible focus. Dragging has a keyboard alternative.
-- Every input has a label. Color is never the only signal: pair it with a label or a shape.
-- A chart shows its values on hover, on keyboard focus, and on touch, with units, and has a summary or a table.
-- Motion is finite and makes a change clear. No continuous decoration and no entrance effect on each input. Respect reduced motion (the starter's stylesheet does).
+Import a custom font or image from page source so the build includes it. For a packaged font, pin the dependency and import its stylesheet in `ui/src/main.tsx`.
 
-## Check the design
+## App icon
 
-Look at each preview as the user will: would a person take this for a product that a team shipped? If it reads as a form, a debug view, a default page, or Notes with new words, design it again before you deploy. Compare it with the brief: the tone, the accent, the face, the shell, and the signature must show on the first screen. Check each state in a preview: first open with no data, loading, an error from an operation with a way to try again, a long list, every page, a narrow window, and dark mode. Show real data; never put a hard-coded array where live data belongs.
+To supply an icon, place `icon.svg` beside `index.ts`. Solus uses it in the workspace and on desktop shortcuts. If omitted, Solus shows the app’s initial.
+
+The host accepts a plain SVG up to 64 KiB with a single SVG root, the SVG namespace, and a `viewBox`. Shapes, paths, gradients, and references to IDs inside the file are supported. Scripts, event attributes, embedded images, external references, `foreignObject`, and DOCTYPE declarations fail validation.
+
+## Verify the page
+
+Check the requested interaction with representative data at narrow and wide widths and in both themes. Check keyboard focus, accessible control names, and any information conveyed by color. If the page uses motion, respect reduced motion. See [check a page](ui.md#check-a-page) for what a preview shows, and [testing](app-testing.md) for checks on the active app.

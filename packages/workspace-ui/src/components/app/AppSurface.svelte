@@ -192,7 +192,7 @@
     const hostId = serverId;
     const current = app;
     const currentPin = pin;
-    if (!hostId || !current || !confirm(appDeleteConfirmText(current.name))) return;
+    if (!hostId || !current || !confirm(appDeleteConfirmText(current))) return;
     void run(async () => {
       await appsStore.remove(hostId, current.id);
       if (currentPin) settings.setPersonal("sidebarApps", withAppPinned(settings.sidebarApps, currentPin, false));

@@ -14,7 +14,7 @@ A new app has no answers. The first call that needs a permission shows a native 
 
 | Permission | What it allows |
 |---|---|
-| `menuBar` | The menu-bar page (`menubar.html`), asked for when the app opens; `desktop.menuBar.setTitle` |
+| `menuBar` | The menu-bar page (`ui/menubar.html`), asked for when the app opens; `desktop.menuBar.setTitle` |
 | `shortcuts` | `desktop.shortcuts.register`, `useDesktopShortcut` (8 an app) |
 | `floating` | `desktop.window.setFloating(true)` |
 | `startAtLogin` | `desktop.requestPermission('startAtLogin')`: the app opens with no window each time Solus starts, and Solus opens at login |
@@ -44,7 +44,7 @@ async function showUnread(count: number) {
 
 ### The menu-bar page
 
-An app can ship a small second page that opens in a popover under its menu-bar item, as a status app does. Add `menubar.html` beside `index.html`, with the same two markers and a size, and its entry `src/menubar.tsx`:
+An app can ship a small second page that opens in a popover under its menu-bar item, as a status app does. Add `ui/menubar.html` in `ui/`, with a size and the two build markers, and its entry `ui/src/menubar.tsx`:
 
 ```html
 <!doctype html>
@@ -52,7 +52,7 @@ An app can ship a small second page that opens in a popover under its menu-bar i
   <head>
     <meta charset="utf-8" />
     <meta name="solus:menubar" content="width=320, height=240" />
-    <title>Notes</title>
+    <title>Repository browser</title>
     <!-- artifact:styles -->
   </head>
   <body>
@@ -62,7 +62,7 @@ An app can ship a small second page that opens in a popover under its menu-bar i
 </html>
 ```
 
-`src/menubar.tsx` mounts its own small React tree, as `src/main.tsx` does, and shares `src/styles.css`. It uses the same `@solus/app` calls and data. The size is in CSS pixels: width 200–640, height 120–720 (320 × 400 when the meta is absent). The build fails when one of the two files is there without the other.
+`ui/src/menubar.tsx` mounts its own small React tree, as `ui/src/main.tsx` does, and shares `ui/src/styles.css`. It uses the same `@solus/app` calls and data. The size is in CSS pixels: width 200–640, height 120–720 (320 × 400 when the meta is absent). The build fails when one of the two files is there without the other.
 
 When the app opens in its window, Solus asks for `menuBar` once and shows the item. A click on the item opens the page under it; a click away closes it. On macOS a right click shows the item's menu; on Linux the item's menu has **Show <App> Popover**, because a Linux tray icon gives no click. The page runs only while the popover shows: keep its state in the app's data, not in the page.
 

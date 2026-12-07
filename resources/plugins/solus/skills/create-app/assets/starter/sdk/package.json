@@ -1,0 +1,19 @@
+{
+  "name": "@solus/app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./solus-app.ts",
+    "./backend": "./solus-app-backend.ts",
+    "./effect": "./effect.ts",
+    "./testing": "./testing.ts",
+    "./page": "./page.ts",
+    "./theme.css": "./theme.css"
+  },
+  "peerDependencies": {
+    "effect": "4.1.6",
+    "react": "19.3.0",
+    "zod": "4.6.7"
+  }
+}

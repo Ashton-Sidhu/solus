@@ -23,6 +23,8 @@
   import type { TurnStartKind } from "@solus/contracts/types";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
+  import { liveActivityMark } from "./lib/live-activity-mark";
+  import DotMatrix from "../ui/DotMatrix.svelte";
 
   interface Props {
     turn: Turn;
@@ -110,6 +112,14 @@
             turnStart,
           )),
   );
+  const liveMark = $derived(
+    liveActivityMark({
+      runningToolName: runningTool ? runningTool.toolName || "Tool" : null,
+      activityLabel,
+      isStarting: !!setupLabel,
+      backgroundWait: showsBackgroundWait ? backgroundWait : null,
+    }),
+  );
   const liveTarget = $derived(
     showsBackgroundWait
       ? (backgroundWait?.command ?? "")
@@ -153,12 +163,8 @@
     {#if rowState === "live"}
       {#if startupMark}
         <ProviderMark mark={startupMark} transparent />
-      {:else if waiting}
-        <span class="activity-dots" aria-hidden="true"
-          ><span></span><span></span><span></span></span
-        >
       {:else}
-        <span class="activity-spinner" aria-hidden="true"></span>
+        <span class="flex items-center text-(--solus-status-working)" aria-hidden="true"><DotMatrix mark={liveMark} /></span>
       {/if}
     {:else if rowState === "failed"}
       <WarningCircleIcon size={14} />

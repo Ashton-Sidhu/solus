@@ -177,7 +177,8 @@ export class RunLauncher {
     if (steeredIds.length) {
       const activeRun = this.rt.activeRunRequests.get(request.sessionId)
       if (activeRun?.runId) {
-        (activeRun.exchangeIds ??= []).push(...steeredIds)
+        const activeIds = (activeRun.exchangeIds ??= [])
+        activeIds.push(...steeredIds.filter((exchangeId) => !activeIds.includes(exchangeId)))
         this.rt.orchestration?.received.runStarted({ runId: activeRun.runId, sessionId: request.sessionId, exchangeIds: steeredIds })
       } else {
         request.exchangeIds = steeredIds

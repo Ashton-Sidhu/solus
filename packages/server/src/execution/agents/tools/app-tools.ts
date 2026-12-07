@@ -90,8 +90,8 @@ const BUILD_LOG_TAIL_CHARS = 4000
 const OUTPUT_SCHEMA_MAX_CHARS = 500
 
 const SAVE_APP_DESC = [
-  'Save an app project as a new revision of an app that lives in Solus: a program on this host with a backend, its own SQLite data, and a UI. Its operations are also tools for agents, schedules, and webhooks.',
-  'Build it with the create-app skill (start from its starter app), and check the UI with preview_app. A save changes nothing that runs: deploy_app makes the revision run.',
+  'Save an app project as a new revision of an app that lives in Solus: a program on this host with a backend, its own SQLite data, and an optional page. Its operations are also tools for agents, schedules, and webhooks.',
+  'Use the create-app skill to initialize a new SDK project. If the app has a page, check it with preview_app. A save changes nothing that runs: deploy_app makes the revision run.',
   'For a visual that keeps no data and calls nothing, use render_artifact.',
 ].join('\n')
 
@@ -226,6 +226,35 @@ export const deployAppAgentTool: AgentTool<typeof deployFields> = {
       return { ok: true, text: lines.join('\n') }
     } catch (error) {
       return refusal('deploy_app', thrown(error instanceof Error ? error : String(error)))
+    }
+  },
+}
+
+const deleteFields = {
+  app: z.string().trim().min(1).describe('The app slug or ID from list_apps.'),
+} as const
+
+export const deleteAppAgentTool: AgentTool<typeof deleteFields> = {
+  name: 'delete_app',
+  description: 'Permanently delete a Solus app, including its versions, data, files, secrets, schedules, webhooks, any published copy, and its project folder on this host. This cannot be undone. Use only when the user asks to delete the app.',
+  inputFields: deleteFields,
+  strictInput: true,
+  requiresApproval: true,
+  execute: async (input) => {
+    try {
+      const { deleted, project, projectRemoval } = await requireParts().apps.delete(toolAuthority(), input.app)
+      if (!deleted) return { ok: false, text: `Could not delete app "${input.app}".` }
+      const message = `Deleted app "${input.app}".`
+      if (project === null || projectRemoval === null) return { ok: true, text: `${message} It has no project folder on this host.` }
+      const folderMessage = {
+        removed: `Removed its project folder at ${project}.`,
+        absent: `Its project folder at ${project} was already absent.`,
+        kept: `Solus kept the folder at ${project}.`,
+        failed: `Solus could not complete project folder cleanup at ${project}.`,
+      }[projectRemoval]
+      return { ok: true, text: `${message} ${folderMessage}` }
+    } catch (error) {
+      return refusal('delete_app', thrown(error instanceof Error ? error : String(error)))
     }
   },
 }

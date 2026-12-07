@@ -4,14 +4,6 @@ export interface ThreadWorkGroupScrollPosition {
   readonly scrollOffset: number;
 }
 
-export function threadOpeningBottomInset(
-  composerInset: number,
-  composerKeyboardTranslation: number,
-): number {
-  "worklet";
-  return composerInset + Math.max(0, -composerKeyboardTranslation);
-}
-
 export function resolveThreadWorkGroupInitialScroll(
   rows: ReadonlyArray<{ readonly id: string }>,
   position: ThreadWorkGroupScrollPosition | undefined,
@@ -40,6 +32,7 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
 }
 
 const SUBMITTED_ROW_MAX_FRAMES = 12;
+const SUBMITTED_ROW_FRAME_TIMEOUT_MS = 24;
 
 export function afterSubmittedRowLands(input: {
   readonly isLaidOut: () => boolean;
@@ -47,17 +40,35 @@ export function afterSubmittedRowLands(input: {
   readonly isCurrent: () => boolean;
   readonly run: () => void;
 }) {
+  if (!input.isCurrent()) return;
   let frames = 0;
-  let landed = false;
+  let landed = input.isLaidOut();
+  let completed = false;
+  const finish = () => {
+    if (completed || !input.isCurrent()) return;
+    completed = true;
+    input.run();
+  };
+  const schedule = (callback: () => void) => {
+    let fired = false;
+    const invoke = () => {
+      if (fired) return;
+      fired = true;
+      clearTimeout(fallback);
+      callback();
+    };
+    const fallback = setTimeout(invoke, SUBMITTED_ROW_FRAME_TIMEOUT_MS);
+    input.nextFrame(invoke);
+  };
   const tick = () => {
-    if (!input.isCurrent()) return;
+    if (completed || !input.isCurrent()) return;
     if (landed || frames >= SUBMITTED_ROW_MAX_FRAMES) {
-      input.run();
+      finish();
       return;
     }
     landed = input.isLaidOut();
     frames++;
-    input.nextFrame(tick);
+    schedule(tick);
   };
-  input.nextFrame(tick);
+  schedule(tick);
 }

@@ -45,7 +45,7 @@ export class AppServiceApi {
         const tool = appServiceToolSchema.safeParse(request.body)
         if (!tool.success) return refused(400, 'The tool call is not valid.')
         if (!version.descriptor.appIntegrations.includes(tool.data.slug)) {
-          return refused(200, `A published app uses only its app connections. Name ${tool.data.slug} in \`appIntegrations\` in app.ts, and publish again.`)
+          return refused(200, `A published app uses only its app connections. Name ${tool.data.slug} in \`appIntegrations\` in the app declaration, and publish again.`)
         }
         return { status: 200, body: { ok: true, value: await this.deps.apps.hostRequest(app, version, 'tool', tool.data, { kind: 'ui' }, null) } }
       }

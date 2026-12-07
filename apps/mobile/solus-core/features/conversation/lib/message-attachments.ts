@@ -6,11 +6,11 @@ import type { QueueAttachment } from '@solus/contracts/session-queue'
 import type { UploadedAttachment } from './attachments'
 
 export type MessageAttachment =
-  | { readonly kind: 'local-image'; readonly key: string; readonly name: string; readonly uri: string; readonly mimeType: string }
+  | { readonly kind: 'local-image'; readonly key: string; readonly name: string; readonly uri: string; readonly mimeType: string; readonly hostPath?: string; readonly width?: number; readonly height?: number }
   | { readonly kind: 'image'; readonly mimeType?: string; readonly key: string; readonly name: string; readonly dataUrl: string }
   | { readonly kind: 'host-image'; readonly mimeType?: string; readonly key: string; readonly name: string; readonly hostPath: string }
   | { readonly kind: 'local-video'; readonly key: string; readonly name: string; readonly uri: string; readonly mimeType: string }
-  | { readonly kind: 'file'; readonly mimeType?: string; readonly key: string; readonly name: string; readonly hostPath: string; readonly video: boolean }
+  | { readonly kind: 'file'; readonly mimeType?: string; readonly key: string; readonly name: string; readonly hostPath: string; readonly video: boolean; readonly localUri?: string }
 
 function fileAttachment(hostPath: string, index: number, name?: string, mimeType?: string): MessageAttachment {
   const storedName = (hostPathBaseName(hostPath) || hostPath).replace(UPLOAD_NAME_PREFIX, '')
@@ -41,12 +41,29 @@ export function promptImageAttachments(
 }
 
 export function uploadedMessageAttachments(uploads: readonly UploadedAttachment[]): MessageAttachment[] {
-  return uploads.map((upload, index): MessageAttachment =>
-    upload.kind === 'image'
-      ? upload.localUri ? { kind: 'local-image', key: upload.id, name: upload.name, uri: upload.localUri, mimeType: upload.mimeType } : upload.dataUrl
+  return uploads.map((upload, index): MessageAttachment => {
+    if (upload.kind === 'image') {
+      if (upload.localUri) {
+        return {
+          kind: 'local-image',
+          key: upload.id,
+          name: upload.name,
+          uri: upload.localUri,
+          mimeType: upload.mimeType,
+          hostPath: upload.hostPath,
+          ...(upload.width !== undefined && upload.height !== undefined && { width: upload.width, height: upload.height }),
+        }
+      }
+      return upload.dataUrl
         ? { kind: 'image', key: `upload:${upload.id}`, name: upload.name, dataUrl: upload.dataUrl, mimeType: upload.mimeType }
         : { kind: 'host-image', key: `upload:${upload.id}`, name: upload.name, hostPath: upload.hostPath, mimeType: upload.mimeType }
-      : fileAttachment(upload.hostPath, index, upload.name, upload.mimeType))
+    }
+    const attachment = fileAttachment(upload.hostPath, index, upload.name, upload.mimeType)
+    if (attachment.kind === 'file' && attachment.video && upload.localUri) {
+      return { ...attachment, key: upload.id, localUri: upload.localUri }
+    }
+    return attachment
+  })
 }
 
 export function queuedMessageAttachments(payload: {

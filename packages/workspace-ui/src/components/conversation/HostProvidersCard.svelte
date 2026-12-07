@@ -11,7 +11,6 @@
   import { hostSetupStore } from "../servers/host-setup.store.svelte";
   import { codingProviderRows } from "../servers/lib/host-onboarding";
   import ProviderChoiceCard from "../servers/ProviderChoiceCard.svelte";
-  import { Button } from "../ui/button";
   import InterruptCard from "./InterruptCard.svelte";
   import { hostProvidersTitle, providerLabel, serverOfInstallation } from "./lib/host-providers-card";
 
@@ -91,11 +90,11 @@
   }
 </script>
 
-<InterruptCard type="question" title="Sign in" testId="host-providers-card">
+<InterruptCard type="host" title="Sign in" testId="host-providers-card">
   <div class="flex min-w-0 flex-col gap-3">
     <div class="flex min-w-0 flex-col gap-1">
       <p class="interrupt-title m-0 wrap-anywhere">{hostProvidersTitle(ask)}</p>
-      <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">{ask.reason} The account stays on {ask.hostName}.</p>
+      <p class="m-0 text-sm leading-[1.3125rem] text-pretty text-(--solus-text-secondary)">{ask.reason} The account stays on {ask.hostName}.</p>
     </div>
 
     {#if request.expired}
@@ -103,7 +102,7 @@
     {:else if !isReachable}
       <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">Connecting to {ask.hostName}…</p>
     {:else}
-      <ProviderChoiceCard {rows} flush label="AI providers on {ask.hostName}" />
+      <ProviderChoiceCard {rows} flush inkActions label="AI providers on {ask.hostName}" />
     {/if}
 
     {#if didFail}<p role="alert" class="m-0 text-transcript-meta text-(--solus-status-error)">The answer did not reach the agent. Try again.</p>{/if}
@@ -114,8 +113,8 @@
         {#if !canDrive}
           <span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span>
         {:else}
-          <Button size="sm" variant="ghost" disabled={closed} onclick={() => void skip()}>Not now</Button>
-          <Button size="sm" variant="outline" disabled={!serverId} onclick={() => serverId && openHostPage(serverId, "overview")}>Manage host</Button>
+          <button type="button" class="interrupt-pill is-text" disabled={closed} onclick={() => void skip()}>Not now</button>
+          <button type="button" class="interrupt-pill" disabled={!serverId} onclick={() => serverId && openHostPage(serverId, "overview")}>Manage host</button>
         {/if}
       </div>
     {/if}

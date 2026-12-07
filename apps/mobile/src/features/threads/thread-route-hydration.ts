@@ -28,13 +28,13 @@ export function threadRouteIsHydrating(input: {
   if (
     input.connectionState === "available" ||
     input.connectionState === "offline" ||
-    input.connectionState === "reconnecting" ||
     input.connectionState === "error"
   ) {
     return false;
   }
   return (
     input.connectionState === "connecting" ||
+    input.connectionState === "reconnecting" ||
     input.shellStatus === "synchronizing" ||
     (input.connectionState === "connected" && input.shellStatus === "empty") ||
     input.detailStatus === "synchronizing" ||

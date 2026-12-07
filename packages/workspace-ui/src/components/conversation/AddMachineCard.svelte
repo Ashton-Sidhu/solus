@@ -16,7 +16,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { toasts } from "../../lib/toasts";
-  import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import InterruptCard from "./InterruptCard.svelte";
   import StatusCard from "./StatusCard.svelte";
@@ -196,7 +195,7 @@
 {#snippet approvalCode(step: StatusCardStep)}
   {#if step.id === "approve" && step.status === "active" && card.approval}
     <div class="mt-1 flex flex-col gap-0.5">
-      <code class="font-mono text-[1.125rem] leading-7 font-medium tracking-[0.08em] whitespace-nowrap text-(--solus-text-primary) tabular-nums">{card.approval.checkCode}</code>
+      <span class="text-[1.125rem] leading-7 font-semibold tracking-[0.08em] whitespace-nowrap text-(--solus-text-primary) tabular-nums">{card.approval.checkCode}</span>
       <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">
         {@render stepText(approveSteps(name, card.approval.checkCode))}
         <span class="whitespace-nowrap tabular-nums">{countdown(card.approval.expiresAt - now)} left</span>
@@ -208,7 +207,7 @@
 {#if isAdding && card.statusCard}
   <StatusCard card={card.statusCard} stepAddon={approvalCode} />
 {:else}
-  <InterruptCard type="question" title="Add a machine" testId="add-machine-card">
+  <InterruptCard type="host" title="Add a machine" testId="add-machine-card">
     <form
       id="{idBase}-form"
       class="flex min-w-0 flex-col gap-3"
@@ -218,16 +217,16 @@
       <p class="interrupt-title m-0 wrap-anywhere">{ask.reason}</p>
 
       {#if request.expired}
-        <p class="m-0 text-transcript-meta text-(--muted-foreground)">This request is closed.</p>
+        <p class="m-0 text-transcript-meta text-(--solus-text-secondary)">This request is closed.</p>
       {:else if card.isSshDetailsOpen}
-        <div class="-mx-1.5 flex min-w-0 items-center gap-2.5 rounded-lg bg-(--solus-surface-hover) px-2 py-1.5 shadow-[inset_0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_14%,transparent)]">
-          <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--solus-tx-card-bg) text-(--solus-text-primary) shadow-(--solus-tx-hairline)" aria-hidden="true">
-            {#if selected?.os}<HostOperatingSystemIcon os={selected.os} size={15} />{:else}<TerminalIcon size={15} />{/if}
+        <div class="flex min-w-0 items-center gap-3 rounded-[0.625rem] py-2 pr-3 pl-2 shadow-[inset_0_0_0_0.09375rem_var(--foreground)]">
+          <span class="interrupt-choice-icon" aria-hidden="true">
+            {#if selected?.os}<HostOperatingSystemIcon os={selected.os} size={16} />{:else}<TerminalIcon size={16} />{/if}
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-[0.8125rem] font-medium text-(--solus-text-primary)">{name}</span>
-            <span class="flex min-w-0 items-baseline gap-1.5 text-[0.6875rem] text-(--muted-foreground)">
-              <span class="truncate font-mono">{card.sshDestination}</span>
+            <span class="truncate text-sm font-medium text-(--solus-text-primary)">{name}</span>
+            <span class="flex min-w-0 items-baseline gap-1.5 text-[0.8125rem] text-(--solus-text-secondary)">
+              <span class="truncate">{card.sshDestination}</span>
               <span class="shrink-0" aria-hidden="true">·</span>
               <span class="shrink-0">SSH</span>
             </span>
@@ -236,7 +235,7 @@
 
         <div class="grid min-w-0 grid-cols-1 gap-2.5 @min-[30rem]:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1">
-            <label for="{idBase}-ssh-user" class="text-transcript-meta text-(--muted-foreground)">User</label>
+            <label for="{idBase}-ssh-user" class="text-[0.8125rem] font-medium text-(--solus-text-secondary)">User</label>
             <div class="relative min-w-0">
               <Input
                 id="{idBase}-ssh-user"
@@ -247,13 +246,13 @@
                 autocomplete="off"
                 autocapitalize="off"
                 disabled={closed || isBusy}
-                class="h-8 pr-28 font-mono text-xs"
+                class="h-8 pr-28 text-[0.8125rem]"
               />
-              <span class="pointer-events-none absolute inset-y-0 right-2.5 max-w-24 truncate text-[0.6875rem] leading-8 text-(--muted-foreground)">@{card.sshDestination}</span>
+              <span class="pointer-events-none absolute inset-y-0 right-2.5 max-w-24 truncate text-xs leading-8 text-(--solus-text-tertiary)">@{card.sshDestination}</span>
             </div>
           </div>
           <div class="flex min-w-0 flex-col gap-1">
-            <label for="{idBase}-password" class="flex items-center gap-1.5 text-transcript-meta text-(--muted-foreground)">
+            <label for="{idBase}-password" class="flex items-center gap-1.5 text-[0.8125rem] font-medium text-(--solus-text-secondary)">
               <KeyIcon size={14} class="shrink-0" />Password <span class="opacity-75">(optional)</span>
             </label>
             <Input
@@ -268,11 +267,11 @@
               placeholder="Not needed with a key"
               disabled={closed || isBusy}
               aria-invalid={failureAt === "password"}
-              class="h-8 text-xs"
+              class="h-8 text-[0.8125rem]"
             />
           </div>
           <div class="flex min-w-0 flex-col gap-1 @min-[30rem]:col-span-2">
-            <label for="{idBase}-identity-file" class="text-transcript-meta text-(--muted-foreground)">Identity file <span class="opacity-75">(optional)</span></label>
+            <label for="{idBase}-identity-file" class="text-[0.8125rem] font-medium text-(--solus-text-secondary)">Identity file <span class="opacity-75">(optional)</span></label>
             <div class="flex min-w-0 gap-1.5">
               <Input
                 id="{idBase}-identity-file"
@@ -284,16 +283,16 @@
                 placeholder="~/.ssh/my-key.pem"
                 disabled={closed || isBusy}
                 aria-invalid={failureAt === "identity"}
-                class="h-8 min-w-0 flex-1 font-mono text-xs"
+                class="h-8 min-w-0 flex-1 text-[0.8125rem]"
               />
-              <Button size="sm" variant="outline" class="h-8 shrink-0" disabled={closed || isBusy || !sessionHostId} onclick={() => (isKeyPickerOpen = true)}>Browse…</Button>
+              <button type="button" class="interrupt-pill" disabled={closed || isBusy || !sessionHostId} onclick={() => (isKeyPickerOpen = true)}>Browse…</button>
             </div>
           </div>
         </div>
 
         {#if card.keyPermissions}
           {@render callout("warning", card.keyPermissions.message)}
-          <Button size="sm" variant="outline" class="w-fit" disabled={closed || isBusy} onclick={() => void card.fixKeyPermissions()}>Fix permissions</Button>
+          <button type="button" class="interrupt-pill w-fit" disabled={closed || isBusy} onclick={() => void card.fixKeyPermissions()}>Fix permissions</button>
         {:else if failureAt === "password"}
           {@render callout("warning", card.failure?.message ?? "")}
           {#if card.isPasswordAsked}{@render callout("note", "The password goes to the session's host once and is not saved.")}{/if}
@@ -305,7 +304,7 @@
       {:else}
         <div
           bind:this={listElement}
-          class="-mx-1.5 flex flex-col gap-0.5 rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-tx-focus-ring)"
+          class="flex flex-col gap-1.5 rounded-[0.625rem] outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--solus-tx-focus-ring)"
           role="listbox"
           tabindex={closed ? -1 : 0}
           aria-label="Machines"
@@ -320,17 +319,17 @@
               role="option"
               tabindex="-1"
               aria-selected={isSelected}
-              class={["group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5", isSelected && "bg-(--solus-surface-hover) shadow-[inset_0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_14%,transparent)]"]}
+              class="interrupt-choice flex min-w-0 items-center gap-3 py-2 pr-3 pl-2"
               onclick={() => card.select(candidate.key)}
               onkeydown={onListKey}
             >
-              <span class={["flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--solus-tx-card-bg) shadow-(--solus-tx-hairline)", isSelected ? "text-(--solus-text-primary)" : "text-(--muted-foreground)"]} aria-hidden="true">
-                {#if candidate.way === "ssh" && !candidate.os}<TerminalIcon size={15} />{:else}<HostOperatingSystemIcon os={candidate.os} size={15} />{/if}
+              <span class="interrupt-choice-icon" aria-hidden="true">
+                {#if candidate.way === "ssh" && !candidate.os}<TerminalIcon size={16} />{:else}<HostOperatingSystemIcon os={candidate.os} size={16} />{/if}
               </span>
               <span class="flex min-w-0 flex-1 flex-col">
-                <span class={["truncate text-[0.8125rem]", isSelected ? "font-medium text-(--solus-text-primary)" : "text-(--solus-text-secondary) group-hover:text-(--solus-text-primary)"]}>{candidate.label}</span>
-                <span class="flex min-w-0 items-baseline gap-1.5 text-[0.6875rem] text-(--muted-foreground)">
-                  <span class="truncate font-mono">{candidate.detail}</span>
+                <span class="truncate text-sm font-medium text-(--solus-text-primary)">{candidate.label}</span>
+                <span class="flex min-w-0 items-baseline gap-1.5 text-[0.8125rem] text-(--solus-text-secondary)">
+                  <span class="truncate">{candidate.detail}</span>
                   {#if wayLabel(candidate)}
                     <span class="shrink-0" aria-hidden="true">·</span>
                     <span class="shrink-0">{wayLabel(candidate)}</span>
@@ -344,14 +343,14 @@
             role="option"
             tabindex="-1"
             aria-selected={card.isOtherRow}
-            class={["group flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5", card.isOtherRow && "bg-(--solus-surface-hover) shadow-[inset_0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_14%,transparent)]"]}
+            class="interrupt-choice flex min-w-0 items-center gap-3 py-2 pr-3 pl-2"
             onclick={chooseOtherMachine}
             onkeydown={onListKey}
           >
-            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg text-(--muted-foreground) shadow-[inset_0_0_0_0.0625rem_color-mix(in_oklch,var(--foreground)_14%,transparent)]" aria-hidden="true">
-              <PlusIcon size={14} />
+            <span class="interrupt-choice-icon" aria-hidden="true">
+              <PlusIcon size={16} />
             </span>
-            <span class={["min-w-0 flex-1 truncate text-[0.8125rem]", card.isOtherRow ? "font-medium text-(--solus-text-primary)" : "text-(--muted-foreground) group-hover:text-(--solus-text-primary)"]}>Other machine…</span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-(--solus-text-primary)">Other machine…</span>
           </div>
         </div>
 
@@ -369,10 +368,10 @@
                 placeholder="user@host, or http://host:port"
                 disabled={closed || isBusy}
                 aria-invalid={failureAt === "target" || failureAt === "address"}
-                class="h-8 pr-16 font-mono text-xs"
+                class="h-8 pr-16 text-[0.8125rem]"
               />
               {#if card.otherMachine.trim()}
-                <span class="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[0.6875rem] text-(--muted-foreground)">{card.isAddressRow ? "Address" : "SSH"}</span>
+                <span class="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs text-(--solus-text-tertiary)">{card.isAddressRow ? "Address" : "SSH"}</span>
               {/if}
             </div>
             {#if failureAt === "target" || failureAt === "address"}<p role="alert" class="m-0 text-transcript-meta text-pretty text-(--solus-status-error)">{card.failure?.message}</p>{/if}
@@ -382,7 +381,7 @@
 
         {#if card.showsCodeField}
           <div class="flex min-w-0 flex-col gap-1.5">
-            <label for="{idBase}-code" class="text-transcript-meta text-(--muted-foreground)">Pairing code from {name}</label>
+            <label for="{idBase}-code" class="text-[0.8125rem] font-medium text-(--solus-text-secondary)">Pairing code from {name}</label>
             <Input
               id="{idBase}-code"
               bind:value={card.code}
@@ -396,10 +395,10 @@
               disabled={closed || isBusy}
               aria-invalid={failureAt === "code"}
               aria-describedby="{idBase}-code-steps"
-              class="h-8 font-mono text-sm tracking-[0.2em] placeholder:tracking-normal"
+              class="h-8 text-sm tracking-[0.2em] tabular-nums placeholder:tracking-normal"
             />
             {#if failureAt === "code"}<p role="alert" class="m-0 text-transcript-meta text-(--solus-status-error)">{card.failure?.message}</p>{/if}
-            <p id="{idBase}-code-steps" class="m-0 truncate text-transcript-meta text-(--muted-foreground)" title="{pairCodeSteps(name).replaceAll('`', '')} With no code, Add first tries to join without one.">{@render stepText(pairCodeSteps(name))}{#if failureAt !== "code"}{" With no code, Add first tries to join without one."}{/if}</p>
+            <p id="{idBase}-code-steps" class="m-0 truncate text-transcript-meta text-(--solus-text-secondary)" title="{pairCodeSteps(name).replaceAll('`', '')} With no code, Add first tries to join without one.">{@render stepText(pairCodeSteps(name))}{#if failureAt !== "code"}{" With no code, Add first tries to join without one."}{/if}</p>
             {#if selected?.serverId}
               <button type="button" class="interrupt-link inline-flex w-fit items-center gap-1" onclick={showCodeOnTarget}>
                 Show the code on {name}<ArrowUpRightIcon size={14} />
@@ -413,7 +412,7 @@
         {/if}
 
         {#if card.useApproval}
-          <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">Add sends {name} a request. Somebody at {name} approves it in Solus there.</p>
+          <p class="m-0 text-transcript-meta text-pretty text-(--solus-text-secondary)">Add sends {name} a request. Somebody at {name} approves it in Solus there.</p>
         {/if}
 
         {#if canEnterCode && !card.canUseCode}
@@ -437,7 +436,7 @@
           </div>
           {#if !settingsSyncStore.isSignedIn && !closed && !isBusy}
             <label
-              class="mr-1.5 flex shrink-0 cursor-pointer items-center gap-1.5 text-transcript-meta text-(--muted-foreground)"
+              class="mr-1.5 flex shrink-0 cursor-pointer items-center gap-1.5 text-transcript-meta text-(--solus-text-secondary)"
               title="Copy your settings to the new host, and keep them the same on your hosts."
             >
               <Switch size="sm" checked={settingsSyncStore.copyOnAdd} onCheckedChange={(checked) => (settingsSyncStore.copyOnAdd = checked)} />
@@ -445,13 +444,13 @@
             </label>
           {/if}
           {#if card.isSshDetailsOpen}
-            <Button size="sm" variant="ghost" disabled={closed || isBusy} onclick={back}>Back</Button>
+            <button type="button" class="interrupt-pill is-text" disabled={closed || isBusy} onclick={back}>Back</button>
           {:else}
-            <Button size="sm" variant="ghost" disabled={closed || isBusy} onclick={() => void card.decline()}>Decline</Button>
+            <button type="button" class="interrupt-pill is-text is-deny" disabled={closed || isBusy} onclick={() => void card.decline()}>Decline</button>
           {/if}
-          <Button size="sm" type="submit" form="{idBase}-form" disabled={closed || isBusy} class="min-w-0 max-w-64">
+          <button type="submit" form="{idBase}-form" class="interrupt-pill is-filled min-w-0 max-w-64 overflow-hidden" disabled={closed || isBusy}>
             <span class="truncate">{addLabel()}</span>
-          </Button>
+          </button>
         </div>
       {/if}
     {/snippet}

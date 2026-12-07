@@ -3,7 +3,7 @@
   import { localApi } from "@solus/client-core/local-api";
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
   import type { QuestionRequest } from "@solus/contracts/types";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { getWorkspaceContext } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
@@ -13,11 +13,12 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { Checkbox } from "../ui/checkbox";
+  import { Switch } from "../ui/switch";
   import * as Select from "../ui/select";
   import InterruptCard from "./InterruptCard.svelte";
   import { canSubmitSecrets, SECRET_PLACEHOLDER, secretAnswer, secretPrivacyNote, secretRequestLink, secretRequestPrompts, type SecretAnswerValue, type SecretField } from "@solus/contracts/secret-request";
   import { vaultStore } from "../../contexts/vault/vault.store.svelte";
-  import { applySuggestedItems, chosenFieldName, defaultSaveName, saveNameProblem } from "@solus/client-core/secret-vault";
+  import { ALWAYS_ALLOW_AGENTS_HINT, applySuggestedItems, chosenFieldName, defaultSaveAs, saveNameProblem } from "@solus/client-core/secret-vault";
 
   interface Props {
     tabId: string;
@@ -60,7 +61,7 @@
   }
 
   function toggleSave(field: SecretField, prompt: (typeof prompts)[number], checked: boolean) {
-    field.saveAs = checked ? { name: defaultSaveName(prompt), alwaysAllowAgents: false } : undefined;
+    field.saveAs = checked ? defaultSaveAs(prompt) : undefined;
   }
 
   async function send(values: (SecretAnswerValue | null)[]) {
@@ -97,9 +98,15 @@
     revealed[index] = false;
   }
 
-  function toggleRevealed(index: number, inputId: string) {
+  async function toggleRevealed(index: number, inputId: string) {
+    const input = document.getElementById(inputId);
+    if (!(input instanceof HTMLInputElement)) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
     revealed[index] = !revealed[index];
-    document.getElementById(inputId)?.focus();
+    await tick();
+    input.focus();
+    input.setSelectionRange(start, end);
   }
 </script>
 
@@ -121,14 +128,14 @@
         {/if}
         <div class="flex min-w-0 flex-col gap-3">
           <div class="flex min-w-0 flex-col gap-1">
-            <label for={inputId} class="text-transcript-card font-medium">{prompt.name}</label>
-            <p class="m-0 text-transcript-meta text-(--muted-foreground) wrap-anywhere">{prompt.reason}</p>
+            <label for={inputId} class="text-base leading-6 font-semibold tracking-[-0.01em] text-(--solus-text-primary)">{prompt.name}</label>
+            <p class="m-0 text-sm leading-[1.3125rem] text-(--solus-text-secondary) wrap-anywhere">{prompt.reason}</p>
             {#if link}
               {@const icon = webLinkIcon(link.href)}
               <a
                 href={link.href}
                 title={link.href}
-                class="group mt-1 inline-flex w-fit max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-sm text-transcript-meta font-medium text-(--foreground) outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-tx-focus-ring)"
+                class="group mt-1.5 inline-flex h-6 w-fit max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] px-2 text-transcript-meta font-medium text-(--foreground) shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--foreground)_10%,transparent)] outline-none hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-tx-focus-ring)"
                 onclick={(event) => {
                   event.preventDefault();
                   void localApi.openExternal(link.href);
@@ -147,7 +154,7 @@
                 {:else}
                   <GlobeIcon size={14} class="shrink-0 text-(--muted-foreground)" />
                 {/if}
-                <span class="truncate underline decoration-(--border) underline-offset-[3px] group-hover:decoration-current">{link.host}</span>
+                <span class="truncate">{link.host}</span>
                 <ArrowUpRightIcon size={14} class="shrink-0 text-(--muted-foreground) group-hover:text-(--foreground)" />
               </a>
             {/if}
@@ -209,120 +216,142 @@
                     </Select.Content>
                   </Select.Root>
                 {/if}
-                {#if chosen && !isGroup}
-                  <button type="submit" class="interrupt-send ml-auto" disabled={closed || isSending || !canDrive || !isReady}>Use item</button>
-                {/if}
               </div>
             {/if}
             {#if !field.item}
-              <div class="interrupt-bar">
-                <div class="min-w-0 flex-1">
-                  <Input
-                    id={inputId}
-                    bind:value={field.value}
-                    type={revealed[index] ? "text" : "password"}
-                    dictation={false}
-                    autocomplete="off"
-                    spellcheck={false}
-                    data-1p-ignore
-                    data-lpignore="true"
-                    data-bwignore
-                    placeholder={SECRET_PLACEHOLDER}
-                    disabled={closed || isSending || !canDrive}
-                    aria-describedby="{inputId}-note"
-                    bare
-                    class="h-7 pointer-coarse:h-9"
-                  />
-                </div>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  class="shrink-0 text-(--muted-foreground) pointer-coarse:tap-area"
-                  disabled={closed || isSending || !canDrive}
-                  aria-controls={inputId}
-                  aria-pressed={revealed[index]}
-                  aria-label="{revealed[index] ? 'Hide' : 'Show'} {prompt.name}"
-                  title={revealed[index] ? "Hide secret" : "Show secret"}
-                  onclick={() => toggleRevealed(index, inputId)}
-                >
-                  {#if revealed[index]}<HideIcon size={16} />{:else}<ShowIcon size={16} />{/if}
-                </Button>
-                {#if !isGroup}
-                  <button type="submit" class="interrupt-send" disabled={closed || isSending || !canDrive || !isReady}>Save securely</button>
-                {/if}
-              </div>
-              {#if prompt.vault}
-                <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-transcript-meta">
-                  <label class="flex items-center gap-1.5">
-                    <Checkbox
-                      checked={!!field.saveAs}
-                      disabled={closed || isSending || !canDrive}
-                      onCheckedChange={(checked) => toggleSave(field, prompt, checked === true)}
-                    />
-                    Save to vault
-                  </label>
-                  {#if field.saveAs}
+              {@const problem = field.saveAs ? saveNameProblem(vaultItems, field.saveAs.name) : null}
+              <div class="flex min-w-0 flex-col" class:interrupt-field={prompt.vault}>
+                <div class="interrupt-bar">
+                  <div class="min-w-0 flex-1">
                     <Input
-                      bind:value={field.saveAs.name}
-                      aria-label="Vault item name for {prompt.name}"
+                      id={inputId}
+                      bind:value={field.value}
+                      type={revealed[index] ? "text" : "password"}
                       dictation={false}
                       autocomplete="off"
+                      spellcheck={false}
+                      data-1p-ignore
+                      data-lpignore="true"
+                      data-bwignore
+                      placeholder={SECRET_PLACEHOLDER}
                       disabled={closed || isSending || !canDrive}
-                      class="h-7 w-44 min-w-0 text-transcript-meta"
+                      aria-describedby="{inputId}-note"
+                      bare
+                      class="h-8 text-[0.9375rem] pointer-coarse:h-9"
                     />
-                    <label class="flex items-center gap-1.5">
-                      <Checkbox bind:checked={field.saveAs.alwaysAllowAgents} disabled={closed || isSending || !canDrive} />
-                      Always allow agents
-                    </label>
-                    {@const problem = saveNameProblem(vaultItems, field.saveAs.name)}
-                    {#if problem}<p class="m-0 basis-full text-(--destructive)">{problem}</p>{/if}
-                  {/if}
+                  </div>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    class="shrink-0 text-(--muted-foreground) pointer-coarse:tap-area"
+                    disabled={closed || isSending || !canDrive}
+                    aria-controls={inputId}
+                    aria-pressed={revealed[index]}
+                    aria-label="{revealed[index] ? 'Hide' : 'Show'} {prompt.name}"
+                    title={revealed[index] ? "Hide secret" : "Show secret"}
+                    onclick={() => toggleRevealed(index, inputId)}
+                  >
+                    {#if revealed[index]}<HideIcon size={16} />{:else}<ShowIcon size={16} />{/if}
+                  </Button>
                 </div>
-              {/if}
-            {/if}
-            <div class="flex min-w-0 items-center justify-between gap-3">
-              <p id="{inputId}-note" class="m-0 flex min-w-0 items-center gap-1.5 text-transcript-meta text-(--muted-foreground)">
-                {#if prompt.delivery === "file"}
-                  <TerminalIcon size={14} class="shrink-0" />
-                {:else}
-                  <LockIcon size={14} class="shrink-0" />
+                {#if prompt.vault}
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[color-mix(in_oklch,var(--foreground)_2.5%,transparent)] py-2 pr-3 pl-3 text-[0.8125rem]">
+                    <div class="flex min-w-48 flex-1 items-center gap-2">
+                      <label class="flex shrink-0 items-center gap-2 text-(--solus-text-secondary)">
+                        <Checkbox
+                          checked={!!field.saveAs}
+                          disabled={closed || isSending || !canDrive}
+                          onCheckedChange={(checked) => toggleSave(field, prompt, checked === true)}
+                        />
+                        {field.saveAs ? "Save to vault as" : "Save to vault"}
+                      </label>
+                      {#if field.saveAs}
+                        <Input
+                          bind:value={field.saveAs.name}
+                          aria-label="Vault item name for {prompt.name}"
+                          aria-invalid={!!problem}
+                          placeholder="Item name"
+                          dictation={false}
+                          autocomplete="off"
+                          disabled={closed || isSending || !canDrive}
+                          bare
+                          class="h-6 flex-1 rounded-md border border-(--input) bg-(--solus-form-input-bg) px-2 font-medium text-(--foreground) shadow-xs/5 transition-colors hover:border-[color-mix(in_oklch,var(--foreground)_25%,transparent)] focus:border-(--foreground) aria-invalid:border-(--destructive) aria-invalid:text-(--destructive)"
+                        />
+                      {/if}
+                    </div>
+                    {#if field.saveAs}
+                      <label class="ml-auto flex shrink-0 items-center gap-2 text-(--solus-text-secondary)" title={ALWAYS_ALLOW_AGENTS_HINT}>
+                        Always allow agents
+                        <span id="{inputId}-always" class="sr-only">{ALWAYS_ALLOW_AGENTS_HINT}</span>
+                        <Switch size="sm" bind:checked={field.saveAs.alwaysAllowAgents} disabled={closed || isSending || !canDrive} aria-describedby="{inputId}-always" />
+                      </label>
+                    {/if}
+                  </div>
                 {/if}
-                {secretPrivacyNote(prompt)}
-              </p>
-              <button
-                type="button"
-                class="interrupt-link shrink-0"
-                disabled={closed || isSending || !canDrive}
-                aria-label="Decline {prompt.name}"
-                onclick={() => (isGroup ? toggleDeclined(field, index) : void send([null]))}
-              >
-                Decline
-              </button>
-            </div>
+              </div>
+              {#if problem}<p class="m-0 text-transcript-meta text-(--destructive)">{problem}</p>{/if}
+            {/if}
+            {#if isGroup}
+              <div class="flex min-w-0 items-center justify-between gap-3">
+                <p id="{inputId}-note" class="m-0 flex min-w-0 items-center gap-1.5 text-transcript-meta text-(--muted-foreground)">
+                  {#if prompt.delivery === "file"}
+                    <TerminalIcon size={14} class="shrink-0" />
+                  {:else}
+                    <LockIcon size={14} class="shrink-0" />
+                  {/if}
+                  {secretPrivacyNote(prompt)}
+                </p>
+                <button
+                  type="button"
+                  class="interrupt-link shrink-0"
+                  disabled={closed || isSending || !canDrive}
+                  aria-label="Decline {prompt.name}"
+                  onclick={() => toggleDeclined(field, index)}
+                >
+                  Decline
+                </button>
+              </div>
+            {/if}
           {/if}
         </div>
       {/each}
     </form>
   {/if}
   {#snippet footer()}
-    {#if !request.expired && isGroup}
-      <div class="flex items-center justify-end gap-1">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={closed || isSending || !canDrive}
-          onclick={() => void send(fields.map(() => null))}
-        >
-          Decline all
-        </Button>
-        <Button
-          size="sm"
+    {#if !request.expired}
+      <div class="flex min-w-0 items-center justify-end gap-1">
+        {#if isGroup}
+          <button type="button" class="interrupt-pill is-text is-deny" disabled={closed || isSending || !canDrive} onclick={() => void send(fields.map(() => null))}>
+            Decline all
+          </button>
+        {:else}
+          <p id="secret-request-{request.questionId}-0-note" class="m-0 flex min-w-0 flex-1 items-center gap-1.5 pr-2 text-transcript-meta text-(--solus-text-secondary)">
+            {#if prompts[0]?.delivery === "file"}
+              <TerminalIcon size={14} class="shrink-0" />
+            {:else}
+              <LockIcon size={14} class="shrink-0" />
+            {/if}
+            <span class="min-w-0 text-pretty">{prompts[0] ? secretPrivacyNote(prompts[0]) : ""}</span>
+          </p>
+          <button
+            type="button"
+            class="interrupt-pill is-text is-deny"
+            disabled={closed || isSending || !canDrive}
+            aria-label="Decline {prompts[0]?.name ?? 'secret'}"
+            onclick={() => void send([null])}
+          >
+            Decline
+          </button>
+        {/if}
+        <button
           type="submit"
           form="secret-request-{request.questionId}"
+          class="interrupt-pill is-filled"
           disabled={closed || isSending || !canDrive || !isReady}
         >
-          Save securely
-        </Button>
+          {!isGroup && fields[0]?.item ? "Use item" : "Save securely"}
+          <span class="interrupt-key">↵</span>
+        </button>
       </div>
     {/if}
   {/snippet}

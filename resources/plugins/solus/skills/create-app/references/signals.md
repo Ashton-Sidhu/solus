@@ -4,65 +4,13 @@ A signal reports a fact that has already happened, such as `report.ready`. The a
 
 ## Declare and emit
 
-Add a named declaration to `defineApp({ signals: { ... } })`. Give it a description that says when it fires and a Zod schema for its JSON payload. Use a stable dotted name such as `report.ready`. Names are at most 64 characters, with lower-case letters, digits, and underscores in each segment. Each segment starts with a letter.
+Add a named declaration to `App.layer({ signals: { ... } })`. Give it a description that says when it fires and a Zod schema for its JSON payload. Use a stable dotted name such as `report.ready`. Names are at most 64 characters, with lower-case letters, digits, and underscores in each segment. Each segment starts with a letter.
 
 Include the ID that lets an agent look up the result and a short summary that a person can read. Keep secrets and unnecessary personal data out of the payload. An occurrence is in the app's history and its fields can be included in notifications and agent prompts.
 
-This app uses the report ID to prevent duplicate emissions when a caller submits the same report again. It saves the report before it emits. An agent can read the saved report by ID.
+The [daily digest](../examples/daily-digest/index.ts) declares a typed `digest.ready` signal and uses an insert with a unique day. Its `save` mutation reads `yield* Host` and calls `host.signals.emit('digest.ready', digest)` only after a new row is inserted. The [migration](../examples/daily-digest/migrations/0001_digests.sql) makes the day unique. Repeat the same start and check both the database and signal history.
 
-```sql
--- migrations/0001_reports.sql
-CREATE TABLE reports (
-  id TEXT PRIMARY KEY NOT NULL,
-  summary TEXT NOT NULL
-);
-```
-
-```ts
-import { defineApp, mutation, query, signal } from '@solus/app/backend'
-import { z } from 'zod'
-
-const ReportId = z.object({ id: z.string().min(1).max(128) })
-const Report = ReportId.extend({ summary: z.string().min(1).max(500) })
-
-export default defineApp({
-  name: 'Reports',
-  ui: false,
-  instructions: 'Use getReport with the ID from a report.ready signal.',
-  signals: {
-    'report.ready': signal({
-      description: 'A report has been saved and is ready to read.',
-      payload: Report,
-    }),
-  },
-  operations: {
-    recordReport: mutation(
-      {
-        description: 'Save a new report and emit a signal if it was inserted.',
-        input: Report,
-        output: z.object({ saved: z.boolean() }),
-      },
-      (ctx, report) => {
-        const saved = ctx.sql.exec<z.infer<typeof Report>>(
-          'INSERT INTO reports (id, summary) VALUES (?, ?) ON CONFLICT(id) DO NOTHING RETURNING id, summary',
-          report.id, report.summary,
-        ).one()
-        if (saved) ctx.signals.emit('report.ready', saved)
-        return { saved: saved !== null }
-      },
-    ),
-    getReport: query(
-      { description: 'Read a saved report by ID.', input: ReportId, output: Report.nullable() },
-      (ctx, { id }) => ctx.sql.exec<z.infer<typeof Report>>(
-        'SELECT id, summary FROM reports WHERE id = ?',
-        id,
-      ).one(),
-    ),
-  },
-})
-```
-
-- Use `ctx.signals.emit(name, payload)` in a mutation or `step.signals.emit(name, payload)` inside a workflow's `step.do` callback. A workflow can also call a mutation that emits. Pick one place to report completion.
+- Use `host.signals.emit(name, payload)` in a mutation or `step.signals.emit(name, payload)` inside a workflow's `step.do` callback. A workflow can also call a mutation that emits. Pick one place to report completion.
 - Solus validates the payload and keeps emissions from a successful call or step. Emit after the result is saved or ready to read. A write can commit even if the call later fails before Solus records the signal.
 - A payload is at most 64 KiB and a call can emit up to 100 signals. Report a useful state change or one batch result. For a check that repeats, record what has already been reported or when a condition changes. Repeating an ordinary mutation can otherwise emit a new occurrence. Workflow step emissions have stable occurrence IDs when that step replays.
 

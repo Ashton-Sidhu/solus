@@ -10,26 +10,31 @@ export function MessageVideo({ attachment, thumbnailKey, onPlaybackStart }: {
 }) {
   const visible = useContext(ThreadMediaVisibleContext);
   const preview = attachment.videoPreview;
-  const [resolved, setResolved] = useState<{ preview: typeof preview; uri: string | null } | null>(null);
+  const directUri = "uri" in preview ? preview.uri : undefined;
+  const resolveKey = preview.path ?? attachment.id;
+  const resolveUrl = preview.resolveUrl;
+  const [resolved, setResolved] = useState<{ key: string; uri: string | null } | null>(null);
   useEffect(() => {
-    if (!visible || "uri" in preview) return;
+    if (directUri || !visible || !resolveUrl) return;
+    if (resolved?.key === resolveKey && resolved.uri !== null) return;
     let active = true;
-    void preview.resolveUrl().then(
-      uri => { if (active) setResolved({ preview, uri }); },
-      () => { if (active) setResolved({ preview, uri: null }); },
+    void resolveUrl().then(
+      (uri) => { if (active) setResolved({ key: resolveKey, uri }); },
+      () => { if (active) setResolved({ key: resolveKey, uri: null }); },
     );
     return () => { active = false; };
-  }, [visible, preview]);
+  }, [directUri, visible, resolveKey, resolveUrl, resolved]);
 
-  const result = resolved?.preview === preview ? resolved : null;
+  const result = resolved?.key === resolveKey ? resolved : null;
+  const uri = directUri ?? result?.uri ?? null;
   return <MediaVideoPlayer
     name={attachment.name}
-    uri={"uri" in preview ? preview.uri : result?.uri ?? null}
-    resolvePlaybackUri={"resolveUrl" in preview ? () => preview.resolveUrl(true) : undefined}
+    uri={uri}
+    resolvePlaybackUri={directUri ? undefined : resolveUrl ? () => resolveUrl(true) : undefined}
     thumbnailKey={thumbnailKey}
     visible={visible}
-    thumbnailVisible={visible}
-    unavailable={result !== null && !result.uri}
+    thumbnailVisible={visible || directUri !== undefined}
+    unavailable={!directUri && result !== null && !result.uri}
     onPlaybackStart={onPlaybackStart}
     borderRadius={20}
   />;

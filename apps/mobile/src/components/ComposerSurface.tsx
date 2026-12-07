@@ -85,10 +85,10 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       position: "absolute",
       overflow: "hidden",
       opacity: isExpanded || editorWidth.value > 0 ? 1 : 0,
-      height,
+      height: minimum + (height - minimum) * progress,
       top: compactBottom * (1 - progress),
       left: compactInsets.left + (EXPANDED_EDITOR_INSET - compactInsets.left) * progress,
-      right: isExpanded ? EXPANDED_EDITOR_INSET : compactInsets.right,
+      right: compactInsets.right + (EXPANDED_EDITOR_INSET - compactInsets.right) * progress,
     };
   });
   const containerStyle = useAnimatedStyle(() => ({

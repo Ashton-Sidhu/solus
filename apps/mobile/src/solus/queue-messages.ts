@@ -64,7 +64,7 @@ export function hostQueueMessage(
       queueId: entry.queueId,
       revision: entry.revision ?? 0,
       attachments: hostQueueAttachments(entry).map((attachment) =>
-        queueChatAttachment(attachment, resolvePath),
+        queueChatAttachment(attachment, resolvePath, String(threadId)),
       ),
     },
   };

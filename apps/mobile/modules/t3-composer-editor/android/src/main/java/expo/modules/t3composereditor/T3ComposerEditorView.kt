@@ -8,7 +8,16 @@ import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
+import android.webkit.MimeTypeMap
+import androidx.core.view.ContentInfoCompat
+import androidx.core.view.ViewCompat
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.util.UUID
+import java.util.concurrent.Executors
 import android.text.Editable
 import android.text.InputType
 import android.text.InputFilter
@@ -61,6 +70,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   private val onComposerBlur by EventDispatcher()
   private val onComposerSubmit by EventDispatcher()
   private val onComposerPasteImages by EventDispatcher()
+  private val onComposerPasteImagesPending by EventDispatcher()
   private val onComposerContextPress by EventDispatcher()
   private val onComposerPasteContext by EventDispatcher()
   private val onComposerPasteText by EventDispatcher()
@@ -113,8 +123,28 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
         emitSelectionChange(start, end)
       }
     }
-    editor.pasteImagesListener = { uris ->
-      onComposerPasteImages(mapOf("uris" to uris))
+    editor.pasteImagesListener = { uris, reservedCount ->
+      onComposerPasteImages(mapOf("uris" to uris, "reservedCount" to reservedCount))
+    }
+    editor.pasteImagesPendingListener = { delta ->
+      onComposerPasteImagesPending(mapOf("delta" to delta))
+    }
+    ViewCompat.setOnReceiveContentListener(
+      editor,
+      arrayOf("image/*", "video/*")
+    ) { _, payload ->
+      if (editor.readOnly || !editor.isEnabled) return@setOnReceiveContentListener payload
+      val split = payload.partition { item ->
+        val uri = item.uri ?: return@partition false
+        val mime = context.contentResolver.getType(uri)
+        mime?.startsWith("image/") == true || mime?.startsWith("video/") == true
+      }
+      val mediaPayload: ContentInfoCompat? = split.first
+      val remaining: ContentInfoCompat? = split.second
+      if (mediaPayload != null) {
+        editor.stageClipMedia(mediaPayload.clip)
+      }
+      remaining
     }
     editor.pasteContextListener = { payload ->
       nativeEventCount += 1
@@ -628,7 +658,8 @@ internal class SelectionAwareEditText(
 ) : EditText(context) {
   var readOnly = false
   var selectionListener: ((Int, Int) -> Unit)? = null
-  var pasteImagesListener: ((List<String>) -> Unit)? = null
+  var pasteImagesListener: ((List<String>, Int) -> Unit)? = null
+  var pasteImagesPendingListener: ((Int) -> Unit)? = null
   var pasteContextListener: ((Map<String, String>) -> Unit)? = null
   var pasteTextListener: ((String, Int, Int) -> Unit)? = null
   var submitListener: ((Boolean) -> Unit)? = null
@@ -828,9 +859,10 @@ internal class SelectionAwareEditText(
 
   override fun onDragEvent(event: DragEvent): Boolean = when {
     readOnly || !isEnabled -> false
-    event.action == DragEvent.ACTION_DROP && event.clipDescription?.hasMimeType(
-      "image/*"
-    ) == true ->
+    event.action == DragEvent.ACTION_DROP && (
+      event.clipDescription?.hasMimeType("image/*") == true ||
+      event.clipDescription?.hasMimeType("video/*") == true
+    ) ->
       dropImages(event)
     preservePastedLinks && event.action == DragEvent.ACTION_DROP && event.localState == null ->
       dropRichText(event) || super.onDragEvent(event)
@@ -848,24 +880,87 @@ internal class SelectionAwareEditText(
     return pasteContext(mapOf("text" to text, "html" to html, "fragment" to "", "kind" to "richDrop"))
   }
 
+  private fun isSupportedMediaMime(mimeType: String?): Boolean =
+    mimeType?.startsWith("image/") == true || mimeType?.startsWith("video/") == true
+
+  private fun extensionForMedia(uri: Uri, mimeType: String?): String {
+    val fromMime = mimeType?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+    if (!fromMime.isNullOrBlank()) return fromMime.lowercase()
+    val pathExt = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+    if (!pathExt.isNullOrBlank() && pathExt.length <= 5) return pathExt
+    return if (mimeType?.startsWith("video/") == true) "mp4" else "png"
+  }
+
+  fun stageClipMedia(clip: ClipData?): Boolean {
+    if (clip == null || pasteImagesListener == null) return false
+    val opened = mutableListOf<Pair<InputStream, String>>()
+    for (index in 0 until clip.itemCount) {
+      val uri = clip.getItemAt(index).uri ?: continue
+      val mimeType = context.contentResolver.getType(uri)
+      if (!isSupportedMediaMime(mimeType)) continue
+      val stream = try {
+        context.contentResolver.openInputStream(uri)
+      } catch (_: Exception) {
+        null
+      } ?: continue
+      opened.add(stream to extensionForMedia(uri, mimeType))
+    }
+    if (opened.isEmpty()) return false
+    val count = opened.size
+    pasteImagesPendingListener?.invoke(count)
+    val appContext = context.applicationContext
+    mediaPasteExecutor.execute {
+      val dir = File(appContext.cacheDir, PASTED_MEDIA_DIRECTORY)
+      dir.mkdirs()
+      val cutoff = System.currentTimeMillis() - STALE_PASTED_MEDIA_MS
+      dir.listFiles()?.forEach { existing ->
+        if (existing.isFile && existing.lastModified() < cutoff) {
+          existing.delete()
+        }
+      }
+      val staged = mutableListOf<String>()
+      for ((stream, ext) in opened) {
+        try {
+          val dest = File(dir, "${UUID.randomUUID()}.$ext")
+          stream.use { input ->
+            FileOutputStream(dest).use { output ->
+              input.copyTo(output, 64 * 1024)
+            }
+          }
+          staged.add(Uri.fromFile(dest).toString())
+        } catch (_: Exception) {
+          try {
+            stream.close()
+          } catch (_: Exception) {}
+        }
+      }
+      post {
+        if (readOnly || staged.isEmpty()) {
+          pasteImagesPendingListener?.invoke(-count)
+        } else {
+          pasteImagesListener?.invoke(staged, count)
+        }
+      }
+    }
+    return true
+  }
+
   private fun dropImages(event: DragEvent): Boolean {
     val clip = event.clipData
     val activity = currentActivity()
-    val listener = pasteImagesListener
-    if (clip == null || activity == null || listener == null) return false
-    val imageUris = try {
+    if (clip == null || activity == null || pasteImagesListener == null) return false
+    val supported = try {
       activity.requestDragAndDropPermissions(event)
-      (0 until clip.itemCount).mapNotNull { index ->
-        clip.getItemAt(index).uri?.takeIf { uri ->
-          context.contentResolver.getType(uri)?.startsWith("image/") == true
-        }?.toString()
+      (0 until clip.itemCount).count { index ->
+        clip.getItemAt(index).uri?.let { uri ->
+          isSupportedMediaMime(context.contentResolver.getType(uri))
+        } == true
       }
     } catch (_: SecurityException) {
-      emptyList()
+      0
     }
-    return if (imageUris.size == clip.itemCount) {
-      listener(imageUris)
-      true
+    return if (supported == clip.itemCount && supported > 0) {
+      stageClipMedia(clip)
     } else {
       false
     }
@@ -922,20 +1017,12 @@ internal class SelectionAwareEditText(
     return true
   }
 
-  private fun pasteImages(clip: ClipData?): Boolean {
-    val imageUris = buildList {
-      if (clip != null) {
-        for (index in 0 until clip.itemCount) {
-          clip.getItemAt(index).uri?.let { uri ->
-            val mimeType = context.contentResolver.getType(uri)
-            if (mimeType?.startsWith("image/") == true) add(uri.toString())
-          }
-        }
-      }
-    }
-    if (imageUris.isEmpty()) return false
-    pasteImagesListener?.invoke(imageUris)
-    return true
+  private fun pasteImages(clip: ClipData?): Boolean = stageClipMedia(clip)
+
+  companion object {
+    private const val PASTED_MEDIA_DIRECTORY = "t3-composer-paste"
+    private const val STALE_PASTED_MEDIA_MS = 60L * 60L * 1000L
+    private val mediaPasteExecutor = Executors.newCachedThreadPool()
   }
 
   private fun pasteInterceptedText(clip: ClipData?, foldLargeText: Boolean = true): Boolean {

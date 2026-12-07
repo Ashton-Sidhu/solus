@@ -1,0 +1,4 @@
+CREATE TABLE digests (
+  day TEXT PRIMARY KEY NOT NULL,
+  count INTEGER NOT NULL CHECK (count >= 0)
+);

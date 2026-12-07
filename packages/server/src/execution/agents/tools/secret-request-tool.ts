@@ -11,7 +11,7 @@ const requestSecretFields = {
     reason: z.string().describe('Why it is needed and where to find it.'),
     delivery: z.enum(['ref', 'file', 'app']).optional().describe('ref (default): a secretRef for a tool. file: a private file path for your own shell commands, such as a CLI token. app: the person sets a secret that an app declares; give app and appSecret.'),
     url: z.string().refine((url) => secretPageUrl(url) !== null, 'url must be an http or https link.').optional().describe('A sign-in or setup page the card opens. http(s) only.'),
-    item: z.string().max(100).optional().describe('The name of the vault item you expect, for example "Stripe", when the credential has an obvious name. The card selects it if it exists.'),
+    item: z.string().max(100).optional().describe('A short name for the vault item: the service and the kind of credential, at most four words, for example "Stripe API key" or "Apple ID". Use the same name each time you need this credential. The card selects the item if it exists, and saves a new value under this name.'),
     app: z.string().max(100).optional().describe('delivery "app" only: the app id or slug.'),
     appSecret: z.string().max(64).optional().describe('delivery "app" only: the secret name the app declares, for example STRIPE_KEY.'),
   })).min(1).max(10).describe('Every secret the task needs, on one card.'),

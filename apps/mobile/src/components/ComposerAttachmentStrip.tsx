@@ -13,7 +13,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Paths } from "expo-file-system";
 import { Image, Pressable, ScrollView, View } from "react-native";
-import Animated, { FadeOut, ReduceMotion } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppText as Text } from "./ui/AppText";
 import { AppActivityIndicator } from "./ui/AppActivityIndicator";
@@ -137,15 +137,20 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
     else if (props.environmentId) retryComposerAttachmentUpload(props.environmentId, props.attachment.id);
   };
   const hostUploading = props.attachment.uploading === true;
-  const hostProgress = useSyncExternalStore(
+  const hostPercent = useSyncExternalStore(
     hostUploading ? subscribeAttachmentTransfers : noTransferSubscription,
-    () => hostUploading && props.environmentId
-      ? attachmentTransferProgress(props.environmentId, props.attachment.id)
-      : undefined,
+    () => {
+      if (!hostUploading || !props.environmentId) return undefined;
+      const value = attachmentTransferProgress(props.environmentId, props.attachment.id);
+      return value === undefined ? undefined : Math.floor(value * 100);
+    },
     () => undefined,
   );
-  const progress = hostProgress ?? (upload?.status === "uploading" ? upload.progress : undefined);
-  const percent = progress === undefined ? undefined : Math.floor(progress * 100);
+  const uploadPercent =
+    upload?.status === "uploading" && upload.progress !== undefined
+      ? Math.floor(upload.progress * 100)
+      : undefined;
+  const percent = hostPercent ?? uploadPercent;
   const isUploading =
     failure === undefined && (hostUploading || (upload !== undefined && upload.status !== "ready"));
   const annotateImage = isUploading || failure ? undefined : props.annotateImage;
@@ -378,6 +383,7 @@ function ComposerVideoAttachment(props: {
   readonly size: number;
   readonly borderRadius: number;
   readonly compact?: boolean;
+  readonly showsProgress?: boolean;
   readonly onPressVideo?: (
     attachment: DraftComposerFileAttachment,
     sourceIdentifier: string,
@@ -399,6 +405,7 @@ function ComposerVideoAttachment(props: {
       sourceIdentifier={sourceIdentifier}
       thumbnailSource={attachment}
       compact={props.compact}
+      hidePlayIcon={props.showsProgress}
       disabled={props.onPressVideo === undefined}
       onPress={() => props.onPressVideo?.(attachment, sourceIdentifier)}
       actionsSource={actionsSource}
@@ -406,6 +413,10 @@ function ComposerVideoAttachment(props: {
     />
   );
 }
+
+const ATTACHMENT_TILE_ENTERING = FadeIn.duration(140).reduceMotion(ReduceMotion.System);
+const ATTACHMENT_TILE_EXITING = FadeOut.duration(110).reduceMotion(ReduceMotion.System);
+const ATTACHMENT_TILE_LAYOUT = LinearTransition.duration(180).reduceMotion(ReduceMotion.System);
 
 export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
   const gt = useGT();
@@ -430,8 +441,11 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
       >
         <View className="flex-row gap-2.5">
           {props.attachments.map((attachment) => (
-            <View
+            <Animated.View
               key={attachment.id}
+              entering={ATTACHMENT_TILE_ENTERING}
+              exiting={ATTACHMENT_TILE_EXITING}
+              layout={ATTACHMENT_TILE_LAYOUT}
               className="relative"
               style={{
                 paddingTop: removeButtonGutter,
@@ -468,16 +482,21 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
                   weight="bold"
                 />
               </Pressable>
-            </View>
+            </Animated.View>
           ))}
           {Array.from({ length: pendingImageCount }, (_, index) => (
-            <PreparingComposerImage
-              key={index}
-              uri={props.pendingImageUris?.[index]}
-              size={size}
-              radius={radius}
-              gutter={removeButtonGutter}
-            />
+            <Animated.View
+              key={`preparing:${index}`}
+              entering={ATTACHMENT_TILE_ENTERING}
+              layout={ATTACHMENT_TILE_LAYOUT}
+            >
+              <PreparingComposerImage
+                uri={props.pendingImageUris?.[index]}
+                size={size}
+                radius={radius}
+                gutter={removeButtonGutter}
+              />
+            </Animated.View>
           ))}
         </View>
       </ScrollView>

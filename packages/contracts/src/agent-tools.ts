@@ -28,6 +28,7 @@ export const SOLUS_TOOL_GROUPS = [
   { id: 'apps', label: 'Apps', tools: [
     'save_app',
     'deploy_app',
+    'delete_app',
     'publish_app',
     'unpublish_app',
     'export_app',

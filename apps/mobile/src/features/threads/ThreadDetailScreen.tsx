@@ -37,7 +37,6 @@ import {
   childThreadInputsTitle,
   type CodexFeedbackSubmission,
 } from "@t3tools/client-runtime/state/threads";
-import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
 import { resolveProviderSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
@@ -230,10 +229,11 @@ import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ContinueOnHostNotice } from "./ContinueOnHostNotice";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
+import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import {
-  afterSubmittedRowLands,
-  resolveThreadFeedSubmissionAnchor,
-} from "./thread-feed-scroll-position";
+  useThreadScrollCoordinator,
+  type SubmissionScrollSession,
+} from "./use-thread-scroll-coordinator";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
@@ -420,7 +420,6 @@ const threadVisitTracker = createThreadVisitTracker({
 });
 
 const COMPOSER_HEIGHT_SETTLE_MS = 220;
-const COMPOSER_INSET_SHRINK_TIMING = { duration: 200, reduceMotion: ReduceMotion.System };
 const NO_RUN_STOP_ATOM = Atom.make<RunStopPresentation | null>(null).pipe(
   Atom.withLabel("mobile-thread-run-stop:empty"),
 );
@@ -1110,12 +1109,18 @@ function ThreadDetailBody(
       : !keyboardStateSuspect;
   const estimatedOverlayHeight = composerOverlapHeight;
   const contentInsetEndAdjustment = useSharedValue(estimatedOverlayHeight);
+  const [composerMeasured, setComposerMeasured] = useState(questionInFlow);
   const onComposerLayout = useCallback(
     (event: LayoutChangeEvent) => {
       contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
+      setComposerMeasured(true);
     },
     [contentInsetEndAdjustment],
   );
+  const scrollCoordinator = useThreadScrollCoordinator({
+    listRef,
+    initialMode: props.draftMode ? "idle" : "opening",
+  });
   const [screenHeight, setScreenHeight] = useState<number | null>(null);
   const [screenWidth, setScreenWidth] = useState<number | null>(null);
   const handleScreenLayout = (event: LayoutChangeEvent) => {
@@ -1206,15 +1211,10 @@ function ThreadDetailBody(
         : withTiming(userInputMotion === "collapsed" ? 0 : 1, USER_INPUT_TOGGLE_TIMING),
     [userInputMotion],
   );
-  const userInputInsetProgress = useDerivedValue<number>(() => {
-    if (userInputMotion === "collapsed") return 0;
-    return userInputMotion === "fresh" ? 1 : withTiming(1, USER_INPUT_TOGGLE_TIMING);
-  }, [userInputMotion]);
   const userInputCardCoverage = useSharedValue(0);
   const userInputPanelsTop = useSharedValue(0);
   const userInputCardTop = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
-  const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
   const reduceMotion = useReducedMotion();
   const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(
@@ -1223,30 +1223,24 @@ function ThreadDetailBody(
   );
   const userInputCoverageApplies = Platform.OS === "ios" && activeUserInputRequestId !== null;
   const questionStatusSpace = useAnimatedStyle(() => ({ height: floatingControlCoverage.value }));
-  const composerInset = useSharedValue(estimatedOverlayHeight);
-  useAnimatedReaction(
-    () => contentInsetEndAdjustment.value,
-    (current, previous) => {
-      composerInset.value =
-        previous !== null && current < previous
-          ? withTiming(current, COMPOSER_INSET_SHRINK_TIMING)
-          : current;
-    },
+  const combinedContentInsetEndAdjustment = useSharedValue(
+    questionInFlow
+      ? 0
+      : estimatedOverlayHeight + Math.max(FEED_END_GAP, floatingCoverageTarget),
   );
-  const combinedContentInsetEndAdjustment = useSharedValue(estimatedOverlayHeight);
   useAnimatedReaction(
     () =>
       questionInFlow
         ? 0
-        : composerInset.value +
-          Math.max(FEED_END_GAP, floatingControlCoverage.value) +
-          (userInputCoverageApplies
-            ? userInputInsetProgress.value * userInputCardCoverage.value
+        : contentInsetEndAdjustment.value +
+          Math.max(FEED_END_GAP, floatingCoverageTarget) +
+          (userInputCoverageApplies && userInputMotion !== "collapsed"
+            ? userInputCardCoverage.value
             : 0),
     (value) => {
       combinedContentInsetEndAdjustment.set(value);
     },
-    [questionInFlow, userInputCoverageApplies],
+    [questionInFlow, floatingCoverageTarget, userInputCoverageApplies, userInputMotion],
   );
   const composerPopoverLift = useDerivedValue(() =>
     withTiming(
@@ -1273,6 +1267,7 @@ function ThreadDetailBody(
     return () => {
       scope.abort();
       if (composerHeightSettle.current !== null) clearTimeout(composerHeightSettle.current);
+      scrollCoordinator.reset("opening");
       finishThreadMessageJump(selectedThreadKey);
     };
   }, [selectedThreadKey]);
@@ -1398,14 +1393,16 @@ function ThreadDetailBody(
           }
         : undefined;
     let dismissingKeyboard = false;
+    const submissionScroll: { current: SubmissionScrollSession | null } = { current: null };
     const wasDraft = Boolean(props.draftMode);
-    const wasAtEnd = isAtEnd;
     const contentBeforeSend = listRef.current?.getState().contentLength;
     let firstPromptAnchor: MessageId | null = null;
-    const discardFailedAnchor = () => {
+    const discardFailedSubmission = () => {
       if (firstPromptAnchor !== null && !scope.aborted) {
         setAnchorMessageId((current) => current === firstPromptAnchor ? null : current);
       }
+      submissionScroll.current?.cancel();
+      submissionScroll.current = null;
     };
     const messageId = await props.onSendMessage(followUp, declineBeforeDispatch, (submittedMessageId) => {
       if (scope.aborted) return;
@@ -1420,18 +1417,29 @@ function ThreadDetailBody(
         });
         if (firstPromptAnchor !== null) setAnchorMessageId(firstPromptAnchor);
       }
-      if (Platform.OS !== "ios") return;
-      if (wasDraft && !KeyboardController.isVisible()) {
-        (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
+      if (Platform.OS === "ios") {
+        if (wasDraft && !KeyboardController.isVisible()) {
+          (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
+        }
+        if ((hasUserMessage || wasDraft) && KeyboardController.isVisible()) {
+          dismissingKeyboard = true;
+        }
       }
-      if ((!hasUserMessage && !wasDraft) || !KeyboardController.isVisible()) return;
-      dismissingKeyboard = true;
+      const followSubmission =
+        contentPresentationKind === "ready" &&
+        (dismissingKeyboard || !wasDraft || firstPromptAnchor === submittedMessageId);
+      if (dismissingKeyboard || followSubmission) {
+        submissionScroll.current = scrollCoordinator.beginSubmission({
+          dismissKeyboard: dismissingKeyboard,
+          followSubmission,
+        });
+      }
     }, advance).catch((error) => {
-      discardFailedAnchor();
+      discardFailedSubmission();
       throw error;
     });
     if (messageId === null || scope.aborted) {
-      discardFailedAnchor();
+      discardFailedSubmission();
       return messageId;
     }
 
@@ -1440,40 +1448,15 @@ function ThreadDetailBody(
     if (!dismissingKeyboard && !(wasDraft && Platform.OS === "ios")) {
       (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
     }
-    const followSubmission =
-      contentPresentationKind === "ready" &&
-      (dismissingKeyboard || (Platform.OS !== "ios" && firstPromptAnchor === messageId));
-    if (dismissingKeyboard || followSubmission) {
-      const contentBaseline = contentBeforeSend ?? 0;
-      afterSubmittedRowLands({
-        isLaidOut: () => {
-          const contentLength = listRef.current?.getState().contentLength;
-          return contentLength !== undefined && contentLength > contentBaseline;
-        },
-        nextFrame: requestAnimationFrame,
-        isCurrent: () => !scope.aborted,
-        run: () => {
-          if (dismissingKeyboard && followSubmission && !wasAtEnd) {
-            void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: true }).catch(() => {
-              if (!scope.aborted) freeze.set(false);
-            });
-            return;
-          }
-          void KeyboardController.dismiss()
-            .then(() => {
-              if (!followSubmission || scope.aborted || (dismissingKeyboard && wasAtEnd)) return;
-              return scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false });
-            })
-            .catch(() => {
-              if (!scope.aborted) freeze.set(false);
-            });
-        },
-      });
-    }
+    submissionScroll.current?.finish({
+      contentBaseline: contentBeforeSend ?? 0,
+      reduceMotion,
+      scope,
+    });
     return messageId;
   };
 
-  const handleEditPendingMessage = async (message: QueuedThreadMessage) => {
+  const handleEditPendingMessage = useEffectEvent(async (message: QueuedThreadMessage) => {
     if (pendingMessageEditBlocked) return;
     const scope = threadScope.current.signal;
     const edited = await settlePromise(async () =>
@@ -1496,7 +1479,11 @@ function ThreadDetailBody(
     ) {
       composerEditorRef.current?.focus();
     }
-  };
+  });
+  const onEditPendingMessageStable = useCallback(
+    (message: QueuedThreadMessage) => handleEditPendingMessage(message),
+    [],
+  );
 
   const collapseComposer = () => {
     composerEditorRef.current?.blur();
@@ -1512,7 +1499,7 @@ function ThreadDetailBody(
       voiceInputSession.ownerKey === props.composerDraftKey &&
       voiceInputBlocksSubmission(voiceInputSession.controller.currentState)
     );
-  const handleCiteAssistantText = (citation: AssistantCitation) => {
+  const handleCiteAssistantText = useEffectEvent((citation: AssistantCitation) => {
     if (!canCiteAssistantText || props.composerDraftKey === null) return;
     const target = captureComposerDraftInsertion(props.composerDraftKey);
     const prefix = target.start > 0 && !/\s/.test(target.text[target.start - 1]!) ? " " : "";
@@ -1529,9 +1516,13 @@ function ThreadDetailBody(
     }
     insertComposerDraftText(props.composerDraftKey, value, target);
     defaultComposerEditorRef.current?.focus();
-  };
+  });
+  const onCiteAssistantTextStable = useCallback(
+    (citation: AssistantCitation) => handleCiteAssistantText(citation),
+    [],
+  );
 
-  const handleUseArtifactTemplate = (template: CodexArtifactTemplate) => {
+  const handleUseArtifactTemplate = useEffectEvent((template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
     const nextDraft = appendCodexArtifactTemplateUsePrompt(draftMessage, template);
@@ -1540,13 +1531,24 @@ function ThreadDetailBody(
       composerEditorRef.current?.focus();
       composerEditorRef.current?.setSelection({ start: nextDraft.length, end: nextDraft.length });
     });
-  };
+  });
+  const onUseArtifactTemplateStable = useCallback(
+    (template: CodexArtifactTemplate) => handleUseArtifactTemplate(template),
+    [],
+  );
+  const onJumpedToMessageStable = useCallback(
+    () => finishThreadMessageJump(selectedThreadKey),
+    [selectedThreadKey],
+  );
+  const rawContentSideInsets = deriveContentSideInsets(nativeMetrics);
+  const contentSideInsets = useMemo(
+    () => rawContentSideInsets,
+    [rawContentSideInsets.left, rawContentSideInsets.right],
+  );
 
   const handleScrollToEnd = () => {
     void Haptics.selectionAsync();
-    void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false }).catch(() => {
-      freeze.set(false);
-    });
+    scrollCoordinator.scrollToEnd(!reduceMotion);
   };
 
   const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
@@ -1661,7 +1663,7 @@ function ThreadDetailBody(
                     onEditPendingMessage={
                       isProviderSubagent || pendingMessageEditBlocked || props.editHostQueuedMessage === null
                         ? null
-                        : handleEditPendingMessage
+                        : onEditPendingMessageStable
                     }
                     contentPresentation={props.contentPresentation}
                     threadTitle={props.selectedThread.title}
@@ -1670,13 +1672,15 @@ function ThreadDetailBody(
                     runlessWorkActive={props.runlessWorkActive ?? false}
                     providerStartup={props.providerStartup}
                     listRef={listRef}
-                    freeze={freeze}
+                    freeze={scrollCoordinator.freeze}
                     anchorMessageId={anchorMessageId}
                     jumpToMessageId={jumpMessageId}
-                    onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                    onJumpedToMessage={onJumpedToMessageStable}
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
+                    composerInsetReady={composerMeasured}
+                    pauseEndFollow={scrollCoordinator.pauseEndFollow}
+                    onOpeningLanded={scrollCoordinator.markOpeningLanded}
                     keyboardOffset={composerKeyboardOffset}
-                    composerKeyboardTranslation={composerKeyboardTranslation}
                     fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
                     contentBottomInset={
                       questionInFlow
@@ -1686,13 +1690,13 @@ function ThreadDetailBody(
                     }
                     contentMaxWidth={contentMaxWidth}
                     historyControls={props.historyControls}
-                    contentSideInsets={deriveContentSideInsets(nativeMetrics)}
+                    contentSideInsets={contentSideInsets}
                     layoutVariant={layoutVariant}
                     usesAutomaticContentInsets={NATIVE_LIQUID_GLASS_SUPPORTED}
                     onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
                     onIsAtEndChange={setIsAtEnd}
                     skills={selectedProviderSkills}
-                    onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
+                    onCiteAssistantText={canCiteAssistantText ? onCiteAssistantTextStable : undefined}
                     onAttachPreviewFile={
                       props.canOperateThread &&
                       !isProviderSubagent &&
@@ -1702,7 +1706,7 @@ function ThreadDetailBody(
                         ? props.onAttachPreviewFile
                         : undefined
                     }
-                    onUseArtifactTemplate={handleUseArtifactTemplate}
+                    onUseArtifactTemplate={onUseArtifactTemplateStable}
                   />
                 </PreviewImageAttachment>
               </ColumnWidth>

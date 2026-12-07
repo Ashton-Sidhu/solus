@@ -43,7 +43,12 @@
     accountStore,
     runtime,
   } from "../../contexts";
-  import { settingsNavGroups, settingsNavTabId, settingsTabShown, type SettingsNavGroup } from "./lib/settings-nav";
+  import {
+    settingsNavGroups,
+    settingsNavTabId,
+    settingsTabShown,
+    type SettingsNavGroup,
+  } from "./lib/settings-nav";
   import type { SettingsTab } from "../../contexts/workspace/routing/route-registry";
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import * as Breadcrumb from "../ui/breadcrumb";
@@ -65,9 +70,14 @@
     vaultSearchWords as vaultSearch,
     usageSearchWords as usageSearch,
     sharingSearchWords as sharingSearch,
-    solusCloudSearchWords as solusCloudSearch
+    solusCloudSearchWords as solusCloudSearch,
   } from "./lib/settings-search-data";
-  import { dataMatches, wordsMatch, settingsPageMatches, settingsPageQuery } from "./lib/settings-search";
+  import {
+    dataMatches,
+    wordsMatch,
+    settingsPageMatches,
+    settingsPageQuery,
+  } from "./lib/settings-search";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import HostRowContent from "../servers/HostRowContent.svelte";
   import { hostRowForId } from "../servers/lib/host-row";
@@ -76,7 +86,10 @@
   import { settingsHostPage, supportsProjectScope } from "./lib/settings-scope";
   import { agentProfileSearchWords } from "./agent-profile/lib/agent-profile-entries";
   import { settingsHost } from "./lib/settings-host.svelte";
-  import { chosenSettingsHostId, settingsHostOrder } from "./lib/settings-hosts";
+  import {
+    chosenSettingsHostId,
+    settingsHostOrder,
+  } from "./lib/settings-hosts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as Sidebar from "../ui/sidebar";
   import * as DropdownMenu from "../ui/dropdown-menu";
@@ -93,9 +106,17 @@
   function tabMatchesSearch(tab: TabMeta, query: string): boolean {
     return (
       settingsPageMatches(tab.id, query) ||
-      wordsMatch(query, [tab.label, tab.description, ...(SEARCH_WORDS[tab.id] ?? [])]) ||
+      wordsMatch(query, [
+        tab.label,
+        tab.description,
+        ...(SEARCH_WORDS[tab.id] ?? []),
+      ]) ||
       (tab.id === "mcp" && wordsMatch(query, mcpStore.integrations.names())) ||
-      (tab.id === "agent-profile" && wordsMatch(query, agentProfileSearchWords(agentProfileLocalStore.entries))) ||
+      (tab.id === "agent-profile" &&
+        wordsMatch(
+          query,
+          agentProfileSearchWords(agentProfileLocalStore.entries),
+        )) ||
       dataMatches(tab.id, query, settings.keybindings)
     );
   }
@@ -122,7 +143,8 @@
     {
       id: "general",
       label: "General",
-      description: "Project folders, session names, your editor and terminal, and updates.",
+      description:
+        "Project folders, session names, your editor and terminal, and updates.",
       icon: SlidersHorizontalIcon,
       group: "Preferences",
     },
@@ -164,14 +186,16 @@
     {
       id: "providers",
       label: "Providers",
-      description: "Provider setup and your default models, reasoning, and model options.",
+      description:
+        "Provider setup and your default models, reasoning, and model options.",
       icon: ProvidersIcon,
       group: "Agents",
     },
     {
       id: "usage",
       label: "Usage",
-      description: "Remaining subscription quota and pace across your connected hosts and harnesses.",
+      description:
+        "Remaining subscription quota and pace across your connected hosts and harnesses.",
       icon: UsageIcon,
       group: "Agents",
     },
@@ -185,7 +209,8 @@
     {
       id: "agent-profile",
       label: "Agent profile",
-      description: "Your instructions, skills, and MCP servers, on every host you work on.",
+      description:
+        "Your instructions, skills, and MCP servers, on every host you work on.",
       icon: AgentProfileIcon,
       group: "Agents",
     },
@@ -198,7 +223,7 @@
     },
     {
       id: "mcp",
-      label: "Data connections",
+      label: "Data connectors",
       description: "MCP servers whose tools your agents can use.",
       icon: McpIcon,
       group: "Agents",
@@ -214,7 +239,8 @@
     {
       id: "devices",
       label: "Devices",
-      description: "iOS Simulators and Android Emulators, and agent access to them.",
+      description:
+        "iOS Simulators and Android Emulators, and agent access to them.",
       icon: SmartphoneIcon,
       group: "Agents",
     },
@@ -235,21 +261,24 @@
     {
       id: "api-access",
       label: "Hosts",
-      description: "The computers your agents run on, and how each one is reached.",
+      description:
+        "The computers your agents run on, and how each one is reached.",
       icon: HostsIcon,
       group: "Connections",
     },
     {
       id: "sharing",
       label: "Sharing & access",
-      description: "Connect other apps to your hosts, and see the apps and devices that can use them.",
+      description:
+        "Connect other apps to your hosts, and see the apps and devices that can use them.",
       icon: SharingIcon,
       group: "Connections",
     },
     {
       id: "cloud",
       label: "Solus Cloud",
-      description: "Cloud hosts, your organization, policies, and how your hosts connect to Solus Cloud.",
+      description:
+        "Cloud hosts, your organization, policies, and how your hosts connect to Solus Cloud.",
       icon: SolusCloudIcon,
       group: "Connections",
     },
@@ -263,7 +292,8 @@
     {
       id: "vault",
       label: "Vault",
-      description: "Credentials that your agents and apps use without seeing them.",
+      description:
+        "Credentials that your agents and apps use without seeing them.",
       icon: VaultIcon,
       group: "Connections",
     },
@@ -277,14 +307,16 @@
     {
       id: "host",
       label: "Host",
-      description: "The selected host's own settings. They apply to all work on it.",
+      description:
+        "The selected host's own settings. They apply to all work on it.",
       icon: HostIcon,
       group: "More",
     },
     {
       id: "telemetry",
       label: "Telemetry",
-      description: "Usage analytics, and traces, logs, and metrics over OpenTelemetry.",
+      description:
+        "Usage analytics, and traces, logs, and metrics over OpenTelemetry.",
       icon: BroadcastIcon,
       group: "More",
     },
@@ -298,7 +330,8 @@
     {
       id: "account",
       label: "Account & sync",
-      description: "Who you are signed in as, and what syncs between your devices and hosts.",
+      description:
+        "Who you are signed in as, and what syncs between your devices and hosts.",
       icon: PersonIcon,
       group: "More",
     },
@@ -309,13 +342,55 @@
     "agent-profile": agentProfileSearch,
     organization: organizationSearch,
     policy: policySearch,
-    voice: ["dictation", "dictionary", "custom words", "vocabulary", "aliases", "spelling", "transcription"],
-    integrations: ["integration", "github", "atlassian", "jira", "linear", "account", "accounts"],
+    voice: [
+      "dictation",
+      "dictionary",
+      "custom words",
+      "vocabulary",
+      "aliases",
+      "spelling",
+      "transcription",
+    ],
+    integrations: [
+      "integration",
+      "github",
+      "atlassian",
+      "jira",
+      "linear",
+      "account",
+      "accounts",
+    ],
     mcp: [...mcpSearch, "google", "drive", "atlassian", "jira", "confluence"],
-    providers: ["claude", "claude code", "codex", "agent", "harness", "seat", "sign in", "login", "cli", "default", "default model", "model options", "model", "reasoning", "context", "fast", "instructions", "project", "projects", "override"],
+    providers: [
+      "claude",
+      "claude code",
+      "codex",
+      "agent",
+      "harness",
+      "seat",
+      "sign in",
+      "login",
+      "cli",
+      "default",
+      "default model",
+      "model options",
+      "model",
+      "reasoning",
+      "context",
+      "fast",
+      "instructions",
+      "project",
+      "projects",
+      "override",
+    ],
     usage: usageSearch,
     telemetry: analyticsSearch,
-    "api-access": ["pin host", "hide host", "hidden hosts", "show hidden hosts"],
+    "api-access": [
+      "pin host",
+      "hide host",
+      "hidden hosts",
+      "show hidden hosts",
+    ],
     host: hostSearch,
     webhooks: webhooksSearch,
     vault: vaultSearch,
@@ -327,7 +402,9 @@
 
   const tabs = $derived(
     ALL_TABS.filter(
-      (t) => (!t.desktopOnly || shell.supportsNativeSettings) && settingsTabShown(t.id, accountStore.isSignedIn),
+      (t) =>
+        (!t.desktopOnly || shell.supportsNativeSettings) &&
+        settingsTabShown(t.id, accountStore.isSignedIn),
     ),
   );
 
@@ -335,13 +412,18 @@
     searchQuery ? tabs.filter((t) => tabMatchesSearch(t, searchQuery)) : tabs,
   );
 
-  const groupedTabs = $derived(settingsNavGroups(searchedTabs, accountStore.isSignedIn));
+  const groupedTabs = $derived(
+    settingsNavGroups(searchedTabs, accountStore.isSignedIn),
+  );
 
   const activeTabMeta = $derived(
     ALL_TABS.find((t) => t.id === activeNavTabId) ?? tabs[0],
   );
   const pageQuery = $derived(
-    searchQuery && !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description]) ? settingsPageQuery(activeNavTabId, searchQuery) : "",
+    searchQuery &&
+      !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description])
+      ? settingsPageQuery(activeNavTabId, searchQuery)
+      : "",
   );
   const personalHostFramedTab = $derived(
     !settings.personal.isSignedIn &&
@@ -354,7 +436,7 @@
   );
   const hostFramedTab = $derived(
     personalHostFramedTab ||
-    session.settingsTab === "general" ||
+      session.settingsTab === "general" ||
       session.settingsTab === "sessions" ||
       session.settingsTab === "host" ||
       session.settingsTab === "source-control" ||
@@ -375,23 +457,53 @@
   const settingsHosts = $derived.by(() => {
     void serversStore.servers;
     const activeTabId = session.activeTabId;
-    const serverIds = serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId));
-    return settingsHostOrder(serverIds, [activeTabId ? runHost(session.runFor(activeTabId)) : undefined, hosts.device?.id]).map((serverId) => ({
+    const serverIds = serverConnections
+      .serverIds()
+      .filter((serverId) => !isSolusApiId(serverId));
+    return settingsHostOrder(serverIds, [
+      activeTabId ? runHost(session.runFor(activeTabId)) : undefined,
+      hosts.device?.id,
+    ]).map((serverId) => ({
       serverId,
       label: hosts.get(serverId).name ?? serverId,
       address: serversStore.sameNameAddress(serverId),
     }));
   });
-  const linkedHostId = $derived(session.settingsTab === "sharing" || session.settingsTab === "cloud" ? session.router.params("settings")?.host : undefined);
+  const linkedHostId = $derived(
+    session.settingsTab === "sharing" || session.settingsTab === "cloud"
+      ? session.router.params("settings")?.host
+      : undefined,
+  );
   const selectedSettingsHost = $derived.by(() => {
-    const serverId = chosenSettingsHostId(settingsHosts.map((host) => host.serverId), [linkedHostId, settingsHost.isAllServers ? undefined : settingsHost.serverId]);
+    const serverId = chosenSettingsHostId(
+      settingsHosts.map((host) => host.serverId),
+      [
+        linkedHostId,
+        settingsHost.isAllServers ? undefined : settingsHost.serverId,
+      ],
+    );
     return settingsHosts.find((host) => host.serverId === serverId) ?? null;
   });
-  const allowsAllServers = $derived(settingsHostPage(session.settingsTab) !== "one-server");
-  const showsAllServers = $derived(allowsAllServers && settingsHost.isAllServers && !linkedHostId && settingsHosts.length > 1);
-  const scopedSettingsHosts = $derived(showsAllServers ? settingsHosts : selectedSettingsHost ? [selectedSettingsHost] : []);
+  const allowsAllServers = $derived(
+    settingsHostPage(session.settingsTab) !== "one-server",
+  );
+  const showsAllServers = $derived(
+    allowsAllServers &&
+      settingsHost.isAllServers &&
+      !linkedHostId &&
+      settingsHosts.length > 1,
+  );
+  const scopedSettingsHosts = $derived(
+    showsAllServers
+      ? settingsHosts
+      : selectedSettingsHost
+        ? [selectedSettingsHost]
+        : [],
+  );
   $effect(() => {
-    const serverId = settings.personal.isSignedIn ? null : (selectedSettingsHost?.serverId ?? null);
+    const serverId = settings.personal.isSignedIn
+      ? null
+      : (selectedSettingsHost?.serverId ?? null);
     untrack(() => settings.personal.showSettingsHost(serverId));
   });
   onDestroy(() => settings.personal.showSettingsHost(null));
@@ -413,7 +525,9 @@
   function focusOnOpen(element: HTMLElement) {
     element.focus({ preventScroll: true });
     if (untrack(() => runtime.shouldSuppressFocus)) return;
-    element.querySelector<HTMLInputElement>('[data-slot="sidebar-header"] input')?.focus({ preventScroll: true });
+    element
+      .querySelector<HTMLInputElement>('[data-slot="sidebar-header"] input')
+      ?.focus({ preventScroll: true });
   }
 
   function goBack() {
@@ -443,8 +557,10 @@
   }
 
   const openHostLabel = $derived(
-    session.settingsTab !== "api-access" ? null
-      : connectionsNav.isAdding ? "Add a machine"
+    session.settingsTab !== "api-access"
+      ? null
+      : connectionsNav.isAdding
+        ? "Add a machine"
         : connectionsNav.hostId
           ? (serversStore.servers.find(
               (server) => server.id === connectionsNav.hostId,
@@ -453,11 +569,26 @@
   );
 
   function selectProjectScope(projectCwd: string | null) {
-    session.router.navigate({ name: "settings", params: { tab: session.settingsTab, projectCwd: projectCwd ?? undefined } }, { replace: true });
+    session.router.navigate(
+      {
+        name: "settings",
+        params: {
+          tab: session.settingsTab,
+          projectCwd: projectCwd ?? undefined,
+        },
+      },
+      { replace: true },
+    );
   }
 
   function selectCodebaseScope(codebaseId: string | null) {
-    session.router.navigate({ name: "settings", params: { tab: session.settingsTab, codebase: codebaseId ?? undefined } }, { replace: true });
+    session.router.navigate(
+      {
+        name: "settings",
+        params: { tab: session.settingsTab, codebase: codebaseId ?? undefined },
+      },
+      { replace: true },
+    );
   }
 
   function selectHost(serverId: string | null) {
@@ -465,8 +596,16 @@
       settingsHost.pick(null);
       return;
     }
-    if (session.settingsTab === "sharing" || session.settingsTab === "cloud") session.router.navigate({ name: "settings", params: { tab: session.settingsTab, host: serverId } }, { replace: true });
-    else if (selectedSettingsHost?.serverId !== serverId) selectProjectScope(null);
+    if (session.settingsTab === "sharing" || session.settingsTab === "cloud")
+      session.router.navigate(
+        {
+          name: "settings",
+          params: { tab: session.settingsTab, host: serverId },
+        },
+        { replace: true },
+      );
+    else if (selectedSettingsHost?.serverId !== serverId)
+      selectProjectScope(null);
     settingsHost.pick(serverId);
   }
 
@@ -497,11 +636,17 @@
         onclick={() => selectTab(tab.id)}
         aria-current={activeNavTabId === tab.id ? "page" : undefined}
         class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-workspace-chrome transition-colors [-webkit-tap-highlight-color:transparent] pointer-coarse:tap-area {activeNavTabId ===
- tab.id
- ? 'bg-background font-medium text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'
- : 'bg-transparent text-muted-foreground hover:bg-[var(--wash-1)] hover:text-foreground active:bg-[var(--wash-1)]'}"
+        tab.id
+          ? 'bg-background font-medium text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'
+          : 'bg-transparent text-muted-foreground hover:bg-[var(--wash-1)] hover:text-foreground active:bg-[var(--wash-1)]'}"
       >
-        <Icon size={15} strokeWidth={1.5} /><span>{tab.label}</span>{#if tab.id === "mcp" && mcpStore.integrations.attentionCount > 0}<span class="text-xs font-normal tabular-nums opacity-60" aria-label="{mcpStore.integrations.attentionCount} MCP servers need attention">{mcpStore.integrations.attentionCount}</span>{/if}
+        <Icon size={15} strokeWidth={1.5} /><span>{tab.label}</span
+        >{#if tab.id === "mcp" && mcpStore.integrations.attentionCount > 0}<span
+            class="text-xs font-normal tabular-nums opacity-60"
+            aria-label="{mcpStore.integrations
+              .attentionCount} MCP servers need attention"
+            >{mcpStore.integrations.attentionCount}</span
+          >{/if}
       </button>
     {/each}
   </div>
@@ -509,19 +654,39 @@
 
 {#snippet scopeControl()}
   {#if supportsProjectScope(session.settingsTab) && selectedSettingsHost && selectedSettingsApi}
-    <div class="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground">
-      <SettingsProjectScope serverId={selectedSettingsHost.serverId} api={selectedSettingsApi} projectCwd={session.settingsProjectCwd} onSelect={selectProjectScope} onHostSelect={selectHost}
-        codebaseId={session.settingsScopeCodebaseId} onSelectCodebase={session.settingsTab === "mcp" ? selectCodebaseScope : undefined} />
+    <div
+      class="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground"
+    >
+      <SettingsProjectScope
+        serverId={selectedSettingsHost.serverId}
+        api={selectedSettingsApi}
+        projectCwd={session.settingsProjectCwd}
+        onSelect={selectProjectScope}
+        onHostSelect={selectHost}
+        codebaseId={session.settingsScopeCodebaseId}
+        onSelectCodebase={session.settingsTab === "mcp"
+          ? selectCodebaseScope
+          : undefined}
+      />
       <span>on</span>
       <RunOnPicker
-        run={{ ...session.defaultRunConfig, location: openFolder(session.defaultRunConfig.location, { serverId: selectedSettingsHost.serverId, path: session.settingsProjectCwd ?? "~" }) }}
-        requesterId="settings-scope" variant="scope" settingsHostIds={settingsHosts.map((host) => host.serverId)}
-        onSelectSettingsHost={selectHost} onRun={() => {}} onDismiss={() => {}} />
+        run={{
+          ...session.defaultRunConfig,
+          location: openFolder(session.defaultRunConfig.location, {
+            serverId: selectedSettingsHost.serverId,
+            path: session.settingsProjectCwd ?? "~",
+          }),
+        }}
+        requesterId="settings-scope"
+        variant="scope"
+        settingsHostIds={settingsHosts.map((host) => host.serverId)}
+        onSelectSettingsHost={selectHost}
+        onRun={() => {}}
+        onDismiss={() => {}}
+      />
     </div>
   {/if}
 {/snippet}
-
-
 
 {#snippet hostFrame()}
   {#if selectedSettingsHost}
@@ -545,7 +710,9 @@
               On {selectedSettingsHost.label}
             {/if}
             {#if selectedSettingsHost.address && !showsAllServers}
-              <span class="max-w-40 truncate text-muted-foreground">{selectedSettingsHost.address}</span>
+              <span class="max-w-40 truncate text-muted-foreground"
+                >{selectedSettingsHost.address}</span
+              >
             {/if}
             {#if settingsHosts.length > 1}
               <CaretDownIcon size={15} strokeWidth={1.5} class="opacity-60" />
@@ -553,19 +720,34 @@
           </Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(16rem,calc(100vw-2rem))]">
-        <DropdownMenu.RadioGroup value={showsAllServers ? "" : selectedSettingsHost.serverId}>
+      <DropdownMenu.Content
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        class="w-[min(16rem,calc(100vw-2rem))]"
+      >
+        <DropdownMenu.RadioGroup
+          value={showsAllServers ? "" : selectedSettingsHost.serverId}
+        >
           {#if allowsAllServers && settingsHosts.length > 1}
-            <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}>All servers</DropdownMenu.RadioItem>
+            <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}
+              >All servers</DropdownMenu.RadioItem
+            >
             <DropdownMenu.Separator />
           {/if}
           {#each hostDisplay.rows(settingsHosts, (host) => host.serverId) as host (host.serverId)}
             <div class="flex items-center">
-              <DropdownMenu.RadioItem class="min-w-0 flex-1"
+              <DropdownMenu.RadioItem
+                class="min-w-0 flex-1"
                 value={host.serverId}
                 onSelect={() => selectHost(host.serverId)}
               >
-                <HostRowContent row={{ ...hostRowForId(host.serverId, host.label, serversStore), detail: host.address }} />
+                <HostRowContent
+                  row={{
+                    ...hostRowForId(host.serverId, host.label, serversStore),
+                    detail: host.address,
+                  }}
+                />
               </DropdownMenu.RadioItem>
               <HostPinItem hostId={host.serverId} label={host.label} />
             </div>
@@ -588,7 +770,9 @@
 >
   <Sidebar.Provider
     open={true}
-    class="w-60 shrink-0 @max-[48rem]/pane:hidden {openHostLabel ? 'hidden' : ''}"
+    class="w-60 shrink-0 @max-[48rem]/pane:hidden {openHostLabel
+      ? 'hidden'
+      : ''}"
   >
     <Sidebar.Root
       role="navigation"
@@ -597,7 +781,11 @@
       class="relative border-r border-r-sidebar-border/50 bg-[color:color-mix(in_oklch,var(--card)_99%,var(--foreground))]"
     >
       <Sidebar.Header class="gap-3 px-4 pt-5 pb-3">
-        <h2 class="px-[0.625rem] text-lg font-semibold tracking-[-0.01em] text-foreground">Settings</h2>
+        <h2
+          class="px-[0.625rem] text-lg font-semibold tracking-[-0.01em] text-foreground"
+        >
+          Settings
+        </h2>
         <SearchField
           bind:ref={searchInputEl}
           bind:value={() => searchQuery, setSearchQuery}
@@ -609,12 +797,18 @@
         class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 px-[1.1875rem] pb-4"
       >
         {#if searchedTabs.length === 0}
-          <p class="px-[0.625rem] py-2 text-workspace-chrome text-muted-foreground">No settings match</p>
+          <p
+            class="px-[0.625rem] py-2 text-workspace-chrome text-muted-foreground"
+          >
+            No settings match
+          </p>
         {/if}
         {#each groupedTabs as section (section.group)}
           <Sidebar.Group class="p-0">
             <Sidebar.GroupLabel
-              class={section.headingHidden ? "sr-only" : "h-8 pr-2.5 pl-[0.625rem] text-workspace-chrome font-normal text-muted-foreground"}
+              class={section.headingHidden
+                ? "sr-only"
+                : "h-8 pr-2.5 pl-[0.625rem] text-workspace-chrome font-normal text-muted-foreground"}
               >{section.group}</Sidebar.GroupLabel
             >
             <Sidebar.GroupContent>
@@ -630,12 +824,19 @@
                       aria-current={active ? "page" : undefined}
                       onclick={() => selectTab(tab.id)}
                     >
-                      <span class="flex shrink-0 items-center"><Icon size={16} /></span>
+                      <span class="flex shrink-0 items-center"
+                        ><Icon size={16} /></span
+                      >
                       <span
                         class="min-w-0 flex-1 overflow-hidden text-left text-workspace-chrome text-ellipsis whitespace-nowrap"
                         >{tab.label}</span
                       >
-                      {#if tab.id === "mcp" && mcpStore.integrations.attentionCount > 0}<span class="shrink-0 text-xs text-muted-foreground opacity-60 tabular-nums" aria-label="{mcpStore.integrations.attentionCount} MCP servers need attention">{mcpStore.integrations.attentionCount}</span>{/if}
+                      {#if tab.id === "mcp" && mcpStore.integrations.attentionCount > 0}<span
+                          class="shrink-0 text-xs text-muted-foreground opacity-60 tabular-nums"
+                          aria-label="{mcpStore.integrations
+                            .attentionCount} MCP servers need attention"
+                          >{mcpStore.integrations.attentionCount}</span
+                        >{/if}
                     </Sidebar.MenuButton>
                   </Sidebar.MenuItem>
                 {/each}
@@ -649,7 +850,9 @@
 
   <div class="relative flex-1 flex flex-col min-w-0 overflow-hidden">
     <div
-      class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 {openHostLabel ? '' : '@max-[48rem]/pane:hidden'}"
+      class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 {openHostLabel
+        ? ''
+        : '@max-[48rem]/pane:hidden'}"
       style="background:linear-gradient(to bottom, var(--background) 56%, transparent)"
       aria-hidden="true"
     ></div>
@@ -659,33 +862,38 @@
       <div class="flex min-w-0 items-center gap-2.5">
         {#if openHostLabel}{@render backButton()}{/if}
         {#if !openHostLabel}
-          <p class="truncate text-workspace-chrome text-muted-foreground">Settings / {activeTabMeta.label}</p>
+          <p class="truncate text-workspace-chrome text-muted-foreground">
+            Settings / {activeTabMeta.label}
+          </p>
         {/if}
-      {#if openHostLabel}
-        <Breadcrumb.Root class="min-w-0">
-          <Breadcrumb.List class="gap-2 min-w-0 flex-nowrap text-workspace-chrome">
-            <Breadcrumb.Item class="min-w-0">
-              <Breadcrumb.Link class="truncate">
-                {#snippet child({ props })}
-                  <button
-                    {...props}
-                    type="button"
-                    onclick={() => connectionsNav.back()}
-                    >{activeTabMeta.label}</button
-                  >
-                {/snippet}
-              </Breadcrumb.Link>
-            </Breadcrumb.Item>
-            <Breadcrumb.Separator class="opacity-50">&#8260;</Breadcrumb.Separator>
-            <Breadcrumb.Item class="min-w-0">
-              <Breadcrumb.Page
-                class="font-medium truncate text-foreground "
-                >{openHostLabel}</Breadcrumb.Page
+        {#if openHostLabel}
+          <Breadcrumb.Root class="min-w-0">
+            <Breadcrumb.List
+              class="gap-2 min-w-0 flex-nowrap text-workspace-chrome"
+            >
+              <Breadcrumb.Item class="min-w-0">
+                <Breadcrumb.Link class="truncate">
+                  {#snippet child({ props })}
+                    <button
+                      {...props}
+                      type="button"
+                      onclick={() => connectionsNav.back()}
+                      >{activeTabMeta.label}</button
+                    >
+                  {/snippet}
+                </Breadcrumb.Link>
+              </Breadcrumb.Item>
+              <Breadcrumb.Separator class="opacity-50"
+                >&#8260;</Breadcrumb.Separator
               >
-            </Breadcrumb.Item>
-          </Breadcrumb.List>
-        </Breadcrumb.Root>
-      {/if}
+              <Breadcrumb.Item class="min-w-0">
+                <Breadcrumb.Page class="font-medium truncate text-foreground "
+                  >{openHostLabel}</Breadcrumb.Page
+                >
+              </Breadcrumb.Item>
+            </Breadcrumb.List>
+          </Breadcrumb.Root>
+        {/if}
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
         <SettingsUpdateButton />
@@ -705,7 +913,7 @@
 
     {#if !openHostLabel}
       <div class="contents @min-[48rem]/pane:hidden">
-        {@render tabChips('px-[clamp(2rem,3cqi,3rem)] pt-15 pb-2')}
+        {@render tabChips("px-[clamp(2rem,3cqi,3rem)] pt-15 pb-2")}
       </div>
     {/if}
 
@@ -714,18 +922,31 @@
       role="tabpanel"
       style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
     >
-      <div class="w-full pt-20 pb-12 {openHostLabel ? '' : '@max-[48rem]/pane:pt-8'}">
+      <div
+        class="w-full pt-20 pb-12 {openHostLabel
+          ? ''
+          : '@max-[48rem]/pane:pt-8'}"
+      >
         {#if !openHostLabel}
           <header class="mb-10 flex flex-col gap-1.5">
-            <h1 class="text-[1.75rem] leading-tight font-medium tracking-[-0.015em] text-foreground">
+            <h1
+              class="text-[1.75rem] leading-tight font-medium tracking-[-0.015em] text-foreground"
+            >
               {activeTabMeta.label}
             </h1>
-            <p class="text-sm text-(--solus-text-secondary)">{activeTabMeta.description}</p>
-
+            <p class="text-sm text-(--solus-text-secondary)">
+              {activeTabMeta.description}
+            </p>
           </header>
         {/if}
         <div class="flex flex-col gap-10">
-          <SettingsSections {pageQuery} {selectedSettingsHost} {scopedSettingsHosts} {selectedSettingsApi} {scopeControl} />
+          <SettingsSections
+            {pageQuery}
+            {selectedSettingsHost}
+            {scopedSettingsHosts}
+            {selectedSettingsApi}
+            {scopeControl}
+          />
         </div>
       </div>
     </div>

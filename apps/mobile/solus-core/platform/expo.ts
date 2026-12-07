@@ -41,12 +41,41 @@ function deviceLabel(): string {
   return 'Solus mobile'
 }
 
+type NetworkReachability = 'online' | 'offline' | 'unknown'
+let currentNetworkStatus: NetworkReachability = 'unknown'
+const networkStatusListeners = new Set<() => void>()
+
+function updateNetworkStatus(network: Network.NetworkState): boolean {
+  const next: NetworkReachability =
+    network.isConnected === false || network.isInternetReachable === false
+      ? 'offline'
+      : network.isConnected === true
+        ? 'online'
+        : 'unknown'
+  const wasOffline = currentNetworkStatus === 'offline'
+  if (next !== currentNetworkStatus) {
+    currentNetworkStatus = next
+    for (const listener of Array.from(networkStatusListeners)) listener()
+  }
+  return wasOffline && next === 'online'
+}
+
+export function networkStatus(): NetworkReachability {
+  return currentNetworkStatus
+}
+
+export function subscribeNetworkStatus(listener: () => void): () => void {
+  networkStatusListeners.add(listener)
+  return () => { networkStatusListeners.delete(listener) }
+}
+
 function settingsSyncEnvironment(): DocumentSyncEnvironment {
   let isOnline = true
   let isForeground = AppState.currentState === 'active'
   const listeners = new Set<(signal: DocumentSyncSignal) => void>()
   const tell = (signal: DocumentSyncSignal) => { for (const listener of Array.from(listeners)) listener(signal) }
   const onNetwork = (network: Network.NetworkState) => {
+    updateNetworkStatus(network)
     const next = network.isConnected !== false && network.isInternetReachable !== false
     if (next === isOnline) return
     isOnline = next
@@ -55,6 +84,7 @@ function settingsSyncEnvironment(): DocumentSyncEnvironment {
   void Network.getNetworkStateAsync().then(onNetwork, () => undefined)
   Network.addNetworkStateListener(onNetwork)
   AppState.addEventListener('change', (state) => {
+    if (Platform.OS === 'ios' && state === 'inactive') return
     const next = state === 'active'
     if (next === isForeground) return
     isForeground = next
@@ -108,17 +138,24 @@ export const expoPlatform: PlatformAdapters = {
 }
 
 export function watchAppLifecycle(connections: HostConnections, onForeground?: () => void): () => void {
-  let state = AppState.currentState
+  let suspended = AppState.currentState === 'background'
   const appSubscription = AppState.addEventListener('change', (next) => {
-    if (next === 'active' && state !== 'active') {
+    if (Platform.OS === 'ios' && next === 'inactive') return
+    if (next === 'active' && suspended) {
+      suspended = false
       connections.resume(Date.now())
+      connections.wake('resume')
       onForeground?.()
+    } else if (next === 'background' && !suspended) {
+      suspended = true
+      connections.suspend(Date.now())
     }
-    else if (next !== 'active' && state === 'active') connections.suspend(Date.now())
-    state = next
   })
   const networkSubscription = Network.addNetworkStateListener((network) => {
-    if (network.isConnected) connections.wake('activation')
+    const recoveredFromOffline = updateNetworkStatus(network)
+    if (network.isConnected) {
+      connections.wake(recoveredFromOffline ? 'resume' : 'activation')
+    }
   })
   return () => {
     appSubscription.remove()

@@ -1,5 +1,5 @@
 import type { WorkspaceContext } from '@solus/workspace-ui/contexts/workspace/workspace.context.svelte'
-import { serversStore } from '@solus/workspace-ui/contexts/connections/servers.store.svelte'
+import { hosts } from '@solus/workspace-ui/contexts/hosts/hosts.svelte'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { unsupportedOnHost } from '@solus/client-core/host-capabilities'
 import { pickFiles } from '@solus/client-core/file-picker'
@@ -17,8 +17,7 @@ export function createWebAttachments(session: WorkspaceContext) {
     const api = serverConnections.apiFor(serverId);
     const ctx = targetId ? session.ctxFor(targetId) : session.ctx;
     const refuseHost = () => {
-      const hostLabel = serversStore.hostFor(serverId)?.label
-        ?? serverConnections.connectionFor(serverId)?.target.label ?? 'this host';
+      const hostLabel = hosts.get(serverId).name ?? 'this host';
       toasts.info(unsupportedOnHost('File attachments', hostLabel));
     };
     const knownCapabilities = serverConnections.cachedCapabilitiesFor(serverId);

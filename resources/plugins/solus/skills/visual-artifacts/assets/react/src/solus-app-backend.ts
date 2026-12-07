@@ -26,6 +26,7 @@ export type Caller =
   | { kind: 'schedule'; name: string }
   | { kind: 'webhook'; webhookId: string }
   | { kind: 'workflow'; runId: string; workflow: string; step: string }
+  | { kind: 'model'; callId: string }
 
 export type IntegrationTool = <T = Json>(input?: object) => Promise<T>
 

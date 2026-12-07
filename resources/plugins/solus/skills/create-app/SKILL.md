@@ -1,34 +1,40 @@
 ---
 name: create-app
-description: Build, change, verify, or repair a Solus app with agent tools, a UI, data, integrations, or background work. Use for tools, trackers, data browsers, and apps that run on a schedule or webhook. Start new apps from the checked starter.
+description: Build, change, verify, or repair a Solus app with agent tools, a UI, data, integrations, or background work. Use for tools, trackers, data browsers, and apps that run on a schedule or webhook. Create a new app project with the initializer.
 ---
 
 # Build an app
 
-An app is a small program that lives in Solus, on the user's host. It has a backend, its own SQLite data, and a UI. It works when nobody looks at it: the user, their agents, a schedule, a webhook, and the app's own workflows all call the same operations.
+An app is a small program that lives in Solus, on the user's host. It can have typed operations, its own SQLite data, and an optional page. It works when nobody looks at it: the user, their agents, a schedule, a webhook, and the app's own workflows all call the same operations.
 
 Build whatever the user asked for, at the size they asked for. Do not reduce the request to one screen, or to what one data source offers.
 
 | Part | Where | What it is |
 |---|---|---|
-| Operations | `app.ts` | Typed queries and mutations. The UI calls them, and each one is a tool for an agent. |
+| Operations | `index.ts` | Typed queries and mutations. The UI calls them, and each one is a tool for an agent. |
 | Data | `migrations/*.sql` | The app's own SQLite database. |
-| App files | `@solus/app`, `ctx.files` | Files the user gives the app in the UI, and files the backend writes. |
-| Workflows | `app.ts` | Work that is longer than one call: durable steps, retries, and sleep. |
-| Schedules | `app.ts` | A timer that runs a mutation with no person there. |
-| Webhooks | `app.ts` | A URL another service calls; it runs a mutation. |
-| Signals | `app.ts` | Typed events the app emits. The user decides what one does: a notification, a prompt to a session, a run of an automation. |
-| Secrets | `app.ts` | Values the user gives once, such as a database URL. Only the backend reads them. |
-| Config | `app.ts` | Settings the user changes on the Manage page, such as an hour or a team. The backend and the UI read them. |
-| Models | `ctx.models` | Calls to a model that the user chooses in Config. The UI watches a call as it runs. |
-| Integrations | `app.ts` | The user's connected services, by slug. |
-| UI | `src/` | A full application in its own window. An app can have no UI. |
+| App files | `@solus/app`, `host.files` | Files the user gives the app in the UI, and files the backend writes. |
+| Workflows | `index.ts` | Work that is longer than one call: durable steps, retries, and sleep. |
+| Schedules | `index.ts` | A timer that runs a mutation with no person there. |
+| Webhooks | `index.ts` | A URL another service calls; it runs a mutation. |
+| Signals | `index.ts` | Typed events the app emits. The user decides what one does: a notification, a prompt to a session, a run of an automation. |
+| Secrets | `index.ts` | Values the user gives once, such as a database URL. Only the backend reads them. |
+| Config | `index.ts` | Settings the user changes on the Manage page, such as an hour or a team. The backend and the UI read them. |
+| Models | `host.models` | Calls to a model that the user chooses in Config. The UI watches a call as it runs. |
+| Integrations | `index.ts` | The user's connected services, by slug. |
+| Page | `ui/` | An optional page that people open. A new project has none. |
 | Storage | `@solus/app` | Key-value data for a UI that needs no backend. |
 | Icon | `icon.svg` | The app's icon in Solus (the sidebar, its pane, the Apps tab, the command palette) and on its desktop shortcut. Without one, the app shows its first letter on a colour. |
-| Menu-bar page | `menubar.html`, `src/menubar.tsx` | Optional: a small page in a popover under the app's menu-bar item on the desktop ([desktop.md](references/desktop.md#the-menu-bar-page)). |
+| Menu-bar page | `ui/menubar.html`, `ui/src/menubar.tsx` | Optional: a small page in a popover under the app's menu-bar item on the desktop ([desktop.md](references/desktop.md#the-menu-bar-page)). |
 | Desktop | `@solus/app` | In the app's own window of the desktop app: a menu-bar item, global shortcuts, notifications, clipboard read, system audio, a badge, and more, each with the person's permission. |
 
 Each part is optional. A to-do list needs only a UI and `storage`. A database browser needs operations and access to its data source. A digest that posts each morning needs an operation and a schedule, and no UI. An importer needs an app file and a workflow.
+
+## Backend and optional page
+
+Export `const app = App.layer({ … })` from `index.ts`. Read [Effect calls and lifetimes](references/effect.md) before writing a handler. Use `operations(Layer.empty)` for host-only operations or supply the app's domain Layer. An operation receives validated input and returns an Effect. Its requirements can include `Host` and the domain services. A workflow yields `Workflow` to get its replayable steps.
+
+A new project has no page. For one, write the entry at `ui/src/main.tsx` ([page guide](references/ui.md)), and import the Layer type with `import type { app } from '../../index'`. Use `pageClient<typeof app>()` from `@solus/app/page`. Its hooks subscribe to the host, and its imperative queries and mutations return Effects. An app with no `ui/` folder has no page.
 
 ## Choose what runs
 
@@ -38,7 +44,7 @@ Use an operation for work a person or agent starts. Add a schedule when time sta
 
 If the app uses an external service, look for a Solus integration before you run the initializer. Confirm that an available integration can access the data the app needs, then reuse it. See [Check service access](references/access.md#check-service-access) for how to check the connection and when to use a direct API.
 
-## Start from the starter
+## Create the project
 
 Resolve this skill's directory from the path used to load it. Node.js 22 or later and npm are required.
 
@@ -46,33 +52,22 @@ Resolve this skill's directory from the path used to load it. Node.js 22 or late
 node "<skill-dir>/scripts/init-app.mjs" "<new-app-directory>"
 ```
 
+To study a working example, add `--example repository-browser`, `--example daily-digest`, `--example incident-inbox`, or `--example release-lookup`. [Run and verify the examples](references/examples.md).
+
 Choose a new directory outside the user's project unless they asked to keep the source there; its parent must exist. The initializer refuses to replace an existing directory, and it installs only in the new directory.
 
-The new project is a complete, checked app: **Notes**. Read all of it before you change it:
+The new project has the SDK, the build, and an `index.ts` with one `status` query. It has no page. Replace the query with the operations that the request needs, and set the name in `index.ts`. If the request needs a page, write it: choose its content, layout, and appearance from the request. Take its colors, fonts, and radii from the [Solus app theme](references/design.md#the-solus-app-theme).
 
-| File | What it shows |
-|---|---|
-| `app.ts` | Four operations with descriptions, input and output schemas, a search over SQL, and an error a person can act on; two config fields that the user changes. |
-| `src/schema.ts` | The row schema that the backend and the UI share. |
-| `migrations/0001_notes.sql` | The table and its index. |
-| `src/App.tsx` | The window: a wordmark with a live status, a headline from config, a composer, a list of notes with search and a count, a detail page, a delete with a confirm `<dialog>`, a `/` shortcut, and the loading, empty, no-match, saving, and error states. |
-| `src/route.ts` | Pages in the address after `#`. |
-| `src/styles.css` | How a theme is set up: tokens in `@theme`, each with a light and a dark value from `light-dark()`. Its values are a sample for Notes. |
-
-Make it into the app the user asked for. The starter has two kinds of parts:
-
-- **Wiring to keep.** The type-only import of `app` in the UI, the shared schema, the operations' shape, the route by address, and the loading, empty, error, and saving states.
-- **A sample to replace.** The look of Notes: its palette, its face, its wordmark, its single-column layout, and its headline. They are there to show that the wiring works, not as a house style. Write the app's own `@theme` values, shell, and components from the brief ([design](references/design.md)); do not change Notes' look a little at a time.
-
-Do not keep a part of Notes that the new app does not need. A larger app gets a sidebar and more pages.
-
-`@solus/app` and `@solus/app/backend` are files of the project (`src/solus-app.ts`, `src/solus-app-backend.ts`), not npm packages: import them, do not install them, and do not edit them.
+- Write new backends with [the Effect SDK](references/effect.md). The initializer pins Effect in the app's dependencies. The app depends on the versioned `@solus/app` package in `sdk/`. Its exports are the UI client, the backend contract, Effect services, and a test host. A saved revision includes its SDK.
+- Put each operation's public input and output schemas beside the domain code. Use a type-only import of the app in the UI. Add SQL migrations when the app needs persistent records.
+- For a page, read the [page guide](references/ui.md) before you write a component. It has the files and the build, a complete query and mutation, when a query runs again, failures, routes, and what a preview checks.
+- Read [testing and verification](references/app-testing.md) for service substitutions, caller isolation, and active-app checks. Follow [workflow guidance](references/workflows.md) for replay and retries.
 
 ## Build, verify, and deploy
 
 1. For a new app, check access when applicable and run the initializer. For an existing app, use its current project folder or `checkout_app` and `npm install`. Read the current source and its [SDK types](references/backend.md#check-the-contract) before changing it. For a repair, [read the failed call or run](references/deploy.md#repair-an-app) first.
-2. Read only the references that apply. Make the app's operations and data model fit its callers. For a UI, read [design](references/design.md) and write its brief before you build components.
-3. Run `npm run check` and any focused behavior checks. Check the UI with `preview_app`, including its routes, a narrow window, and dark mode. Fix problems before you save.
+2. Read only the references that apply. Make the app's operations and data model fit its callers.
+3. Run `npm run check` and any focused behavior checks. For a page, use `preview_app`. A preview is one picture of one route on an empty database, and it does not click ([check a page](references/ui.md#check-a-page)). Check that the user can find the information or action they asked for at narrow and wide sizes and in both themes, and check the empty and failed states. Fix problems before you save.
 4. Use `save_app` with the project path, then `deploy_app` with the app slug. Saving creates a revision. Deploying makes it active and links the app to the session. See [deployment](references/deploy.md#save-and-deploy) for version and publishing behavior.
 5. [Verify the active app](references/deploy.md#verify-the-active-app) through its normal entry point when possible. Give the user the app, what it does, an example request for their agent, and any setup or behavior still to verify.
 
@@ -82,10 +77,10 @@ Use `preview_app` for app previews. The host builds the source it runs.
 
 | Task | Reference |
 |---|---|
-| Design the app: identity, shell, states, the window, light and dark | [design.md](references/design.md) |
-| Write `app.ts`: operations, `ctx`, errors, logs, the backend's runtime | [backend.md](references/backend.md) |
+| Use the Solus app theme or the host theme, bundle fonts, or supply an app icon | [design.md](references/design.md) |
+| Write `index.ts`: the app Layer, operations, services, errors, logs, the backend's runtime | [backend.md](references/backend.md) |
 | Keep data: migrations, and `storage` for a UI with no backend | [data.md](references/data.md) |
-| Write the UI: the client, pages, the window, the network | [ui.md](references/ui.md) |
+| Write a page: its files and build, queries and mutations, refresh, failures, routes, the window, the network, the preview | [ui.md](references/ui.md) |
 | Take files from the user, or give the user a file | [files.md](references/files.md) |
 | Choose a trigger, run on a timer, or receive a provider event | [triggers.md](references/triggers.md) |
 | Report a result, notify the user, or hand work to an agent | [signals.md](references/signals.md) |
@@ -98,4 +93,4 @@ Use `preview_app` for app previews. The host builds the source it runs.
 
 ## Done
 
-Look at each preview as the user will: would a person take this for a product that a team shipped? If it reads as a form, a debug view, a default page, or Notes with new words, design it again before you deploy. Compare it with the brief. Show real data; never put a hard-coded array where live data belongs. Say which behavior you did not check.
+Verify the user's main action from the surface that starts it. A page needs a usable result at narrow and wide sizes. A headless app needs a verified operation or trigger and a way to inspect its result. State which behavior still needs a live account or an active deployment.

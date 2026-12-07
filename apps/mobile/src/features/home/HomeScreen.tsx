@@ -643,6 +643,11 @@ export function HomeScreen(props: HomeScreenProps) {
       : (props.savedConnectionsById[props.selectedEnvironmentId]?.environmentLabel ??
         "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
+  const rendersEmptyHomeView =
+    !hasAnyThreads || (Platform.OS === "android" && threadListV2Items.length === 0);
+  useEffect(() => {
+    if (rendersEmptyHomeView) settleLaunchSplashHomeRows();
+  }, [rendersEmptyHomeView]);
 
   if (!hasAnyThreads) {
     return (

@@ -14,6 +14,8 @@ export interface PickedFile {
   name: string
   mimeType: string | null
   size: number | null
+  width?: number
+  height?: number
 }
 
 export interface UploadedAttachment {
@@ -25,6 +27,8 @@ export interface UploadedAttachment {
   size: number
   dataUrl: string | null
   localUri?: string
+  width?: number
+  height?: number
   pending?: {
     keep(): Promise<UploadedAttachment>
     discard(): Promise<void>
@@ -128,6 +132,7 @@ export async function uploadAttachment(file: PickedFile, deps: AttachmentUploadD
     size: file.size ?? 0,
     dataUrl: isImage ? dataUrl : null,
     localUri: file.uri,
+    ...(file.width !== undefined && file.height !== undefined && { width: file.width, height: file.height }),
   }
   const manage = deps.io.manageUpload
   if (pendingUrl && manage) {

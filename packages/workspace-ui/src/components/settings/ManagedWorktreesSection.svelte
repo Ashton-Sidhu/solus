@@ -143,25 +143,27 @@
   {/snippet}
 
   {#if hostSettings?.worktreeCleanupEnabled !== undefined}
-    <SettingsRow
-      label="Automatic worktree cleanup"
-      description={hostSettings.worktreeCleanupUnavailable
-        ? "Available on personal hosts that are not shared."
-        : "Remove clean, merged or unchanged worktrees. Keep their branches."}
-      bodyVisible={!!hostSettings.error}
-    >
-      {#snippet control()}
-        <Switch
-          checked={hostSettings.worktreeCleanupEnabled}
-          disabled={!mayAdminister || hostSettings.saving || hostSettings.worktreeCleanupUnavailable}
-          onCheckedChange={(enabled) => void hostSettingsStore.setWorktreeCleanupEnabled(serverId, enabled)}
-          aria-label="Automatic worktree cleanup"
-        />
-      {/snippet}
-      {#snippet body()}
-        <p class="text-xs text-destructive" role="alert">{hostSettings.error}</p>
-      {/snippet}
-    </SettingsRow>
+    <div class="-mx-4">
+      <SettingsRow
+        label="Automatic worktree cleanup"
+        description={hostSettings.worktreeCleanupUnavailable
+          ? "Available on personal hosts that are not shared."
+          : "Remove clean, merged or unchanged worktrees. Keep their branches."}
+        bodyVisible={!!hostSettings.error}
+      >
+        {#snippet control()}
+          <Switch
+            checked={hostSettings.worktreeCleanupEnabled}
+            disabled={!mayAdminister || hostSettings.saving || hostSettings.worktreeCleanupUnavailable}
+            onCheckedChange={(enabled) => void hostSettingsStore.setWorktreeCleanupEnabled(serverId, enabled)}
+            aria-label="Automatic worktree cleanup"
+          />
+        {/snippet}
+        {#snippet body()}
+          <p class="text-xs text-destructive" role="alert">{hostSettings.error}</p>
+        {/snippet}
+      </SettingsRow>
+    </div>
   {/if}
 
   <div bind:this={worktreeList} class="flex flex-col gap-5 {showBulkBar ? 'pb-16' : ''}" role="presentation" onkeydown={onListKeydown}>

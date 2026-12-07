@@ -179,6 +179,8 @@ export class ConversationController {
   startedBy: SessionStarterFromHost | null = null
   attachments: readonly UploadedAttachment[] = []
   private uploads: InFlightUpload[] = []
+  private attachmentOrder: string[] = []
+  private lastLoadedPage: SessionHistoryPage | null = null
   pendingText: { messageId: string; commandId: string; createdAt: string; text: string } | null = null
 
   private presentPendingText(): void {
@@ -306,7 +308,7 @@ export class ConversationController {
     }))
     this.cleanups.push(connection.onReset(() => { if (!this.retained) void this.load(true) }))
     this.cleanups.push(connection.onAccepted(() => {
-      if (this.phase.kind === 'error' && this.cloudRead.kind !== 'idle') void this.load()
+      if (this.phase.kind === 'error') void this.load()
       void this.drainOutbox()
     }))
   }
@@ -798,7 +800,15 @@ export class ConversationController {
     if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - turnLimit
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
-    if (preview.shown && sameHistoryPage(preview.shown, page)) return this.model
+    if (preview.shown && sameHistoryPage(preview.shown, page)) {
+      this.lastLoadedPage = page
+      return this.model
+    }
+    if (this.model.order.length > 0 && this.lastLoadedPage && sameHistoryPage(this.lastLoadedPage, page)) {
+      this.lastLoadedPage = page
+      return this.model
+    }
+    this.lastLoadedPage = page
     return timing ? timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
   }
 
@@ -997,6 +1007,7 @@ export class ConversationController {
     for (const id of this.failedUploads.keys()) void this.retryAttachment(id)
     const waiting = this.uploads
     const attachments = this.attachments
+    const orderRank = new Map(this.attachmentOrder.map((id, index) => [id, index]))
     if (!prompt && attachments.length === 0 && waiting.length === 0) return { messageId: null, delivered: Promise.resolve() }
     const clientPromptId = options.pendingMessage?.messageId ?? options.clientPromptId ?? this.deps.uuid()
     const busy = isSessionBusyStatus(this.model.status)
@@ -1004,6 +1015,7 @@ export class ConversationController {
     if (options.permissionMode) this.run.permissionMode = options.permissionMode
     this.attachments = []
     this.uploads = []
+    this.attachmentOrder = []
     this.presentPendingText()
     const waitsForTurn = busy || this.queue.entries.length > 0 || this.queue.held
     const connected = this.deps.connection.state.readiness === 'ready'
@@ -1011,17 +1023,20 @@ export class ConversationController {
       this.pendingText = { ...options.pendingMessage, text: prompt }
     } else {
       const createdAtMs = options.pendingMessage ? Date.parse(options.pendingMessage.createdAt) : undefined
-      this.model.addOptimisticUser(clientPromptId, prompt, 'sending', [...uploadedMessageAttachments(attachments),
-        ...waiting.flatMap(({ video, preview }): MessageAttachment[] => {
+      const initialAttachments = [
+        ...uploadedMessageAttachments(attachments),
+        ...waiting.flatMap(({ video, preview, file }): MessageAttachment[] => {
           if (video) return [{ kind: 'local-video', key: video.id, name: video.name, uri: video.fileUri, mimeType: video.mimeType }]
-          return preview ? [{ kind: 'local-image', key: preview.id, name: preview.name, uri: preview.previewUri, mimeType: preview.mimeType }] : []
+          return preview ? [{ kind: 'local-image', key: preview.id, name: preview.name, uri: preview.previewUri, mimeType: preview.mimeType, ...(file?.width !== undefined && file?.height !== undefined && { width: file.width, height: file.height }) }] : []
         }),
-      ], waitsForTurn, Number.isFinite(createdAtMs) ? createdAtMs : undefined)
+      ].sort((a, b) => (orderRank.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (orderRank.get(b.key) ?? Number.MAX_SAFE_INTEGER))
+      this.model.addOptimisticUser(clientPromptId, prompt, 'sending', initialAttachments, waitsForTurn, Number.isFinite(createdAtMs) ? createdAtMs : undefined)
     }
     if (!waitsForTurn) {
       this.model.setStatus('connecting')
       this.model.setProviderStartup({ provider: this.run.provider, phase: 'starting' })
     }
+    this.lastLoadedPage = null
     this.flush(true)
     options.onSubmitted?.(clientPromptId)
     const before = this.heldSend
@@ -1042,24 +1057,40 @@ export class ConversationController {
         try {
           const kept = [...ready]
           ready = kept
-          for (const [index, file] of kept.entries()) {
-            if (!file.pending) continue
-            try {
-              kept[index] = await file.pending.keep()
-            } catch (error) {
-              if (file.localUri && !this.closed) {
-                const reason = error instanceof Error ? error.message : String(error)
-                this.failedUploads.set(file.id, {
-                  file: { uri: file.localUri, name: file.name, mimeType: file.mimeType, size: file.size },
-                  reason,
-                })
-                ready = kept.filter(attachment => attachment.id !== file.id)
-                void file.pending.discard().catch(() => {})
-              }
-              throw error
+          let attachmentChanged = false
+          const keepTasks = kept.map(async (file, index) => {
+            if (!file.pending) return
+            const result = await file.pending.keep()
+            if (result.hostPath !== file.hostPath || result.localUri !== file.localUri || result.dataUrl !== file.dataUrl) {
+              attachmentChanged = true
+            }
+            kept[index] = result
+          })
+          const settled = await Promise.allSettled(keepTasks)
+          let firstError: unknown = null
+          const failedIds = new Set<string>()
+          for (let index = 0; index < settled.length; index += 1) {
+            const outcome = settled[index]!
+            if (outcome.status === 'fulfilled') continue
+            if (firstError === null) firstError = outcome.reason
+            const file = kept[index]
+            if (file && file.localUri && !this.closed) {
+              const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+              this.failedUploads.set(file.id, {
+                file: { uri: file.localUri, name: file.name, mimeType: file.mimeType, size: file.size, width: file.width, height: file.height },
+                reason,
+              })
+              failedIds.add(file.id)
+              void file.pending?.discard().catch(() => {})
             }
           }
-          this.model.setOptimisticAttachments(clientPromptId, uploadedMessageAttachments(kept))
+          if (firstError !== null) {
+            ready = kept.filter((attachment) => !failedIds.has(attachment.id))
+            throw firstError
+          }
+          if (attachmentChanged) {
+            this.model.setOptimisticAttachments(clientPromptId, uploadedMessageAttachments(kept))
+          }
           if (!waitsForTurn && connected && options.onAccepted) this.pendingAdvance = { messageId: clientPromptId, open: options.onAccepted }
           await this.enqueuePrompt(clientPromptId, prompt, ready, busy, options.delivery, options.queueComposer)
         } catch (error) {
@@ -1067,6 +1098,7 @@ export class ConversationController {
           if (this.pendingText?.messageId === clientPromptId) this.pendingText = null
           this.model.dropOptimisticUser(clientPromptId)
           this.attachments = [...ready, ...this.attachments]
+          this.attachmentOrder = [...ready.map((file) => file.id), ...this.attachmentOrder]
           if (this.model.status === 'connecting') this.model.setStatus(statusBefore)
           this.flush(true)
           throw error
@@ -1101,6 +1133,7 @@ export class ConversationController {
       this.model.dropOptimisticUser(clientPromptId)
       if (this.model.status === 'connecting') this.model.setStatus(statusBefore)
       this.attachments = [...all, ...this.attachments]
+      this.attachmentOrder = [...all.map((file) => file.id), ...this.attachmentOrder]
       this.model.addNotice('The message was not sent because an attachment did not upload.', 'error')
       this.flush(true)
       return null
@@ -1146,6 +1179,10 @@ export class ConversationController {
       this.model.addNotice(`Could not compact this session: ${error instanceof Error ? error.message : String(error)}`, 'error')
     }
     this.flush()
+  }
+
+  get mediaOrder(): readonly string[] {
+    return this.attachmentOrder
   }
 
   get uploading(): number {
@@ -1228,32 +1265,27 @@ export class ConversationController {
       this.flush()
       return
     }
-    let previous: Promise<unknown> = Promise.resolve()
     const uploads = files.map((file) => {
-      const before = previous
-      const landed = Promise.resolve().then(() => this.uploadOne(file, io, upload, before))
       const media = attachmentKind(file)
       const id = retryId ?? file.draftAttachmentId ?? this.deps.uuid()
+      const landed = Promise.resolve().then(() => this.uploadOne(file, io, upload))
       const upload: InFlightUpload = { id, file, landed, abort: new AbortController(), ...(media.type === 'image' && {
         preview: { type: 'image', id, name: file.name, mimeType: media.mimeType, sizeBytes: file.size ?? 0, previewUri: file.uri },
       }), ...(media.isVideo && {
         video: { type: 'file', id, name: file.name, mimeType: media.mimeType, sizeBytes: file.size ?? 0, fileUri: file.uri },
       }) }
-      previous = landed
+      if (!this.attachmentOrder.includes(id)) this.attachmentOrder = [...this.attachmentOrder, id]
       return upload
     })
     this.uploads = [...this.uploads, ...uploads]
     this.flush(true)
-    await previous
+    await Promise.all(uploads.map((upload) => upload.landed))
   }
 
-  private async uploadOne(file: PickedFile, io: AttachmentIo, upload: InFlightUpload, before: Promise<unknown>): Promise<UploadedAttachment | null> {
+  private async uploadOne(file: PickedFile, io: AttachmentIo, upload: InFlightUpload): Promise<UploadedAttachment | null> {
     let uploaded: UploadedAttachment | undefined
     try {
-      if (upload.cancelled) {
-        await before
-        return null
-      }
+      if (upload.cancelled) return null
       const fact = this.deps.connection.facts.get('capabilities')
       const capabilities = fact.state === 'ready' ? fact.value : undefined
       const checkAccess = this.attachmentAccessCheck()
@@ -1269,16 +1301,19 @@ export class ConversationController {
         streamImages: hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'attachUpload'),
         uuid: () => upload.id!,
       })
-      await before
       if (upload.cancelled) {
         void uploaded.pending?.discard().catch(() => {})
         return null
       }
       checkAccess()
-      if (this.uploads.includes(upload)) this.attachments = [...this.attachments, uploaded]
+      if (this.uploads.includes(upload)) {
+        const orderRank = new Map(this.attachmentOrder.map((id, index) => [id, index]))
+        this.attachments = [...this.attachments, uploaded].sort(
+          (a, b) => (orderRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (orderRank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+        )
+      }
       return uploaded
     } catch (error) {
-      await before
       void uploaded?.pending?.discard().catch(() => {})
       if (!upload.cancelled && !this.closed && upload.id) {
         const reason = error instanceof Error ? error.message : String(error)
@@ -1297,7 +1332,9 @@ export class ConversationController {
     if (refs.some((ref) => ref.type === 'image')
       && !hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'attachUpload')) return false
     if (this.closed) return false
-    this.attachments = [...this.attachments, ...referencedAttachments(refs, this.deps.uuid)]
+    const added = referencedAttachments(refs, this.deps.uuid)
+    this.attachments = [...this.attachments, ...added]
+    this.attachmentOrder = [...this.attachmentOrder, ...added.map((file) => file.id)]
     this.flush(true)
     return true
   }
@@ -1332,6 +1369,7 @@ export class ConversationController {
 
   removeAttachment(id: string): void {
     this.failedUploads.delete(id)
+    this.attachmentOrder = this.attachmentOrder.filter((each) => each !== id)
     const pending = this.uploads.find(upload => upload.id === id)
     if (pending) {
       pending.cancelled = true
@@ -1622,6 +1660,7 @@ export class ConversationController {
       this.held.push(event)
       return
     }
+    this.lastLoadedPage = null
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
     if (event.type === 'session_workspace') this.followWorkspaceMove(event)

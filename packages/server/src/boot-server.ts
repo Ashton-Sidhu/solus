@@ -370,6 +370,7 @@ import { onTurnRowWritten } from './data/insights/span-table'
 import { projectSessionEvent, serializedBytes } from './data/sessions/result-projection'
 import { activityFor } from './data/activity/activity'
 import { WorktreeMover } from './execution/sessions/worktree-move'
+import { moveChatAtTurnEnd, replacementFolder } from './execution/sessions/session-workspace'
 import { WorktreeOffers } from './execution/sessions/worktree-offers'
 import { SessionExecutionRecorder } from './execution/sessions/session-execution-recorder'
 import { interruptOwnSessionExecutions } from './data/sessions/session-executions'
@@ -821,6 +822,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return codebaseId ? codebasesFor(actor).get(codebaseId) : null
     },
     taskFolders: opts.sessionRuntime.taskFolders,
+    workspaceFolder: async (folder) => (await replacementFolder(folder)).cwd,
+    moveChat: (sessionId, folder, actor) => moveChatAtTurnEnd(opts.sessionRuntime, sessionId, folder, actor),
   })
   setWorktreeMover(worktreeMover, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId))
   await worktreeMover.restoreHeldMoves().catch((error) => log.warn('held_checkout_moves_restore_failed', { error: String(error) }))

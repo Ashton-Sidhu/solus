@@ -14,10 +14,11 @@ import {
 } from "./workspace-connection-status";
 
 const STATUS_SHOW_DELAY_MS = 800;
-const FADE_IN_MS = 250;
+const FADE_IN_MS = 220;
+const FADE_OUT_MS = 160;
 
 type ConnectionStatus = WorkspaceConnectionStatusPresentation & {
-  readonly fadeIn: boolean;
+  readonly visible: boolean;
 };
 
 const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
@@ -27,45 +28,59 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   const m = useMessages();
   const presentation = workspaceConnectionStatusPresentation(state, m);
   const hasStatus = presentation !== null;
-  const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));
-  if (hasStatus !== (statusSince !== null)) {
-    // oxlint-disable-next-line react/purity -- Reads the clock only in the render-phase adjustment that runs when the status appears.
-    setStatusSince(hasStatus ? Date.now() : null);
-  }
+  const [statusSince, setStatusSince] = useState<number | null>(() => (hasStatus ? Date.now() : null));
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [lastShown, setLastShown] = useState<WorkspaceConnectionStatusPresentation | null>(null);
+
+  useEffect(() => {
+    if (hasStatus) {
+      setDismissedAt(null);
+      setStatusSince((current) => current ?? Date.now());
+    } else {
+      setStatusSince(null);
+      setDismissedAt((current) => (lastShown !== null ? (current ?? Date.now()) : null));
+    }
+  }, [hasStatus, lastShown]);
+
   const since = hasStatus ? statusSince : null;
   const fadeStarted = useDeadlinePassed(since === null ? null : since + STATUS_SHOW_DELAY_MS);
-  const fadeEnded = useDeadlinePassed(
-    since === null ? null : since + STATUS_SHOW_DELAY_MS + FADE_IN_MS,
-  );
+  const fadeOutDone = useDeadlinePassed(dismissedAt === null ? null : dismissedAt + FADE_OUT_MS);
 
-  const label = presentation?.label;
-  const showsProgress = presentation?.showsProgress ?? false;
-  const status =
-    label === undefined || since === null || !fadeStarted
-      ? null
-      : { label, showsProgress, fadeIn: !fadeEnded };
+  const activePresentation = hasStatus && fadeStarted ? presentation : null;
+  useEffect(() => {
+    if (activePresentation) {
+      setLastShown(activePresentation);
+    } else if (fadeOutDone) {
+      setLastShown(null);
+      setDismissedAt(null);
+    }
+  }, [activePresentation, fadeOutDone]);
+
+  const status: ConnectionStatus | null = activePresentation
+    ? { ...activePresentation, visible: true }
+    : lastShown !== null && !fadeOutDone
+      ? { ...lastShown, visible: false }
+      : null;
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 
 function StatusFadeIn(props: {
   readonly children: ReactNode;
-  readonly animate: boolean;
+  readonly visible: boolean;
   readonly grow?: boolean;
   readonly maxWidth?: number;
 }) {
-  const { animate } = props;
+  const { visible } = props;
   const [opacity] = useState(() => new Animated.Value(0));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs the Animated opacity fade-in and stops it on cleanup
   useEffect(() => {
-    if (!animate) return;
     const animation = Animated.timing(opacity, {
-      duration: FADE_IN_MS,
-      toValue: 1,
-      useNativeDriver: false,
+      duration: visible ? FADE_IN_MS : FADE_OUT_MS,
+      toValue: visible ? 1 : 0,
+      useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();
-  }, [animate, opacity]);
+  }, [visible, opacity]);
 
   return (
     <Animated.View
@@ -74,7 +89,7 @@ function StatusFadeIn(props: {
           alignItems: "center",
           flexDirection: "row",
           maxWidth: props.maxWidth,
-          opacity: animate ? opacity : 1,
+          opacity,
         },
         props.grow ? { flex: 1, minWidth: 0 } : null,
       ]}
@@ -108,7 +123,7 @@ export function WorkspaceConnectionTitle(props: {
   }
 
   return (
-    <StatusFadeIn animate={status.fadeIn} grow={props.grow} maxWidth={props.maxWidth}>
+    <StatusFadeIn visible={status.visible} grow={props.grow} maxWidth={props.maxWidth}>
       <Pressable
         accessibilityHint={gt("Opens environment settings")}
         accessibilityLabel={status.label}

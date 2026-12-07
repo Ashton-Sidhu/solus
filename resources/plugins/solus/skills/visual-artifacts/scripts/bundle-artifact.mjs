@@ -19,7 +19,7 @@ const DESCRIBE_SCRIPT = `
 const loaded = require(process.argv[1])
 const app = loaded && loaded.default ? loaded.default : loaded
 if (!app || typeof app.descriptor !== 'function') {
-  console.error('app.ts must export default defineApp({ ... }) from @solus/app/backend.')
+  console.error('Export the app Layer from index.ts, or a default app definition from app.ts.')
   process.exit(2)
 }
 process.stdout.write(JSON.stringify({ descriptor: app.descriptor(), ui: app.ui !== false }))
@@ -27,10 +27,19 @@ process.stdout.write(JSON.stringify({ descriptor: app.descriptor(), ui: app.ui !
 
 async function buildBackend(projectDirectory, build) {
   const entry = APP_ENTRIES.find((name) => existsSync(resolve(projectDirectory, name)))
-  if (!entry) return null
+  const layered = !entry && existsSync(resolve(projectDirectory, 'index.ts')) && existsSync(resolve(projectDirectory, 'sdk/effect.ts'))
+  if (!entry && !layered) return null
+  const input = entry ? { entryPoints: [entry] } : {
+    stdin: {
+      contents: "import { app } from './index.ts'; import { resolveApp } from '@solus/app/effect'; export default resolveApp(app)",
+      resolveDir: projectDirectory,
+      sourcefile: 'solus-entry.ts',
+      loader: 'ts',
+    },
+  }
   const built = await build({
     absWorkingDir: projectDirectory,
-    entryPoints: [entry],
+    ...input,
     outfile: 'backend.cjs',
     bundle: true,
     write: false,
@@ -110,8 +119,26 @@ export function assembleHtml(shell, javascript, css, shellName = 'index.html') {
     .replace('<!-- artifact:script -->', () => `<script>${safeScript}</script>`)
 }
 
-async function bundlePage(projectDirectory, build, postcss, tailwind, entry, shellName) {
-  const stylesheet = resolve(projectDirectory, 'src/styles.css')
+function appShell(name) {
+  const title = name.replace(/[&<>]/g, (character) => `&#${character.charCodeAt(0)};`)
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${title}</title>
+    <!-- artifact:styles -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- artifact:script -->
+  </body>
+</html>
+`
+}
+
+async function bundlePage(projectDirectory, build, postcss, tailwind, entry, shellName, shellWhenAbsent = null) {
+  const stylesheet = resolve(projectDirectory, dirname(entry), 'styles.css')
   const result = await build({
     absWorkingDir: projectDirectory,
     entryPoints: [entry],
@@ -138,7 +165,7 @@ async function bundlePage(projectDirectory, build, postcss, tailwind, entry, she
           if (path !== stylesheet) return
           const source = await readFile(path, 'utf8')
           const processed = await postcss([tailwind({ base: projectDirectory, optimize: true })]).process(source, { from: path })
-          return { contents: processed.css, loader: 'css', resolveDir: resolve(projectDirectory, 'src') }
+          return { contents: processed.css, loader: 'css', resolveDir: dirname(path) }
         })
       },
     }],
@@ -152,19 +179,22 @@ async function bundlePage(projectDirectory, build, postcss, tailwind, entry, she
   if (scripts.length !== 1 || styles.length > 1 || scripts.length + styles.length !== result.outputFiles.length) {
     throw new Error('Expected one JavaScript bundle and at most one stylesheet, with no separate assets or chunks.')
   }
-  const shell = await readFile(resolve(projectDirectory, shellName), 'utf8')
+  const shellPath = resolve(projectDirectory, shellName)
+  const shell = shellWhenAbsent !== null && !existsSync(shellPath) ? shellWhenAbsent : await readFile(shellPath, 'utf8')
   const html = assembleHtml(shell, scripts[0].text, styles[0]?.text ?? '', shellName)
   if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw new Error(`${shellName} exceeds 8 MiB. Reduce data, assets, or dependencies.`)
   return html
 }
 
-async function bundleMenuBarPage(projectDirectory, build, postcss, tailwind) {
-  const hasShell = existsSync(resolve(projectDirectory, MENU_BAR_SHELL))
-  const hasEntry = existsSync(resolve(projectDirectory, MENU_BAR_ENTRY))
+async function bundleMenuBarPage(projectDirectory, build, postcss, tailwind, prefix) {
+  const shell = prefix + MENU_BAR_SHELL
+  const entry = prefix + MENU_BAR_ENTRY
+  const hasShell = existsSync(resolve(projectDirectory, shell))
+  const hasEntry = existsSync(resolve(projectDirectory, entry))
   if (!hasShell && !hasEntry) return null
-  if (!hasShell) throw new Error(`${MENU_BAR_ENTRY} needs ${MENU_BAR_SHELL} beside index.html, with <meta name="solus:menubar" content="width=320, height=240">.`)
-  if (!hasEntry) throw new Error(`${MENU_BAR_SHELL} needs its entry, ${MENU_BAR_ENTRY}.`)
-  return bundlePage(projectDirectory, build, postcss, tailwind, MENU_BAR_ENTRY, MENU_BAR_SHELL)
+  if (!hasShell) throw new Error(`${entry} needs ${shell} beside index.html, with <meta name="solus:menubar" content="width=320, height=240">.`)
+  if (!hasEntry) throw new Error(`${shell} needs its entry, ${entry}.`)
+  return bundlePage(projectDirectory, build, postcss, tailwind, entry, shell)
 }
 
 export async function bundleArtifact(directory) {
@@ -181,10 +211,13 @@ export async function bundleArtifact(directory) {
     stdio: 'inherit',
   })
   const backend = await buildBackend(projectDirectory, build)
-  if (backend && !backend.ui) return { output: null, bytes: 0, app: await writeAppBuild(projectDirectory, backend, null) }
-  const html = await bundlePage(projectDirectory, build, postcss, tailwind, 'src/main.tsx', 'index.html')
+  const hasFile = (name) => existsSync(resolve(projectDirectory, name))
+  const prefix = backend && !hasFile('index.html') && (hasFile('ui/index.html') || hasFile('ui/src/main.tsx')) ? 'ui/' : ''
+  const hasPage = hasFile(prefix + 'index.html') || hasFile(prefix + 'src/main.tsx')
+  if (backend && (!backend.ui || !hasPage)) return { output: null, bytes: 0, app: await writeAppBuild(projectDirectory, backend, null) }
+  const html = await bundlePage(projectDirectory, build, postcss, tailwind, prefix + 'src/main.tsx', prefix + 'index.html', backend ? appShell(backend.descriptor.name) : null)
   const bytes = Buffer.byteLength(html)
-  const menuBarHtml = backend ? await bundleMenuBarPage(projectDirectory, build, postcss, tailwind) : null
+  const menuBarHtml = backend ? await bundleMenuBarPage(projectDirectory, build, postcss, tailwind, prefix) : null
   const output = resolve(projectDirectory, 'bundle.html')
   await writeAtomically(output, html)
   return { output, bytes, app: backend ? await writeAppBuild(projectDirectory, backend, html, menuBarHtml) : null }

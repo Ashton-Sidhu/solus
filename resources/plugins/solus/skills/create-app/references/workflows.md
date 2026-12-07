@@ -4,29 +4,30 @@ A call has a limit of time, and a call that fails is over. A workflow is a funct
 
 Use a workflow for a job such as an import that must resume or retry in parts. Use a regular operation for a read or a short write that can finish in one call. Keep the [trigger](triggers.md#choose-a-trigger) separate from the job so it can be started and tested through the same operation.
 
-```ts
-import { defineApp, mutation, workflow, NonRetryableError } from '@solus/app/backend'
+## Effect workflow
 
-operations: {
-  startImport: mutation({ input: z.object({ fileId: z.string() }) }, (ctx, input) => ctx.workflows.start('import', input, { key: input.fileId })),
-  saveRows: mutation({ input: z.object({ rows: z.array(Row) }) }, (ctx, input) => { /* one transaction */ }),
-},
-workflows: {
-  import: workflow({ description: 'Reads one file and saves its rows.', input: z.object({ fileId: z.string() }) }, async (ctx, input) => {
-    const rows = await ctx.step.do('parse', async (step) => parse(await step.files.text(input.fileId)))
-    const prices = await ctx.step.do('prices', { retries: { limit: 5, delay: '10 seconds', backoff: 'exponential' }, timeout: '1 minute' }, async (step) => {
-      const response = await fetch('https://api.example.com/prices', { signal: step.signal, headers: { 'Idempotency-Key': step.idempotencyKey } })
-      if (response.status === 401) throw new NonRetryableError('The API token is wrong. Set it again.')
-      if (!response.ok) throw new Error(`The price service answered ${response.status}.`)
-      return response.json()
-    })
-    await ctx.step.runMutation('save', 'saveRows', { rows: withPrices(rows, prices) })
-    await ctx.step.sleep('settle', '1 hour')
-    await ctx.step.runMutation('check', 'checkImport', { fileId: input.fileId })
-    return rows.length
+Declare the workflow in `App.layer({ workflows: { … } })`. Its handler receives the workflow context through Effect. Database operations run through the host's durable step API. In this example, the app declares a `refresh` mutation that accepts `sourceId`.
+
+```ts
+import { Effect } from 'effect'
+import { Workflow, workflow } from '@solus/app/effect'
+import { z } from 'zod'
+
+export const delayedRefresh = workflow(
+  { description: 'Refresh a source after its data settles.', input: z.object({ sourceId: z.string() }) },
+  ({ sourceId }) => Effect.gen(function* () {
+    const { step } = yield* Workflow
+    yield* Effect.tryPromise(() => step.sleep('settle', '1 hour'))
+    return yield* Effect.tryPromise(() => step.runMutation('refresh', 'refresh', { sourceId }))
   }),
-},
+)
 ```
+
+Check the saved run after a restart. The sleep uses the host's clock and saved deadline. The completed mutation step returns its recorded result on replay.
+
+## Host step operations
+
+In the [daily digest](../examples/daily-digest/index.ts), start with `yield* Effect.tryPromise(() => host.workflows.start('collect', { day }, { key: day }))`. In the workflow, `yield* Effect.tryPromise(() => step.runQuery<number>('count', 'count', {}))` stores the result for replay. The next named step calls a mutation with that saved value. The mutation also checks a unique constraint because a write and the workflow receipt can be recorded at different times.
 
 - `step.do(name, options?, fn)` runs `fn` and keeps its JSON result (at most 1 MiB). `fn` gets `signal`, `attempt`, `idempotencyKey`, `secrets`, `config`, `tools`, `files`, and `signals`.
 - `retries: { limit, delay, backoff }` runs a failed step again. `backoff` is `'constant'`, `'linear'`, or `'exponential'`. Throw `NonRetryableError` when more attempts cannot help. `timeout` is 5 minutes by default and 30 at most.
@@ -46,7 +47,7 @@ Solus keeps the result of each step. When a run starts again, the function runs 
 - Retrying a failed run with `retry_app_run` moves it onto the current active version so a fix deploy can repair it. Finished steps still answer from their receipts, so keep the names of steps that already finished before the failure.
 - Start a run with a `key` when the caller can call twice (a webhook, a double click): the same key and input give the same run. Use a stable ID for the requested job, such as a provider delivery ID. The run key prevents duplicate starts. The step's idempotency key protects an external write if that step runs again.
 
-The user sees each run with its steps on the Manage page, can end one, and can start a failed run again from the failed step. In the UI, show a run's state from `ctx.workflows.get(runId)` through a query, not a spinner that guesses.
+The user sees each run with its steps on the Manage page, can end one, and can start a failed run again from the failed step. In the UI, show a run's state from `host.workflows.get(runId)` through a query, not a spinner that guesses.
 
 ## Verify a run
 

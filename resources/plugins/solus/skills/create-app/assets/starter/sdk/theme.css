@@ -1,0 +1,23 @@
+:root {
+  --app-font-sans: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+  --app-font-mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  --app-radius-sm: 4px;
+  --app-radius-md: 6px;
+  --app-radius-lg: 10px;
+  --app-background: light-dark(#f3f9ff, #0a1d3a);
+  --app-surface: light-dark(#ffffff, #0f2a50);
+  --app-hover: light-dark(#e6f3fe, #153763);
+  --app-selected: light-dark(#cfe8fe, #1c4a85);
+  --app-foreground: light-dark(#0b2545, #eef6ff);
+  --app-muted: light-dark(#4a6485, #9bb5d4);
+  --app-border: light-dark(#d5e7f8, #1b3a66);
+  --app-input: light-dark(#a8cbec, #325d96);
+  --app-accent: light-dark(#1f6fd6, #64c5fc);
+  --app-primary: light-dark(#d97757, #e68e6b);
+  --app-primary-foreground: light-dark(#ffffff, #2c1a12);
+  --app-ring: light-dark(#3a86eb, #59befd);
+  --app-destructive: light-dark(#b4261a, #ff9d94);
+  --app-warning: light-dark(#8a5a0b, #f2cf6b);
+  --app-success: light-dark(#1d7a4c, #7fd6a8);
+  --app-gradient: linear-gradient(90deg, #64c5fc, #59befd 33%, #4b9ef4 67%, #3a86eb);
+}

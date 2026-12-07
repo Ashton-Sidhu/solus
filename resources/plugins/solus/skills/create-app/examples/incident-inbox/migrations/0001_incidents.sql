@@ -1,0 +1,1 @@
+CREATE TABLE incidents (id TEXT PRIMARY KEY NOT NULL, summary TEXT NOT NULL);

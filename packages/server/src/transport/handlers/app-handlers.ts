@@ -82,7 +82,7 @@ export function registerAppHandlers(server: SolusServer, { apps, schedules, webh
   })
   server.register('appStop', ([input], ctx) => apps.stop(ctx, appRequestSchema.parse(input).appId))
   server.register('appStart', ([input], ctx) => apps.start(ctx, appRequestSchema.parse(input).appId))
-  server.register('appDelete', ([input], ctx) => apps.delete(ctx, appRequestSchema.parse(input).appId))
+  server.register('appDelete', async ([input], ctx) => (await apps.delete(ctx, appRequestSchema.parse(input).appId)).deleted)
   server.register('appSetAgentAccess', ([input], ctx) => {
     const request = appAgentAccessRequestSchema.parse(input)
     return apps.setAgentAccess(ctx, request.appId, request.enabled)

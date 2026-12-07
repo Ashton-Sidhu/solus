@@ -105,7 +105,7 @@ export type DialAttemptOutcome = 'connected' | 'failed'
 
 export const GRANT_RENEWAL_LEAD_MS = 50_000
 const GRANT_RENEWAL_RETRY_MS = 5_000
-const WAKE_PROBE_TIMEOUT_MS = 5_000
+const WAKE_PROBE_TIMEOUT_MS = 2_000
 const REFRESH_TIMEOUT_MS = 10_000
 const WAKE_PROBE_METHOD: RpcInvokeMethod = 'connectionsGetServerInfo'
 

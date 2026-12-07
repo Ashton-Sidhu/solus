@@ -9,7 +9,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { generateMachineName } from "@solus/contracts/machine-name";
   import CloudMachineFields from "../fleet/CloudMachineFields.svelte";
-  import { Button } from "../ui/button";
   import * as Select from "../ui/select";
   import InterruptCard from "./InterruptCard.svelte";
   import {
@@ -69,7 +68,7 @@
   }
 </script>
 
-<InterruptCard type="question" title={cloudMachineCardTitle(ask)} testId="cloud-machine-card">
+<InterruptCard type="host" title={cloudMachineCardTitle(ask)} testId="cloud-machine-card">
   <form
     id="{idBase}-form"
     class="flex min-w-0 flex-col gap-3"
@@ -82,9 +81,9 @@
       <p class="m-0 text-transcript-meta text-(--muted-foreground)">This request is closed.</p>
     {:else}
       {#if !isReviewing || ask.mode === "join"}
-        <dl class="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-transcript-meta">
+        <dl class="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[0.8125rem]">
           {#each facts as fact (fact.label)}
-            <dt class="text-(--muted-foreground)">{fact.label}</dt>
+            <dt class="text-(--solus-text-secondary)">{fact.label}</dt>
             <dd class={["m-0 min-w-0 wrap-anywhere", fact.isMissing ? "font-medium text-(--warning)" : "text-(--solus-text-primary)"]}>{fact.value}</dd>
           {/each}
         </dl>
@@ -145,15 +144,15 @@
         {#if !canDrive}
           <span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span>
         {:else}
-          <Button size="sm" variant="ghost" disabled={closed || isBusy} onclick={() => void send(cloudMachineAnswers({ status: "declined" }))}>Decline</Button>
+          <button type="button" class="interrupt-pill is-text is-deny" disabled={closed || isBusy} onclick={() => void send(cloudMachineAnswers({ status: "declined" }))}>Decline</button>
           {#if isReviewing || !reviewLabel}
-            <Button size="sm" type="submit" form="{idBase}-form" disabled={closed || isBusy || !submit.ok} class="min-w-0 max-w-64">
+            <button type="submit" form="{idBase}-form" class="interrupt-pill is-filled min-w-0 max-w-64 overflow-hidden" disabled={closed || isBusy || !submit.ok}>
               <span class="truncate">{cloudMachineSubmitLabel(ask)}</span>
-            </Button>
+            </button>
           {:else}
-            <Button size="sm" disabled={closed || isBusy} onclick={() => (isReviewing = true)} class="min-w-0 max-w-64">
+            <button type="button" class="interrupt-pill is-filled min-w-0 max-w-64 overflow-hidden" disabled={closed || isBusy} onclick={() => (isReviewing = true)}>
               <span class="truncate">{reviewLabel}</span>
-            </Button>
+            </button>
           {/if}
         {/if}
       </div>

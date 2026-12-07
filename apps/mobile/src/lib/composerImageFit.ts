@@ -25,6 +25,94 @@ function shrinkToByteLimit(
   return next.width < size.width || next.height < size.height ? next : null;
 }
 
+export async function readImageHeaderBytes(
+  uri: string,
+  maxBytes = IMAGE_DIMENSIONS_HEADER_BYTES,
+): Promise<Uint8Array | null> {
+  try {
+    const { File, FileMode } = await import("expo-file-system");
+    const file = new File(uri);
+    const reader = file.open(FileMode.ReadOnly);
+    try {
+      return await reader.readBytes(maxBytes);
+    } finally {
+      reader.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function renderPhotoFile(
+  uri: string,
+  format: "jpeg" | "png" = "jpeg",
+): Promise<{ uri: string; width: number; height: number; sizeBytes: number }> {
+  const [{ ImageManipulator, SaveFormat }, { File }] = await Promise.all([
+    import("expo-image-manipulator"),
+    import("expo-file-system"),
+  ]);
+  let image = await ImageManipulator.manipulate(uri).renderAsync();
+  try {
+    let size = fitImageAttachmentSize(image);
+    for (let shrinks = 0; ; shrinks += 1) {
+      if (size !== null) {
+        const resized = await ImageManipulator.manipulate(image).resize(size).renderAsync();
+        image.release();
+        image = resized;
+      }
+      const saved = await image.saveAsync({
+        format: format === "png" ? SaveFormat.PNG : SaveFormat.JPEG,
+        compress: PHOTO_JPEG_QUALITY,
+        base64: false,
+      });
+      const sizeBytes = new File(saved.uri).size ?? 0;
+      if (sizeBytes <= 0) {
+        throw new Error("The rendered photo has no bytes.");
+      }
+      size = shrinks < MAX_BYTE_LIMIT_SHRINKS ? shrinkToByteLimit(image, sizeBytes) : null;
+      if (size === null) {
+        return { uri: saved.uri, width: image.width, height: image.height, sizeBytes };
+      }
+      try {
+        const discarded = new File(saved.uri);
+        if (discarded.exists) discarded.delete();
+      } catch (error) {
+        console.warn("[composer-images] could not remove discarded render", error);
+      }
+    }
+  } finally {
+    image.release();
+  }
+}
+
+export async function fitComposerImageFile(image: {
+  readonly uri: string;
+  readonly mimeType: string;
+  readonly width?: number | null;
+  readonly height?: number | null;
+}): Promise<{ uri: string; width: number; height: number; sizeBytes: number } | null> {
+  const mimeType = downscalableImageMimeType(image.mimeType);
+  if (mimeType === null) return null;
+  try {
+    let dimensions =
+      typeof image.width === "number" &&
+      image.width > 0 &&
+      typeof image.height === "number" &&
+      image.height > 0
+        ? { width: image.width, height: image.height }
+        : null;
+    if (dimensions === null) {
+      const header = await readImageHeaderBytes(image.uri, IMAGE_DIMENSIONS_HEADER_BYTES);
+      dimensions = header ? readImageDimensions(header) : null;
+    }
+    if (dimensions === null || fitImageAttachmentSize(dimensions) === null) return null;
+    return await renderPhotoFile(image.uri, mimeType === "image/png" ? "png" : "jpeg");
+  } catch (error) {
+    console.warn("[composer-images] could not scale an oversized image", error);
+    return null;
+  }
+}
+
 export async function renderPhoto(
   uri: string,
   format: "jpeg" | "png" = "jpeg",

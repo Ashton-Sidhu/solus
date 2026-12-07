@@ -193,10 +193,10 @@
           <p role="alert" class="text-pretty text-xs text-destructive">{bulkError}</p>
         {/if}
         <RowCard>
-          <div class="flex h-8 items-center gap-3 bg-[var(--wash-1)] pr-12 pl-4 text-xs font-medium text-muted-foreground">
+          <div class="group flex h-8 items-center gap-3 bg-[var(--wash-1)] pr-12 pl-4 text-xs font-medium text-muted-foreground">
             <button
               type="button"
-              class="grid size-4 shrink-0 cursor-pointer place-items-center rounded border-0 {selection.active ? 'bg-primary text-primary-foreground' : 'bg-[var(--wash-3)] text-transparent'}"
+              class="grid size-4 shrink-0 cursor-pointer place-items-center rounded border-0 transition-opacity {selection.active ? 'bg-primary text-primary-foreground' : 'bg-[var(--wash-3)] text-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'}"
               aria-label={isAllShownSelected ? "Deselect all shown items" : "Select all shown items"}
               aria-pressed={isAllShownSelected}
               onclick={toggleAllShown}

@@ -1,5 +1,5 @@
 import { WaitingForEditor } from "./RequestActionButton";
-import { chosenFieldName, defaultSaveName, saveNameProblem } from "@solus/client-core/secret-vault";
+import { ALWAYS_ALLOW_AGENTS_HINT, chosenFieldName, defaultSaveAs, saveNameProblem } from "@solus/client-core/secret-vault";
 import {
   SECRET_PLACEHOLDER,
   secretAnswer,
@@ -237,7 +237,7 @@ function SecretCard(
                               changeField(index, (current) => {
                                 const { saveAs: _saveAs, ...rest } = current;
                                 return save
-                                  ? { ...rest, saveAs: { name: defaultSaveName(prompt), alwaysAllowAgents: false } }
+                                  ? { ...rest, saveAs: defaultSaveAs(prompt) }
                                   : rest;
                               })
                             }
@@ -250,6 +250,7 @@ function SecretCard(
                                 autoCorrect={false}
                                 editable={!disabled}
                                 className="min-h-10 rounded-xl px-3 py-2"
+                                placeholder="Item name"
                                 value={field.saveAs.name}
                                 onChangeText={(name) =>
                                   changeField(index, (current) =>
@@ -264,6 +265,7 @@ function SecretCard(
                               ) : null}
                               <SwitchLine
                                 label="Always allow agents"
+                                hint={ALWAYS_ALLOW_AGENTS_HINT}
                                 value={field.saveAs.alwaysAllowAgents}
                                 disabled={disabled}
                                 onValueChange={(alwaysAllowAgents) =>
@@ -383,13 +385,17 @@ function PickerButton(props: {
 
 function SwitchLine(props: {
   readonly label: string;
+  readonly hint?: string;
   readonly value: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (value: boolean) => void;
 }) {
   return (
     <View className="flex-row items-center justify-between gap-3">
-      <Text className="flex-1 font-sans text-sm text-foreground">{props.label}</Text>
+      <View className="min-w-0 flex-1 gap-0.5">
+        <Text className="font-sans text-sm text-foreground">{props.label}</Text>
+        {props.hint ? <Text className="font-sans text-xs text-foreground-muted">{props.hint}</Text> : null}
+      </View>
       <ThemedSwitch
         accessibilityLabel={props.label}
         value={props.value}

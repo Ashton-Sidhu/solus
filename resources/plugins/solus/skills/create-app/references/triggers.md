@@ -19,7 +19,7 @@ schedules: {
 },
 ```
 
-A schedule runs one mutation of the app with the `input` you give. It is on from the deploy that declares it; the user can pause it on the Manage page. It runs as the app's owner, with `ctx.caller.kind === 'schedule'`. A run that fails is in the app's call log and does not retry: when the work must not be lost, let the mutation start a [workflow](workflows.md). On a desktop host a schedule fires only while Solus is open; say so when the user expects it to run at night.
+A schedule runs one mutation of the app with the `input` you give. It is on from the deploy that declares it; the user can pause it on the Manage page. It runs as the app's owner, with `host.caller.kind === 'schedule'`. A run that fails is in the app's call log and does not retry: when the work must not be lost, let the mutation start a [workflow](workflows.md). On a desktop host a schedule fires only while Solus is open; say so when the user expects it to run at night.
 
 App schedules are the app's own. Do not make an automation for them.
 
@@ -29,26 +29,7 @@ App schedules are the app's own. Do not make an automation for them.
 
 ## Webhooks
 
-```ts
-import { webhookRequest } from '@solus/app/backend'
-
-operations: {
-  onIssue: mutation({ description: 'Save an issue GitHub sent.', input: webhookRequest }, (ctx, request) => {
-    if (request.headers['x-github-event'] !== 'issues') return null
-    // request.body is the JSON GitHub sent
-  }),
-},
-webhooks: {
-  issues: {
-    verify: {
-      scheme: 'hmac', algorithm: 'sha256', signedText: '{{body}}',
-      signature: { source: { kind: 'header', name: 'x-hub-signature-256' }, format: { encoding: 'hex', prefix: 'sha256=' } },
-    },
-    replayKey: '{{headers.x-github-delivery}}',
-    run: 'onIssue',
-  },
-},
-```
+Use the [incident inbox](../examples/incident-inbox/index.ts) for a complete HMAC declaration and its target mutation. Its input is `webhookRequest`. Inside `Effect.gen`, the handler verifies `host.caller.kind`, decodes the body with `yield* Effect.try(() => Incident.parse(request.body))`, and inserts the record under a unique ID before emitting.
 
 A deploy makes a webhook for each declaration. Solus checks the signature before the mutation runs, drops a second delivery with the same `replayKey`, and keeps a log of deliveries. Use the provider's stable delivery ID for the key. The mutation gets `{ headers, query, body }`: header names are lower case, and `body` is JSON when the request was JSON. Validate the event type and the fields you use. Store the event or start a workflow and return.
 

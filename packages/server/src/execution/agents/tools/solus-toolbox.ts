@@ -17,7 +17,7 @@ import {
   updateWorkAgentTool,
 } from './work-tools'
 import { renderArtifactAgentTool } from './artifact-tools'
-import { checkoutAppAgentTool, deployAppAgentTool, inspectAppAgentTool, listAppsAgentTool, previewAppAgentTool, publishAppAgentTool, exportAppAgentTool, retryAppRunAgentTool, saveAppAgentTool, setAppSignalActionAgentTool, unpublishAppAgentTool } from './app-tools'
+import { checkoutAppAgentTool, deleteAppAgentTool, deployAppAgentTool, inspectAppAgentTool, listAppsAgentTool, previewAppAgentTool, publishAppAgentTool, exportAppAgentTool, retryAppRunAgentTool, saveAppAgentTool, setAppSignalActionAgentTool, unpublishAppAgentTool } from './app-tools'
 import { requestWorkReviewAgentTool } from './work-review-tools'
 import {
   manageAutomationsAgentTool,
@@ -106,6 +106,7 @@ export const solusToolbox = {
   apps: {
     save: saveAppAgentTool,
     deploy: deployAppAgentTool,
+    delete: deleteAppAgentTool,
     publish: publishAppAgentTool,
     unpublish: unpublishAppAgentTool,
     export: exportAppAgentTool,

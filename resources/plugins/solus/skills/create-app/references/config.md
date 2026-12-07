@@ -1,6 +1,6 @@
 # Config
 
-Config is the settings of an app that its user changes without a new version: a headline, a page size, the hour of a digest, a team to follow, a feature that is on or off. The user changes a value on the app's Manage page, under Config. The backend and the UI read it. The starter's `headline` and `pageSize` are examples.
+Config is the settings of an app that its user changes without a new version: a headline, a page size, the hour of a digest, a team to follow, a feature that is on or off. The user changes a value on the app's Manage page, under Config. The backend and the UI read it. The `status` query of a new project reads its `title` setting.
 
 ```ts
 config: {
@@ -17,11 +17,11 @@ config: {
 | `number` | a number | `min`, `max`, `integer: true` |
 | `boolean` | on or off | |
 | `choice` | one of `options` | `options: [{ value, label }]` |
-| `model` | a model id; empty is Solus's default | `ctx.models` names it ([models](models.md)) |
+| `model` | a model id; empty is Solus's default | `host.models` names it ([models](models.md)) |
 
 - Each field has a `label`, an optional one-sentence `description`, and a `default`. The default is the value until the user sets one, and in every preview. A default that the field does not take fails the deploy.
-- The backend reads `ctx.config.<name>` in an operation and `step.config.<name>` in a workflow step. A value is a `string`, a `number`, or a `boolean`: convert it where a type matters (`Number(ctx.config.pageSize)`).
-- The UI reads `api.useConfig()` from `appClient<typeof app>()`. It is typed from `app.ts`, and it reads again when the user changes a value. Keep the layout steady while it loads (the starter keeps the headline's height).
+- The backend reads `host.config.<name>` in an operation and `step.config.<name>` in a workflow step. A value is a `string`, a `number`, or a `boolean`: convert it where a type matters (`Number(host.config.pageSize)`).
+- The UI reads `api.useConfig()` from `pageClient<typeof app>()`. It is typed from `index.ts`, and it reads again when the user changes a value. Keep the layout steady while it loads.
 - A change applies at once: the backend runs with the new value from its next call, and every open UI reads the config and its queries again. A schedule reads the value when it runs.
 - When a new version changes a field, a value the user set that the new field does not take is not used: the field has its default again.
 

@@ -41,7 +41,13 @@ import {
   composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
@@ -66,8 +72,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import {
   ComposerAttachmentStrip,
-  ComposerAttachmentThumbnail,
-  PreparingComposerImage,
 } from "../../components/ComposerAttachmentStrip";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
@@ -207,19 +211,65 @@ export interface ThreadComposerProps {
   readonly onEditorFocusChange?: (focused: boolean) => void;
 }
 
-const COMPOSER_ATTACHMENT_ENTERING =
-  Platform.OS === "android"
-    ? FadeIn.duration(160)
-    : FadeIn.delay(COMPOSER_TRANSITION_DURATION_MS).duration(160).reduceMotion(ReduceMotion.System);
-const COMPOSER_ATTACHMENT_ADDED_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
-
-function OpenComposerAttachments(props: {
-  readonly children: (entering: typeof COMPOSER_ATTACHMENT_ENTERING) => ReactNode;
+function AnimatedComposerSection(props: {
+  readonly open: boolean;
+  readonly initialHeight: number;
+  readonly children: ReactNode;
 }) {
-  const [isOpening, setIsOpening] = useState(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the card's opening commit, so attachment rows mounted later do not wait for an expansion
-  useEffect(() => setIsOpening(false), []);
-  return props.children(isOpening ? COMPOSER_ATTACHMENT_ENTERING : COMPOSER_ATTACHMENT_ADDED_ENTERING);
+  const [rendered, setRendered] = useState<ReactNode>(props.open ? props.children : null);
+  const [mounted, setMounted] = useState(props.open);
+  const measuredHeight = useSharedValue(props.open ? props.initialHeight : 0);
+  const progress = useSharedValue(props.open ? 1 : 0);
+
+  if (props.open && props.children !== rendered) {
+    setRendered(props.children);
+  }
+  if (props.open && !mounted) {
+    setMounted(true);
+  }
+
+  useEffect(() => {
+    const timing = {
+      duration: 190,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    };
+    if (props.open) {
+      progress.value = withTiming(1, timing);
+      return;
+    }
+    progress.value = withTiming(0, { ...timing, duration: 170 });
+    const timer = setTimeout(() => {
+      setMounted(false);
+      setRendered(null);
+    }, 185);
+    return () => clearTimeout(timer);
+  }, [props.open, progress]);
+
+  const containerStyle = useAnimatedStyle(() => ({
+    height: measuredHeight.value * progress.value,
+    opacity: progress.value,
+    overflow: "hidden",
+  }));
+
+  if (!mounted && !props.open) return null;
+
+  return (
+    <Animated.View
+      pointerEvents={props.open ? "auto" : "none"}
+      style={containerStyle}
+    >
+      <View
+        style={{ position: "absolute", left: 0, right: 0, top: 0 }}
+        onLayout={(event) => {
+          const next = event.nativeEvent.layout.height;
+          if (next > 0) measuredHeight.value = next;
+        }}
+      >
+        {props.open ? props.children : rendered}
+      </View>
+    </Animated.View>
+  );
 }
 
 const FOLLOW_UP_ACTION_LABEL = {
@@ -502,8 +552,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
-  const [compactRowWidth, setCompactRowWidth] = useState(0);
-  const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
   const compactEditor = useCompactComposerEditor(
     bodyText,
     draftMessage,
@@ -659,8 +707,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     ? () => void handleSend(undefined, true)
     : undefined;
   const pendingNativeImageCount = nativeImageSubmit.preparingImageCount;
-  const compactPendingImageCount = Math.min(compactAttachmentLimit, pendingNativeImageCount);
-  const compactOverflow = stripAttachments.length + pendingNativeImageCount - compactAttachmentLimit;
   const hasEditingAttachments =
     (keptAttachments !== null && keptAttachments.length > 0) ||
     stripAttachments.length > 0 ||
@@ -704,29 +750,20 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     [navigation, settingsSheetPresentation.onStackTransitionsFinished],
   );
 
-  const editingAttachments = (entering: typeof COMPOSER_ATTACHMENT_ENTERING) =>
-    hasEditingAttachments ? (
+  const editingAttachments = hasEditingAttachments ? (
     <>
       {queuedEdit !== null && keptAttachments && keptAttachments.length > 0 ? (
-        <Animated.View
-          className="px-[14px] pb-2.5 pt-2"
-          entering={entering}
-          exiting={FadeOut.duration(120)}
-        >
+        <View className="px-[14px] pb-2.5 pt-2">
           <ComposerQueuedEditAttachments
             environmentId={props.environmentId}
             attachments={keptAttachments}
             disabled={isSubmissionLocked}
             onRemove={queuedEdit.onRemoveExistingAttachment}
           />
-        </Animated.View>
+        </View>
       ) : null}
       {stripAttachments.length > 0 || pendingNativeImageCount > 0 ? (
-        <Animated.View
-          className="px-[14px] pb-2.5 pt-2"
-          entering={entering}
-          exiting={FadeOut.duration(120)}
-        >
+        <View className="px-[14px] pb-2.5 pt-2">
           <ComposerAttachmentStrip
             environmentId={props.environmentId}
             attachments={stripAttachments}
@@ -751,7 +788,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   }
             }
           />
-        </Animated.View>
+        </View>
       ) : null}
     </>
   ) : null;
@@ -823,7 +860,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         className="relative w-full self-center"
         style={{ maxWidth: props.contentMaxWidth }}
       >
-        {props.draftControls}
+        <AnimatedComposerSection open={Boolean(props.draftControls)} initialHeight={42}>
+          {props.draftControls}
+        </AnimatedComposerSection>
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -880,7 +919,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
-          {isExpanded ? <OpenComposerAttachments>{editingAttachments}</OpenComposerAttachments> : null}
+          <AnimatedComposerSection open={hasEditingAttachments} initialHeight={90}>
+            {editingAttachments}
+          </AnimatedComposerSection>
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
@@ -900,7 +941,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           <View
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
-              setCompactRowWidth(event.nativeEvent.layout.width);
             }}
           >
             <ComposerDictationDraftContent
@@ -921,9 +961,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 style={[
                   {
                     minWidth:
-                      compactEditor.isExpanded ||
-                      stripAttachments.length > 0 ||
-                      compactControl !== null
+                      compactEditor.isExpanded || compactControl !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
                   },
@@ -1068,39 +1106,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   }}
                 />
               </Animated.View>
-              {!isExpanded && (stripAttachments.length > 0 || compactPendingImageCount > 0) ? (
-                <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
-                  {Array.from({ length: compactPendingImageCount }, (_, index) => (
-                    <PreparingComposerImage
-                      key={index}
-                      uri={nativeImageSubmit.preparingImageUris[index]}
-                      size={30}
-                      radius={8}
-                    />
-                  ))}
-                  {stripAttachments.slice(0, compactAttachmentLimit - compactPendingImageCount).map((attachment) => (
-                    <ComposerAttachmentThumbnail
-                      environmentId={props.environmentId}
-                      key={attachment.id}
-                      attachment={attachment}
-                      size={30}
-                      borderRadius={8}
-                      compact
-                      onRetryHostAttachment={isSubmissionLocked ? undefined : props.onRetryHostAttachment}
-                      annotateImage={annotateImage}
-                      onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
-                      onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
-                    />
-                  ))}
-                  {compactOverflow > 0 ? (
-                    <View className="size-[30px] items-center justify-center rounded-lg bg-subtle-strong">
-                      <Text className="text-foreground-muted text-2xs font-t3-bold">
-                        +{compactOverflow}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
               <View
                 className="min-w-0 shrink flex-row items-center"
                 style={

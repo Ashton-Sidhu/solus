@@ -1098,15 +1098,6 @@ export class SessionSidebarStore {
     for (const candidate of this.allRows) {
       if (settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
     }
-    const { toasts } = await import('../../lib/toasts')
-    toasts.undo('Session marked as completed.', async () => {
-      try {
-        checkScope()
-        await Promise.all(targets.map((settled) => sessionListStore.setSettled(settled, false)))
-      } catch {
-        toasts.error("Couldn't make it active again")
-      }
-    })
   }
 
   private closeDelegatedRows(row: SidebarSession, canChange: (child: SidebarSession) => boolean): SessionListTarget[] {

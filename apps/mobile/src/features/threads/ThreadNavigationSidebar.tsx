@@ -22,7 +22,7 @@ import { groupProjectIdsByEnvironment, threadSearchMatchKey } from "@t3tools/cli
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -35,6 +35,7 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
+import { settleLaunchSplashHomeRows } from "../home/home-launch-splash";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -358,18 +359,37 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onScroll: onFabScroll,
     onScrollBeginDrag: handleScrollBeginDrag,
   });
-  const listExtraData = {
-    activeNewTask,
-    selectedThreadKey: selectedThreadKey ?? "",
-    projectByKey,
-    projectTitleByProjectKey,
-    savedConnectionsById,
-    listEnvironments,
-    listHosts,
-    threadSearchMatchByKey,
-    workingShelfEnabled,
-    rowLayout,
-  };
+  const listExtraData = useMemo(
+    () => ({
+      activeNewTask,
+      selectedThreadKey: selectedThreadKey ?? "",
+      projectByKey,
+      projectTitleByProjectKey,
+      savedConnectionsById,
+      listEnvironments,
+      listHosts,
+      threadSearchMatchByKey,
+      workingShelfEnabled,
+      rowLayout,
+    }),
+    [
+      activeNewTask,
+      selectedThreadKey,
+      projectByKey,
+      projectTitleByProjectKey,
+      savedConnectionsById,
+      listEnvironments,
+      listHosts,
+      threadSearchMatchByKey,
+      workingShelfEnabled,
+      rowLayout,
+    ],
+  );
+  useEffect(() => {
+    if (Platform.OS === "android" && listItems.length === 0) {
+      settleLaunchSplashHomeRows();
+    }
+  }, [listItems.length]);
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
     if (isThreadListV2ListItem(previous) && isThreadListV2ListItem(item)) {
@@ -620,6 +640,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                onLoad={settleLaunchSplashHomeRows}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
@@ -675,6 +696,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
               <AnimatedLegendList
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                onLoad={settleLaunchSplashHomeRows}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}

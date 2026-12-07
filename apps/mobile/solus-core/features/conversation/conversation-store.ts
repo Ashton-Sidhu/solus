@@ -29,6 +29,7 @@ export interface ConversationMeta {
   questions: readonly PendingQuestion[]
   rateLimit: RateLimitInfo | null
   queued: readonly QueuedPrompt[]
+  optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
   queue: SessionQueueSnapshot
   hasUnsentPrompts: boolean
   canFillOpeningHistory: boolean
@@ -40,6 +41,7 @@ export interface ConversationMeta {
   setupStep: string | null
   agentPlans: readonly AgentPlanAwaiting[]
   attachments: readonly UploadedAttachment[]
+  mediaOrder: readonly string[]
   pendingVideos: ConversationController['pendingVideos']
   pendingImages: ConversationController['pendingImages']
   failedAttachments: ConversationController['failedAttachments']
@@ -207,6 +209,7 @@ export class ConversationStore {
       questions: model.questions,
       rateLimit: model.rateLimit,
       queued: model.queued,
+      optimisticQueued: model.optimisticQueued,
       queue: this.controller.queue,
       hasUnsentPrompts: this.controller.hasUnsentPrompts,
       canFillOpeningHistory: this.controller.canFillOpeningHistory,
@@ -218,6 +221,7 @@ export class ConversationStore {
       setupStep: setupActivityLabel(model.activeSetupCard()),
       agentPlans: model.agentPlans.awaiting(),
       attachments: this.controller.attachments,
+      mediaOrder: this.controller.mediaOrder,
       pendingImages: this.controller.pendingImages,
       failedAttachments: this.controller.failedAttachments,
       pendingVideos: this.controller.pendingVideos,

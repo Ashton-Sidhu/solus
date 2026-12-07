@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
-import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { Codebase } from '@solus/contracts/codebases'
 import { PROJECT_SETUP_SCRIPT_STEP } from '@solus/contracts/setup-card'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
@@ -78,6 +78,7 @@ type DeferredMovePlan = { directory: string; branch: string; steps: MoveStep[]; 
 
 type AgentMovePlan =
   | { refusal: string }
+  | { intoFolder: string }
   | { moveNow: WorktreeMoveTarget; steps: MoveStep[]; leaves: LeftWorktree | null }
   | DeferredMovePlan
 
@@ -95,6 +96,8 @@ export interface WorktreeMoveRuntime {
   nameWorktreeBranch(sessionId: string, checkout: GitCheckout, prompt: string, actor: Actor | undefined, preferences?: ExecutionPreferences): Promise<void>
   sessionCodebase(sessionId: string, actor: Actor): Promise<Codebase | null>
   readonly taskFolders: Pick<SessionTaskFolders, 'plansFor' | 'createForMove' | 'leave'>
+  workspaceFolder(folder: string): Promise<string>
+  moveChat(sessionId: string, folder: string, actor: Actor): Promise<void>
 }
 
 export interface WorktreeStatus {
@@ -156,24 +159,28 @@ export class WorktreeMover {
     if (this.turnEndMoves.has(request.sessionId)) return refused('A move already waits for this turn to end.')
     const plan = await this.agentMovePlan(request)
     if ('refusal' in plan) return refused(plan.refusal)
+    const { sessionId, continueWith } = request
+    const stored: PendingCheckoutMove = {
+      kind: 'move', cwd: request.cwd, checkout: request.checkout, branch: request.branch, baseBranch: request.baseBranch, removeWorktree: request.removeWorktree,
+    }
+    if ('intoFolder' in plan) {
+      this.holdForTurnEnd(sessionId, { work: () => this.moveChat(request, plan.intoFolder), continueWith }, stored)
+      return { success: true, directory: plan.intoFolder, steps: [`move this chat to ${plan.intoFolder}`], movesAtTurnEnd: true }
+    }
     const busy = await this.refusalForSteps(plan.steps, request.sessionId)
     if (busy) return refused(busy)
-    const { sessionId, continueWith } = request
     const steps = plan.steps.map((step) => step.says)
     if ('moveNow' in plan) {
       const { result: moved, setupNote } = await this.queue(sessionId, () => this.moveNow({ ...request, target: plan.moveNow }))
       if (!moved.success || !moved.gitContext) return refused(moved.error ?? 'The move failed.')
       const directory = moved.gitContext.worktreePath ?? moved.gitContext.repoRoot
       if (plan.steps.length > 0 || continueWith) {
-        const stored: PendingCheckoutMove | null = plan.leaves ? { kind: 'leave', ...plan.leaves } : null
-        this.holdForTurnEnd(sessionId, { work: () => this.runSteps(plan.steps, sessionId), continueWith }, stored)
+        const heldLeave: PendingCheckoutMove | null = plan.leaves ? { kind: 'leave', ...plan.leaves } : null
+        this.holdForTurnEnd(sessionId, { work: () => this.runSteps(plan.steps, sessionId), continueWith }, heldLeave)
       }
       const moveResult: AgentMoveResult = { success: true, directory, branch: moved.gitContext.branch ?? moved.gitContext.detachedHeadSha ?? null, steps, movesAtTurnEnd: false }
       if (setupNote) moveResult.notes = [setupNote]
       return moveResult
-    }
-    const stored: PendingCheckoutMove = {
-      kind: 'move', cwd: request.cwd, checkout: request.checkout, branch: request.branch, baseBranch: request.baseBranch, removeWorktree: request.removeWorktree,
     }
     this.holdForTurnEnd(sessionId, { work: () => this.runDeferredMove(request, plan), continueWith }, stored)
     return { success: true, directory: plan.directory, branch: plan.branch, steps, movesAtTurnEnd: true }
@@ -195,6 +202,7 @@ export class WorktreeMover {
     }
     const plan = await this.agentMovePlan(request)
     if ('refusal' in plan) throw new Error(plan.refusal)
+    if ('intoFolder' in plan) return this.moveChat(request, plan.intoFolder)
     if (!('moveNow' in plan)) return this.runDeferredMove(request, plan)
     const { result } = await this.moveNow({ ...request, target: plan.moveNow })
     if (!result.success) throw new Error(result.error ?? 'The move failed.')
@@ -214,7 +222,24 @@ export class WorktreeMover {
     return notes
   }
 
+  private async moveChat(request: AgentMoveRequest, folder: string): Promise<string[]> {
+    await this.runtime.moveChat(request.sessionId, folder, request.actor)
+    log.info('session_chat_moved', { sessionId: request.sessionId, directory: folder })
+    return []
+  }
+
+  private async chatMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
+    if (request.checkout === 'new_worktree') return { refusal: 'A chat has no repository to make a worktree of. Pass the folder of a project as checkout to continue this chat there.' }
+    if (request.branch || request.baseBranch || request.removeWorktree) return { refusal: 'A chat moves into a folder as it is. Omit branch, base_branch, and remove_worktree.' }
+    try {
+      return { intoFolder: await this.runtime.workspaceFolder(request.checkout) }
+    } catch (error) {
+      return { refusal: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
   private async agentMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
+    if (!this.runtime.getGitContext(request.sessionId) && isChat(request.cwd)) return this.chatMovePlan(request)
     const start = await this.agentMoveStart(request)
     if ('refusal' in start) return start
     const target = request.checkout === 'new_worktree' ? null : await checkoutOfRepository(start.from, request.checkout)

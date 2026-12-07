@@ -66,7 +66,7 @@
       <Button type="button" variant="ghost" size="sm" onclick={() => flow.close()}>Cancel</Button>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-chrome-dense">
-      <button type="button" class="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onclick={() => flow.use("token")}>Use a service account token</button>
+      <button type="button" class="text-foreground underline decoration-(--hairline-strongest) underline-offset-4 hover:decoration-current" onclick={() => flow.use("token")}>Use a service account token</button>
     </div>
   {:else if view === "app"}
     {#if app && app.accounts.length > 1}
@@ -98,9 +98,9 @@
       <p class="text-pretty text-chrome-dense text-muted-foreground">Approve Solus in 1Password.</p>
     {/if}
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-chrome-dense">
-      <button type="button" class="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60" disabled={flow.isConnecting} onclick={() => flow.use("token")}>Use a service account token</button>
+      <button type="button" class="text-foreground underline decoration-(--hairline-strongest) underline-offset-4 hover:decoration-current disabled:opacity-60" disabled={flow.isConnecting} onclick={() => flow.use("token")}>Use a service account token</button>
       {#if app && app.accounts.length > 1}
-        <button type="button" class="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60" disabled={flow.isConnecting} onclick={() => flow.close()}>Cancel</button>
+        <Button type="button" variant="ghost" size="sm" class="ml-auto" disabled={flow.isConnecting} onclick={() => flow.close()}>Cancel</Button>
       {/if}
     </div>
   {:else}
@@ -121,11 +121,11 @@
       <Button type="button" variant="ghost" size="sm" class="shrink-0" disabled={flow.isConnecting} onclick={() => flow.close()}>Cancel</Button>
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-chrome-dense">
-      <button type="button" class="inline-flex items-center gap-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onclick={() => void localApi.openExternal(ONE_PASSWORD_SERVICE_ACCOUNT_URL)}>
+      <button type="button" class="inline-flex items-center gap-1 text-foreground underline decoration-(--hairline-strongest) underline-offset-4 hover:decoration-current" onclick={() => void localApi.openExternal(ONE_PASSWORD_SERVICE_ACCOUNT_URL)}>
         Make a service account in 1Password<ArrowUpRight size={12} aria-hidden="true" />
       </button>
       {#if app}
-        <button type="button" class="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60" disabled={flow.isConnecting} onclick={() => flow.use(app.installed ? "app" : "install")}>
+        <button type="button" class="text-foreground underline decoration-(--hairline-strongest) underline-offset-4 hover:decoration-current disabled:opacity-60" disabled={flow.isConnecting} onclick={() => flow.use(app.installed ? "app" : "install")}>
           {app.installed ? "Use the 1Password app" : "Connect with Touch ID instead"}
         </button>
       {/if}

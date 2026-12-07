@@ -430,7 +430,13 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   folders, repositories, shared setup, sharing, and `folder_settings`. A
   reader of a shared project can change only its folders on the host.
   `delete_project` deletes the project. Agents do not run Set up on an
-  existing project; `create_project` clones its missing repositories. The
+  existing project; `create_project` clones its missing repositories. A chat
+  that makes or finds a project can continue there: `move_checkout` with the
+  folder of the project and no branch holds the move until the turn ends, then
+  moves the chat with the same workspace move as the person's folder picker
+  (`moveChatAtTurnEnd` in `execution/sessions/session-workspace.ts`). With
+  `continue_with`, the next turn starts there at once. The agent
+  decides from the conversation; a session in a project does not move. The
   codebase tools and `clone_project` are removed. In the MCP server tools, the
   scope `project` is a project, and `folder` is one folder. A session in no
   organization sees no shared projects. "In your picker" is changed with

@@ -130,7 +130,7 @@
     {#if wait.agentsNeedYou}
       <TaskStatusGlyph status="question" label={wait.label} size={15} showsWord={false} />
     {:else}
-      <span class="flex items-center text-(--solus-status-working)"><DotMatrix mark={wait.agentCardKey ? "delegating" : "running"} /></span>
+      <span class="flex items-center text-(--solus-status-working)"><DotMatrix mark={wait.agentCardKey ? "delegating" : "background"} /></span>
     {/if}
   {/snippet}
   {#snippet label()}<span class:activity-shimmer={!wait.agentCardKey}>{wait.label}</span>{/snippet}

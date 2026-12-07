@@ -39,7 +39,7 @@ function emitSpan(current, kind, name, startedAt, ok, detail, attributes) {
 }
 
 function denied(what) {
-  const error = new Error('This app is not allowed to ' + what + '. Its permissions in app.ts do not include it.')
+  const error = new Error('This app is not allowed to ' + what + '. Its permissions in the app declaration do not include it.')
   error.code = 'ERR_ACCESS_DENIED'
   return error
 }
@@ -143,7 +143,7 @@ require('node:module').syncBuiltinESMExports()
 function reason(error) {
   // Node's own refusal names a flag the person cannot set; say what the app's permissions lack.
   if (error && error.code === 'ERR_ACCESS_DENIED' && error.permission) {
-    return 'This app is not allowed to use ' + error.permission + (error.resource ? ' on ' + error.resource : '') + '. Its permissions in app.ts do not include it.'
+    return 'This app is not allowed to use ' + error.permission + (error.resource ? ' on ' + error.resource : '') + '. Its permissions in the app declaration do not include it.'
   }
   const message = error && error.message ? String(error.message) : String(error)
   const cause = error && error.cause && error.cause.message ? ': ' + error.cause.message : ''
@@ -345,7 +345,7 @@ function signalsFace(kept, canEmit) {
       try {
         if (!canEmit) throw new Error('A query cannot emit a signal. Use a mutation.')
         const declared = signals[String(name)]
-        if (!declared) throw new Error('This app declares no signal named ' + String(name) + '. Add it to \`signals\` in app.ts.')
+        if (!declared) throw new Error('This app declares no signal named ' + String(name) + '. Add it to \`signals\` in the app declaration.')
         if (kept.length >= 100) throw new Error('One call emits at most 100 signals.')
         let value = payload === undefined ? {} : payload
         if (declared.payload && typeof declared.payload.safeParse === 'function') {

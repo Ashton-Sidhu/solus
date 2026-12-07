@@ -316,12 +316,16 @@
         {/if}
       </span>
     </button>
-    {#if showConnect && takesValues}
-      <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
-        onclick={enterValues} aria-label="Enter the values of {integration.name}">Enter values</Button>
-    {:else if showConnect}
-      <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
-        onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
+    {#if !isOpen}
+      <div class="{showConnect ? 'flex' : 'hidden @min-[44rem]/mcp:flex'} shrink-0 justify-end @min-[44rem]/mcp:w-28">
+        {#if showConnect && takesValues}
+          <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
+            onclick={enterValues} aria-label="Enter the values of {integration.name}">Enter values</Button>
+        {:else if showConnect}
+          <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
+            onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
+        {/if}
+      </div>
     {/if}
     {#if isCommand && isOpen}
       <McpCommandActions {serverId} {integration} {mayRunCommands} />

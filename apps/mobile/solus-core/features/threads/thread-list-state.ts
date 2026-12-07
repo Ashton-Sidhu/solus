@@ -127,13 +127,30 @@ export class ThreadListState {
     }, () => {});
   }
 
+  private readonly pendingResetHosts = new Set<string>();
+
   receiveShell(hostId: string, rows: readonly SessionShellRow[], live: boolean): void {
     const connection = this.connectionFor(hostId);
     if (connection) this.watch(hostId, connection);
+    const wasReset = live && this.pendingResetHosts.delete(hostId);
+    if (wasReset) {
+      this.dropHostEntries(this.liveStatus, hostId);
+      this.dropHostEntries(this.executions, hostId);
+      this.dropHostEntries(this.pendingQuestions, hostId);
+      this.dropHostEntries(this.awaitingApprovals, hostId);
+      this.dropHostEntries(this.agentActivity, hostId);
+      this.dropHostEntries(this.statusSince, hostId);
+      this.dropHostEntries(this.viewedAt, hostId);
+      this.dropHostEntries(this.states, hostId);
+      this.dropHostEntries(this.views, hostId);
+      this.dropHostEntries(this.pullRequests, hostId);
+      this.dropHostEntries(this.attention, hostId);
+    }
     this.showQueued(hostId, rows);
     this.syncShellPins(hostId, rows);
     this.syncShellAttention(hostId, rows);
     if (live) this.syncShellActivity(hostId, rows);
+    if (wasReset) this.publish();
   }
 
   private countHostKeys(map: ReadonlyMap<string, unknown>, prefix: string): number {
@@ -501,19 +518,9 @@ export class ThreadListState {
     connection.onReset(() => {
       if (this.connectionFor(hostId) !== connection) return;
       this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
-      this.dropHostEntries(this.liveStatus, hostId);
-      this.dropHostEntries(this.pendingQuestions, hostId);
-      this.dropHostEntries(this.awaitingApprovals, hostId);
-      this.dropHostEntries(this.agentActivity, hostId);
-      this.dropHostEntries(this.statusSince, hostId);
-      this.dropHostEntries(this.viewedAt, hostId);
-      this.dropHostEntries(this.states, hostId);
-      this.dropHostEntries(this.views, hostId);
-      this.dropHostEntries(this.pullRequests, hostId);
       this.dropHostEntries(this.prReads, hostId);
-      this.dropHostEntries(this.attention, hostId);
       this.attentionReads.delete(hostId);
-      this.publish();
+      this.pendingResetHosts.add(hostId);
     });
   }
 

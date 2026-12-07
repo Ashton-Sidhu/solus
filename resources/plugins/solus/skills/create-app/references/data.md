@@ -2,21 +2,13 @@
 
 ## Migrations
 
-```sql
--- migrations/0001_notes.sql
-CREATE TABLE notes (
-  id TEXT PRIMARY KEY NOT NULL,
-  text TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX notes_created ON notes (created_at);
-```
+Use the [digest migration](../examples/daily-digest/migrations/0001_digests.sql) and its [read and save operations](../examples/daily-digest/index.ts) together. Its day key makes a repeated write safe.
 
 - Name a file with four digits, an underscore, and a lower-case name: `0002_add_done.sql`. Solus applies the new files of a version in number order, all in one transaction. Do not write `BEGIN` or `COMMIT` in a file.
 - A migration that fails stops the deploy and applies nothing: not that file, and not the new files before it. The version before it keeps running on the schema it had, and the receipt says the SQLite error.
 - Never edit, rename, or remove a migration that a deployed version has, and never give a new file a number before one. Solus keeps a hash of each applied file and refuses such a deploy. Add a new file with the next number.
 - A deploy never deletes data. An earlier version can be made active again, and it then runs against the newer schema: write changes that old code can live with (add a column with a default; do not rename one in the same step).
-- When you make the starter into another app before its first deploy, replace `0001_notes.sql`. Once a version is deployed, only add files.
+- Create the first migration for the records your app owns. Once a version is deployed, only add files.
 
 Try an operation's SQL before you deploy: `sqlite3` or `node:sqlite` in a scratch file is faster than a deploy.
 

@@ -11,7 +11,8 @@
     "bundle": "node .artifact/bundle-artifact.mjs"
   },
   "dependencies": {
-    "lucide-react": "1.61.0",
+    "@solus/app": "file:./sdk",
+    "effect": "4.1.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zod": "4.6.7"

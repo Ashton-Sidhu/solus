@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
+  import { ChevronRight as CaretRightIcon, CircleCheck, CircleStop, CircleX, Clock } from "@lucide/svelte";
   import type { AutomationRun } from "@solus/contracts/types";
   import {
     RUN_STATUS_META,
@@ -18,16 +18,15 @@
   }
   let { runs, expanded, onToggle, onOpen }: Props = $props();
 
+  const STATUS_ICONS = {
+    running: Clock,
+    succeeded: CircleCheck,
+    failed: CircleX,
+    cancelled: CircleStop,
+  };
   const COLLAPSED_RUN_COUNT = 5;
   const visibleRuns = $derived(expanded ? runs : runs.slice(0, COLLAPSED_RUN_COUNT));
   const hiddenCount = $derived(Math.max(0, runs.length - COLLAPSED_RUN_COUNT));
-
-  function summary(run: AutomationRun): string {
-    if (run.status === "failed" && run.error) return run.error.split("\n")[0];
-    const duration = runDuration(run);
-    const label = RUN_STATUS_META[run.status].label;
-    return duration ? `${label} · ${duration}` : label;
-  }
 </script>
 
 <div class="flex min-w-0 flex-col">
@@ -48,20 +47,30 @@
   {:else}
     <ul class="m-0 flex list-none flex-col p-0" role="list">
       {#each visibleRuns as run (run.id)}
-        {@const failed = run.status === "failed"}
+        {@const status = RUN_STATUS_META[run.status]}
+        {@const StatusIcon = STATUS_ICONS[run.status]}
+        {@const error = run.status === "failed" ? run.error?.split("\n", 1)[0] : undefined}
         <li class="min-w-0">
-        <button
-          type="button"
-          class={ROW_BUTTON}
-          title={run.branch ? `Changes from this run live on branch ${worktreeDisplayName(run.branch)}` : undefined}
-          onclick={() => onOpen(run)}
-          disabled={!run.sessionId}
-        >
-          <span class="{VALUE} flex-1 {failed ? 'text-[var(--solus-status-error,#e53e3e)]' : ''}">{summary(run)}</span>
-          <span class="shrink-0 text-xs tabular-nums text-(--solus-text-tertiary)"
-            >{runDate(run.startedAt) || relativeTime(run.startedAt)}</span
+          <button
+            type="button"
+            class={ROW_BUTTON}
+            title={run.branch ? `Changes from this run live on branch ${worktreeDisplayName(run.branch)}` : undefined}
+            onclick={() => onOpen(run)}
+            disabled={!run.sessionId}
           >
-        </button>
+            <span
+              class="inline-flex shrink-0 text-(--solus-text-tertiary) data-[tone=running]:text-(--solus-status-running) data-[tone=success]:text-(--solus-status-complete) data-[tone=error]:text-(--failure)"
+              data-tone={status.tone}
+              title={status.label}
+            >
+              <StatusIcon size={16} aria-hidden="true" />
+              <span class="sr-only">{status.label}</span>
+            </span>
+            <span class="{VALUE} flex-1 {error ? 'text-(--failure)' : ''}">{error || runDuration(run)}</span>
+            <span class="shrink-0 text-xs tabular-nums text-(--solus-text-tertiary)">
+              {runDate(run.startedAt) || relativeTime(run.startedAt)}
+            </span>
+          </button>
         </li>
       {/each}
     </ul>

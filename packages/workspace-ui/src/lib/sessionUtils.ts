@@ -84,9 +84,10 @@ export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string
 }
 
 function settledAttention(status: SessionStatus, hasUnread: boolean): AttentionState {
-  if (!hasUnread) return status === 'background' ? 'background' : null
+  if (status === 'background') return 'background'
+  if (!hasUnread) return null
   if (status === 'failed' || status === 'dead') return 'error'
-  if (status === 'completed' || status === 'background') return 'unread'
+  if (status === 'completed') return 'unread'
   return null
 }
 

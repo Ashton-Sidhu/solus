@@ -622,7 +622,9 @@ export function NewTaskDraftScreen(props: {
     flow.setSubmitting(true);
     try {
       return await submitNewTaskDraft(
-        navigation, draftKey, draft.text, message, enqueueThreadOutboxMessage,
+        navigation, draftKey, draft.text, message, enqueueThreadOutboxMessage, undefined, {
+          deferKeyboardDismiss: true,
+        },
       );
     } catch (error) {
       Dialog.alert(

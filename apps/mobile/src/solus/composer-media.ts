@@ -5,6 +5,7 @@ import {
   removePersistedComposerAttachmentFile,
   type DraftComposerAttachment,
 } from "../lib/composerImages";
+import { rememberDraftImage } from "../lib/sentImageHandoff";
 
 export async function takeComposerMedia(
   attachments: readonly DraftComposerAttachment[],
@@ -15,23 +16,44 @@ export async function takeComposerMedia(
   const digests = new Set<string>();
   let transferred = false;
   try {
+    const candidates: Array<{
+      attachment: DraftComposerAttachment & { readonly fileUri: string };
+      draftAttachmentId: string;
+    }> = [];
     for (const attachment of attachments) {
       if (!isCurrent()) break;
       if (!isFileBackedComposerAttachment(attachment)) continue;
       const digest = attachment.type === "image" ? attachment.contentDigest : undefined;
       if (digest && digests.has(digest)) continue;
       if (digest) digests.add(digest);
-      destination.create({ idempotent: true, intermediates: true });
-      const source = new File(attachment.fileUri);
-      const target = new File(destination, source.name);
-      await source.move(target);
-      files.push({
+      candidates.push({
+        attachment,
         draftAttachmentId: digest ? `paste-${digest}` : attachment.id,
-        uri: target.uri,
-        name: attachment.name,
-        mimeType: attachment.mimeType,
-        size: attachment.sizeBytes,
       });
+    }
+    if (candidates.length > 0 && isCurrent()) {
+      destination.create({ idempotent: true, intermediates: true });
+      const moved = await Promise.all(
+        candidates.map(async ({ attachment, draftAttachmentId }) => {
+          const source = new File(attachment.fileUri);
+          const target = new File(destination, source.name);
+          await source.move(target);
+          const width = attachment.type === "image" ? attachment.width : undefined;
+          const height = attachment.type === "image" ? attachment.height : undefined;
+          if (width !== undefined && height !== undefined) {
+            rememberDraftImage(draftAttachmentId, { uri: target.uri, width, height });
+          }
+          return {
+            draftAttachmentId,
+            uri: target.uri,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            size: attachment.sizeBytes,
+            ...(width !== undefined && height !== undefined && { width, height }),
+          } satisfies PickedFile;
+        }),
+      );
+      files.push(...moved);
     }
     transferred = isCurrent();
   } finally {

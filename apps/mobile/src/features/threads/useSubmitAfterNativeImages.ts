@@ -3,6 +3,7 @@ import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/com
 
 export type PickComposerMedia = (
   onImagesSelected: (uris: readonly string[]) => void,
+  onPreviewReady?: () => void,
 ) => Promise<boolean>;
 
 export function useSubmitAfterNativeImages(props: {
@@ -18,7 +19,10 @@ export function useSubmitAfterNativeImages(props: {
     readonly followUp?: ActiveTurnComposerAction;
   };
   const [preparingImageCount, setPreparingImageCount] = useState(0);
-  const [preparingImageUris, setPreparingImageUris] = useState<ReadonlyArray<string>>([]);
+  const [preparingEntries, setPreparingEntries] = useState<
+    ReadonlyArray<{ readonly batchId: number; readonly uri: string }>
+  >([]);
+  const nextBatchId = useRef(0);
   const pendingCount = useRef(0);
   const failed = useRef(false);
   const heldSend = useRef<HeldSend | null>(null);
@@ -38,16 +42,20 @@ export function useSubmitAfterNativeImages(props: {
   function beginPreparation(uris: readonly string[], reservedCount: number) {
     if (pendingCount.current === 0) failed.current = false;
     pendingCount.current += 1;
+    const batchId = ++nextBatchId.current;
     if (uris.length !== reservedCount) {
       setPreparingImageCount((count) => count + uris.length - reservedCount);
     }
-    setPreparingImageUris((current) => [...current, ...uris]);
+    setPreparingEntries((current) => [
+      ...current,
+      ...uris.map((uri) => ({ batchId, uri })),
+    ]);
     let preparing = true;
     const finishPreview = () => {
       if (!preparing) return;
       preparing = false;
-      setPreparingImageCount((count) => count - uris.length);
-      setPreparingImageUris((current) => current.filter((uri) => !uris.includes(uri)));
+      setPreparingImageCount((count) => Math.max(0, count - uris.length));
+      setPreparingEntries((current) => current.filter((entry) => entry.batchId !== batchId));
     };
     return {
       finishPreview,
@@ -67,7 +75,7 @@ export function useSubmitAfterNativeImages(props: {
   return {
     hasPendingImages: () => pendingCount.current > 0,
     preparingImageCount,
-    preparingImageUris,
+    preparingImageUris: preparingEntries.map((entry) => entry.uri),
     adjustImageReservations: (delta: number) => setPreparingImageCount((count) => count + delta),
     deferSend: (followUp?: ActiveTurnComposerAction) => {
       if (pendingCount.current === 0) return false;
@@ -81,7 +89,10 @@ export function useSubmitAfterNativeImages(props: {
     pickMedia: async (pick: PickComposerMedia) => {
       let preparation: ReturnType<typeof beginPreparation> | undefined;
       try {
-        const success = await pick((uris) => { preparation = beginPreparation(uris, 0); });
+        const success = await pick(
+          (uris) => { preparation = beginPreparation(uris, 0); },
+          () => { preparation?.finishPreview(); },
+        );
         preparation?.finish(success);
       } catch (error) {
         preparation?.finish(false);

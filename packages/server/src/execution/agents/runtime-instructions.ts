@@ -72,7 +72,11 @@ Solus binds this session to one checkout of its repository. Do work that should 
 
 const CHAT_INSTRUCTIONS = `## Chat
 
-This session is a chat with no project. The person did not choose a folder or a repository. Your working folder is a private scratch folder that Solus made for this chat. It is not a Git repository. Do not mention its path, and do not run Git commands in it. You can create files there when a task needs them; refer to them by file name. If the work grows into a project, tell the person that they can start a session in a project.`
+This session is a chat with no project. The person did not choose a folder or a repository. Your working folder is a private scratch folder that Solus made for this chat. It is not a Git repository. Do not mention its path, and do not run Git commands in it. You can create files there when a task needs them; refer to them by file name.`
+
+const CHAT_START_PROJECT = 'If the work grows into a project, tell the person that they can start a session in a project.'
+
+const CHAT_MOVE_INSTRUCTION = 'If the work belongs in a project folder, such as one that you made with create_project, decide from the conversation if this chat should continue there. To continue there, call move_checkout last in your turn with that folder as `checkout` and no `branch`, and put the work that remains in `continue_with`. When the turn ends, the chat becomes a session of that project, and `continue_with` starts your next turn there with the conversation kept.'
 
 const VISUALS_INSTRUCTIONS = `## Showing visuals
 
@@ -184,7 +188,7 @@ const SECRET_REF_INSTRUCTIONS = 'A secret: call `request_secret` yourself and pa
 
 const APP_INSTRUCTIONS = `## Apps
 
-When the user asks for an app, a tool, a tracker, a browser for their data, or something that runs on a schedule or on a webhook, and names no codebase for it, build an app that lives in Solus: load the create-app skill, start from its starter app, save the project with save_app, and deploy it with deploy_app. An app has a backend on this host with its own SQLite data, and a UI that opens on desktop, web, and mobile. Its operations are also tools for agents. Check its UI with preview_app before you save it. To change an app, get its source with checkout_app. To repair one, read its call log with inspect_app. Scaffold a web project only when the user wants a codebase to deploy.`
+When the user asks for an app, a tool, a tracker, a browser for their data, or something that runs on a schedule or on a webhook, and names no codebase for it, build an app that lives in Solus: load the create-app skill, initialize the SDK project for a new app, save the project with save_app, and deploy it with deploy_app. An app has a backend on this host with its own SQLite data, and an optional page that opens on desktop, web, and mobile. Its operations are also tools for agents. If the app has a page, check it with preview_app before you save it. To change an app, get its source with checkout_app. To repair one, read its call log with inspect_app. Scaffold a web project only when the user wants a codebase to deploy.`
 
 const LOCAL_MCP_SERVER_INSTRUCTION = 'To test an MCP server that you started on this host, call connect_integration with custom: true and its localhost URL. The user adds it, and its tools join your next turn.'
 
@@ -227,7 +231,7 @@ You can embed images and videos in your response with Markdown and absolute file
   const has = (name: string) => tools.some((tool) => tool.name === name)
   return [
     runtimeInfo,
-    isChat(runtime.workingDirectory) && CHAT_INSTRUCTIONS,
+    isChat(runtime.workingDirectory) && `${CHAT_INSTRUCTIONS} ${has('move_checkout') ? CHAT_MOVE_INSTRUCTION : CHAT_START_PROJECT}`,
     codebaseBlock(runtime.codebase, { attachFolder: has('attach_folder'), startSessions: has('start_sessions') }),
     projectInstructionsBlock(runtime.projectInstructions),
     orchestrationInstructions(runtime, has),

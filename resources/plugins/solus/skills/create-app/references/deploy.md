@@ -6,11 +6,11 @@ Run `npm run check` in the app project. Use a focused check for app logic, data 
 
 `preview_app` builds the project folder on the host, opens the UI in a window 800px tall, at the width you ask for (1100px by default), answers its calls, and takes a picture of the window. `route` opens one page. Nothing is saved or deployed, and it needs no approval.
 
-- A build error comes back with the end of the build log: a type error, an import that does not resolve, a native add-on, an `icon.svg` that is not a plain SVG (the error says what to remove), or a `menubar.html` without its `src/menubar.tsx` (or the other way). Fix it and preview again.
+- A build error comes back with the end of the build log: a type error, an import that does not resolve, a native add-on, an `icon.svg` that is not a plain SVG (the error says what to remove), or a `ui/menubar.html` without its `ui/src/menubar.tsx` (or the other way). Fix it and preview again.
 - Operations run for real, against a new, empty database with the project's migrations. So the first picture shows the state of a first open. Sample rows that a migration adds are there; the user's own data is not. To see the app with real data, deploy; from your next turn each operation is a tool you can call.
 - A preview is a picture of one route. It does not click or type. Give each state that matters a route (a page, a tab, an open detail view) so that you can check it, and say which behavior you did not check.
 - Preview has no secrets or app files, and refuses workflows, app file writes, and model calls with an error.
-- Declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls in preview using the caller's own connection: `GET` and `HEAD` requests on built-in connections (`github`, `atlassian`, `google`), and MCP tools annotated `readOnlyHint: true` (and not `destructiveHint: true`). Mutating integration calls and undeclared integrations are refused with an error. Check writes, secrets, workflows, and background callers on the active app.
+- Declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls in preview using the caller's own connection: `GET` and `HEAD` requests on built-in connections (`github`, `atlassian`), and MCP tools annotated `readOnlyHint: true` (and not `destructiveHint: true`). Mutating integration calls and undeclared integrations are refused with an error. Check writes, secrets, workflows, and background callers on the active app.
 - `storage` works in memory.
 
 ## Save and deploy
@@ -18,6 +18,10 @@ Run `npm run check` in the app project. Use a focused check for app logic, data 
 Use `save_app` with the project path to create a source revision. Use `deploy_app` with its slug to build and run that revision. Use the returned revision explicitly if other sessions could save the app before you deploy. A failed build keeps the previous version active. App data stays with the app across deployments. See [migrations](data.md#migrations) before changing the schema.
 
 A project folder names its app and the revision it came from in `.solus/app.json`. `checkout_app` and `save_app` write that file. When another session saves the app after your checkout, `save_app` refuses the stale save. Check out the latest source in a new folder and apply your change to it.
+
+## Delete an app
+
+When the user asks to delete a Solus app, find its slug with `list_apps` and call `delete_app`. Deletion removes the app's versions, data, files, secrets, schedules, webhooks, and any published copy. It also removes the project folder of the app on this host: the folder of its first save. A folder that `checkout_app` wrote stays. This cannot be undone.
 
 ## Publish
 
@@ -28,9 +32,9 @@ A project folder names its app and the revision it came from in `.solus/app.json
 - A publish keeps what the copy has. To send a new version, call `publish_app` with the app only: the access and the role stay.
 - On a first publish, `platform` and `host` say where the copy runs: Docker on this host (the default), Docker on another host of the user (`host` is its name or id), or `"solus-cloud"`. A copy stays in its place: to put it in another place, unpublish it and publish again, and tell the user that the data of the copy does not go with it.
 - `export_app` writes the build context of a Docker image with the active version in it, for a platform of the user's own. That image has no Solus: `appIntegrations` and signals do not work in it.
-- A visitor is no person of Solus. `ctx.caller` has `role` (`editor` or `viewer`) and no `user`, and only an `appIntegrations` connection works ([access](access.md)). Check `ctx.caller.role` before an operation that only the owner may run: in Solus the owner's role is `owner`.
-- `access: "people"` opens the copy only to the people, teams, and organization that the user names on the Manage page, in the Deployment section. Each one signs in to Solus, and then `ctx.caller.user` is `{ id, name }`. You cannot name them: tell the user to do it there.
-- A model call works in a copy for each caller, and it spends the user's model account. Check `ctx.caller.role`, or count the calls, in a mutation that starts one in an app that is public.
+- A visitor is no person of Solus. `host.caller` has `role` (`editor` or `viewer`) and no `user`, and only an `appIntegrations` connection works ([access](access.md)). Check `host.caller.role` before an operation that only the owner may run: in Solus the owner's role is `owner`.
+- `access: "people"` opens the copy only to the people, teams, and organization that the user names on the Manage page, in the Deployment section. Each one signs in to Solus, and then `host.caller.user` is `{ id, name }`. You cannot name them: tell the user to do it there.
+- A model call works in a copy for each caller, and it spends the user's model account. Check `host.caller.role`, or count the calls, in a mutation that starts one in an app that is public.
 - A webhook of the app has a second URL for the copy, with the same signing secret. The user copies it from the Deployment section.
 - A public app has no user accounts and no rate limit from Solus. Build what the app needs into the app.
 - `unpublish_app` removes the copy with its data. Ask the user first.
@@ -61,4 +65,8 @@ A deploy does not switch in-progress or sleeping workflow runs to the new versio
 
 ## An app from an older template
 
-An app that was built with an older template keeps working: Solus runs each build with the `ctx` of its own protocol. To use app files, workflows, signals, or output schemas in such an app, make a new project with this skill's initializer in a scratch folder and copy its `src/solus-app-backend.ts` and `src/solus-app.ts` over the ones in the checkout. Then change `ctx.files` (the path of a folder before) to `ctx.files.dir`.
+Solus runs existing builds with their original protocol. To adopt the current SDK, initialize a new project in a scratch folder, copy its `sdk/` into the app, and copy the `@solus/app` local dependency and pinned peer versions from the new manifest. Remove the old `@solus/app` and `@solus/app/backend` path aliases so imports resolve through the package. Run `npm install` and `npm run check`. Older protocols used `host.files` as a folder path; the current SDK exposes `host.files.dir`.
+
+Convert one operation at a time. Keep published names, input and output shapes, migrations, and durable step names stable. Compare the generated descriptor before deployment. Check an existing caller against the new active revision.
+
+For the named Layer format, copy the new SDK and package dependencies first. Move the declaration to `index.ts`, export `app = App.layer({ … })`, and remove the old entry only after every operation is ported. The bundler selects an existing default-export `app.ts` or `app.js` first. Update the project's `.artifact/bundle-artifact.mjs` from the new initializer as well as its TypeScript include paths. Move a page into `ui/index.html` and `ui/src/` together. Replace its type import and client with the ones in the [page guide](ui.md). Use a host with support for the named Layer entry before deploying it.

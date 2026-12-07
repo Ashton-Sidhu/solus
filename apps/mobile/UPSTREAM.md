@@ -230,6 +230,80 @@ painted thread page:
   unused `OrchestrationV2ThreadProjection` in `startOpeningEnvironmentThread`,
   and lowers `ThreadFeed`'s `landingFallback` from `1000` ms to `180` ms.
 
+## Mobile transition, media, paste, and sync smoothness
+
+Requested by the maintainer on 2026-12-06. To remove UI snapping, layout shifts,
+and stalls across draft/existing sends with media and HTML artifacts, media
+picking and pasting, and app startup/reconnect:
+
+- **Non-blocking media sends and handoffs (`src/features/threads/finish-draft-submission.ts`,
+  `src/solus/use-thread-screen-data.tsx`, `src/solus/upload-images.ts`,
+  `src/solus/MessageVideo.tsx`, `src/lib/sentVideoHandoff.ts`,
+  `src/features/threads/ThreadFeed.tsx`,
+  `solus-core/features/conversation/conversation-controller.ts`,
+  `solus-core/features/conversation/lib/message-attachments.ts`,
+  `solus-core/features/conversation/lib/transcript-model.ts`).**
+  `submitNewTaskDraft` clears and resolves immediately when `onSaveError` is
+  supplied (restoring the draft on failure), `ConversationController.submit`
+  runs `pending.keep()` in parallel and skips unchanged attachment updates,
+  queued sends show optimistically with local media before the host queue echo,
+  `uploadedMessageAttachments` keeps `localUri` for videos and real dimensions
+  and `hostPath` for images across local-to-host confirmation, and
+  `MessageVideo` retains its resolved URI across re-projections.
+- **Feed video, HTML artifact, and list stability
+  (`src/components/VideoThumbnailImage.tsx`, `src/lib/videoThumbnails.ts`,
+  `src/features/threads/HtmlRenderWebView.tsx`,
+  `src/solus/AssistantReplyMarkdown.tsx`, `src/features/threads/ThreadFeed.tsx`).**
+  `VideoThumbnailImage` uses a structural `Equal`/`Hash` key for `Atom.family`
+  and skips the `onLayout` frame gate on Android; `videoThumbnails.ts` deduplicates
+  in-flight extractions with bounded concurrency and supports cache-key aliasing
+  from composer tiles to sent messages; `AssistantReplyMarkdown` defers WebView
+  mounting while a trailing HTML fence is still streaming, preserves measured
+  heights across live thread-link rewrites, and caches measured inline heights;
+  and `ThreadFeed` disables `initialScrollAtEnd` when `startedAsDraft` is true
+  (avoiding LegendList's 2-second hidden initial-scroll timeout on first-prompt
+  draft sends), memoizes `listAppearanceData` and `listExtraData`, and receives
+  memoized `contentPresentation`, `contentSideInsets`, `queuedMessages`, and
+  callbacks from `ThreadDetailScreen` and `use-thread-screen-data.tsx`.
+  `afterSubmittedRowLands` dispatches synchronously when the submitted row is
+  already laid out and bounds each frame wait so iOS keyboard dismissal cannot
+  stall.
+- **Fast media picking, native image/video paste, and smooth composer motion
+  (`src/lib/composerImageFit.ts`, `src/lib/composerImages.ts`,
+  `src/solus/composer-media.ts`, `src/features/threads/useSubmitAfterNativeImages.ts`,
+  `src/components/ComposerAttachmentStrip.tsx`, `src/components/ComposerSurface.tsx`,
+  `src/features/threads/ThreadComposer.tsx`, `src/features/threads/ThreadDetailScreen.tsx`,
+  `src/components/ComposerEditor.tsx`, `src/native/T3ComposerEditor.native.tsx`,
+  `modules/t3-composer-editor/ios/T3ComposerEditorView.swift`,
+  `modules/t3-composer-editor/android/src/main/java/expo/modules/t3composereditor/T3ComposerEditorView.kt`).**
+  Image picking and pasting avoid full-file Base64 bridge reads via header-only
+  dimension probing, `renderPhotoFile`, and fast partial-sample SHA-256 digests,
+  process selections in parallel with video preparing placeholders, preserve
+  insertion order without head-of-line upload blocking, quantize transfer
+  progress to whole percentages, animate attachment chips and `composerInset`
+  grow/shrink smoothly without the 220 ms opening delay, and stage pasted/dropped
+  images and videos off the main thread on both iOS and Android.
+- **Startup, reconnect, and sync continuity (`src/features/home/HomeScreen.tsx`,
+  `src/features/threads/ThreadNavigationSidebar.tsx`,
+  `src/features/threads/use-thread-list-v2-shelf-preferences.ts`,
+  `src/features/home/home-list-options.ts`,
+  `src/features/threads/thread-list-v2-items.tsx`,
+  `src/features/home/WorkspaceConnectionTitle.tsx`,
+  `src/features/threads/thread-route-hydration.ts`,
+  `src/solus/workspace-state.ts`, `src/solus/runtime.ts`,
+  `solus-core/platform/expo.ts`, `solus-core/features/threads/thread-list-state.ts`,
+  `solus-core/features/conversation/conversation-controller.ts`,
+  `packages/client-core/src/ws-transport.ts`).**
+  Settles launch splash from split-view sidebars and empty home views, defaults
+  the Working shelf to enabled before preferences finish loading, keeps saved
+  environment filters until hosts populate, avoids remounting `ThreadSwipeable`
+  on disconnect/reconnect, ignores brief iOS `inactive` bounces, probes sockets
+  after background resume with a 2 s timeout, wires live network reachability
+  into workspace status with native-driver fade-in/out, defers thread-list reset
+  clearing until the live shell snapshot arrives, preserves scrolled conversation
+  history across idle reconnects, and keeps reconnecting threads in the
+  hydrating state.
+
 ## Agents that are not connected
 
 Approved by the maintainer on 2026-12-02. On a host where each person runs
@@ -913,7 +987,7 @@ Session shell (approved by the maintainer, [phase 3 of the mobile session shell 
 - **Start.** `ThreadDirectory.restore` reads the saved shell first, with the saved account scope, then the older directory copy. The launch splash counts that read (`shellCachesRead`). Rows that a start restores hold the splash until Home's list has laid them out, also when the read ends before Home mounts. The splash fades out in 300 ms instead of T3's cut; Reduce Motion keeps the cut.
 - **Choice of path.** `runtime.ts` follows the shell when the host's capabilities name `sessionShell` (`readsSessionShell`); on a connection that has not read its capabilities, it waits for them once. Other hosts keep `sessionDirectoryOpen` and the record reads. Phase 4 removes those reads.
 
-List changes for an offline host (approved by the maintainer). T3's row actions and their undo notice are unchanged. When a session's host is offline, `ThreadListState` keeps a complete, reopen, archive, or restore in a queue on the phone (`SessionListOutbox` in `@solus/client-core/session-list-outbox`), the same queue that desktop and web use. The row moves at once, a saved shell read at start shows the change, and the change goes to the host when its connection is ready again. A change and its undo cancel each other. Forgetting a host or changing the account removes its queue.
+List changes for an offline host (approved by the maintainer). Solus completes sessions without a confirmation toast. Users can reopen sessions from the Settled list. When a session's host is offline, `ThreadListState` keeps a complete, reopen, archive, or restore in a queue on the phone (`SessionListOutbox` in `@solus/client-core/session-list-outbox`), the same queue that desktop and web use. The row moves at once, a saved shell read at start shows the change, and the change goes to the host when its connection is ready again. A change and its reversal cancel each other. Forgetting a host or changing the account removes its queue.
 
 For saved transcripts, the host supplies HTML fence positions and dimensions. The phone uses T3's frame sizing and reserves the frame before the WebView loads. A reply without a measurement gets a scrollable 320-point preview. Solus still supplies the inline document and its full-screen reader. Uploaded transcript photos use T3's attachment image row and gallery. The selected host signs their URLs for the source session. A slow disk cache can supply an early preview while the first host page is in flight.
 

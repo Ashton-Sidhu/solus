@@ -103,7 +103,7 @@ export function useAgentProfile() {
   const addServer = async (text: string): Promise<string | null> => {
     const source = readServerSource(text)
     if (source.kind === 'invalid') return source.reason
-    if (source.kind === 'command') return 'A command runs as code on a host. In the desktop or web app, add it in Settings → Data connections.'
+    if (source.kind === 'command') return 'A command runs as code on a host. In the desktop or web app, add it in Settings → Data connectors.'
     const url = source.kind === 'url' ? source.url : ''
     if (!isIntegrationUrl(url)) return 'Use an HTTPS address, or HTTP on localhost, with no credentials or fragment.'
     return await (async () => {

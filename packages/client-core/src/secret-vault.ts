@@ -29,10 +29,13 @@ export function chosenFieldName(item: VaultItem, field: string | undefined): str
   return field ?? primaryFieldName(item.fieldNames)
 }
 
-/** The name a typed value gets in the vault when the person saves it: what the agent named, else the secret's label. */
-export function defaultSaveName(prompt: Pick<SecretRequestPrompt, 'item' | 'name'>): string {
-  return (prompt.item ?? prompt.name).trim()
+/** How a typed value is saved when the person turns on "Save to vault": named as the agent named it, else the secret's label, and given to agents without a card. */
+export function defaultSaveAs(prompt: Pick<SecretRequestPrompt, 'item' | 'name'>): NonNullable<SecretField['saveAs']> {
+  return { name: (prompt.item ?? prompt.name).trim(), alwaysAllowAgents: true }
 }
+
+/** What "Always allow agents" does on a saved item. */
+export const ALWAYS_ALLOW_AGENTS_HINT = 'Agents that ask for this item get it without a card.'
 
 /** Why the save name cannot be used, or null. The host would keep the value for the agent and skip the save. */
 export function saveNameProblem(items: readonly VaultItem[], name: string): string | null {

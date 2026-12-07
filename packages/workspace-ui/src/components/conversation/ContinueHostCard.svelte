@@ -3,14 +3,14 @@
   import type { QuestionRequest } from "@solus/contracts/types";
   import { continueHostAnswers, type ContinueHostAnswer, type ContinueHostAsk } from "@solus/contracts/session-continuation";
   import { requestExpiryText } from "@solus/contracts/types";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext, serversStore } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { Button } from "../ui/button";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import InterruptCard from "./InterruptCard.svelte";
   import { nextOpenTarget } from "../servers/lib/continue-on-host";
+  import { hostIsCloud } from "../servers/lib/managed-host";
 
   interface Props {
     tabId: string;
@@ -57,13 +57,13 @@
     <span class="min-w-0 truncate">{title} {requestExpiryText(request.expired)}</span>
   </p>
 {:else}
-  <InterruptCard type="question" {title} testId="continue-host-card">
+  <InterruptCard type="host" {title} testId="continue-host-card">
     {#if ask.reason}
-      <p class="m-0 text-transcript-meta text-pretty text-(--muted-foreground)">{ask.reason}</p>
+      <p class="m-0 text-sm leading-[1.3125rem] text-pretty text-(--solus-text-secondary)">{ask.reason}</p>
     {/if}
     {#if !isOneChoice && ask.targets.length > 0}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
-      <div bind:this={listEl} class="flex flex-col gap-0.5" role="radiogroup" aria-label="Hosts" onkeydown={onListKeydown}>
+      <div bind:this={listEl} class="flex flex-col gap-1.5" role="radiogroup" aria-label="Hosts" onkeydown={onListKeydown}>
         {#each ask.targets as target, index (target.hostId)}
           <button
             type="button"
@@ -72,13 +72,15 @@
             aria-checked={index === selected}
             disabled={target.reason !== null || closed}
             tabindex={index === selected ? 0 : -1}
-            class="flex min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left outline-none hover:bg-(--solus-surface-hover) focus-visible:ring-2 focus-visible:ring-(--solus-accent) disabled:cursor-not-allowed aria-checked:bg-(--solus-surface-hover)"
+            class="interrupt-choice flex min-w-0 items-center gap-3 overflow-hidden py-2 pr-3 pl-2 text-left"
             onclick={() => (picked = index)}
           >
-            <HostOperatingSystemIcon os={target.os ?? undefined} size={16} class="shrink-0 text-(--solus-text-secondary)" />
-            <span class="min-w-0 flex-1 truncate {target.reason ? 'text-(--muted-foreground)' : ''}">{target.label}</span>
+            <span class="interrupt-choice-icon" aria-hidden="true">
+              <HostOperatingSystemIcon os={target.os ?? undefined} cloud={hostIsCloud(serversStore.hostFor(target.hostId))} size={16} />
+            </span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-(--solus-text-primary)">{target.label}</span>
             {#if target.reason}
-              <span class="shrink-0 text-transcript-meta text-(--muted-foreground)">{target.reason}</span>
+              <span class="shrink-0 text-[0.8125rem] text-(--solus-text-secondary)">{target.reason}</span>
             {/if}
           </button>
         {/each}
@@ -86,12 +88,13 @@
     {/if}
     {#snippet footer()}
       <div class="flex min-w-0 items-center justify-end gap-1">
-        <Button size="sm" variant="ghost" disabled={closed} onclick={() => void send({ status: "declined" })}>Not now</Button>
-        <Button
-          size="sm"
+        <button type="button" class="interrupt-pill is-text" disabled={closed} onclick={() => void send({ status: "declined" })}>Not now</button>
+        <button
+          type="button"
+          class="interrupt-pill is-filled"
           disabled={closed || !selectedTarget || selectedTarget.reason !== null}
           onclick={() => selectedTarget && void send({ status: "chosen", hostId: selectedTarget.hostId })}
-        >Continue</Button>
+        >Continue</button>
       </div>
     {/snippet}
   </InterruptCard>

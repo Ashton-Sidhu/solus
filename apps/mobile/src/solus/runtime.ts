@@ -15,7 +15,7 @@ import { readsSessionShell } from "@solus-mobile/features/threads/session-shell"
 import { SolusApp } from "@solus-mobile/app/solus-app";
 import { holdLaunchSplashForHomeRows } from "../features/home/home-launch-splash";
 import { keepStartTrace, markStart, START_TRACE_KEY } from "@solus-mobile/lib/start-trace";
-import { expoPlatform, watchAppLifecycle } from "@solus-mobile/platform/expo";
+import { expoPlatform, networkStatus, subscribeNetworkStatus, watchAppLifecycle } from "@solus-mobile/platform/expo";
 import type { WorkspaceEnvironment } from "../state/workspaceModel";
 import type { SessionStarter } from "@solus/contracts/types";
 import { solusWorkspaceState } from "./workspace-state";
@@ -347,6 +347,7 @@ export function startSolus() {
       changed();
     }),
     watchAppLifecycle(solus.connections, refresh),
+    subscribeNetworkStatus(changed),
   ];
   void solus.load(() => {
     if (!active) return;
@@ -484,7 +485,7 @@ function getSolusWorkspace() {
     projectSource = source;
     projects = readProjects(hosts.environments);
   }
-  const nextState = solusWorkspaceState(hosts.environments, solus.threads.stateOf, loaded || loadError !== null, loadError);
+  const nextState = solusWorkspaceState(hosts.environments, solus.threads.stateOf, loaded || loadError !== null, loadError, networkStatus());
   const state = workspace ? keepEqual(nextState, workspace.state) : nextState;
   if (!workspace || hosts.environments !== workspace.environments || projects.projects !== workspace.projects || state !== workspace.state) {
     workspace = { ...hosts, ...projects, state };

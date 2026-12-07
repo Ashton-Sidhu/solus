@@ -25,7 +25,7 @@ async function directoryMissing(path: string): Promise<boolean> {
   }
 }
 
-async function replacementFolder(folder: string): Promise<{ cwd: string; projectRoot: string }> {
+export async function replacementFolder(folder: string): Promise<{ cwd: string; projectRoot: string }> {
   if (!isAbsolute(folder)) throw new Error('Choose an absolute folder on this host.')
   const cwd = await realpath(folder).catch(() => null)
   if (!cwd || await directoryMissing(cwd)) throw new Error('The selected folder is missing.')
@@ -94,17 +94,28 @@ export async function sessionWorkspace(rt: SessionRuntime, request: SessionWorks
     return { cwd, projectRoot: isChat(cwd) ? null : record.projectRoot ?? cwd, missing, busy, moved: false, initialPath }
   }
   if (move.from !== cwd) throw new Error('The session changed. Open the folder picker again.')
+  assertMovable(record, lineage)
+  if (busy) throw new Error('Wait for running and queued work to finish before moving this session.')
+  return moveWorkspace(rt, record, lineage, actor, move, cwd, initialPath, true)
+}
+
+export async function moveChatAtTurnEnd(rt: SessionRuntime, sessionId: string, folder: string, actor: Actor): Promise<void> {
+  const { record, lineage, cwd } = await readWorkspace(rt, sessionId, actor)
+  if (!isChat(cwd)) throw new Error('This session is no longer a chat.')
+  assertMovable(record, lineage)
+  await moveWorkspace(rt, record, lineage, actor, { from: cwd, folder }, cwd, undefined, false)
+}
+
+function assertMovable(record: SessionRecord, lineage: SessionLineageResolution): void {
   if (record.delegation) throw new Error('A delegated session keeps its workspace folder.')
   if (lineage.active.providerSessionId === null && lineage.members.at(-2)?.provider !== lineage.active.provider) {
     throw new Error('Wait for the current handoff to finish before moving this session.')
   }
-  if (busy) throw new Error('Wait for running and queued work to finish before moving this session.')
-  return moveWorkspace(rt, record, lineage, actor, move, cwd, initialPath)
 }
 
 async function moveWorkspace(
   rt: SessionRuntime, record: SessionRecord, lineage: SessionLineageResolution, actor: Actor,
-  move: NonNullable<SessionWorkspaceRequest['move']>, cwd: string, initialPath: string | undefined,
+  move: NonNullable<SessionWorkspaceRequest['move']>, cwd: string, initialPath: string | undefined, checksBusy: boolean,
 ): Promise<SessionWorkspaceState> {
   const { sessionId } = record
   rt.workspaceMoves.add(sessionId)
@@ -115,7 +126,7 @@ async function moveWorkspace(
       : await replacementFolder(move.folder)
     if (move.folder === null) emptyChat = destination.cwd
     if (destination.cwd === cwd) throw new Error('Choose a different folder.')
-    if (workspaceBusy(rt, record, lineage)) throw new Error('Wait for running and queued work to finish before moving this session.')
+    if (checksBusy && workspaceBusy(rt, record, lineage)) throw new Error('Wait for running and queued work to finish before moving this session.')
     if (move.onlyIfMissing && !await directoryMissing(cwd)) throw new Error('The workspace folder is available again.')
     if (await directoryMissing(destination.cwd)) throw new Error('The selected folder is missing.')
     await moveSessionRecord(record, lineage, destination.cwd, destination.projectRoot)

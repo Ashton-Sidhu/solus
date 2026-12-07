@@ -1,7 +1,10 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { APP_ICON_FILE, APP_MENU_BAR_FILE, APP_PROTOCOLS, appDescriptorSchema, type AppDescriptor } from '@solus/contracts/apps'
 import { z } from 'zod'
+import { isInsideRoot } from '../paths'
+import { dataDir } from '../platform/paths'
 import { appIconProblem } from './app-icon'
 import type { AppFile } from './app-repository'
 
@@ -51,7 +54,7 @@ async function readOptional(path: string, limit: number, what: string): Promise<
 export async function readAppBuild(project: string): Promise<AppBuild> {
   const folder = join(project, APP_BUILD_FOLDER)
   const descriptorText = await readOptional(join(folder, DESCRIPTOR_FILE), MAX_BACKEND_BYTES, 'The descriptor')
-  if (descriptorText === null) throw new AppProjectError(`The build wrote no ${APP_BUILD_FOLDER}/${DESCRIPTOR_FILE}. An app project needs an app.ts next to package.json.`)
+  if (descriptorText === null) throw new AppProjectError(`The build wrote no ${APP_BUILD_FOLDER}/${DESCRIPTOR_FILE}. Check the index.ts app Layer or the app.ts entry next to package.json.`)
   let descriptorJson: z.infer<ReturnType<typeof z.json>>
   try {
     descriptorJson = z.json().parse(JSON.parse(descriptorText))
@@ -69,7 +72,7 @@ export async function readAppBuild(project: string): Promise<AppBuild> {
   const menuBar = await readOptional(join(folder, APP_MENU_BAR_FILE), MAX_UI_BYTES, 'The menu-bar page')
   if (menuBar !== null && ui === null) throw new AppProjectError('The build has a menu-bar page and no UI. A menu-bar page is a second page of an app with a UI.')
   if ((descriptor.data.operations.length > 0 || descriptor.data.workflows.length > 0) && backend === null) throw new AppProjectError(`The descriptor declares operations, and the build wrote no ${APP_BUILD_FOLDER}/${BACKEND_FILE}.`)
-  if (backend === null && ui === null) throw new AppProjectError('This app has no UI and no operation. Add a UI in src/, or an operation in app.ts.')
+  if (backend === null && ui === null) throw new AppProjectError('This app has no UI and no operation. Add a page or declare an operation.')
   return { descriptor: descriptor.data, backend, ui, menuBar, icon: await readAppIcon(project), migrations: await readMigrations(join(folder, MIGRATIONS_FOLDER)) }
 }
 
@@ -155,4 +158,22 @@ export async function readProjectOrigin(project: string): Promise<AppProjectOrig
 export async function writeProjectOrigin(project: string, origin: AppProjectOrigin): Promise<void> {
   await mkdir(join(project, '.solus'), { recursive: true })
   await writeFile(join(project, ORIGIN_FILE), `${JSON.stringify(origin, null, 2)}\n`)
+}
+
+export type AppProjectRemoval = 'removed' | 'absent' | 'kept'
+
+export async function removeProjectFolder(project: string, slug: string): Promise<AppProjectRemoval> {
+  if (isInsideRoot(project, homedir()) || isInsideRoot(project, dataDir())) return 'kept'
+  const origin = await readProjectOrigin(project).catch(() => null)
+  if (origin?.app !== slug) {
+    try {
+      await lstat(project)
+      return 'kept'
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'absent'
+      throw error
+    }
+  }
+  await rm(project, { recursive: true, force: true })
+  return 'removed'
 }

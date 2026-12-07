@@ -86,9 +86,11 @@ import {
   checkAppIcon,
   readProjectOrigin,
   readProjectSource,
+  removeProjectFolder,
   writeProjectOrigin,
   type AppBuild,
   type AppMigration,
+  type AppProjectRemoval,
 } from './app-project'
 import { AppRevisionConflict, type AppRepositories } from './app-repository'
 import { AppOperationError, type AppRun, type AppRunnerHost, type AppRunners } from './app-runners'
@@ -160,6 +162,12 @@ export interface AppSaveInput {
   createdBy: Attribution
 }
 
+export interface AppDeletion {
+  deleted: boolean
+  project: string | null
+  projectRemoval: AppProjectRemoval | 'failed' | null
+}
+
 export interface AppSaveResult {
   app: AppSummary
   revision: string
@@ -212,7 +220,8 @@ function previewRefusal(name: string, target: AppCallTarget | null): string {
 
 function declaredName(source: readonly { path: string; bytes: Buffer }[]): string | null {
   const entry = source.find((file) => file.path === 'app.ts' || file.path === 'app.js')
-  const match = entry ? /defineApp\s*\(\s*\{[\s\S]*?\bname\s*:\s*(['"`])((?:(?!\1)[^\\\n])+)\1/.exec(entry.bytes.toString('utf8')) : null
+  const declared = entry ?? source.find((file) => file.path === 'index.ts')
+  const match = declared && /(?:defineApp|App\.layer)\s*\(\s*\{[\s\S]*?\bname\s*:\s*(['"`])((?:(?!\1)[^\\\n])+)\1/.exec(declared.bytes.toString('utf8'))
   return match?.[2]?.trim() || null
 }
 
@@ -435,7 +444,8 @@ export class Apps {
   async save(authority: AppAuthority, input: AppSaveInput): Promise<AppSaveResult> {
     assertMayUse(authority.principal)
     const source = await readProjectSource(input.project)
-    if (!source.some((file) => file.path === 'app.ts' || file.path === 'app.js')) throw new AppProjectError('This folder is not an app project: it has no app.ts next to package.json.')
+    const hasLayer = source.some((file) => file.path === 'index.ts') && source.some((file) => file.path === 'sdk/effect.ts')
+    if (!hasLayer && !source.some((file) => file.path === 'app.ts' || file.path === 'app.js')) throw new AppProjectError('This folder needs an index.ts app Layer and its SDK, or an app.ts next to package.json.')
     const icon = source.find((file) => file.path === APP_ICON_FILE)
     if (icon) checkAppIcon(icon.bytes)
     const { existing, expected } = await this.saveTarget(authority, input)
@@ -585,7 +595,7 @@ export class Apps {
     return this.changed(app.id, authority)
   }
 
-  async delete(authority: AppAuthority, idOrSlug: string): Promise<boolean> {
+  async delete(authority: AppAuthority, idOrSlug: string): Promise<AppDeletion> {
     const app = await this.app(authority, idOrSlug)
     this.deps.runners.stop(app.id, 'This app was deleted.')
     for (const part of this.lifecycle) await part.removed(app).catch((error) => log.warn('app_cleanup_failed', { appId: app.id, error: error instanceof Error ? error.message : String(error) }))
@@ -598,11 +608,15 @@ export class Apps {
     await this.deps.storage.remove(app.id)
     await this.deps.builder.remove(app.id).catch(() => {})
     await this.deps.repositories.remove(app.repository)
+    const projectRemoval = deleted && app.project !== null ? await removeProjectFolder(app.project, app.slug).catch((error) => {
+      log.warn('app_project_folder_not_removed', { appId: app.id, error: error instanceof Error ? error.message : String(error) })
+      return 'failed' as const
+    }) : null
     if (deleted) {
       emitAppsChanged({ kind: 'deleted', appId: app.id })
-      log.info('app_deleted', { appId: app.id })
+      log.info('app_deleted', { appId: app.id, projectRemoval })
     }
-    return deleted
+    return { deleted, project: app.project, projectRemoval }
   }
 
   async secretSet(authority: AppAuthority, idOrSlug: string, name: string, value: string | null, item?: { id: string; field: string }): Promise<AppState> {

@@ -60,12 +60,12 @@
       <span class="shrink truncate text-sm font-medium text-foreground">
         {#each nameRuns as run, index (index)}{#if run.hit}<b class="font-bold">{run.text}</b>{:else}{run.text}{/if}{/each}
       </span>
-      <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground @max-[36rem]/pane:hidden">
-        {item.fieldNames.join(", ")}
-      </span>
       {#if item.alwaysAllowAgents}
         <span class="inline-flex h-[19px] shrink-0 items-center rounded-md bg-[var(--wash-3)] px-[7px] text-xs whitespace-nowrap text-(--solus-text-secondary)">Always allowed</span>
       {/if}
+      <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground @max-[36rem]/pane:hidden">
+        {item.fieldNames.join(", ")}
+      </span>
     </button>
     <span class="w-32 shrink-0 truncate text-chrome-dense @max-[30rem]/pane:hidden {usedBy ? 'text-(--solus-text-secondary)' : 'text-muted-foreground/70'}" title={usedByText(item) ?? undefined}>
       {usedBy ?? "No apps"}

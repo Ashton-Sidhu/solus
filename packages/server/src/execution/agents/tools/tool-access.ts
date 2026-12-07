@@ -65,6 +65,7 @@ export const TOOL_ACCESS = {
   manage_automations: { byAction: (action) => action === 'create' ? hostUse : automation(action === 'run' ? 'drive' : 'edit') },
   save_app: hostUse,
   deploy_app: hostUse,
+  delete_app: hostUse,
   publish_app: hostUse,
   unpublish_app: hostUse,
   export_app: hostUse,

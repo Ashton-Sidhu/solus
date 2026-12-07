@@ -40,13 +40,14 @@ import { imageMimeType } from "@t3tools/shared/image";
 import { MAX_VIDEO_UPLOAD_BYTES, videoMimeType } from "@solus/contracts/media-types";
 import {
   convertPastedImagesToAttachments,
+  convertPastedMediaToAttachments,
   createComposerFileAttachment,
   pickComposerMedia,
   type DraftComposerAttachment,
 } from "../lib/composerImages";
 import { takeComposerMedia } from "./composer-media";
 import { hasComposerDraftOperations, startComposerDraftOperation } from "../state/composerDraftOperations";
-import { composerUploadMedia } from "./upload-images";
+import { composerUploadMedia, messageAttachments } from "./upload-images";
 import {
   pendingInputAnswers,
   pendingInputQuestions,
@@ -71,7 +72,7 @@ import type { ThreadFeedEntry } from "../lib/threadActivity";
 
 import { useReplyDestination } from "../features/threads/use-reply-destination";
 import { scopedThreadKey } from "../lib/scopedEntities";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { File } from "expo-file-system";
 import { KeyboardController } from "react-native-keyboard-controller";
@@ -107,6 +108,7 @@ import { solus, useAutomationName, useSolusWorkspace } from "./runtime";
 import { toProviderGoal, toThreadShell } from "./session";
 const wip = () => Alert.alert("WIP");
 const EMPTY_THREAD_FEED: ReadonlyArray<ThreadFeedEntry> = [];
+const EMPTY_QUEUED_MESSAGES: ReadonlyArray<QueuedThreadMessage> = [];
 export function useThreadScreenData({
   draftKey,
   isDraft,
@@ -133,13 +135,34 @@ export function useThreadScreenData({
     ? preferences.value.followUpBehavior ?? "queue"
     : "queue";
   const queuedMessages = useMemo(() => {
+    if (!meta.queue.entries.length && !meta.optimisticQueued.length && !meta.pendingText) {
+      return EMPTY_QUEUED_MESSAGES;
+    }
+    const resolvePath = (path: string, refresh?: boolean) =>
+      resolveConversationImage(store, path, refresh).then((image) => image.uri);
     const hostMessages = meta.queue.entries
-      .map((entry) => hostQueueMessage(environmentId, threadId, entry, (path, refresh) =>
-        resolveConversationImage(store, path, refresh).then((image) => image.uri),
-      ));
+      .map((entry) => hostQueueMessage(environmentId, threadId, entry, resolvePath));
+    const seen = new Set(hostMessages.map((message) => String(message.messageId)));
+    const optimistic = meta.optimisticQueued
+      .filter((item) => !seen.has(item.id))
+      .map((item) => ({
+        environmentId,
+        threadId,
+        messageId: MessageId.make(item.id),
+        commandId: CommandId.make(item.id),
+        createdAt: item.timestamp ? new Date(item.timestamp).toISOString() : new Date().toISOString(),
+        text: item.text,
+        attachments: [],
+        hostQueue: {
+          queueId: item.id,
+          revision: 0,
+          attachments: messageAttachments(id, item.id, item.attachments, resolvePath),
+        },
+      }));
+    const combined = optimistic.length ? [...hostMessages, ...optimistic] : hostMessages;
     const pending = meta.pendingText;
-    if (!pending || hostMessages.some((message) => message.messageId === pending.messageId)) return hostMessages;
-    return [...hostMessages, {
+    if (!pending || combined.some((message) => message.messageId === pending.messageId)) return combined;
+    return [...combined, {
       environmentId, threadId,
       messageId: MessageId.make(pending.messageId),
       commandId: CommandId.make(pending.commandId),
@@ -147,7 +170,7 @@ export function useThreadScreenData({
       text: pending.text,
       attachments: [],
     }];
-  }, [meta.pendingText, meta.queue.entries, environmentId, threadId, store]);
+  }, [meta.pendingText, meta.queue.entries, meta.optimisticQueued, environmentId, threadId, id, store]);
   const directory = useSolusWorkspace();
   const navigation = useNavigation();
   const replyDestination = useReplyDestination();
@@ -476,9 +499,13 @@ export function useThreadScreenData({
     hasContent: showingDraft || feedSummary.hasRows || loadError?.noAccess === true,
     onOpenConnectionEditor: () => navigation.navigate("SettingsEnvironments"),
   });
-  const contentPresentation: ThreadContentPresentation = awayHostCard
-    ? { kind: "away-host", card: awayHostCard }
-    : projectThreadContentPresentation({ hasDetail, detailError, detailDeleted: false, connectionState, resolve });
+  const contentPresentation: ThreadContentPresentation = useMemo(
+    () =>
+      awayHostCard
+        ? { kind: "away-host", card: awayHostCard }
+        : projectThreadContentPresentation({ hasDetail, detailError, detailDeleted: false, connectionState, resolve }),
+    [awayHostCard, hasDetail, detailError, connectionState, resolve],
+  );
   const editHostQueuedMessage = useCallback((message: QueuedThreadMessage) => {
     const entry = store.metaSnapshotOf().queue.entries.find(
       (item) => (item.clientPromptId ?? item.queueId) === message.messageId,
@@ -506,6 +533,58 @@ export function useThreadScreenData({
   });
   const goal = useMemo(() => toProviderGoal(meta.goal), [meta.goal]);
   const selectedThread = { ...shell, pendingBackgroundTasks, goal };
+  const handleAttachPreviewFile = useEffectEvent(
+    async (
+      loadFile: (
+        signal: AbortSignal,
+      ) => Promise<{
+        readonly uri: string;
+        readonly name: string;
+        readonly mimeType: string;
+        readonly dispose: () => void;
+      } | null>,
+    ) => {
+      await pickFiles(async (isCurrent, signal) => {
+        if (!isCurrent()) return { files: [] };
+        const file = await loadFile(signal);
+        if (!file) return { files: [] };
+        try {
+          if (!isCurrent()) return { files: [] };
+          if (file.mimeType.startsWith("image/") || imageMimeType(file) !== null) {
+            const result = await convertPastedImagesToAttachments({
+              uris: [file.uri],
+              previewNames: [file.name],
+              existingCount: existingMediaCount(),
+            });
+            return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
+          }
+          const attachment = await createComposerFileAttachment({
+            uri: file.uri,
+            name: file.name,
+            mimeType: file.mimeType || "application/octet-stream",
+            sizeBytes: null,
+            maxBytes: videoMimeType(file) ? MAX_VIDEO_UPLOAD_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES,
+          });
+          return { files: await takeComposerMedia([attachment], isCurrent) };
+        } finally {
+          file.dispose();
+        }
+      }, m(msg("Could not attach file")));
+    },
+  );
+  const onAttachPreviewFileStable = useCallback(
+    (
+      loadFile: (
+        signal: AbortSignal,
+      ) => Promise<{
+        readonly uri: string;
+        readonly name: string;
+        readonly mimeType: string;
+        readonly dispose: () => void;
+      } | null>,
+    ) => handleAttachPreviewFile(loadFile),
+    [],
+  );
   const requestStop = useRequestTurnStop(controller, hostCapabilities?.stopSessionTurn === true);
   const binding = {
     worktreeSetup,
@@ -694,6 +773,8 @@ export function useThreadScreenData({
         try {
           return await submitNewTaskDraft(navigation, inputKey, draft.text, message, enqueue, isCurrent, {
             deferKeyboardDismiss: true,
+            content: draft,
+            onSaveError: report,
           });
         } catch (error) {
           report(error);
@@ -762,11 +843,11 @@ export function useThreadScreenData({
                 ]
               : [],
         )
-      : composerUploadMedia(id, meta.attachments, meta.pendingImages, meta.pendingVideos, meta.failedAttachments),
+      : composerUploadMedia(id, meta.attachments, meta.pendingImages, meta.pendingVideos, meta.failedAttachments, meta.mediaOrder),
     hostAttachmentCount: edit
       ? editUploads.length + Number(pickingEdit)
       : meta.attachments.length + meta.uploading + meta.failedAttachments.length,
-    onPickDraftMedia: (onImagesSelected) => pickFiles(async (isCurrent) => {
+    onPickDraftMedia: (onImagesSelected, onPreviewReady) => pickFiles(async (isCurrent) => {
       const result = await pickComposerMedia({
         existingCount: existingMediaCount(),
         maxVideoBytes: MAX_VIDEO_UPLOAD_BYTES,
@@ -774,14 +855,18 @@ export function useThreadScreenData({
         onImagesSelected,
       });
       return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
-    }, "Could not attach photo or video"),
+    }, "Could not attach photo or video", onPreviewReady),
     onPickDraftFiles: async () => {
       await pickFiles(async () => ({ files: await pickComposerFiles() }), "Could not attach file");
     },
     onNativePasteImages: (uris, onPreviewReady) => pickFiles(async (isCurrent) => {
-      const result = await convertPastedImagesToAttachments({ uris, existingCount: existingMediaCount() });
+      const result = await convertPastedMediaToAttachments({
+        uris,
+        existingCount: existingMediaCount(),
+        maxVideoBytes: MAX_VIDEO_UPLOAD_BYTES,
+      });
       return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
-    }, "Could not paste images", onPreviewReady),
+    }, "Could not paste media", onPreviewReady),
     onAttachPreviewImage: controller.mayDrive && !isSavingQueuedEdit ? async (sourceEnvironmentId, load) => {
       if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) return;
       if (attachingPreview.current === composerKey || composerKey !== currentDraftKey() ||
@@ -824,34 +909,7 @@ export function useThreadScreenData({
       }
     } : undefined,
     onAttachPreviewFile: controller.mayDrive && hostCapabilities?.attachUpload === true
-      ? async (loadFile) => {
-          await pickFiles(async (isCurrent, signal) => {
-            if (!isCurrent()) return { files: [] };
-            const file = await loadFile(signal);
-            if (!file) return { files: [] };
-            try {
-              if (!isCurrent()) return { files: [] };
-              if (file.mimeType.startsWith("image/") || imageMimeType(file) !== null) {
-                const result = await convertPastedImagesToAttachments({
-                  uris: [file.uri],
-                  previewNames: [file.name],
-                  existingCount: existingMediaCount(),
-                });
-                return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
-              }
-              const attachment = await createComposerFileAttachment({
-                uri: file.uri,
-                name: file.name,
-                mimeType: file.mimeType || "application/octet-stream",
-                sizeBytes: null,
-                maxBytes: videoMimeType(file) ? MAX_VIDEO_UPLOAD_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES,
-              });
-              return { files: await takeComposerMedia([attachment], isCurrent) };
-            } finally {
-              file.dispose();
-            }
-          }, m(msg("Could not attach file")));
-        }
+      ? onAttachPreviewFileStable
       : undefined,
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),

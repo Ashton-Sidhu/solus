@@ -128,7 +128,7 @@ export class AppModelCalls {
 
   async start(app: AppRecord, descriptor: AppDescriptor, config: { readonly [name: string]: AppConfigValue }, request: AppModelRequest, caller: AppCaller): Promise<AppModelCallRecord> {
     const field = descriptor.config.find((candidate) => candidate.name === request.setting)
-    if (!field || field.type !== 'model') throw new Error(`This app has no model setting named ${request.setting}. Add it to \`config\` in app.ts with type: 'model'.`)
+    if (!field || field.type !== 'model') throw new Error(`This app has no model setting named ${request.setting}. Add it to \`config\` in the app declaration with type: 'model'.`)
     for (const tool of request.tools) {
       if (!descriptor.operations.some((operation) => operation.name === tool)) throw new Error(`This app has no operation named ${tool} to give the model.`)
     }

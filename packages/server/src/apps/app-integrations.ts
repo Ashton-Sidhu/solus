@@ -67,10 +67,10 @@ export class AppIntegrationCalls {
   }
 
   async call(app: AppRecord, version: AppVersionRecord, slug: string, toolName: string, input: CallInput, caller: AppAuthority | null): Promise<StoredValue> {
-    if (!version.descriptor.integrations.includes(slug)) throw new Error(`This app does not name the integration ${slug}. Add it to \`integrations\` in app.ts.`)
+    if (!version.descriptor.integrations.includes(slug)) throw new Error(`This app does not name the integration ${slug}. Add it to \`integrations\` in the app declaration.`)
     const isAppConnection = version.descriptor.appIntegrations.includes(slug)
     if (!isAppConnection && !caller && version.descriptor.solusApp >= 4) {
-      throw new Error(`The integration ${slug} is a user connection, and this call has no person. Name it in \`appIntegrations\` in app.ts to use the owner's connection.`)
+      throw new Error(`The integration ${slug} is a user connection, and this call has no person. Name it in \`appIntegrations\` in the app declaration to use the owner's connection.`)
     }
     const authority = isAppConnection ? null : caller
     const integration = this.integrationFor(app, slug, authority)
@@ -83,7 +83,7 @@ export class AppIntegrationCalls {
 
   async callReadOnly(descriptor: AppDescriptor, slug: string, toolName: string, input: CallInput, authority: AppAuthority): Promise<StoredValue> {
     if (!descriptor.integrations.includes(slug) && !descriptor.appIntegrations.includes(slug)) {
-      throw new Error(`This app does not name the integration ${slug}. Add it to \`integrations\` in app.ts.`)
+      throw new Error(`This app does not name the integration ${slug}. Add it to \`integrations\` in the app declaration.`)
     }
     const personKey = ownerKeyOf(authority.actor) ?? hostUserKey()
     const integration = this.deps.integrations.getBySlug(slug, recordScopeOf(authority.principal), personKey)

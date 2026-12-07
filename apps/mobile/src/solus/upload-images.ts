@@ -14,11 +14,14 @@ import { attachmentKind, storedAttachmentImageMime, videoMimeType } from "@solus
 import { hostPathBaseName, UPLOAD_NAME_PREFIX } from "@solus/contracts/host-path";
 import { imageMimeType } from "@t3tools/shared/image";
 import { rememberSentImage, sentImageHandoff } from "../lib/sentImageHandoff";
+import { rememberSentVideo, sentVideoHandoff } from "../lib/sentVideoHandoff";
+import { aliasVideoThumbnail } from "../lib/videoThumbnails";
 
 import type { QueueAttachment } from "@solus/contracts/session-queue";
 export function queueChatAttachment(
   a: QueueAttachment,
   resolvePath: (path: string, refresh?: boolean) => Promise<string>,
+  sessionId?: string,
 ): ChatAttachment {
   const item = {
     id: a.id,
@@ -52,7 +55,17 @@ export function queueChatAttachment(
   }
   if (a.type === "file" && a.hostPath && videoMimeType(a)) {
     const path = a.hostPath;
-    const video: UploadVideo = { ...item, type: "file", mimeType: videoMimeType(a)!, videoPreview: { resolveUrl: refresh => resolvePath(path, refresh) } };
+    const handoff = sessionId ? sentVideoHandoff("", -1, sessionId, path) : undefined;
+    const video: UploadVideo = {
+      ...item,
+      type: "file",
+      mimeType: videoMimeType(a)!,
+      videoPreview: {
+        ...(handoff && { uri: handoff.uri }),
+        path,
+        resolveUrl: (refresh) => resolvePath(path, refresh),
+      },
+    };
     return video;
   }
   return { ...item, type: a.type };
@@ -67,7 +80,9 @@ export function isUploadImage(a: ChatAttachment): a is UploadImage {
 }
 
 export interface UploadVideo extends ChatFileAttachment {
-  readonly videoPreview: { uri: string } | { resolveUrl: (refresh?: boolean) => Promise<string> };
+  readonly videoPreview:
+    | { readonly uri: string; readonly path?: string; readonly resolveUrl?: (refresh?: boolean) => Promise<string> }
+    | { readonly path?: string; readonly resolveUrl: (refresh?: boolean) => Promise<string> };
 }
 export function isUploadVideo(a: ChatAttachment): a is UploadVideo {
   return a.type === "file" && "videoPreview" in a;
@@ -82,10 +97,33 @@ export function messageAttachments(
   let mediaIndex = 0;
   return attachments.flatMap((a, index): (UploadImage | UploadVideo | ChatAttachment)[] => {
     if (a.kind === "local-video" || (a.kind === "file" && a.video)) {
-      mediaIndex++;
-      return [{ type: "file", id: a.key, name: a.name, sizeBytes: 0,
+      const videoIndex = mediaIndex++;
+      const hostPath = a.kind === "file" ? a.hostPath : undefined;
+      const directUri = a.kind === "local-video" ? a.uri : a.localUri;
+      const existingHandoff = sentVideoHandoff(messageId, videoIndex, sessionId, hostPath);
+      const localUri = directUri ?? existingHandoff?.uri;
+      const draftId = directUri ? a.key : existingHandoff?.draftAttachmentId;
+      if (localUri) {
+        rememberSentVideo(messageId, videoIndex, { uri: localUri, draftAttachmentId: draftId }, sessionId, hostPath);
+      }
+      if (draftId) {
+        aliasVideoThumbnail(`draft:${draftId}`, JSON.stringify(["user-message-video", messageId, videoIndex]));
+      }
+      const videoPreview: UploadVideo["videoPreview"] =
+        hostPath !== undefined
+          ? {
+              ...(localUri !== undefined && { uri: localUri }),
+              path: hostPath,
+              resolveUrl: (refresh) => resolvePath(hostPath, refresh),
+            }
+          : { uri: localUri ?? "" };
+      return [{
+        type: "file",
+        id: hostPath ? uploadAttachmentId(sessionId, hostPath) : a.key,
+        name: a.name,
+        sizeBytes: 0,
         mimeType: videoMimeType(a) ?? "video/mp4",
-        videoPreview: a.kind === "local-video" ? { uri: a.uri } : { resolveUrl: refresh => resolvePath(a.hostPath, refresh) },
+        videoPreview,
       }];
     }
     if (a.kind === "file") return [{
@@ -95,7 +133,11 @@ export function messageAttachments(
     const imageIndex = mediaIndex++;
     if (a.kind === "local-image") {
       const handoff = sentImageHandoff(messageId, imageIndex, a.key);
-      rememberSentImage(messageId, imageIndex, handoff ?? { uri: a.uri, width: 480, height: 360 });
+      if (handoff) {
+        rememberSentImage(messageId, imageIndex, handoff);
+      } else if (a.width !== undefined && a.height !== undefined) {
+        rememberSentImage(messageId, imageIndex, { uri: a.uri, width: a.width, height: a.height });
+      }
     }
     if (a.kind === "host-image") return [{
       type: "image", id: uploadAttachmentId(sessionId, a.hostPath), name: a.name,
@@ -108,8 +150,11 @@ export function messageAttachments(
       (uri?.match(/^data:(image\/[^;,]+)/i)?.[1] ||
         imageMimeType({ name: a.name, mimeType: "" }) ||
         "image/*");
+    const stableId = a.kind === "local-image" && a.hostPath
+      ? uploadAttachmentId(sessionId, a.hostPath)
+      : "upload-" + index;
     return [
-      { type: "image", id: "upload-" + index, name: a.name, mimeType, sizeBytes: 0, preview },
+      { type: "image", id: stableId, name: a.name, mimeType, sizeBytes: 0, preview },
     ];
   });
 }
@@ -136,8 +181,9 @@ export function composerUploadMedia(
   waiting: readonly DraftComposerImageAttachment[],
   waitingVideos: readonly DraftComposerFileAttachment[],
   failed: readonly { id: string; file: PickedFile; reason: string }[] = [],
+  order: readonly string[] = [],
 ): DraftComposerAttachment[] {
-  return [
+  const combined: DraftComposerAttachment[] = [
     ...ready.flatMap((a): DraftComposerAttachment[] => {
       if (a.kind === "file" && a.localUri) {
         return [{ type: "file", id: a.id, name: a.name, mimeType: a.mimeType, sizeBytes: a.size, fileUri: a.localUri, uploadedAttachmentId:uploadAttachmentId(sessionId, a.hostPath) }];
@@ -165,4 +211,9 @@ export function composerUploadMedia(
         : { ...fields, type: "file", fileUri: file.uri };
     }),
   ];
+  if (order.length <= 1 || combined.length <= 1) return combined;
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return combined.sort(
+    (a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  );
 }

@@ -56,6 +56,8 @@
   const caption = $derived(
     queuedCaption(prompts, { isRateLimited, resetsAt, rateLimitType, now }),
   );
+  const lastPrompt = $derived(prompts.at(-1));
+  const captionModel = $derived(caption && lastPrompt?.queueId ? queuedEntryModel(lastPrompt) : null);
 
   $effect(() => {
     const open = edit;
@@ -149,7 +151,7 @@
           {#if canEditQueuedPrompt(prompt)}<button type="button" onclick={() => beginEdit(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Edit queued message" title="Edit"><PencilIcon size={13} /></button>{/if}
           <button type="button" onclick={() => handleRemove(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--destructive) focus-visible:text-(--destructive) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Remove queued message" title="Remove"><XIcon size={13} /></button>
         {/snippet}
-        {#if prompt.queueId && (model || prompt.held)}
+        {#if prompt.queueId && (model || prompt.held) && !(caption && prompt.clientPromptId === lastPrompt?.clientPromptId)}
           <div class="mt-1 flex items-center justify-end gap-1.5 text-(--solus-text-tertiary)">
             {#if model}
               <ProviderMark mark={model.mark} size={11} />
@@ -167,8 +169,12 @@
     {/if}
 
     {#if caption}
-      <div class="mt-px flex items-center justify-end gap-1.5 text-(--muted-foreground)">
-        {#if caption.detail}
+      <div class="mt-1 flex items-center justify-end gap-1.5 text-(--muted-foreground)">
+        {#if captionModel}
+          <ProviderMark mark={captionModel.mark} size={11} />
+          <span class="truncate">{captionModel.label}</span>
+          <span class="opacity-45">·</span>
+        {:else if caption.detail}
           <ClockIcon size={12} class="shrink-0 opacity-70" aria-hidden="true" />
         {/if}
         <span class="font-medium">{caption.label}</span>

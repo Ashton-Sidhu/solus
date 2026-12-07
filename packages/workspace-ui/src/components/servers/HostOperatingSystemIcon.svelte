@@ -1,12 +1,10 @@
 <script lang="ts">
-  import {
-    Cloud as CloudIcon,
-    Earth as GlobeSimpleIcon,
-  } from "@lucide/svelte";
+  import { Earth as GlobeSimpleIcon } from "@lucide/svelte";
   import type { HostOperatingSystem } from "@solus/contracts/types";
   import AppleLogoIcon from "../ui/AppleLogoIcon.svelte";
   import LinuxLogoIcon from "../ui/LinuxLogoIcon.svelte";
   import WindowsLogoIcon from "../ui/WindowsLogoIcon.svelte";
+  import SolusMark from "./SolusMark.svelte";
 
   interface Props {
     os?: HostOperatingSystem;
@@ -26,7 +24,7 @@
 </script>
 
 {#if cloud}
-  <CloudIcon {size} class={className} aria-label={ariaLabel} />
+  <SolusMark {size} class={className} aria-label={ariaLabel} />
 {:else if os === "macos"}
   <AppleLogoIcon
     {size}

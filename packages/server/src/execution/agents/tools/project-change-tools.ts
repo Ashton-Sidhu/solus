@@ -177,7 +177,7 @@ async function createProject(call: PersonCall, input: CreateInput, context: Agen
 
 export const createProjectAgentTool: AgentTool<typeof createFields> = {
   name: 'create_project',
-  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn).',
+  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn). From a chat, move_checkout with that folder continues this chat in the project.',
   inputFields: createFields,
   strictInput: true,
   requiresApproval: true,

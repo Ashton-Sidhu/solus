@@ -8,6 +8,7 @@
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
+  import SolusMark from "../servers/SolusMark.svelte";
   import { Button } from "../ui/button";
   import { runHostReadinessAction } from "./lib/host-readiness-action";
 
@@ -74,16 +75,7 @@
 
 {#snippet hostIcon()}<HostOperatingSystemIcon {os} size={18} class="text-(--solus-text-secondary)" />{/snippet}
 
-{#snippet solusIcon()}
-  <svg viewBox="0 0 18 18" class="size-4.5">
-    <circle cx="9" cy="9" r="4.8" class="fill-[#b45a3c]" />
-    <g fill="none" stroke-width="1.7" stroke-linecap="round" class="stroke-[#d97757]">
-      <path d="M9,1 A8,8 0 0 1 17,9" />
-      <path d="M15.72,14.44 A8,8 0 0 1 6.44,16.68" />
-      <path d="M2.28,14.44 A8,8 0 0 1 1,6.44" />
-    </g>
-  </svg>
-{/snippet}
+{#snippet solusIcon()}<SolusMark size={18} />{/snippet}
 
 {#snippet hostAction()}
   {#if hostCopy.action && !isWaiting}

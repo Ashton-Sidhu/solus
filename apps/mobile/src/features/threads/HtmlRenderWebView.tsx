@@ -17,6 +17,7 @@ import { injectMcpAppCsp } from "@t3tools/shared/mcpApp";
 import { T, useGT } from "gt-react-native";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal, Platform, Pressable, View, type ColorValue } from "react-native";
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -139,6 +140,7 @@ export function HtmlRenderWebView(
   const [initialTheme] = useState(theme);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const contentOpacity = useSharedValue(0);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
   const [preview, setPreview] = useState<{ url: string | undefined; source: FilePreviewSource } | null>(null);
   const webView = useRef<WebView<object>>(null);
@@ -170,9 +172,14 @@ export function HtmlRenderWebView(
     }
     shownTheme.current = null;
     setLoaded(false);
+    contentOpacity.value = 0;
     setOverflow(NO_OVERFLOW);
     setGeneration((value) => value + 1);
   };
+  const webViewFadeStyle = useAnimatedStyle(() => ({
+    flex: 1,
+    opacity: contentOpacity.value,
+  }));
   const scrollable = !props.nested || overflow.x || overflow.y;
   if (props.nested && !previewsReady) return null;
   return (
@@ -187,64 +194,71 @@ export function HtmlRenderWebView(
             }
       }
     >
-      <WebView<object>
-        key={generation}
-        ref={webView}
-        source={source}
-        {...(props.html !== undefined && {
-          originWhitelist: ["*"],
-          allowFileAccess: false,
-          allowFileAccessFromFileURLs: false,
-          allowUniversalAccessFromFileURLs: false,
-          incognito: Platform.OS === "ios",
-        })}
-        accessibilityLabel={props.title}
-        style={{ flex: 1, backgroundColor: "transparent" }}
-        allowsInlineMediaPlayback
-        contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
-        bounces={!props.nested}
-        showsVerticalScrollIndicator={!props.nested}
-        showsHorizontalScrollIndicator={!props.nested}
-        scrollEnabled={scrollable}
-        decelerationRate={webViewDecelerationRate}
-        nestedScrollEnabled={props.nested && overflow.y}
-        overScrollMode={props.nested ? "never" : "always"}
-        onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false ||
-          withoutFragment(request.url) === withoutFragment(props.uri ?? "about:blank")
-        }
-        onOpenWindow={(event) => {
-          const url = event.nativeEvent.targetUrl;
-          if (/^https?:/i.test(url)) void openLink(url);
-        }}
-        onLoadEnd={() => {
-          setLoaded(true);
-          shownTheme.current = theme;
-          if (props.html !== undefined || theme !== initialTheme) postTheme(webView.current, theme);
-        }}
-        onError={props.onLoadError}
-        onHttpError={props.onLoadError}
-        onContentProcessDidTerminate={restart}
-        onRenderProcessGone={restart}
-        injectedJavaScript={
-          props.nested
-            ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
-            : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
-        }
-        onMessage={(event: WebViewMessageEvent) => {
-          const message = parseMessage(event.nativeEvent.data);
-          const image = imagePreviewSource(message, props.uri);
-          if (image) {
-            setPreview({ url: props.uri, source: image });
-            return;
+      <Animated.View style={webViewFadeStyle}>
+        <WebView<object>
+          key={generation}
+          ref={webView}
+          source={source}
+          {...(props.html !== undefined && {
+            originWhitelist: ["*"],
+            allowFileAccess: false,
+            allowFileAccessFromFileURLs: false,
+            allowUniversalAccessFromFileURLs: false,
+            incognito: Platform.OS === "ios",
+          })}
+          accessibilityLabel={props.title}
+          style={{ flex: 1, backgroundColor: "transparent" }}
+          allowsInlineMediaPlayback
+          contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
+          bounces={!props.nested}
+          showsVerticalScrollIndicator={!props.nested}
+          showsHorizontalScrollIndicator={!props.nested}
+          scrollEnabled={scrollable}
+          decelerationRate={webViewDecelerationRate}
+          nestedScrollEnabled={props.nested && overflow.y}
+          overScrollMode={props.nested ? "never" : "always"}
+          onShouldStartLoadWithRequest={(request) =>
+            request.isTopFrame === false ||
+            withoutFragment(request.url) === withoutFragment(props.uri ?? "about:blank")
           }
-          const next = props.nested ? readOverflowMessage(message) : null;
-          if (next) {
-            setOverflow(next);
-            if (next.height > 0) props.onHeight?.(clampHtmlRenderHeight(next.height));
+          onOpenWindow={(event) => {
+            const url = event.nativeEvent.targetUrl;
+            if (/^https?:/i.test(url)) void openLink(url);
+          }}
+          onLoadEnd={() => {
+            setLoaded(true);
+            contentOpacity.value = withTiming(1, {
+              duration: 160,
+              easing: Easing.out(Easing.cubic),
+              reduceMotion: ReduceMotion.System,
+            });
+            shownTheme.current = theme;
+            if (props.html !== undefined || theme !== initialTheme) postTheme(webView.current, theme);
+          }}
+          onError={props.onLoadError}
+          onHttpError={props.onLoadError}
+          onContentProcessDidTerminate={restart}
+          onRenderProcessGone={restart}
+          injectedJavaScript={
+            props.nested
+              ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+              : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
           }
-        }}
-      />
+          onMessage={(event: WebViewMessageEvent) => {
+            const message = parseMessage(event.nativeEvent.data);
+            const image = imagePreviewSource(message, props.uri);
+            if (image) {
+              setPreview({ url: props.uri, source: image });
+              return;
+            }
+            const next = props.nested ? readOverflowMessage(message) : null;
+            if (next) {
+              setOverflow(next);
+              if (next.height > 0) props.onHeight?.(clampHtmlRenderHeight(next.height));
+            }
+          }}
+        />
+      </Animated.View>
       <FilePreviewModal
         source={preview?.url === props.uri ? preview?.source ?? null : null}
         onRequestClose={() => setPreview(null)}
@@ -361,18 +375,39 @@ export function ThreadHtmlRender(props: {
   );
 }
 
+const MAX_MEASURED_INLINE_HEIGHTS = 64;
+const measuredInlineHeights = new Map<string, number>();
+
+function rememberInlineHeight(key: string, value: number) {
+  measuredInlineHeights.delete(key);
+  measuredInlineHeights.set(key, value);
+  if (measuredInlineHeights.size > MAX_MEASURED_INLINE_HEIGHTS) {
+    measuredInlineHeights.delete(measuredInlineHeights.keys().next().value!);
+  }
+}
+
 export function InlineHtmlRender({
   html,
   title,
   height: frameHeight,
+  initialHeight,
+  heightCacheKey,
 }: {
   readonly html: string;
   readonly title: string;
   readonly height?: number;
+  readonly initialHeight?: number;
+  readonly heightCacheKey?: string;
 }) {
   const gt = useGT();
-  const [height, setHeight] = useState(120);
+  const [height, setHeight] = useState(
+    () => (heightCacheKey ? measuredInlineHeights.get(heightCacheKey) : undefined) ?? initialHeight ?? 120,
+  );
   const [failed, setFailed] = useState(false);
+  const handleMeasuredHeight = (next: number) => {
+    if (heightCacheKey) rememberInlineHeight(heightCacheKey, next);
+    setHeight((current) => (Math.abs(current - next) <= 2 ? current : next));
+  };
   const page = (nested: boolean) =>
     failed ? (
       <Pressable
@@ -390,7 +425,7 @@ export function InlineHtmlRender({
         html={html}
         title={title}
         nested={nested}
-        onHeight={nested && frameHeight === undefined ? setHeight : undefined}
+        onHeight={nested && frameHeight === undefined ? handleMeasuredHeight : undefined}
         onLoadError={() => setFailed(true)}
       />
     );

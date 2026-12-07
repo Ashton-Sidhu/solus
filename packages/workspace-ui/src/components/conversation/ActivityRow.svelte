@@ -292,26 +292,6 @@
     animation-play-state: var(--visible-animation-state, running);
   }
 
-  :global(.activity-dots) {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-  :global(.activity-dots > span) {
-    width: 0.1875rem;
-    height: 0.1875rem;
-    border-radius: 9999px;
-    background: color-mix(in oklch, var(--foreground) 45%, transparent);
-    animation: activity-breathe 1.6s ease-in-out infinite;
-    animation-play-state: var(--visible-animation-state, running);
-  }
-  :global(.activity-dots > span:nth-child(2)) {
-    animation-delay: 0.22s;
-  }
-  :global(.activity-dots > span:nth-child(3)) {
-    animation-delay: 0.44s;
-  }
-
   @keyframes activity-shim {
     from {
       background-position: 0 0;
@@ -327,16 +307,6 @@
     }
   }
 
-  @keyframes activity-breathe {
-    0%,
-    100% {
-      opacity: 0.3;
-    }
-    50% {
-      opacity: 1;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     :global(.activity-shimmer) {
       animation: none;
@@ -346,10 +316,6 @@
     }
     :global(.activity-spinner) {
       animation: none;
-    }
-    :global(.activity-dots > span) {
-      animation: none;
-      opacity: 0.6;
     }
   }
 </style>

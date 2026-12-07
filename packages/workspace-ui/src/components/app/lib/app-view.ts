@@ -166,8 +166,9 @@ export function webhookRunText(webhook: Pick<AppWebhookView, 'run'>): string {
   return `Runs ${webhook.run}`
 }
 
-export function appDeleteConfirmText(name: string): string {
-  return `Delete the app "${name}"? Its data, its repository, its schedules, its secrets, and its webhooks are deleted. You cannot get them back.`
+export function appDeleteConfirmText(app: Pick<AppSummary, 'name' | 'project'>): string {
+  const folder = app.project ? ` Its project folder ${app.project} is removed from the host.` : ''
+  return `Delete the app "${app.name}"? Its data, its repository, its schedules, its secrets, and its webhooks are deleted.${folder} You cannot get them back.`
 }
 
 export const APP_SOURCE_TEXT = 'Ask an agent to change this app: it calls checkout_app, save_app, and deploy_app.'

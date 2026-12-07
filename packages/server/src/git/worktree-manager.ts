@@ -613,7 +613,8 @@ export async function discardChanges(
     const status = await runAsync('git', ['status', '--porcelain'], cwd)
     const discarded = status ? status.split('\n').filter(Boolean).length : 0
     if (discarded === 0) return { success: true, discarded: 0 }
-    await runAsync('git', ['reset', '--hard', 'HEAD'], cwd)
+    const headSha = await getHeadCommit(cwd)
+    await runAsync('git', headSha ? ['reset', '--hard', headSha] : ['read-tree', '--empty'], cwd)
     if (!(await cleanUntrackedFiles(cwd))) {
       return { success: false, discarded: 0, error: 'Some untracked files could not be removed.' }
     }

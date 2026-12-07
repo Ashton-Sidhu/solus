@@ -12,9 +12,10 @@
     rows: ProviderRow[];
     label: string;
     flush?: boolean;
+    inkActions?: boolean;
   }
 
-  let { rows, label, flush = false }: Props = $props();
+  let { rows, label, flush = false, inkActions = false }: Props = $props();
 </script>
 
 {#snippet actions(row: ProviderRow)}
@@ -68,7 +69,7 @@
     </Button>
   {/if}
   {#if row.state === "available"}
-    <Button size="sm" class="shrink-0" disabled={row.disabled} onclick={row.run}>
+    <Button size="sm" class={["shrink-0", inkActions && "bg-foreground font-semibold text-background hover:bg-foreground/88"]} disabled={row.disabled} onclick={row.run}>
       {row.actionLabel}
     </Button>
   {/if}

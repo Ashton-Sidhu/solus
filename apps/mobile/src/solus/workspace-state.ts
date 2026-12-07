@@ -18,6 +18,7 @@ export function solusWorkspaceState(
   stateOf: (hostId: string) => HostThreadsState,
   ready: boolean,
   loadError: string | null,
+  networkStatus: "online" | "offline" | "unknown" = "unknown",
 ): WorkspaceState {
   let hasSnapshot = false;
   let pending = false;
@@ -35,7 +36,7 @@ export function solusWorkspaceState(
     if (state.kind === "error") error ??= state.message;
   }
   return {
-    ...projectWorkspaceConnectionState({ isReady: ready, networkStatus: "unknown", environments }),
+    ...projectWorkspaceConnectionState({ isReady: ready, networkStatus, environments }),
     hasLoadedShellSnapshot: hasSnapshot,
     hasPendingShellSnapshot: pending,
     hasSyncingConnectedEnvironment: syncing,
