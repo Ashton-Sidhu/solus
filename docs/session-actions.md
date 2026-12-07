@@ -12,6 +12,8 @@ You can complete, reopen, archive, or restore a session when its host is offline
 
 On desktop and web, **Shared with you**, **Working**, **Snoozed**, and **Completed** can each open to about one third of the session sidebar. Scroll inside a section to see more rows. Pinned and active sessions use the main list.
 
+To change the order of pinned or active sessions on desktop and web, drag a row to a new place in its section. A line shows where it will go. You can also focus a row and press `Option+Up` or `Option+Down` (`Alt+Up` or `Alt+Down`). A drag still adds the session as a reference when you drop it on a prompt or beside the conversation. Active sessions keep your order while others work. A session that returns from **Working** goes to the top of the active list until you move it again. After a reload, it goes back to its saved place, or to its creation order if you never moved it. A new pin goes to the top of the pinned list. The order is saved for you on the session's host, so mobile shows the same order. To move a session, its host must be connected. In the project view, folders keep their own order, and only pinned sessions move.
+
 In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
 
 ## Switch providers during background work
@@ -52,7 +54,8 @@ has no diff.
 ## Move a session to another project
 
 Open the session menu or the command palette and choose **Move to project…**.
-Choose a folder on the session's host, or choose **Continue without project**
+Search by project name or folder path on the session's host. Select a result
+and choose **Move session**, browse with **Choose folder**, or choose **Continue without project**
 to give the session an empty chat folder. If the current folder disappeared,
 use the warning in the conversation to choose a replacement, continue without
 a project, or check the folder after you restore it.

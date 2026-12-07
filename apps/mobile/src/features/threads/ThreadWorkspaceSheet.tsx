@@ -1,14 +1,16 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { projectDestinationSearch } from "@solus/client-core/project-destination-search";
 import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import { Platform, Pressable, ScrollView, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { moveSessionWorkspace, useSessionWorkspace } from "../../solus/session-workspace";
 import { useProjects } from "../../state/entities";
@@ -51,11 +53,17 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const insets = useSafeAreaInsets();
   const state = useSessionWorkspace(environmentId, { sessionId: threadId });
   const workspace = state.data;
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<TextInputInstance>(null);
+  const matches = projectDestinationSearch(query);
+  const showNoProject = query.trim() === "";
   const projects = useProjects().filter((project) =>
     project.environmentId === environmentId && !project.isScratch && project.archivedAt == null &&
-    project.workspaceRoot !== workspace?.cwd,
+    project.workspaceRoot !== workspace?.cwd && matches(project.title, project.workspaceRoot),
   );
-  const [selection, setSelection] = useState<{ path: string | null } | null>(null);
+  const [chosen, setSelection] = useState<{ path: string | null } | null>(null);
+  const selection = (chosen?.path === null ? showNoProject : projects.some((project) => project.workspaceRoot === chosen?.path))
+    ? chosen : null;
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = gt(scratch ? "Continue without project" : recovery ? "Choose a replacement folder" : "Move to project");
@@ -88,6 +96,11 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
           <Text className="font-mono text-xs text-foreground-secondary">{workspace.cwd}</Text>
         </View>
       ) : null}
+      {!blocked && !scratch && !recovery ? (
+        <SearchField inputRef={inputRef} autoFocus={false} value={query} onChangeText={setQuery}
+          placeholder={gt("Search by project name or folder path")}
+          accessibilityLabel={gt("Search projects by name or folder path")} clearAccessibilityLabel={gt("Clear search")} />
+      ) : null}
       <WorkspaceActions
         workspace={workspace}
         recovery={recovery === true}
@@ -96,6 +109,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         moving={moving}
         selection={selection}
         projects={projects}
+        showNoProject={showNoProject}
         choose={setSelection}
         error={error ?? state.error}
         checking={state.isPending}
@@ -121,6 +135,7 @@ function WorkspaceActions(props: {
   blocked: boolean;
   moving: boolean;
   selection: { path: string | null } | null;
+  showNoProject: boolean;
   projects: readonly { title: string; workspaceRoot: string }[];
   choose: (selection: { path: string | null }) => void;
   error: string | null;
@@ -141,7 +156,7 @@ function WorkspaceActions(props: {
       ) : (
         <>
           {!props.scratch && !props.recovery ? (
-            <WorkspaceChoices projects={props.projects} selected={props.selection} disabled={props.moving} choose={props.choose} />
+            <WorkspaceChoices showNoProject={props.showNoProject} projects={props.projects} selected={props.selection} disabled={props.moving} choose={props.choose} />
           ) : null}
           {!props.scratch ? (
             <Button label={gt("Choose folder")} disabled={props.moving} onPress={props.onChooseFolder} />
@@ -156,17 +171,20 @@ function WorkspaceActions(props: {
   );
 }
 
-function WorkspaceChoices({ projects, selected, disabled, choose }: {
+function WorkspaceChoices({ projects, selected, disabled, choose, showNoProject }: {
+  showNoProject: boolean;
   projects: readonly { title: string; workspaceRoot: string }[];
   selected: { path: string | null } | null;
   disabled: boolean;
   choose: (destination: { path: string | null }) => void;
 }) {
   const gt = useGT();
-  const choices = projects.map((project) => ({ title: project.title, path: project.workspaceRoot }));
+  const choices: { title: string; path: string | null }[] = projects.map((project) => ({ title: project.title, path: project.workspaceRoot }));
+  if (showNoProject) choices.push({ title: gt("No project"), path: null });
   return (
     <View className="gap-2">
-      {[...choices, { title: gt("No project"), path: null }].map(({ title, path }) => (
+      {choices.length === 0 ? <Text accessibilityLiveRegion="polite">{gt("No matching projects")}</Text> : null}
+      {choices.map(({ title, path }) => (
         <Pressable key={path ?? "scratch"} accessibilityRole="radio"
           accessibilityState={{ checked: selected?.path === path }}
           disabled={disabled} onPress={() => choose({ path })}

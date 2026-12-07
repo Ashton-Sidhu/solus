@@ -413,7 +413,7 @@ export class SessionSync {
       projectRoot, sessionId, bundleFiles, baseSha: entry.baseSha,
       snapshots: captures.flatMap((capture) => capture.snapshots),
       branch: lastHead.branch, headSha: lastHead.sha, ownsWorktree: entry.ownsWorktree,
-      sessionPaths: entry.sessionPaths.sessionChangedFiles, checkpointTreeSha: checkpoint?.treeSha, signal, previousWorktree,
+      sessionPaths: entry.sessionPaths.sessionChangedFiles, checkpointTreeSha: checkpoint?.treeSha, checkpointIndexTreeSha: checkpoint?.indexTreeSha, signal, previousWorktree,
     })
   }
 

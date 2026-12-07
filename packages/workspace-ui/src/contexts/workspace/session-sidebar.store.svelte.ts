@@ -20,7 +20,7 @@ import {
   projectFilterChoices,
   resolveProjectFilter,
   sortSidebarRowsByCreation,
-  sortRowsByReturn,
+  sortRowsByOrderKey,
   sortSidebarSessions,
   sidebarLinkedIssue,
   sidebarStatusFor,
@@ -40,6 +40,7 @@ import { pickerProjectKeys } from '../../components/session/unified-picker/lib/p
 import { executionAttention } from '../../components/session/lib/sidebar-session-status'
 import { delegatedRows, nestedRowParents } from '../../components/session/lib/session-tree'
 import { SidebarReturnOrder } from '../../components/session/lib/sidebar-return-order'
+import { compareOrderKeys, orderKeyBetween } from '../../components/session/lib/sidebar-order-keys'
 import type { PinnedEntry, SidebarSection } from '../../components/session/lib/sidebar-list-items'
 import {
   attemptServerId,
@@ -474,16 +475,28 @@ export class SessionSidebarStore {
 
   private openRows: SidebarSession[] = $derived.by(() => {
     const parked = this.parkedSessionTabIds
-    this.returnOrder.observe(this.activeRows, Date.now())
+    this.returnOrder.observe(this.activeRows, Date.now(), (row) => this.storedOrderKey(this.sessionIdOfRow(row), 'activeOrderKey'))
     return this.inFilter(this.withoutNested(this.activeRows).filter((row) =>
       !row.tabIds.some((tabId) => parked.has(tabId)),
     ))
   })
 
-  sessionRows: SidebarSession[] = $derived(sortRowsByReturn(
+  sessionRows: SidebarSession[] = $derived(sortRowsByOrderKey(
     this.openRows.filter((row) => this.sectionOf(row) === 'sessions'),
-    (row) => this.returnOrder.returnedAt(row),
+    (row) => this.activeOrderKeyOf(row),
   ))
+
+  private storedOrderKey(sessionId: string | null, field: 'pinOrderKey' | 'activeOrderKey'): string | null {
+    return (sessionId ? sessionListStore.stateFor(sessionId)?.[field] : null) ?? null
+  }
+
+  activeOrderKeyOf(row: SidebarSession): string {
+    return this.returnOrder.sortKey(row, this.storedOrderKey(this.sessionIdOfRow(row), 'activeOrderKey'))
+  }
+
+  pinOrderKeyOf(pin: PinnedSession): string | null {
+    return this.storedOrderKey(pin.sessionId, 'pinOrderKey')
+  }
 
   workingRows: SidebarSession[] = $derived(this.openRows.filter((row) => this.sectionOf(row) === 'working'))
 
@@ -509,7 +522,9 @@ export class SessionSidebarStore {
       const pin = this.pinFor(this.sessionIdOfRow(row), row.serverId)
       if (pin) rowByPin.set(pin, row)
     }
-    return this.pinnedSessions.filter((pin) => this.isPinned(pin.sessionId, pin.serverId)).toSorted((a, b) => b.pinnedAt - a.pinnedAt).map((pin) => ({ pin, row: rowByPin.get(pin) ?? null }))
+    return this.pinnedSessions.filter((pin) => this.isPinned(pin.sessionId, pin.serverId))
+      .toSorted((a, b) => compareOrderKeys(this.pinOrderKeyOf(a), this.pinOrderKeyOf(b)) || b.pinnedAt - a.pinnedAt)
+      .map((pin) => ({ pin, row: rowByPin.get(pin) ?? null }))
   })
 
   pinnedRows: SidebarSession[] = $derived(this.pinnedEntries.flatMap((entry) => (entry.row ? [entry.row] : [])))
@@ -1333,6 +1348,17 @@ export class SessionSidebarStore {
       pinnedAt: Date.now(),
     })
     await this.loadPinnedSessions()
+    await this.placePinOnTop(sessionId, row.serverId)
+  }
+
+  private async placePinOnTop(sessionId: string, serverId: string): Promise<void> {
+    let firstKey: string | null = null
+    for (const { pin } of this.pinnedEntries) {
+      const key = pin.sessionId === sessionId ? null : this.pinOrderKeyOf(pin)
+      if (key !== null && (firstKey === null || key < firstKey)) firstKey = key
+    }
+    const orderKey = firstKey === null ? null : orderKeyBetween(null, firstKey)
+    if (orderKey) await sessionListStore.setListOrder({ serverId, sessionId }, { pinOrderKey: orderKey }).catch(() => {})
   }
 
   async togglePinnedSession(tabId: string): Promise<void> {
@@ -1355,6 +1381,7 @@ export class SessionSidebarStore {
     await serverConnections.apiFor(pinServerId).togglePinnedSession(pin)
     await this.loadPinnedSessions()
     if (existing) void this.offerUnpinUndo(pin, pinServerId)
+    else await this.placePinOnTop(session.id, pinServerId)
   }
 
   private async offerUnpinUndo(pin: PinnedSession, serverId: string): Promise<void> {

@@ -9,6 +9,7 @@
     Activity as ActivityIcon,
     Check as CheckIcon,
     FolderInput,
+    HardDrive,
     GitFork as GitForkIcon,
     GitFork as TreeStructureIcon,
     Server as HostIcon,
@@ -38,7 +39,8 @@
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
   import type { Issue } from "@solus/contracts/task-types";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
-  import { checkoutGit } from "../../contexts/workspace/run-location";
+  import { hostDiskDetails } from "@solus/client-core/host-disk-details";
+  import { checkoutGit, runHost } from "../../contexts/workspace/run-location";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import PullRequestsMenu from "./PullRequestsMenu.svelte";
   import IssuesMenu from "./IssuesMenu.svelte";
@@ -110,6 +112,7 @@
   );
   const unreadSessionId = $derived(sess?.id ?? sessionId);
   const unreadServerId = $derived(tabId ? session.serverIdFor(tabId) : serverId);
+  const diskHostId = $derived(runHost(sess?.run) ?? serverId);
   const splitTabId = $derived(session.chatSurfaceTabId);
   const isSplit = $derived(!!tabId && tabId === splitTabId);
   const canSplit = $derived(showSplit && (!!tabId || !!onOpenInSplit));
@@ -357,6 +360,24 @@
         <AtSignIcon />
         Reference in Prompt
       </ContextMenu.Item>
+    {/if}
+    {#if diskHostId}
+      <ContextMenu.Sub>
+        <ContextMenu.SubTrigger><HardDrive /> Disk usage</ContextMenu.SubTrigger>
+        <ContextMenu.SubContent class="max-h-96 max-w-[min(24rem,90vw)] overflow-y-auto">
+          {@const load = hosts.get(diskHostId).load}
+          {#if load.state === "loading"}
+            <p class="px-2 py-1 text-chrome-dense">Reading disk usage…</p>
+          {:else}
+            {#each hostDiskDetails(load.state === "ready" ? load.value : undefined) as row}
+              <div class="px-2 py-1 text-chrome-dense">
+                <p class="break-all font-medium">{row.label}</p>
+                <p class="text-muted-foreground tabular-nums">{row.value}</p>
+              </div>
+            {/each}
+          {/if}
+        </ContextMenu.SubContent>
+      </ContextMenu.Sub>
     {/if}
     {#if copyableSessionId}
       <ContextMenu.Item onSelect={copySessionId}>

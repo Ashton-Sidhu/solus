@@ -3,19 +3,33 @@ import { hostPathBaseName } from '@solus/contracts/host-path'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
 import { toasts } from './toasts'
-import { downloadSignedFile } from './signed-file-download'
+import { assetSignerFor } from './host-asset-signer'
+import { IMAGE_FILE_EXTENSIONS, mimeTypeFor } from '@solus/contracts/media-types'
+import { downloadSignedFile, readFileBytes } from './signed-file-download'
 
-interface FileDragSource {
-  serverId: string
-  path: string
-  name?: string
-  ctx?: IpcContext
-}
+type FileDragSource =
+  | ({ serverId: string; ctx?: IpcContext; name?: string } & ({ path: string } | { assetId: string }))
+  | { imageUrl: string; name?: string }
 
 async function prepare(source: FileDragSource, signal: AbortSignal): Promise<string | null> {
-  const { serverId, path, ctx } = source
-  const name = source.name || hostPathBaseName(path) || 'attachment'
-  const { relativeUrl } = await serverConnections.apiFor(serverId).assetCreateUrl(ctx, { path, name, download: true })
+  if ('imageUrl' in source) {
+    if (!/^(?:data:image\/|blob:|https?:\/\/)/i.test(source.imageUrl)) throw new Error('The image source is unavailable.')
+    const response = await fetch(source.imageUrl, { signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })
+    const mime = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
+    if (!mime?.startsWith('image/')) {
+      await response.body?.cancel()
+      throw new Error('The source did not return an image.')
+    }
+    const extension = IMAGE_FILE_EXTENSIONS.find(ext => mimeTypeFor('image.' + ext) === mime)
+    const base = source.name || 'image'
+    const name = extension && mimeTypeFor(base) !== mime ? `${base}.${extension}` : base
+    return await localApi.prepareFileDrag?.(name, await readFileBytes(response, signal)) ?? null
+  }
+  const { serverId, ctx } = source
+  const name = source.name || ('path' in source ? hostPathBaseName(source.path) : source.assetId) || 'attachment'
+  const api = await assetSignerFor(serverId, serverConnections.apiFor(serverId))
+  const request = 'path' in source ? { path: source.path, name, download: true } : { assetId: source.assetId, name }
+  const { relativeUrl } = await api.assetCreateUrl(ctx, request)
   const origin = serverConnections.httpOriginFor(serverId)
   return await localApi.prepareFileDrag?.(name, await downloadSignedFile(relativeUrl, origin, signal)) ?? null
 }

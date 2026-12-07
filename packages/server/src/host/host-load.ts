@@ -12,9 +12,10 @@ import {
   type HostMemoryReading,
 } from '@solus/contracts/host-resources'
 import { cpuUtilizationBetween, readAvailableMemory, readCpuCounters, readDiskSpace, type CpuCounters } from './host-resources'
-
+import { readMountedDisks } from './mounted-disks'
 
 export interface HostLoadSample {
+  mountedDisks?: HostLoad['mountedDisks']
   memoryFull: number | null
   darwinMemoryLevel: number | null
   cpuSome: number | null
@@ -165,14 +166,16 @@ async function readMemory(): Promise<HostMemorySample> {
 
 async function sampleHostLoad(): Promise<Omit<HostLoadSample, 'cpuCount' | 'cpuUtilization'>> {
   const linux = process.platform === 'linux'
-  const [memoryPsi, cpuPsi, darwinMemoryLevel, disk] = await Promise.all([
+  const [memoryPsi, cpuPsi, darwinMemoryLevel, disk, mountedDisks] = await Promise.all([
     linux ? readFile('/proc/pressure/memory', 'utf8').catch(() => '') : '',
     linux ? readFile('/proc/pressure/cpu', 'utf8').catch(() => '') : '',
     process.platform === 'darwin' ? sysctlMemoryLevel() : null,
     readDiskSpace(),
+    readMountedDisks(),
   ])
   const load = loadavg()[0]
   return {
+    mountedDisks,
     memoryFull: psiValue(memoryPsi, 'full', 'avg10'),
     darwinMemoryLevel,
     cpuSome: psiValue(cpuPsi, 'some', 'avg60'),
@@ -251,8 +254,14 @@ export class HostLoadWatch {
       diskAvailableBytes: this.severe.has('disk') && sample.diskAvailableBytes !== null
         ? roundCoarsely(sample.diskAvailableBytes)
         : null,
+      mountedDisks: sample.mountedDisks,
+      dataDisk: sample.diskTotalBytes !== null && sample.diskAvailableBytes !== null
+        ? { totalBytes: sample.diskTotalBytes, availableBytes: sample.diskAvailableBytes }
+        : undefined,
       readings: loadReadings(this.severe, sample, memory, this.load.readings),
     }
+    if (next.dataDisk && next.mountedDisks === this.load.mountedDisks &&
+      this.load.dataDisk?.totalBytes === next.dataDisk.totalBytes) next.dataDisk = this.load.dataDisk
     const changed = JSON.stringify(next) !== JSON.stringify(this.load)
     this.load = next
     if (changed && this.watchers.size > 0) this.deps.publish([...this.watchers], next)

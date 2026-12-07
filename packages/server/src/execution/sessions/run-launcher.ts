@@ -157,20 +157,37 @@ export class RunLauncher {
     }
   }
 
+  private async hasActiveNativeGoal(backend: AgentBackend, threadId: string, request: SessionRunRequest): Promise<boolean> {
+    if (!backend.getThreadGoal && backend.id !== 'antigravity') return false
+    try {
+      const goal = await withActorScope(request.actor ?? HOST_ACTOR, () => this.rt.history.getThreadGoal(backend.id, threadId))
+      return goal?.status === 'active' && goal.threadId === threadId
+    } catch (error) {
+      log.debug('pr_watch_goal_read_failed', { sessionId: request.sessionId, error: String(error) })
+      return false
+    }
+  }
+
   async steerActiveTurn(
     request: SessionRunRequest,
     agentSessionId: string,
     session: BackendSession,
+    goalTurn?: Turn,
   ): Promise<SessionRunLifecycle | null> {
     if (!this.rt.sharesRunSeat(request.sessionId, request.actor)) return null
     const backend = this.rt.backendFor(session.backendId)
+    if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
     const activeMode = session.runInput?.permissionMode
     if (activeMode) enforce(hostPolicies().forWork(await organizationOfSession(session.sessionId)).runDenial({ mode: activeMode, provider: session.backendId }))
-    const handle = await backend.steerSession(agentSessionId, {
+    const input = {
       prompt: await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory),
       imageAttachments: await resolvePromptImages(request.options),
       fileAttachments: await resolvePromptFiles(request.options),
-    })
+    }
+    if (goalTurn && (this.rt.turns.stoppable(request.sessionId) !== goalTurn || goalTurn.wasStopped || goalTurn.isSettled
+      || this.rt.activeSessions.get(request.sessionId) !== session || session.status !== 'running' || session.agentSessionId !== agentSessionId
+      || !this.rt.sharesRunSeat(request.sessionId, request.actor))) return null
+    const handle = await backend.steerSession(agentSessionId, input)
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
     const steeredIds = request.exchangeIds?.splice(0) ?? []

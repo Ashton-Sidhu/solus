@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fileDrag } from "../../lib/file-drag";
   import PreviewImageAttachButton from "../files/PreviewImageAttachButton.svelte";
   import { tick } from "svelte";
   import {
@@ -88,6 +89,17 @@
   let brokenSrc = $state<string | null>(null);
   const isMissing = $derived((!!hostPath && image.hasFailed) || (src !== null && src === brokenSrc));
   const fileName = $derived(markdownImageFileName(href, path, assetId));
+
+  function dragSource() {
+    if (hostRequest) {
+      const { serverId, ctx } = hostRequest;
+      if (assetId) return { serverId, ctx, assetId };
+      if (path) return { serverId, ctx, path };
+    }
+    return src && /^(?:data:image\/|blob:|https?:\/\/)/i.test(src)
+      ? { imageUrl: src, name: /^(?:data:|blob:)/i.test(src) ? undefined : fileName ?? undefined }
+      : null;
+  }
 </script>
 
 {#if isVideo}
@@ -119,6 +131,7 @@
     onclick={expand}
   >
     <img
+      use:fileDrag={dragSource}
       {src}
       {title}
       alt={text}
@@ -156,6 +169,7 @@
         onclick={toggleZoom}
       >
         <img
+          use:fileDrag={dragSource}
           {src}
           alt={text}
           onload={measureFit}
@@ -167,5 +181,5 @@
     {/if}
   </dialog>
 {:else if src}
-  <img {src} {title} alt={text} loading="lazy" onerror={() => (brokenSrc = src)} class="block h-auto max-w-full" />
+  <img use:fileDrag={dragSource} {src} {title} alt={text} loading="lazy" onerror={() => (brokenSrc = src)} class="block h-auto max-w-full" />
 {/if}

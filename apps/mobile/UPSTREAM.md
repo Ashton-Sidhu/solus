@@ -6,6 +6,8 @@ This workspace contains the T3 mobile app, its workspace dependencies, native in
 
 Make Solus mobile changes here. See `AGENTS.md` for the frontend and backend integration rules. Installation and tests use the source in this repository.
 
+Completed tools in failed and usage-limited turns use the existing turn and tool group controls. The final reply and error stay visible when the turn is collapsed. [T3 Code #49837](https://github.com/pingdotgg/t3code/pull/49837)
+
 Solus adds **Send and open next session** to the native Send button's long-press
 menu on phones and tablets. The list order and end-of-list behavior follow
 [T3 Code #49032](https://github.com/pingdotgg/t3code/pull/49032). Navigation
@@ -1647,6 +1649,10 @@ picker that adds a project, fixed to the session's host. The Solus host checks
 the folder and moves only the session. A missing project folder therefore
 offers **Choose a replacement folder** in place of the upstream action that
 repoints the whole project.
+
+The native move sheet also has the project name and folder path search from
+[T3 web #50363](https://github.com/pingdotgg/t3code/pull/50363). The maintainer
+approved this addition for phone and tablet.
 
 ## Cards of another person's turn
 

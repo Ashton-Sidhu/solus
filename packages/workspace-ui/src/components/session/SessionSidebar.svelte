@@ -62,6 +62,8 @@
   import { sharesStore } from "../../contexts/sharing/shares.store.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import { writeSessionDrag } from "../../lib/session-drag";
+  import { SidebarRowReorder } from "./lib/sidebar-row-reorder.svelte";
+  import { moveSidebarRow } from "./lib/sidebar-row-move";
   import {
     referencesForRows,
     type SessionReferenceSources,
@@ -261,6 +263,7 @@
     isCompletedOpen: isCompletedShelfExpanded,
     shelfRevealRowId: sidebarStore.shelfRevealRowId,
   });
+  const rowReorder = new SidebarRowReorder();
   const rowLayout = $derived(sidebarRowLayoutOf(theme.sidebarRowLayout));
   const hoverActions = $derived(sidebarRowActionsOf(theme.sidebarRowActions));
   const listShared: SidebarListShared = $derived({
@@ -276,6 +279,8 @@
     onToggleSection: toggleSection,
     onCloseRow: closeRowByKey,
     onNestedOpenChange: setNestedOpenByKey,
+    rowReorder,
+    onMoveRow: (move) => void moveSidebarRow(sidebarStore, move.section, move.rowKey, move.destination),
   });
   const selectedTaskIds = new SvelteSet<string>();
   let selectionAnchorId = $state<string | null>(null);
@@ -541,7 +546,11 @@
   }
 
   function dragRow(event: DragEvent, task: SidebarSession) {
-    dragSessions(event, referencesForRows(referenceSources, selectedTaskIds.has(task.id) ? selectedTasks() : [task]));
+    const rows = selectedTaskIds.has(task.id) ? selectedTasks() : [task];
+    dragSessions(event, referencesForRows(referenceSources, rows));
+    const reorderData = event.defaultPrevented || rows.length !== 1 ? null : event.dataTransfer;
+    if (reorderData) reorderData.effectAllowed = "all";
+    rowReorder.begin(reorderData ? task.key : null);
   }
 
   function dragDraft(event: DragEvent, draft: DraftRowModel) {

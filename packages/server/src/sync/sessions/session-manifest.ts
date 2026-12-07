@@ -77,6 +77,7 @@ const checkpointCodeSchema = z.object({
   repository: z.string(),
   head: z.object({ sha: z.string().nullable(), branch: z.string().nullable() }),
   treeSha: z.string(),
+  indexTreeSha: z.string().optional(),
   commit: z.string(),
   bundle: codeBundleSchema.nullable(),
 })

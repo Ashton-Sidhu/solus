@@ -14,7 +14,7 @@ import { getDb, withTx } from '../../db'
 import { runAsync } from '../../git/exec'
 import { resolveRepoRoot, resolveRepositoryKey } from '../../git/git-helpers'
 import { checkpointCommit, writeCheckpointCodeBundle, writeTurnCodeBundle, type TurnCodeBundle } from '../../git/session-code-bundle'
-import { getSessionBaseSha, getSessionPaths, listTurnSnapshots, snapshotLiveTree } from '../../git/session-snapshots'
+import { getSessionBaseSha, getSessionPaths, listTurnSnapshots, snapshotIndexTree, snapshotLiveTree } from '../../git/session-snapshots'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import { captureActingScope, withActingScope, withUserScope } from '../../connection-credentials/acting-scope'
@@ -563,16 +563,19 @@ async function checkpointCode(manifest: SessionManifest, facts: RepositoryFacts,
   const baseSha = getSessionBaseSha(facts.repoRoot, sessionId)
   if (!baseSha) return null
   const treeSha = await snapshotLiveTree(facts.workTree, facts.repoRoot)
+  const indexTreeSha = await snapshotIndexTree(facts.workTree, facts.repoRoot)
   const kept = checkpointIsNewer(manifest) ? manifest.checkpoint!.code.find((code) => code.repository === facts.name) : undefined
   const earlier = manifest.turns.flatMap((turn) => turn.code.filter((code) => code.repository === facts.name))
   const lastSnapshot = earlier.flatMap((code) => code.snapshots).at(-1)
   const lastTree = kept?.treeSha ?? lastSnapshot?.toTreeSha ?? await runAsync('git', ['rev-parse', `${baseSha}^{tree}`], facts.repoRoot)
   const lastHead = kept?.head.sha ?? lastHeadOf(manifest, facts.name)?.sha ?? baseSha
-  if (treeSha === lastTree && facts.headSha === lastHead) return null
+  if (treeSha === lastTree && facts.headSha === lastHead && (!indexTreeSha ||
+    indexTreeSha === (kept?.indexTreeSha ?? await runAsync('git', ['rev-parse', `${lastHead}^{tree}`], facts.repoRoot).catch(() => null)))) return null
   await describeRepository(manifest, facts, baseSha)
   const commit = await checkpointCommit(facts.repoRoot, sessionId, treeSha, lastSnapshot?.sha ?? baseSha, at)
-  const bundle = await writeCheckpointCodeBundle(facts.repoRoot, { sessionId, commit, headSha: facts.headSha, carried: carriedOf(earlier) }, bundleFile)
-  return { repository: facts.name, head: { sha: facts.headSha, branch: facts.branch }, treeSha, commit, bundle: await storedBundle(bundle, bundleFile, store) }
+  const indexCommit = indexTreeSha ? await checkpointCommit(facts.repoRoot, sessionId, indexTreeSha, commit, at) : undefined
+  const bundle = await writeCheckpointCodeBundle(facts.repoRoot, { sessionId, commit, indexCommit, headSha: facts.headSha, carried: carriedOf(earlier) }, bundleFile)
+  return { repository: facts.name, head: { sha: facts.headSha, branch: facts.branch }, treeSha, indexTreeSha, commit, bundle: await storedBundle(bundle, bundleFile, store) }
 }
 
 function turnCommits(message: string, entries: GitFileEntry[], manifest: SessionManifest, manifestBefore: string | null): Omit<TurnCommit, 'expectedHead'> {

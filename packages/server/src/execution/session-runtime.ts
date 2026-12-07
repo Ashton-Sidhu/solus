@@ -544,9 +544,12 @@ export class SessionRuntime extends EventEmitter {
 
         const hasQueuedForSession = queued.length > 0
         if (isSessionBusyStatus(session.status)) {
-          if (request.options.delivery !== 'queue' && !isOtherProvider) {
+          const goalTurn = request.options.promptSource === 'agent' && request.options.via === 'pull-request-watch'
+            && request.options.delivery === 'queue' && turn?.phase.phase === 'running' && !turn.wasStopped
+            ? turn : undefined
+          if ((request.options.delivery !== 'queue' || goalTurn) && !isOtherProvider) {
             const steered = session.agentSessionId && isSteerableStatus(session.status)
-              ? await this.launcher.steerActiveTurn(request, session.agentSessionId, session)
+              ? await this.launcher.steerActiveTurn(request, session.agentSessionId, session, goalTurn)
               : null
             if (steered) return steered
             const currentSession = this.activeSessions.get(sessionId)

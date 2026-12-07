@@ -54,6 +54,7 @@ export async function writeTurnCodeBundle(repoRoot: string, state: TurnCodeState
 export interface CheckpointCodeState {
   sessionId: string
   commit: string
+  indexCommit?: string
   headSha: string | null
   carried: string[]
 }
@@ -66,6 +67,7 @@ export async function checkpointCommit(repoRoot: string, sessionId: string, tree
 
 export async function writeCheckpointCodeBundle(repoRoot: string, state: CheckpointCodeState, outFile: string): Promise<TurnCodeBundle> {
   const refs = new Map([[bundleRef(state.sessionId, 'checkpoint'), state.commit]])
+  if (state.indexCommit) refs.set(bundleRef(state.sessionId, 'checkpoint-index'), state.indexCommit)
   if (state.headSha) refs.set(bundleRef(state.sessionId, 'head'), state.headSha)
   return writeCodeBundle(repoRoot, refs, state.carried, outFile)
 }

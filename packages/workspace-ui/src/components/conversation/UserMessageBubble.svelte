@@ -204,6 +204,9 @@
     return !isPending && !!session && !!videoAttachmentPath(attachment);
   }
   function dragSource(attachment: NonNullable<Message['attachments']>[number]) {
+    if (!isPending && attachment.type === "image" && attachment.dataUrl && !attachment.hostPath) {
+      return { imageUrl: attachment.dataUrl, name: attachment.name || undefined };
+    }
     const path = videoAttachmentPath(attachment);
     return canDownload(attachment) && path
       ? { serverId: imageHost(attachment), path, name: attachmentDownloadName(attachment), ctx: session?.ctxFor(attachmentTabId) }
@@ -360,6 +363,7 @@
               class="block size-full cursor-zoom-in"
             >
               <img
+                use:fileDrag={() => dragSource(a)}
                 {src}
                 alt={a.name}
                 decoding="async"

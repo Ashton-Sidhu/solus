@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { z } from 'zod'
-import { EMPTY_SESSION_VIEW, settleFor, type SessionState, type SessionView } from '@solus/contracts/session-state'
+import { EMPTY_SESSION_VIEW, settleFor, type SessionChange, type SessionState, type SessionView } from '@solus/contracts/session-state'
 import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordStatus } from '@solus/contracts/types'
 import type { ResourceRole } from '@solus/contracts/sharing'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -425,7 +425,7 @@ export class SessionListStore {
     const view = serverId ? this.withQueued(serverId, sessionId, homeView) : homeView
     if (view?.archivedAt == null) this.archivedHomes.delete(sessionId)
     else if (serverId) this.archivedHomes.set(sessionId, serverId)
-    if (view && (view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
+    if (view && (view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null || view.pinOrderKey || view.activeOrderKey)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
     else this.viewsBySession.delete(sessionId)
   }
 
@@ -542,6 +542,20 @@ export class SessionListStore {
     this.watchHost(serverId)
     const { view } = await serverConnections.apiFor(serverId).sessionUpdate(target.sessionId, { snoozedUntil: until, snoozeNote: note })
     if (view) this.applyView(serverId, target.sessionId, view)
+  }
+
+  async setListOrder(target: SessionListTarget, change: Pick<SessionChange, 'pinOrderKey' | 'activeOrderKey'>): Promise<void> {
+    const serverId = this.homeFor(target)
+    this.watchHost(serverId)
+    const previousView = this.viewsBySession.get(target.sessionId)
+    this.writeView(target.sessionId, { ...(previousView ?? EMPTY_SESSION_VIEW), ...change }, serverId)
+    try {
+      const { view } = await serverConnections.apiFor(serverId).sessionUpdate(target.sessionId, change)
+      if (view) this.applyView(serverId, target.sessionId, view)
+    } catch (error) {
+      this.writeView(target.sessionId, previousView, serverId)
+      throw error
+    }
   }
 
   async setArchived(target: SessionListTarget, isArchived: boolean): Promise<ListChangeDelivery> {

@@ -214,6 +214,19 @@ export async function snapshotLiveTree(workTree: string, repoRoot: string): Prom
   return writeTreeForPaths(workTree, repoRoot, head, dirtyPaths)
 }
 
+export async function snapshotIndexTree(workTree: string, repoRoot: string): Promise<string | undefined> {
+  ensureSolusDirs(repoRoot)
+  const indexPath = tmpIndexPath(repoRoot)
+  try {
+    await copyFile(resolve(workTree, await runAsync('git', ['rev-parse', '--git-path', 'index'], workTree)), indexPath)
+    return await runAsync('git', ['write-tree'], workTree, { env: { GIT_INDEX_FILE: indexPath } })
+  } catch {
+    return undefined
+  } finally {
+    try { unlinkSync(indexPath) } catch {  }
+  }
+}
+
 export async function writeRestoredSessionSnapshots(
   repoRoot: string, sessionId: string, baseSha: string, turns: TurnSnapshot[], sessionPaths: string[], latestTreeSha: string,
 ): Promise<void> {

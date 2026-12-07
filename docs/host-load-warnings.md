@@ -107,3 +107,18 @@ and a tick on the bar marks where the cause becomes severe
   clears" is always offered.
 - T3 Code shows one combined notice for all machines. Solus shows a notice for
   each host.
+
+## Disk usage in session details
+
+On desktop and web, open **Disk usage** in the session menu. It shows used,
+total, and free space for the session host and each reported local disk.
+The Solus data disk has a separate row. It can share space with a listed disk.
+Only the data disk controls the low-space warning.
+
+The host checks mounted disks at most once a minute while a client watches.
+Discovery has a two-second deadline, a 128 KiB output limit, and a 64-disk
+limit. If discovery stops early, the client labels the sum as partial.
+If discovery fails, the data disk can still have a reading. Older hosts can
+supply that reading during a low-space warning.
+
+See [T3 Code #49104](https://github.com/pingdotgg/t3code/pull/49104).

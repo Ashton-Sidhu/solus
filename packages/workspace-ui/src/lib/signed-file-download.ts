@@ -15,6 +15,10 @@ export function signedFileUrl(relativeUrl: string, origin: string): URL {
 
 export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal): Promise<ArrayBuffer> {
   const response = await fetch(signedFileUrl(relativeUrl, origin), { signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  return readFileBytes(response, signal)
+}
+
+export async function readFileBytes(response: Response, signal: AbortSignal): Promise<ArrayBuffer> {
   if (response.status !== 200 || !response.body) {
     void response.body?.cancel().catch(() => {})
     throw new Error('The host could not send this file.')

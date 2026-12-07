@@ -5,7 +5,7 @@ import { join } from 'path'
 import type { GitCheckout, TurnSnapshot } from '@solus/contracts/types'
 import { runAsync } from './exec'
 import { createRestoredSessionWorktree, getWorkingBranch, listProjectWorktrees } from './worktree-manager'
-import { snapshotLiveTree, writeRestoredSessionSnapshots } from './session-snapshots'
+import { snapshotIndexTree, snapshotLiveTree, writeRestoredSessionSnapshots } from './session-snapshots'
 
 export type CodeRestoreStep = 'fetch' | 'worktree' | 'restore' | 'check'
 
@@ -27,6 +27,7 @@ export interface RestoreSessionCodeInput {
   ownsWorktree: boolean
   sessionPaths: string[]
   checkpointTreeSha?: string
+  checkpointIndexTreeSha?: string
   previousWorktree?: { path: string; treeSha: string }
   signal?: AbortSignal
   onProgress?: (step: CodeRestoreStep) => void
@@ -40,12 +41,27 @@ export interface RestoredSessionCode {
   reusedWorktree: boolean
 }
 
-async function applyTree(worktreePath: string, headSha: string, treeSha: string, patchFile: string, signal?: AbortSignal): Promise<void> {
+async function applyTree(worktreePath: string, headSha: string, treeSha: string, indexTreeSha: string | undefined, patchFile: string, signal?: AbortSignal): Promise<void> {
   await runAsync('git', ['reset', '--hard', headSha], worktreePath, { signal })
   await runAsync('git', ['clean', '-fd'], worktreePath, { signal })
-  if (await runAsync('git', ['rev-parse', `${headSha}^{tree}`], worktreePath, { signal }) === treeSha) return
-  await runAsync('git', ['diff', '--binary', `--output=${patchFile}`, headSha, treeSha], worktreePath, { signal })
-  await runAsync('git', ['apply', patchFile], worktreePath, { signal })
+  if (await runAsync('git', ['rev-parse', `${headSha}^{tree}`], worktreePath, { signal }) !== treeSha) {
+    await runAsync('git', ['diff', '--binary', `--output=${patchFile}`, headSha, treeSha], worktreePath, { signal })
+    await runAsync('git', ['apply', patchFile], worktreePath, { signal })
+  }
+  if (!indexTreeSha) return
+  await runAsync('git', ['read-tree', indexTreeSha], worktreePath, { signal })
+  await runAsync('git', ['update-index', '-q', '--refresh'], worktreePath, { signal }).catch(() => {})
+}
+
+async function treeWithSessionPaths(projectRoot: string, startTree: string, sourceTree: string, paths: string[], indexFile: string, signal?: AbortSignal): Promise<string> {
+  const env = { GIT_INDEX_FILE: indexFile }
+  await runAsync('git', ['read-tree', startTree], projectRoot, { env, signal })
+  for (const path of paths) {
+    await runAsync('git', ['restore', '--source', sourceTree, '--staged', '--', path], projectRoot, { env, signal }).catch(async () => {
+      await runAsync('git', ['rm', '--cached', '--ignore-unmatch', '--', path], projectRoot, { env, signal })
+    })
+  }
+  return runAsync('git', ['write-tree'], projectRoot, { env, signal })
 }
 
 
@@ -61,6 +77,7 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
   let madeWorktree = false
   let previousHead: string | undefined
   let previousTree: string | undefined
+  let previousIndexTree: string | undefined
   let fetchedBundles = 0
   try {
     input.onProgress?.('fetch')
@@ -88,6 +105,10 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
         throw new CodeRestoreError('missing-prerequisite', `Code restore needs commit absent from this host: ${sha}`)
       }
     }
+    const indexTree = input.checkpointIndexTreeSha
+    if (indexTree && !(await runAsync('git', ['cat-file', '-e', `${indexTree}^{tree}`], projectRoot, { signal }).then(() => true, () => false))) {
+      throw new CodeRestoreError('missing-prerequisite', `Code restore needs staged tree absent from this host: ${indexTree}`)
+    }
     input.onProgress?.('worktree')
     const prior = input.previousWorktree
     const desiredBranch = await getWorkingBranch(projectRoot) === input.branch ? `solus/session-${sessionId}` : input.branch
@@ -97,6 +118,7 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
       await getWorkingBranch(prior.path) === desiredBranch) {
       previousHead = await runAsync('git', ['rev-parse', 'HEAD'], prior.path, { signal })
       previousTree = prior.treeSha
+      previousIndexTree = await snapshotIndexTree(prior.path, projectRoot)
       checkout = { repoRoot: projectRoot, branch: desiredBranch, targetBranch: desiredBranch, worktreePath: prior.path }
     } else {
       checkout = await createRestoredSessionWorktree(projectRoot, sessionId, input.branch, input.headSha, prior?.path, signal)
@@ -106,30 +128,28 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     const worktreePath = checkout.worktreePath!
     const lastTree = input.checkpointTreeSha ?? input.snapshots.at(-1)?.toTreeSha ?? await runAsync('git', ['rev-parse', `${input.baseSha}^{tree}`], projectRoot, { signal })
     let targetTree = lastTree
+    let targetIndexTree = indexTree
     if (!input.ownsWorktree) {
-      const indexFile = join(scratch, 'index')
-      const env = { GIT_INDEX_FILE: indexFile }
-      await runAsync('git', ['read-tree', input.baseSha], projectRoot, { env, signal })
       for (const path of input.sessionPaths) {
         if (!path || path.startsWith('/') || path.split('/').includes('..')) throw new CodeRestoreError('invalid-input', `Invalid session path: ${path}`)
-        await runAsync('git', ['restore', '--source', lastTree, '--staged', '--', path], projectRoot, { env, signal }).catch(async () => {
-          await runAsync('git', ['rm', '--cached', '--ignore-unmatch', '--', path], projectRoot, { env, signal })
-        })
       }
-      targetTree = await runAsync('git', ['write-tree'], projectRoot, { env, signal })
+      targetTree = await treeWithSessionPaths(projectRoot, input.baseSha, lastTree, input.sessionPaths, join(scratch, 'index'), signal)
+      if (indexTree) targetIndexTree = await treeWithSessionPaths(projectRoot, input.headSha, indexTree, input.sessionPaths, join(scratch, 'staged-index'), signal)
     }
     input.onProgress?.('restore')
-    await applyTree(worktreePath, input.headSha, targetTree, join(scratch, 'restore.patch'), signal)
+    await applyTree(worktreePath, input.headSha, targetTree, targetIndexTree, join(scratch, 'restore.patch'), signal)
     input.onProgress?.('check')
     const treeSha = await snapshotLiveTree(worktreePath, projectRoot)
     if (treeSha !== targetTree) throw new CodeRestoreError('tree-mismatch', `Restored tree ${treeSha} differs from expected tree ${targetTree}`)
+    const restoredIndexTree = targetIndexTree ? await snapshotIndexTree(worktreePath, projectRoot) : undefined
+    if (restoredIndexTree !== targetIndexTree) throw new CodeRestoreError('tree-mismatch', `Restored staged tree ${restoredIndexTree} differs from expected tree ${targetIndexTree}`)
     signal?.throwIfAborted()
     await writeRestoredSessionSnapshots(projectRoot, sessionId, input.baseSha, input.snapshots, input.sessionPaths, targetTree)
     return { worktreePath, checkout, treeSha, fetchedBundles, reusedWorktree: !madeWorktree }
   } catch (error) {
     if (madeWorktree && checkout?.worktreePath) await runAsync('git', ['worktree', 'remove', '--force', checkout.worktreePath], projectRoot).catch(() => {})
     if (!madeWorktree && checkout?.worktreePath && previousHead && previousTree) {
-      await applyTree(checkout.worktreePath, previousHead, previousTree, join(scratch, 'rollback.patch')).catch(() => {})
+      await applyTree(checkout.worktreePath, previousHead, previousTree, previousIndexTree, join(scratch, 'rollback.patch')).catch(() => {})
     }
     throw error
   } finally {

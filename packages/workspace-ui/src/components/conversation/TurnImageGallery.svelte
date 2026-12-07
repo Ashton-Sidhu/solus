@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Message } from "@solus/contracts/types";
   import * as Carousel from "../ui/carousel";
-  import type { CarouselAPI } from "../ui/carousel/context";
+  import type { CarouselAPI, CarouselOptions } from "../ui/carousel/context";
   import TurnImages from "./TurnImages.svelte";
   import { galleryHrefs, hasGallerySlides } from "./lib/turn-images";
 
@@ -9,7 +9,11 @@
   let api = $state<CarouselAPI>();
   let count = $state(0);
   const snapshots = $derived(messages.flatMap((message) => message.browserSnapshot ? [message.browserSnapshot] : []));
-  const options = { align: "start" as const, slidesToScroll: "auto" as const };
+  const options: CarouselOptions = {
+    align: "start",
+    slidesToScroll: "auto",
+    watchDrag: (_, event) => !(event instanceof MouseEvent && event.target instanceof HTMLImageElement && event.target.getAttribute("draggable") === "true"),
+  };
   const hasSlides = $derived(hasGallerySlides(messages));
 
   $effect(() => {

@@ -4,6 +4,7 @@
   import type { DraftRow as DraftRowModel } from "./lib/draft-list";
   import type { SidebarSection } from "./lib/sidebar-list-items";
   import type { SidebarSession } from "./lib/sidebar-rows";
+  import type { SidebarRowMove, SidebarRowReorder } from "./lib/sidebar-row-reorder.svelte";
 
   export interface SidebarListShared {
     scrollEl: HTMLElement | undefined;
@@ -18,6 +19,8 @@
     onToggleSection: (section: SidebarSection) => void;
     onCloseRow: (target: { rowKey?: string; tabId?: string }) => void;
     onNestedOpenChange: (rowKey: string, isOpen: boolean) => void;
+    rowReorder?: SidebarRowReorder;
+    onMoveRow?: (move: SidebarRowMove) => void;
   }
 </script>
 
@@ -32,6 +35,7 @@
   import { sidebarListMotion } from "./lib/sidebar-list-motion.svelte";
   import { groupSidebarListItems, sidebarListOrderKey, type SidebarListItem, type SidebarListRow } from "./lib/sidebar-list-items";
   import { treeKeyIntent, type TreeRowState } from "./lib/task-tree-keys";
+  import { dropMove, keyboardMove } from "./lib/sidebar-row-reorder.svelte";
 
   interface Props extends SidebarListShared {
     items: SidebarListItem[];
@@ -54,6 +58,8 @@
     onToggleSection,
     onCloseRow,
     onNestedOpenChange,
+    rowReorder,
+    onMoveRow,
     onFolderOpenChange,
     onToggleSessionPreview,
   }: Props = $props();
@@ -95,7 +101,47 @@
     };
   }
 
+  function moveFocusedRow(event: KeyboardEvent): boolean {
+    if (!onMoveRow || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
+    const rowKey = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="treeitem"]')?.dataset.rowKey : undefined;
+    const move = rowKey === undefined ? null : keyboardMove(items, rowKey, event.key === "ArrowUp" ? "up" : "down");
+    if (!move) return false;
+    event.preventDefault();
+    onMoveRow(move);
+    void tick().then(() => treeEl?.querySelector<HTMLElement>(`[role="treeitem"][data-row-key="${CSS.escape(move.rowKey)}"]`)?.focus());
+    return true;
+  }
+
+  function dragOverRow(event: DragEvent & { currentTarget: EventTarget & HTMLDivElement }, item: SidebarListItem) {
+    if (!rowReorder?.sourceKey) return;
+    const move = dropMove(items, rowReorder.sourceKey, item, event.clientY, event.currentTarget.getBoundingClientRect());
+    if (!move) {
+      rowReorder.pending = null;
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const pending = rowReorder.pending?.destination;
+    if (pending?.targetKey !== move.destination.targetKey || pending.placement !== move.destination.placement) rowReorder.pending = move;
+  }
+
+  function dropOnRow(event: DragEvent) {
+    const move = rowReorder?.pending;
+    if (!move) return;
+    event.preventDefault();
+    event.stopPropagation();
+    rowReorder?.end();
+    onMoveRow?.(move);
+    requestInputFocus();
+  }
+
+  function leaveList(event: DragEvent) {
+    if (rowReorder?.pending && !(event.relatedTarget instanceof Node && treeEl?.contains(event.relatedTarget))) rowReorder.pending = null;
+  }
+
   function handleTreeKeydown(event: KeyboardEvent) {
+    if (moveFocusedRow(event)) return;
     if (event.metaKey || event.ctrlKey || event.altKey || !treeEl) return;
 
     const rows = [...treeEl.querySelectorAll<HTMLElement>('[role="treeitem"]')];
@@ -179,14 +225,22 @@
           data-folder={item.folderKey}
           data-sidebar-row-key={item.session.key}
           data-sidebar-section={scrollsWithinShelf ? undefined : item.section}
-          class="-mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] {item.section === 'completed' ? 'opacity-80' : ''}"
+          class="relative -mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] {item.section === 'completed' ? 'opacity-80' : ''}"
           style:contain-intrinsic-size={item.folderKey === undefined && (item.section === 'sessions' ||
           item.section === 'shared' ||
           item.section === 'working')
             ? `auto ${rowHeightHint}px`
             : 'auto 36px'}
+          ondragover={(event) => dragOverRow(event, item)}
+          ondrop={dropOnRow}
         >
           {@render taskRow(item.session, item.folderKey !== undefined)}
+          {#if rowReorder?.pending?.destination.targetKey === item.session.key}
+            <div
+              class="pointer-events-none absolute inset-x-3 h-0.5 rounded-full bg-primary {rowReorder.pending.destination.placement === 'before' ? '-top-0.5' : '-bottom-0.5'}"
+              aria-hidden="true"
+            ></div>
+          {/if}
         </div>
       {/if}
     {/each}
@@ -195,7 +249,7 @@
 
 
 
-<div class="@container-size relative h-full" data-sidebar-motion-layer bind:this={treeEl} role="tree" tabindex="-1" aria-label="Sessions" onkeydown={handleTreeKeydown}>
+<div class="@container-size relative h-full" data-sidebar-motion-layer bind:this={treeEl} role="tree" tabindex="-1" aria-label="Sessions" onkeydown={handleTreeKeydown} ondragleave={leaveList} ondragend={() => rowReorder?.end()}>
   <div class="flex min-h-full flex-col">
     {@render rows(list.mainRows, false)}
     {#if isLoading}

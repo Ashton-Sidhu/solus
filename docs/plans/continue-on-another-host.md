@@ -97,11 +97,18 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
     checkpoint of each repository of the session: the whole worktree, untracked
     files included, ignored files left out, as a turn snapshot does now. A tree
     that has not changed since the last commit gives no checkpoint. The target
-    restores the checkpoint tree, not the last turn's end. For a session in its
+    restores the checkpoint tree, not the last turn's end. The checkpoint also
+    keeps the staged tree (the index) of each repository as `indexTreeSha`, and
+    its bundle carries that tree. A change to the index alone gives a new
+    checkpoint. The target sets the staged and the working version of each file
+    apart: a partly staged file, a staged addition or deletion, and a change
+    that is only in the index arrive as they were. A checkpoint without
+    `indexTreeSha` (from an older host) restores as before: the index is the
+    branch tip and each change is unstaged. For a session in its
     own worktree, the whole worktree travels. For a session in a shared checkout
     (the project's own folder, `ownsWorktree: false`), only the session's own
     changed paths travel: the other changes in that checkout are the person's
-    and stay on the source host. The host picker then shows a muted line (a
+    and stay on the source host. This rule applies to the staged tree too. The host picker then shows a muted line (a
     subtext, not a callout) under its rows, "{n} other changed files stay here." ("1 other changed file stays
     here."), from `stayingChangedFiles` in the answer of
     `sessionContinuationTargets`: the changed and untracked files of each such

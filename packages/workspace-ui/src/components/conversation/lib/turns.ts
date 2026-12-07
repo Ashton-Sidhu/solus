@@ -399,9 +399,16 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
     if (endIndex >= 0 && last.kind === 'system') turn.end = turnEndFor(last.message)
     if (stop) turn.end = endNamingStopper(turn.end, stop)
 
-    let tailStart = endIndex >= 0 ? endIndex : newsStart
+    const outputEnd = endIndex >= 0 ? endIndex : newsStart
+    let tailStart = outputEnd
     while (tailStart > 0 && OUTPUT_KINDS.has(body[tailStart - 1].kind)) tailStart--
 
+    let replyBeforeTools: GroupedItem | undefined
+    if (!isLive && tailStart === outputEnd && (!turn.end || turn.end.kind === 'failed')) {
+      let index = outputEnd - 1
+      while (body[index]?.kind === 'tool-group') index--
+      if (body[index]?.kind === 'assistant') replyBeforeTools = body[index]
+    }
     const cut = isLive ? body.length : tailStart
     for (let j = 0; j < body.length; j++) {
       if (j === endIndex) continue
@@ -410,7 +417,7 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
       if (echoesEnd(item, turn.end)) continue
       if (j < cut) {
         turn.body.push(item)
-        if (COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item) || isUpdateLine(item)) {
+        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item) || isUpdateLine(item)) {
           turn.visibleWhenCollapsed.push(item)
         }
       } else {

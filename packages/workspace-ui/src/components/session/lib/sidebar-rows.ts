@@ -395,11 +395,13 @@ export function sortSharedRows(rows: readonly SidebarSession[]): SidebarSession[
   return rows.toSorted((a, b) => sortAt(b) - sortAt(a) || a.id.localeCompare(b.id))
 }
 
-export function sortRowsByReturn(tasks: readonly SidebarSession[], returnedAt: RowActivity): SidebarSession[] {
-  const returned = new Map(tasks.map((task) => [task, returnedAt(task)]))
-  return tasks.toSorted((a, b) =>
-    (returned.get(b) ?? 0) - (returned.get(a) ?? 0) || a.id.localeCompare(b.id),
-  )
+export function sortRowsByOrderKey(tasks: readonly SidebarSession[], orderKeyOf: (task: SidebarSession) => string): SidebarSession[] {
+  const keys = new Map(tasks.map((task) => [task, orderKeyOf(task)]))
+  return tasks.toSorted((a, b) => {
+    const left = keys.get(a)!
+    const right = keys.get(b)!
+    return left < right ? -1 : left > right ? 1 : a.id.localeCompare(b.id)
+  })
 }
 
 export function sortSidebarSessions(tasks: SidebarSession[], activityAt: RowActivity): SidebarSession[] {

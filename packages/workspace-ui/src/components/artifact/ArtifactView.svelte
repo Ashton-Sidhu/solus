@@ -6,7 +6,8 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { isRasterImage, mediaTypeFor } from "@solus/contracts/media-types";
-  import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
+  import { fileDrag } from "../../lib/file-drag";
+  import { HostMediaUrl } from "../../lib/host-media-url.svelte";
   import { exportFileName } from "../pickers/lib/export-file-name";
   import { downloadPayload } from "../work/lib/work-export";
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
@@ -52,7 +53,7 @@
   const isRaster = $derived(!!imagePath && isRasterImage(imagePath));
   const isSvg = $derived(!!imagePath && mediaTypeFor(imagePath)?.mime === "image/svg+xml");
 
-  const imageRequest = $derived.by((): HostMediaRequest | null => {
+  const imageRequest = $derived.by(() => {
     const workspace = session.workspace;
     const run = tabId && workspace ? workspace.runFor(tabId) : undefined;
     if (!imagePath || !tabId || !run || !workspace) return null;
@@ -167,6 +168,7 @@
   {:else if isRaster && artifactUrl}
     <SandboxFrame {fillAvailable} expandable={!fillAvailable && !workRef} reloadKey={retryAttempt + reloadKey} header={workRef && showRail ? rail : undefined}>
       <img
+        use:fileDrag={() => imageRequest}
         class="artifact-img"
         src={artifactUrl}
         alt="Rendered artifact"

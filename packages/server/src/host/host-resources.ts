@@ -64,12 +64,20 @@ export function diskSpaceOf(stats: { bavail: number; blocks: number; bsize: numb
   const availableBytes = stats.bavail * stats.bsize
   const totalBytes = stats.blocks * stats.bsize
   if (!Number.isSafeInteger(availableBytes) || !Number.isSafeInteger(totalBytes) || totalBytes <= 0) return null
-  return { availableBytes: Math.min(availableBytes, totalBytes), totalBytes }
+  return { availableBytes: Math.max(0, Math.min(availableBytes, totalBytes)), totalBytes }
 }
 
-export async function readDiskSpace(): Promise<HostDiskSpace | null> {
-  const stats = await statfs(solusDir()).catch(() => null)
-  return stats ? diskSpaceOf(stats) : null
+let pendingDisk: Promise<HostDiskSpace | null> | undefined
+
+export function readDiskSpace(): Promise<HostDiskSpace | null> {
+  pendingDisk ??= new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 1000)
+    void statfs(solusDir()).then((stats) => resolve(diskSpaceOf(stats)), () => resolve(null)).finally(() => {
+      clearTimeout(timer)
+      pendingDisk = undefined
+    })
+  })
+  return pendingDisk
 }
 
 async function sampleHostResources(): Promise<HostResources> {

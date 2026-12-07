@@ -16,6 +16,8 @@ Solus puts the full path on the checkout host on your clipboard as plain text. I
 
 Use **Save file** in the chat link menu, in the Files tree menu, or in the preview toolbar. On mobile, use **Save or share** from the file link or the preview menu. The selected host sends the file through a signed asset URL. The client saves the bytes from disk, including when the checkout is on another machine.
 
+On macOS and Windows, drag a conversation image into Finder, File Explorer, or an app that accepts files. This works for image attachments and assistant images, including files on a remote host. The drag limit is 10 MiB. Click the image to open its preview.
+
 ## Reading position
 
 Desktop and web remember recent source and rendered Markdown positions for each file and session while the client runs. Large text previews also remember the current page. A link to a specific line opens at that line.
