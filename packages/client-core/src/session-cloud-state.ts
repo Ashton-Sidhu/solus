@@ -3,7 +3,6 @@ import type { SessionCloudHead, SessionHostTurn, SessionHostTurns } from './sess
 export type SessionCloudState =
   | { kind: 'push-refused'; continuedOnServerId: string | null; continuedOnHostId: string | null }
   | { kind: 'running-elsewhere'; runningServerId: string }
-  | { kind: 'not-synced' }
 
 export interface SessionCloudStateInput {
   runServerId: string
@@ -19,15 +18,13 @@ export function sessionCloudState(input: SessionCloudStateInput): SessionCloudSt
     return { kind: 'push-refused', continuedOnServerId: cloud?.lastRunServerId ?? null, continuedOnHostId: cloud?.lastRunHostId ?? null }
   }
   if (runningServerId && runningServerId !== runServerId) return { kind: 'running-elsewhere', runningServerId }
-  if (!cloud || cloud.syncedTurn <= 0) return null
-  return turns.newestTurn > cloud.syncedTurn ? { kind: 'not-synced' } : null
+  return null
 }
 
 export function sessionCloudStateText(state: SessionCloudState, hostLabel: (serverId: string | null) => string): string {
   switch (state.kind) {
     case 'push-refused': return `This session continued on ${hostLabel(state.continuedOnServerId)}. The turns on this machine are not in it.`
     case 'running-elsewhere': return `Running on ${hostLabel(state.runningServerId)}`
-    case 'not-synced': return 'Not synced yet'
   }
 }
 

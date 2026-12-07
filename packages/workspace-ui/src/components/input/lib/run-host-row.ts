@@ -21,6 +21,5 @@ export function runHostRowNote(
 ): string | null {
   if (cloudState?.kind === 'running-elsewhere') return sessionCloudStateText(cloudState, hostLabel)
   if (offlineLabel) return `${offlineLabel} is offline`
-  if (cloudState?.kind === 'not-synced') return sessionCloudStateText(cloudState, hostLabel)
   return null
 }
