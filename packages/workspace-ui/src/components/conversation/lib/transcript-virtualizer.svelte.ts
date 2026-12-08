@@ -1,4 +1,5 @@
 import { tick } from 'svelte'
+import { afterPaint } from '../../../lib/after-paint'
 import { TranscriptGeometry, type TranscriptRange } from './transcript-geometry'
 
 interface ScrollAnchor { element: Element; top: number }
@@ -7,6 +8,8 @@ export interface TranscriptPosition { key: string; offset: number }
 
 const READER_SCROLL_EVENTS = ['wheel', 'touchmove'] as const
 const READER_SCROLL_IDLE_MS = 150
+const OPENING_OVERSCAN_PX = 320
+const DEFAULT_OVERSCAN_PX = 600
 
 export class TranscriptVirtualizer {
   range = $state<TranscriptRange>({ start: 0, end: 0, before: 0, after: 0 })
@@ -24,20 +27,28 @@ export class TranscriptVirtualizer {
   private readerScrollUntil = 0
   private metrics: { scrollTop: number; clientHeight: number } | null = null
   private isOpeningAtEnd = false
+  private paintPending = false
+  private followingEnd: () => boolean = () => false
 
   constructor(
     private readonly opensAtEnd: () => boolean = () => false,
     private readonly keptRows: () => readonly string[] = () => [],
   ) {}
 
-  connect(scroll: HTMLElement, content: HTMLElement): () => void {
+  connect(scroll: HTMLElement, content: HTMLElement, followingEnd: () => boolean = () => false): () => void {
     this.scroll = scroll
     this.content = content
+    this.followingEnd = followingEnd
     this.observer = new ResizeObserver((entries) => {
       let changed = false
       let arrived = false
+      let scrollHeightFromObserver: number | undefined
       for (const entry of entries) {
         if (!(entry.target instanceof HTMLElement)) continue
+        if (entry.target === this.scroll) {
+          scrollHeightFromObserver = entry.contentRect.height
+          continue
+        }
         const key = this.nodes.get(entry.target)
         if (key) {
           const isFirst = !this.geometry.isMeasured(key)
@@ -45,6 +56,20 @@ export class TranscriptVirtualizer {
           changed = rowChanged || changed
           arrived = (isFirst && rowChanged) || arrived
         }
+      }
+      if (!this.geometry.keys.length) {
+        if (scrollHeightFromObserver !== undefined && scrollHeightFromObserver > 0) {
+          this.metrics = { scrollTop: 0, clientHeight: scrollHeightFromObserver }
+        }
+        return
+      }
+      if (this.paintPending) {
+        if (changed) {
+          this.geometry.rebuild()
+          this.revision++
+        }
+        this.holdAnchor(arrived)
+        return
       }
       if (changed) {
         this.geometry.rebuild()
@@ -59,7 +84,7 @@ export class TranscriptVirtualizer {
     for (const event of READER_SCROLL_EVENTS) scroll.addEventListener(event, this.readerScrolled, { passive: true })
     document.addEventListener('selectionchange', this.schedule)
     content.addEventListener('focusout', this.schedule)
-    this.refresh()
+    if (this.geometry.keys.length && !(this.isOpeningAtEnd && this.nodes.size > 0)) this.refresh()
     return () => {
       scroll.removeEventListener('scroll', this.scrolled)
       for (const event of READER_SCROLL_EVENTS) scroll.removeEventListener(event, this.readerScrolled)
@@ -69,8 +94,10 @@ export class TranscriptVirtualizer {
       this.observer = null
       cancelAnimationFrame(this.frame)
       this.frame = 0
+      this.paintPending = false
       this.scroll = null
       this.content = null
+      this.followingEnd = () => false
       this.anchor = null
       this.pendingShift = 0
       this.readerScrollUntil = 0
@@ -78,36 +105,39 @@ export class TranscriptVirtualizer {
     }
   }
 
-  setKeys(keys: string[]): void {
+  setKeys(keys: string[], estimates?: readonly number[]): void {
     if (keys.length === this.geometry.keys.length && keys.every((key, index) => key === this.geometry.keys[index])) return
     if (!this.geometry.keys.length && keys.length && this.opensAtEnd()) this.isOpeningAtEnd = true
     const anchorKey = this.anchorKey()
     const before = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
-    this.geometry.setKeys(keys)
+    this.geometry.setKeys(keys, estimates)
     const after = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
     if (before !== undefined && after !== undefined) this.pendingShift += after - before
     this.revision++
     this.rangeFromLastRead()
   }
 
-  private rangeFromLastRead(): void {
-    if (!this.metrics) {
-      this.refresh()
-      return
-    }
-    const { scrollTop, clientHeight } = this.metrics
+  private desiredRange(scrollTop: number, clientHeight: number): TranscriptRange {
     const top = this.isOpeningAtEnd
       ? Math.max(0, this.geometry.total - clientHeight)
       : scrollTop + this.pendingShift - this.origin
-    const next = this.geometry.range(top, clientHeight)
+    const overscan = this.isOpeningAtEnd ? OPENING_OVERSCAN_PX : DEFAULT_OVERSCAN_PX
+    return this.geometry.range(top, clientHeight, overscan)
+  }
+
+  private rangeFromLastRead(): void {
+    const clientHeight = this.metrics?.clientHeight ?? (this.isOpeningAtEnd ? Math.max(500, (globalThis.innerHeight || 900) - 160) : 0)
+    if (clientHeight === 0) {
+      this.refresh()
+      return
+    }
+    const next = this.desiredRange(this.metrics?.scrollTop ?? 0, clientHeight)
     const current = this.range
     if (next.start !== current.start || next.end !== current.end
       || next.before !== current.before || next.after !== current.after) this.range = next
   }
 
   rendered(): void {
-    const keysMoved = this.pendingShift !== 0
-    this.pendingShift = 0
     let changed = false
     let arrived = false
     for (const [node, key] of this.nodes) {
@@ -116,16 +146,48 @@ export class TranscriptVirtualizer {
       changed = rowChanged || changed
       arrived = (isFirst && rowChanged) || arrived
     }
-    if (changed) {
-      this.geometry.rebuild()
-      this.revision++
+    if (changed) this.geometry.rebuild()
+    if (this.paintPending) {
+      if (changed) this.revision++
+      return
     }
+    const keysMoved = this.pendingShift !== 0
+    this.pendingShift = 0
     if (this.isOpeningAtEnd && this.scroll) {
-      this.isOpeningAtEnd = false
       this.anchor = null
       this.scroll.scrollTop = this.scroll.scrollHeight
-    } else this.holdAnchor(keysMoved || arrived)
+      if (this.coversViewport()) {
+        this.isOpeningAtEnd = false
+        this.growAfterPaint()
+        if (changed) this.revision++
+        return
+      }
+      if (changed) this.revision++
+      this.rangeFromLastRead()
+      return
+    }
+    if (changed) this.revision++
+    this.holdAnchor(keysMoved || arrived)
     this.refresh()
+  }
+
+  private growAfterPaint(): void {
+    this.paintPending = true
+    void afterPaint().then(() => {
+      if (!this.paintPending) return
+      this.paintPending = false
+      this.schedule()
+    })
+  }
+
+  private coversViewport(): boolean {
+    if (!this.scroll) return false
+    const clientHeight = this.metrics?.clientHeight || this.scroll.clientHeight
+    if (clientHeight === 0) return false
+    if (this.range.end < this.geometry.keys.length) return false
+    if (this.range.start === 0) return true
+    const mountedHeight = this.geometry.offsets[this.range.end] - this.geometry.offsets[this.range.start]
+    return mountedHeight >= clientHeight
   }
 
   private readerScrolled = (): void => {
@@ -138,7 +200,7 @@ export class TranscriptVirtualizer {
   }
 
   private schedule = (): void => {
-    if (this.frame) return
+    if (this.frame || this.paintPending) return
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
       this.holdAnchor()
@@ -151,8 +213,16 @@ export class TranscriptVirtualizer {
   }
 
   private holdAnchor(isNewContent = false): void {
+    if (!this.scroll) return
+    const readerScrolling = performance.now() < this.readerScrollUntil
+    if (!readerScrolling && this.followingEnd()) {
+      this.anchor = null
+      const end = Math.max(0, this.scroll.scrollHeight - this.scroll.clientHeight)
+      if (Math.abs(this.scroll.scrollTop - end) >= 0.5) this.scroll.scrollTop = end
+      return
+    }
     const anchor = this.anchor
-    if (!anchor || !this.scroll) return
+    if (!anchor) return
     if (!anchor.element.isConnected) {
       this.anchor = null
       return
@@ -160,7 +230,6 @@ export class TranscriptVirtualizer {
     const top = this.contentTop(anchor.element)
     if (!Number.isFinite(top)) return
     const shift = top - anchor.top
-    const readerScrolling = performance.now() < this.readerScrollUntil
     if (Math.abs(shift) >= 0.5 && (isNewContent || !readerScrolling)) this.scroll.scrollTop += shift
     anchor.top = top
   }
@@ -198,7 +267,7 @@ export class TranscriptVirtualizer {
     if (!this.scroll || !this.content || this.scroll.clientHeight === 0) return
     this.origin = this.content.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top + this.scroll.scrollTop
     this.metrics = { scrollTop: this.scroll.scrollTop, clientHeight: this.scroll.clientHeight }
-    const next = this.geometry.range(this.scroll.scrollTop + this.pendingShift - this.origin, this.scroll.clientHeight)
+    const next = this.desiredRange(this.scroll.scrollTop, this.scroll.clientHeight)
     const keyFor = (node: Node | null): string | undefined => {
       const element = node instanceof HTMLElement ? node : node?.parentElement
       return element?.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId
@@ -229,7 +298,7 @@ export class TranscriptVirtualizer {
     const current = this.range
     if (next.start !== current.start || next.end !== current.end
       || next.before !== current.before || next.after !== current.after) this.range = next
-    if (!this.pendingShift) this.anchor = this.pickAnchor()
+    if (!this.pendingShift) this.anchor = this.isOpeningAtEnd || this.followingEnd() ? null : this.pickAnchor()
   }
 
   row = (node: HTMLElement, key: string) => {

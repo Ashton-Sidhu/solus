@@ -56,7 +56,7 @@ export class ProviderInstanceAuth {
     return { instanceId, checkedAt: Date.now(), version, authenticated, account, phase: state?.phase ?? (authenticated ? 'connected' : 'idle'), error: state?.error ?? error }
   }
 
-  async start(seat: Seat, instanceId: string): Promise<SeatConnectStartResult> {
+  async start(seat: Seat, instanceId: string, browserOnHost = false): Promise<SeatConnectStartResult> {
     const { instance, runtime, personKey, key, home: seatHome } = this.target(seat, instanceId)
     if (!instance.enabled) throw new Error('Enable this provider instance before signing in.')
     const home = runtime.homePath ?? seatHome
@@ -72,7 +72,7 @@ export class ProviderInstanceAuth {
         this.deps.changed()
       },
       verify: async () => (await this.account(instance.provider, runtime)).authenticated,
-    })
+    }, { browserOnHost })
   }
 
   submit(seat: Seat, instanceId: string, code: string): Promise<void> {

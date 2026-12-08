@@ -8,6 +8,7 @@ import { probeAntigravityPath, selectAntigravityPath } from './updates/antigravi
 
 let cachedPath: string | null = null
 let warmPromise: Promise<string> | null = null
+let loginEnvPathPromise: Promise<string | null> | null = null
 
 const isWindows = process.platform === 'win32'
 const PATH_SEPARATOR = isWindows ? ';' : ':'
@@ -67,9 +68,21 @@ function computeCliPathSync(): string {
   return mergeCliPath()
 }
 
-function probeShell(cmd: string, timeoutMs: number): Promise<string | null> {
+interface ShellProbe {
+  file: string
+  args: readonly string[]
+}
+
+const DEFAULT_PATH_PROBES: readonly ShellProbe[] = isWindows ? [] : [
+  { file: '/bin/zsh', args: ['-ilc', 'echo $PATH'] },
+  { file: '/bin/zsh', args: ['-lc', 'echo $PATH'] },
+  { file: '/bin/bash', args: ['-ilc', 'echo $PATH'] },
+  { file: '/bin/bash', args: ['-lc', 'echo $PATH'] },
+]
+
+function probeProcess(file: string, args: readonly string[], timeoutMs: number): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn('/bin/sh', ['-c', cmd], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'] })
     let stdout = ''
     let exitCode: number | null = null
     const finish = (code: number | null): void => {
@@ -90,9 +103,20 @@ function probeShell(cmd: string, timeoutMs: number): Promise<string | null> {
   })
 }
 
-export async function computeCliPathAsync(commands: readonly string[] = PATH_PROBE_COMMANDS, timeoutMs = 3000): Promise<string> {
-  for (const cmd of commands) {
-    const discovered = await probeShell(cmd, timeoutMs)
+function probeShell(cmd: string, timeoutMs: number): Promise<string | null> {
+  return probeProcess('/bin/sh', ['-c', cmd], timeoutMs)
+}
+
+export async function computeCliPathAsync(commands?: readonly string[], timeoutMs = 3000): Promise<string> {
+  if (commands) {
+    for (const cmd of commands) {
+      const discovered = await probeShell(cmd, timeoutMs)
+      if (discovered) return mergeCliPath(discovered)
+    }
+    return mergeCliPath()
+  }
+  for (const probe of DEFAULT_PATH_PROBES) {
+    const discovered = await probeProcess(probe.file, probe.args, timeoutMs)
     if (discovered) return mergeCliPath(discovered)
   }
   return mergeCliPath()
@@ -103,11 +127,11 @@ const ENV_START = '__SOLUS_LOGIN_ENV_START__'
 const ENV_END = '__SOLUS_LOGIN_ENV_END__'
 const ENV_PROBE_SCRIPT = `printf "\\0${ENV_START}\\0"; env -0; printf "${ENV_END}\\0"`
 
-const ENV_PROBE_COMMANDS = isWindows ? [] : [
-  `/bin/zsh -ilc '${ENV_PROBE_SCRIPT}'`,
-  `/bin/zsh -lc '${ENV_PROBE_SCRIPT}'`,
-  `/bin/bash -ilc '${ENV_PROBE_SCRIPT}'`,
-  `/bin/bash -lc '${ENV_PROBE_SCRIPT}'`,
+const DEFAULT_ENV_PROBES: readonly ShellProbe[] = isWindows ? [] : [
+  { file: '/bin/zsh', args: ['-ilc', ENV_PROBE_SCRIPT] },
+  { file: '/bin/zsh', args: ['-lc', ENV_PROBE_SCRIPT] },
+  { file: '/bin/bash', args: ['-ilc', ENV_PROBE_SCRIPT] },
+  { file: '/bin/bash', args: ['-lc', ENV_PROBE_SCRIPT] },
 ]
 
 const LOGIN_ENV_NAMES = new Set([
@@ -140,24 +164,46 @@ function readLoginShellOutput(output: string, include: (name: string) => boolean
   return imported
 }
 
-export async function importLoginShellEnv(commands: readonly string[] = ENV_PROBE_COMMANDS, timeoutMs = 3000): Promise<string[]> {
-  for (const cmd of commands) {
-    const output = await probeShell(cmd, timeoutMs)
-    if (!output) continue
-    const imported = loginShellEnvToImport(output, process.env)
-    for (const [name, value] of imported) process.env[name] = value
-    return [...imported.keys()]
+async function probeLoginEnvOutput(commands: readonly string[] | undefined, timeoutMs: number): Promise<string | null> {
+  if (commands) {
+    for (const cmd of commands) {
+      const output = await probeShell(cmd, timeoutMs)
+      if (output) return output
+    }
+    return null
   }
-  return []
+  for (const probe of DEFAULT_ENV_PROBES) {
+    const output = await probeProcess(probe.file, probe.args, timeoutMs)
+    if (output) return output
+  }
+  return null
+}
+
+export async function importLoginShellEnv(commands?: readonly string[], timeoutMs = 3000): Promise<string[]> {
+  const probe = probeLoginEnvOutput(commands, timeoutMs)
+  if (!commands) {
+    loginEnvPathPromise = probe.then((output) => {
+      if (!output) return null
+      const loginPath = readLoginShellOutput(output, (name) => name === 'PATH').get('PATH')
+      if (!loginPath) return null
+      cachedPath = mergeCliPath(loginPath)
+      return cachedPath
+    }).catch(() => null)
+  }
+  const output = await probe
+  if (!output) return []
+  const loginPath = readLoginShellOutput(output, (name) => name === 'PATH').get('PATH')
+  if (loginPath && !commands) cachedPath = mergeCliPath(loginPath)
+  const imported = loginShellEnvToImport(output, process.env)
+  for (const [name, value] of imported) process.env[name] = value
+  return [...imported.keys()]
 }
 
 export async function readLoginShellVariables(names: string[]): Promise<Map<string, string>> {
   const requested = new Set(names)
   if (requested.size) {
-    for (const command of ENV_PROBE_COMMANDS) {
-      const output = await probeShell(command, 3000)
-      if (output) return readLoginShellOutput(output, (name) => requested.has(name))
-    }
+    const output = await probeLoginEnvOutput(undefined, 3000)
+    if (output) return readLoginShellOutput(output, (name) => requested.has(name))
   }
   return new Map()
 }
@@ -165,10 +211,16 @@ export async function readLoginShellVariables(names: string[]): Promise<Map<stri
 export function warmCliPath(): Promise<string> {
   if (cachedPath) return Promise.resolve(cachedPath)
   if (!warmPromise) {
-    warmPromise = computeCliPathAsync().then((p) => {
-      cachedPath = p
-      return p
-    })
+    warmPromise = (async () => {
+      if (loginEnvPathPromise) {
+        const fromLogin = await loginEnvPathPromise
+        if (fromLogin) return fromLogin
+      }
+      if (cachedPath) return cachedPath
+      const computed = await computeCliPathAsync()
+      cachedPath = computed
+      return computed
+    })()
   }
   return warmPromise
 }

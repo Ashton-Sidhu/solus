@@ -13,7 +13,8 @@ import { windowOrganizationSelection } from './organization-selection'
 import { takeStartupDirectoryRead, uplinkAccountSource } from './uplink-account'
 import type { AdvertisedHost } from './host-link'
 import type { RouteHolder } from './host-route-control'
-import { credentialOf, joinHosts, listingOf, type CatalogAnswers, type DirectoryAnswer, type LearnedFacts } from './host-join'
+import { credentialOf, foundHostsOf, joinHosts, listingOf, type CatalogAnswers, type DirectoryAnswer, type FoundHost, type LearnedFacts } from './host-join'
+import type { FoundHostAnswer } from '@solus/contracts/settings'
 
 export type AnswerState = 'loading' | 'ready' | 'failed'
 
@@ -58,6 +59,8 @@ export class HostCatalog {
   private directoryRead: Promise<void> | null = null
   private readonly learned = new Map<string, LearnedFacts>()
   private deviceHostId: string | null = null
+  private foundHostAnswers: Readonly<Record<string, FoundHostAnswer>> = {}
+  private found: FoundHost[] = []
   private readonly pageHosts = new Map<string, KnownHost>()
   private joined: KnownHost[] = []
   private byId = new Map<string, KnownHost>()
@@ -133,6 +136,16 @@ export class HostCatalog {
     this.deviceHostId = id
     if (id) this.unconfirmed.delete(id)
     this.rejoin()
+  }
+
+  setFoundHostAnswers(answers: Readonly<Record<string, FoundHostAnswer>>): void {
+    if (JSON.stringify(answers) === JSON.stringify(this.foundHostAnswers)) return
+    this.foundHostAnswers = answers
+    this.rejoin()
+  }
+
+  foundHosts(): readonly FoundHost[] {
+    return this.found
   }
 
   cloudHostIds(): ReadonlySet<string> {
@@ -572,15 +585,18 @@ export class HostCatalog {
   private rejoin(): void {
     const listings = new Map(this.listings ?? [])
     for (const [id, listing] of this.unconfirmed) listings.set(id, listing)
-    this.joined = joinHosts({
+    const answers: CatalogAnswers = {
       listings,
       listState: this.listStateValue,
       directory: this.directory,
       credentials: this.credentials,
       learned: this.learned,
       deviceHostId: this.deviceHostId,
-    }, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')
+      foundHostAnswers: this.foundHostAnswers,
+    }
+    this.joined = joinHosts(answers, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')
     const localInstallationIds = new Set([...this.pageHosts.values()].filter((host) => host.local).map((host) => host.installationId))
+    this.found = foundHostsOf(answers).filter((host) => !localInstallationIds.has(host.installationId))
     const known = this.joined.filter((host) => !localInstallationIds.has(host.installationId))
     const knownIds = new Set(known.map((host) => host.id))
     this.joined = [...[...this.pageHosts.values()].filter((host) => !knownIds.has(host.id)), ...known]

@@ -46,6 +46,9 @@ reload, a reconnect, or a restart of the server, the card is in the same place.
 Another device that opens the session shows it too. The image or video stays
 in the host's asset store.
 
+When an agent marks browser activity complete, the conversation shows its title
+beside a browser icon. Expand the row to see the completion status.
+
 ## Download a recording
 
 On desktop and web, select **Download** on the recording's control bar. Solus

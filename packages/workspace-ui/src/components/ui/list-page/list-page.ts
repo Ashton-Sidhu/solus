@@ -14,6 +14,26 @@ export interface ListProjectOption {
   removable?: boolean
 }
 
+export const PROJECT_ROWS_BEFORE_SEARCH = 6
+
+export function busyProjectsFirst<Project extends ListProjectOption & { count?: number }>(
+  projects: readonly Project[],
+  keptKeys: ReadonlySet<string>,
+): { shown: Project[]; hiddenCount: number } {
+  const ranked = projects.toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0))
+  const kept = (project: Project) => (project.count ?? 0) > 0 || keptKeys.has(project.key)
+  let room = PROJECT_ROWS_BEFORE_SEARCH - ranked.filter(kept).length
+  const shown: Project[] = []
+  for (const project of ranked) {
+    if (kept(project)) shown.push(project)
+    else if (room > 0) {
+      shown.push(project)
+      room -= 1
+    }
+  }
+  return { shown, hiddenCount: projects.length - shown.length }
+}
+
 export type ListTint = 'info' | 'neutral' | 'primary' | 'running' | 'success' | 'warning' | 'failure'
 
 export interface ListPerson {

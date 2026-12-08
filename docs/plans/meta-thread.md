@@ -86,6 +86,14 @@ sessions costs one turn, not one turn for each session.
      (`CARD_ASKS`, `SessionNotice.ask`).
    - A rate limit wakes nobody. The turn resumes on its own, and the card shows
      the limit. A parent that waits in its tool call still hears it there.
+   - A question that does not stop the turn (a Codex async question,
+     `responseMode: 'message'`) wakes nobody. The child keeps working, and the
+     parent could not answer it. The exchange keeps it in `questions` while it is
+     open (`SessionExchanges.questionAsked` and `questionClosed`), the client
+     gets the `questions` update, and the answer or the open question goes into
+     the report's outputs. `standingOf` tells the parent that the session asks
+     the user a question on its card, and `mayAnswer` lets the parent answer it
+     when the person gave it the answer.
    - Each prompt for the parent carries every report that waits, so each turn
      of the parent tells all the news.
    - A parent that needs one result early starts that session in a call of its
@@ -136,14 +144,21 @@ sessions costs one turn, not one turn for each session.
    on reload from the history row. The report itself never shows as a message.
    - Desktop and web: the relay row leads a turn of its own
      (`ConversationTurn.svelte`, `isRelayTurn`), which draws as any turn.
-     `RelayEntry.svelte` adds, below the parent's reply, any question, plan, or
-     approval that a session's card still waits on (`relayRequests`, through
-     `RelaySource.cardId`), to answer there; it goes once it is answered
-     anywhere. The card then shows no controls of its own, so they show one
-     time (`isAskedBelow`). Each relay row is a stop on the message rail
+     Each relay row is a stop on the message rail
      ("Mobile finished", `RELAY_STATE_VERBS`). The session record page shows no row for it.
    - Mobile: a report or a notice adds no item to the thread but the update
      line. The parent's reply names the session.
+   - Desktop and web: every question, plan, and approval that an open child
+     waits on shows at the bottom of the parent's conversation, above the input
+     bar (`ChildRequestSlot.svelte`, `childRequests`), in the same place as the
+     parent's own questions. The parent's own questions come first. The slot
+     shows one request at a time, oldest first, with the child's name (which
+     opens the child) and "1 of n". The child's card in the transcript shows
+     only a line, "Waiting for your answer" or "Asked you a question", that
+     scrolls to the slot, so each request has one form to answer. A request goes
+     when it is answered anywhere or when its exchange ends.
+   - Mobile shows the child's status on its subagent card. The person answers
+     in the child's thread.
 11. **An update that a waiting tool call received is in that call's result,**
     not in a prompt. Desktop and web put the relay row where the parent's model
     read it.

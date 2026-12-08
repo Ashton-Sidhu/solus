@@ -95,7 +95,7 @@
         <p class="m-0 min-w-0 flex-1 text-[13px] text-(--solus-status-error)" role="alert">{cloud.repositoriesError}</p>
         <Button variant="ghost" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void cloud.loadRepositories()}>Try again</Button>
       </div>
-    {:else if !cloud.repositories && projects.length === 0}
+    {:else if !cloud.repositories && cloud.projectRepositories.length === 0}
       {#each [0, 1, 2] as index (index)}
         <div class="flex h-9.5 items-center gap-3.5"><span class="size-4 rounded-[4px] bg-(--wash-2)"></span><span class="h-2.5 w-40 rounded-full bg-(--wash-2)"></span></div>
       {/each}

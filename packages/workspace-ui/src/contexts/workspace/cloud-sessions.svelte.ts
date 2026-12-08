@@ -70,6 +70,21 @@ export class CloudSessions {
     return listed
   }
 
+  rowsFor(serverId: string): CloudSessionRow[] {
+    const rows: CloudSessionRow[] = []
+    for (const row of this.rowsBySession.values()) {
+      if (row.apiServerId === serverId) rows.push(row)
+    }
+    return rows
+  }
+
+  restoreRows(serverId: string, rows: readonly CloudSessionRow[]): void {
+    for (const row of rows) {
+      if (row.apiServerId !== serverId || this.rowsBySession.has(row.sessionId)) continue
+      this.rowsBySession.set(row.sessionId, row)
+    }
+  }
+
   private listedRow(row: CloudSessionRow): ListedSession | null {
     if (this.isListedByHost(row.sessionId)) return null
     const lastRunHostId = this.factsBySession.get(row.sessionId)?.lastRunHostId

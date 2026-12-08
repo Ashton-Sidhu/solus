@@ -32,7 +32,7 @@ export function diffRenderOptions({
     theme: getDiffThemeName(isDark),
     themeType: isDark ? ('dark' as const) : ('light' as const),
     diffStyle,
-    diffIndicators: 'none' as const,
+    diffIndicators: 'classic' as const,
     lineDiffType,
     overflow: 'wrap' as const,
     hunkSeparators,

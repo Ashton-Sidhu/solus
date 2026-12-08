@@ -793,7 +793,11 @@ export function HomeScreen(props: HomeScreenProps) {
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
             <GestureDetector gesture={homeScrollGesture}>
               <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                itemLayoutAnimation={
+                  firstLayoutDone && !props.catalogState.hasPendingShellSnapshot
+                    ? THREAD_LIST_ROW_LAYOUT
+                    : undefined
+                }
                 ref={listRef}
                 onLoad={() => {
                   markStart("list_loaded");

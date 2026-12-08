@@ -190,6 +190,7 @@ export class InputRequests {
     const { questionId, answers } = answer
     const reply = questionReply(answer)
     if (!reply) {
+      this.rt.reportToActiveRun(sessionId, (run) => this.rt.orchestration?.received.questionClosed(run, questionId, null))
       asyncQuestionStore.settle(questionId, 'dismissed')
       this.rt.publish(sessionId, { type: 'permission_resolved', questionId })
       this.rt.statuses.questionsChanged(agentSessionId, sessionId)
@@ -197,6 +198,7 @@ export class InputRequests {
     }
     try {
       asyncQuestionStore.saveAnswer(questionId, answers)
+      this.rt.reportToActiveRun(sessionId, (run) => this.rt.orchestration?.received.questionClosed(run, questionId, { kind: 'question', questions: answer.questions, answers }))
       const sender = agent && attributionOf(actor, agent)
       const delivery = agent && this.rt.activeSessions.get(sessionId)?.hasPendingInput ? 'queue' : 'steer'
       await this.rt.dispatch.promptSession(sessionId, reply, delivery, {

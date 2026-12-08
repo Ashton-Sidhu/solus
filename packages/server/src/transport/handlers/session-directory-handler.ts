@@ -3,7 +3,8 @@ import type { WorkspaceSessionQuery } from '@solus/contracts/solus-api/queries'
 import { sessionRecord } from '@solus/contracts/solus-api/records'
 import type { SessionRecord } from '@solus/contracts/types'
 import type { CallerCtx, SolusServer } from '../server'
-import type { HistoryPrewarm } from '../../execution/sessions/history-prewarm'
+import { settleFor } from '@solus/contracts/session-state'
+import { selectPrewarmSessionIds, type HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 
 export function sessionApiClient(server: SolusServer, caller: CallerCtx): SolusApiClient {
   return new SolusApiClient({
@@ -57,7 +58,10 @@ export function registerSessionDirectoryHandler(server: SolusServer, prewarm: Pi
         readSessionRowFacts(server, caller),
       ])
       const records = page.items.map(sessionRecord)
-      void prewarm.warm(records.map(row => row.sessionId))
+      void prewarm.warm(selectPrewarmSessionIds(records.map(row => ({
+        sessionId: row.sessionId,
+        settled: settleFor(row.state, row.view).settledAt != null,
+      }))))
       const pinnedRecords = await readPinnedOutOfList(client, pins.map(pin => pin.sessionId), new Set(records.map(row => row.sessionId)))
       return {
         records, pinnedRecords, nextCursor: page.nextCursor, indexing: page.indexing,

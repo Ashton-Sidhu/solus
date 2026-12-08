@@ -63,6 +63,9 @@ export type SidebarView = (typeof SIDEBAR_VIEWS)[number]
 export const HOST_BALANCE_PREFERENCES = ['prefer', 'normal', 'less', 'manual'] as const
 export type HostBalancePreference = (typeof HOST_BALANCE_PREFERENCES)[number]
 
+export const FOUND_HOST_ANSWERS = ['connect', 'not-now'] as const
+export type FoundHostAnswer = (typeof FOUND_HOST_ANSWERS)[number]
+
 export const DEFAULT_SIDEBAR_COMPLETED_RETENTION_DAYS = 2
 export const DEFAULT_SIDEBAR_MOTION_MS = 150
 export const MAX_SIDEBAR_MOTION_MS = 600
@@ -228,6 +231,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
     enabled: z.boolean(),
     preferences: z.record(z.string().max(200), z.enum(HOST_BALANCE_PREFERENCES)),
   }).strict().describe('Auto balance of new sessions. preferences: by host installation id.'),
+  foundHostAnswers: z.record(z.string().max(200), z.enum(FOUND_HOST_ANSWERS)).describe('The answer to "<host> is available. Connect it?" for each personal host of the account, by host installation id. connect: the clients of the account use the host. not-now: they do not ask again.'),
   worktreeBranchNaming: worktreeBranchNamingSchema.describe('How branches of new worktrees get their names. generated: {prefix}/{slug}, renamed when a title exists. static: {prefix}/{id}. custom: a template with {prefix}, {slug}, {id}, and {user}. The .solus/config.json of a project can override it.'),
   codebaseNaming: codebaseNamingSchema.describe('How Solus names a codebase that it forms from separate projects. generated: a short name from a small model call. folders: a name from the folder names. The .solus/config.json of a project can override it.'),
 }
@@ -313,6 +317,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sourceControlWriterModel: null,
   sourceControlWriting: DEFAULT_SOURCE_CONTROL_WRITING,
   hostBalancing: { enabled: false, preferences: {} },
+  foundHostAnswers: {},
   worktreeBranchNaming: DEFAULT_WORKTREE_BRANCH_NAMING,
   codebaseNaming: DEFAULT_CODEBASE_NAMING,
 }

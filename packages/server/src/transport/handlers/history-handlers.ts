@@ -17,6 +17,7 @@ import { recordOtelDuration } from '../../otel'
 import type { HandlerCtx, SolusServer } from '../server'
 import { organizationForNew, recordScopeOf } from '../../admission/principal'
 import { attributionOf } from '../../admission/actor'
+import { assertRpcAccess } from '../../admission/access-policy'
 import { stampComments } from '../../annotations/stored-comments'
 import { notifyAnnotationsChanged } from '../../annotations/annotation-events'
 import { getSessionMessageWindow, setSessionBranch } from '../../db/session-indexer'
@@ -34,7 +35,7 @@ import { sessionExecutionPreferences } from '../../data/sessions/session-states'
 import { actingPreferences } from '../../execution/person-settings'
 import { emitSessionTasksChanged } from '../../data/tasks/task-sessions'
 import type { HostEventPublisher } from '../events/host-event-publisher'
-import { artifactLayoutStore } from '../../data/works/artifact-layout'
+import { artifactLayoutStore, versionLayoutId } from '../../data/works/artifact-layout'
 import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
 import { readHistoryFind } from '../../data/sessions/history-find'
 import { projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
@@ -227,6 +228,8 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const startedAt = Date.now()
     const request = sessionHistoryPageRequestSchema.parse(input)
     const mirrored = isApiMode()
+    const readsLocalImages = !!request.replyLayout && !mirrored
+      && await assertRpcAccess('assetCreateUrl', handlerCtx.principal).then(() => true, () => false)
     const opening = openSessionBesidePage(request, mirrored, handlerCtx)
     const finishPage = (page: SessionHistoryPage) => opening ? opening.complete(page) : Promise.resolve(page)
     const turnLeftOut = opening ? opening.runningTurnStartedAt() : undefined
@@ -274,6 +277,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
         activity,
         projectSource: mirrored ? undefined : projectHostPage,
         exchangeProgress,
+        localImages: readsLocalImages ? { projectPath: request.projectPath } : undefined,
       })
       const { result, fromManifest, timings } = prepared
       recordOtelDuration('load_session_page', Date.now() - startedAt, { provider: request.provider, count: result.messages.length })
@@ -331,13 +335,17 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   })
 
   server.register('artifactFrameHeightReport', async ([input]) => {
-    const report = z.strictObject({
+    const size = {
       sessionId: z.string().min(1).max(200),
-      attachmentId: z.string().regex(/^[a-f0-9]{64}$/),
       width: z.number().int().min(120).max(4096),
       height: z.number().int().min(1).max(20_000),
-    }).parse(input)
-    await artifactLayoutStore.recordFrameHeight(report.attachmentId, report.width, report.height)
+    }
+    const report = z.union([
+      z.strictObject({ ...size, attachmentId: z.string().regex(/^[a-f0-9]{64}$/) }),
+      z.strictObject({ ...size, workId: z.string().min(1).max(200), contentVersion: z.number().int().positive() }),
+    ]).parse(input)
+    const layoutId = 'attachmentId' in report ? report.attachmentId : versionLayoutId(report.workId, report.contentVersion)
+    await artifactLayoutStore.recordFrameHeight(layoutId, report.width, report.height)
   })
 
   server.register('loadSessionPreview', async (args) => {

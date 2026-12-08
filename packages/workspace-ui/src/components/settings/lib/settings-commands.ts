@@ -1,4 +1,4 @@
-import { Building2, Cloud, FileSearch, Gauge, KeyRound, RefreshCw, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
+import { Building2, Cloud, FileSearch, Gauge, KeyRound, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
@@ -7,13 +7,6 @@ import { mcpPageRequest } from './mcp-page-request.svelte'
 
 export function settingsOwnerCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
-    id: 'open-account-sync',
-    label: 'Account & sync',
-    group: 'General',
-    icon: RefreshCw,
-    keywords: ['sync', 'account', 'personal', 'devices', 'cloud', 'preferences', 'profile', 'hosts', 'sign in', 'address', 'self-hosted'],
-    run: () => shell.showSettings('account', 'palette'),
-  }, {
     id: 'open-organization-settings',
     label: 'Organization settings',
     group: 'General',
@@ -43,15 +36,15 @@ export function sharingAccessCommands(shell: { showSettings(tab: SettingsTab, vi
     label: 'Sharing & access',
     group: 'General',
     icon: Share2,
-    keywords: ['sharing', 'access', 'mcp', 'outside apps', 'connected apps', 'authorized clients', 'paired devices', 'pairing', 'revoke', 'pair code'],
+    keywords: ['sharing', 'access', 'availability', 'local only', 'reachable', 'mcp', 'outside apps', 'connected apps', 'authorized clients', 'paired devices', 'pairing', 'revoke', 'pair code'],
     run: () => shell.showSettings('sharing', 'palette'),
   }, {
     id: 'open-solus-cloud',
     label: 'Solus Cloud',
     group: 'General',
     icon: Cloud,
-    keywords: ['solus cloud', 'cloud', 'cloud machines', 'organizations', 'policy'],
-    run: () => shell.showSettings('cloud', 'palette'),
+    keywords: ['solus cloud', 'cloud', 'account', 'sync', 'sign in', 'your hosts', 'availability', 'connected to my account', 'cloud hosts', 'cloud machines', 'organizations', 'address', 'self-hosted'],
+    run: () => shell.showSettings('account', 'palette'),
   }]
 }
 

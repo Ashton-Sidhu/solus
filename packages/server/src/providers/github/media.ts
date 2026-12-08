@@ -81,7 +81,7 @@ export interface GithubMediaFetchDeps {
 const DEFAULT_DEPS: GithubMediaFetchDeps = {
   fetch: (input, init) => fetch(input, init),
   credentials: (scope) => githubCredentials().chain('github.com', scope),
-  renderMarkdown: (credential, text, context) => runGithubRequest('renderMarkdown', 'github.com', [clientFor(credential)], async (client) =>
+  renderMarkdown: async (credential, text, context) => runGithubRequest('renderMarkdown', 'github.com', [await clientFor(credential)], async (client) =>
     (await client.rest.markdown.render({ text, mode: 'gfm', context })).data),
   now: () => Date.now(),
   signedUrls: new Map(),

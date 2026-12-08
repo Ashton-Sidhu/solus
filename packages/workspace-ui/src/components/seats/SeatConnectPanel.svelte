@@ -61,9 +61,13 @@
         </Button>
       {:else}
         <Button size="sm" variant={compact ? "ghost" : action === "switch" ? "outline" : "default"} class="pointer-coarse:min-h-11" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider)}>
-          {busy ? "Starting…" : action === "disconnect" ? "Sign in again" : action === "switch" ? "Switch account" : action === "reconnect" ? `Reconnect ${label}` : `Connect ${label}`}
+          {busy ? "Starting…" : action === "disconnect" ? "Sign in again" : action === "switch" ? "Switch account" : action === "reconnect" ? `Reconnect ${label}` : provider === "codex" ? "Sign in with ChatGPT" : `Connect ${label}`}
         </Button>
       {/if}
+      {#if provider === "codex" && seatsStore.browserOnHost(serverId)}
+        <Button size="sm" variant="ghost" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider, undefined, false)}>Use a device code</Button>
+      {/if}
+      {#if status?.acceptsToken !== false}
       <button
         type="button"
         class="rounded-md text-(--solus-text-tertiary) hover:text-(--solus-text-secondary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 {signInLabel ? '' : 'text-xs'}"
@@ -72,8 +76,9 @@
       >
         {showToken ? "Use browser sign-in" : signInLabel ? "Paste a token" : compact ? "More options" : "Paste a token instead"}
       </button>
+      {/if}
     </div>
-    {#if showToken}
+    {#if showToken && status?.acceptsToken !== false}
       <form class="flex flex-col gap-2" onsubmit={submitToken}>
         <p class="text-xs text-pretty text-(--solus-text-tertiary)">{seatTokenHint(provider)}</p>
         <div class="flex items-center gap-2">

@@ -1,5 +1,5 @@
 import { modelLabelFor } from '@solus/contracts/types'
-import type { AgentConversationRef, AgentExchange, AgentExchangeStatus, AgentId, SessionMeta } from '@solus/contracts/types'
+import type { AgentConversationRef, AgentExchange, AgentExchangeStatus, AgentId, Message, SessionMeta } from '@solus/contracts/types'
 import { exchangeRequestText, replyWithoutUpdateMark, type ExchangeRequest } from '@solus/contracts/session-exchange'
 import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { AgentActivity } from '@solus/contracts/agent-activity'
@@ -47,6 +47,35 @@ export function agentConversationCardState(ref: AgentConversationRef): AgentConv
 export function pendingRequest(ref: AgentConversationRef): ExchangeRequest | null {
   const last = ref.exchanges[ref.exchanges.length - 1]
   return last?.status === 'awaiting_input' ? last.request ?? null : null
+}
+
+export interface ChildRequest {
+  key: string
+  ref: AgentConversationRef
+  request: ExchangeRequest
+  blocking: boolean
+}
+
+export function childAskLabel(ref: AgentConversationRef): string | null {
+  if (pendingRequest(ref)) return 'Waiting for your answer'
+  const last = ref.exchanges[ref.exchanges.length - 1]
+  return last && OPEN_STATUSES.has(last.status) && last.questions?.length ? 'Asked you a question' : null
+}
+
+export function childRequests(messages: readonly Message[]): ChildRequest[] {
+  const requests: ChildRequest[] = []
+  for (const message of messages) {
+    const ref = message.agentConversationRef
+    if (!ref || ref.closedByAgent) continue
+    const last = ref.exchanges[ref.exchanges.length - 1]
+    if (!last || !OPEN_STATUSES.has(last.status)) continue
+    const blocking = pendingRequest(ref)
+    if (blocking) requests.push({ key: `${last.messageId}:request`, ref, request: blocking, blocking: true })
+    for (const question of last.questions ?? []) {
+      requests.push({ key: `${last.messageId}:${question.questionId}`, ref, request: { kind: 'question', question }, blocking: false })
+    }
+  }
+  return requests
 }
 
 export function canStopAgentConversation(execution: SessionExecution | undefined): boolean {

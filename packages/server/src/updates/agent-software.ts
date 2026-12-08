@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { SetupAgent } from '@solus/contracts/types'
 import type { ProviderInstallation, ProviderUpdateOperation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
-import { AgentExecutable, agentExecutables, findOnPath, getCliPath, hostCliEnv, startableCommand, type AgentSelection } from '../cli-env'
+import { AgentExecutable, agentExecutables, findOnPath, getCliPath, hostCliEnv, startableCommand, warmCliPath, type AgentSelection } from '../cli-env'
 import type { CodexReleaseUpdate } from '../execution/agents/codex/codex-process-update'
 import { createLogger } from '../logger'
 import { reduceCheckState } from './check-state'
@@ -62,6 +62,7 @@ export class AgentSoftware extends EventEmitter {
   get isUpdating(): boolean { return this.installing !== null }
 
   async refreshInstallation(): Promise<void> {
+    if (!this.options.existingBinary) await warmCliPath()
     if (this.agent === 'agy') await probeAntigravityPath(this.existingBinary)
     this.publishInstallation()
   }

@@ -4,11 +4,10 @@ import { nextMsgId } from './session.utils'
 import type { RouterStore } from './routing/router.store.svelte'
 import type { WorksStore } from '../works/works.store.svelte'
 import { agentWorkHost } from '../works/agent-work-host'
-import { runtime } from '../app/runtime.svelte'
 import { artifactHasBody, isPreviewArtifactCall, partialArtifactHtml } from './streaming-artifact'
 import { runDirectoryName, runHost } from './run-location'
 
-const PROGRESSIVE_RENDER_MS = 400
+const PARTIAL_INPUT_CHECK_MS = 400
 
 interface WorkStreamEntry {
   tempId: string
@@ -25,7 +24,7 @@ function isCreateWorkTool(name: string | undefined): boolean {
 
 export class WorkStreamTracker {
   private workStreamsBySession = new Map<string, WorkStreamEntry[]>()
-  private lastProgressiveTickByTool = new Map<string, number>()
+  private lastInputCheckByTool = new Map<string, number>()
 
   constructor(
     private worksStore: WorksStore,
@@ -60,27 +59,20 @@ export class WorkStreamTracker {
     const isUpdate = !!toolName?.endsWith('update_work')
     if (!isArtifactRenderTool(toolName) && !isUpdate) return
     if (!isUpdate && isPreviewArtifactCall(toolInput)) return this.failArtifact(session, toolId)
-    if (runtime.isTouchDevice) return
     const now = Date.now()
-    const last = this.lastProgressiveTickByTool.get(`${session.id}:${toolId}`) ?? 0
-    if (now - last < PROGRESSIVE_RENDER_MS) return
+    const last = this.lastInputCheckByTool.get(`${session.id}:${toolId}`) ?? 0
+    if (now - last < PARTIAL_INPUT_CHECK_MS) return
+    this.lastInputCheckByTool.set(`${session.id}:${toolId}`, now)
+    if (session.messages.some((m) => m.artifact?.toolId === toolId)) return
 
     const html = partialArtifactHtml(toolInput, isUpdate ? 'content' : 'html')
     if (!html || !artifactHasBody(html)) return
-    const card = session.messages.find((m) => m.artifact?.toolId === toolId)
-    if (card && !card.artifact?.streaming) return
-
-    this.lastProgressiveTickByTool.set(`${session.id}:${toolId}`, now)
-    if (card?.artifact) {
-      card.artifact.html = html
-      return
-    }
     const workId = isUpdate ? /"work_id"\s*:\s*"([^"\\]+)"/.exec(toolInput)?.[1] : undefined
     const workRef = workId ? this.artifactWorkRef(session, workId) : undefined
     if (isUpdate && !workRef) return
     session.messages.push({
       id: nextMsgId(), role: 'assistant', content: '', timestamp: Date.now(),
-      artifact: { kind: 'html', html, streaming: true, toolId },
+      artifact: { kind: 'html', streaming: true, toolId },
       ...(workRef ? { workRef } : {}),
     })
   }
@@ -119,7 +111,7 @@ export class WorkStreamTracker {
 
   finalizeArtifact(session: Session, event: ArtifactCreatedEvent): void {
     const workRef = event.workId
-      ? { workId: event.workId, title: event.title ?? '', workType: 'artifact' as const, contentVersion: 1 }
+      ? { workId: event.workId, title: event.title ?? '', workType: 'artifact' as const, contentVersion: 1, layout: event.layout }
       : undefined
     if (workRef && event.html !== undefined) {
       this.worksStore.finalizeProvisional(null, workRef.workId, workRef.title, 'artifact', event.html, agentWorkHost(event.organizationId, runHost(session.run)))
@@ -129,7 +121,7 @@ export class WorkStreamTracker {
   }
 
   private completeArtifactPreview(session: Session, event: ArtifactCreatedEvent, workRef: Message['workRef']): Message {
-    this.lastProgressiveTickByTool.delete(`${session.id}:${event.toolId}`)
+    this.lastInputCheckByTool.delete(`${session.id}:${event.toolId}`)
     const card = event.toolId ? session.messages.find((m) => m.artifact?.toolId === event.toolId) : undefined
     if (card?.artifact && !card.artifact.streaming) return card
     if (card?.artifact) {
@@ -154,7 +146,7 @@ export class WorkStreamTracker {
   }
 
   failArtifact(session: Session, toolId: string): void {
-    this.lastProgressiveTickByTool.delete(`${session.id}:${toolId}`)
+    this.lastInputCheckByTool.delete(`${session.id}:${toolId}`)
     const index = session.messages.findIndex((message) =>
       message.artifact?.toolId === toolId && message.artifact.streaming,
     )
@@ -182,13 +174,13 @@ export class WorkStreamTracker {
     const completed = this.completeArtifactPreview(session, {
       type: 'artifact_created', kind: 'html', html: event.content,
       workId: event.workId, title, toolId: event.toolId,
-    }, { workId: event.workId, title, workType: 'artifact', contentVersion: event.contentVersion })
+    }, { workId: event.workId, title, workType: 'artifact', contentVersion: event.contentVersion, layout: event.layout })
     if (completed.artifact) completed.artifact.updatedAt = event.updatedAt
   }
 
   sweep(session: Session): void {
-    for (const key of this.lastProgressiveTickByTool.keys()) {
-      if (key.startsWith(`${session.id}:`)) this.lastProgressiveTickByTool.delete(key)
+    for (const key of this.lastInputCheckByTool.keys()) {
+      if (key.startsWith(`${session.id}:`)) this.lastInputCheckByTool.delete(key)
     }
     for (let i = session.messages.length - 1; i >= 0; i--) {
       const artifact = session.messages[i].artifact

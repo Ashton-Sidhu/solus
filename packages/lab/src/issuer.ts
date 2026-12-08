@@ -297,6 +297,14 @@ export class LabIssuer {
       sendJson(response, 200, this.standingOf(hostId))
       return
     }
+    const disconnectMatch = /^\/v1\/hosts\/([^/]+)\/delegations\/([^/]+)$/.exec(url.pathname)
+    if (disconnectMatch && request.method === 'DELETE') {
+      const hostId = decodeURIComponent(disconnectMatch[1]!)
+      if (!this.controlCaller(hostId, request.headers.authorization)) return sendJson(response, 401, { error: 'invalid_host_credential' })
+      const deleted = this.delegations.delete(delegationKey(hostId, decodeURIComponent(disconnectMatch[2]!)))
+      response.writeHead(deleted ? 204 : 404).end()
+      return
+    }
     const delegationMatch = /^\/v1\/hosts\/([^/]+)\/(delegations|delegation-token)$/.exec(url.pathname)
     if (delegationMatch) {
       await this.handleDelegation(delegationMatch[1]!, delegationMatch[2]!, request, response)

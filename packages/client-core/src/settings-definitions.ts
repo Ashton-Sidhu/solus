@@ -341,8 +341,8 @@ export const settingsDefinitions = {
     description: "The Solus Cloud that this device signs in to. Change it only when your organization hosts its own.",
   },
   "account.section-hosts": {
-    label: "Hosts",
-    description: "The Solus account that each host acts for. A host acts for you only while you are signed in on it.",
+    label: "Your hosts",
+    description: "Each host syncs to your Solus Cloud account only when you connect it. Reachable hosts stay off your account.",
   },
   "account.section-sync": {
     label: "Sync",

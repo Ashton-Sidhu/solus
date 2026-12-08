@@ -189,9 +189,14 @@ export interface ReplyHtmlLayout {
   heights?: Array<readonly [width: number, height: number]>
 }
 
-export interface ArtifactFrameHeightReport {
+export type ArtifactFrameHeightReport = {
   sessionId: string
-  attachmentId: string
+  width: number
+  height: number
+} & ({ attachmentId: string } | { workId: string; contentVersion: number })
+
+export interface ReplyImageSize {
+  src: string
   width: number
   height: number
 }
@@ -200,6 +205,7 @@ export interface WireSessionLoadMessage extends Omit<SessionLoadMessage, 'toolRe
   attachedFilePaths?: string[]
   turnItem?: SavedMessageBody | SavedToolBody
   replyHtmlLayout?: ReplyHtmlLayout[]
+  replyImageSizes?: ReplyImageSize[]
   questionResult?: string
   secretOutcomes?: SecretOutcomeRecord[]
   toolInputKey?: string

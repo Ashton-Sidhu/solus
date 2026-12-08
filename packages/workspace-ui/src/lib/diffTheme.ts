@@ -10,6 +10,8 @@ export const DIFFS_THEME_CSS = `
     --diffs-dark-bg: var(--solus-diff-surface) !important;
 
     --diffs-fg-number-override: var(--solus-diff-gutter-text-vivid);
+    --diffs-fg-number-addition-override: var(--solus-diff-added-text);
+    --diffs-fg-number-deletion-override: var(--solus-diff-removed-text);
 
     --diffs-addition-color-override: var(--solus-diff-added-text-vivid);
     --diffs-bg-addition-override: var(--solus-diff-added-bg-vivid);
@@ -23,10 +25,7 @@ export const DIFFS_THEME_CSS = `
     --diffs-bg-deletion-hover-override: var(--solus-diff-removed-number-vivid); 
     --diffs-bg-deletion-emphasis-override: var(--solus-diff-removed-emphasis-vivid);
 
-    /* Flat code surface: unchanged lines and the "N unmodified lines" gaps carry
-       no wash of their own, so the only fills in the stream are the add/remove
-       rows. Hunk gaps still read as gaps via their chevrons and label colour. */
-    --diffs-bg-separator-override: transparent;
+    --diffs-bg-separator-override: var(--solus-diff-hunk-bg);
 
     --diffs-bg-context-override: transparent;
     --diffs-bg-hover-override: var(--solus-surface-hover);
@@ -69,9 +68,11 @@ export const DIFFS_THEME_CSS = `
   code,
   [data-gutter],
   [data-content],
-  [data-separator],
   [data-separator-wrapper] {
     background-color: transparent !important;
+  }
+  [data-separator] {
+    background-color: var(--solus-diff-hunk-bg) !important;
   }
   /* Code text carries no tracking. The editor puts its caret and selection
      ranges at column x the canvas-measured width of "0", and canvas text
@@ -133,11 +134,9 @@ export const DIFFS_THEME_CSS = `
   }
   [data-separator='metadata'] {
     color: var(--solus-diff-hunk-text);
-    font-size: 0.75em;
-    font-style: italic;
+    font-size: 0.9em;
     padding: 3px 0;
     letter-spacing: 0.01em;
-    opacity: 0.7;
   }
   /* Expandable gaps: "N unchanged lines" with up/down chevrons and, on gaps
      bigger than one expansion chunk, "Expand all". The library packs those
@@ -211,16 +210,16 @@ export const DIFFS_THEME_CSS = `
   /* No hairline between the gutter and the code column — the design separates
      them with whitespace alone, so the only vertical strokes in the stream are
      the change rails below.
-     A 2px rail at the leading edge of every changed line. The row wash is
+     A 3px rail at the leading edge of every changed line. The row wash is
      deliberately faint (see the -vivid tokens in index.css), so the rail — not
      the fill — is what makes added/removed scannable down the gutter. Drawn as
      an inset shadow rather than a border so it costs no layout width. The 1.5ch
      padding above keeps the line numbers clear of it. */
   [data-column-number][data-line-type='change-addition'] {
-    box-shadow: inset 2px 0 0 0 var(--solus-art-3);
+    box-shadow: inset 3px 0 0 0 var(--solus-diff-added-text-vivid);
   }
   [data-column-number][data-line-type='change-deletion'] {
-    box-shadow: inset 2px 0 0 0 var(--solus-stop-bg);
+    box-shadow: inset 3px 0 0 0 var(--solus-diff-removed-text-vivid);
   }
   [data-utility-button] {
     width: 14px;
@@ -247,31 +246,43 @@ export const DIFFS_THEME_CSS = `
     align-items: center;
     padding-right: 2px;
   }
-  /* Unpinned, the header is part of the flat surface and paints nothing. */
   [data-diffs-header='default'] {
-    min-height: 32px;
-    height: 32px;
-    padding-inline: 11px;
-    background-color: transparent;
+    min-height: 40px;
+    height: 40px;
+    padding-inline: 12px;
+    background: var(--solus-diff-surface);
+    translate: 0 -1px;
+    box-shadow:
+      inset 0 1px 0 0 var(--solus-diff-card-edge),
+      inset 0 -1px 0 0 var(--hairline-strong);
     font-size: 0.75rem;
     transition: background-color 160ms ease;
   }
-  /* Pinned is the one place an opaque fill is required — otherwise the code
-     scrolls visibly through the header. --solus-diff-surface is the opaque twin
-     of the shared pane background. backdrop-filter: blur() would be the
-     alternative, but it forces the
-     browser to re-raster the scrolling code behind every pinned header on each
-     frame — the single biggest cause of stutter on fast scroll. No
-     border/shadow: the header sits flush with the code, separated only by the
-     inter-file gap. */
+  [data-diffs-header='default']:not(:has(~ pre)) {
+    box-shadow: inset 0 1px 0 0 var(--solus-diff-card-edge);
+  }
   [data-diffs-header='default'][data-sticky] {
-    background: var(--solus-diff-surface);
     z-index: 2;
+    top: 9px;
+  }
+  [data-diffs-header='default']::before,
+  [data-diffs-header='default']::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+  }
+  [data-diffs-header='default']::before {
+    left: -1px;
+    background: radial-gradient(circle at 9px 9px, transparent 7.75px, var(--solus-diff-card-edge-solid) 8.25px, var(--solus-diff-card-edge-solid) 8.75px, var(--solus-container-bg) 9.25px);
+  }
+  [data-diffs-header='default']::after {
+    right: -1px;
+    background: radial-gradient(circle at 0 9px, transparent 7.75px, var(--solus-diff-card-edge-solid) 8.25px, var(--solus-diff-card-edge-solid) 8.75px, var(--solus-container-bg) 9.25px);
   }
   [data-diffs-header='default']:hover {
-    background-color: var(--solus-surface-hover);
-  }
-  [data-diffs-header='default'][data-sticky]:hover {
     background: linear-gradient(var(--solus-surface-hover), var(--solus-surface-hover)),
       var(--solus-diff-surface);
   }
@@ -300,10 +311,18 @@ export const DIFFS_THEME_CSS = `
   }
   [data-diffs-header='default'] [data-metadata] {
     flex-shrink: 0;
-    gap: 5px;
+    gap: 6px;
     font-family: ${MONO_FONT};
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
+  }
+  [data-diffs-header='default'] [data-deletions-count] {
+    order: 1;
+  }
+  [data-diffs-header='default'] ::slotted([slot='header-metadata']) {
+    order: 2;
+    margin-left: 6px;
+    font-family: var(--solus-font-family);
   }
   [data-additions-count],
   [data-deletions-count] {
@@ -359,9 +378,9 @@ export const DIFFS_THEME_CSS = `
      \`isCompactPane\`; keep the two in sync (DIFF_HEADER_HEIGHT_COMPACT). */
   @container pane (max-width: 48rem) {
     [data-diffs-header='default'] {
-      min-height: 30px;
-      height: 30px;
-      padding-inline: 10px;
+      min-height: 36px;
+      height: 36px;
+      padding-inline: 11px;
       font-size: 0.75rem;
     }
     [data-diffs-header='default'] [data-metadata] {
@@ -373,14 +392,33 @@ export const DIFFS_THEME_CSS = `
      follow the compact block so it wins by source order. */
   @container pane (max-width: 30rem) {
     [data-diffs-header='default'] {
-      min-height: 28px;
-      height: 28px;
-      padding-inline: 9px;
+      min-height: 32px;
+      height: 32px;
+      padding-inline: 10px;
       font-size: 0.75rem;
     }
     [data-diffs-header='default'] [data-metadata] {
       font-size: 0.75rem;
     }
+  }
+`
+
+export const DIFF_CARD_CSS = `
+  :host {
+    background-color: var(--solus-diff-surface) !important;
+    --diffs-bg-separator-override: transparent;
+  }
+  [data-separator] {
+    background-color: transparent !important;
+    box-shadow:
+      inset 0 1px 0 0 var(--hairline),
+      inset 0 -1px 0 0 var(--hairline);
+  }
+  [data-separator][data-separator-first] {
+    box-shadow: inset 0 -1px 0 0 var(--hairline);
+  }
+  [data-separator][data-separator-last] {
+    box-shadow: inset 0 1px 0 0 var(--hairline);
   }
 `
 

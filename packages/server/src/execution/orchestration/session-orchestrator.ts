@@ -47,6 +47,7 @@ interface Shown {
   state: Exchange['state']
   asked?: string
   waiting?: DelegatedRequest
+  questions: string
   answers: number
   stops: number
   cwd?: string
@@ -57,10 +58,19 @@ function shownOf(exchange: Exchange): Shown {
     state: exchange.state,
     asked: exchange.state === 'awaiting_input' && exchange.request ? requestId(exchange.request) : undefined,
     waiting: waitingRequestOf(exchange),
+    questions: questionIdsOf(exchange),
     answers: exchange.answers.length,
     stops: exchange.stops,
     cwd: exchange.cwd,
   }
+}
+
+function openQuestionsOf(exchange: Exchange): Pick<ExchangeProgress, 'questions'> {
+  return isOpenExchange(exchange) && exchange.questions?.length ? { questions: exchange.questions } : {}
+}
+
+function questionIdsOf(exchange: Exchange): string {
+  return (exchange.questions ?? []).map((question) => question.questionId).join(' ')
 }
 
 export class SessionOrchestrator {
@@ -347,7 +357,8 @@ export class SessionOrchestrator {
     if (!senderSessionOf(callerSessionId)) return false
     if (callerSessionId === askingSessionId) return true
     for (const exchange of this.exchanges.values()) {
-      if (exchange.senderSessionId === callerSessionId && exchange.targetSessionId === askingSessionId && exchange.state === 'awaiting_input') return true
+      if (exchange.senderSessionId === callerSessionId && exchange.targetSessionId === askingSessionId
+        && (exchange.state === 'awaiting_input' || (isOpenExchange(exchange) && exchange.questions?.length))) return true
     }
     return false
   }
@@ -358,7 +369,7 @@ export class SessionOrchestrator {
     const state = !isOpenExchange(exchange) ? exchange.deliveryState === 'pending' || exchange.deliveryState === 'queued' ? 'reply_queued' : 'settled' : exchange.state === 'waiting_for_children' ? 'waiting_for_children' : exchange.state === 'awaiting_input' || exchange.state === 'rate_limited'
       ? exchange.state
       : exchange.state === 'running' ? 'running' : 'queued'
-    const progress: ExchangeProgress = { state }
+    const progress: ExchangeProgress = { state, ...openQuestionsOf(exchange) }
     if (state === 'settled') progress.outcome = exchange.outcome
     if (exchange.request && exchange.state === 'awaiting_input') progress.request = exchange.request
     if (exchange.state === 'rate_limited' && exchange.rateLimitResetsAt) progress.resetsAt = exchange.rateLimitResetsAt
@@ -508,6 +519,7 @@ export class SessionOrchestrator {
       this.ledger.update(exchange, (draft) => {
         draft.state = update.state
         draft.request = update.request
+        draft.questions = update.questions
         draft.outputs = update.outputs
         draft.rateLimitResetsAt = update.rateLimit?.resetsAt
         draft.rateLimitType = update.rateLimit?.limitType
@@ -572,6 +584,10 @@ export class SessionOrchestrator {
     for (; shown.answers < exchange.answers.length; shown.answers += 1) {
       this.publish(exchange, { phase: 'answered', ...target, answerText: exchange.answers[shown.answers]! })
       if (wasAsked) this.withdrawNotice(exchange, `ask:${wasAsked}`)
+    }
+    if (next.state !== 'settled' && next.questions !== shown.questions) {
+      shown.questions = next.questions
+      this.publish(exchange, { phase: 'questions', ...target, questions: exchange.questions ?? [] })
     }
     if (exchange.stops > shown.stops) {
       shown.stops = exchange.stops
@@ -688,7 +704,8 @@ export class SessionOrchestrator {
       const state = !isOpenExchange(exchange) ? `done${said ? `: ${said}` : ''} (its full report comes to you later)`
         : exchange.state === 'awaiting_input' ? 'waits for the user on its card'
           : exchange.state === 'rate_limited' ? `paused by a rate limit${exchange.rateLimitResetsAt ? ` until ${new Date(exchange.rateLimitResetsAt).toISOString()}` : ''}; it resumes on its own`
-            : 'still works'
+            : exchange.questions?.length ? 'still works, and asks the user a question on its card'
+              : 'still works'
       lines.push(`- ${name}: ${state}`)
     }
     return lines.length ? `Sessions you started, as the user sees them now:\n${lines.join('\n')}` : null

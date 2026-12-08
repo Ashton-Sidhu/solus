@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { getSettingsContext } from "../../contexts";
+  import { afterPaint } from "../../lib/after-paint";
   import { requestInputFocus } from "../../lib/inputFocus";
   import NavigationRail from "../ui/navigation-rail/NavigationRail.svelte";
   import {
@@ -58,7 +59,8 @@
   function recompute() {
     const el = scrollEl;
     if (!el) return;
-    paneWidth = el.clientWidth;
+    if (paneWidth === 0) paneWidth = el.clientWidth;
+    if (!visible) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
     if (atBottom) {
       activeIndex = Math.max(0, items.length - 1);
@@ -90,6 +92,7 @@
   }
 
   let recomputeFrame = 0;
+  let recomputeGeneration = 0;
   function scheduleRecompute() {
     if (recomputeFrame) return;
     recomputeFrame = requestAnimationFrame(() => {
@@ -97,18 +100,40 @@
       untrack(recompute);
     });
   }
+  function scheduleRecomputeAfterPaint() {
+    const generation = ++recomputeGeneration;
+    void afterPaint().then(() => {
+      if (generation !== recomputeGeneration) return;
+      untrack(recompute);
+    });
+  }
 
   $effect(() => {
     const el = scrollEl;
     if (!el || !isActive) return;
-    const ro = new ResizeObserver(scheduleRecompute);
+    let hasPaintedEl = false;
+    const handleScroll = () => {
+      if (hasPaintedEl) scheduleRecompute();
+      else scheduleRecomputeAfterPaint();
+    };
+    const ro = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width !== undefined) paneWidth = width;
+      scheduleRecomputeAfterPaint();
+    });
     ro.observe(el);
-    el.addEventListener("scroll", scheduleRecompute, { passive: true });
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    const generation = ++recomputeGeneration;
+    void afterPaint().then(() => {
+      if (generation !== recomputeGeneration) return;
+      hasPaintedEl = true;
+    });
     return () => {
+      recomputeGeneration++;
       if (recomputeFrame) cancelAnimationFrame(recomputeFrame);
       recomputeFrame = 0;
       ro.disconnect();
-      el.removeEventListener("scroll", scheduleRecompute);
+      el.removeEventListener("scroll", handleScroll);
     };
   });
 
@@ -118,8 +143,8 @@
     void windowStart;
     void geometryRevision;
     untrack(() => {
-      rebuildNodeMap();
-      scheduleRecompute();
+      if (!topForMessage) rebuildNodeMap();
+      if (items.length >= 3) scheduleRecomputeAfterPaint();
     });
   });
 

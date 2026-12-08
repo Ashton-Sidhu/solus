@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { release } from 'node:os'
 import { join } from 'path'
 import { z } from 'zod'
@@ -190,16 +191,20 @@ type CdpEventParams =
 export async function registerPlaywrightBrowserHost(
   executable: () => Promise<string | undefined> = chromiumExecutable,
 ): Promise<(() => Promise<void>) | null> {
-  const loaded = await loadChromium()
-  if (!loaded) {
+  if (!hasPlaywrightCore()) {
     log.info('browser_playwright_absent', {
       reason: 'playwright-core is not installed on this host; browser pages cannot be hosted here.',
     })
     return null
   }
+  let loading: Promise<PlaywrightChromium | null> | null = null
   const chromium: PlaywrightChromium = {
-    launchPersistentContext: async (directory, options) =>
-      loaded.launchPersistentContext(directory, { ...options, executablePath: await executable() }),
+    launchPersistentContext: async (directory, options) => {
+      loading ??= loadChromium()
+      const loaded = await loading
+      if (!loaded) throw new Error('playwright-core is not installed on this host.')
+      return loaded.launchPersistentContext(directory, { ...options, executablePath: await executable() })
+    },
   }
   const contexts = new Map<string, Promise<PlaywrightContext>>()
   setBrowserHeadlessHost({
@@ -286,6 +291,16 @@ function playwrightCookie(cookie: BrowserProfileCookie): PlaywrightCookie {
     httpOnly: cookie.httpOnly,
     secure: cookie.secure,
     sameSite,
+  }
+}
+
+function hasPlaywrightCore(): boolean {
+  const specifier = ['playwright', 'core'].join('-')
+  try {
+    createRequire(import.meta.url).resolve(`${specifier}/package.json`)
+    return true
+  } catch {
+    return false
   }
 }
 

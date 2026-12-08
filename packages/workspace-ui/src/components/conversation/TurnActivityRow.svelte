@@ -15,8 +15,6 @@
     formatActivityDuration,
     liveActivityLabel,
     liveToolStep,
-    parseToolInput,
-    toolPathsFromParsed,
     type BackgroundWait,
   } from "./lib/activity-summary";
   import { hasVisibleTurnBody, turnDurationMs, type Turn } from "./lib/turns";
@@ -126,22 +124,12 @@
       : (runningStep?.target ?? ""),
   );
 
-  const filesTouched = $derived.by(() => {
-    if (!turn.end) return 0;
-    const paths = new Set<string>();
-    for (const tool of turn.tools) {
-      if (!tool.toolInput) continue;
-      const parsed = parseToolInput(tool.toolInput);
-      if (!parsed) continue;
-      for (const path of toolPathsFromParsed(parsed)) paths.add(path);
-    }
-    return paths.size;
-  });
-
   const RETRY_LABEL = "Retry from your message";
 </script>
 
 {#snippet liveTargetText()}{liveTarget}{/snippet}
+
+{#snippet failedDetail()}{turn.end?.detail}{/snippet}
 
 {#snippet rowRetry()}
   <button type="button" class="turn-action" onclick={onRetry}>
@@ -154,7 +142,14 @@
   onToggle={canExpand ? onToggle : undefined}
   stacked={rowState === "failed"}
   glyphClass={rowState === "failed" ? "is-destructive" : ""}
-  target={rowState === "live" && liveTarget ? liveTargetText : undefined}
+  target={rowState === "live" && liveTarget
+    ? liveTargetText
+    : rowState === "failed" && turn.end?.detail
+      ? failedDetail
+      : undefined}
+  multilineTarget={rowState === "failed"}
+  proseTarget={rowState === "failed"}
+  foregroundTarget={rowState === "failed"}
   actions={rowState === "failed" && onRetry ? rowRetry : undefined}
   {strip}
   testid="turn-row-{rowState}"
@@ -182,17 +177,7 @@
     {:else if rowState === "done"}
       Worked{duration ? " for " : ""}<span class="turn-figure">{duration}</span>
     {:else}
-      <span class="turn-lines">
-        <span class="turn-ended-label">Failed</span>
-        {#if turn.end?.detail}
-          <span class="turn-error">{turn.end.detail}</span>
-        {/if}
-        {#if filesTouched > 0}
-          <span class="turn-survived font-mono"
-            >{filesTouched} file{filesTouched === 1 ? "" : "s"} changed</span
-          >
-        {/if}
-      </span>
+      <span class="turn-ended-label">Failed</span>
     {/if}
   {/snippet}
 
@@ -211,30 +196,8 @@
     color: var(--solus-text-primary);
   }
 
-  .turn-lines {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1875rem;
-  }
-
   .turn-ended-label {
     color: var(--solus-text-primary);
-  }
-
-  .turn-survived {
-    font-size: var(--text-transcript-meta);
-    color: var(--muted-foreground);
-    opacity: 0.7;
-  }
-
-  .turn-error {
-    max-width: 100%;
-    color: var(--solus-text-primary);
-    font-size: var(--text-transcript-card);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
   }
 
   .turn-action {
@@ -245,6 +208,7 @@
     border: none;
     border-radius: 0.375rem;
     background: color-mix(in oklch, var(--foreground) 6%, transparent);
+    margin-block: -0.1875rem;
     padding: 0.1875rem 0.5625rem;
     color: var(--solus-text-primary);
     font-size: var(--text-transcript-meta);

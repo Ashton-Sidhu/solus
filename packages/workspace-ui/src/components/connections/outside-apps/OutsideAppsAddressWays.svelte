@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check as CheckIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
+  import { Check as CheckIcon, CircleAlert as AlertIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { AppAddressSource } from "@solus/contracts/host-api";
   import { connectionsStore } from "../../../contexts";
   import { hosts } from "../../../contexts/hosts/hosts.svelte";
@@ -67,7 +67,15 @@
   <span class="text-chrome-dense text-pretty text-(--solus-text-tertiary) select-text">{text}</span>
 {/snippet}
 
-{#snippet tailscaleSummary()}{@render line(isTailscaleCurrent ? "A public address from Tailscale. No account needed." : tailscale.summary)}{/snippet}
+{#snippet tailscaleSummary()}
+  {#if tailscaleError && !isTailscaleBusy}
+    <span role="alert" class="flex items-start gap-1.5 text-chrome-dense text-pretty text-(--solus-text-secondary) select-text">
+      <AlertIcon size={14} class="mt-px shrink-0 text-(--solus-status-error)" aria-hidden="true" />{tailscaleError}
+    </span>
+  {:else}
+    {@render line(isTailscaleCurrent ? "A public address from Tailscale. No account needed." : tailscale.summary)}
+  {/if}
+{/snippet}
 {#snippet ownSummary()}
   {#if isConfirmingRemove && ownAddress}
     {@render line(`Remove ${ownAddress.url}? Cloud apps that use it stop reaching ${hostName}.`)}
@@ -114,7 +122,4 @@
 <div class="flex flex-col gap-1">
   {@render way(reach === "internet" ? "Tailscale Funnel" : "Tailscale", isTailscaleCurrent, tailscaleSummary, tailscaleAction)}
   {@render way("Your own address", isOwnCurrent, ownSummary, ownAction, ownForm)}
-  {#if tailscaleError}
-    <p role="alert" class="px-3 pb-1 text-chrome-dense text-(--solus-status-error) select-text">{tailscaleError}</p>
-  {/if}
 </div>

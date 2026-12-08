@@ -703,7 +703,7 @@ export function persistIndexedSessionStart(
     place,
     startedBy,
     ...folders,
-  }, { indexedThreadId: threadId }).then((record) => {
+  }, { indexedThreadId: threadId, decidesProject: true }).then((record) => {
     onRecorded?.()
     if (record.customTitle) {
       getDb().prepare('UPDATE transcript_index SET custom_title = ? WHERE session_id = ? AND custom_title IS NULL').run(record.customTitle, threadId)
@@ -716,9 +716,10 @@ export function persistIndexedSessionStart(
     sessionId,
     provider,
     projectPath,
+    projectRoot: projectRoot ?? undefined,
     projectRemote,
     lastActivityAt: 0,
-  }, { indexedThreadId: threadId })).catch((error) => {
+  }, { indexedThreadId: threadId, decidesProject: true })).catch((error) => {
     log.warn('session_record_remote_failed', { sessionId, threadId, error: String(error) })
   })
 }

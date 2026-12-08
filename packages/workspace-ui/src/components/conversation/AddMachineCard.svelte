@@ -224,7 +224,7 @@
             {#if selected?.os}<HostOperatingSystemIcon os={selected.os} size={16} />{:else}<TerminalIcon size={16} />{/if}
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-medium text-(--solus-text-primary)">{name}</span>
+            <span class="truncate text-sm text-(--solus-text-primary)">{name}</span>
             <span class="flex min-w-0 items-baseline gap-1.5 text-[0.8125rem] text-(--solus-text-secondary)">
               <span class="truncate">{card.sshDestination}</span>
               <span class="shrink-0" aria-hidden="true">·</span>
@@ -327,7 +327,7 @@
                 {#if candidate.way === "ssh" && !candidate.os}<TerminalIcon size={16} />{:else}<HostOperatingSystemIcon os={candidate.os} size={16} />{/if}
               </span>
               <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-sm font-medium text-(--solus-text-primary)">{candidate.label}</span>
+                <span class="truncate text-sm text-(--solus-text-primary)">{candidate.label}</span>
                 <span class="flex min-w-0 items-baseline gap-1.5 text-[0.8125rem] text-(--solus-text-secondary)">
                   <span class="truncate">{candidate.detail}</span>
                   {#if wayLabel(candidate)}
@@ -350,7 +350,7 @@
             <span class="interrupt-choice-icon" aria-hidden="true">
               <PlusIcon size={16} />
             </span>
-            <span class="min-w-0 flex-1 truncate text-sm font-medium text-(--solus-text-primary)">Other machine…</span>
+            <span class="min-w-0 flex-1 truncate text-sm text-(--solus-text-primary)">Other machine…</span>
           </div>
         </div>
 

@@ -32,7 +32,7 @@ Two axes exist. One is a fact, one is a lie:
 
 There is no **monitor** axis. Solus renders one density on every display, and users change it with zoom (`docs/plans/single-density.md`). Do not key type or geometry on `screen.width`.
 
-Reach for `@container` + `cqi`/`cqw`. The three workspace containers are `pane` (`.primary-column`, `.secondary-pane-content`), `composer` (`EditorInputCard` and the draft card in `SessionDraftPane`), and `rail` (`.side-panel-root`). `SessionBreadcrumb.svelte` and `ProjectPanel.svelte` are the reference implementations. Four local names predate the plan and are fine where they are: `doc-shell`, `band`, `toolbar`, `stage`.
+Reach for `@container` + `cqi`/`cqw`. The three workspace containers are `pane` (`.primary-column`, `.secondary-pane-content`), `composer` (`ComposerCard`, which `EditorInputCard` and `DraftComposer` share), and `rail` (`.side-panel-root`). `SessionBreadcrumb.svelte` and `ProjectPanel.svelte` are the reference implementations. Four local names predate the plan and are fine where they are: `doc-shell`, `band`, `toolbar`, `stage`.
 
 Two traps when you declare a container:
 

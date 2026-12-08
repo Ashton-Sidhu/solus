@@ -46,7 +46,7 @@ function refusedAsNull(error: Error): null {
   throw error
 }
 
-const REFRESH_MS = 60_000
+const REFRESH_MS = 5 * 60_000
 const RETRY_MS = 30_000
 const REQUEST_TIMEOUT_MS = 15_000
 

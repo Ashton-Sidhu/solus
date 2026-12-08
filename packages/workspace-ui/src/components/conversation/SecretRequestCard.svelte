@@ -128,7 +128,7 @@
         {/if}
         <div class="flex min-w-0 flex-col gap-3">
           <div class="flex min-w-0 flex-col gap-1">
-            <label for={inputId} class="text-base leading-6 font-semibold tracking-[-0.01em] text-(--solus-text-primary)">{prompt.name}</label>
+            <label for={inputId} class="text-[0.9375rem] leading-normal font-medium text-(--solus-text-primary)">{prompt.name}</label>
             <p class="m-0 text-sm leading-[1.3125rem] text-(--solus-text-secondary) wrap-anywhere">{prompt.reason}</p>
             {#if link}
               {@const icon = webLinkIcon(link.href)}
@@ -275,7 +275,7 @@
                           autocomplete="off"
                           disabled={closed || isSending || !canDrive}
                           bare
-                          class="h-6 flex-1 rounded-md border border-(--input) bg-(--solus-form-input-bg) px-2 font-medium text-(--foreground) shadow-xs/5 transition-colors hover:border-[color-mix(in_oklch,var(--foreground)_25%,transparent)] focus:border-(--foreground) aria-invalid:border-(--destructive) aria-invalid:text-(--destructive)"
+                          class="h-6 flex-1 rounded-md border border-(--input) bg-(--solus-form-input-bg) px-2 font-medium text-(--foreground) shadow-xs/5 transition-colors hover:border-[color-mix(in_oklch,var(--foreground)_25%,transparent)] focus:border-[color-mix(in_oklch,var(--foreground)_32%,transparent)] aria-invalid:border-(--destructive) aria-invalid:text-(--destructive)"
                         />
                       {/if}
                     </div>

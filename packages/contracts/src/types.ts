@@ -2,7 +2,7 @@ import type { ProviderStartup } from './provider-startup'
 import type { QueueEntryDetails, QueueAttachment, QueuedComposer } from './session-queue'
 import type { SessionSearchReason, SessionSearchTarget } from './session-search'
 import { hostPathKey } from './host-path'
-import type { ReplyHtmlLayout, WireSessionLoadMessage } from './session-history'
+import type { ReplyHtmlLayout, ReplyImageSize, WireSessionLoadMessage } from './session-history'
 import type { SecretOutcomeRecord } from './secret-request'
 import type { AddMachineAsk, HostProvidersAsk } from './add-machine'
 import type { CloudMachineAsk } from './cloud-machine-card'
@@ -256,7 +256,7 @@ export interface HostReadiness {
   ssh: {
     publicKeys: string[]
   }
-  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean }>
+  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean; loginEndsAt?: number }>
   installGit: PackageInstallCommand | null
   installGh: PackageInstallCommand | null
 }
@@ -656,6 +656,8 @@ export interface PromptImageRef {
   mimeType: string
   hostPath: string
   name?: string
+  width?: number
+  height?: number
 }
 
 export interface PromptFileRef {
@@ -688,8 +690,27 @@ export interface Attachment {
   mimeType?: string
   dataUrl?: string
   size?: number
+  width?: number
+  height?: number
   needsReattach?: true
   designData?: DesignSelectionData
+}
+
+export const VOICE_MODEL_IDS = [
+  'parakeet-unified-en-0.6b-Q8_0',
+  'cohere-transcribe-2.0-nano-Q8_0',
+] as const
+export type VoiceModelId = (typeof VOICE_MODEL_IDS)[number]
+export const DEFAULT_VOICE_MODEL_ID: VoiceModelId = 'parakeet-unified-en-0.6b-Q8_0'
+export const voiceModelIdSchema = z.enum(VOICE_MODEL_IDS)
+
+export interface VoiceModelOption {
+  id: VoiceModelId
+  label: string
+  description: string
+  sizeBytes: number
+  installed: boolean
+  default?: boolean
 }
 
 export interface VoiceModelStatus {
@@ -697,6 +718,8 @@ export interface VoiceModelStatus {
   receivedBytes?: number
   totalBytes?: number
   error?: string
+  modelId?: VoiceModelId
+  models?: VoiceModelOption[]
 }
 
 export interface DesignSelectionData {
@@ -1007,6 +1030,7 @@ export interface ToolProgress {
 export interface Message {
   sourceSessionId?: string
   replyHtmlLayout?: ReplyHtmlLayout[]
+  replyImageSizes?: ReplyImageSize[]
   questionAnswer?: QuestionAnswer
   compaction?: ContextCompaction
   relay?: import('./session-exchange').RelaySource[]
@@ -1046,7 +1070,7 @@ export interface Message {
   timestamp: number
   planId?: string
   planToolUseId?: string
-  workRef?: { workId: string; title: string; workType?: WorkType; contentVersion?: number }
+  workRef?: { workId: string; title: string; workType?: WorkType; contentVersion?: number; layout?: import('./artifact-page').ArtifactLayout }
   artifact?: {
     toolId?: string
     kind: 'html' | 'image'
@@ -1054,7 +1078,7 @@ export interface Message {
     path?: string
     streaming?: boolean
     updatedAt?: string
-    historyHtml?: import('./session-history').DeferredToolInput
+    historyHtml?: Omit<import('./session-history').DeferredToolInput, 'key'> & { key?: string }
   }
   automationRef?: { automationId: string; name: string; trigger: AutomationTrigger; enabled: boolean }
   taskRef?: { issueId: string; title: string; url: string | null }
@@ -1325,6 +1349,7 @@ export interface AgentExchange {
   dispatchedAt: number
   status: AgentExchangeStatus
   request?: ExchangeRequest
+  questions?: QuestionRequest[]
   answers?: string[]
   rateLimitedUntil?: number
   reply?: string
@@ -1355,6 +1380,7 @@ export interface ExchangeProgress {
   state: 'queued' | 'running' | 'awaiting_input' | 'rate_limited' | 'waiting_for_children' | 'reply_queued' | 'settled'
   outcome?: ExchangeOutcome
   request?: ExchangeRequest
+  questions?: QuestionRequest[]
   resetsAt?: number
   updateLine?: string
 }
@@ -1365,6 +1391,7 @@ export type AgentConversationUpdate =
   | { phase: 'accepted'; sessionId: string; messageId: string; state: 'queued' | 'running' | 'waiting_for_children' }
   | { phase: 'awaiting_input'; sessionId: string; messageId: string; request: ExchangeRequest; endedWait?: boolean }
   | { phase: 'answered'; sessionId: string; messageId: string; answerText: string }
+  | { phase: 'questions'; sessionId: string; messageId: string; questions: QuestionRequest[] }
   | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string; endedWait?: boolean }
   | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; updateLine?: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
   | { phase: 'stopped'; sessionId: string }
@@ -1741,10 +1768,13 @@ export interface AgentUsageLimits {
   fableWeekly?: UsageWindow | null
   planType: string | null
   usageMode?: 'subscription' | 'api' | 'signed_out'
+  unavailableReason?: AgentUsageUnavailableReason
   fetchedAt: number
   stale: boolean
   reading?: boolean
 }
+
+export type AgentUsageUnavailableReason = 'update_cli' | 'separate_user' | 'sign_in_again'
 
 export type RateLimitDecisionAction = 'send_now' | 'stop' | 'wait'
 

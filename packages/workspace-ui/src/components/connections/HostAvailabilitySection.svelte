@@ -1,0 +1,28 @@
+<script lang="ts">
+  import { hostAvailabilityStore, hosts } from "../../contexts";
+  import SettingsSection from "../settings/SettingsSection.svelte";
+  import SettingsRow from "../settings/SettingsRow.svelte";
+  import HostAvailabilitySelect from "./HostAvailabilitySelect.svelte";
+  import { availabilityDescription } from "./lib/host-availability-text";
+
+  let { serverId, canChangeNetwork }: { serverId: string; canChangeNetwork: boolean } = $props();
+
+  const availability = $derived(hostAvailabilityStore.availabilityOf(serverId));
+  const changing = $derived(hostAvailabilityStore.changing?.serverId === serverId ? hostAvailabilityStore.changing.availability : null);
+  const error = $derived(hostAvailabilityStore.errorFor(serverId));
+  const mayConnect = $derived(hosts.get(serverId).me.may("host.admin"));
+</script>
+
+<SettingsSection label="Availability" description="Who can use this host, and if it syncs to your Solus Cloud account." visible={mayConnect}>
+  <SettingsRow
+    label="This host is"
+    description={availability ? availabilityDescription(changing ?? availability, hostAvailabilityStore.isWaitingForSignIn(serverId)) : "Reading this host…"}
+  >
+    {#snippet control()}
+      <HostAvailabilitySelect {serverId} offersLocalOnly={canChangeNetwork} />
+    {/snippet}
+  </SettingsRow>
+  {#if error}
+    <p role="alert" class="text-workspace-chrome text-(--solus-status-error)">{error}</p>
+  {/if}
+</SettingsSection>

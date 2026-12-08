@@ -22,6 +22,7 @@ export interface WorkStorageEnvironment {
 }
 
 export const WORK_ARCHIVE_RECOVERY_SWEEP_MS = 5 * 60_000
+const INITIAL_SWEEP_DELAY_MS = 2_000
 const RETRY_AFTER_ERROR_MS = 10_000
 const MIN_RESCHEDULE_MS = 50
 
@@ -31,11 +32,13 @@ export async function startWorkStorage(input: {
   flushLive: (workId: string) => Promise<void>
   env?: WorkStorageEnvironment
   recoverySweepMs?: number
+  initialSweepDelayMs?: number
   now?: () => number
 }): Promise<{ stop: () => Promise<void> }> {
   const env = input.env ?? process.env
   const now = input.now ?? Date.now
   const recoverySweepMs = input.recoverySweepMs ?? WORK_ARCHIVE_RECOVERY_SWEEP_MS
+  const initialSweepDelayMs = input.initialSweepDelayMs ?? INITIAL_SWEEP_DELAY_MS
   const provider = workStorageProviderSchema.parse(env.SOLUS_WORK_STORAGE ?? (input.cloud ? 'database' : 'local-git'))
   if (!input.cloud && provider === 'cloudflare-artifacts') throw new Error('Artifacts work storage is configured on the cloud record service, not a local host.')
   const existingCounts = z.object({ provider: z.string(), count: z.coerce.number() }).array().parse(
@@ -120,7 +123,7 @@ export async function startWorkStorage(input: {
       scheduleAt(target)
     })
   }
-  if (writers.length > 0) tick()
+  if (writers.length > 0) scheduleAt(now() + initialSweepDelayMs)
   return {
     stop: async () => {
       stopped = true

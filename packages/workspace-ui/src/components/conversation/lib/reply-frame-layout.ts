@@ -1,8 +1,9 @@
 import { getContext, setContext } from 'svelte'
 import type { Message } from '@solus/contracts/types'
-import type { ReplyHtmlLayout } from '@solus/contracts/session-history'
+import type { ReplyHtmlLayout, ReplyImageSize } from '@solus/contracts/session-history'
+import { markdownImagePath } from './markdown-image'
 
-type ReplyFrameMessage = Pick<Message, 'content' | 'replyHtmlLayout'>
+type ReplyFrameMessage = Pick<Message, 'content' | 'replyHtmlLayout' | 'replyImageSizes'>
 
 const REPLY_FRAME_MESSAGE = Symbol('reply-frame-message')
 
@@ -19,4 +20,8 @@ export function replyFrameLayoutOf(message: ReplyFrameMessage | undefined, html:
     if (frame.bodyEnd - frame.bodyStart === html.length && message!.content.slice(frame.bodyStart, frame.bodyEnd) === html) return frame
   }
   return undefined
+}
+
+export function replyImageSizeOf(message: ReplyFrameMessage | undefined, path: string, cwd: string | undefined): ReplyImageSize | undefined {
+  return message?.replyImageSizes?.find((image) => markdownImagePath(image.src, cwd) === path)
 }

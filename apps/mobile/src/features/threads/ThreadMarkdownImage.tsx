@@ -10,6 +10,7 @@ import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST } from "react-native-svg";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
+import type { ReplyImageSize } from "@solus/contracts/session-history";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useFilePreviewGallery } from "../../components/ui/FilePreviewGallery";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -31,11 +32,15 @@ import {
 import {
   MARKDOWN_IMAGE_MAX_WIDTH,
   type MarkdownImageDisplaySize,
+  replyImageSize,
   resolveMarkdownImageDisplaySize,
   resolveSvgImageSize,
 } from "./markdownImageSize";
 
 export const MarkdownImageAvailableWidthContext = createContext(0);
+export const MarkdownReplyImageSizesContext = createContext<
+  ReadonlyArray<ReplyImageSize> | undefined
+>(undefined);
 
 type ImageSize = { readonly width: number; readonly height: number };
 
@@ -99,6 +104,7 @@ export function ThreadMarkdownImageView(props: {
   readonly alt: string | null;
   readonly keepInitialFrame?: boolean;
   readonly knownSize?: { readonly width: number; readonly height: number } | undefined;
+  readonly replySrc?: string;
   readonly format?: "svg";
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
@@ -109,6 +115,7 @@ export function ThreadMarkdownImageView(props: {
   const sourceIdentifier = props.sourceIdentifier ?? localSourceIdentifier;
   const mediaActions = useMediaActions(props.actionsSource);
   const contextWidth = useContext(MarkdownImageAvailableWidthContext);
+  const replySizes = useContext(MarkdownReplyImageSizesContext);
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const availableWidth =
     measuredWidth > 0 && contextWidth > 0
@@ -124,7 +131,11 @@ export function ThreadMarkdownImageView(props: {
   const [failure, setFailure] = useState({ uri: props.uri, failed: false });
   if (failure.uri !== props.uri) setFailure({ uri: props.uri, failed: false });
 
-  const [initialSize] = useState(props.knownSize);
+  const [initialSize] = useState(
+    () =>
+      props.knownSize ??
+      (props.replySrc === undefined ? undefined : replyImageSize(replySizes, props.replySrc)),
+  );
   const sourceSize = props.keepInitialFrame ? initialSize ?? null : decodedSize ?? props.knownSize ?? null;
   const displaySize: MarkdownImageDisplaySize | null =
     sourceSize === null || availableWidth <= 0
@@ -277,6 +288,7 @@ export function ThreadMarkdownImage(props: {
     { readonly _tag: "attachment" | "media-file" | "draft-workspace-file" | "tool-output-image" }
   >;
   readonly alt: string | null;
+  readonly replySrc?: string;
   readonly srcFragment?: string;
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
@@ -323,6 +335,7 @@ export function ThreadMarkdownImage(props: {
           : undefined
       }
       knownSize={assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined}
+      replySrc={props.replySrc}
       format={
         (props.resource._tag === "media-file" || props.resource._tag === "draft-workspace-file") &&
         /\.svg$/i.test(props.resource.path)

@@ -14,7 +14,7 @@ import { compress } from 'hono/compress'
 import { getMimeType } from 'hono/utils/mime'
 import { getRequestListener } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import formidable, { type File as FormidableFile } from 'formidable'
+import type { File as FormidableFile } from 'formidable'
 import { resolve as pathResolve, isAbsolute } from 'path'
 import { tmpdir } from 'os'
 import { z } from 'zod'
@@ -606,6 +606,7 @@ async function readLimitedBody(req: IncomingMessage, maxBytes: number): Promise<
 }
 
 async function receiveMultipart(req: IncomingMessage): Promise<string[]> {
+  const { default: formidable } = await import('formidable')
   const form = formidable({
     uploadDir: tmpdir(),
     keepExtensions: true,

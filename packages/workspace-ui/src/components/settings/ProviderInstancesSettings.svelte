@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { untrack } from "svelte";
   import { newProviderInstance, type InstanceProvider } from "@solus/contracts/provider-instances";
   import { providerInstancesStore } from "./provider-instances.store.svelte";
@@ -94,7 +95,7 @@
       {#if selected.provider === "antigravity"}
         <p class="text-sm text-muted-foreground">Sign in to Google Antigravity in Seats, above. agy keeps one sign-in for each person on this host.</p>
       {:else}
-        <ProviderInstanceAccount instanceId={selected.id} {client} {view} />
+        <ProviderInstanceAccount instanceId={selected.id} codex={selected.provider === "codex"} browserOnHost={seatsStore.browserOnHost(serverId)} {client} {view} />
       {/if}
       {#key `${serverId}:${selected.id}`}
         <ProviderInstanceEditor {serverId} instance={selected} revision={view.snapshot.revision} {client} saving={view.saving} />

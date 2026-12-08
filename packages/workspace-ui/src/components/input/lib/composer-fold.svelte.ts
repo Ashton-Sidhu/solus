@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { getSettingsContext, runtime } from "../../../contexts";
+import { afterPaint } from "../../../lib/after-paint";
 import { FOCUS_INPUT_EVENT } from "../../../lib/inputFocus";
 import {
   COMPOSER_REFOCUS_GRACE_MS,
@@ -18,6 +19,7 @@ interface ComposerFoldOptions {
   root: () => HTMLElement | null;
   tabId: () => string | undefined;
   enabled: () => boolean;
+  loading?: () => boolean;
   recording: () => boolean;
   claimVoice: () => void;
 }
@@ -51,7 +53,7 @@ export function useComposerFold(options: ComposerFoldOptions) {
 
   function settle() {
     settleTimer = null;
-    if (outsidePointerInFlight || options.recording()) return;
+    if (outsidePointerInFlight || options.recording() || options.loading?.()) return;
     const root = options.root();
     if (!root) return;
     if (
@@ -161,13 +163,32 @@ export function useComposerFold(options: ComposerFoldOptions) {
   let foldTween: ComposerFoldTween | null = null;
   let geometryBeforeFold: FoldGeometry | null = null;
   let hasPainted = false;
+  let prevTabId = untrack(() => options.tabId());
+  let prevEnabled = untrack(() => options.enabled());
+  let prevCollapsed = untrack(() => isCollapsed);
+  let shouldAnimateFold = false;
   $effect(() => {
-    const frame = requestAnimationFrame(() => { hasPainted = true; });
-    return () => cancelAnimationFrame(frame);
+    let cancelled = false;
+    void afterPaint().then(() => {
+      if (!cancelled) hasPainted = true;
+    });
+    return () => { cancelled = true; };
   });
   $effect.pre(() => {
-    void isCollapsed;
-    geometryBeforeFold = hasPainted ? untrack(() => {
+    const collapsed = isCollapsed;
+    const currentTabId = options.tabId();
+    const currentEnabled = options.enabled();
+    const collapsedChanged = collapsed !== prevCollapsed;
+    prevCollapsed = collapsed;
+    shouldAnimateFold =
+      collapsedChanged &&
+      hasPainted &&
+      !untrack(() => !!options.loading?.()) &&
+      currentTabId === prevTabId &&
+      currentEnabled === prevEnabled;
+    prevTabId = currentTabId;
+    prevEnabled = currentEnabled;
+    geometryBeforeFold = shouldAnimateFold ? untrack(() => {
       const root = options.root();
       const surface = root && composerSurfaceOf(root);
       return surface ? measureFold(surface) : null;
@@ -179,7 +200,7 @@ export function useComposerFold(options: ComposerFoldOptions) {
       const root = options.root();
       const surface = root && composerSurfaceOf(root);
       surface?.toggleAttribute(COMPOSER_COLLAPSED_ATTRIBUTE, collapsed);
-      foldTween = surface && hasPainted
+      foldTween = surface && shouldAnimateFold
         ? tweenComposerFold(surface, geometryBeforeFold, collapsed)
         : null;
     });

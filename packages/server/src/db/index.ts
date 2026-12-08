@@ -8,8 +8,10 @@ import { assertTestDatabase } from './test-safety'
 let db: DatabaseSync | null = null
 let transactionOpen = false
 let isClosedForShutdown = false
+let optimizeTimer: ReturnType<typeof setTimeout> | null = null
 
 const STATEMENT_CACHE_SIZE = 500
+const OPTIMIZE_DELAY_MS = 5_000
 
 export function cacheStatements(openedDb: DatabaseSync): void {
   const prepare = openedDb.prepare.bind(openedDb)
@@ -40,7 +42,6 @@ export function getDb(): DatabaseSync {
     openedDb.exec('PRAGMA busy_timeout = 5000')
     openedDb.exec('PRAGMA synchronous = NORMAL')
     runSqliteSchemaMigrations(openedDb, 'sqlite', 'solus.db')
-    openedDb.exec('PRAGMA optimize = 0x10012')
     cacheStatements(openedDb)
   } catch (error) {
     openedDb.close()
@@ -48,10 +49,23 @@ export function getDb(): DatabaseSync {
   }
 
   db = openedDb
+  optimizeTimer = setTimeout(() => {
+    optimizeTimer = null
+    if (db !== openedDb || isClosedForShutdown || transactionOpen) return
+    try {
+      openedDb.exec('PRAGMA optimize = 0x10012')
+    } catch {
+    }
+  }, OPTIMIZE_DELAY_MS)
+  optimizeTimer.unref?.()
   return db
 }
 
 export function closeDb(): void {
+  if (optimizeTimer) {
+    clearTimeout(optimizeTimer)
+    optimizeTimer = null
+  }
   if (!db) return
   const openedDb = db
   db = null

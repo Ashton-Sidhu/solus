@@ -5,6 +5,7 @@
   import { sharingAccessRights } from "./lib/sharing-access";
   import OutsideAppsDirectory from "./outside-apps/OutsideAppsDirectory.svelte";
   import HostDetailAccess from "./HostDetailAccess.svelte";
+  import HostAvailabilitySection from "./HostAvailabilitySection.svelte";
   import SharingDevices from "./SharingDevices.svelte";
 
   let { serverId }: { serverId: string } = $props();
@@ -17,6 +18,9 @@
   });
 </script>
 
+{#if rights.hasPairing}
+  <HostAvailabilitySection {serverId} canChangeNetwork={rights.canChangeNetwork} />
+{/if}
 {#if rights.showsOutsideApps}
   <OutsideAppsDirectory {serverId} readsGrants={rights.showsPairedDevices} />
 {/if}

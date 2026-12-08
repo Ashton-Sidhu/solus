@@ -1,5 +1,5 @@
-import { Octokit } from '@octokit/rest'
-import { graphql as octokitGraphql } from '@octokit/graphql'
+import type { Octokit } from '@octokit/rest'
+import type { graphql as octokitGraphql } from '@octokit/graphql'
 import { z } from 'zod'
 import { createLogger } from '../../logger'
 import { githubRateLimitOf } from './rate-limit'
@@ -92,26 +92,33 @@ export function isGithubNotFound<Failure>(error: Failure): boolean {
 }
 
 
-const clientsByCredential = new Map<string, GitHubClient>()
+const clientsByCredential = new Map<string, Promise<GitHubClient>>()
 
 function credentialKey(credential: GithubCredential): string {
   return credential.unixSocket ? `${credential.token}\0${credential.unixSocket}` : credential.token
 }
 
-export function clientFor(credential: GithubCredential): GitHubClient {
+export function clientFor(credential: GithubCredential): Promise<GitHubClient> {
   const key = credentialKey(credential)
   const cached = clientsByCredential.get(key)
   if (cached) return cached
-  const client = createClient(credential)
-  clientsByCredential.set(key, client)
-  return client
+  const pending = createClient(credential).catch((error) => {
+    if (clientsByCredential.get(key) === pending) clientsByCredential.delete(key)
+    throw error
+  })
+  clientsByCredential.set(key, pending)
+  return pending
 }
 
 export async function buildClient(auth: GitHubCredentials): Promise<GitHubClient> {
   return clientFor({ source: 'host', token: await auth.getAccessToken() })
 }
 
-function createClient(credential: GithubCredential): GitHubClient {
+async function createClient(credential: GithubCredential): Promise<GitHubClient> {
+  const [{ Octokit: OctokitCtor }, { graphql: octokitGraphql }] = await Promise.all([
+    import('@octokit/rest'),
+    import('@octokit/graphql'),
+  ])
   const rejected = (): never => {
     clientsByCredential.delete(credentialKey(credential))
     if (credential.source === 'host') {
@@ -124,7 +131,7 @@ function createClient(credential: GithubCredential): GitHubClient {
   }
 
   const budget = new RequestBudget(Date.now, credential.unixSocket ? unixSocketFetch(credential.unixSocket) : undefined)
-  const rest = new Octokit({ auth: credential.token, userAgent: 'Solus', request: { fetch: budget.fetch } })
+  const rest = new OctokitCtor({ auth: credential.token, userAgent: 'Solus', request: { fetch: budget.fetch } })
   const conditionalReads = new ConditionalReads<Awaited<ReturnType<Octokit['request']>>>()
   rest.hook.wrap('request', async (request, options) => {
     const endpoint = rest.request.endpoint(options)

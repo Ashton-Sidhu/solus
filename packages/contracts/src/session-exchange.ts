@@ -96,6 +96,7 @@ export interface ExchangeUpdate {
   state: 'dispatched' | 'queued' | 'running' | 'awaiting_input' | 'rate_limited' | 'waiting_for_children' | 'settled'
   cwd?: string
   request?: ExchangeRequest
+  questions?: QuestionRequest[]
   answers: string[]
   rateLimit?: { resetsAt?: number; limitType?: string }
   stops: number

@@ -37,8 +37,9 @@ opens the session.
 `HistoryPrewarm` (`execution/sessions/history-prewarm.ts`) reads first pages
 ahead:
 
-- When the host answers `sessionDirectoryOpen`, it reads the first page of the
-  10 most recent sessions, 2 at a time, after the answer. A running session is
+- When the host answers `sessionDirectoryOpen`, `sessionShellOpen`, or the first
+  page of `listSessions`, it reads the first page of up to 24 recent sessions
+  (16 open and 8 completed), 3 at a time, after the answer. A running session is
   read too. A run only appends to its transcript, and each write changes the
   file's revision, so its page answers an open until the run writes again. The
   Claude cache key holds whether the page is the newest page of a run, because
@@ -46,9 +47,10 @@ ahead:
   caches a page only when every turn in it has ended.
 - When a turn ends (`completed`, `failed`, or `interrupted`), it reads that
   session's first page again after 1 s.
-- It reads each session with the first-page turn limits that clients send: 5
-  (the mobile cold open) and 10 (`INITIAL_HISTORY_TURNS`). If a client changes
-  these limits, change `FIRST_PAGE_TURN_LIMITS` too.
+- It reads each session with the first-page turn limits that clients send: 10
+  (`INITIAL_HISTORY_TURNS`) and 5 (the mobile cold open). For Claude, reading 10
+  turns scans the JSONL tail once and caches both the 10-turn and 5-turn pages.
+  If a client changes these limits, change `FIRST_PAGE_TURN_LIMITS` too.
 - It does not run in API mode, where pages come from the transcript mirror.
 
 The read fills the provider page cache, `ProviderHistoryPages`. A request that

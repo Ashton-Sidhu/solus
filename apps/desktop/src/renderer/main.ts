@@ -7,6 +7,7 @@ import type { KnownHost } from '@solus/client-core/known-host'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { installWindowSolusApi, mergeNativeOnlySolusApi } from '@solus/client-core/native-api-overlay'
+import { createNoHostSolusApi } from '@solus/client-core/no-host-api'
 import { renderFatal } from './boot-scene'
 import { startScrollReveal } from '@solus/workspace-ui/lib/scroll-reveal'
 import type { LocalConnectionInfo, NativeSolusAPI } from '@solus/contracts/host-api'
@@ -18,6 +19,7 @@ window.addEventListener('unhandledrejection', (event) => {
 })
 
 startScrollReveal()
+installWindowSolusApi(createNoHostSolusApi())
 
 const root = document.getElementById('root')!
 
@@ -47,6 +49,13 @@ async function boot(): Promise<void> {
   performance.mark('solus.boot.start')
   const nativeApi = window.solusNative
   if (!nativeApi) throw new Error('Native Solus bootstrap bridge is unavailable')
+  const catalogReady = hostCatalog.load()
+  const modulesReady = Promise.all([
+    import('svelte'),
+    import('./App.svelte'),
+    import('@solus/workspace-ui/components/layout/WorkspaceLayout.svelte'),
+  ])
+  void modulesReady.catch(() => {})
   const local = await getLocalConnection(nativeApi)
   performance.mark('solus.boot.connection')
   let appMounted = false
@@ -66,15 +75,11 @@ async function boot(): Promise<void> {
   }
   attachSessionHistoryDeviceCache()
   void startupTranscript.prefetch()
-  await hostCatalog.load()
+  await catalogReady
   serverConnections.startCatalogSupervisors()
   performance.mark('solus.boot.transport')
 
-  const [{ mount }, { default: App }, { default: initialWorkspaceLayout }] = await Promise.all([
-    import('svelte'),
-    import('./App.svelte'),
-    import('@solus/workspace-ui/components/layout/WorkspaceLayout.svelte'),
-  ])
+  const [{ mount }, { default: App }, { default: initialWorkspaceLayout }] = await modulesReady
   performance.mark('solus.boot.modules')
   keepLoadingMarkInPhase(root)
   root.innerHTML = ''
@@ -101,6 +106,9 @@ async function bootAppWindow(request: AppWindowRequest): Promise<void> {
   if (request.name) document.title = request.name
   const nativeApi = window.solusNative
   if (!nativeApi) throw new Error('Native Solus bootstrap bridge is unavailable')
+  const catalogReady = hostCatalog.load()
+  const modulesReady = Promise.all([import('svelte'), import('./shell/AppWindow.svelte')])
+  void modulesReady.catch(() => {})
   const local = await getLocalConnection(nativeApi)
   if (local) {
     const host = localHost(local)
@@ -111,8 +119,8 @@ async function bootAppWindow(request: AppWindowRequest): Promise<void> {
   } else {
     bootWithoutLocalHost(nativeApi)
   }
-  await hostCatalog.load()
-  const [{ mount }, { default: AppWindow }] = await Promise.all([import('svelte'), import('./shell/AppWindow.svelte')])
+  await catalogReady
+  const [{ mount }, { default: AppWindow }] = await modulesReady
   root.innerHTML = ''
   mount(AppWindow, { target: root, props: { request } })
 }

@@ -458,7 +458,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsAgentProfile: msg("Agent profile"),
-  SettingsSolusAccount: msg("Solus account & sync"),
+  SettingsSolusAccount: msg("Solus Cloud"),
   SettingsSharingAccess: msg("Sharing & access"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),

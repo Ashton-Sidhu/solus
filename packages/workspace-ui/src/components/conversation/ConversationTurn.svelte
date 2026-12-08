@@ -12,7 +12,6 @@
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
-  import RelayEntry from "./agent-conversation/RelayEntry.svelte";
   import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
   import { backgroundWorkEntries, describeBackgroundWait, settledBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
@@ -200,7 +199,7 @@
 {/if}
 {/snippet}
 {#if relayTurn && turn.lead?.kind === "system"}
-  <RelayEntry message={turn.lead.message} {tabId}>{@render turnContent()}</RelayEntry>
+  <div class="flex min-w-0 flex-col gap-1.5" data-testid="relay-entry" data-nav-msg-id={turn.lead.message.id}>{@render turnContent()}</div>
 {:else}
   {#if turn.lead}
     {@render transcriptItem(turn.lead, skipMotion, burst)}

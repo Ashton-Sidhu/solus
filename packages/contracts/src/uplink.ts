@@ -308,12 +308,20 @@ export function parseLinkCode(code: string, fallbackOrigin: string): HostRegistr
   return { ticket, directoryUrl: new URL(`${loopback ? 'http' : 'https'}://${host}`).origin }
 }
 
+export const linkHostResponseSchema = z.object({
+  tunnel: hostTunnelSchema,
+  connectorToken: z.string().min(1).optional(),
+  forwarderSecret: z.string().min(1).optional(),
+})
+export type LinkHostResponse = z.infer<typeof linkHostResponseSchema>
+
 export const enrollHostRequestSchema = z.object({
   ticket: z.string().min(1),
   installationId: z.string().min(1),
   label: z.string().min(1).max(120),
   os: hostOperatingSystemSchema.optional(),
   address: z.string().min(1).optional(),
+  proxiedPort: z.number().int().min(1).max(65535).optional(),
   publicJwk: hostPublicJwkSchema,
 })
 export type EnrollHostRequest = z.infer<typeof enrollHostRequestSchema>
@@ -321,6 +329,7 @@ export type EnrollHostRequest = z.infer<typeof enrollHostRequestSchema>
 export const enrollHostResponseSchema = z.object({
   registration: hostRegistrationSchema,
   oauthClient: z.object({ clientId: z.string().min(1) }),
+  link: linkHostResponseSchema.optional(),
 })
 export type EnrollHostResponse = z.infer<typeof enrollHostResponseSchema>
 
@@ -616,13 +625,6 @@ export const linkHostRequestSchema = z.object({
   proxiedPort: z.number().int().min(1).max(65535),
 }).strict()
 export type LinkHostRequest = z.infer<typeof linkHostRequestSchema>
-
-export const linkHostResponseSchema = z.object({
-  tunnel: hostTunnelSchema,
-  connectorToken: z.string().min(1).optional(),
-  forwarderSecret: z.string().min(1).optional(),
-})
-export type LinkHostResponse = z.infer<typeof linkHostResponseSchema>
 
 
 export const hostWebhookHoldSchema = z.object({

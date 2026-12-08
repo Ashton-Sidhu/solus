@@ -37,6 +37,7 @@ const CLOSED_QUIET_MS = 24 * 60 * 60_000
 const REVIEW_MS = 15_000
 const CHECKS_IN_FLIGHT_MS = 10_000
 const TASK_INTEREST_MS = 60_000
+const IDLE_INTEREST_MS = 5 * 60_000
 const FAILURE_BACKOFF_MS = 5 * 60_000
 const NO_CODE_HOST_MS = 5 * 60_000
 const PUSH_HEAD_MS = 5 * 60_000
@@ -359,10 +360,14 @@ export class PrSync {
     return sync
   }
 
+  private interestScanDelay(): number {
+    return this.taskInterests.size || !this.deps.pollsForInterest ? TASK_INTEREST_MS : IDLE_INTEREST_MS
+  }
+
   private async runTick(): Promise<void> {
     if (this.now() >= this.taskInterestsAt) {
       this.taskInterests = await this.readTaskInterests()
-      this.taskInterestsAt = this.now() + TASK_INTEREST_MS
+      this.taskInterestsAt = this.now() + this.interestScanDelay()
     }
     const keys = new Set([...this.taskInterests.keys(), ...this.clientInterests.keys()])
     for (const key of this.repositories.keys()) {

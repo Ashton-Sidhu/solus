@@ -7,7 +7,7 @@ export type DialOutcome =
   | { kind: 'accepted'; recovered: boolean }
   | { kind: 'dropped'; isRestart?: boolean }
   | { kind: 'host-waiting'; state: HostWaitState; phase: string | null }
-  | { kind: 'dial-failed'; isRestart?: boolean; isUnavailable?: boolean }
+  | { kind: 'dial-failed'; isRestart?: boolean; isWaitReady?: boolean; isUnavailable?: boolean }
   | { kind: 'auth-blocked' }
   | { kind: 'identity-mismatch' }
 
@@ -141,7 +141,7 @@ export class HostSupervisor {
   private handleClosed(outcome: Extract<DialOutcome, { kind: 'dropped' | 'dial-failed' }>): void {
     this.dialInFlight = false
     if (outcome.kind === 'dropped' && outcome.isRestart && this.readiness === 'ready') this.awaitRestart()
-    else if (outcome.kind === 'dial-failed' && outcome.isRestart) this.redialAfterWaitReady()
+    else if (outcome.kind === 'dial-failed' && outcome.isRestart) this.redialAfterWaitReady(outcome.isWaitReady ?? false)
     else if (outcome.kind === 'dial-failed' && outcome.isUnavailable) this.handleUnavailable()
     else this.handleDown()
   }
@@ -218,10 +218,14 @@ export class HostSupervisor {
     this.scheduleNextDial()
   }
 
-  private redialAfterWaitReady(): void {
+  private redialAfterWaitReady(immediate = false): void {
     this.attempt = 0
     this.restartDialUntil = this.now() + RESTART_DIAL_WINDOW_MS
     this.clearRetryTimer()
+    if (immediate) {
+      if (!this.destroyed && !this.refusedReason) this.dial()
+      return
+    }
     const setTimeoutFn = this.options.setTimeoutFn ?? setTimeout
     this.retryTimer = setTimeoutFn(() => {
       this.retryTimer = null

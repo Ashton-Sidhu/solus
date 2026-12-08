@@ -26,6 +26,7 @@
   import LocalHostSetting from "../connections/LocalHostSetting.svelte";
   import { localHostStore } from "../../contexts/connections/local-host.store.svelte";
   import WslDistroRows from "./WslDistroRows.svelte";
+  import FoundHostsSection from "./FoundHostsSection.svelte";
   import HostBalancingSection from "../connections/HostBalancingSection.svelte";
   import { addWslDistroStore } from "./add-wsl-distro.store.svelte";
 
@@ -130,6 +131,7 @@
   {/if}
 </SettingsSection>
 
+<FoundHostsSection />
 <HostBalancingSection />
 {#if localHostStore.canSwitch}
   <LocalHostSetting />

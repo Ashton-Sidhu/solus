@@ -384,7 +384,7 @@
         bind:this={iframeEl}
         title="Rendered artifact"
         class="artifact-iframe"
-        class:invisible={!frameSettled || frameResult?.failed}
+        class:is-pending={!frameSettled || frameResult?.failed}
         class:animates-height={frameSettled && !isApp}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
@@ -416,7 +416,7 @@
         This artifact could not be rendered.
       </div>
     {/if}
-  {:else if html !== undefined}
+  {:else}
     <div class="artifact-placeholder" style={isApp ? undefined : `height:${frameHeight}px`}></div>
   {/if}
 
@@ -503,10 +503,19 @@
     border: 0;
     background: transparent;
     transform-origin: center center;
+    transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .artifact-iframe.is-pending {
+    opacity: 0;
+    visibility: hidden;
+    transition: none;
   }
 
   .artifact-iframe.animates-height {
-    transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      height 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.fill-available {
@@ -524,6 +533,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .artifact-iframe,
     .artifact-iframe.animates-height {
       transition: none;
     }

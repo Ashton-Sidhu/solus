@@ -45,7 +45,7 @@ export interface RunnerDeliveryStatus {
   error: string | null
 }
 
-export const COLLECT_WINDOW_MS = 1_000
+export const COLLECT_WINDOW_MS = 5_000
 const RETRY_BASE_MS = 1_000
 const RETRY_MAX_MS = 60_000
 const WAITING_POLL_MS = 5 * 60_000

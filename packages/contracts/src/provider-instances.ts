@@ -122,6 +122,8 @@ export function newProviderInstance(provider: InstanceProvider, id: string, disp
 
 export const providerInstanceTargetSchema = z.object({ instanceId: providerInstanceIdSchema }).strict()
 export type ProviderInstanceTarget = z.infer<typeof providerInstanceTargetSchema>
+export const providerInstanceSignInSchema = providerInstanceTargetSchema.extend({ browserOnHost: z.boolean().optional() })
+export type ProviderInstanceSignIn = z.infer<typeof providerInstanceSignInSchema>
 export const providerInstanceCodeSchema = providerInstanceTargetSchema.extend({ code: z.string().min(1).max(8192) }).strict()
 export type ProviderInstanceCode = z.infer<typeof providerInstanceCodeSchema>
 export interface ProviderInstanceStatus {

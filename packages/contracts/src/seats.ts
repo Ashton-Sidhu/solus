@@ -31,6 +31,9 @@ export const seatStatusSchema = z.object({
   connectedAt: z.number().optional(),
   error: z.string().optional(),
   hostLogin: z.boolean().optional(),
+  loginEndsAt: z.number().optional(),
+  acceptsToken: z.boolean().optional(),
+  providedByOrganization: z.boolean().optional(),
 })
 export type SeatStatus = z.infer<typeof seatStatusSchema>
 
@@ -55,6 +58,7 @@ export type AntigravityCredential = z.infer<typeof antigravityCredentialSchema>
 export const seatConnectStartRequestSchema = z.object({
   provider: seatProviderSchema,
   antigravity: antigravityBrowserSignInSchema.optional(),
+  browserOnHost: z.boolean().optional(),
 }).strict()
 export type SeatConnectStartRequest = z.infer<typeof seatConnectStartRequestSchema>
 
@@ -63,6 +67,7 @@ export const seatConnectStartResultSchema = z.object({
   userCode: z.string().optional(),
   requiresCodeInput: z.boolean(),
   input: z.enum(['code', 'redirect-url']).optional(),
+  finishesInBrowser: z.boolean().optional(),
 })
 export type SeatConnectStartResult = z.infer<typeof seatConnectStartResultSchema>
 
@@ -93,3 +98,13 @@ export interface SeatChangedEvent {
 }
 
 export const SEAT_REQUIRED_CODE = 'SEAT_REQUIRED'
+
+export const SEAT_RENEW_WINDOW_MS = 10 * 24 * 60 * 60 * 1000
+
+export function seatLoginEndsSoon(status: Pick<SeatStatus, 'state' | 'loginEndsAt'> | undefined, now: number): boolean {
+  return status?.state === 'connected' && status.loginEndsAt !== undefined && status.loginEndsAt - now <= SEAT_RENEW_WINDOW_MS
+}
+
+export function formatSignInEnd(endsAt: number): string {
+  return new Date(endsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}

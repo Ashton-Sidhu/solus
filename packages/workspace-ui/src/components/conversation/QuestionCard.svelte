@@ -373,7 +373,7 @@
                   {#if currentQuestion.multiSelect}<CheckIcon size={10} strokeWidth={3} />{/if}
                 </span>
                 <span class="flex min-w-0 flex-1 flex-col gap-px">
-                  <span class="option-label text-sm leading-5 font-medium">
+                  <span class="option-label text-sm leading-5">
                     {#each inlineCodeParts(label.text) as part, p (p)}
                       {#if part.code}<code class="option-code">{part.text}</code
                         >{:else}{part.text}{/if}
@@ -644,9 +644,7 @@
     transition: box-shadow var(--duration-quick) var(--ease-premium);
   }
   .answer-row:focus-within {
-    box-shadow:
-      inset 0 0 0 0.09375rem var(--foreground),
-      0 0 0 0.1875rem color-mix(in oklch, var(--foreground) 8%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 32%, transparent);
   }
   .answer-mark {
     display: inline-flex;

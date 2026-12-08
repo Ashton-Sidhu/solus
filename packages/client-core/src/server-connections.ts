@@ -6,7 +6,7 @@ import { forgetHostConnections, type HostConnectionOwner } from './forget-host'
 import type { ConnectionsServerInfo, NativeSolusAPI, SolusAPI } from '@solus/contracts/host-api'
 import { mergeNativeOnlySolusApi } from './native-api-overlay'
 import { catalogHostTarget, createSolusConnection, type SolusServerTarget } from './server-connection'
-import { awaitsManagedCompute, chooseRunOnHost, LOCAL_SERVER_ID, managedHostNeedsStart, type KnownHost } from './known-host'
+import { awaitsManagedCompute, chooseRunOnHost, LOCAL_SERVER_ID, managedHostIsBooting, managedHostNeedsStart, type KnownHost } from './known-host'
 import { hostCatalog, type HostCatalog } from './host-catalog'
 import { activeWorkspace, ambiguousOrganizationIds, workspaceTarget } from './workspace-registry'
 import { solusApiId } from '@solus/contracts/uplink'
@@ -589,7 +589,7 @@ export class ServerConnections {
   async verifyKnownHostIdentity(target: SolusServerTarget): Promise<boolean> {
     if (target.local || target.id === LOCAL_SERVER_ID) return true
     const known = this.catalog.find(target.id)
-    if (!known || known.guest) return true
+    if (!known || known.guest || known.uplink?.kind === 'cloud') return true
 
     const health = await this.probeHealth(target.id, true)
     if (!health) return true
@@ -622,7 +622,10 @@ export class ServerConnections {
   }
 
   presenceOf(serverId: string): HostPresence {
-    return this.resolveTarget(this.resolveId(serverId)) ? 'present' : 'gone'
+    const resolved = this.resolveId(serverId)
+    if (this.catalog.find(resolved) || this.catalog.workspaceFor(resolved)) return 'present'
+    if (resolved === LOCAL_SERVER_ID && this.primaryServerId && this.catalog.find(this.primaryServerId)) return 'present'
+    return 'gone'
   }
 
   private resolveTarget(serverId: string): SolusServerTarget | null {
@@ -635,7 +638,10 @@ export class ServerConnections {
   }
 
   private awaitsManagedHost(serverId: string): boolean {
-    return awaitsManagedCompute(this.catalog.find(serverId)?.uplink)
+    const known = this.catalog.find(serverId)
+    if (!awaitsManagedCompute(known?.uplink)) return false
+    if (managedHostIsBooting(known?.uplink?.managedState) && (known?.routes.length ?? 0) > 0) return false
+    return true
   }
 
   private emitPrimaryChange(): void {

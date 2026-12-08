@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { RowCard } from "../ui/row-card";
 
   interface Props {
     label?: string;
@@ -13,40 +12,54 @@
   }
 
   let { label, description, visible = true, icon, action, plain = false, children }: Props = $props();
+  const hasHeader = $derived(Boolean(label || icon || action || description));
 </script>
 
 {#if visible}
-  <section class="flex flex-col gap-3">
-    {#if label || icon || action}
-      <div class="flex min-h-7 items-start justify-between gap-4">
-        <h2
-          class="flex min-h-7 min-w-0 items-center gap-2 text-base font-semibold tracking-[-0.01em] text-foreground"
-        >
-          {#if icon}
-            <span class="flex size-3.5 shrink-0 items-center justify-center">
-              {@render icon()}
-            </span>
-          {/if}
-          <span class="truncate">{label}</span>
-        </h2>
-        {#if action}
-          <div class="flex min-h-7 shrink-0 items-center justify-end">{@render action?.()}</div>
-        {/if}
-      </div>
-    {/if}
-    {#if description}
-      <p class="-mt-1.5 max-w-xl text-pretty text-[13px] leading-[1.45] text-muted-foreground">{description}</p>
-    {/if}
-    {#if plain}
-      {@render children()}
-    {:else}
-      <RowCard>
-        {@render children()}
-      </RowCard>
-    {/if}
+  <section class="@container/section">
     <div
-      aria-hidden="true"
-      class="mx-auto mt-4 -mb-3 h-px w-9/10 shrink-0 bg-border/60 [section:last-of-type>&]:hidden"
-    ></div>
+      class="flex flex-col gap-3 {hasHeader
+        ? '@min-[44rem]/section:grid @min-[44rem]/section:grid-cols-[13rem_minmax(0,1fr)] @min-[44rem]/section:items-start @min-[44rem]/section:gap-x-10'
+        : ''}"
+    >
+      {#if hasHeader}
+        <div
+          class="flex min-w-0 items-start justify-between gap-4 @min-[44rem]/section:flex-col @min-[44rem]/section:justify-start @min-[44rem]/section:gap-3 @min-[44rem]/section:pt-3.5"
+        >
+          <div class="flex min-w-0 flex-col gap-1">
+            {#if label || icon}
+              <h2
+                class="flex min-h-6 min-w-0 items-center gap-2 text-[1.09375rem] leading-6 font-semibold tracking-[-0.015em] text-foreground"
+              >
+                {#if icon}
+                  <span class="flex size-4 shrink-0 items-center justify-center">
+                    {@render icon()}
+                  </span>
+                {/if}
+                <span class="truncate">{label}</span>
+              </h2>
+            {/if}
+            {#if description}
+              <p class="text-pretty text-[13px] leading-[1.45] text-muted-foreground">{description}</p>
+            {/if}
+          </div>
+          {#if action}
+            <div class="flex min-h-6 shrink-0 items-center">{@render action()}</div>
+          {/if}
+        </div>
+      {/if}
+      {#if plain}
+        <div class="min-w-0">{@render children()}</div>
+      {:else}
+        <div
+          data-settings-sheet
+          class="group/sheet flex min-w-0 flex-col text-foreground [&>*+*]:border-t [&>*+*]:border-(--hairline) {hasHeader
+            ? 'border-t border-(--hairline-strongest)'
+            : ''}"
+        >
+          {@render children()}
+        </div>
+      {/if}
+    </div>
   </section>
 {/if}

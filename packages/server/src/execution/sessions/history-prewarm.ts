@@ -5,10 +5,40 @@ import type { SessionRuntime } from '../session-runtime'
 
 const log = createLogger('SessionRuntime', 'history-prewarm.ts')
 
-const FIRST_PAGE_TURN_LIMITS = [5, 10]
-const RECENT_SESSIONS = 10
-const CONCURRENCY = 2
+const FIRST_PAGE_TURN_LIMITS = [10, 5]
+const RECENT_SESSIONS = 36
+const OPEN_PREWARM_TARGET = 16
+const COMPLETED_PREWARM_TARGET = 16
+const CONCURRENCY = 3
 const AFTER_TURN_MS = 1000
+
+export interface PrewarmCandidate {
+  sessionId: string
+  settled: boolean
+}
+
+export function selectPrewarmSessionIds(candidates: readonly PrewarmCandidate[]): string[] {
+  const open: string[] = []
+  const completed: string[] = []
+  const seen = new Set<string>()
+  for (const candidate of candidates) {
+    if (seen.has(candidate.sessionId)) continue
+    seen.add(candidate.sessionId)
+    if (candidate.settled) completed.push(candidate.sessionId)
+    else open.push(candidate.sessionId)
+  }
+  const selected = [
+    ...open.slice(0, OPEN_PREWARM_TARGET),
+    ...completed.slice(0, COMPLETED_PREWARM_TARGET),
+  ]
+  if (selected.length < RECENT_SESSIONS) {
+    for (const id of [...open.slice(OPEN_PREWARM_TARGET), ...completed.slice(COMPLETED_PREWARM_TARGET)]) {
+      selected.push(id)
+      if (selected.length >= RECENT_SESSIONS) break
+    }
+  }
+  return selected
+}
 
 export class HistoryPrewarm {
   private readonly warming = new Set<string>()

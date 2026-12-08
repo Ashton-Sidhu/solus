@@ -101,6 +101,62 @@ async function readTurn(
   }
 }
 
+export async function loadCodexHistoryPages(
+  threadId: string,
+  turns: CodexTurnHistory[],
+  readItems: ReadItems,
+  turnLimits: readonly number[],
+): Promise<Map<number, ProviderHistoryPage>> {
+  const sortedLimits = [...new Set(turnLimits.filter((limit) => limit > 0))].sort((a, b) => a - b)
+  if (!sortedLimits.length) return new Map()
+  const maxTurnLimit = sortedLimits[sortedLimits.length - 1]!
+  const loaded: SessionLoadMessage[][] = []
+  const budget: PageBudget = { rows: 0, bytes: 0, tracker: new LazyPageByteBudget(estimateCodexItemBytes) }
+  const snapshots = new Map<number, { count: number; before: string | null }>()
+  let nextLimitIndex = 0
+  let complete = 0
+  const firstIndex = turns.length - 1
+  const lastIndex = Math.max(0, firstIndex - maxTurnLimit + 1)
+  let nextIndex = firstIndex
+  const pending: Array<Promise<PromiseSettledResult<CodexItemsListResponse>>> = []
+  for (let index = firstIndex; index >= 0; index--) {
+    while (pending.length < CONCURRENT_TURN_READS && nextIndex >= lastIndex) {
+      const turn = turns[nextIndex]
+      pending.push(readItemPage(threadId, turn, readItems, undefined).then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason) => ({ status: 'rejected' as const, reason }),
+      ))
+      nextIndex--
+    }
+    const firstPage = await pending.shift()!
+    if (firstPage.status === 'rejected') throw firstPage.reason
+    const turn = turns[index]
+    const { messages, cut } = await readTurn(threadId, turn, readItems, budget, undefined, firstPage.value)
+    loaded.push(completeCodexTurnMessages(turn, messages))
+    complete++
+    const isFull = historyPageIsFull(budget.rows, budget.bytes)
+    while (nextLimitIndex < sortedLimits.length) {
+      const limit = sortedLimits[nextLimitIndex]!
+      if (!cut && complete < limit && !isFull) break
+      const beforeCursor = cut ?? (index > 0 && turn.id ? JSON.stringify({ turn: turn.id }) : null)
+      snapshots.set(limit, { count: loaded.length, before: beforeCursor })
+      nextLimitIndex++
+    }
+    if (nextLimitIndex >= sortedLimits.length) break
+  }
+  const pages = new Map<number, ProviderHistoryPage>()
+  const clonesRows = sortedLimits.length > 1
+  for (const limit of sortedLimits) {
+    const snapshot = snapshots.get(limit) ?? { count: loaded.length, before: null }
+    const ordered = loaded.slice(0, snapshot.count).reverse().flat()
+    pages.set(limit, {
+      messages: clonesRows ? ordered.map((row) => ({ ...row })) : ordered,
+      before: snapshot.before,
+    })
+  }
+  return pages
+}
+
 export async function loadCodexHistoryPage(
   threadId: string,
   turns: CodexTurnHistory[],

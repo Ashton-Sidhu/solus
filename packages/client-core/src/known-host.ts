@@ -40,6 +40,10 @@ export function managedHostNeedsStart(lifecycle: ManagedHostLifecycle | undefine
   return lifecycle === 'stopped' || lifecycle === 'stopping' || lifecycle === 'failed'
 }
 
+export function managedHostIsBooting(lifecycle: ManagedHostLifecycle | undefined): boolean {
+  return lifecycle === 'provisioning' || lifecycle === 'starting'
+}
+
 export interface KnownHost {
   id: string
   label: string

@@ -89,7 +89,7 @@
 {#if !isBatch}
   <div class="flex flex-col py-1">
     {#each cards as message (message.id)}
-      <AgentConversationCard ref={message.agentConversationRef!} {tabId} {skipMotion} cardId={message.id} />
+      <AgentConversationCard ref={message.agentConversationRef!} {tabId} {skipMotion} />
     {/each}
   </div>
 {:else}
@@ -138,7 +138,7 @@
       {/snippet}
       {#snippet body()}
         {#each cards as message, index (message.id)}
-          <AgentConversationCard ref={message.agentConversationRef!} {tabId} skipMotion accentIndex={index} grouped cardId={message.id} />
+          <AgentConversationCard ref={message.agentConversationRef!} {tabId} skipMotion accentIndex={index} grouped />
         {/each}
       {/snippet}
     </TranscriptCard>

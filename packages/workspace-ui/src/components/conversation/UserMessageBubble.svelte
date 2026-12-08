@@ -366,6 +366,8 @@
                 use:fileDrag={() => dragSource(a)}
                 {src}
                 alt={a.name}
+                width={a.width}
+                height={a.height}
                 decoding="async"
                 class="block object-cover {layout.images === 'lone' ? 'h-48 w-auto min-w-24 max-w-full' : 'size-full'}"
               />
@@ -375,7 +377,8 @@
               && hostImageSources.stateFor(imageHost(a), a.hostPath).status === 'failed'}
             <div
               title={failed ? `${a.name || 'Image'} is no longer available on this host` : a.name}
-              class="flex items-center justify-center text-(--solus-text-tertiary) {layout.images === 'lone' ? 'h-48 w-64 max-w-full' : 'size-full'}"
+              style:aspect-ratio={layout.images === 'lone' && a.width && a.height ? `${a.width} / ${a.height}` : undefined}
+              class="flex items-center justify-center text-(--solus-text-tertiary) {layout.images !== 'lone' ? 'size-full' : a.width && a.height ? 'h-48 min-w-24 max-w-full' : 'h-48 w-64 max-w-full'}"
             >
               <ImageIcon size={16} opacity={failed ? 0.5 : 0.3} />
             </div>
@@ -581,7 +584,7 @@
     />
   {/if}
   <div
-    class="user-cv-body flex flex-col items-end gap-1.5 {isPending
+    class="flex flex-col items-end gap-1.5 {isPending
  ? 'py-[0.1875rem]'
  : burst?.continuesBurst ? 'pb-1.5' : 'pt-4 pb-1.5'}"
   >
@@ -613,11 +616,6 @@
   :global(.queued-message-prose h4) {
     font-size: var(--text-transcript-card);
     line-height: var(--text-transcript-card--line-height);
-  }
-
-  .user-cv-body {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 3rem;
   }
 
   .user-message-collapsed {

@@ -1,6 +1,6 @@
 import { hostPolicies } from '../../host/policy/host-policy-store'
 import { organizationOfSession } from '../../data/sessions/session-records'
-import { ORCHESTRATION_LIMITS, clip, type ExchangeOutcome, type ExchangeUpdate, type PlanDecision, type SessionOutput } from '@solus/contracts/session-exchange'
+import { ORCHESTRATION_LIMITS, clip, questionRequestFrom, type ExchangeOutcome, type ExchangeUpdate, type PlanDecision, type SessionOutput } from '@solus/contracts/session-exchange'
 import type { DelegatedRequest } from '@solus/contracts/session-execution'
 import type { AgentId, NormalizedEvent } from '@solus/contracts/types'
 import { planKey } from '@solus/contracts/types'
@@ -282,6 +282,20 @@ export class SessionExchanges implements SessionHost {
       if (!this.apply(exchange, { type: 'input_resolved', outputs })) continue
       exchange.answers.push(answer)
       this.tell(exchange)
+    }
+  }
+
+  questionAsked(run: RunExchanges, event: Extract<NormalizedEvent, { type: 'question_request' }>): void {
+    const question = questionRequestFrom(event)
+    for (const exchange of this.exchangesOf(run)) {
+      if (this.apply(exchange, { type: 'question_asked', question })) this.tell(exchange)
+    }
+  }
+
+  questionClosed(run: RunExchanges, questionId: string, resolved: ResolvedInput | null): void {
+    const outputs = resolved ? outputsFromAnswer(resolved) : []
+    for (const exchange of this.exchangesOf(run)) {
+      if (this.apply(exchange, { type: 'question_closed', questionId, outputs })) this.tell(exchange)
     }
   }
 

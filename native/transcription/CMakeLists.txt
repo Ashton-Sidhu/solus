@@ -36,13 +36,13 @@ set(GGML_VULKAN_SHADER_TYPES "f32,f16,q8_0" CACHE STRING "" FORCE)
 set(GGML_VULKAN_MUL_MAT_ID OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(transcribe
   GIT_REPOSITORY https://github.com/anomalyco/transcribe.cpp.git
-  GIT_TAG 7045d1c0fe7cee37747b2792977421d435e75fca
+  GIT_TAG 5c01a045f55ba0068b61f1a82a2628aa7bf8919f
   GIT_SUBMODULES_RECURSE TRUE)
 FetchContent_MakeAvailable(transcribe)
 # The pinned upstream uses CMAKE_SOURCE_DIR for this include directory, which
 # otherwise points at Solus when consumed as a subproject.
 target_include_directories(transcribe PUBLIC "${transcribe_SOURCE_DIR}/include")
-add_executable(solus-transcription main.cpp)
+add_executable(solus-transcription main.cpp live_preview.h adapters.h)
 target_link_libraries(solus-transcription PRIVATE transcribe)
 install(TARGETS solus-transcription RUNTIME DESTINATION . COMPONENT solus-voice)
 

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { createLogger } from '../logger'
 import { chromiumExecutable } from './pinned-chromium'
 import { openScriptEncoder, type EncoderPageValue } from './recording-encoder-script'
@@ -23,9 +24,17 @@ export interface EncoderChromium {
 export async function registerPlaywrightRecordingEncoderHost(
   chromium: EncoderChromium | null = null,
 ): Promise<(() => Promise<void>) | null> {
-  const loaded = chromium ?? await loadChromium()
-  if (!loaded) return null
-  const pool = playwrightEncoderPool(loaded)
+  if (!chromium && !hasPlaywrightCore()) return null
+  let loading: Promise<EncoderChromium | null> | null = null
+  const lazyChromium: EncoderChromium = chromium ?? {
+    launch: async (options) => {
+      loading ??= loadChromium()
+      const loaded = await loading
+      if (!loaded) throw new Error('playwright-core is not installed on this host.')
+      return loaded.launch(options)
+    },
+  }
+  const pool = playwrightEncoderPool(lazyChromium)
   setBrowserRecordingEncoderHost({ open: pool.open })
   return async () => {
     setBrowserRecordingEncoderHost(null)
@@ -85,6 +94,16 @@ export function playwrightEncoderPool(
       current = null
       await closing?.browser.then((instance) => instance.close()).catch(() => {})
     },
+  }
+}
+
+function hasPlaywrightCore(): boolean {
+  const specifier = ['playwright', 'core'].join('-')
+  try {
+    createRequire(import.meta.url).resolve(`${specifier}/package.json`)
+    return true
+  } catch {
+    return false
   }
 }
 

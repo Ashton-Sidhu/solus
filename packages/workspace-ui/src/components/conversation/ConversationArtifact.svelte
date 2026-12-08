@@ -25,7 +25,7 @@
   const selectedIndex = $derived(selected ? revisions.indexOf(selected) : revisions.length);
   const selectedVersion = $derived(revisionVersion(revisions, selectedIndex));
   const title = $derived((selected ?? latest).title || "Artifact");
-  const hasRail = $derived(expanded && !update && !!selected?.workRef && !selected.pendingHtml?.artifact?.historyHtml);
+  const hasRail = $derived(expanded && !update && !!selected?.workRef && !selected.pendingHtml?.artifact?.historyHtml?.error);
   const versions = $derived.by((): ArtifactVersions | undefined => {
     if (!selected || revisions.length < 2) return undefined;
     return {

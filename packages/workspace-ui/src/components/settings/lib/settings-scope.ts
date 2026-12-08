@@ -18,14 +18,14 @@ export function settingsProjectChoices(projects: ProjectEntry[], selected?: stri
   return [{ value: '', label: emptyLabel }, ...choices]
 }
 
-export type SettingsHostPage = 'values' | 'grouped' | 'one-server'
+export type SettingsHostPage = 'values' | 'all-servers' | 'one-server'
 
 const VALUE_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(['host', 'telemetry'])
-const GROUPED_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(['tools', 'mcp', 'skills', 'integrations', 'devices', 'webhooks'])
+const ALL_SERVER_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(['webhooks'])
 
 export function settingsHostPage(tab: SettingsTab): SettingsHostPage {
   if (VALUE_PAGES.has(tab)) return 'values'
-  if (GROUPED_PAGES.has(tab)) return 'grouped'
+  if (ALL_SERVER_PAGES.has(tab)) return 'all-servers'
   return 'one-server'
 }
 

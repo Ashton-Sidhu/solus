@@ -1,4 +1,4 @@
-import type { SeatProvider, SeatStatus } from '@solus/contracts/seats'
+import { formatSignInEnd, seatLoginEndsSoon, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
 import { AGENT_LABELS } from '@solus/contracts/types'
 
 
@@ -6,7 +6,7 @@ export function seatLabel(provider: SeatProvider): string {
   return AGENT_LABELS[provider]
 }
 
-export function seatDescription(status: SeatStatus | undefined, error: string | undefined): string {
+export function seatDescription(status: SeatStatus | undefined, error: string | undefined, now = Date.now()): string {
   if (error && (!status || status.state === 'none')) return error
   if (!status || status.state === 'none') {
     return status?.hostLogin
@@ -17,7 +17,10 @@ export function seatDescription(status: SeatStatus | undefined, error: string | 
     case 'connecting':
       return 'Finish signing in below.'
     case 'connected':
+      if (status.providedByOrganization) return 'Your organization provides this agent on this machine. You do not need to sign in.'
       if (status.method === 'token') return 'Connected with a pasted token. The usage meter cannot read this seat.'
+      if (status.loginEndsAt !== undefined && seatLoginEndsSoon(status, now)) return `Your sign-in ends ${formatSignInEnd(status.loginEndsAt)}. Sign in again to keep your turns and automations running.`
+      if (status.loginEndsAt !== undefined) return `Connected until ${formatSignInEnd(status.loginEndsAt)}. Your turns here run on your own login.`
       return status.hostLogin
         ? "Signed in on this host. Your turns, automations, and guests you invite run on this login."
         : 'Connected. Your turns here run on your own login.'
@@ -37,7 +40,7 @@ const TOKEN_HINTS = {
 } as const satisfies Record<SeatProvider, string>
 
 export const SEAT_TOKEN_PLACEHOLDERS = {
-  'claude-code': 'sk-ant-oat01-…',
+  'claude-code': 'sk-ant-oat0…',
   codex: '{ "tokens": … }',
   antigravity: 'AIza…',
 } as const satisfies Record<SeatProvider, string>
@@ -62,6 +65,10 @@ const SEAT_ACCOUNTS = {
 } as const satisfies Record<SeatProvider, string>
 
 const NAMED_MODELS = 4
+
+export function seatAccount(provider: SeatProvider): string {
+  return SEAT_ACCOUNTS[provider]
+}
 
 export interface ConnectPanelCopy {
   title: string

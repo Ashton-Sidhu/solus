@@ -24,7 +24,6 @@
     Bell as BellIcon,
     Palette as PaletteIcon,
     Smartphone as SmartphoneIcon,
-    UserRound as PersonIcon,
     Contact as AgentProfileIcon,
     Server as HostIcon,
     Plug as PlugIcon,
@@ -275,10 +274,10 @@
       group: "Connections",
     },
     {
-      id: "cloud",
+      id: "account",
       label: "Solus Cloud",
       description:
-        "Cloud hosts, your organization, policies, and how your hosts connect to Solus Cloud.",
+        "Your account and sync, which hosts are connected to it, cloud hosts, your organization, and policies.",
       icon: SolusCloudIcon,
       group: "Connections",
     },
@@ -327,18 +326,10 @@
       icon: FlaskIcon,
       group: "More",
     },
-    {
-      id: "account",
-      label: "Account & sync",
-      description:
-        "Who you are signed in as, and what syncs between your devices and hosts.",
-      icon: PersonIcon,
-      group: "More",
-    },
   ];
 
   const SEARCH_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
-    account: accountSearch,
+    account: [...accountSearch, ...solusCloudSearch, ...organizationSearch, ...policySearch],
     "agent-profile": agentProfileSearch,
     organization: organizationSearch,
     policy: policySearch,
@@ -395,7 +386,6 @@
     webhooks: webhooksSearch,
     vault: vaultSearch,
     sharing: sharingSearch,
-    cloud: [...solusCloudSearch, ...organizationSearch, ...policySearch],
   };
 
   const activeNavTabId = $derived(settingsNavTabId(session.settingsTab));
@@ -766,7 +756,7 @@
   tabindex="-1"
   {@attach focusOnOpen}
   onkeydown={handleKeydown}
-  class="settings-controls flex h-full w-full min-w-0 overflow-hidden text-workspace-chrome outline-none [--border:color-mix(in_oklch,var(--solus-container-border)_60%,transparent)] [&_button]:text-[length:inherit]"
+  class="settings-controls flex h-full w-full min-w-0 overflow-hidden text-workspace-chrome outline-none [&_button]:text-[length:inherit]"
 >
   <Sidebar.Provider
     open={true}

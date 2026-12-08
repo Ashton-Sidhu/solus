@@ -74,7 +74,7 @@
     {#snippet detail(step)}
       {#if step.state === "current" && verification && flow === "enter" && verification.userCode}
         <div class="mt-2"><DeviceCode code={verification.userCode} /></div>
-      {:else if step.state === "current" && verification && flow !== "enter" && !sent}
+      {:else if step.state === "current" && verification && flow !== "enter" && flow !== "browser" && !sent}
         <form class="mt-2 flex items-center gap-2" onsubmit={submit}>
           <Input
             bind:value={code}
@@ -97,10 +97,10 @@
           </Button>
         </form>
       {/if}
-      {#if step.state === "current" && verification && (sent || flow === "enter")}
+      {#if step.state === "current" && verification && (sent || flow === "enter" || flow === "browser")}
         <span class="mt-2 flex items-center gap-2 text-xs text-(--muted-foreground)" role="status">
           <SpinnerIcon size={12} class="shrink-0 animate-spin" />
-          {sent ? "Finishing your sign-in…" : `Waiting for ${label}…`}
+          {sent ? "Finishing your sign-in…" : flow === "browser" ? "Waiting for you to approve in your browser…" : `Waiting for ${label}…`}
         </span>
       {/if}
     {/snippet}
@@ -113,7 +113,7 @@
     </div>
   {/if}
 
-  {#if verification}
+  {#if verification && flow !== "browser"}
     <p class="m-0 flex items-center gap-1 text-pretty text-xs text-(--muted-foreground)">
       On a different computer or phone? Copy the sign-in link and open it there.
       <CopyButton text={verification.verificationUrl} title="Copy the sign-in link" iconOnly />

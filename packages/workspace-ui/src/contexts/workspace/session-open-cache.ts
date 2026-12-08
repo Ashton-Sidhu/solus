@@ -1,4 +1,4 @@
-import { INITIAL_HISTORY_TURNS, sameHistoryPage } from '@solus/client-core/session-history-page'
+import { sameHistoryPage } from '@solus/client-core/session-history-page'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
 import type { Message, Session } from '@solus/contracts/types'
@@ -24,6 +24,80 @@ export function canReusePaintedPage(
     && (row.toolInput?.includes('"html_path"')
       || row.toolName?.endsWith('automation')
       || row.toolName?.endsWith('manage_automations')))
+}
+
+function sameMessageCore(existing: Message, incoming: Message): boolean {
+  return existing.role === incoming.role
+    && existing.timestamp === incoming.timestamp
+    && existing.content === incoming.content
+    && existing.toolId === incoming.toolId
+    && existing.toolName === incoming.toolName
+    && existing.toolStatus === incoming.toolStatus
+}
+
+function sameMessageAttachments(existing: Message, incoming: Message): boolean {
+  return existing.activity?.id === incoming.activity?.id
+    && existing.workRef?.workId === incoming.workRef?.workId
+    && existing.workRef?.contentVersion === incoming.workRef?.contentVersion
+    && existing.artifact?.html === incoming.artifact?.html
+    && existing.automationRef?.automationId === incoming.automationRef?.automationId
+}
+
+function sameMessagePrefixItem(existing: Message, incoming: Message): boolean {
+  return sameMessageCore(existing, incoming) && sameMessageAttachments(existing, incoming)
+}
+
+function patchMessageEnrichments(existing: Message, next: Message): boolean {
+  let changed = false
+  if (existing.artifact?.html !== next.artifact?.html) {
+    existing.artifact = next.artifact
+    changed = true
+  }
+  if (existing.workRef?.workId !== next.workRef?.workId || existing.workRef?.contentVersion !== next.workRef?.contentVersion) {
+    existing.workRef = next.workRef
+    changed = true
+  }
+  if (existing.automationRef?.automationId !== next.automationRef?.automationId) {
+    existing.automationRef = next.automationRef
+    changed = true
+  }
+  return changed
+}
+
+function patchAlignedMessages(target: Message[], incoming: readonly Message[]): boolean | null {
+  if (target.length !== incoming.length || target.length === 0) return null
+  const aligned = target.every((existing, index) => {
+    const next = incoming[index]!
+    return existing.role === next.role
+      && existing.timestamp === next.timestamp
+      && existing.toolId === next.toolId
+      && existing.toolName === next.toolName
+  })
+  if (!aligned) return null
+  let changed = false
+  for (let index = 0; index < target.length; index++) {
+    if (patchMessageEnrichments(target[index]!, incoming[index]!)) changed = true
+  }
+  return changed
+}
+
+export function reconcilePaintedMessages(
+  target: Message[],
+  incoming: readonly Message[],
+  sameSourcePage: boolean,
+): boolean {
+  if (sameSourcePage) {
+    const patched = patchAlignedMessages(target, incoming)
+    if (patched !== null) return patched
+  }
+  let sharedPrefix = 0
+  const maxPrefix = Math.min(target.length, incoming.length)
+  while (sharedPrefix < maxPrefix && sameMessagePrefixItem(target[sharedPrefix]!, incoming[sharedPrefix]!)) {
+    sharedPrefix++
+  }
+  if (sharedPrefix === target.length && sharedPrefix === incoming.length) return false
+  target.splice(sharedPrefix, target.length - sharedPrefix, ...incoming.slice(sharedPrefix))
+  return true
 }
 
 export interface SeedCachedSessionOptions {
@@ -57,7 +131,7 @@ export function seedCachedSessionTranscript(options: SeedCachedSessionOptions): 
       displayCwd,
       provider: request.provider,
       ctx: workspace.ctxFor(tabId),
-      turnLimit: INITIAL_HISTORY_TURNS,
+      turnLimit: request.turnLimit,
       serverId,
     }, cached)
     if (!canApply(workspace.sessionFor(tabId))) return

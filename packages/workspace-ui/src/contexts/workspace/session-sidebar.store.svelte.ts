@@ -77,6 +77,8 @@ import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 import { sessionPrLink, sessionPullRequestsStore } from '../prs/session-pull-requests.store.svelte'
 import { sessionListStore, type ListedSession, type SessionListTarget } from './session-list.store.svelte'
+import { listedSessionTarget } from './session-loader'
+import { clearCachedPinnedSessions, loadCachedPinnedSessions, saveCachedPinnedSessions } from './session-list-cache'
 import { SessionUnavailableError } from './session-errors'
 import { isUnopenedShare } from './shared-sessions'
 import { canDriveSession } from '../sharing/resource-roles'
@@ -98,7 +100,7 @@ function listedSessionMeta(listed: ListedSession): SessionMeta {
   }
 }
 
-const ROW_REST_MS = 100
+const ROW_REST_MS = 55
 const RESTED_PAGE_LIFE_MS = 10_000
 
 function restoredSessionActivityAt(
@@ -235,7 +237,7 @@ export class SessionSidebarStore {
     const share = linkedTask ? undefined : sessionListStore.shareFacts(session.id)?.share
     const environment = this.session.environment.environmentFor(this.session.sessionFor(tabId)?.run)
     const projectKey = environmentProjectKey(environment, session.run)
-    const execution = this.session.sessions.executionFor(runHost(session.run), session.id)
+    const execution = this.session.sessions.executionSinceTurnStart(runHost(session.run), session.id, session.currentTurnStartedAt)
     const attention = getAttentionState(session, tab, this.planStore.plans, execution)
     const state = sessionListStore.stateFor(session.id)
     const isSettled = !!state?.settledAt
@@ -294,7 +296,7 @@ export class SessionSidebarStore {
       automationName: this.automationName(listed.automationId, listed.serverId),
       projectKey,
       projectLabel: placeLabel(projectKey, listed.codebaseId),
-      groupKey: groupKeyFor(listed.serverId, projectKey),
+      groupKey: groupKeyFor(listed.serverId, projectKey, listed.repositoryKey),
       codebaseId: listed.codebaseId,
       branchName: listed.branch,
       serverId: listed.serverId,
@@ -804,12 +806,24 @@ export class SessionSidebarStore {
     })
   }
 
+  restoreCachedPins(): void {
+    if (this.pinnedSessions.length > 0) return
+    const known = new Set(serverConnections.serverIds())
+    const cached = loadCachedPinnedSessions().filter((pin) => !known.size || (pin.serverId != null && known.has(pin.serverId)))
+    if (cached.length) this.pinnedSessions.push(...cached)
+  }
+
+  clearCachedPins(): void {
+    clearCachedPinnedSessions()
+  }
+
   private dropPin(serverId: string, sessionId: string): void {
     this.pinRequests.set(serverId, (this.pinRequests.get(serverId) ?? 0) + 1)
     for (let index = this.pinnedSessions.length - 1; index >= 0; index--) {
       const pin = this.pinnedSessions[index]
       if (pin.sessionId === sessionId && pin.serverId === serverId) this.pinnedSessions.splice(index, 1)
     }
+    saveCachedPinnedSessions(this.pinnedSessions)
   }
 
   private pinsEndedBy(targets: SessionListTarget[]): EndedPin[] {
@@ -860,6 +874,7 @@ export class SessionSidebarStore {
           if (this.pinnedSessions[index].serverId === serverId) this.pinnedSessions.splice(index, 1)
         }
         this.pinnedSessions.push(...pins)
+        saveCachedPinnedSessions(this.pinnedSessions)
       } catch {
         this.pinsReadOn.delete(api)
       }
@@ -899,7 +914,7 @@ export class SessionSidebarStore {
     const tabId = this.session.tabIdForHostSession(sessionId, serverId ?? undefined)
     const tab = tabId ? this.session.tabs[tabId] : undefined
     const sess = tabId ? this.session.sessionFor(tabId) : undefined
-    if (tab && sess) return getAttentionState(sess, tab, this.planStore.plans, this.session.sessions.executionFor(runHost(sess.run), sess.id))
+    if (tab && sess) return getAttentionState(sess, tab, this.planStore.plans, this.session.sessions.executionSinceTurnStart(runHost(sess.run), sess.id, sess.currentTurnStartedAt))
     return executionAttention(this.session.sessions.executionFor(serverId, sessionId))
   }
 
@@ -1018,20 +1033,17 @@ export class SessionSidebarStore {
   prepareOpen(row: SidebarSession): void {
     if (row.tabIds.length || !row.sessionId || !row.serverId) return
     const listed = sessionListStore.listed(row.sessionId)
-    if (listed && (listed.cloudOnly || listed.runnerOffline)) {
-      this.session.cloudTranscripts?.prefetchListed({
-        sessionId: listed.sessionId,
-        organizationId: listed.organizationId,
-        provider: listed.opensWith.provider,
-      })
-      return
+    if (listed) {
+      const target = listedSessionTarget(listed)
+      if (target) {
+        this.session.sessionLoader.prefetch(target)
+        if (target.source === 'host' && (this.preparedOpen?.rowKey !== row.key || Date.now() - this.preparedOpen.at >= 2_000)) {
+          this.preparedOpen = { rowKey: row.key, at: Date.now(), meta: Promise.resolve(listedSessionMeta(listed)) }
+        }
+        return
+      }
     }
     if (this.preparedOpen?.rowKey === row.key && Date.now() - this.preparedOpen.at < 2_000) return
-    if (listed && !listed.runnerOffline) {
-      this.session.opening.prefetchOpening({ sessionId: row.sessionId, serverId: listed.serverId, ...listed.opensWith })
-      this.preparedOpen = { rowKey: row.key, at: Date.now(), meta: Promise.resolve(listedSessionMeta(listed)) }
-      return
-    }
     const meta = readSessionMeta(row.serverId, row.sessionId)
     void meta.then((read) => { if (read) this.session.opening.prefetchOpening(read) })
     this.preparedOpen = { rowKey: row.key, at: Date.now(), meta }
@@ -1045,20 +1057,14 @@ export class SessionSidebarStore {
     if (!listed) return
     this.restTimer = setTimeout(() => {
       this.restTimer = null
-      if (listed.cloudOnly || listed.runnerOffline) {
-        this.session.cloudTranscripts?.prefetchListed({
-          sessionId: listed.sessionId,
-          organizationId: listed.organizationId,
-          provider: listed.opensWith.provider,
-        })
-        return
-      }
+      const target = listedSessionTarget(listed)
+      if (!target) return
       const runs = () => sessionRunKey(this.session.sessions.executionFor(listed.serverId, listed.sessionId))
       const readDuring = runs()
-      this.session.opening.prefetchOpening(
-        { sessionId: listed.sessionId, serverId: listed.serverId, ...listed.opensWith },
-        { maxAgeMs: RESTED_PAGE_LIFE_MS, isCurrent: () => runs() === readDuring },
-      )
+      const life = target.source === 'host'
+        ? { maxAgeMs: RESTED_PAGE_LIFE_MS, isCurrent: () => runs() === readDuring }
+        : { maxAgeMs: RESTED_PAGE_LIFE_MS }
+      this.session.sessionLoader.prefetch(target, life)
     }, ROW_REST_MS)
   }
 
@@ -1108,7 +1114,9 @@ export class SessionSidebarStore {
       if (this.activeOrganizationId() !== organizationId || serverConnections.connectionFor(serverId) !== connection
         || connection.link.sessionGeneration !== generation) throw new Error('The connection changed.')
     }
-    const { targets } = await sessionListStore.complete(target, checkScope)
+    const completing = sessionListStore.complete(target, checkScope)
+    this.closeRow(row)
+    const { targets } = await completing
     const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
     for (const candidate of this.allRows) {
       if (settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)

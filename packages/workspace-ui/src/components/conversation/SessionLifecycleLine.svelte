@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AlarmClock as SnoozedIcon, CircleCheck as DoneIcon } from "@lucide/svelte";
+  import { isSessionBusyStatus } from "@solus/contracts/types";
   import { getWorkspaceContext } from "../../contexts";
   import { getSessionSidebarStore } from "../../contexts/workspace/session-sidebar.store.svelte";
   import { messageTimestampClock } from "../../lib/shared-clock";
@@ -10,7 +11,8 @@
 
   const session = getWorkspaceContext();
   const sidebar = getSessionSidebarStore();
-  const row = $derived(sidebar.rowForTab(tabId) ?? sidebar.allRows.find((candidate) => candidate.tabIds.includes(tabId)) ?? null);
+  const isBusy = $derived(isSessionBusyStatus(session.sessionFor(tabId)?.status ?? "idle"));
+  const row = $derived(isBusy ? null : sidebar.rowForTab(tabId) ?? sidebar.allRows.find((candidate) => candidate.tabIds.includes(tabId)) ?? null);
   const actions = $derived(row && row.lifecycle !== "active" ? tabSessionLifecycleActions(session, sidebar, tabId) : null);
   const action = $derived(
     row?.lifecycle === "snoozed" && actions?.onWake

@@ -55,6 +55,7 @@ export { hosts, type Host } from './hosts/hosts.svelte'
 
 export { connectionsStore } from './connections/connections.store.svelte'
 export { serversStore } from './connections/servers.store.svelte'
+export { hostAvailabilityStore } from './connections/host-availability.store.svelte'
 export { personHistoryStore } from './person-history/person-history.store.svelte'
 export { managedHostsStore } from './connections/managed-hosts.store.svelte'
 export {

@@ -3,8 +3,8 @@ import { randomUUID } from 'crypto'
 import { join } from 'path'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
-import { AGENT_BIN, MODEL_PROFILES } from '@solus/contracts/types'
-import type { SourceControlWritingPreferences, TextGenerationModelSelection } from '@solus/contracts/types'
+import { AGENT_BIN, DEFAULT_VOICE_MODEL_ID, MODEL_PROFILES, voiceModelIdSchema } from '@solus/contracts/types'
+import type { SourceControlWritingPreferences, TextGenerationModelSelection, VoiceModelId } from '@solus/contracts/types'
 import { findOnPath, getCliPath } from '../cli-env'
 import {
   DEFAULT_HOST_CONFIG,
@@ -20,6 +20,7 @@ import { enforce, hostPolicies, hostPolicyStore } from './policy/host-policy-sto
 import { z } from 'zod'
 import { DEFAULT_EXECUTION_PREFERENCES, DEFAULT_TEXT_GENERATION_MODELS, type ExecutionPreferences } from '@solus/contracts/settings'
 import type { RemoteAccessMode } from '@solus/contracts/host-api'
+import { HOST_ACCOUNT_CONNECTIONS, type HostAccountConnection } from '@solus/contracts/host-account'
 import { machineKind } from './machine-kind'
 import { isApiMode } from './api-mode'
 
@@ -34,8 +35,10 @@ const persistedServerSettingsSchema = z.object({
     .transform((value): RemoteAccessMode => value === true ? 'any' : value === false ? 'off' : value).optional(),
   metricsRetentionDays: z.number().optional(),
   trustLocalNetwork: z.boolean().optional(),
+  accountConnection: z.enum(HOST_ACCOUNT_CONNECTIONS).optional(),
   insightsOptInOrganizationIds: z.array(z.string().min(1)).optional(),
   projectsBaseDirectory: z.string().optional(),
+  voiceModel: voiceModelIdSchema.optional(),
   hostConfig: z.looseObject({}).optional(),
   hostUser: z.object({
     localId: z.string().min(1),
@@ -48,7 +51,9 @@ export interface ServerSettings {
   metricsRetentionDays: number
   insightsOptInOrganizationIds?: string[]
   trustLocalNetwork: boolean
+  accountConnection: HostAccountConnection
   projectsBaseDirectory?: string
+  voiceModel?: VoiceModelId
   hostConfig: HostConfig
   hostUser?: HostUserSettings
 }
@@ -59,9 +64,10 @@ export interface HostUserSettings {
 
 const DEFAULT_SETTINGS: ServerSettings = {
   tailscaleServe: { enabled: false, port: 443, funnel: false },
-  remoteAccess: 'any',
+  remoteAccess: 'private',
   metricsRetentionDays: 30,
   trustLocalNetwork: false,
+  accountConnection: 'unasked',
   hostConfig: DEFAULT_HOST_CONFIG,
 }
 
@@ -77,11 +83,13 @@ export function getServerSettings(): ServerSettings {
       const parsed = persistedServerSettingsSchema.parse(raw)
       _settings = {
         tailscaleServe: parsed.tailscaleServe ? { ...parsed.tailscaleServe, funnel: parsed.tailscaleServe.funnel === true } : { enabled: false, port: 443, funnel: false },
-        remoteAccess: parsed.remoteAccess ?? 'off',
+        remoteAccess: parsed.remoteAccess ?? 'private',
         metricsRetentionDays: normalizeMetricsRetentionDays(parsed?.metricsRetentionDays),
         trustLocalNetwork: parsed?.trustLocalNetwork === true,
+        accountConnection: parsed.accountConnection ?? 'unasked',
         insightsOptInOrganizationIds: parsed?.insightsOptInOrganizationIds ?? [],
         projectsBaseDirectory: normalizeProjectsBaseDirectory(parsed?.projectsBaseDirectory),
+        voiceModel: parsed?.voiceModel,
         hostUser: parsed?.hostUser,
         hostConfig: storedHostConfig(parsed.hostConfig),
       }
@@ -219,6 +227,13 @@ export function setRemoteAccess(remoteAccess: RemoteAccessMode): ServerSettings 
   return _settings
 }
 
+export function setAccountConnection(accountConnection: HostAccountConnection): ServerSettings {
+  _settings = { ...getServerSettings(), accountConnection }
+  persistSettings(_settings)
+  log.info('account_connection_changed', { accountConnection })
+  return _settings
+}
+
 export function assertTailscaleServeAllowed(enabled: boolean, port: number): void {
   if (enabled && effectiveRemoteAccess() === 'off') throw new Error('Turn on remote access before Tailscale HTTPS.')
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.')
@@ -250,6 +265,18 @@ export function setProjectsBaseDirectory(path: string): ServerSettings {
   _settings = { ...getServerSettings(), projectsBaseDirectory: normalizeProjectsBaseDirectory(path) }
   persistSettings(_settings)
   return _settings
+}
+
+export function getVoiceModelId(): VoiceModelId {
+  return getServerSettings().voiceModel ?? DEFAULT_VOICE_MODEL_ID
+}
+
+export function setVoiceModelId(voiceModel: VoiceModelId): VoiceModelId {
+  const nextId = voiceModelIdSchema.parse(voiceModel)
+  _settings = { ...getServerSettings(), voiceModel: nextId }
+  persistSettings(_settings)
+  log.info('voice_model_changed', { voiceModel: nextId })
+  return nextId
 }
 
 export function resolveTextGenerationModel(preferences: Pick<ExecutionPreferences, 'textGenerationModel'> | undefined): TextGenerationModelSelection {

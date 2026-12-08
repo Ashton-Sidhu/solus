@@ -109,7 +109,7 @@ export class GitHubCredentials implements ProviderAuth {
   }
 
   async clients(host: string, cwd?: string): Promise<GitHubClient[]> {
-    return (await this.chain(host, cwd)).map(clientFor)
+    return Promise.all((await this.chain(host, cwd)).map(clientFor))
   }
 
   accountToken(): Promise<GithubStoredToken | null> {

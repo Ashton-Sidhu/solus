@@ -1,4 +1,4 @@
-import type { AgentId } from '@solus/contracts/types'
+import type { AgentId, QuestionRequest } from '@solus/contracts/types'
 import type { ExchangeOutcome, ExchangeRequest, ExchangeUpdate, OrchestrationItem, SessionOutput } from '@solus/contracts/session-exchange'
 import type { DelegatedRequest } from '@solus/contracts/session-execution'
 import { addOutput } from './session-outputs'
@@ -18,6 +18,7 @@ export interface Exchange {
   runId?: string
   state: ExchangeState
   request?: ExchangeRequest
+  questions?: QuestionRequest[]
   outputs: SessionOutput[]
   notices: string[]
   rateLimitResetsAt?: number
@@ -46,6 +47,8 @@ export type ExchangeEvent =
   | { type: 'started'; runId: string }
   | { type: 'input_requested'; request: ExchangeRequest }
   | { type: 'input_resolved'; outputs: SessionOutput[] }
+  | { type: 'question_asked'; question: QuestionRequest }
+  | { type: 'question_closed'; questionId: string; outputs: SessionOutput[] }
   | { type: 'rate_limited' }
   | { type: 'revision_requested' }
   | { type: 'children_pending'; runId: string }
@@ -82,6 +85,7 @@ export function exchangeUpdateOf(exchange: Exchange, delegatedRequest: Delegated
   }
   if (exchange.cwd) update.cwd = exchange.cwd
   if (exchange.request) update.request = exchange.request
+  if (exchange.questions?.length) update.questions = exchange.questions
   if (exchange.state === 'rate_limited') update.rateLimit = { resetsAt: exchange.rateLimitResetsAt, limitType: exchange.rateLimitType }
   if (delegatedRequest) update.delegatedRequest = delegatedRequest
   if (exchange.report) update.report = exchange.report
@@ -109,6 +113,8 @@ export function applyExchangeEvent(exchange: Exchange, event: ExchangeEvent): bo
       exchange.state = 'running'
       for (const output of event.outputs) addOutput(exchange.outputs, output)
       return true
+    case 'question_asked': return askQuestion(exchange, event.question)
+    case 'question_closed': return closeQuestion(exchange, event.questionId, event.outputs)
     case 'rate_limited':
       if (exchange.state === 'rate_limited' || exchange.state === 'awaiting_input') return false
       exchange.state = 'rate_limited'
@@ -123,6 +129,20 @@ export function applyExchangeEvent(exchange: Exchange, event: ExchangeEvent): bo
       return true
     case 'settled': return settle(exchange, event.runId, event.outcome)
   }
+}
+
+function askQuestion(exchange: Exchange, question: QuestionRequest): boolean {
+  if (exchange.questions?.some((open) => open.questionId === question.questionId)) return false
+  exchange.questions = [...exchange.questions ?? [], question]
+  return true
+}
+
+function closeQuestion(exchange: Exchange, questionId: string, outputs: SessionOutput[]): boolean {
+  const questions = exchange.questions?.filter((question) => question.questionId !== questionId)
+  if (!questions || questions.length === exchange.questions?.length) return false
+  exchange.questions = questions
+  for (const output of outputs) addOutput(exchange.outputs, output)
+  return true
 }
 
 function queue(exchange: Exchange, runId: string): boolean {

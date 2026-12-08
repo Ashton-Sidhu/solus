@@ -3,6 +3,7 @@ import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contr
 import { SESSION_HISTORY_CACHE_WAIT_MS, sessionHistoryCache, type CachedHistorySource, type HostHistoryCache } from './session-history-cache'
 
 export const INITIAL_HISTORY_TURNS = 10
+export const COLD_HISTORY_TURNS = 5
 export const OLDER_HISTORY_TURNS = 20
 export const HISTORY_PREFETCH_SCREENS = 3
 

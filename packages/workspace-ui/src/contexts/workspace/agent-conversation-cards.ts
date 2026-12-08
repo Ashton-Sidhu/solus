@@ -184,6 +184,7 @@ function settle(exchange: AgentExchange, report: Pick<SessionReport, 'status' | 
     if (answers.length) exchange.answers = answers
   }
   if (!exchange.answers?.length) exchange.request = undefined
+  exchange.questions = undefined
   exchange.reply = report.reply
   if (report.outputs.length) exchange.outputs = report.outputs
   if (report.issueId) exchange.issueId = report.issueId
@@ -199,6 +200,7 @@ function applyProgress(exchange: AgentExchange, progress: ExchangeProgress | und
   else if (progress.state === 'reply_queued') exchange.status = 'running'
   else exchange.status = progress.state
   if (progress.state === 'awaiting_input') exchange.request = progress.request
+  exchange.questions = progress.questions
   if (progress.state === 'rate_limited') exchange.rateLimitedUntil = progress.resetsAt
 }
 
@@ -257,14 +259,9 @@ export class AgentConversationCards {
         })
         return { newCard, needsAttention: false }
       }
-      case 'attached': {
-        const ref = index.card(update.messageId)?.agentConversationRef
-        if (ref) {
-          ref.starting = undefined
-          if (update.cwd) ref.cwd = update.cwd
-        }
+      case 'attached':
+        this.attached(index, update)
         return { newCard: false, needsAttention: false }
-      }
       case 'accepted': {
         const exchange = index.exchange(update.messageId, update.sessionId)
         if (exchange && OPEN_STATUSES.has(exchange.status)) {
@@ -294,6 +291,8 @@ export class AgentConversationCards {
         ;(exchange.answers ??= []).push(update.answerText)
         return { newCard: false, needsAttention: false }
       }
+      case 'questions':
+        return { newCard: false, needsAttention: this.questionsChanged(index, update) }
       case 'settled':
         this.settled(index, update)
         return { newCard: false, needsAttention: true }
@@ -312,6 +311,21 @@ export class AgentConversationCards {
     exchange.toolCallCount = update.toolCallCount
     exchange.settledAt = update.settledAt
     index.showUpdateLine(update.sessionId, update.messageId, update.updateLine ?? null, update.settledAt)
+  }
+
+  private attached(index: CardIndex, update: Extract<AgentConversationUpdate, { phase: 'attached' }>): void {
+    const ref = index.card(update.messageId)?.agentConversationRef
+    if (!ref) return
+    ref.starting = undefined
+    if (update.cwd) ref.cwd = update.cwd
+  }
+
+  private questionsChanged(index: CardIndex, update: Extract<AgentConversationUpdate, { phase: 'questions' }>): boolean {
+    const exchange = index.exchange(update.messageId, update.sessionId)
+    if (!exchange || !OPEN_STATUSES.has(exchange.status)) return false
+    const asked = update.questions.length > (exchange.questions?.length ?? 0)
+    exchange.questions = update.questions
+    return asked
   }
 
   private stopped(index: CardIndex, sessionId: string): void {

@@ -329,6 +329,7 @@
     root: () => composerRootEl,
     tabId: () => targetTabId,
     enabled: () => collapseWhenIdle,
+    loading: () => !!sess?.loadingHistory,
     recording: () => micHoldsBarOpen,
     claimVoice: () => claimVoice(true),
   });
@@ -738,6 +739,8 @@
     >
       <DeferredPromptEditor
         bind:this={composerEl}
+        defer={!draftId}
+        holdMount={!active || (!draftId && (!targetTabId || (isPrimary && !session.showsConversation) || !!sess?.loadingHistory))}
         value={editorValue}
         onValueChange={handlePromptChange}
         onEmptyChange={(empty) => (editorHasText = !empty)}

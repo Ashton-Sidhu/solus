@@ -25,12 +25,10 @@
     hostLabelFor,
     isPendingAgent,
     openAgentSession,
-    pendingRequest,
+    childAskLabel,
     provenanceLine,
   } from "./lib/agent-conversation";
-  import { isAskedBelow } from "./lib/relay-entry";
   import { agentConversationMeta } from "./agent-conversation-meta.store.svelte";
-  import AgentRequestCard from "./AgentRequestCard.svelte";
   import SeatNeededNotice from "../../seats/SeatNeededNotice.svelte";
   import ArtifactChipRow from "./ArtifactChipRow.svelte";
   import { ensureLinkedArtifacts, linkedArtifacts } from "./lib/linked-artifacts.svelte";
@@ -45,9 +43,8 @@
     skipMotion?: boolean;
     accentIndex?: number;
     grouped?: boolean;
-    cardId?: string;
   }
-  let { ref, tabId, skipMotion = false, accentIndex = 0, grouped = false, cardId }: Props = $props();
+  let { ref, tabId, skipMotion = false, accentIndex = 0, grouped = false }: Props = $props();
 
   const session = getWorkspaceContext();
 
@@ -95,8 +92,7 @@
 
   const elapsedMs = $derived(agentExecutionElapsedMs(execution, now));
   const elapsed = $derived(elapsedMs !== null && elapsedMs > 0 ? formatAgentConversationDuration(elapsedMs) : "");
-  const pending = $derived(cardState === "waiting" ? pendingRequest(ref) : null);
-  const request = $derived(pending && !isAskedBelow(cardId, session.sessionFor(tabId)?.messages ?? []) ? pending : null);
+  const asks = $derived(childAskLabel(ref));
   const taskId = $derived(cardTaskId(ref));
 
   function open(options: { split?: boolean; background?: boolean } = {}) {
@@ -118,6 +114,13 @@
       { name: "artifacts", params: { sessionId: ref.sessionId, serverId } },
       { target: "companion" },
     );
+  }
+
+  function showRequest(event: MouseEvent) {
+    event.stopPropagation();
+    document
+      .querySelector(`[data-conversation-tab-id="${CSS.escape(tabId)}"] [data-testid="child-request-slot"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   function stop() {
@@ -160,15 +163,13 @@
       trailing={neverStarted ? undefined : rowActions}
       below={linked.length > 0 ? linkedChips : undefined}
     />
-    {#if request}
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class="cursor-auto pt-1 pr-2 pb-1 pl-8 text-transcript-meta"
-        onclick={(e) => e.stopPropagation()}
-      >
-        <AgentRequestCard {ref} {request} {tabId} />
-      </div>
+    {#if asks}
+      <button
+        type="button"
+        class="ml-8 rounded-sm pb-1 text-left text-transcript-meta text-(--solus-text-secondary) hover:text-(--foreground) hover:underline focus-visible:outline-2 focus-visible:outline-(--ring)"
+        data-testid="agent-conversation-asks"
+        onclick={showRequest}
+      >{asks} ↓</button>
     {/if}
     {#if cardState === "failed" && serverId}
       <!-- svelte-ignore a11y_click_events_have_key_events -->

@@ -21,9 +21,9 @@ export async function readSessionRepository(db: Db, scope: SessionCloudScope, se
 
 export async function createSessionRepository(db: Db, scope: SessionCloudScope, sessionId: string, ownerUserId: string, storageScope: string): Promise<SessionRepositoryRow> {
   const repository = cloudSessionRepositoryName(scope, sessionId)
-  await db.run(sql`INSERT INTO ${sessionRepositories} (cloud_scope, session_id, owner_user_id, repository, storage_scope)
-    VALUES (${scope}, ${sessionId}, ${ownerUserId}, ${repository}, ${storageScope}) ON CONFLICT (cloud_scope, session_id) DO NOTHING`)
-  return (await readSessionRepository(db, scope, sessionId))!
+  const created = await db.get<SessionRepositoryRow>(sql`INSERT INTO ${sessionRepositories} (cloud_scope, session_id, owner_user_id, repository, storage_scope)
+    VALUES (${scope}, ${sessionId}, ${ownerUserId}, ${repository}, ${storageScope}) ON CONFLICT (cloud_scope, session_id) DO NOTHING RETURNING *`)
+  return created ?? (await readSessionRepository(db, scope, sessionId))!
 }
 
 export function sessionRepositoryFacts(row: SessionRepositoryRow): SessionRepositoryFacts {

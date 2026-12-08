@@ -6,7 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { solusIconSubset } from './scripts/vite-icon-collections'
 import { devServeRoots } from './scripts/vite-fs-allow'
-import { workspaceStartupPreloads } from './scripts/vite-workspace-preloads'
+import { workspaceStartupChunk, workspaceStartupPreloads } from './scripts/vite-workspace-preloads'
 import { bootSplash } from './scripts/vite-boot-splash'
 
 const require = createRequire(import.meta.url)
@@ -21,7 +21,7 @@ const testMainAliases = isTestBuild
     ]
   : []
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const oauthDefines = {
     'process.env.SOLUS_GOOGLE_CLIENT_ID': JSON.stringify(env.SOLUS_GOOGLE_CLIENT_ID ?? ''),
@@ -65,8 +65,10 @@ export default defineConfig(({ mode }) => {
         input: {
           boot: resolve(__dirname, 'apps/desktop/src/main/boot.ts'),
           index: resolve(__dirname, 'apps/desktop/src/main/index.ts'),
-          standalone: resolve(__dirname, 'apps/standalone-server/src/index.ts'),
-          cli: resolve(__dirname, 'apps/cli/src/index.ts')
+          ...(command === 'build' && {
+            standalone: resolve(__dirname, 'apps/standalone-server/src/index.ts'),
+            cli: resolve(__dirname, 'apps/cli/src/index.ts'),
+          }),
         },
         external: [
           'electron',
@@ -118,6 +120,13 @@ export default defineConfig(({ mode }) => {
       watch: {
         ignored: ['**/apps/site/**', '**/apps/client/**', '**/tests/**']
       },
+      warmup: {
+        clientFiles: [
+          resolve(__dirname, 'apps/desktop/src/renderer/main.ts'),
+          resolve(__dirname, 'apps/desktop/src/renderer/App.svelte'),
+          resolve(__dirname, 'packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte'),
+        ],
+      },
       fs: {
         allow: devServeRoots(__dirname)
       }
@@ -134,12 +143,22 @@ export default defineConfig(({ mode }) => {
     ],
     build: {
       outDir: resolve(__dirname, 'dist/renderer'),
+      modulePreload: {
+        resolveDependencies: (_filename, dependencies, context) => context.hostType === 'js' ? [] : dependencies,
+      },
       chunkSizeWarningLimit: 13000,
       reportCompressedSize: false,
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'apps/desktop/src/renderer/index.html')
-        }
+        },
+        output: {
+          manualChunks: workspaceStartupChunk([
+            '/apps/desktop/src/renderer/App.svelte',
+            '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte',
+          ]),
+          onlyExplicitManualChunks: true,
+        },
       }
     }
   }

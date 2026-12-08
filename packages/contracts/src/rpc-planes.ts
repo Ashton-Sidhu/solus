@@ -77,6 +77,7 @@ export const RPC_PLANES = {
   warmTranscription: 'execution',
   voiceModelStatus: 'execution',
   voiceModelRetry: 'execution',
+  voiceModelSelect: 'execution',
   logVoiceTranscription: 'execution',
   searchFiles: 'execution',
   listIgnoredProjectFiles: 'execution',
@@ -255,6 +256,8 @@ export const RPC_PLANES = {
   uplinkRegister: 'collaboration',
   uplinkStatus: 'collaboration',
   hostAccountGet: 'collaboration',
+  hostAccountConnect: 'collaboration',
+  hostAccountDisconnect: 'collaboration',
   hostSelfTest: 'collaboration',
 
   hostOrganizations: 'execution',

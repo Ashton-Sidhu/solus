@@ -23,14 +23,11 @@
       {#if footer.secondary}
         <Button
           variant="ghost"
-          class="h-9.5 gap-2 rounded-md pr-2.5 pl-3.5 text-[14px] leading-5 font-medium text-(--solus-text-secondary)"
+          class="h-9.5 rounded-md px-3.5 text-[14px] leading-5 font-medium text-(--solus-text-secondary)"
           disabled={secondaryDisabled}
           onclick={onsecondary}
         >
           {footer.secondary === "invite" ? "Invite your team" : footer.secondary === "cancel" ? "Cancel" : "Skip"}
-          {#if footer.secondary !== "invite"}
-            <kbd class="flex h-5 items-center rounded-[4px] border border-(--hairline) px-1.25 font-mono text-[11px] leading-3.5 font-normal text-(--solus-text-tertiary)">esc</kbd>
-          {/if}
         </Button>
       {/if}
       <Button

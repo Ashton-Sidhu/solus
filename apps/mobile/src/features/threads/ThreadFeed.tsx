@@ -300,6 +300,7 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { useOpeningHistoryFill } from "../../solus/use-opening-history-fill";
 import { htmlRenderRowHeight, ThreadHtmlPreviewsReady, ThreadHtmlRender } from "./HtmlRenderWebView";
+import { FrameReportScopeContext } from "../../solus/frame-height-report";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { readEnvironmentScope } from "../../state/session";
@@ -352,6 +353,7 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 import {
   MarkdownImageAvailableWidthContext,
+  MarkdownReplyImageSizesContext,
   ThreadMarkdownImage,
   ThreadMarkdownImageUnavailable,
   ThreadMarkdownImageView,
@@ -2759,23 +2761,25 @@ function renderFeedEntry(
       >
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
-            <AssistantMarkdownContent
-              markdown={renderedText}
-              streaming={message.streaming}
-              replyLayout={message.replyHtmlLayout}
-              layoutOffsetsValid={renderedText === message.text}
-              frameWidth={props.markdownContentWidth}
-              renderHtml={message.role === "assistant"}
-              environmentId={props.environmentId}
-              citationSource={{ threadId: props.threadId, messageId: message.id }}
-              onCiteAssistantText={props.onCiteAssistantText}
-              markdownStyles={styles}
-              linkHandlers={props.markdownLinkHandlers}
-              reply={message.projectedItem}
-              onUseArtifactTemplate={props.onUseArtifactTemplate}
-              renderImage={props.renderMarkdownImage}
-              skills={props.skills}
-            />
+            <MarkdownReplyImageSizesContext value={message.replyImageSizes}>
+              <AssistantMarkdownContent
+                markdown={renderedText}
+                streaming={message.streaming}
+                replyLayout={message.replyHtmlLayout}
+                layoutOffsetsValid={renderedText === message.text}
+                frameWidth={props.markdownContentWidth}
+                renderHtml={message.role === "assistant"}
+                environmentId={props.environmentId}
+                citationSource={{ threadId: props.threadId, messageId: message.id }}
+                onCiteAssistantText={props.onCiteAssistantText}
+                markdownStyles={styles}
+                linkHandlers={props.markdownLinkHandlers}
+                reply={message.projectedItem}
+                onUseArtifactTemplate={props.onUseArtifactTemplate}
+                renderImage={props.renderMarkdownImage}
+                skills={props.skills}
+              />
+            </MarkdownReplyImageSizesContext>
           </MarkdownImageAvailableWidthContext>
         ) : null}
         <MessageAttachmentList
@@ -3210,6 +3214,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
   const openPullRequest = useOpenPullRequest();
+  const frameReportScope = useMemo(
+    () => ({ environmentId: props.environmentId, sessionId: props.threadId }),
+    [props.environmentId, props.threadId],
+  );
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const openLocalPreview = useOpenLocalPreview();
@@ -3767,6 +3775,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           unavailable={false}
           alt={image.alt}
           keepInitialFrame
+          replySrc={image.href}
           actionsSource={media?.source.actionsSource}
           onPressPreview={onPressPreview}
         />
@@ -3784,6 +3793,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         environmentId={media.source.environmentId}
         resource={media.source.resource}
         alt={image.alt}
+        replySrc={image.href}
         srcFragment={media.source.srcFragment}
         actionsSource={media.source.actionsSource}
         onPressPreview={onPressPreview}
@@ -3964,7 +3974,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       opacity: settling
         ? 0
         : withTiming(1, {
-            duration: reduceMotion ? 0 : 110,
+            duration: reduceMotion ? 0 : 45,
             easing: Easing.out(Easing.quad),
             reduceMotion: ReduceMotion.System,
           }),
@@ -4676,7 +4686,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       </View>
     </PresentationSource>
   );
-  return <ThreadHtmlPreviewsReady value={!settling}>{content}</ThreadHtmlPreviewsReady>;
+  return (
+    <FrameReportScopeContext value={frameReportScope}>
+      <ThreadHtmlPreviewsReady value={!settling}>{content}</ThreadHtmlPreviewsReady>
+    </FrameReportScopeContext>
+  );
 });
 
 function ThreadFeedGapControl(props: { onLoad: () => Promise<unknown> }) {

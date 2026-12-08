@@ -16,6 +16,7 @@ import {
   type LostWebhookRequests,
   type HostTunnel,
   type LinkHostRequest,
+  type LinkHostResponse,
   type UplinkLinkState,
   type UplinkObservedState,
 } from '@solus/contracts/uplink'
@@ -223,6 +224,11 @@ export class UplinkLinkManager {
     this.startStoredLink(this.persisted.tunnel, this.persisted.reach === 'direct')
   }
 
+  resumeDirectEnrolled(): void {
+    if (!this.isReachedDirectly()) return
+    this.startStoredLink(this.persisted!.tunnel, true)
+  }
+
   private startStoredLink(tunnel: HostTunnel, isDirect: boolean): void {
     const connectorToken = isDirect ? undefined : this.loadTokens()?.connectorToken
     if (!connectorToken && !isDirect) {
@@ -343,6 +349,22 @@ export class UplinkLinkManager {
       this.hasBeenOnline = true
     }
   }
+}
+
+export function persistEnrolledLink(hostId: string, linked: LinkHostResponse): void {
+  secretStore().saveJson(TOKENS_KEY, tokensElectronPath(), {
+    connectorToken: linked.connectorToken,
+    forwarderSecret: linked.forwarderSecret,
+  })
+  const link: PersistedLink = {
+    version: 2,
+    hostId,
+    desired: 'linked',
+    tunnel: linked.tunnel,
+    reach: linked.connectorToken ? 'tunnel' : 'direct',
+  }
+  writePersistedLink(link)
+  log.info('uplink_linked', { hostId, hostname: linked.tunnel.hostname })
 }
 
 export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' | 'register'>, link: UplinkLinkManager, request: HostRegistrationRequest, prepareRoute?: () => Promise<void>): Promise<void> {

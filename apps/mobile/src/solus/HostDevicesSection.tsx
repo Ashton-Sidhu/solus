@@ -64,8 +64,12 @@ export function HostDevicesSection(props: { readonly hostId: string }) {
   );
 }
 
+const DEVICE_ROWS_SHOWN = 5;
+const DEVICE_ROWS_STEP = 20;
+
 function PairedDevices(props: { readonly snapshot: HostAccessSnapshot; readonly now: number }) {
   const { snapshot } = props;
+  const [rowsLimit, setRowsLimit] = useState(DEVICE_ROWS_SHOWN);
   if (snapshot.pairedDevicesError) {
     return (
       <AppText accessibilityRole="alert" className="px-4 py-3 text-sm text-danger-foreground">
@@ -77,7 +81,9 @@ function PairedDevices(props: { readonly snapshot: HostAccessSnapshot; readonly 
   if (devices.length === 0) {
     return <AppText className="px-4 py-3 text-sm text-foreground-muted">No devices are paired.</AppText>;
   }
-  return devices.map((device, index) => (
+  const shownCount = Math.min(devices.length, rowsLimit);
+  const hiddenCount = devices.length - shownCount;
+  const rows = devices.slice(0, shownCount).map((device, index) => (
     <View
       key={device.deviceId}
       accessible
@@ -95,6 +101,25 @@ function PairedDevices(props: { readonly snapshot: HostAccessSnapshot; readonly 
       </AppText>
     </View>
   ));
+  if (devices.length <= DEVICE_ROWS_SHOWN) return rows;
+  return (
+    <>
+      {rows}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setRowsLimit(hiddenCount > 0 ? shownCount + DEVICE_ROWS_STEP : DEVICE_ROWS_SHOWN)}
+        className="min-h-12 justify-center border-t border-border-subtle px-4 py-3 active:opacity-70"
+      >
+        <AppText className="text-base text-primary-text">
+          {hiddenCount > DEVICE_ROWS_STEP
+            ? `Show ${DEVICE_ROWS_STEP} more of ${hiddenCount}`
+            : hiddenCount > 0
+              ? `Show ${hiddenCount} more`
+              : "Show fewer"}
+        </AppText>
+      </Pressable>
+    </>
+  );
 }
 
 function PairDevice(props: {

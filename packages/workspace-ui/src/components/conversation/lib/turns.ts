@@ -5,6 +5,7 @@ import { continueHostOutcome } from '@solus/contracts/session-continuation'
 import type { User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
+import { browserCompletionTitle } from '@solus/client-core/browser-completion'
 import { isAgentNotice, isNoReplyNotice } from '../../../contexts/workspace/session.utils'
 import { isAgentConversationTool } from '../../../contexts/workspace/agent-conversation-cards'
 import { dividesThread } from '../../activity/lib/activity-line'
@@ -16,6 +17,7 @@ export type GroupedItem =
   | { kind: 'continue-host-answer'; message: Message }
   | { kind: 'user'; message: Message }
   | { kind: 'assistant'; message: Message }
+  | { kind: 'browser-completion'; message: Message; title: string }
   | { kind: 'thought'; message: Message }
   | { kind: 'system'; message: Message }
   | { kind: 'tool-group'; messages: Message[]; steps: Message[] }
@@ -156,8 +158,10 @@ export function groupInto(grouping: Grouping, messages: Message[], start: number
       else if (msg.browserRecording) result.push({ kind: 'browser-recording', message: msg })
       else if (msg.artifact) result.push({ kind: 'artifact', message: msg })
       else if (msg.reviewGuideRef) result.push({ kind: 'review-guide', message: msg })
-      else if (msg.role === 'assistant') result.push({ kind: 'assistant', message: msg })
-      else if (msg.role === 'plan') result.push({ kind: 'plan', message: msg })
+      else if (msg.role === 'assistant') {
+        const title = browserCompletionTitle(msg.content)
+        result.push(title ? { kind: 'browser-completion', message: msg, title } : { kind: 'assistant', message: msg })
+      } else if (msg.role === 'plan') result.push({ kind: 'plan', message: msg })
       else result.push({ kind: 'system', message: msg })
     }
   }
@@ -313,6 +317,7 @@ const COLLAPSE_EXCLUDED_KINDS = new Set<GroupedItem['kind']>([
   'document',
   'agent-conversation-group',
   'review-guide',
+  'browser-completion',
   'browser-recording',
   'plan',
 ])

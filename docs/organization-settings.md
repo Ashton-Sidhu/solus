@@ -54,8 +54,7 @@ The settings sidebar uses the group order of T3 Code:
 1. Preferences, with no heading: General, Appearance, Chat, Notifications, Keybindings, Voice.
 2. Agents: Providers, Sessions, Agent profile, Tools, MCP, Skills, Devices.
 3. Code: Source Control, Codebases, Tasks, Review companion.
-4. Connections: Hosts, Integrations, Webhooks. Policy is here when you are signed out.
-5. Organization, only when you are signed in: Organization, Policy.
-6. More, with no heading: Host, Telemetry, Experimental, Account & sync.
+4. Connections: Hosts, Sharing & access, Solus Cloud (tabs: Account, Cloud hosts, Organization, Policy), Integrations, Vault, Webhooks.
+5. More, with no heading: Host, Telemetry, Experimental.
 
 Settings has no sign-in control in its sidebar. Sign in from the account footer of the session sidebar.

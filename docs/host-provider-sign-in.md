@@ -34,6 +34,39 @@ not it asked for one.
 
 Sending a message while the card is open is the same as **Not now**.
 
+## Codex sign-in
+
+Select **Sign in with ChatGPT**. On the same machine, Solus opens the ChatGPT
+sign-in page and Codex receives the browser callback. If the callback fails,
+choose **Use a device code** in provider settings. On a phone or a remote
+connection, Solus shows a one-time code. Enter it on the OpenAI page. Device-code
+sign-in must be enabled for your ChatGPT account or workspace.
+
+The selected host runs the Codex App Server for this seat or provider instance.
+Codex stores the login there and tells Solus when sign-in finishes.
+
+## Claude Code sign-in
+
+Solus runs the machine's own `claude auth login`.
+
+- **Client on the same machine.** The desktop app or a browser on the host
+  sends `browserOnHost`. The client then opens the link that finishes on the
+  machine's localhost callback. You approve in the browser, and Solus finishes
+  on its own. You do not paste a code. If the CLI gives no such link, the
+  normal code flow is used.
+- **Client on another device.** You open the link and paste the code back,
+  as before.
+- **Email.** When the CLI supports `--email`, Solus fills in your account
+  email, or the email of the login on the machine.
+- **End date.** Solus reads `claude auth status --json`. Settings and the
+  machine's providers show "Connected until" the end date. When 10 days or
+  less remain, they show **Sign in again**.
+- **Token.** "Paste a token" is only on a machine that you operate. A cloud
+  machine that Solus operates refuses a Claude token
+  (`plans/provider-terms-compliance.md`).
+
+The phone does not show the end date yet.
+
 ## Back to the conversation
 
 On desktop and web, the conversation comes back by itself. When the card

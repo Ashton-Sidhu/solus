@@ -3,6 +3,7 @@ import {
   WEEKLY_WINDOW_MINS,
   type AgentId,
   type AgentUsageLimits,
+  type AgentUsageUnavailableReason,
   type UsageWindow,
 } from '@solus/contracts/types'
 
@@ -90,6 +91,7 @@ export interface UsageAccountEntry {
   readonly hosts: readonly UsageAccountHost[]
   readonly windows: readonly UsageWindowView[]
   readonly status: UsageAccountStatus
+  readonly unavailableReason: AgentUsageUnavailableReason | null
   readonly stale: boolean
   readonly fetchedAt: number
 }
@@ -161,8 +163,13 @@ export function usageProviderLabel(provider: AgentId): string {
   }
 }
 
-export function usageUnsupportedMessage(provider: AgentId): string {
-  if (provider === 'antigravity') {
+export function usageUnsupportedMessage(account: Pick<UsageAccountEntry, 'provider' | 'unavailableReason'>): string {
+  switch (account.unavailableReason) {
+    case 'update_cli': return 'Update the Antigravity CLI to 1.5.22 or later to see usage limits.'
+    case 'sign_in_again': return 'Sign in to Antigravity again under Providers to see usage limits.'
+    case 'separate_user': return 'Solus cannot read usage limits for a seat that runs as its own user on this machine. Check Antigravity to view your quota.'
+  }
+  if (account.provider === 'antigravity') {
     return 'Usage limits are unavailable for this machine or seat. Check Antigravity to view your quota.'
   }
   return 'Usage limits are unavailable in Solus.'
@@ -578,6 +585,7 @@ function buildAccountWindows(snapshot: AgentUsageLimits, now: number): UsageWind
 }
 
 function accountStatus(snapshot: AgentUsageLimits, windows: readonly UsageWindowView[]): UsageAccountEntry['status'] {
+  if (snapshot.unavailableReason) return 'unsupported'
   if (snapshot.usageMode === 'api') return 'api'
   if (snapshot.usageMode === 'signed_out') return 'signed_out'
   if (windows.length > 0) return 'subscription'
@@ -743,6 +751,7 @@ function mergeUsageAccount(
     hosts: [{ serverId: host.serverId, label: host.label }],
     windows,
     status,
+    unavailableReason: snapshot.unavailableReason ?? null,
     stale,
     fetchedAt: snapshot.fetchedAt,
   }
@@ -791,6 +800,7 @@ function mergePlaceholderAccount(
       hosts: [{ serverId: host.serverId, label: host.label }],
       windows: [],
       status,
+      unavailableReason: null,
       stale: false,
       fetchedAt: 0,
     })
@@ -879,13 +889,16 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
   }
 }
 
-export function unreachableHostsMessage(labels: readonly string[]): string {
-  const names = labels.length <= 2
+export function unreachableHostsNotice(labels: readonly string[]): { hosts: string; detail: string } {
+  const hosts = labels.length <= 2
     ? labels.join(' and ')
     : `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`
-  return labels.length === 1
-    ? `${names} is not connected, so its limits are not shown.`
-    : `${names} are not connected, so their limits are not shown.`
+  return {
+    hosts,
+    detail: labels.length === 1
+      ? 'is not connected, so its limits are not shown.'
+      : 'are not connected, so their limits are not shown.',
+  }
 }
 
 function windowMatchesState(window: UsagePoolWindow, state: UsageStateFilter): boolean {

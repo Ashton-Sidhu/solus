@@ -2,11 +2,21 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, powerSaveBlocker } from 'electron'
+import { voiceModelIdSchema, type VoiceModelId, type VoiceModelStatus } from '@solus/contracts/types'
 import { voiceTranscriptionOptionsSchema, type VoiceTranscriptionOptions } from '@solus/contracts/voice-dictionary'
 import { MAX_VOICE_SAMPLES } from '@solus/contracts/voice-audio'
 import { VOICE_WARM_LEASE_MS, type VoiceTranscript, type VoicePartial, type VoiceWarmRequest } from '@solus/contracts/voice-stream'
 import { createLogger } from '@solus/server/logger'
-import { cancelParakeetModelDownload, ensureParakeetModel, getVoiceModelStatus, isParakeetModelReady, PARAKEET_MODEL_FILE } from '@solus/server/model-downloader'
+import {
+  cancelVoiceModelDownload,
+  ensureVoiceModel,
+  getActiveVoiceModelFile,
+  getActiveVoiceModelId,
+  getVoiceModelLabel,
+  getVoiceModelStatus,
+  isVoiceModelReady,
+  selectVoiceModel,
+} from '@solus/server/model-downloader'
 import { recordOtelDuration } from '@solus/server/otel'
 import { NativeVoiceWorker } from './native-worker'
 
@@ -14,6 +24,7 @@ const log = createLogger('main', 'transcription/index.ts')
 export const TRANSCRIPTION_WORKER_IDLE_MS = 2 * 60_000
 const STREAM_IDLE_MS = 30_000
 let worker: NativeVoiceWorker | null = null
+let workerModelId: VoiceModelId | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let batchBusy = false
 const warmClients = new Map<string, ReturnType<typeof setTimeout>>()
@@ -55,6 +66,7 @@ function scheduleIdleStop(): void {
   idleTimer = setTimeout(() => {
     if (worker !== current || capture || batchBusy || warmClients.size) return
     worker = null
+    workerModelId = null
     current.stop()
   }, TRANSCRIPTION_WORKER_IDLE_MS)
   idleTimer.unref?.()
@@ -62,14 +74,26 @@ function scheduleIdleStop(): void {
 
 function ensureWorker(): NativeVoiceWorker {
   clearIdleTimer()
-  if (worker && !worker.stopped) return worker
+  const modelId = getActiveVoiceModelId()
+  if (worker && !worker.stopped && workerModelId === modelId) return worker
+  if (worker) {
+    const previous = worker
+    worker = null
+    workerModelId = null
+    if (warming?.worker === previous) warming = null
+    previous.stop('Voice model changed')
+  }
   const binaryPath = transcriptionBinaryPath()
   if (!existsSync(binaryPath)) throw new Error('Voice runtime is missing. Run bun run voice:build before using voice in development.')
-  const current = new NativeVoiceWorker(binaryPath, PARAKEET_MODEL_FILE, () => {
-    if (worker === current) worker = null
+  const current = new NativeVoiceWorker(binaryPath, getActiveVoiceModelFile(), () => {
+    if (worker === current) {
+      worker = null
+      workerModelId = null
+    }
     if (capture?.worker === current) endCapture(capture)
   })
   worker = current
+  workerModelId = modelId
   return current
 }
 
@@ -87,7 +111,10 @@ function touchCapture(current: Capture): void {
   current.timer = setTimeout(() => {
     if (capture !== current) return
     current.worker.stop('Voice stream disconnected')
-    if (worker === current.worker) worker = null
+    if (worker === current.worker) {
+      worker = null
+      workerModelId = null
+    }
     endCapture(current)
   }, STREAM_IDLE_MS)
   current.timer.unref?.()
@@ -108,14 +135,28 @@ function modelNotReadyMessage(): string {
 }
 
 async function requireModel(): Promise<void> {
-  if (await isParakeetModelReady()) return
-  void ensureParakeetModel().catch(() => {})
+  if (await isVoiceModelReady()) return
+  void ensureVoiceModel().catch(() => {})
   throw new Error(modelNotReadyMessage())
 }
 
 export async function prepareTranscriptionModel(): Promise<void> {
-  try { await ensureParakeetModel() }
+  try { await ensureVoiceModel() }
   catch (error) { log.warn('transcription_model_prepare_failed', { error: String(error) }) }
+}
+
+export function switchVoiceModel(modelId: VoiceModelId): VoiceModelStatus {
+  const nextId = voiceModelIdSchema.parse(modelId)
+  if (capture || batchBusy) throw new Error('Stop recording before switching the voice model')
+  if (worker && workerModelId !== nextId) {
+    const previous = worker
+    worker = null
+    workerModelId = null
+    if (warming?.worker === previous) warming = null
+    clearIdleTimer()
+    previous.stop('Voice model changed')
+  }
+  return selectVoiceModel(nextId)
 }
 
 export async function warmTranscription(owner: string, request?: VoiceWarmRequest): Promise<void> {
@@ -203,7 +244,7 @@ export async function finishVoiceStream(owner: string, streamId: string): Promis
     success = !result.error
     return { error: result.error, transcript: result.transcript }
   } finally {
-    recordOtelDuration('transcribe_audio', Date.now() - startedAt, { backend: 'Parakeet GGUF Q8', success, source: 'stream' })
+    recordOtelDuration('transcribe_audio', Date.now() - startedAt, { backend: getVoiceModelLabel(), success, source: 'stream' })
     endCapture(active)
   }
 }
@@ -211,7 +252,10 @@ export async function finishVoiceStream(owner: string, streamId: string): Promis
 export function cancelVoiceStream(owner: string, streamId: string): void {
   const active = ownedCapture(owner, streamId, true)
   active.worker.stop()
-  if (worker === active.worker) worker = null
+  if (worker === active.worker) {
+    worker = null
+    workerModelId = null
+  }
   endCapture(active)
 }
 
@@ -231,7 +275,7 @@ export async function transcribeAudio(samples: Float32Array, options?: VoiceTran
     return { error: error instanceof Error ? error.message : String(error), transcript: null }
   } finally {
     batchBusy = false
-    recordOtelDuration('transcribe_audio', Date.now() - startedAt, { backend: 'Parakeet GGUF Q8', success, source: 'offline' })
+    recordOtelDuration('transcribe_audio', Date.now() - startedAt, { backend: getVoiceModelLabel(), success, source: 'offline' })
     scheduleIdleStop()
   }
 }
@@ -242,10 +286,11 @@ export function disposeTranscription(): void {
   clearIdleTimer()
   worker?.stop()
   worker = null
+  workerModelId = null
   if (capture) endCapture(capture)
 }
 
 app.once('will-quit', () => {
-  cancelParakeetModelDownload()
+  cancelVoiceModelDownload()
   disposeTranscription()
 })

@@ -8,6 +8,8 @@ import type {
 import type {
   ConfigReadResponse,
   GetAccountResponse,
+  LoginAccountResponse,
+  CancelLoginAccountResponse,
   GetAccountRateLimitsResponse,
   ModelListResponse,
   SkillsExtraRootsSetResponse,
@@ -109,6 +111,8 @@ export interface CodexResponseByMethod {
   'turn/interrupt': TurnInterruptResponse
   'skills/list': CodexSkillsListResponse
   'model/list': CodexModelListResponse
+  'account/login/start': LoginAccountResponse
+  'account/login/cancel': CancelLoginAccountResponse
   'account/read': GetAccountResponse
   'account/rateLimits/read': GetAccountRateLimitsResponse
 }

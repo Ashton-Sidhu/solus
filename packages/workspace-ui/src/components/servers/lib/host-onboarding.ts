@@ -1,5 +1,5 @@
 import type { HostReadiness, SetupAgent } from '@solus/contracts/types'
-import { SETUP_AGENT_SEAT_PROVIDERS, type SeatProvider } from '@solus/contracts/seats'
+import { SETUP_AGENT_SEAT_PROVIDERS, formatSignInEnd, seatLoginEndsSoon, type SeatProvider } from '@solus/contracts/seats'
 import { hasGithubCliScopes } from '@solus/contracts/github-auth'
 
 export type OnboardingStepId =
@@ -101,10 +101,11 @@ export interface CodingProviderRowsInput {
   readiness: HostReadiness | null
   stages: Record<SetupAgent, ProviderSetupAction | null>
   add: (agent: SetupAgent, opts?: { force?: boolean }) => void
+  now?: number
 }
 
 export function codingProviderRows(input: CodingProviderRowsInput): ProviderRow[] {
-  const { readiness, stages, add } = input
+  const { readiness, stages, add, now = Date.now() } = input
   return SETUP_PROVIDERS.map(({ id, label }) => {
     const stage = stages[id]
     if (stage)
@@ -123,11 +124,20 @@ export function codingProviderRows(input: CodingProviderRowsInput): ProviderRow[
       }
     const state = readiness.agents?.[id] ?? { installed: false, signedIn: false }
     const actions = providerSetupActions(state)
+    if (actions.length === 0 && seatLoginEndsSoon({ state: 'connected', loginEndsAt: state.loginEndsAt }, now))
+      return {
+        id,
+        label,
+        detail: `Sign-in ends ${formatSignInEnd(state.loginEndsAt ?? now)}`,
+        state: 'available',
+        actionLabel: 'Sign in again',
+        run: () => add(id, { force: true }),
+      }
     if (actions.length === 0)
       return {
         id,
         label,
-        detail: 'Installed and signed in',
+        detail: state.loginEndsAt === undefined ? 'Installed and signed in' : `Signed in until ${formatSignInEnd(state.loginEndsAt)}`,
         state: 'done',
         secondary: { label: 'Switch account', run: () => add(id, { force: true }) },
       }
@@ -136,7 +146,7 @@ export function codingProviderRows(input: CodingProviderRowsInput): ProviderRow[
       label,
       detail: state.installed ? 'Installed · not signed in' : 'Not installed',
       state: 'available',
-      actionLabel: actions.includes('install') ? 'Add' : 'Sign in',
+      actionLabel: actions.includes('install') ? 'Add' : id === 'codex' ? 'Sign in with ChatGPT' : 'Sign in',
       run: () => add(id),
     }
   })

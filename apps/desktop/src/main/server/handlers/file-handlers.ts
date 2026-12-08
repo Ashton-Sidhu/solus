@@ -8,14 +8,14 @@ import { existsSync, writeFileSync, statSync } from 'fs'
 import { appendFile, mkdir, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import type { DetectedEditor } from '@solus/contracts/types'
-import { agentIdSchema, EDITOR_IDS, TERMINAL_APP_IDS } from '@solus/contracts/types'
+import { agentIdSchema, EDITOR_IDS, TERMINAL_APP_IDS, voiceModelIdSchema } from '@solus/contracts/types'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from '@solus/contracts/media-types'
 import { localEditorFileUrl, remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
 import { voiceTranscriptionOptionsSchema } from '@solus/contracts/voice-dictionary'
-import { transcribeAudio, warmTranscription, startVoiceStream, feedVoiceStream, finishVoiceStream, cancelVoiceStream } from '@solus/desktop-main/transcription'
+import { transcribeAudio, warmTranscription, startVoiceStream, feedVoiceStream, finishVoiceStream, cancelVoiceStream, switchVoiceModel } from '@solus/desktop-main/transcription'
 import { readWav } from '@solus/server/transcription/wav'
-import { getVoiceModelStatus, retryParakeetModel } from '@solus/server/model-downloader'
+import { getVoiceModelStatus, retryVoiceModel } from '@solus/server/model-downloader'
 import { desktopPlatform } from '@solus/desktop-main/platform/desktop-platform'
 import { EDITOR_APPS, editorApp } from '@solus/desktop-main/editor-apps'
 import {
@@ -264,10 +264,12 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
 
   server.register('voiceModelRetry', async () => {
     try {
-      await retryParakeetModel()
+      await retryVoiceModel()
     } catch {}
     return getVoiceModelStatus()
   })
+
+  server.register('voiceModelSelect', ([modelId]) => switchVoiceModel(voiceModelIdSchema.parse(modelId)))
 
   server.register('logVoiceTranscription', async (args) => {
     if (!IS_DEV_MODE) return

@@ -37,7 +37,7 @@ export async function agentReadablePath(path: string): Promise<string> {
   return copy
 }
 
-export const promptImageRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional() })
+export const promptImageRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional(), width: z.number().int().positive().optional(), height: z.number().int().positive().optional() })
 export const promptFileRefSchema = z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string() })
 
 export function uploadFolderName(bucketId: string): string {

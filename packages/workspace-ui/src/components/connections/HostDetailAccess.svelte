@@ -47,7 +47,6 @@
   });
 
   const REMOTE_ACCESS_OPTIONS: ReadonlyArray<{ value: RemoteAccessMode; label: string }> = [
-    { value: "off", label: "Off" },
     { value: "private", label: "Private networks only" },
     { value: "any", label: "Anyone who can reach this host" },
   ];
@@ -81,12 +80,13 @@
     <SettingsRow
       label="Remote access"
       description="Choose which devices can reach this host. Remote devices must pair before connecting."
+      visible={info?.remoteAccess !== 'off'}
       managed={remoteAccessLock}
     >
       {#snippet control()}
         <SettingsSelect
           options={REMOTE_ACCESS_OPTIONS}
-          value={info?.remoteAccess ?? 'any'}
+          value={info?.remoteAccess ?? 'private'}
           onSelect={changeRemoteAccess}
           disabled={!canChangeNetwork || connections.refreshing || connections.remoteAccessUpdating}
           ariaLabel="Remote access"

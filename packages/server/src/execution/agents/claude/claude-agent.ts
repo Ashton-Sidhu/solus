@@ -4,7 +4,7 @@ import { readFile } from 'fs/promises'
 import { spawn } from 'child_process'
 import { homedir } from 'os'
 import { join } from 'path'
-import { Options, query, type CanUseTool, type ModelInfo, type OnElicitation, type PermissionMode as SdkPermissionMode, type Query, type Settings } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, ModelInfo, OnElicitation, Options, PermissionMode as SdkPermissionMode, Query, Settings } from '@anthropic-ai/claude-agent-sdk'
 import { ClaudeAppCapture, type ClaudeMcpApp } from './claude-mcp-apps'
 import { CLAUDE_TURN_SETTING_SOURCES, claudeAutoFallsBack, claudeAutoModeRestriction } from './claude-auto-mode'
 import { ClaudeForkedSkills, claudeMessagesWithForkPoll } from './claude-forked-skills'
@@ -400,6 +400,7 @@ export class ClaudeAgent {
         const toolSearch = opts.bare ? undefined : await resolveClaudeToolSearchOverride(cwd, configDirectory, claudeOptions.env)
         abortController.signal.throwIfAborted()
         if (toolSearch) flagSettings = { ...flagSettings, env: { ENABLE_TOOL_SEARCH: toolSearch } }
+        const { query } = await import('@anthropic-ai/claude-agent-sdk')
         const cquery = query({
           prompt: promptInput,
           options: { ...claudeOptions, settings: flagSettings, pathToClaudeCodeExecutable: executable },
@@ -545,6 +546,7 @@ export class ClaudeAgent {
       yield* []
     }
 
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const cquery = query({
       prompt: emptyInput(),
       options: {
@@ -579,6 +581,7 @@ export class ClaudeAgent {
         abortController.signal.addEventListener('abort', () => resolve(), { once: true }))
       yield* []
     }
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const modelsQuery = query({
       prompt: emptyInput(),
       options: { ...usageQueryOptions(await resolveClaudeExecutable(), undefined, abortController), settingSources: ['user'] },
@@ -616,6 +619,7 @@ export class ClaudeAgent {
         abortController.signal.addEventListener('abort', () => resolve(), { once: true }))
       yield* []
     }
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const usageQuery = query({
       prompt: emptyInput(),
       options: usageQueryOptions(executable, seat, abortController),
@@ -639,6 +643,7 @@ export class ClaudeAgent {
 
   private async readUsageFromSlashCommand(executable: string, seat?: ClaudeSeat): Promise<ClaudeUsageWindows | null> {
     const abortController = new AbortController()
+    const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const usageQuery = query({ prompt: '/usage', options: usageQueryOptions(executable, seat, abortController) })
     try {
       for await (const message of usageQuery) {

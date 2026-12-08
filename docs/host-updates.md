@@ -23,8 +23,27 @@ The server supervisor updates the host in three steps:
    downloaded, in steps of 2%. The update receipt does not keep this value.
 2. **Wait for active work.** No new turn starts. The supervisor waits until
    the work that runs now stops. You can cancel the update during this step.
-3. **Restart.** The server stops and starts on the new version. If the new
-   version does not start, the supervisor starts the old version again.
+3. **Restart.** Before the server stops, the supervisor backs up the data
+   folder so that it can return to the old version. It does not back up the
+   files that it can download again or that must stay as they are:
+   `logs`, `models`, `chrome-for-testing`, and `agents/*/releases`. If the
+   disk does not have space for the backup, the update fails and the server
+   continues on the old version. The supervisor copies each SQLite database
+   in WAL mode while the server still runs, and keeps a read transaction open
+   on it. After the server stops, it copies only the WAL files and the other
+   small files. The server stops and starts on the new version. If the new
+   version does not start, the supervisor puts back the backup, keeps the
+   folders it did not back up, and starts the old version again. If
+   the old server does not stop in 60 seconds, the supervisor stops its
+   process, marks the update as failed, and starts the old version again.
+   The server log records each shutdown step that takes 2 seconds or more
+   (`server_shutdown_step_waiting` and `server_shutdown_step_slow`).
+
+`ServerUpdate` in `apps/cli/src/lib/server-update.ts` owns one update: its
+receipt (`update.json`), the staged release, the data backup, and each step,
+including the recovery after an interrupted update. The supervisor
+(`server-supervisor.ts`) only starts, stops, and restarts the server process
+and passes its messages to the update.
 
 `serverUpdateProgress` in `packages/client-core/src/server-update-steps.ts`
 turns the update operation into these steps for each client. A host on an

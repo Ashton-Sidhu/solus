@@ -206,7 +206,7 @@
 {#snippet ruledSection(label: string)}
   <div class="-mb-3 flex items-center gap-3 px-0.5">
     <h2 class="shrink-0 text-micro font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</h2>
-    <span class="h-px flex-1 bg-border/60" aria-hidden="true"></span>
+    <span class="h-px flex-1 bg-(--hairline-strongest)" aria-hidden="true"></span>
   </div>
 {/snippet}
 
@@ -216,7 +216,7 @@
   {@const conflict = conflicts.get(id)}
   {@const custom = isOverridden(id, settings.keybindings)}
   <div
-    class="kb-row flex min-h-11 items-center justify-between gap-4 px-4 py-2 text-xs
+    class="kb-row flex min-h-11 items-center justify-between gap-4 px-0.5 py-2 text-xs
  {recording ? 'bg-(--solus-accent)/8' : ''}"
   >
     <span class="min-w-0 truncate text-sm tracking-[-0.005em] text-(--solus-text-primary)">{def.label}</span>
@@ -288,7 +288,7 @@
   {@const combo = appShortcuts.toggle}
   {@const recording = bindingCapture.id === "app:toggle"}
   {@const failed = appFailed}
-  <div class="kb-row flex min-h-11 items-center justify-between gap-4 px-4 py-2 text-xs
+  <div class="kb-row flex min-h-11 items-center justify-between gap-4 px-0.5 py-2 text-xs
  {recording ? 'bg-(--solus-accent)/8' : ''}">
     <span class="min-w-0 truncate text-sm tracking-[-0.005em] text-(--solus-text-primary)">{APP_SHORTCUT_LABEL}</span>
     <div class="flex shrink-0 items-center gap-1.5">

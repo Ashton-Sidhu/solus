@@ -18,7 +18,7 @@ export function mcpPlaceCommands(shell: { activeSession: { run: Pick<RunConfig, 
   const serverId = runHost(run) ?? shell.fallbackServerId
   const scope = mcpStore.places.scopeOf(serverId, place)
   if (!scope) {
-    void mcpStore.places.ensure(serverId, place)
+    queueMicrotask(() => { void mcpStore.places.ensure(serverId, place) })
     return []
   }
   const servers = mcpServersInScope(mcpStore.integrations.states.get(serverId)?.integrations ?? [], scope)

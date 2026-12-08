@@ -78,6 +78,7 @@ import { applyRunnerDelivery } from './sync/runner-intake'
 import { insightsEligible, useInsightsPolicy } from './sync/mirror/insight-mirror'
 import { HostOrganizations } from './host/organizations'
 import { HostPolicyStore, PolicyRefusedError, hostPolicies, useHostPolicyStore } from './host/policy/host-policy-store'
+import { startClaudeManagedSettings } from './execution/agents/claude/claude-managed-settings'
 import { loadMachinePolicy } from './host/policy/mdm-policy'
 import { removeDepartedMembers } from './host/departed-members'
 import { ManagedHostActivity } from './host/managed-host-activity'
@@ -174,6 +175,7 @@ import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecre
 import { actorFor, ownerKeyOf, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
 import { account } from './host/account'
+import type { HostAccountConnection } from '@solus/contracts/host-account'
 import { parseUserKey } from '@solus/contracts/user'
 import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
 import { MemberFolders, useMemberFolders } from './host/member-folders'
@@ -199,7 +201,7 @@ import { resolveRoles, type SolusRole } from './host/roles'
 import { hostOperatingSystem } from './platform/host-operating-system'
 import { watchEnvironmentName } from './host/environment-name'
 import { hostDisplayName, machineDisplayName } from './platform/host-display-name'
-import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
+import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setAccountConnection, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
 import { TailscaleServe } from './host/tailscale-serve'
 import { capabilityDeniedMessage } from '@solus/contracts/policy'
 import type { HostStanding } from './host/organizations'
@@ -403,6 +405,7 @@ export interface BootOptions {
   }
   transcribeAudio?: (samples: Float32Array, options?: VoiceTranscriptionOptions) => Promise<{ error: string | null; transcript: string | null }>
   startupEnrollment?: Promise<HostRegistration | null>
+  mdmPolicy?: Awaited<ReturnType<typeof loadMachinePolicy>>
 }
 
 export interface BootedServer {
@@ -430,7 +433,7 @@ async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistra
   if (isApiMode()) return null
   adoptRegistration(readStoredCloudMachine())
   const enrolled = code
-    ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() }, holdsWork: hasSessionRecords })
+    ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() }, proxiedPort: DEFAULT_TUNNEL_LISTENER_PORT, holdsWork: hasSessionRecords })
     : null
   adoptRegistration(enrolled ?? readStoredRegistration())
   return enrolled
@@ -445,7 +448,15 @@ function resolveServerRoles(apiMode: boolean): ReadonlySet<SolusRole> {
 }
 
 function tokenVerifierFor(registration: HostRegistration | null): AccessTokenVerifier | null {
-  return registration ? new AccessTokenVerifier({ issuer: registration.issuer, jwksUrl: registration.jwksUrl, audience: hostAudience(registration.hostId) }) : null
+  if (!registration) return null
+  const verifier = new AccessTokenVerifier({
+    issuer: registration.issuer,
+    jwksUrl: registration.jwksUrl,
+    audience: hostAudience(registration.hostId),
+    cachePath: join(solusDir(), 'jwks-cache.json'),
+  })
+  verifier.prewarm()
+  return verifier
 }
 
 function workspaceTokenVerifier(apiMode: boolean): AccessTokenVerifier | null {
@@ -481,6 +492,28 @@ function startRunnerCloud(deps: {
     log.warn('transcript_mirror_cloud_copy_sweep_failed', { error: String(error) })
   })
   return delivery
+}
+
+const SHUTDOWN_STEP_SLOW_MS = 2_000
+
+async function shutdownStep<Result>(step: string, work: () => Result): Promise<void> {
+  const startedAt = Date.now()
+  const waiting = setTimeout(() => log.warn('server_shutdown_step_waiting', { step, waitedMs: Date.now() - startedAt }), SHUTDOWN_STEP_SLOW_MS)
+  try {
+    await work()
+  } finally {
+    clearTimeout(waiting)
+    const durationMs = Date.now() - startedAt
+    if (durationMs >= SHUTDOWN_STEP_SLOW_MS) log.warn('server_shutdown_step_slow', { step, durationMs })
+  }
+}
+
+async function closeHttpServer(server: HttpServer, name: string): Promise<void> {
+  const openConnections = await new Promise<number>((resolve) => server.getConnections((error, count) => resolve(error ? 0 : count)))
+  if (openConnections > 0) log.info('server_shutdown_open_connections', { server: name, openConnections })
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+  server.closeAllConnections()
+  await closed
 }
 
 async function bindTunnelListener(tunnelHttp: HttpServer, tunnelListenerPort: number): Promise<number> {
@@ -526,8 +559,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const hostKind = () => resolveHostKind(apiMode)
   const credentialAlwaysRequired = () => hostKind() !== 'personal'
   let standingSource: () => HostStanding | null = () => null
-  const policyStore = new HostPolicyStore({ mdm: await loadMachinePolicy(), standing: () => standingSource() })
+  const policyStore = new HostPolicyStore({ mdm: opts.mdmPolicy ?? await loadMachinePolicy(), standing: () => standingSource() })
   useHostPolicyStore(policyStore)
+  const stopClaudeManagedSettings = startClaudeManagedSettings()
   const remoteBindOptions = () => {
     const rule = hostPolicies().hostSetting('remoteAccess')
     return effectiveRemoteAccess() === 'off'
@@ -544,8 +578,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   let actualPort = port
   let tunnelPort = 0
   const tailscaleServe = new TailscaleServe()
-  setOwnMagicDnsName((await readTailscaleStatus())?.Self?.DNSName ?? null)
-  if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(port)
+  let isShuttingDown = false
+  if (hostKind() !== 'cloud') {
+    void readTailscaleStatus()
+      .then((status) => { if (!isShuttingDown) setOwnMagicDnsName(status?.Self?.DNSName ?? null) })
+      .catch((error) => log.warn('tailscale_status_boot_failed', { error: error instanceof Error ? error.message : String(error) }))
+    if (effectiveRemoteAccess() === 'off') {
+      void tailscaleServe.removeMappingsToPort(port)
+        .catch((error) => log.warn('tailscale_serve_cleanup_failed', { error: error instanceof Error ? error.message : String(error) }))
+    }
+  }
 
   const server = new SolusServer()
   const roles = resolveServerRoles(apiMode)
@@ -673,14 +715,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     remotePort: (target, authSecret) => sshProvisioner.remotePort(target, authSecret),
     onChange: (hosts) => events.broadcast('host.forwardedHostsChanged', { hosts }),
   })
-  forwardedHosts.start()
   const devices = initDeviceDomain({
     publish: (state) => events.broadcast('device.stateChanged', { state }),
     surfaceRequested: (payload) => events.broadcast('device.surfaceRequested', payload),
     makeSshHost: (config) => new SshDeviceHost(config, { run: runDeviceCommand, spawn: spawnHelper }),
     isLocalSshTarget: (config) => ssh.resolvesToThisMachine(sshDeviceTarget(config)),
   })
-  void devices.manager.start().catch((err) => log.warn('device_domain_start_failed', { error: err instanceof Error ? err.message : String(err) }))
   const codeIntel = new CodeIntelManager()
   const personConnections = new PersonConnections(() => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
   const domainEventUnsubscribes = [
@@ -757,14 +797,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       })),
     )),
   })
-  prSync.start()
   const sessionWake = new SessionWake({
     prompt: async (sessionId, text, origin) => {
       await opts.sessionRuntime.dispatch.promptSession(sessionId, text, 'queue', origin)
     },
   })
   const prWatcher = new PrWatcher({ sessionWake })
-  void prWatcher.start().catch((error) => log.warn('pr_watcher_start_failed', { error: String(error) }))
   const hasDesktopHandlers = !!opts.windowDeps && !!opts.registerHostHandlers
 
   if (opts.windowDeps) registerWindowHandlers(server, opts.windowDeps)
@@ -1582,10 +1620,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     return 'error' in host ? null : host
   })
   if (interruptedSessions) orchestrator.reportChildrenInterruptedByRestart(interruptedSessions)
-  startAutomationScheduler()
   void Promise.all([failInterruptedCalls(Date.now()), failInterruptedBuilds()])
     .catch((err) => log.warn('app_calls_recovery_failed', { error: err instanceof Error ? err.message : String(err) }))
     .then(() => {
+      if (isShuttingDown) return
       appSchedules.start()
       appWorkflows.start()
     })
@@ -1597,8 +1635,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('hostCancelUpdate', (_args, ctx) => { remoteUpdates.cancel(); return providerUpdateStatusFor(structuredClone(hostUpdates.status), antigravityBinaryOverride(ctx.actor)) })
   server.register('hostUpdateStatus', (_args, ctx) => providerUpdateStatusFor(structuredClone(hostUpdates.status), antigravityBinaryOverride(ctx.actor)))
   server.register('hostCheckForUpdates', async (_args, ctx) => { assertUpdatesAllowed(); return providerUpdateStatusFor(await hostUpdates.check(), antigravityBinaryOverride(ctx.actor)) })
-  hostUpdates.refreshInstallations()
-  hostUpdates.start()
   const modelProfiles = new ModelProfilesService({
     cachePath: join(solusDir(), 'model-profiles.json'),
     download: downloadModelProfiles,
@@ -1616,9 +1652,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   server.register('modelProfilesCheck', () => modelProfiles.checkIfStale())
   modelProfiles.start()
-  void refreshSeatModels(reportingBackends(), seats, HOST_LOGIN_SEAT)
   const modelPrices = new ModelPricesService({ cachePath: join(solusDir(), 'model-prices.json'), download: downloadLiteLlmPrices })
-  modelPrices.start()
   const setup = registerSetupHandlers(server, { events, checkouts: opts.sessionRuntime.checkouts,
     agents: hostUpdates.agents,
     assertNewWorkAllowed: () => opts.sessionRuntime.assertNewWorkAllowed(),
@@ -1885,18 +1919,22 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.on('session-question', reportLiveActivityStatus)
   if (!apiMode) {
     useHostUser(hostUserSettings())
+    account.setConnection(getServerSettings().accountConnection)
     const hostDelegations = new Delegations({
       registration: () => registrar.current(),
       credential: () => registrar.credential(),
       controlToken: () => registrar.controlToken(),
+      connected: () => machineKind() === 'cloud' || account.connectionAnswer() === 'connected',
       onJoined: () => {
         sessionPusher?.established()
         runnerDelivery?.retryWaiting()
+        void hostOrganizations.refresh()
       },
       renew: (userId) => userId === hostOrganizations.owner()?.userId ? localClient.renew() : Promise.resolve(),
     })
     domainEventUnsubscribes.push(account.onRemoved(({ userId, organizationIds, left }) => {
       const sessions = hostDelegations.release(userId, organizationIds)
+      void hostOrganizations.refresh()
       if (left) {
         queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
         connectionCredentials.forgetAll()
@@ -2302,10 +2340,34 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     return nextPort
   }
 
-  actualPort = await listenWithRetries(port)
+  const tunnelHttp = createNodeHttpServer(requestListener)
+  tunnelHttp.on('upgrade', (request, socket, head) => {
+    if (isHostSocketPath(request.url)) ws.handleUpgrade(request, socket, head)
+    else if (!serverTunnels.handleUpgrade(request, socket, head) && !devices.hubProxy.handleUpgrade(request, socket, head)) socket.destroy()
+  })
+  let tunnelBinding: Promise<number> | null = null
+  const prepareCloudRoute = async (preferredPort = DEFAULT_TUNNEL_LISTENER_PORT): Promise<void> => {
+    if (tunnelPort) return
+    tunnelBinding ??= bindTunnelListener(tunnelHttp, preferredPort)
+    try {
+      tunnelPort = await tunnelBinding
+    } finally {
+      tunnelBinding = null
+    }
+  }
+  const hasOrgRegistration = !apiMode && Boolean(registrar.current()?.organizationId)
+  if (hasOrgRegistration) {
+    const [boundPort] = await Promise.all([
+      listenWithRetries(port),
+      prepareCloudRoute(uplinkManager.currentTunnel()?.proxiedPort),
+    ])
+    actualPort = boundPort
+  } else {
+    actualPort = await listenWithRetries(port)
+  }
   setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
   const serveSetting = getServerSettings().tailscaleServe
-  if (serveSetting.enabled && effectiveRemoteAccess() !== 'off') {
+  if (hostKind() !== 'cloud' && serveSetting.enabled && effectiveRemoteAccess() !== 'off') {
     void tailscaleServe.enable(serveSetting.port, actualPort, serveSetting.funnel).then(async () => {
       if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(actualPort)
       else tailscaleServe.startRepair(serveSetting.port, actualPort, serveChanged, wantsFunnel)
@@ -2322,50 +2384,40 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     log.warn('lock_acquisition_failed')
   }
 
-  const tunnelHttp = createNodeHttpServer(requestListener)
-  tunnelHttp.on('upgrade', (request, socket, head) => {
-    if (isHostSocketPath(request.url)) ws.handleUpgrade(request, socket, head)
-    else if (!serverTunnels.handleUpgrade(request, socket, head) && !devices.hubProxy.handleUpgrade(request, socket, head)) socket.destroy()
-  })
-  let tunnelBinding: Promise<number> | null = null
-  const prepareCloudRoute = async (preferredPort = DEFAULT_TUNNEL_LISTENER_PORT): Promise<void> => {
-    if (tunnelPort) return
-    tunnelBinding ??= bindTunnelListener(tunnelHttp, preferredPort)
-    try {
-      tunnelPort = await tunnelBinding
-    } finally {
-      tunnelBinding = null
-    }
-  }
   const startAccountServices = () => {
     runnerDelivery?.start()
     hostOrganizations.start()
     managedHostActivity.start()
   }
-  if (!apiMode && registrar.current()?.organizationId) {
-    await prepareCloudRoute(uplinkManager.currentTunnel()?.proxiedPort)
+  if (hasOrgRegistration) {
+    if (uplinkManager.isReachedDirectly()) managedHostActivity.start()
     const resumeLink = () =>
       registrar.resumeUntilAnswered(async (remote, isRetrying) => {
         if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !uplinkManager.isReachedDirectly()) return
         await uplinkManager.resume(remote, isRetrying)
       })
-    const bootLink = enrolledAtBoot && !uplinkManager.currentTunnel()
-      ? (async () => {
-        if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !enrolledAtBoot.hasManagedCompute) return
-        try {
-          await uplinkManager.link()
-        } catch (error) {
-          if (error instanceof UplinkLinkError && error.code === 'control-plane-unreachable') {
-            await resumeLink()
-            return
+    if (enrolledAtBoot && uplinkManager.isReachedDirectly()) {
+      uplinkManager.resumeDirectEnrolled()
+      startAccountServices()
+    } else {
+      const bootLink = enrolledAtBoot && !uplinkManager.currentTunnel()
+        ? (async () => {
+          if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !enrolledAtBoot.hasManagedCompute) return
+          try {
+            await uplinkManager.link()
+          } catch (error) {
+            if (error instanceof UplinkLinkError && error.code === 'control-plane-unreachable') {
+              await resumeLink()
+              return
+            }
+            uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error))
           }
-          uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error))
-        }
-      })()
-      : resumeLink()
-    void bootLink.catch((err) => {
-      log.warn('uplink_resume_failed', { error: err instanceof Error ? err.message : String(err) })
-    }).finally(startAccountServices)
+        })()
+        : resumeLink()
+      void bootLink.catch((err) => {
+        log.warn('uplink_resume_failed', { error: err instanceof Error ? err.message : String(err) })
+      }).finally(startAccountServices)
+    }
   } else if (!apiMode) {
     void registrar.resumeUntilAnswered(async () => {}).finally(startAccountServices)
   }
@@ -2374,22 +2426,22 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     discoverServers: async () => [],
     close: async () => {},
   }
-  let lanDiscovery: LanDiscoveryService
+  let lanDiscovery: LanDiscoveryService = noLanDiscovery
+  let lanDiscoveryStarting: Promise<void> | null = null
   if (isLanDiscoveryDisabled() || effectiveRemoteAccess() === 'off') {
     log.info('lan_discovery_skipped')
-    lanDiscovery = noLanDiscovery
   } else {
-    try {
-      lanDiscovery = await startLanDiscoveryService(() => ({
-        port: actualPort,
-        name: hostDisplayName(),
-        installationId: getInstallationId(),
-        isReachable: !isLoopbackHost(host),
-      }))
-    } catch (err) {
+    lanDiscoveryStarting = startLanDiscoveryService(() => ({
+      port: actualPort,
+      name: hostDisplayName(),
+      installationId: getInstallationId(),
+      isReachable: !isLoopbackHost(host),
+    })).then((started) => {
+      if (isShuttingDown) return started.close()
+      lanDiscovery = started
+    }).catch((err) => {
       log.warn('lan_discovery_unavailable', { error: err instanceof Error ? err.message : String(err) })
-      lanDiscovery = noLanDiscovery
-    }
+    })
   }
 
   async function rebind(remoteAccess: RemoteAccessMode): Promise<void> {
@@ -2521,7 +2573,32 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       trustLocalNetwork: setTrustLocalNetwork(trustLocalNetwork).trustLocalNetwork,
     }),
   })
+  const changeAccountConnection = (connection: HostAccountConnection): void => {
+    setAccountConnection(connection)
+    account.setConnection(connection)
+  }
   registerUplinkHandlers(server, {
+    connectAccount: async (accessToken) => {
+      if (!delegations || machineKind() !== 'personal') throw new Error('Only a personal host connects to an account.')
+      const previous = account.connectionAnswer()
+      changeAccountConnection('connected')
+      if (accessToken) {
+        const verdict = await verifyHostAccessToken(accessToken)
+        if (verdict.ok) await delegations.present(verdict, accessToken)
+      } else {
+        await localClient.renew()
+      }
+      if (account.accountId()) return account.current()
+      changeAccountConnection(previous)
+      throw new Error('Solus did not let this host act for you. Sign in to Solus on this client and try again.')
+    },
+    disconnectAccount: async () => {
+      if (machineKind() !== 'personal') throw new Error('Only a personal host connects to an account.')
+      changeAccountConnection('not-now')
+      const ownerId = account.accountId() ?? hostOrganizations.owner()?.userId ?? null
+      if (ownerId) await delegations?.disconnect(ownerId)
+      return account.current()
+    },
     registrar,
     manager: uplinkManager,
     prepareRoute: prepareCloudRoute,
@@ -2538,20 +2615,38 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
   })
 
-  if (roles.has('execution')) uptime.start(async () => {
-    const link = uplinkManager.status()
-    if (!link.linked) return !link.error
-    const answer = await probeAddress(fetch, `https://${link.tunnel.hostname}/health`, 8_000)
-    return answer.kind === 'status' && answer.status === 200 && answer.installationId === getInstallationId()
-  })
+  let stopWorktreeCleanup: () => void = () => {}
+  const postBootTimer = setTimeout(() => {
+    if (isShuttingDown) return
+    forwardedHosts.start()
+    void devices.manager.start().catch((err) => log.warn('device_domain_start_failed', { error: err instanceof Error ? err.message : String(err) }))
+    prSync.start()
+    void prWatcher.start().catch((error) => log.warn('pr_watcher_start_failed', { error: String(error) }))
+    startAutomationScheduler()
+  }, 0)
+  postBootTimer.unref?.()
+  const backgroundWarmTimer = setTimeout(() => {
+    if (isShuttingDown) return
+    hostUpdates.refreshInstallations()
+    hostUpdates.start()
+    void refreshSeatModels(reportingBackends(), seats, HOST_LOGIN_SEAT)
+    modelPrices.start()
+    if (roles.has('execution')) uptime.start(async () => {
+      const link = uplinkManager.status()
+      if (!link.linked) return !link.error
+      const answer = await probeAddress(fetch, `https://${link.tunnel.hostname}/health`, 8_000)
+      return answer.kind === 'status' && answer.status === 200 && answer.installationId === getInstallationId()
+    })
+    meshHosts()
+    stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {
+      const registration = registrar.current()
+      return !registration || hostOrganizations.current()?.hostId === registration.hostId
+    })
+  }, 1_500)
+  backgroundWarmTimer.unref?.()
 
   log.info('server_listening', { host, port: actualPort })
   console.log(`\n  Solus web UI → http://localhost:${actualPort}\n`)
-  meshHosts()
-  const stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {
-    const registration = registrar.current()
-    return !registration || hostOrganizations.current()?.hostId === registration.hostId
-  })
 
   let shutdownPromise: Promise<void> | null = null
 
@@ -2564,11 +2659,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     localClient,
     shutdown: (options?: { isRestarting?: boolean }) => {
       if (shutdownPromise) return shutdownPromise
+      isShuttingDown = true
+      clearTimeout(postBootTimer)
+      clearTimeout(backgroundWarmTimer)
       const isRestarting = isStoppingForUpdate || options?.isRestarting === true
       shutdownPromise = (async () => {
-        await uptime.stop()
-        await stopWorktreeCleanup()
-        await tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) }))
+        const startedAt = Date.now()
+        log.info('server_shutdown_started', { isRestarting })
+        await shutdownStep('uptime', () => uptime.stop())
+        await shutdownStep('worktree_cleanup', () => stopWorktreeCleanup())
+        await shutdownStep('tailscale_serve', () => tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) })))
         setHostPairingTools(null)
         setHostDiscovery(null)
         remoteHosts.close()
@@ -2590,38 +2690,43 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         remoteUpdates.stop()
         stopSupervisor?.()
         codeIntel.dispose()
-        await Promise.all([closeForwardedHosts, claudeAppProcesses.closeAll()])
+        await shutdownStep('forwarded_hosts', () => Promise.all([closeForwardedHosts, claudeAppProcesses.closeAll()]))
         appRunners.dispose()
         devices.runs.dispose()
-        await devices.manager.dispose()
-        await devices.bridge.stop()
+        await shutdownStep('device_manager', () => devices.manager.dispose())
+        await shutdownStep('device_bridge', () => devices.bridge.stop())
         for (const unsubscribe of domainEventUnsubscribes) unsubscribe()
         clearInterval(seatSweepTimer)
-        await seatConnector.stopAll()
+        await shutdownStep('seats', () => seatConnector.stopAll())
         mcpTasks.stop()
         resourceWatches.stop()
-        await integrationGateway.close()
+        await shutdownStep('integration_gateway', () => integrationGateway.close())
         agentAuth.stopAll()
-        await lanDiscovery.close()
+        await shutdownStep('lan_discovery', async () => {
+          await lanDiscoveryStarting
+          await lanDiscovery.close()
+        })
         transcriptMirror.dispose()
+        stopClaudeManagedSettings()
         hostOrganizations.stop()
-        await managedHostActivity.stop()
+        await shutdownStep('managed_host_activity', () => managedHostActivity.stop())
         liveActivityRelay.stop()
-        await sessionDigests.settled()
-        await executionRecorder.settled()
-        await runnerDelivery?.stop()
+        await shutdownStep('session_digests', () => sessionDigests.settled())
+        await shutdownStep('execution_recorder', () => executionRecorder.settled())
+        await shutdownStep('runner_delivery', () => runnerDelivery?.stop())
         registrar.stopResuming()
-        await uplinkConnector.stop()
+        await shutdownStep('uplink', () => uplinkConnector.stop())
         prSync.dropClients()
         try { ws.close({ isRestarting }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
-        await new Promise<void>((resolve) => http.close(() => resolve()))
-        await new Promise<void>((resolve) => tunnelHttp.close(() => resolve()))
-        await workStorageRuntime.stop()
-        await sessionArchive.stop()
-        await sessionPusher?.stop()
-        await sessionBundleTransfers.stop()
-        await sessionBundleReceipts.stop()
-        await closeDatabaseForShutdown()
+        await shutdownStep('http', () => closeHttpServer(http, 'http'))
+        await shutdownStep('tunnel_http', () => closeHttpServer(tunnelHttp, 'tunnel_http'))
+        await shutdownStep('work_storage', () => workStorageRuntime.stop())
+        await shutdownStep('session_archive', () => sessionArchive.stop())
+        await shutdownStep('session_pusher', () => sessionPusher?.stop())
+        await shutdownStep('session_bundle_transfers', () => sessionBundleTransfers.stop())
+        await shutdownStep('session_bundle_receipts', () => sessionBundleReceipts.stop())
+        await shutdownStep('database', () => closeDatabaseForShutdown())
+        log.info('server_shutdown_finished', { durationMs: Date.now() - startedAt })
         lock?.release()
       })()
       return shutdownPromise

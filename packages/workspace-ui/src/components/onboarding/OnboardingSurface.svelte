@@ -116,9 +116,10 @@
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target && target !== document.body && !shell?.contains(target)) return;
     if (event.key === "Escape") {
-      event.preventDefault();
-      if (target && isTypingTarget(target)) target.blur();
-      else runSecondary();
+      if (target && isTypingTarget(target)) {
+        event.preventDefault();
+        target.blur();
+      }
       return;
     }
     if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;

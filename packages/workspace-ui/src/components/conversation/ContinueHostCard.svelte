@@ -78,7 +78,7 @@
             <span class="interrupt-choice-icon" aria-hidden="true">
               <HostOperatingSystemIcon os={target.os ?? undefined} cloud={hostIsCloud(serversStore.hostFor(target.hostId))} size={16} />
             </span>
-            <span class="min-w-0 flex-1 truncate text-sm font-medium text-(--solus-text-primary)">{target.label}</span>
+            <span class="min-w-0 flex-1 truncate text-sm text-(--solus-text-primary)">{target.label}</span>
             {#if target.reason}
               <span class="shrink-0 text-[0.8125rem] text-(--solus-text-secondary)">{target.reason}</span>
             {/if}

@@ -43,7 +43,7 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
     case 'projects':
       return facts.history !== null
         && facts.history.some((project) => project.isProject)
-        && defaultCheckedProjects(facts.history, facts.now).length === 0
+        && suggestedProjects(facts.history, facts.now).length === 0
     case 'host':
       return facts.hasPageHost
     case 'code':
@@ -114,6 +114,7 @@ export interface FooterFacts {
   signedIn: boolean
   readyAgents: number
   pendingAgent: string | null
+  canSignInAgent: boolean
   checkedProjects: number
   landingProject: string | null
   isAddingComputer: boolean
@@ -166,7 +167,7 @@ function hostFooter(facts: FooterFacts, ready: boolean): Footer {
   const { name, isConnected, pairing, pairingName, lookupError } = facts.pageHost
   if (pairing) {
     const targetName = pairingName ?? name
-    const secondary = isConnected ? 'cancel' : 'skip'
+    const secondary = isConnected ? 'cancel' : null
     switch (pairing) {
       case 'connecting':
         return { hint: `Connecting to ${targetName}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary }
@@ -179,9 +180,9 @@ function hostFooter(facts: FooterFacts, ready: boolean): Footer {
         return { hint: `Check that ${targetName} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary }
     }
   }
-  if (isConnected || facts.isAddingComputer) return { hint: 'You can add more hosts later.', primaryLabel: 'Continue', primaryEnabled: ready && isConnected, secondary: 'skip' }
-  if (lookupError) return { hint: `Check that ${name} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary: 'skip' }
-  return { hint: `Connecting to ${name}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary: 'skip' }
+  if (isConnected || facts.isAddingComputer) return { hint: 'You can add more hosts later.', primaryLabel: 'Continue', primaryEnabled: ready && isConnected, secondary: isConnected ? 'skip' : null }
+  if (lookupError) return { hint: `Check that ${name} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary: null }
+  return { hint: `Connecting to ${name}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary: null }
 }
 
 function codeFooter(facts: FooterFacts, ready: boolean): Footer {
@@ -206,7 +207,7 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
         hint: facts.pendingAgent ? `${facts.pendingAgent} can finish later.` : 'One agent is enough.',
         primaryLabel: 'Continue',
         primaryEnabled: ready && facts.readyAgents > 0,
-        secondary: 'skip',
+        secondary: facts.canSignInAgent ? null : 'skip',
       }
     case 'projects':
       return {
@@ -229,7 +230,6 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
 
 
 export const RECENT_PROJECT_MS = 14 * 24 * 60 * 60 * 1000
-export const DEFAULT_CHECKED_PROJECTS = 5
 export const VISIBLE_PROJECT_ROWS = 4
 
 export function historyRows(projects: readonly AgentHistoryProject[]): AgentHistoryProject[] {
@@ -241,11 +241,8 @@ export function shownProjectRows<Row extends { path: string }>(rows: readonly Ro
   return rows.filter((row, index) => index < VISIBLE_PROJECT_ROWS || checked.has(row.path))
 }
 
-export function defaultCheckedProjects(projects: readonly AgentHistoryProject[], now: number): string[] {
-  return historyRows(projects)
-    .filter((project) => !project.isProject && now - project.lastUsedAt <= RECENT_PROJECT_MS)
-    .slice(0, DEFAULT_CHECKED_PROJECTS)
-    .map((project) => project.path)
+export function suggestedProjects(projects: readonly AgentHistoryProject[], now: number): AgentHistoryProject[] {
+  return historyRows(projects).filter((project) => !project.isProject && now - project.lastUsedAt <= RECENT_PROJECT_MS)
 }
 
 export function ageLabel(lastUsedAt: number, now: number): string {

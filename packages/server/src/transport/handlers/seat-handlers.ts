@@ -1,4 +1,4 @@
-import { providerInstanceTargetSchema, providerInstanceCodeSchema } from '@solus/contracts/provider-instances'
+import { providerInstanceSignInSchema, providerInstanceTargetSchema, providerInstanceCodeSchema } from '@solus/contracts/provider-instances'
 import { ProviderInstanceAuth } from '../../execution/seats/provider-instance-auth'
 import { agentAuthFlowRequestSchema, agentAuthMcpTargetSchema, agentAuthSubmitRequestSchema, agentAuthTargetSchema } from '@solus/contracts/agent-auth'
 import { agentProfileCopySchema } from '@solus/contracts/agent-profile'
@@ -16,7 +16,10 @@ import type { SolusServer } from '../server'
 export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatStore; connector: SeatConnector; profiles: AgentProfileManager; agentAuth: AgentAuthFlows; providerInstancesChanged: () => void }): void {
   const instances = new ProviderInstanceAuth({ seats: deps.seats, connector: deps.connector, changed: deps.providerInstancesChanged })
   server.register('providerInstanceStatus', ([request], ctx) => instances.status(seatFor(ctx.actor), providerInstanceTargetSchema.parse(request).instanceId))
-  server.register('providerInstanceSignIn', ([request], ctx) => instances.start(seatFor(ctx.actor), providerInstanceTargetSchema.parse(request).instanceId))
+  server.register('providerInstanceSignIn', ([request], ctx) => {
+    const { instanceId, browserOnHost } = providerInstanceSignInSchema.parse(request)
+    return instances.start(seatFor(ctx.actor), instanceId, browserOnHost)
+  })
   server.register('providerInstanceSubmitCode', async ([request], ctx) => {
     const { instanceId, code } = providerInstanceCodeSchema.parse(request)
     await instances.submit(seatFor(ctx.actor), instanceId, code)
@@ -27,8 +30,8 @@ export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatSto
   server.register('seatList', (_args, ctx) => deps.seats.list(seatFor(ctx.actor)))
 
   server.register('seatConnectStart', (args, ctx) => {
-    const { provider, antigravity } = seatConnectStartRequestSchema.parse(args[0])
-    return deps.connector.start(seatFor(ctx.actor), provider, undefined, antigravity)
+    const { provider, antigravity, browserOnHost } = seatConnectStartRequestSchema.parse(args[0])
+    return deps.connector.start(seatFor(ctx.actor), provider, undefined, { antigravity, browserOnHost, email: ctx.actor.user?.email })
   })
 
   server.register('seatConnectSubmitCode', async (args, ctx) => {

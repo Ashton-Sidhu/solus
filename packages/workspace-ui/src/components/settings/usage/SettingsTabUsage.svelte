@@ -20,7 +20,7 @@
     type UsageDisplayMode,
     type UsageProviderGroup,
     type UsageStateFilter,
-    unreachableHostsMessage,
+    unreachableHostsNotice,
   } from "@solus/client-core/usage-limits";
   import {
     ChevronDown as ChevronDownIcon,
@@ -555,7 +555,7 @@
                 <div class="h-2.5 w-full rounded-full border border-dashed border-border/80 bg-(--wash-1)/50"></div>
               </div>
               <p class="text-xs text-muted-foreground">
-                {usageUnsupportedMessage(group.provider)}
+                {usageUnsupportedMessage(unsupportedAccount)}
               </p>
             </div>
           </div>
@@ -604,117 +604,73 @@
   {/if}
 
   {#if rawOverview.failedHosts.length > 0 || rawOverview.unreachableHosts.length > 0 || rawOverview.staleHosts.length > 0 || nonMeteredNotices.length > 0}
-    <div class="flex flex-col gap-2">
-      {#if rawOverview.unreachableHosts.length > 0}
-        <UsageCallout kind="warning">
-          {#snippet children()}
-            {unreachableHostsMessage(rawOverview.unreachableHosts)}
-          {/snippet}
-          {#snippet action()}
-            <button
-              type="button"
-              disabled={refreshing}
-              onclick={() => void refreshAll()}
-              class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Retry
-            </button>
-          {/snippet}
-        </UsageCallout>
-      {/if}
-
-      {#each rawOverview.failedHosts as failure (failure.serverId)}
-        <UsageCallout kind="warning">
-          {#snippet children()}
-            <span class="font-medium text-foreground">{failure.label}</span>: {failure.message}
-          {/snippet}
-          {#snippet action()}
-            <button
-              type="button"
-              disabled={refreshing}
-              onclick={() => void refreshAll()}
-              class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Retry
-            </button>
-          {/snippet}
-        </UsageCallout>
-      {/each}
-
-      {#if rawOverview.staleHosts.length > 0}
-        <UsageCallout kind="warning">
-          {#snippet children()}
-            {rawOverview.staleHosts.join(", ")} could not refresh limits. Showing last known values{latestCheckedLabel ? ` from ${latestCheckedLabel}` : ""}.
-          {/snippet}
-          {#snippet action()}
-            <button
-              type="button"
-              disabled={refreshing}
-              onclick={() => void refreshAll()}
-              class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Retry
-            </button>
-          {/snippet}
-        </UsageCallout>
-      {/if}
-
-      {#each nonMeteredNotices as item (item.account.key)}
-        {@const account = item.account}
-        {@const command = signInCommand(account.provider)}
-        {@const checkedAt = account.stale ? formatCheckedAt(account.fetchedAt) : null}
-        {@const hostSuffix =
-          showHostNames && account.hosts.length > 0
-            ? ` on ${account.hosts.map((host) => host.label).join(", ")}`
-            : ""}
-        <UsageCallout kind={account.status === "unavailable" ? "warning" : "note"}>
-          {#snippet children()}
-            <span class="font-medium text-foreground">
-              {account.displayName}{hostSuffix}
-            </span>
-            {#if account.email}
-              <span class="ml-1.5 inline-block"><UsageAccountEmail email={account.email} /></span>
-            {/if}
-            {#if account.status === "api"}
-              <span class="text-muted-foreground">
-                uses metered API billing. Subscription quota windows do not apply.
-              </span>
-            {:else if account.status === "signed_out"}
-              <span class="text-muted-foreground">
-                is signed out.{#if command}
-                  Run <code class="font-mono text-xs text-foreground">{command}</code> or sign in under Providers.
-                {:else}
-                  Sign in under Providers.
-                {/if}
-              </span>
-            {:else}
-              <span class="text-muted-foreground">
-                could not read subscription limits.{#if checkedAt} Last checked {checkedAt}.{/if}
-              </span>
-            {/if}
-          {/snippet}
-          {#snippet action()}
-            {#if account.status === "signed_out"}
-              <button
-                type="button"
-                onclick={() => workspace.selectSettingsTab("providers")}
-                class="cursor-pointer text-[13px] font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                Sign in
-              </button>
-            {:else if account.status === "unavailable"}
-              <button
-                type="button"
-                disabled={refreshing}
-                onclick={() => void refreshAll()}
-                class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                Retry
-              </button>
-            {/if}
-          {/snippet}
-        </UsageCallout>
-      {/each}
-    </div>
+    {@const hasHostProblem = rawOverview.failedHosts.length > 0 || rawOverview.unreachableHosts.length > 0 || rawOverview.staleHosts.length > 0}
+    {@const hasUnavailableAccount = nonMeteredNotices.some((item) => item.account.status === "unavailable")}
+    <UsageCallout kind={hasHostProblem || hasUnavailableAccount ? "warning" : "note"}>
+      {#snippet children()}
+        <ul class="flex list-disc flex-col gap-1 pl-4 marker:text-muted-foreground">
+          {#if rawOverview.unreachableHosts.length > 0}
+            {@const notice = unreachableHostsNotice(rawOverview.unreachableHosts)}
+            <li>
+              <span class="font-medium text-foreground">{notice.hosts}</span>
+              <span class="text-muted-foreground">{notice.detail}</span>
+            </li>
+          {/if}
+          {#each rawOverview.failedHosts as failure (failure.serverId)}
+            <li>
+              <span class="font-medium text-foreground">{failure.label}:</span>
+              <span class="text-muted-foreground">{failure.message}</span>
+            </li>
+          {/each}
+          {#if rawOverview.staleHosts.length > 0}
+            <li>
+              <span class="font-medium text-foreground">{rawOverview.staleHosts.join(", ")}</span>
+              <span class="text-muted-foreground">could not refresh limits. Showing last known values{latestCheckedLabel ? ` from ${latestCheckedLabel}` : ""}.</span>
+            </li>
+          {/if}
+          {#each nonMeteredNotices as item (item.account.key)}
+            {@const account = item.account}
+            {@const command = signInCommand(account.provider)}
+            {@const checkedAt = account.stale ? formatCheckedAt(account.fetchedAt) : null}
+            {@const hostSuffix =
+              showHostNames && account.hosts.length > 0
+                ? ` on ${account.hosts.map((host) => host.label).join(", ")}`
+                : ""}
+            <li>
+              <span class="font-medium text-foreground">{account.displayName}{hostSuffix}</span>
+              {#if account.email}
+                <span class="ml-1 inline-block"><UsageAccountEmail email={account.email} /></span>
+              {/if}
+              {#if account.status === "api"}
+                <span class="text-muted-foreground">uses metered API billing. Subscription quota windows do not apply.</span>
+              {:else if account.status === "signed_out"}
+                <span class="text-muted-foreground">
+                  is signed out. {#if command}Run <code class="font-mono text-xs text-foreground">{command}</code> or sign in under{:else}Sign in under{/if}
+                  <button
+                    type="button"
+                    onclick={() => workspace.selectSettingsTab("providers")}
+                    class="cursor-pointer font-medium text-(--solus-accent) hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  >Providers</button>.
+                </span>
+              {:else}
+                <span class="text-muted-foreground">could not read subscription limits.{#if checkedAt} Last checked {checkedAt}.{/if}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/snippet}
+      {#snippet action()}
+        {#if hasHostProblem || hasUnavailableAccount}
+          <button
+            type="button"
+            disabled={refreshing}
+            onclick={() => void refreshAll()}
+            class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
+        {/if}
+      {/snippet}
+    </UsageCallout>
   {/if}
 </div>

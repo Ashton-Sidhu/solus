@@ -38,6 +38,7 @@ export interface DelegationsDeps {
   registration: () => HostRegistration | null
   credential: () => Pick<HostCredential, 'clientId' | 'tokenEndpoint' | 'assertion'> | null
   controlToken: () => Promise<string>
+  connected: () => boolean
   onJoined?: () => void
   renew?: (userId: string) => Promise<void>
   fetchImpl?: FetchLike
@@ -80,7 +81,7 @@ export class Delegations {
 
   present: PresentToken = (verdict, token) => {
     const claims = verdict.ok ? verdict.claims : null
-    if (!claims || claims.act || !presentable(claims)) return Promise.resolve(false)
+    if (!claims || claims.act || !presentable(claims) || !this.deps.connected()) return Promise.resolve(false)
     const userId = claims.sub
     const existing = this.presenting.get(userId)
     if (existing) return existing
@@ -143,7 +144,7 @@ export class Delegations {
 
   private async list(): Promise<void> {
     const registration = this.deps.registration()
-    if (!registration) {
+    if (!registration || !this.deps.connected()) {
       account.replaceAll([])
       return
     }
@@ -256,6 +257,25 @@ export class Delegations {
 
   sessionsActingFor(userId: string, organizationId: string): string[] {
     return [...this.actors].filter(([, actor]) => actor.userId === userId && actor.organizationId === organizationId).map(([id]) => id)
+  }
+
+  async disconnect(userId: string): Promise<void> {
+    this.generation += 1
+    account.remove(userId)
+    const registration = this.deps.registration()
+    if (!registration) return
+    try {
+      const control = await this.deps.controlToken()
+      const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${encodeURIComponent(registration.hostId)}/delegations/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${control}`, accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      log.info('delegation_disconnected', { userId, status: response.status })
+    } catch (error) {
+      log.warn('delegation_disconnect_failed', { userId, error: error instanceof Error ? error.message : String(error) })
+    }
   }
 
   release(userId: string, organizationIds: readonly string[]): string[] {

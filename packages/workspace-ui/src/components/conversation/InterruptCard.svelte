@@ -52,7 +52,7 @@
 
   :global(.interrupt-card) {
     overflow: hidden;
-    border: 0.0625rem solid color-mix(in oklch, var(--foreground) 18%, transparent);
+    border: 0.0625rem solid color-mix(in oklch, var(--foreground) 11%, transparent);
     border-radius: 0.875rem;
     background: var(--solus-tx-card-bg);
     box-shadow:
@@ -91,8 +91,8 @@
     color: var(--solus-accent);
   }
   .interrupt-eyebrow-title {
-    font-weight: 600;
-    color: var(--solus-text-primary);
+    font-weight: 500;
+    color: var(--solus-text-secondary);
   }
   .interrupt-card.is-destructive .interrupt-eyebrow-glyph {
     background: color-mix(in oklch, var(--destructive) 10%, transparent);
@@ -117,12 +117,11 @@
 
   :global(.interrupt-title) {
     margin: 0;
-    font-size: 1.1875rem;
-    font-weight: 600;
-    line-height: 1.4;
-    letter-spacing: -0.015em;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.5;
     color: var(--solus-text-primary);
-    text-wrap: balance;
+    text-wrap: pretty;
   }
   :global(.interrupt-title strong) {
     font-weight: inherit;
@@ -228,17 +227,18 @@
     border: none;
     border-radius: 0.625rem;
     background: var(--solus-tx-card-bg);
-    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 14%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 11%, transparent);
     cursor: pointer;
-    transition: box-shadow var(--duration-quick) var(--ease-premium);
+    transition:
+      background var(--duration-quick) var(--ease-premium),
+      box-shadow var(--duration-quick) var(--ease-premium);
   }
   :global(.interrupt-choice:hover:not(:disabled, [aria-disabled='true'])) {
-    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 28%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 22%, transparent);
   }
   :global(.interrupt-choice:is(.is-selected, [aria-selected='true'], [aria-checked='true'])) {
-    box-shadow:
-      inset 0 0 0 0.09375rem var(--foreground),
-      0 0.125rem 0.375rem -0.125rem color-mix(in oklch, var(--foreground) 18%, transparent);
+    background: color-mix(in oklch, var(--foreground) 4%, var(--solus-tx-card-bg));
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 30%, transparent);
   }
   :global(.interrupt-choice:focus-visible) {
     outline: 0.125rem solid var(--solus-tx-focus-ring);
@@ -275,9 +275,7 @@
     transition: box-shadow var(--duration-quick) var(--ease-premium);
   }
   :global(.interrupt-bar:focus-within) {
-    box-shadow:
-      inset 0 0 0 0.09375rem var(--foreground),
-      0 0 0 0.1875rem color-mix(in oklch, var(--foreground) 8%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 32%, transparent);
   }
   :global(.interrupt-field) {
     overflow: hidden;
@@ -286,9 +284,7 @@
     transition: box-shadow var(--duration-quick) var(--ease-premium);
   }
   :global(.interrupt-field:focus-within) {
-    box-shadow:
-      inset 0 0 0 0.09375rem var(--foreground),
-      0 0 0 0.1875rem color-mix(in oklch, var(--foreground) 8%, transparent);
+    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 32%, transparent);
   }
   :global(.interrupt-field > .interrupt-bar) {
     border-radius: 0;
@@ -367,7 +363,7 @@
     box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 10%, transparent);
     padding: 0.0625rem 0.5rem;
     vertical-align: 0.0625em;
-    font-size: 0.75em;
+    font-size: 0.8em;
     font-weight: 600;
     line-height: 1.6;
     letter-spacing: 0;

@@ -401,15 +401,17 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (watched.resumed === false) return watched
     log.info('rpc_watch_session', { sessionId })
     const shares = deps.shares
+    let pendingClaim: Promise<unknown> | null = null
     if (startsSession && shares && isOrganizationSpace(handlerCtx.principal)) {
       sessionsAwaitingFolder.add(sessionId)
       await claimInTurn(sessionId, () => shares.claimSession(sessionId, handlerCtx.principal, { shareWithOrganization: false }))
     } else if (shares) {
-      await claimInTurn(sessionId, () => shares.claimSession(sessionId, handlerCtx.principal))
+      pendingClaim = claimInTurn(sessionId, () => shares.claimSession(sessionId, handlerCtx.principal))
     }
     const [execution, sessionState] = await Promise.all([
-      readSessionExecution(await organizationOfSession(sessionId), sessionId, ''),
+      organizationOfSession(sessionId).then((organizationId) => readSessionExecution(organizationId, sessionId, '')),
       sessionRuntime.sessionFolders.watchReply(sessionId, handlerCtx.actor),
+      ...(pendingClaim ? [pendingClaim] : []),
     ])
     await deps.clientEvents?.delivered(clientId)
     const continuation = sessionRuntime.continuations?.current(sessionId)

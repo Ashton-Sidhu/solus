@@ -129,7 +129,11 @@ export async function isContainer(folder: string): Promise<boolean> {
   return (await repositoriesInside(folder).catch(() => [])).length >= CONTAINER_REPOSITORIES_MIN
 }
 
-export async function membersOf(codebase: Codebase, installationId: string): Promise<CodebaseMember[]> {
+export async function membersOf(
+  codebase: Codebase,
+  installationId: string,
+  options?: { includeGitFacts?: boolean },
+): Promise<CodebaseMember[]> {
   const roots = codebase.roots.filter((root) => root.installationId === installationId)
   const reads = await runBounded(roots.map((root) => () => root.container ? readFolder(root.path, root.name) : readProject(root.path, root.name)), GIT_READS)
   const rootKeys = new Set(roots.map((root) => hostPathKey(root.path)))
@@ -140,7 +144,7 @@ export async function membersOf(codebase: Codebase, installationId: string): Pro
     seen.add(key)
     return true
   })
-  await readGitFacts(members)
+  if (options?.includeGitFacts !== false) await readGitFacts(members)
   return members
 }
 

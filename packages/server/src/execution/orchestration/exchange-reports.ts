@@ -95,6 +95,7 @@ export function finishOutputs(exchange: Exchange, branch: string | undefined, pu
     if (output.kind === 'changed_files' && branch) output.branch = branch
   }
   if (exchange.state === 'awaiting_input') for (const output of unansweredOutputs(exchange.request)) addOutput(exchange.outputs, output)
+  for (const question of exchange.questions ?? []) for (const output of unansweredOutputs({ kind: 'question', question })) addOutput(exchange.outputs, output)
   if (pullRequest) addOutput(exchange.outputs, pullRequest)
 }
 

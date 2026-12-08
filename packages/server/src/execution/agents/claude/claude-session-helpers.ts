@@ -269,18 +269,17 @@ const claudeQueuedPromptLineSchema = z.object({
     prompt: z.union([z.string(), z.array(claudeUserBlockSchema)]),
   }),
 })
-const claudeHistoryLineSchema = z.discriminatedUnion('type', [
-  claudeUserLineSchema,
-  claudeAssistantLineSchema,
-  claudeCompactLineSchema,
-  claudeQueuedPromptLineSchema,
-])
-
 function hasHistoryLineKind(line: string): boolean {
-  return line.includes('"user"')
-    || line.includes('"assistant"')
-    || line.includes('"compact_boundary"')
-    || line.includes('"queued_command"')
+  return line.includes('"type":"user"')
+    || line.includes('"type":"assistant"')
+    || line.includes('"type":"system"')
+    || line.includes('"type":"attachment"')
+    || (line.includes('"type": ') && (
+      line.includes('"user"')
+      || line.includes('"assistant"')
+      || line.includes('"compact_boundary"')
+      || line.includes('"queued_command"')
+    ))
 }
 
 function assistantBlockRow(
@@ -427,24 +426,49 @@ function compactBoundaryRow(obj: z.infer<typeof claudeCompactLineSchema>, timest
   return { messageId: obj.uuid, role: 'system', content: '', compaction, timestamp }
 }
 
+function parseClaudeTimestamp(timestamp: string | number | undefined): number {
+  return timestamp !== undefined ? new Date(timestamp).getTime() : 0
+}
+
+function parseClaudeUserLine(raw: { isMeta?: unknown }): SessionLoadMessage[] {
+  if (raw.isMeta === true) return []
+  const parsed = claudeUserLineSchema.safeParse(raw)
+  if (!parsed.success || parsed.data.isMeta) return []
+  const row = userHistoryRow(
+    parsed.data.message?.content,
+    parsed.data.parent_tool_use_id || undefined,
+    parseClaudeTimestamp(parsed.data.timestamp),
+    parsed.data.toolUseResult,
+  )
+  return row ? [row] : []
+}
+
+function parseClaudeSpecialLine(raw: { type?: unknown; subtype?: unknown; attachment?: { type?: unknown } }): SessionLoadMessage[] {
+  if (raw.type === 'system' && raw.subtype === 'compact_boundary') {
+    const parsed = claudeCompactLineSchema.safeParse(raw)
+    return parsed.success ? [compactBoundaryRow(parsed.data, parseClaudeTimestamp(parsed.data.timestamp))] : []
+  }
+  if (raw.type === 'attachment' && raw.attachment?.type === 'queued_command') {
+    const parsed = claudeQueuedPromptLineSchema.safeParse(raw)
+    if (!parsed.success) return []
+    const row = userHistoryRow(parsed.data.attachment.prompt, undefined, parseClaudeTimestamp(parsed.data.timestamp))
+    return row ? [row] : []
+  }
+  return []
+}
+
 export function claudeHistoryRows(line: string): SessionLoadMessage[] {
   if (!line || !hasHistoryLineKind(line)) return []
   try {
-    const parsed = claudeHistoryLineSchema.safeParse(JSON.parse(line))
-    if (!parsed.success) return []
-    const obj = parsed.data
-    const timestamp = obj.timestamp !== undefined ? new Date(obj.timestamp).getTime() : 0
-    if (obj.type === 'user') {
-      if (obj.isMeta) return []
-      const row = userHistoryRow(obj.message?.content, obj.parent_tool_use_id || undefined, timestamp, obj.toolUseResult)
-      return row ? [row] : []
+    const raw = JSON.parse(line)
+    if (!raw || Array.isArray(raw)) return []
+    if (raw.type === 'user') return parseClaudeUserLine(raw)
+    if (raw.type === 'assistant') {
+      const parsed = claudeAssistantLineSchema.safeParse(raw)
+      return parsed.success ? assistantHistoryRows(parsed.data, parseClaudeTimestamp(parsed.data.timestamp)) : []
     }
-    if (obj.type === 'assistant') return assistantHistoryRows(obj, timestamp)
-    if (obj.type === 'attachment') {
-      const row = userHistoryRow(obj.attachment.prompt, undefined, timestamp)
-      return row ? [row] : []
-    }
-    return [compactBoundaryRow(obj, timestamp)]
+    if (raw.type === 'system' || raw.type === 'attachment') return parseClaudeSpecialLine(raw)
+    return []
   } catch {
     return []
   }

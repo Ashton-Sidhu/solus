@@ -2,14 +2,12 @@ import { materializeStartupTranscript } from './startup-session'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { afterPaint } from '../../lib/after-paint'
 import { startupTranscript } from './startup-transcript'
-import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
-import type { SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
+import type { SessionLoadTarget } from '@solus/client-core/session-loader'
 import { defaultContextWindowFor, isSessionBusyStatus, PERMISSION_MODES, type Message, type ModelConfig, type RunConfig, type Session, type SessionDescription, type SessionMeta, type WatchSessionResult } from '@solus/contracts/types'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { makePrompt, makeSession, makeTab } from './session.factories'
 import { taskTargetFrom } from './session-draft.svelte'
-import { loadRestoredSessionTranscript } from './session-transcript'
-import { canReusePaintedPage, seedCachedSessionTranscript } from './session-open-cache'
 import { fitTranscriptToWatch } from './running-turn-fit'
 import { applyRuntimeConfig, followThreadProvider, nextMsgId, parentSessionIdOf } from './session.utils'
 import { initDraftState, loadCachedStart, loadDrafts, loadPersistedSessionDrafts, loadPersistedTabs, type PersistedTab, type PersistedTabs, type TabDrafts } from './tab-persistence'
@@ -368,48 +366,44 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   const displayCwd = runDirectoryName(snapTab) || machineProjectPath(runHost(session.run)) || NEW_CHAT_DIRECTORY
   const loadPath = checkoutGit(snapTab)?.worktreePath || displayCwd
   const hostId = runHost(session.run)
-  const pageRequest: SessionHistoryPageRequest = {
-    sessionId: session.id, projectPath: loadPath, provider: snapshotProvider,
-    turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true, replyLayout: true,
-    knownHistoryBlocks: [],
+  const loadTarget: SessionLoadTarget = {
+    sessionId: session.id,
+    serverId: hostId,
+    source: 'host',
+    provider: snapshotProvider,
+    projectPath: loadPath,
   }
-  const usesCombinedOpen = !!snapTab.agentSessionId && !sessionHistoryReader.hasPrefetched(api, pageRequest)
+  const pageRequest = ctx.sessionLoader.requestFor(loadTarget, { turnLimit: INITIAL_HISTORY_TURNS })
+  const usesCombinedOpen = !!snapTab.agentSessionId
   let combinedDescription: SessionDescription | undefined
   let combinedWatch: WatchSessionResult | undefined
   let watching: Promise<WatchSessionResult> | undefined
-  if (usesCombinedOpen) ctx.eventReducer.holdEvents(session.id)
+  if (usesCombinedOpen) {
+    ctx.eventReducer.holdEvents(session.id)
+    session.loadingHistory = session.messages.length === 0
+  }
   const history = snapTab.agentSessionId
-    ? (usesCombinedOpen
-        ? sessionHistoryReader.open(api, hostId, { ...pageRequest, openSession: true }, {
-            resume: {
-              onOpened: (opened) => {
-                combinedDescription = opened.openingDescription
-                combinedWatch = opened.resumedWatch
-              },
-            },
-          })
-        : sessionHistoryReader.consumeOrLoad(api, hostId, pageRequest))
+    ? ctx.sessionLoader.fetchPage(loadTarget, {
+        turnLimit: INITIAL_HISTORY_TURNS,
+        openSession: true,
+        onOpened: (opened) => {
+          combinedDescription = opened.openingDescription
+          combinedWatch = opened.resumedWatch
+        },
+      }).page
     : undefined
   void history?.catch(() => null)
   const seeded = snapTab.agentSessionId && session.messages.length === 0 && !isSessionBusyStatus(session.status)
-    ? seedCachedSessionTranscript({
-        workspace: ctx,
+    ? ctx.sessionLoader.seedCached({
         tabId: snapTab.tabId,
-        serverId: hostId,
-        request: { ...pageRequest, projectPath: loadPath },
+        target: loadTarget,
+        request: pageRequest,
         displayCwd,
         targetSession: session,
         applyMessages: (target, messages) => replaceHydratedMessages(target, messages),
         onApplied: () => startupTranscript.markApplied(snapTab.tabId),
       })
     : { page: null }
-  if (!usesCombinedOpen && session.agentSessionId) {
-    ctx.eventReducer.holdEvents(session.id)
-    watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
-    void watching.then((watched) => {
-      if (ctx.sessionFor(snapTab.tabId) === session) ctx.applyWatchReply(session, watched)
-    }, () => null)
-  }
   let handoff: SessionDescription['lineage'] = null
   if (usesCombinedOpen) {
     try {
@@ -422,6 +416,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     if (ctx.sessionFor(snapTab.tabId) !== session) {
       if (combinedWatch) void api.unwatchSession(session.id).catch(() => {})
       ctx.eventReducer.releaseEvents(session.id)
+      session.loadingHistory = false
       return false
     }
     handoff = combinedDescription?.lineage ?? null
@@ -431,13 +426,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     }
   } else {
     handoff = (await api.describeSession(session.id).catch(() => null))?.lineage ?? null
-    if (ctx.sessionFor(snapTab.tabId) !== session) {
-      if (watching) {
-        void watching.then(() => api.unwatchSession(session.id).catch(() => {}), () => {})
-        ctx.eventReducer.releaseEvents(session.id)
-      }
-      return false
-    }
+    if (ctx.sessionFor(snapTab.tabId) !== session) return false
   }
   const activeMember = handoff?.active
   if (activeMember) {
@@ -454,7 +443,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   }
 
   if (snapTab.agentSessionId || handoff) {
-    const sessionId = session.id
     const provider = activeMember?.provider ?? snapshotProvider
     const tabId = snapTab.tabId
     session.loadingHistory = session.messages.length === 0
@@ -466,42 +454,33 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
         const s = ctx.sessions.byId[t.sessionId]
         return s === session
       }
-      const transcript = sessionId
-        ? await loadRestoredSessionTranscript(ctx, {
-            sessionId,
-            loadPath,
-            displayCwd,
-            provider,
-            ctx: ctx.ctxFor(tabId),
-            history,
-            shouldApply,
-          })
-        : { messages: [], planIds: [], progress: null, truncated: false, before: undefined, pendingMessages: undefined }
+      const loadedPage = history
+        ? await history
+        : await ctx.sessionLoader.fetchPage({ ...loadTarget, provider }, { turnLimit: INITIAL_HISTORY_TURNS }).page
       if (!shouldApply()) return false
-      const loadedPage = await history?.catch(() => null)
-      const pageTurn = loadedPage?.runningTurnStartedAt
+      const pageTurn = loadedPage.runningTurnStartedAt
       const watchedEarly = pageTurn === undefined ? undefined : await watching?.catch(() => null)
       if (!shouldApply()) return false
+      const applied = await ctx.sessionLoader.applyLoadedPage({
+        tabId,
+        target: { ...loadTarget, provider },
+        request: { ...pageRequest, provider },
+        displayCwd,
+        loadedPage,
+        seeded,
+        isCurrent: shouldApply,
+        applyMessages: (target, messages) => replaceHydratedMessages(target, messages),
+        onApplied: (target) => {
+          if (target.messages.length > 0) ctx.cloudTranscripts.release(target.id)
+          startupTranscript.markApplied(tabId)
+        },
+      })
       const t = ctx.tabs[tabId]
       const s = t ? ctx.sessions.byId[t.sessionId] : undefined
-      if (s) {
-        s.historyTruncated = transcript.truncated
-        s.historyCursor = transcript.before
-        s.historyPendingMessages = transcript.pendingMessages
-      }
-      const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage ?? null, pageTurn)
-      if (s && transcript.messages.length > 0 && !alreadyPaintedSame) {
-        ctx.cloudTranscripts.release(s.id)
-        replaceHydratedMessages(s, transcript.messages)
-        startupTranscript.markApplied(tabId)
-        ctx.eventReducer.rebuildAgentConversations(s)
-        s.progress = transcript.progress
+      if (s && applied) {
         ctx.lifecycle.recomputeChangedFiles(tabId)
-        for (const planId of transcript.planIds) void ctx.planStore.hydrateAnnotations(planId)
-        if (transcript.endsInRefusedLogin) ctx.offerSignInAgain(s.id, s)
-      } else if (s && alreadyPaintedSame) {
-        ctx.lifecycle.recomputeChangedFiles(tabId)
-        for (const planId of transcript.planIds) void ctx.planStore.hydrateAnnotations(planId)
+        for (const planId of applied.planIds) void ctx.planStore.hydrateAnnotations(planId)
+        if (applied.endsInRefusedLogin) ctx.offerSignInAgain(s.id, s)
       }
       if (watchedEarly && watchedEarly.runningTurnStartedAt === pageTurn) ctx.eventReducer.releaseEvents(session.id)
       isPageRead = true

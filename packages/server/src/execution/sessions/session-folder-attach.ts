@@ -139,7 +139,7 @@ async function rootOnOtherHost(state: AttachState, path: string): Promise<Attach
 
 async function isMember(codebase: Codebase, folder: string): Promise<boolean> {
   const realPath = await realPathOf(folder)
-  for (const member of await membersOf(codebase, getInstallationId())) {
+  for (const member of await membersOf(codebase, getInstallationId(), { includeGitFacts: false })) {
     if (member.state !== 'missing' && await realPathOf(member.path) === realPath) return true
   }
   return false

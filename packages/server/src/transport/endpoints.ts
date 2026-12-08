@@ -3,7 +3,7 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { win32 } from 'path'
 import { createLogger } from '../logger'
-import { findOnPath, getCliPath } from '../cli-env'
+import { findOnPath, getCliPath, warmCliPath } from '../cli-env'
 import type { DiscoveredServer } from '@solus/contracts/types'
 import { z } from 'zod'
 import type { HostRoute } from '@solus/contracts/host-routes'
@@ -208,6 +208,13 @@ export function findTailscaleBin(): string | null {
   return findOnPath('tailscale', getCliPath())
 }
 
+export async function findTailscaleBinAsync(): Promise<string | null> {
+  for (const p of tailscaleInstallPaths(process.platform, process.env)) {
+    if (existsSync(p)) return p
+  }
+  return findOnPath('tailscale', await warmCliPath())
+}
+
 export async function readTailscaleExitNode(): Promise<{ name: string | null } | null> {
   const status = await readTailscaleStatus()
   if (!status?.ExitNodeStatus) return null
@@ -220,7 +227,7 @@ export async function readTailscaleStatus(): Promise<TailscaleStatus | null> {
   if (tailscaleStatusCache && tailscaleStatusCache.expiresAt > now) return tailscaleStatusCache.value
   if (tailscaleStatusPending) return tailscaleStatusPending
 
-  const bin = findTailscaleBin()
+  const bin = await findTailscaleBinAsync()
   if (!bin) return null
 
   tailscaleStatusPending = new Promise<TailscaleStatus | null>((resolve) => {

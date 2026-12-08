@@ -3,10 +3,10 @@ import { utf8Length, type OfflineCache } from '@solus/client-core/offline-cache'
 import type { SessionHistoryPage } from '@solus/contracts/session-history'
 import type { HostThreads } from './thread-directory'
 
-const MAX_MEMORY_PAGES = 32
-const MAX_MEMORY_BYTES = 12 * 1024 * 1024
+const MAX_MEMORY_PAGES = 72
+const MAX_MEMORY_BYTES = 24 * 1024 * 1024
 const MAX_MEMORY_ENTRY_BYTES = 4 * 1024 * 1024
-const HYDRATE_MEMORY_PAGES = 16
+const HYDRATE_MEMORY_PAGES = 36
 
 export interface PrefetchMatch {
   readonly provider?: string

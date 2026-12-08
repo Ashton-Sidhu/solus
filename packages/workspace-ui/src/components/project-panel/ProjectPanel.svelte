@@ -232,7 +232,7 @@
     if (canShowServers) return serverStore.retainCheckouts(serverCheckoutPaths);
   });
   const draftCodebaseId = $derived(
-    !hasStarted && !panelEnvironment.repoRoot ? codebaseOf(panelRun) : null,
+    !hasStarted ? codebaseOf(panelRun) : null,
   );
   useDraftRepositoryReads({
     get active() {

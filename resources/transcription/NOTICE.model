@@ -6,3 +6,14 @@ GGUF for transcribe.cpp (https://github.com/handy-computer/transcribe.cpp).
 Conversion repackages the weights, renaming and re-laying-out tensors; the
 quantized files (Q8_0, Q6_K, Q5_K_M, Q4_K_M) also store them at reduced
 numeric precision. The weights were not retrained or fine-tuned.
+
+---
+
+Cohere Transcribe 2.0 Nano
+Licensed by Cohere Labs under the Apache License, Version 2.0
+
+Modifications: handy-computer converted
+https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano at commit f99c597
+to GGUF for transcribe.cpp (https://github.com/handy-computer/transcribe.cpp).
+Conversion repackages the weights and stores quantized presets (Q8_0) at
+reduced numeric precision. The weights were not retrained or fine-tuned.

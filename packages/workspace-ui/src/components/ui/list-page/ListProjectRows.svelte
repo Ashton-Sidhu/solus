@@ -10,7 +10,7 @@
   import ProjectRowAction from "../ProjectRowAction.svelte";
   import { abbreviateHome } from "../../../lib/paths";
   import { openAddProjectPicker } from "./add-project";
-  import type { ListProjectOption } from "./list-page";
+  import { busyProjectsFirst, PROJECT_ROWS_BEFORE_SEARCH, type ListProjectOption } from "./list-page";
   import { formatComboText } from "../../../lib/keybindings/match";
 
   const currentShortcut = formatComboText({ alt: true, code: "KeyC" });
@@ -27,6 +27,7 @@
     showAdd?: boolean;
     onAddProject?: () => void;
     onSearchSelect?: (option: ListProjectOption) => void;
+    busyFirst?: boolean;
   }
   let {
     projects,
@@ -40,18 +41,25 @@
     showAdd = true,
     onAddProject,
     onSearchSelect,
+    busyFirst = false,
   }: Props = $props();
 
   let query = $state("");
 
   const allActive = $derived(!!onSelectAll && !activeKey);
   const showScopeRows = $derived(!query.trim() && !!onSelectAll);
+  const showFind = $derived(projects.length > PROJECT_ROWS_BEFORE_SEARCH);
+  const beforeSearch = $derived(
+    busyFirst && showFind && !query.trim()
+      ? busyProjectsFirst(projects, new Set([activeKey, currentKey].filter((key): key is string => !!key)))
+      : { shown: projects, hiddenCount: 0 },
+  );
   const orderedProjects = $derived.by(() => {
+    const shown = beforeSearch.shown;
     const leadKey = projectsFirst && activeKey ? activeKey : currentKey;
-    const lead = leadKey ? projects.find((project) => project.key === leadKey) : undefined;
-    return lead ? [lead, ...projects.filter((project) => project !== lead)] : projects;
+    const lead = leadKey ? shown.find((project) => project.key === leadKey) : undefined;
+    return lead ? [lead, ...shown.filter((project) => project !== lead)] : shown;
   });
-  const showFind = $derived(projects.length > 6);
   const matches = $derived(
     orderedProjects.filter(
       (project) =>
@@ -130,6 +138,11 @@
   {/each}
   {#if matches.length === 0}
     <div class="px-2 py-3 text-menu text-muted-foreground">No project matches.</div>
+  {/if}
+  {#if beforeSearch.hiddenCount > 0}
+    <div class="px-2 py-1.5 text-xs text-muted-foreground">
+      {beforeSearch.hiddenCount} more {beforeSearch.hiddenCount === 1 ? "project" : "projects"} with no open sessions. Type to find {beforeSearch.hiddenCount === 1 ? "it" : "them"}.
+    </div>
   {/if}
   {#if showScopeRows && projectsFirst}
     {#if matches.length}

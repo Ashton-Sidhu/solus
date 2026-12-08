@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { resolveSettings, type SettingSource } from '@anthropic-ai/claude-agent-sdk'
+import type { SettingSource } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { ClaudeAutoRestriction } from '@solus/contracts/claude-auto-mode'
 import type { PermissionMode } from '@solus/contracts/types'
@@ -57,6 +57,7 @@ export function claudeAutoFallsBack(mode: PermissionMode, args: readonly string[
 }
 
 async function managedAutoSettings(cwd: string): Promise<AutoSettings> {
+  const { resolveSettings } = await import('@anthropic-ai/claude-agent-sdk')
   const settings = await resolveSettings({ cwd: resolveHomePath(cwd), settingSources: [], serverManagedSettings: {} })
   return settings.effective
 }

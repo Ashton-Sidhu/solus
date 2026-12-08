@@ -7,7 +7,7 @@ import { authorize } from '../admission/access-policy'
 import type { ShareManager } from '../sharing/share-manager'
 import type { Db } from '../db/database'
 import { session } from '../data/sessions/schema'
-import { createSessionRepository, readSessionRepository, sessionRepositoryFacts } from '../data/sessions/session-repositories'
+import { createSessionRepository, readSessionRepository, sessionRepositoryFacts, type SessionRepositoryRow } from '../data/sessions/session-repositories'
 import { sessionRepositories } from '../data/sessions/schema'
 import type { RepositoryProvider } from '../sync/git-storage/repository-provider'
 import { OBJECT_URL_TTL_SECONDS, sessionCodeKey, type ObjectStore } from '../sync/git-storage/object-store'
@@ -116,10 +116,9 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
     catch (error) { if (error instanceof SolusApiError) return c.json({ error: error.code }, error.status === 429 ? 429 : 503); throw error }
     try {
       if (!service!.storage) return c.json({ code: 'storage_unavailable' }, 503)
-      const row = await readSessionRepository(service!.database, admitted.scope, request.sessionId)
-      if (!row) return c.json({ code: 'no_repository' }, 404)
-      if (row.storage_scope !== service!.storage.storageScope) return c.json({ code: 'storage_unavailable' }, 503)
-      const result = await updateHead(service!.database, admitted.scope, request)
+      const result = await updateHead(service!.database, admitted.scope, request, service!.storage.storageScope)
+      if (result.refused === 'no_repository') return c.json({ code: 'no_repository' }, 404)
+      if (result.refused === 'storage_unavailable') return c.json({ code: 'storage_unavailable' }, 503)
       if (result.conflict) return c.json({ head: result.row.head }, 409)
       const facts = sessionRepositoryFacts(result.row)
       if (result.changed) await service!.changed(admitted.scope, request.sessionId, facts)
@@ -129,25 +128,30 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
   })
 }
 
-async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepositoryHeadRequest) {
+async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepositoryHeadRequest, storageScope: string): Promise<
+  { refused: 'no_repository' } | { refused: 'storage_unavailable' } | { refused: null; row: SessionRepositoryRow; conflict: boolean; changed: boolean }
+> {
   return db.transaction(async tx => {
-    const before = (await readSessionRepository(tx, scope, request.sessionId))!
+    const before = await readSessionRepository(tx, scope, request.sessionId)
+    if (!before) return { refused: 'no_repository' }
+    if (before.storage_scope !== storageScope) return { refused: 'storage_unavailable' }
+    let row: SessionRepositoryRow | undefined
     if (request.event === 'pushed') {
-      if (request.syncedTurn < before.synced_turn || request.syncedTurn === before.synced_turn && request.head !== before.head) return { row: before, conflict: true, changed: false }
-      if (request.syncedTurn === before.synced_turn) return { row: before, conflict: false, changed: false }
-      const update = await tx.run(sql`UPDATE ${sessionRepositories} SET head = ${request.head}, synced_turn = ${request.syncedTurn}, last_run_host_id = ${request.hostId}, running_host_id = CASE WHEN running_host_id = ${request.hostId} THEN NULL ELSE running_host_id END,
+      if (request.syncedTurn < before.synced_turn || request.syncedTurn === before.synced_turn && request.head !== before.head) return { refused: null, row: before, conflict: true, changed: false }
+      if (request.syncedTurn === before.synced_turn) return { refused: null, row: before, conflict: false, changed: false }
+      row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET head = ${request.head}, synced_turn = ${request.syncedTurn}, last_run_host_id = ${request.hostId}, running_host_id = CASE WHEN running_host_id = ${request.hostId} THEN NULL ELSE running_host_id END,
         title = ${request.card.title}, provider = ${request.card.provider}, model = ${request.card.model}, repository_key = ${request.card.repositoryKey}, branch = ${request.card.branch}, last_activity_at = ${request.card.lastActivityAt}
-        WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND synced_turn < ${request.syncedTurn}`)
-      if (!update.changes) {
+        WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND synced_turn < ${request.syncedTurn} RETURNING *`)
+      if (!row) {
         const current = (await readSessionRepository(tx, scope, request.sessionId))!
-        return { row: current, conflict: current.synced_turn !== request.syncedTurn || current.head !== request.head, changed: false }
+        return { refused: null, row: current, conflict: current.synced_turn !== request.syncedTurn || current.head !== request.head, changed: false }
       }
     } else if (request.event === 'running') {
-      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = ${request.hostId} WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId}`)
+      row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET running_host_id = ${request.hostId} WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} RETURNING *`)
     } else {
-      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = NULL WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND running_host_id = ${request.hostId}`)
+      row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET running_host_id = NULL WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND running_host_id = ${request.hostId} RETURNING *`)
     }
-    const row = (await readSessionRepository(tx, scope, request.sessionId))!
-    return { row, conflict: false, changed: JSON.stringify(sessionRepositoryFacts(row)) !== JSON.stringify(sessionRepositoryFacts(before)) }
+    const after = row ?? before
+    return { refused: null, row: after, conflict: false, changed: JSON.stringify(sessionRepositoryFacts(after)) !== JSON.stringify(sessionRepositoryFacts(before)) }
   })
 }

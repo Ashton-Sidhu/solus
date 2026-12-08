@@ -225,8 +225,8 @@ export function SolusAccount() {
   const run = (action: Promise<void>) =>
     void action.catch((reason) => Alert.alert("Solus account", String(reason)));
   return (
-    <SettingsPage title="Solus account & sync">
-      <SettingsSection title="Solus Cloud">
+    <SettingsPage title="Solus Cloud">
+      <SettingsSection title="Account">
         {account.kind === "signed-in" ? (
           <SettingsRow
             icon="person.crop.circle"

@@ -6,6 +6,7 @@ import { artifactLayoutStore } from '../works/artifact-layout'
 import { HistoryPageManifests, resumeHistoryPage } from './history-blocks'
 import { projectPromptFiles, withExchangeProgress, withTurnItemBodies } from './result-projection'
 import { deferSavedArtifactHtml, deferSessionToolInputs } from './session-tool-inputs'
+import { withReplyImageSizes } from './reply-image-sizes'
 
 const HTML_FENCE_REGEX = /(?:`{3,}|~{3,})[ \t]*html\b/i
 
@@ -34,9 +35,10 @@ function hasHtmlRenderFence(messages: readonly { role: string; content: string }
     && HTML_FENCE_REGEX.test(row.content))
 }
 
-function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptions): string {
+function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptions, readsLocalImages: boolean): string {
   return providerKey
     + (request.replyLayout ? ':layout' : '')
+    + (readsLocalImages ? ':images' : '')
     + (request.promptFiles ? ':files' : '')
     + (request.turnItems ? ':items' : '')
 }
@@ -50,12 +52,14 @@ export async function prepareHistoryPageResponse(input: {
   activity: Activity[]
   projectSource?: (source: ProviderHistoryPage, timings: { promptImagesMs: number; projectionMs: number }) => ProviderHistoryPage & { messages: WireSessionLoadMessage[] }
   exchangeProgress?: (exchangeId: string) => ExchangeProgress | undefined
+  localImages?: { projectPath?: string }
 }): Promise<PreparedHistoryPage> {
-  const { manifests, providerKey, request, cursorAt, source, activity, projectSource, exchangeProgress } = input
+  const { manifests, providerKey, request, cursorAt, source, activity, projectSource, exchangeProgress, localImages } = input
+  const readsLocalImages = !!request.replyLayout && !!localImages
   const startedAt = performance.now()
   const hasRender = !!request.replyLayout && hasHtmlRenderFence(source.messages)
   const key = !hasRender && request.knownHistoryBlocks
-    ? manifests.sourceKey(manifestNamespace(providerKey, request), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)
+    ? manifests.sourceKey(manifestNamespace(providerKey, request, readsLocalImages), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)
     : null
   if (key && request.knownHistoryBlocks) {
     const resumed = manifests.resume(key, request.knownHistoryBlocks)
@@ -88,6 +92,7 @@ export async function prepareHistoryPageResponse(input: {
   if (request.promptFiles) full.messages = projectPromptFiles(full.messages)
   if (hasRender) full.messages = await artifactLayoutStore.withReplyHtmlLayouts(full.messages)
   if (request.replyLayout) full.messages = await artifactLayoutStore.withArtifactLayouts(full.messages)
+  if (readsLocalImages) full.messages = await withReplyImageSizes(full.messages, localImages.projectPath)
   if (request.turnItems) full.messages = withTurnItemBodies(full.messages)
   const result = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : full
   if (key) manifests.remember(key, result, full.messages)

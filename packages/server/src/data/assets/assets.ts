@@ -208,7 +208,7 @@ export async function writeAssetFile(
   }
 }
 
-async function imageFrame(target: string, mime: string | undefined) {
+export async function imageFrame(target: string, mime: string | undefined) {
   if (!mime?.startsWith('image/')) return {}
   const dimensions = await imageSizeFromFile(target).catch(() => undefined)
   if (!dimensions?.width || !dimensions.height) return {}

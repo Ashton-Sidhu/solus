@@ -19,25 +19,19 @@ import type { AppGlobalShortcuts, AppShortcutCombo } from '@solus/contracts/type
 import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { clampZoomFactor } from '@solus/contracts/zoom'
 import { comboToAccelerator } from '@solus/workspace-ui/lib/keybindings/match'
-import { registerUpdateIpc } from '@solus/desktop-main/updates/ipc'
 import type { BootCore } from '@solus/server/boot-core'
 import { clientNotificationRequestSchema, showDesktopNotification } from '@solus/desktop-main/desktop-notifications'
 import type { WindowDeps } from '@solus/server/transport/handlers/window-handlers'
 import type { FileDeps } from '@solus/desktop-main/server/handlers/file-handlers'
-import { destroyAllFinders } from '@solus/server/files/file-finder'
 import { registerBrowserHeadlessHost } from './browser/headless-window'
 import { registerBrowserRecordingEncoderHost } from './browser/recording-encoder-window'
 import { registerBrowserWebviewHost } from './browser/webview-driver'
 import { forwardGuestShortcuts, preserveApplicationReloadShortcut } from './browser/guest-shortcuts'
 import { guardBrowserPartition } from './browser/guard-browser-partition'
 import type { GuestShortcut, NativeContextMenuItem } from '@solus/contracts/host-api'
-import { getInstallationId, issueSessionToken, refreshSessionToken, verifySessionToken } from '@solus/server/admission/auth'
-import { closeDb } from '@solus/server/db'
-import { closeDatabase } from '@solus/server/db/database'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
 import { handleLocalVideoRequest } from '@solus/desktop-main/local-video-protocol'
-import { LOCAL_DEVICE_LABEL } from '@solus/server/transport/server'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { shareDialogLogSchema } from '@solus/contracts/sharing'
 import { consumeClientAttachmentRead } from '@solus/desktop-main/client-attachment-read'
@@ -66,9 +60,10 @@ markStartup('main.evaluated')
 const isHeadless = process.argv.includes('--headless')
 const skipOnboarding = process.argv.includes('--skip-onboarding') || process.env.SOLUS_SKIP_ONBOARDING === '1'
 const isDevMode = Boolean(process.env.ELECTRON_RENDERER_URL)
+const isTestMode = process.env.SOLUS_TEST_MODE === '1'
 
 desktopPlatform.prepare(app)
-if (desktopPlatform.singleInstance && !isHeadless && process.env.SOLUS_TEST_MODE !== '1') {
+if (desktopPlatform.singleInstance && !isHeadless && !isTestMode) {
   if (!app.requestSingleInstanceLock()) app.exit(0)
   app.on('second-instance', (_event, launchArguments) => {
     const appLink = appLinkActionIn(launchArguments)
@@ -87,6 +82,12 @@ const bootStartedAt = Date.now()
 
 const localHostSettingPath = join(app.getPath('userData'), 'local-host.json')
 const isLocalHostEnabled = isHeadless || readLocalHostEnabled(localHostSettingPath)
+
+const loginShellEnv = isTestMode || !isLocalHostEnabled
+  ? Promise.resolve()
+  : importLoginShellEnv()
+    .then((names) => { if (names.length > 0) log.info('login_shell_env_imported', { names }) })
+    .catch((err) => log.warn('login_shell_env_import_failed', { error: err instanceof Error ? err.message : String(err) }))
 
 configurePlatformServices({
   appInfo: {
@@ -240,8 +241,6 @@ function applyAppGlobalShortcuts(shortcuts: AppGlobalShortcuts): AppliedAppGloba
   currentAppShortcuts = shortcuts
   return { failed }
 }
-
-const isTestMode = process.env.SOLUS_TEST_MODE === '1'
 
 
 function isLive(win: BrowserWindow | null): win is BrowserWindow {
@@ -474,19 +473,33 @@ function showAndFocusWorkspaceWindow(): void {
 }
 
 
+interface LocalHostRuntimeModules {
+  getInstallationId: typeof import('@solus/server/admission/auth').getInstallationId
+  issueSessionToken: typeof import('@solus/server/admission/auth').issueSessionToken
+  refreshSessionToken: typeof import('@solus/server/admission/auth').refreshSessionToken
+  verifySessionToken: typeof import('@solus/server/admission/auth').verifySessionToken
+  localDeviceLabel: string
+  closeDb: typeof import('@solus/server/db').closeDb
+  closeDatabase: typeof import('@solus/server/db/database').closeDatabase
+  destroyAllFinders: typeof import('@solus/server/files/file-finder').destroyAllFinders
+}
+
+let localHostModules: LocalHostRuntimeModules | null = null
 let localOwnerToken: LocalOwnerToken | null = null
 
 function getLocalSessionToken(): string {
+  const modules = localHostModules
+  if (!modules) throw new Error('Local host auth modules are not loaded.')
   localOwnerToken ??= new LocalOwnerToken({
     file: join(app.getPath('userData'), 'local-session-token.bin'),
     legacyFile: join(app.getPath('userData'), 'local-session-token.json'),
     cipher: safeStorage,
-    issue: () => issueSessionToken(LOCAL_DEVICE_LABEL).token,
+    issue: () => modules.issueSessionToken(modules.localDeviceLabel).token,
     issuedAt: (token) => {
-      const session = verifySessionToken(token)
-      return session?.deviceLabel === LOCAL_DEVICE_LABEL ? session.lastSeenAt : null
+      const session = modules.verifySessionToken(token)
+      return session?.deviceLabel === modules.localDeviceLabel ? session.lastSeenAt : null
     },
-    refresh: refreshSessionToken,
+    refresh: modules.refreshSessionToken,
     now: () => Date.now(),
   })
   return localOwnerToken.current()
@@ -501,11 +514,11 @@ if (!isHeadless) {
 
 ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
   const booted = await bootPromise
-  if (!booted) return null
+  if (!booted || !localHostModules) return null
   return {
     port: booted.booted.port,
     token: getLocalSessionToken(),
-    installationId: getInstallationId(),
+    installationId: localHostModules.getInstallationId(),
   }
 })
 
@@ -779,18 +792,38 @@ async function bootLocalHost(
     { bootCore },
     { prepareTranscriptionModel, transcribeAudio },
     { registerFileHandlers },
-    { readMdmPolicy },
+    { loadMachinePolicy },
+    authModule,
+    dbModule,
+    databaseModule,
+    serverModule,
+    finderModule,
   ] = await Promise.all([
     import('@solus/server/boot-core'),
     import('@solus/desktop-main/transcription'),
     import('@solus/desktop-main/server/handlers/file-handlers'),
     import('@solus/server/host/policy/mdm-policy'),
+    import('@solus/server/admission/auth'),
+    import('@solus/server/db'),
+    import('@solus/server/db/database'),
+    import('@solus/server/transport/server'),
+    import('@solus/server/files/file-finder'),
   ])
+  localHostModules = {
+    getInstallationId: authModule.getInstallationId,
+    issueSessionToken: authModule.issueSessionToken,
+    refreshSessionToken: authModule.refreshSessionToken,
+    verifySessionToken: authModule.verifySessionToken,
+    localDeviceLabel: serverModule.LOCAL_DEVICE_LABEL,
+    closeDb: dbModule.closeDb,
+    closeDatabase: databaseModule.closeDatabase,
+    destroyAllFinders: finderModule.destroyAllFinders,
+  }
   log.info('server_graph_loaded', { elapsedMs: Math.round(performance.now() - serverGraphLoadStartedAt) })
 
   let bootedCore: BootCore
   try {
-    await readMdmPolicy()
+    await loadMachinePolicy()
     bootedCore = await bootCore({
       windowDeps,
       registerHostHandlers: fileDeps
@@ -837,14 +870,11 @@ app.whenReady().then(async () => {
       registerBrowserHeadlessHost()
       registerBrowserRecordingEncoderHost()
 
-      void warmCliPath()
-        .catch((err) => log.warn('cli_path_warmup_failed', { error: err instanceof Error ? err.message : String(err) }))
+      if (isTestMode) {
+        void warmCliPath()
+          .catch((err) => log.warn('cli_path_warmup_failed', { error: err instanceof Error ? err.message : String(err) }))
+      }
     }
-    const loginShellEnv = isTestMode || !isLocalHostEnabled
-      ? Promise.resolve()
-      : importLoginShellEnv()
-        .then((names) => { if (names.length > 0) log.info('login_shell_env_imported', { names }) })
-        .catch((err) => log.warn('login_shell_env_import_failed', { error: err instanceof Error ? err.message : String(err) }))
 
     desktopPlatform.ready(app)
     registerLinkScheme()
@@ -908,6 +938,7 @@ app.whenReady().then(async () => {
         sendNativeEvent('solus:activity-acknowledged')
       })
 
+      const { registerUpdateIpc } = await import('@solus/desktop-main/updates/ipc')
       const updates = registerUpdateIpc({
         broadcast: sendNativeEvent,
         policy: {
@@ -954,15 +985,17 @@ app.on('will-quit', () => {
     clearTimeout(sessionIndexerStartTimer)
     sessionIndexerStartTimer = null
   }
-  void closeDatabase()
-  closeDb()
+  if (localHostModules) {
+    void localHostModules.closeDatabase()
+    localHostModules.closeDb()
+  }
   if (powerSaveBlockerId !== null && powerSaveBlocker.isStarted(powerSaveBlockerId)) {
     powerSaveBlocker.stop(powerSaveBlockerId)
   }
   globalShortcut.unregisterAll()
   tray?.destroy()
   tray = null
-  destroyAllFinders()
+  localHostModules?.destroyAllFinders()
   flushLogs()
 })
 

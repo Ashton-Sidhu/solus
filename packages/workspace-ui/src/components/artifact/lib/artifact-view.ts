@@ -89,7 +89,7 @@ export function holdFrameHeight(frame: Element): () => void {
   return () => framesWithoutHeight.delete(frame);
 }
 
-function hasFrameWithoutHeightIn(scroll: Element): boolean {
+export function hasFrameWithoutHeightIn(scroll: Element): boolean {
   if (framesWithoutHeight.size === 0) return false;
   const view = scroll.getBoundingClientRect();
   for (const frame of framesWithoutHeight) {
@@ -100,7 +100,7 @@ function hasFrameWithoutHeightIn(scroll: Element): boolean {
   return false;
 }
 
-const FRAME_HEIGHT_WAIT_MS = 300;
+const FRAME_HEIGHT_WAIT_MS = 35;
 
 export async function waitForFrameHeightsIn(scroll: Element, isCancelled: () => boolean): Promise<boolean> {
   if (!hasFrameWithoutHeightIn(scroll)) return false;
@@ -119,13 +119,19 @@ export interface StoredFrameSizes {
 const SAME_FRAME_WIDTH_PX = 4;
 
 export function storedHeightAt(heights: StoredFrameSizes["heights"] | undefined, width: number): number | undefined {
-  if (!heights || width <= 0) return undefined;
+  if (!heights?.length || width <= 0) return undefined;
   let best: readonly [number, number] | undefined;
+  let below: readonly [number, number] | undefined;
+  let above: readonly [number, number] | undefined;
   for (const entry of heights) {
     const distance = Math.abs(entry[0] - width);
     if (distance <= SAME_FRAME_WIDTH_PX && (!best || distance < Math.abs(best[0] - width))) best = entry;
+    if (entry[0] < width && (!below || entry[0] > below[0])) below = entry;
+    if (entry[0] > width && (!above || entry[0] < above[0])) above = entry;
   }
-  return best?.[1];
+  if (best) return best[1];
+  if (!below || !above) return (below ?? above)?.[1];
+  return Math.round(below[1] + ((above[1] - below[1]) * (width - below[0])) / (above[0] - below[0]));
 }
 
 const FRAME_HEIGHT_SETTLE_MS = 1000;

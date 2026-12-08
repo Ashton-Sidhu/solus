@@ -1,12 +1,11 @@
-import { snapshotUpdateData, restoreUpdateData, discardUpdateData } from './update-data'
-import { prepareSupervisorState, writeUpdateReceipt } from './update-journal'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { basename, dirname } from 'node:path'
+import { basename } from 'node:path'
 import { rmSync } from 'node:fs'
 import { supervisorMessageSchema, type ServerUpdateSupport, type SupervisorMessage } from '@solus/contracts/server-update'
 import { stageServerRelease } from './server-release'
 import { runtimePaths } from './runtime'
-import { activateVersion, currentVersionDir, finalizeStagedVersion, removeVersion, versionDir } from './version-store'
+import { ServerUpdate } from './server-update'
+import { prepareSupervisorState } from './supervisor-state'
 
 const WINDOWS_STOP_TIMEOUT_MS = 30_000
 
@@ -16,43 +15,34 @@ interface SupervisorOptions {
   env: NodeJS.ProcessEnv
   stage?: typeof stageServerRelease
   startupTimeoutMs?: number
+  shutdownTimeoutMs?: number
   restartOnCrash?: boolean
 }
-
-const PROGRESS_STEPS = 50
 
 const RESTART_FIRST_MS = 2_000
 const RESTART_MAX_MS = 60_000
 
 export async function superviseServer(options: SupervisorOptions): Promise<number> {
+  const location = { runtimeDir: options.runtimeDir, dataDir: options.dataDir }
   const initial = prepareSupervisorState(options.runtimeDir, options.dataDir)
   let paths = runtimePaths(options.dataDir, initial.launchInstallDir)
-  let previousVersion = initial.previousVersion
-  let operation = initial.operation
+  let update = initial.update
   const { supported, reason, lockPath, ownsLock } = initial
-  const persist = () => writeUpdateReceipt(options.runtimeDir, operation, previousVersion)
 
   let child: ChildProcess | null = null
-  let staged: string | null = null
   let stopping = false
-  let updating = false
-  let candidate = false
+  let relaunchAfterExit = false
   let startupTimer: ReturnType<typeof setTimeout> | null = null
   let shutdownTimer: ReturnType<typeof setTimeout> | null = null
   let restartTimer: ReturnType<typeof setTimeout> | null = null
   let crashesInRow = 0
   let finish!: (code: number) => void
   const finished = new Promise<number>((resolve) => { finish = resolve })
-  const support = (): ServerUpdateSupport => ({ supported, reason, operation })
+  const support = (): ServerUpdateSupport => ({ supported, reason, operation: update?.operation ?? null })
   const send = (message: SupervisorMessage) => {
     if (child?.connected) child.send(message, () => {})
   }
   const publish = () => send({ type: 'solus:update-status', support: support() })
-  const fail = (message: string) => {
-    if (operation) { operation = { ...operation, phase: 'failed', message }; persist() }
-    updating = false
-    publish()
-  }
   const clearTimers = () => {
     if (startupTimer) clearTimeout(startupTimer)
     if (shutdownTimer) clearTimeout(shutdownTimer)
@@ -61,23 +51,15 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
     shutdownTimer = null
     restartTimer = null
   }
-  const cancelStagedUpdate = () => {
-        if (staged) rmSync(dirname(staged), { recursive: true, force: true })
-        staged = null
-        updating = false
-        operation = { ...operation!, phase: 'cancelled' }
-        persist()
-        publish()
-  }
-  const matchesWaiting = (message: SupervisorMessage): boolean =>
-    'operationId' in message && operation?.operationId === message.operationId && operation?.phase === 'waiting'
+  const waitingUpdate = (message: SupervisorMessage): ServerUpdate | null =>
+    'operationId' in message && update?.operation.operationId === message.operationId && update.operation.phase === 'waiting' ? update : null
   const launch = () => {
     const launched = spawn(paths.nodePath, [paths.serverEntry, '--data-dir', paths.dataDir], {
       env: { ...options.env, SOLUS_INSTALL_DIR: paths.installDir, SOLUS_UPDATE_SUPERVISED: '1', SOLUS_UPDATE_SUPPORT: JSON.stringify(support()) },
       stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     })
     child = launched
-    if (candidate) {
+    if (update?.isTrial) {
       startupTimer = setTimeout(() => {
         launched.kill('SIGKILL')
       }, options.startupTimeoutMs ?? 60_000)
@@ -86,55 +68,38 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
       const parsed = supervisorMessageSchema.safeParse(raw)
       if (!parsed.success || child !== launched || stopping) return
       const message = parsed.data
-      const matchesWaitingUpdate = matchesWaiting(message)
+      const waiting = waitingUpdate(message)
       if (message.type === 'solus:ready') {
         crashesInRow = 0
-        if (candidate && operation) {
-          if (message.version !== operation.version) { launched.kill('SIGKILL'); return }
+        if (update?.isTrial) {
+          if (!update.confirm(message.version)) { launched.kill('SIGKILL'); return }
           clearTimers()
-          candidate = false
-          updating = false
-          operation = { ...operation, phase: 'succeeded' }
-          persist()
-          discardUpdateData(options.runtimeDir)
         }
         publish()
-      } else if (message.type === 'solus:cancel-update' && matchesWaitingUpdate) {
-        cancelStagedUpdate()
-      } else if (message.type === 'solus:drained' && staged && matchesWaitingUpdate) {
-        operation = { ...operation!, phase: 'restarting' }
-        persist()
+      } else if (message.type === 'solus:cancel-update' && waiting) {
+        waiting.cancel()
         publish()
-        send({ type: 'solus:stop-for-update', operationId: operation.operationId })
+      } else if (message.type === 'solus:drained' && waiting) {
+        waiting.prepareRestart()
+        publish()
+        if (waiting.operation.phase !== 'restarting') return
+        send({ type: 'solus:stop-for-update', operationId: waiting.operation.operationId })
         shutdownTimer = setTimeout(() => {
-          if (staged) rmSync(dirname(staged), { recursive: true, force: true })
-          staged = null
-          fail('Server shutdown did not finish. Check this host before retrying.')
-        }, 60_000)
-      } else if (message.type === 'solus:update' && supported && !updating) {
-        updating = true
-        previousVersion = basename(paths.installDir)
-        operation = { ...message.operation, phase: 'downloading' }
-        persist()
+          relaunchAfterExit = true
+          waiting.abandon('Server shutdown did not finish, so Solus started the current version again. Retry the update.')
+          launched.kill('SIGKILL')
+        }, options.shutdownTimeoutMs ?? 60_000)
+      } else if (message.type === 'solus:update' && supported && !update?.isActive) {
+        const started = ServerUpdate.start(location, message.operation, basename(paths.installDir))
+        update = started
         publish()
-        const reportProgress = (fraction: number) => {
-          if (stopping || child !== launched || operation?.phase !== 'downloading') return
-          const progress = Math.floor(fraction * PROGRESS_STEPS) / PROGRESS_STEPS
-          if (progress <= (operation.progress ?? -1)) return
-          operation = { ...operation, progress }
-          publish()
-        }
-        void (options.stage ?? stageServerRelease)(options.runtimeDir, paths.installDir, operation.version, reportProgress).then((next) => {
-          if (stopping || child !== launched) {
-            rmSync(dirname(next), { recursive: true, force: true })
-            return
-          }
-          staged = next
-          operation = { ...operation!, phase: 'waiting', progress: undefined }
-          persist()
-          publish()
+        void started.download(options.stage ?? stageServerRelease, paths.installDir, publish).then(() => {
+          if (stopping || child !== launched) started.abandon('The server stopped before the update could finish.')
+          else publish()
         }).catch((error) => {
-          if (!stopping && child === launched && updating) fail(error instanceof Error ? error.message : String(error))
+          if (stopping || child !== launched || !started.isActive) return
+          started.abandon(error instanceof Error ? error.message : String(error))
+          publish()
         })
       }
     })
@@ -143,36 +108,21 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
       if (exited) return
       exited = true
       clearTimers()
-      if (stopping) { finish(code ?? 1); return }
-      if (candidate) {
-        candidate = false
-        restoreUpdateData(options.runtimeDir, options.dataDir)
-        if (operation) {
-          if (previousVersion) activateVersion(options.runtimeDir, previousVersion)
-          removeVersion(options.runtimeDir, operation.version)
-        }
-        paths = runtimePaths(paths.dataDir, currentVersionDir(options.runtimeDir) ?? paths.installDir)
-        fail('The new version did not start, so the old one is still running.')
-        discardUpdateData(options.runtimeDir)
+      if (stopping) { update?.release(); finish(code ?? 1); return }
+      if (relaunchAfterExit) { relaunchAfterExit = false; launch(); return }
+      if (update?.isTrial) {
+        const installDir = update.rollBack('The new version did not start, so the old one is still running.')
+        paths = runtimePaths(paths.dataDir, installDir ?? paths.installDir)
         launch()
-      } else if (staged && operation && code === 0) {
-        const next = staged
-        staged = null
-        try {
-          snapshotUpdateData(options.runtimeDir, options.dataDir)
-          finalizeStagedVersion(next, options.runtimeDir, operation.version)
-          activateVersion(options.runtimeDir, operation.version)
-          paths = runtimePaths(paths.dataDir, versionDir(options.runtimeDir, operation.version))
-          candidate = true
-        } catch (error) {
-          fail(error instanceof Error ? error.message : String(error))
-        }
+      } else if (update?.hasStagedRelease && code === 0) {
+        const installDir = update.install()
+        if (installDir) paths = runtimePaths(paths.dataDir, installDir)
         launch()
-      } else if (options.restartOnCrash && !updating && code !== 0) {
+      } else if (options.restartOnCrash && !update?.isActive && code !== 0) {
         const delay = Math.min(RESTART_MAX_MS, RESTART_FIRST_MS * 2 ** crashesInRow++)
         restartTimer = setTimeout(() => { restartTimer = null; launch() }, delay)
       } else {
-        if (updating) fail('The server stopped before the update could finish.')
+        update?.abandon('The server stopped before the update could finish.')
         finish(code ?? 1)
       }
     }

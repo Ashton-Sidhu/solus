@@ -23,14 +23,16 @@
   const connections = connectionsStore;
   let isPairing = $state(false);
   const DEVICE_ROWS_SHOWN = 5;
-  let isShowingAllDevices = $state(false);
+  const DEVICE_ROWS_STEP = 20;
+  let deviceRowsLimit = $state(DEVICE_ROWS_SHOWN);
 
   const pairingLocked = $derived(pairingLock(serverId));
   const showsPanel = $derived(showsPairCode && !pairingLocked && (isPairing || !!connections.activePair || pairCodeRequest.serverId === serverId));
   const connectedDeviceIds = $derived(new Set(connections.sessions.map((session) => session.deviceId)));
   const devices = $derived(devicesWithAccess(connections.pairedDevices));
   const deviceCount = $derived(showsPairedDevices ? devices.length : connections.sessions.length);
-  const shownCount = $derived(isShowingAllDevices ? deviceCount : Math.min(deviceCount, DEVICE_ROWS_SHOWN));
+  const shownCount = $derived(Math.min(deviceCount, deviceRowsLimit));
+  const hiddenCount = $derived(deviceCount - shownCount);
   const approvals = $derived(showsApprovals ? pairApprovalsStore.forHost(serverId)?.approvals ?? [] : []);
 
   $effect(() => {
@@ -103,8 +105,8 @@
   {/if}
   {#if deviceCount > DEVICE_ROWS_SHOWN}
     <div class="pt-2">
-      <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" aria-expanded={isShowingAllDevices} onclick={() => (isShowingAllDevices = !isShowingAllDevices)}>
-        {isShowingAllDevices ? "Show fewer" : `Show ${deviceCount - DEVICE_ROWS_SHOWN} more`}
+      <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={() => (deviceRowsLimit = hiddenCount > 0 ? shownCount + DEVICE_ROWS_STEP : DEVICE_ROWS_SHOWN)}>
+        {hiddenCount > DEVICE_ROWS_STEP ? `Show ${DEVICE_ROWS_STEP} more of ${hiddenCount}` : hiddenCount > 0 ? `Show ${hiddenCount} more` : "Show fewer"}
       </Button>
     </div>
   {/if}

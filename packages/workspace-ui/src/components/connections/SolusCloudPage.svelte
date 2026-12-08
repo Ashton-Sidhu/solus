@@ -9,7 +9,7 @@
   import { managedHostStateLabel } from "../servers/lib/managed-host";
   import { settingsSection } from "../settings/lib/settings-section-loaders";
   import { wordsMatch } from "../settings/lib/settings-search";
-  import { organizationSearchWords, policySearchWords, solusCloudSearchWords } from "../settings/lib/settings-search-data";
+  import { accountSearchWords, organizationSearchWords, policySearchWords, solusCloudSearchWords } from "../settings/lib/settings-search-data";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsSectionSkeleton from "../settings/SettingsSectionSkeleton.svelte";
@@ -19,10 +19,10 @@
   import * as Tooltip from "../ui/tooltip";
   import { connectionsNav } from "./connections-nav.svelte";
 
-  type CloudSection = "cloud" | "organization" | "policy";
+  type CloudSection = "account" | "cloud" | "organization" | "policy";
 
   let {
-    section = "cloud",
+    section = "account",
     serverId = null,
     searchQuery = "",
   }: {
@@ -39,6 +39,7 @@
   const activeSection = $derived.by((): CloudSection => {
     const requested: CloudSection = section === "organization" && !isSignedIn ? "cloud" : section;
     if (!searchQuery) return requested;
+    if (requested === "account" && !wordsMatch(searchQuery, accountSearchWords) && wordsMatch(searchQuery, solusCloudSearchWords)) return "cloud";
     if (requested === "cloud" && !wordsMatch(searchQuery, solusCloudSearchWords)) {
       if (isSignedIn && wordsMatch(searchQuery, organizationSearchWords)) return "organization";
       if (wordsMatch(searchQuery, policySearchWords)) return "policy";
@@ -67,7 +68,7 @@
   }
 
   function selectSection(next: string) {
-    if (next === "cloud" || next === "organization" || next === "policy") {
+    if (next === "account" || next === "cloud" || next === "organization" || next === "policy") {
       workspace.selectSettingsTab(next);
     }
   }
@@ -110,12 +111,23 @@
 
 <Tabs.Root value={activeSection} onValueChange={selectSection}>
   <Tabs.List variant="line" class="w-full justify-start gap-5 border-b border-border p-0 group-data-horizontal/tabs:h-auto">
-    <Tabs.Trigger value="cloud" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Cloud</Tabs.Trigger>
+    <Tabs.Trigger value="account" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Account</Tabs.Trigger>
+    <Tabs.Trigger value="cloud" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Cloud hosts</Tabs.Trigger>
     {#if isSignedIn}
       <Tabs.Trigger value="organization" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Organization</Tabs.Trigger>
     {/if}
     <Tabs.Trigger value="policy" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Policy</Tabs.Trigger>
   </Tabs.List>
+
+  <Tabs.Content value="account" class="mt-5 flex flex-col gap-5">
+    {#await settingsSection("account")}
+      {@render loading()}
+    {:then { default: SettingsTabAccount }}
+      <SettingsTabAccount {searchQuery} />
+    {:catch}
+      {@render loadError()}
+    {/await}
+  </Tabs.Content>
 
   <Tabs.Content value="cloud" class="mt-5 flex flex-col gap-5">
     {#if !isSignedIn}

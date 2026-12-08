@@ -2,10 +2,10 @@ import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contr
 import { MemoryByteLru } from './memory-byte-lru'
 import { utf8Length, type OfflineCache } from './offline-cache'
 
-const MAX_MEMORY_ENTRIES = 64
-const MAX_MEMORY_BYTES = 16 * 1024 * 1024
+const MAX_MEMORY_ENTRIES = 96
+const MAX_MEMORY_BYTES = 24 * 1024 * 1024
 const MAX_ENTRY_BYTES = 4 * 1024 * 1024
-export const SESSION_HISTORY_CACHE_WAIT_MS = 25
+export const SESSION_HISTORY_CACHE_WAIT_MS = 12
 
 export type HistoryCacheKeyRequest = Pick<
   SessionHistoryPageRequest,
@@ -122,6 +122,31 @@ export class SessionHistoryCache implements HostHistoryCache {
 
   async readKeys(serverId: string): Promise<void> {
     await this.storage?.readResponseKeys(serverId)
+  }
+
+  async hydrateMemory(
+    serverId: string,
+    requests: readonly HistoryCacheKeyRequest[],
+    limit = 20,
+    isCurrent: () => boolean = () => true,
+  ): Promise<void> {
+    if (!serverId || !this.storage || !requests.length) return
+    const activeScope = this.scope
+    await this.storage.readResponseKeys(serverId)
+    if (this.scope !== activeScope || !isCurrent()) return
+    let loaded = 0
+    for (const request of requests) {
+      if (loaded >= limit || this.scope !== activeScope || !isCurrent()) break
+      if (!isCacheableRequest(request)) continue
+      if (this.getSync(serverId, request)) {
+        loaded++
+        continue
+      }
+      if (this.storage.hasResponseKey(serverId, storageKey(activeScope, request)) !== true) continue
+      await this.read(serverId, request).catch(() => null)
+      loaded++
+      if (loaded % 2 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
   }
 
   cacheSource(serverId: string, request: HistoryCacheKeyRequest): CachedHistorySource | undefined {

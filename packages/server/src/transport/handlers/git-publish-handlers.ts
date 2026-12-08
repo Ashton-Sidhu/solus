@@ -60,7 +60,7 @@ export function registerGitPublishHandlers(server: SolusServer, deps: { sessionF
     if (!credential) throw new Error('Connect GitHub on this host before publishing.')
 
     const result = await publishRepositoryToGithub({
-      client: clientFor(credential),
+      client: await clientFor(credential),
       cwd,
       owner,
       name,

@@ -92,7 +92,7 @@ export class ProviderHistoryPages {
     this.pages.set(key, { revision, page: stored, bytes, rowsHash, hasInlineImages })
     noteCachedRowsDigest(page.messages, rowsHash, hasInlineImages)
     this.bytes += bytes
-    while (this.bytes > 16 * 1024 * 1024 || this.pages.size > 64) {
+    while (this.bytes > 32 * 1024 * 1024 || this.pages.size > 128) {
       const oldest = this.pages.entries().next().value!
       this.bytes -= oldest[1].bytes
       this.pages.delete(oldest[0])

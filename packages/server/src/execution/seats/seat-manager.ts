@@ -1,18 +1,20 @@
 import { privateProviderInstances } from './provider-instances'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, sep } from 'node:path'
+import { join, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import type { AgentId } from '@solus/contracts/types'
-import { HOST_LOGIN_SEAT, SEAT_PROVIDERS, SEAT_REQUIRED_CODE, seatProviderSchema, type Seat, type SeatChangedEvent, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
+import { HOST_LOGIN_SEAT, SEAT_PROVIDERS, SEAT_REQUIRED_CODE, seatLoginEndsSoon, seatProviderSchema, type Seat, type SeatChangedEvent, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
 import { parseUserKey, userKey, type UserId } from '@solus/contracts/user'
 import { createLogger } from '../../logger'
 import { solusDir } from '../../platform/paths'
 import { memberFolderFor, recordedMemberFolder } from '../../host/member-folders'
-import { hostClaudeDir, hostCodexHome, providerLoginConnected } from './seat-login'
+import { hostClaudeDir, hostCodexHome, providerLoginConnected, readClaudeLogin, type ClaudeLoginFacts, type ReadClaudeLogin } from './seat-login'
+import { cloudOrganizationId, hasManagedCompute } from '../../host/machine-kind'
+import { hostPolicies } from '../../host/policy/host-policy-store'
 import { AGENT_LABELS } from '@solus/contracts/types'
-import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_APP_DATA_DIR, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_TOKEN_FILE, antigravityAuthOf, antigravitySignedIn, antigravitySignInRecord, hostAntigravityProfile, type AntigravityAuth } from '../agents/acp/antigravity-auth'
+import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_APP_DATA_DIR, ANTIGRAVITY_OAUTH_TOKEN_FILE, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_TOKEN_FILE, antigravitySignedIn, antigravitySignInRecord, hostAntigravityProfile, type AntigravityAuth } from '../agents/acp/antigravity-auth'
 import { managedPath } from '../agents/acp/antigravity-turn-outcome'
 import { ANTIGRAVITY_BROWSER_MARKER } from './antigravity-enterprise-sign-in'
 import type { AntigravityCredential } from '@solus/contracts/seats'
@@ -113,7 +115,7 @@ const CREDENTIAL_FILES = {
   codex: [CODEX_AUTH_FILE],
   antigravity: [
     ANTIGRAVITY_TOKEN_FILE,
-    join(ANTIGRAVITY_APP_DATA_DIR, 'antigravity-oauth-token'),
+    ANTIGRAVITY_OAUTH_TOKEN_FILE,
     join(ANTIGRAVITY_APP_DATA_DIR, 'cache', 'acp-auth-state.json'),
     ANTIGRAVITY_SIGN_IN_FILE,
     ANTIGRAVITY_ADC_FILE,
@@ -150,12 +152,12 @@ export interface SeatStore {
   onChanged(listener: (event: SeatChangedEvent) => void): () => void
   list(seat: Seat): Promise<SeatStatus[]>
   status(seat: Seat, provider: SeatProvider): Promise<SeatStatus>
+  claudeLogin(seat: Seat): Promise<ClaudeLoginFacts | null>
   resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null>
   needsConnection(seat: Seat, provider: AgentId): Promise<boolean>
   connectedSeat(seat: Seat, provider: SeatProvider): TurnSeat | null
   homeFor(seat: Seat, provider: SeatProvider): string
   homePathOf(seat: Seat, provider: SeatProvider): string
-  antigravityKeyringHolder(): string | null
   shimBinDir(): string
   markConnecting(seat: Seat, provider: SeatProvider): Promise<SeatStatus>
   markConnected(seat: Seat, provider: SeatProvider, method: 'login' | 'token', antigravity?: AntigravityAuth): Promise<SeatStatus>
@@ -187,8 +189,15 @@ export interface SeatManagerDeps {
   hostAntigravityProfile?: string
   hostLoginConnected?: (provider: SeatProvider) => Promise<boolean>
   memberLoginConnected?: (provider: SeatProvider, home: string) => Promise<boolean>
+  readClaudeLogin?: ReadClaudeLogin
+  refusesClaudeToken?: () => boolean
+  organizationLaunchEnvironment?: (provider: SeatProvider) => readonly string[]
   now?: () => number
 }
+
+const ORGANIZATION_CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']
+
+const CLAUDE_LOGIN_READ_TTL_MS = 5 * 60_000
 
 export class SeatManager implements SeatStore {
   readonly seatsRoot: string
@@ -199,6 +208,9 @@ export class SeatManager implements SeatStore {
   private readonly memberLoginConnected: (provider: SeatProvider, home: string) => Promise<boolean>
   private readonly listeners = new Set<(event: SeatChangedEvent) => void>()
   private readonly rows = new Map<string, SeatRow | null>()
+  private readonly claudeLogins = new Map<string, { readAt: number; facts: Promise<ClaudeLoginFacts | null> }>()
+  private readonly claudeLoginNotes = new Map<string, string>()
+  private organizationCredentialNote = ''
   constructor(private readonly deps: SeatManagerDeps) {
     deps.db.exec(SCHEMA)
     allowEverySeatProvider(deps.db)
@@ -208,7 +220,11 @@ export class SeatManager implements SeatStore {
     this.hostClaudeDir = deps.hostClaudeDir ?? hostClaudeDir()
     this.hostCodexHome = deps.hostCodexHome ?? hostCodexHome()
     this.hostAntigravityProfile = deps.hostAntigravityProfile ?? hostAntigravityProfile()
-    this.hostLoginConnected = deps.hostLoginConnected ?? ((provider) => providerLoginConnected(provider, null))
+    this.hostLoginConnected = deps.hostLoginConnected ?? (async (provider) => {
+      if (provider !== 'claude-code') return providerLoginConnected(provider, null)
+      const facts = await this.claudeLogin(HOST_LOGIN_SEAT)
+      return facts ? facts.loggedIn : providerLoginConnected(provider, null)
+    })
     this.memberLoginConnected = deps.memberLoginConnected ?? providerLoginConnected
   }
 
@@ -223,6 +239,9 @@ export class SeatManager implements SeatStore {
   }
 
   async status(seat: Seat, provider: SeatProvider): Promise<SeatStatus> {
+    if (seat.kind === 'user' && this.organizationProvidesCredential(provider)) {
+      return { provider, state: 'connected', usageCapable: false, providedByOrganization: true }
+    }
     if (seat.kind === 'user') {
       this.forgetLostSignIn(seat, provider)
       await this.adoptPresentLogin(seat, provider)
@@ -231,26 +250,91 @@ export class SeatManager implements SeatStore {
     const row = this.row(seat, provider)
     if (!row) {
       if (isHostLogin) {
-        return { provider, state: await this.hostLoginConnected(provider) ? 'connected' : 'none', method: 'login', usageCapable: true, hostLogin: true }
+        const hostStatus: SeatStatus = { provider, state: await this.hostLoginConnected(provider) ? 'connected' : 'none', method: 'login', usageCapable: true, hostLogin: true }
+        return this.withLoginFacts(seat, hostStatus)
       }
-      return { provider, state: 'none', usageCapable: false }
+      return this.withLoginFacts(seat, { provider, state: 'none', usageCapable: false })
     }
     const status: SeatStatus = {
       provider,
       state: row.state,
-      usageCapable: row.state === 'connected' && (isHostLogin || provider !== 'antigravity' || antigravityBillsByKey(this.homePathOf(seat, provider))) && !(provider === 'claude-code' && row.method === 'token'),
+      usageCapable: row.state === 'connected' && !(provider === 'claude-code' && row.method === 'token'),
     }
     if (row.method) status.method = row.method
     if (row.connected_at !== null) status.connectedAt = row.connected_at
     if (row.error) status.error = row.error
     if (isHostLogin) status.hostLogin = true
+    return this.withLoginFacts(seat, status)
+  }
+
+  claudeLogin(seat: Seat): Promise<ClaudeLoginFacts | null> {
+    const home = seat.kind === 'host-login' ? null : this.homeFor(seat, 'claude-code')
+    const key = home ?? ''
+    const cached = this.claudeLogins.get(key)
+    if (cached && this.now() - cached.readAt < CLAUDE_LOGIN_READ_TTL_MS) return cached.facts
+    const facts = (this.deps.readClaudeLogin ?? readClaudeLogin)(home).catch(() => null).then((read) => {
+      this.noteClaudeLogin(seat, key, read)
+      return read
+    })
+    this.claudeLogins.set(key, { readAt: this.now(), facts })
+    return facts
+  }
+
+  private noteClaudeLogin(seat: Seat, key: string, facts: ClaudeLoginFacts | null): void {
+    const note = this.claudeLoginNote(seat, facts)
+    if (note === (this.claudeLoginNotes.get(key) ?? '')) return
+    if (note) this.claudeLoginNotes.set(key, note)
+    else this.claudeLoginNotes.delete(key)
+    if (note === 'missing') {
+      log.warn('seat_login_missing', { seat: seatKey(seat), provider: 'claude-code' })
+    } else if (note && facts?.loginEndsAt !== undefined) {
+      log.info('seat_login_ends_soon', { seat: seatKey(seat), provider: 'claude-code', loginEndsAt: facts.loginEndsAt, endsInHours: Math.round((facts.loginEndsAt - this.now()) / 3_600_000) })
+    }
+  }
+
+  private claudeLoginNote(seat: Seat, facts: ClaudeLoginFacts | null): string {
+    if (!facts) return ''
+    const row = seat.kind === 'user' ? this.row(seat, 'claude-code') : null
+    if (!facts.loggedIn && row?.state === 'connected' && row.method === 'login') return 'missing'
+    if (seatLoginEndsSoon({ state: 'connected', loginEndsAt: facts.loginEndsAt }, this.now())) return `ends-soon:${facts.loginEndsAt}`
+    return ''
+  }
+
+  private async withLoginFacts(seat: Seat, status: SeatStatus): Promise<SeatStatus> {
+    if (status.provider !== 'claude-code') return status
+    if (status.state !== 'connected' || status.method === 'token') {
+      if (this.refusesClaudeToken()) status.acceptsToken = false
+      return status
+    }
+    const facts = await this.claudeLogin(seat)
+    if (facts?.loginEndsAt !== undefined) status.loginEndsAt = facts.loginEndsAt
     return status
+  }
+
+  private organizationProvidesCredential(provider: SeatProvider): boolean {
+    if (provider !== 'claude-code') return false
+    const names = this.deps.organizationLaunchEnvironment?.(provider) ?? organizationLaunchEnvironment(provider)
+    const credentials = names.filter((name) => ORGANIZATION_CLAUDE_CREDENTIALS.includes(name))
+    const note = credentials.join(',')
+    if (note !== this.organizationCredentialNote) {
+      this.organizationCredentialNote = note
+      log.info('seat_organization_credential', { provider, provided: credentials.length > 0, names: credentials })
+    }
+    return credentials.length > 0
+  }
+
+  private refusesClaudeToken(): boolean {
+    return (this.deps.refusesClaudeToken ?? hasManagedCompute)()
+  }
+
+  private forgetClaudeLogin(seat: Seat, provider: SeatProvider): void {
+    if (provider === 'claude-code') this.claudeLogins.delete(seat.kind === 'host-login' ? '' : this.homeFor(seat, provider))
   }
 
   async resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null> {
     if (!isSeatProvider(provider)) return null
     if (seat.kind === 'host-login') return this.connectedSeat(seat, provider)
-    if (hasPrivateRuntime(provider)) {
+    if (hasPrivateRuntime(provider) || this.organizationProvidesCredential(provider)) {
       return { seat, provider, home: this.homeFor(seat, provider), launch: await identityFor(seat).launchOptions() }
     }
     this.forgetLostSignIn(seat, provider)
@@ -268,7 +352,7 @@ export class SeatManager implements SeatStore {
   }
 
   async needsConnection(seat: Seat, provider: AgentId): Promise<boolean> {
-    if (!isSeatProvider(provider) || seat.kind === 'host-login' || hasPrivateRuntime(provider)) return false
+    if (!isSeatProvider(provider) || seat.kind === 'host-login' || hasPrivateRuntime(provider) || this.organizationProvidesCredential(provider)) return false
     return (await this.status(seat, provider)).state !== 'connected'
   }
 
@@ -303,28 +387,6 @@ export class SeatManager implements SeatStore {
     return seat.kind === 'host-login' ? this.hostHomeFor(provider) : join(this.seatsRoot, SEAT_FOLDERS[provider], this.folderOf(seat))
   }
 
-  antigravityKeyringHolder(): string | null {
-    try {
-      return keyringHolderSchema.parse(JSON.parse(readFileSync(this.keyringHolderFile(), 'utf8'))).seat
-    } catch {
-      return null
-    }
-  }
-
-  private recordKeyringHolder(seat: Seat): void {
-    const file = this.keyringHolderFile()
-    try {
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-      writeFileSync(file, JSON.stringify({ seat: seatKey(seat), at: this.now() }), { mode: 0o600 })
-    } catch (error) {
-      log.warn('antigravity_keyring_holder_write_failed', { error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-
-  private keyringHolderFile(): string {
-    return join(this.seatsRoot, SEAT_FOLDERS.antigravity, ANTIGRAVITY_KEYRING_HOLDER_FILE)
-  }
-
   shimBinDir(): string {
     this.ensureShims()
     return join(this.seatsRoot, 'bin')
@@ -340,8 +402,8 @@ export class SeatManager implements SeatStore {
     if (provider === 'antigravity' && antigravity) {
       const user = processUserOf(seat)
       applyMemberFiles(user, [{ kind: 'write', path: join(this.homeFor(seat, provider), ANTIGRAVITY_SIGN_IN_FILE), content: antigravitySignInRecord(antigravity), mode: user ? 0o640 : 0o600 }])
-      if (!user && (antigravity.method === 'oauth-personal' || antigravity.method === 'oauth-business')) this.recordKeyringHolder(seat)
     }
+    this.forgetClaudeLogin(seat, provider)
     if (seat.kind === 'host-login' && method === 'login') {
       this.deleteRow(seat, provider)
     } else {
@@ -375,6 +437,10 @@ export class SeatManager implements SeatStore {
       return this.markConnected(seat, provider, 'token', auth)
     }
     let file: MemberFileChange
+    if (provider === 'claude-code' && this.refusesClaudeToken()) {
+      log.warn('seat_token_refused', { seat: seatKey(seat), provider, reason: 'managed-compute' })
+      throw new Error('This cloud machine does not keep Claude tokens. Sign in with your Claude account instead.')
+    }
     if (provider === 'claude-code') {
       file = { kind: 'write', path: join(home, CLAUDE_TOKEN_FILE), content: `${token.trim()}\n`, mode: 0o600 }
     } else {
@@ -392,6 +458,7 @@ export class SeatManager implements SeatStore {
     const files = seat.kind === 'host-login' && provider !== 'antigravity' ? [CLAUDE_TOKEN_FILE] : credentialFiles(provider)
     const owned = user ? files.map((file) => join(home, file)) : seatOwnedFiles(home, files)
     applyMemberFiles(user, owned.map((path) => ({ kind: 'remove', path })))
+    this.forgetClaudeLogin(seat, provider)
     this.deleteRow(seat, provider)
     log.info('seat_disconnected', { seat: seatKey(seat), provider })
     return this.announce(seat, provider)
@@ -613,7 +680,7 @@ export function ensureSeatShims(seatsRoot: string): string {
   ensureDir(bin, mode)
   for (const name of ['open', 'xdg-open']) {
     const path = join(bin, name)
-    if (!existsSync(path)) writeFileSync(path, '#!/bin/sh\n# Solus seat shim: a relayed login must not open a browser on the host.\nexit 1\n', { mode })
+    if (readFileOrNull(path) !== OPEN_SHIM) writeFileSync(path, OPEN_SHIM, { mode })
     chmodSync(path, mode)
   }
   const browser = join(bin, ANTIGRAVITY_BROWSER_HELPER)
@@ -623,6 +690,16 @@ export function ensureSeatShims(seatsRoot: string): string {
 }
 
 export const ANTIGRAVITY_BROWSER_HELPER = 'solus-agy-browser'
+
+function organizationLaunchEnvironment(provider: SeatProvider): readonly string[] {
+  const organizationId = cloudOrganizationId()
+  if (!organizationId) return []
+  return hostPolicies().forWork(organizationId).launch(provider).pin?.environment?.map((variable) => variable.name) ?? []
+}
+
+export const BROWSER_LINK_FILE_VARIABLE = 'SOLUS_BROWSER_LINK_FILE'
+
+const OPEN_SHIM = `#!/bin/sh\nif [ -n "$${BROWSER_LINK_FILE_VARIABLE}" ]; then printf '%s\\n' "$1" > "$${BROWSER_LINK_FILE_VARIABLE}" 2>/dev/null; fi\nexit 1\n`
 
 function ensureDir(path: string, mode: number): void {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode })
@@ -640,14 +717,6 @@ function ensureLink(linkPath: string, target: string): void {
   }
   symlinkSync(target, linkPath, 'dir')
 }
-
-function antigravityBillsByKey(profile: string): boolean {
-  const method = antigravityAuthOf(profile).method
-  return method === 'gemini-api-key' || method === 'agent-platform'
-}
-
-const ANTIGRAVITY_KEYRING_HOLDER_FILE = '.keyring-holder.json'
-const keyringHolderSchema = z.object({ seat: z.string().min(1), at: z.number() })
 
 function readFileOrNull(path: string): string | null {
   try {

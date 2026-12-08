@@ -1,5 +1,6 @@
 import { isSessionWorktreeSetup } from "@solus/contracts/setup-card";
 import { compactionDividerText } from "@solus/contracts/context-compaction";
+import { BROWSER_COMPLETION_STATUS, browserCompletionTitle } from "@solus/client-core/browser-completion";
 import { hostNoticeKind, watchNotification } from "@solus/client-core/host-notice";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import { sessionSubagent, type AgentFeedContext } from "./session-subagent";
@@ -357,23 +358,37 @@ export function conversationFeed(
       status: streaming ? ("running" as const) : ("completed" as const),
       messageId: MessageId.make(key),
     };
+    const browserTitle = item.kind === "assistant" ? browserCompletionTitle(item.text) : null;
     const row: ThreadFeedSourceRow = {
       hostTime: createdAt,
       hostBackgroundCommand: item.kind === "user" ? item.backgroundCommand : undefined,
       ...(item.kind === "assistant" && item.forkPointId && { hostForkPointId: item.forkPointId }),
       ...(item.kind === "assistant" && item.replyHtmlLayout && { replyHtmlLayout: item.replyHtmlLayout }),
+      ...(item.kind === "assistant" && item.replyImageSizes && { replyImageSizes: item.replyImageSizes }),
       sourceItemId: base.id,
       sourceThreadId: ThreadId.make(item.sourceSessionId ?? id),
       position: 0,
       visibility: "local",
       item:
-        item.kind === "assistant"
-          ? { ...base, ...(saved?.type === "assistant_message" ? saved : { type: "assistant_message" as const, text: item.text, streaming }) }
-          : {
+        browserTitle
+          ? {
               ...base,
-              ...projectedUserBody(item),
-              attachments: messageAttachments(item.sourceSessionId ?? id, key, item.attachments, resolveImagePath),
-            },
+              type: "notification",
+              source: { kind: "system" },
+              status: "completed",
+              completedAt: createdAt ? time : null,
+              outcome: "completed",
+              summary: browserTitle,
+              detail: BROWSER_COMPLETION_STATUS,
+              toolSurface: "browser",
+            }
+          : item.kind === "assistant"
+            ? { ...base, ...(saved?.type === "assistant_message" ? saved : { type: "assistant_message" as const, text: item.text, streaming }) }
+            : {
+                ...base,
+                ...projectedUserBody(item),
+                attachments: messageAttachments(item.sourceSessionId ?? id, key, item.attachments, resolveImagePath),
+              },
     };
     if (item.kind === "user" && !item.sender && row.item?.type === "user_message") {
       const monitor = (saved?.type === "user_message" && saved.notification) || watchNotification(item.text, item.via);

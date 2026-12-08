@@ -9,7 +9,7 @@ import {
   formatUsagePercent,
   groupUsageWindowsByModelGroup,
   paceLabel,
-  unreachableHostsMessage,
+  unreachableHostsNotice,
   unsupportedAccountOf,
   usageUnsupportedMessage,
   type UsageAccountEntry,
@@ -88,6 +88,7 @@ export function MobileCallout({
   onAction,
   actionDisabled = false,
   actions,
+  hasInteractiveContent = false,
   children,
 }: {
   readonly kind: "info" | "note" | "warning" | "caution";
@@ -96,6 +97,7 @@ export function MobileCallout({
   readonly onAction?: () => void;
   readonly actionDisabled?: boolean;
   readonly actions?: React.ReactNode;
+  readonly hasInteractiveContent?: boolean;
   readonly children: React.ReactNode;
 }) {
   const { themeAppearance } = useAppearancePreferences();
@@ -106,7 +108,7 @@ export function MobileCallout({
 
   return (
     <View
-      accessible={!actions}
+      accessible={!actions && !hasInteractiveContent}
       accessibilityRole={isAlert ? "alert" : "text"}
       accessibilityLiveRegion={isAlert ? "polite" : "none"}
       className="flex-row gap-2.5 rounded-xl border py-3 pr-3.5 pl-3"
@@ -647,7 +649,7 @@ function UnsupportedHarnessBlock({
           className="h-2 rounded-full border border-dashed border-border-subtle bg-subtle/50"
         />
         <Text className="text-xs text-foreground-muted">
-          {usageUnsupportedMessage(group.provider)}
+          {usageUnsupportedMessage(account)}
         </Text>
         {showHosts && account.hosts.length > 0 ? (
           <Text className="text-xs text-foreground-tertiary">
@@ -804,77 +806,82 @@ export function UsageNotices({
     return null;
   }
 
+  const unreachableNotice = unreachableHostsNotice(rawOverview.unreachableHosts);
+  const hasHostProblem =
+    rawOverview.failedHosts.length > 0 ||
+    rawOverview.unreachableHosts.length > 0 ||
+    rawOverview.staleHosts.length > 0;
+  const needsRetry = hasHostProblem || nonMeteredAccounts.some((account) => account.status === "unavailable");
+
   return (
-    <View className="gap-2 pt-4">
-      {rawOverview.unreachableHosts.length > 0 ? (
-        <MobileCallout
-          kind="warning"
-          actionLabel="Retry"
-          actionDisabled={refreshing}
-          onAction={onRefresh}
-        >
-          <Text className="text-xs text-foreground-muted">
-            {unreachableHostsMessage(rawOverview.unreachableHosts)}
-          </Text>
-        </MobileCallout>
-      ) : null}
+    <View className="pt-4">
+      <MobileCallout
+        kind={needsRetry ? "warning" : "note"}
+        actionLabel={needsRetry ? "Retry" : undefined}
+        actionDisabled={refreshing}
+        onAction={needsRetry ? onRefresh : undefined}
+        hasInteractiveContent={nonMeteredAccounts.length > 0}
+      >
+        {rawOverview.unreachableHosts.length > 0 ? (
+          <NoticeBullet>
+            <Text className="font-t3-medium text-foreground">{unreachableNotice.hosts}</Text>{" "}
+            {unreachableNotice.detail}
+          </NoticeBullet>
+        ) : null}
 
-      {rawOverview.failedHosts.map((failure) => (
-        <MobileCallout
-          key={failure.serverId}
-          kind="warning"
-          actionLabel="Retry"
-          actionDisabled={refreshing}
-          onAction={onRefresh}
-        >
-          <Text className="text-xs text-foreground-muted">
-            <Text className="font-t3-medium text-foreground">{failure.label}: </Text>
+        {rawOverview.failedHosts.map((failure) => (
+          <NoticeBullet key={failure.serverId}>
+            <Text className="font-t3-medium text-foreground">{failure.label}:</Text>{" "}
             {failure.message}
-          </Text>
-        </MobileCallout>
-      ))}
+          </NoticeBullet>
+        ))}
 
-      {rawOverview.staleHosts.length > 0 ? (
-        <MobileCallout
-          kind="warning"
-          actionLabel="Retry"
-          actionDisabled={refreshing}
-          onAction={onRefresh}
-        >
-          <Text className="text-xs text-foreground-muted">
-            {rawOverview.staleHosts.join(", ")} could not refresh limits. Showing last known values.
-          </Text>
-        </MobileCallout>
-      ) : null}
+        {rawOverview.staleHosts.length > 0 ? (
+          <NoticeBullet>
+            <Text className="font-t3-medium text-foreground">{rawOverview.staleHosts.join(", ")}</Text>{" "}
+            could not refresh limits. Showing last known values.
+          </NoticeBullet>
+        ) : null}
 
-      {nonMeteredAccounts.map((account) => {
-        const hostSuffix =
-          showHosts && account.hosts.length > 0
-            ? ` on ${account.hosts.map((host) => host.label).join(", ")}`
-            : "";
-        const statusText =
-          account.status === "api"
-            ? "uses metered API billing."
-            : account.status === "signed_out"
-              ? "is signed out."
-              : "could not read subscription limits.";
-        return (
-          <MobileCallout
-            key={account.key}
-            kind={account.status === "unavailable" ? "warning" : "note"}
-            actionLabel="Details"
-            onAction={() => onSelectAccount(account)}
-          >
-            <Text className="text-xs text-foreground-muted">
-              <Text className="font-t3-medium text-foreground">
-                {account.displayName}
-                {hostSuffix}
-              </Text>{" "}
-              {statusText}
-            </Text>
-          </MobileCallout>
-        );
-      })}
+        {nonMeteredAccounts.map((account) => {
+          const hostSuffix =
+            showHosts && account.hosts.length > 0
+              ? ` on ${account.hosts.map((host) => host.label).join(", ")}`
+              : "";
+          const statusText =
+            account.status === "api"
+              ? "uses metered API billing."
+              : account.status === "signed_out"
+                ? "is signed out."
+                : "could not read subscription limits.";
+          return (
+            <Pressable
+              key={account.key}
+              accessibilityRole="button"
+              accessibilityHint="Opens account details"
+              onPress={() => onSelectAccount(account)}
+              className="active:opacity-60"
+            >
+              <NoticeBullet>
+                <Text className="font-t3-medium text-foreground">
+                  {account.displayName}
+                  {hostSuffix}
+                </Text>{" "}
+                {statusText}
+              </NoticeBullet>
+            </Pressable>
+          );
+        })}
+      </MobileCallout>
+    </View>
+  );
+}
+
+function NoticeBullet({ children }: { readonly children: React.ReactNode }) {
+  return (
+    <View className="flex-row gap-1.5">
+      <Text className="text-xs text-foreground-muted">•</Text>
+      <Text className="min-w-0 flex-1 text-xs text-foreground-muted">{children}</Text>
     </View>
   );
 }

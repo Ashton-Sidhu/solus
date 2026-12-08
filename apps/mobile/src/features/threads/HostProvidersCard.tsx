@@ -104,7 +104,7 @@ export function HostProvidersCard(props: {
             </Text>
           ) : phase.kind === "idle" || phase.kind === "starting" ? (
             <Button
-              label={phase.kind === "starting" ? "Opening the sign-in page…" : "Sign in"}
+              label={phase.kind === "starting" ? "Opening the sign-in page…" : provider === "codex" ? "Sign in with ChatGPT" : "Sign in"}
               disabled={props.responding || phase.kind === "starting"}
               onPress={() => void startSignIn()}
               tone="primary"

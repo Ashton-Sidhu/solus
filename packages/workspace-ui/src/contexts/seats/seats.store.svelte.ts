@@ -5,6 +5,8 @@ import { localApi } from '@solus/client-core/local-api'
 import { seatProviderSchema, type AntigravityBrowserSignIn, type AntigravityCredential, type SeatConnectStartResult, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
 import { AGENT_LABELS, type AgentId } from '@solus/contracts/types'
 import { sharesStore } from '../sharing/shares.store.svelte'
+import { isLoopbackHostname } from '@solus/contracts/integration-types'
+import { hosts } from '../hosts/hosts.svelte'
 import { toasts } from '../../lib/toasts'
 import { seatNeeded } from './seat-need'
 import { agentProfileStore } from './agent-profile.store.svelte'
@@ -48,6 +50,13 @@ class SeatsStore {
 
   statusFor(serverId: string, provider: SeatProvider): SeatStatus | undefined {
     return this.seats.get(serverId)?.find((seat) => seat.provider === provider)
+  }
+
+  browserOnHost(serverId: string): boolean {
+    const device = hosts.device
+    const target = serverConnections.resolveId(serverId)
+    if (device) return device.id === target
+    return isLoopbackHostname(globalThis.location.hostname) && serverConnections.deviceHostId() === target
   }
 
   verificationFor(serverId: string, provider: SeatProvider): SeatConnectStartResult | undefined {
@@ -126,11 +135,11 @@ class SeatsStore {
     }
   }
 
-  async connect(serverId: string, provider: SeatProvider, antigravity?: AntigravityBrowserSignIn): Promise<void> {
+  async connect(serverId: string, provider: SeatProvider, antigravity?: AntigravityBrowserSignIn, browserOnHost = this.browserOnHost(serverId)): Promise<void> {
     const key = seatKey(serverId, provider)
     await this.run(key, async () => {
       this.errors.delete(key)
-      const verification = await serverConnections.apiFor(serverId).seatConnectStart(antigravity ? { provider, antigravity } : { provider })
+      const verification = await serverConnections.apiFor(serverId).seatConnectStart(antigravity ? { provider, antigravity } : browserOnHost ? { provider, browserOnHost } : { provider })
       this.verifications.set(key, verification)
       await this.load(serverId)
       void localApi.openExternal(verification.verificationUrl)

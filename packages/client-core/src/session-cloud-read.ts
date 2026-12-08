@@ -92,20 +92,33 @@ export function sessionCloudReadView(input: SessionCloudReadViewInput): SessionC
   return { kind: 'ready' }
 }
 
+export type SessionCloudPageRequest = Pick<
+  SessionHistoryPageRequest,
+  'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems'
+> & { turnLimit?: number }
+
+export function cloudHistoryPageRequest(request: SessionCloudPageRequest): SessionHistoryPageRequest {
+  const isFirstPage = !request.before && !request.throughEntryId && !request.find
+  const fullRequest: SessionHistoryPageRequest = {
+    ...request,
+    turnLimit: request.turnLimit ?? INITIAL_HISTORY_TURNS,
+    deferArtifactHtml: true,
+  }
+  if (isFirstPage) fullRequest.knownHistoryBlocks = []
+  return fullRequest
+}
+
 export async function readSessionCloudPage(
   api: Pick<HostApi, 'loadSessionPage'>,
-  request: Pick<SessionHistoryPageRequest, 'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems'>,
-  cached?: { reader: Pick<SessionHistoryReader, 'open'>; serverId: string },
+  request: SessionCloudPageRequest,
+  cached?: { reader: Pick<SessionHistoryReader, 'open'> & Partial<Pick<SessionHistoryReader, 'consumeOrLoad'>>; serverId: string },
 ): Promise<SessionHistoryPage> {
   try {
-    const fullRequest: SessionHistoryPageRequest = {
-      ...request,
-      turnLimit: INITIAL_HISTORY_TURNS,
-      deferArtifactHtml: true,
-      ...(!request.before && !request.throughEntryId && !request.find && { knownHistoryBlocks: [] }),
-    }
+    const fullRequest = cloudHistoryPageRequest(request)
     if (cached && !request.before && !request.throughEntryId && !request.find) {
-      return await cached.reader.open(api, cached.serverId, fullRequest)
+      return cached.reader.consumeOrLoad
+        ? await cached.reader.consumeOrLoad(api, cached.serverId, fullRequest)
+        : await cached.reader.open(api, cached.serverId, fullRequest)
     }
     return await api.loadSessionPage(fullRequest)
   } catch (error) {

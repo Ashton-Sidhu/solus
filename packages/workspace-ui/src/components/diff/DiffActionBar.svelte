@@ -148,7 +148,7 @@
 
 <div
   class={collapsed
-    ? "absolute bottom-2.5 left-4 z-20"
+    ? "absolute right-4 bottom-2.5 z-20"
     : "shrink-0 px-4 pt-2.5 pb-2.5"}
   style:background={collapsed ? "transparent" : "var(--solus-container-bg)"}
 >

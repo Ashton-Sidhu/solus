@@ -131,6 +131,25 @@ the **Sign in** card in a conversation do it too.
   never copies it to another machine. Each machine needs its own sign-in.
 - A member signs in to their own seat. A turn runs only on the seat of the
   person who sent it.
+- A machine that Solus operates does not keep a pasted Claude token. Members
+  sign in with their Claude account.
+
+### Claude Code from the organization
+
+An organization can give Claude Code to all members on its cloud machine:
+
+- **Organization API key.** Pin `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`,
+  or Bedrock, Vertex, or Foundry) in the launch environment of Claude Code in
+  the organization policy. Members then need no seat. Their seat shows "Your
+  organization provides this agent on this machine". Codex does not use this
+  rule.
+- **Admin Console organizations.** Set
+  `sessions.limits.providers.claudeAdminConsoleOrganizations` to one or more
+  Anthropic organization UUIDs. The machine writes them as
+  `allowedAdminConsoleOrgUUIDs` in
+  `/etc/claude-code/managed-settings.d/50-solus-organization.json`. Claude Code
+  then accepts only an Admin Console login of those organizations. API keys
+  still work. Remove the field to remove the file.
 
 The reasons are in `plans/provider-terms-compliance.md`.
 

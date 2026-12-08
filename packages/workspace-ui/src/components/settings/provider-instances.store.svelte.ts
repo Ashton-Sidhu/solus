@@ -21,7 +21,11 @@ export class ProviderInstancesStore {
   watch(serverId: string): () => void {
     const client = this.client(serverId)
     void client.load()
-    const stopEvents = this.connections.eventsFor(serverId).subscribe('provider-instances.changed', () => { void client.load() })
+    const stopEvents = this.connections.eventsFor(serverId).subscribe('provider-instances.changed', () => {
+      void client.load()
+      const pending = client.current().verification
+      if (pending) void client.inspect(pending.instanceId)
+    })
     const stopConnection = this.connections.onReadinessChange((changed, readiness) => {
       if (changed !== serverId) return
       if (readiness === 'ready') void client.load()

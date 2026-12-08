@@ -1,4 +1,4 @@
-import { PostHog } from 'posthog-node'
+import type { PostHog } from 'posthog-node'
 import { getInstallationId } from './admission/auth'
 import { getHostConfig } from './host/settings'
 import { createLogger } from './logger'
@@ -8,44 +8,51 @@ import { TELEMETRY_SHUTDOWN_TIMEOUT_MS } from './execution/observability/telemet
 const log = createLogger('main', 'analytics')
 
 let client: PostHog | null = null
+let clientPromise: Promise<PostHog | null> | null = null
 
-function getClient(): PostHog | null {
+function getClient(): Promise<PostHog | null> {
   const apiKey = process.env.SOLUS_POSTHOG_KEY
-  if (!apiKey) return null
-
-  if (!client) {
-    client = new PostHog(apiKey, {
+  if (!apiKey) return Promise.resolve(null)
+  if (client) return Promise.resolve(client)
+  clientPromise ??= import('posthog-node').then(({ PostHog: PostHogClient }) => {
+    client = new PostHogClient(apiKey, {
       host: 'https://us.i.posthog.com',
       flushAt: 5,
       flushInterval: 5_000,
     })
     log.info('analytics_initialized', {})
-  }
-
-  return client
+    return client
+  }).catch((error) => {
+    clientPromise = null
+    log.warn('analytics_init_failed', { error: error instanceof Error ? error.message : String(error) })
+    return null
+  })
+  return clientPromise
 }
 
 export function captureServerEvent<E extends keyof ServerEventMap>(event: E, props: ServerEventMap[E]): void {
   if (!process.env.SOLUS_POSTHOG_KEY) return
   if (!getHostConfig().config.analyticsEnabled) return
 
-  const posthog = getClient()
-  if (!posthog) return
-
-  posthog.capture({
-    distinctId: getInstallationId(),
-    event,
-    properties: props,
+  const distinctId = getInstallationId()
+  void getClient().then((posthog) => {
+    if (!posthog) return
+    posthog.capture({
+      distinctId,
+      event,
+      properties: props,
+    })
   })
 }
 
 export async function shutdownAnalytics(): Promise<void> {
-  if (!client) return
+  const active = client ?? (clientPromise ? await clientPromise : null)
+  if (!active) return
 
   let timeout: ReturnType<typeof setTimeout> | null = null
   try {
     await Promise.race([
-      client.shutdown(),
+      active.shutdown(),
       new Promise<void>((resolve) => {
         timeout = setTimeout(resolve, TELEMETRY_SHUTDOWN_TIMEOUT_MS)
       }),

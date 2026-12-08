@@ -226,6 +226,11 @@ export class WorkPolicy {
     return next ?? values
   }
 
+  claudeAdminConsoleOrganizations(): readonly string[] | null {
+    if (this.refusal) return null
+    return this.limit('providers')?.value.claudeAdminConsoleOrganizations ?? null
+  }
+
   syncsAllInsights(): boolean | null {
     return this.limit('insights')?.value.syncAll ?? null
   }

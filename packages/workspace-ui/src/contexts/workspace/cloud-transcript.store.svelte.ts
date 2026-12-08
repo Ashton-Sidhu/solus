@@ -1,12 +1,13 @@
 import { SvelteMap } from 'svelte/reactivity'
-import type { AgentId, Message, Session } from '@solus/contracts/types'
-import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { AgentId, Session } from '@solus/contracts/types'
+import type { HistoryFindRequest, SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { isSolusApiId, solusApiId } from '@solus/contracts/uplink'
 import type { SessionCloudHead, SessionHostTurns } from '@solus/client-core/session-heads'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { INITIAL_HISTORY_TURNS, sameHistoryPage, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import { sessionHistoryReader } from '@solus/client-core/session-history-page'
+import type { SessionLoadTarget } from '@solus/client-core/session-loader'
 import {
   readSessionCloudPage,
   sessionCloudReadSource,
@@ -24,7 +25,7 @@ import { serversStore } from '../connections/servers.store.svelte'
 import { recordHomeOf, RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
 import { sessionListStore } from './session-list.store.svelte'
 import { runDirectoryName } from './run-location'
-import { loadSessionTranscript } from './session-transcript'
+import type { SessionLoader } from './session-loader'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
 export interface CloudTurn {
@@ -57,12 +58,6 @@ export function copyApiServerFor(factsServerId: string | null, homeServerId: str
   return homeServerId && isSolusApiId(homeServerId) ? homeServerId : readyApiServerId()
 }
 
-export interface CloudTranscriptPage {
-  messages: Message[]
-  before?: string | null
-  pendingMessages?: WireSessionLoadMessage[]
-}
-
 export interface CloudTranscriptDeps {
   sessionFor(tabId: string): Session | undefined
   apiServerFor(session: Pick<Session, 'id' | 'organizationId'>): string | null
@@ -70,12 +65,11 @@ export interface CloudTranscriptDeps {
   hostTurnsFor(sessionId: string): SessionHostTurns
   isCloudSyncOn(session: Session): boolean | undefined
   savesSessionsToCloud(session: Pick<Session, 'organizationId'>): boolean
-  readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string; find?: HistoryFindRequest; replyLayout?: boolean }): Promise<SessionHistoryPage>
-  cachedPage?(apiServerId: string, request: { sessionId: string; provider: AgentId }): SessionHistoryPage | null
+  readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string; find?: HistoryFindRequest; replyLayout?: boolean; turnLimit?: number }): Promise<SessionHistoryPage>
   readDiff(apiServerId: string, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   watchRows(apiServerId: string, sessionId: string, onNewerRows: () => void): () => void
-  materialize(tabId: string, session: Session, apiServerId: string, page: SessionHistoryPage): Promise<CloudTranscriptPage>
-  rebuildAgentConversations(session: Session): void
+  displayCwdOf(session: Session): string
+  sessionLoader: Pick<SessionLoader, 'load'>
 }
 
 export interface CloudTranscriptState {
@@ -85,22 +79,8 @@ export interface CloudTranscriptState {
 
 export class CloudTranscriptStore {
   private readonly copies = new SvelteMap<string, CloudTranscript>()
-  private readonly prefetching = new Set<string>()
 
   constructor(private readonly deps: CloudTranscriptDeps) {}
-
-  prefetchListed(listed: { sessionId: string; organizationId?: string; provider?: AgentId }): void {
-    if (this.copies.has(listed.sessionId) || this.prefetching.has(listed.sessionId)) return
-    const target = { id: listed.sessionId, organizationId: listed.organizationId ?? null }
-    if (!this.deps.savesSessionsToCloud(target)) return
-    const apiServerId = this.deps.apiServerFor(target)
-    if (!apiServerId) return
-    const provider = listed.provider ?? 'claude-code'
-    this.prefetching.add(listed.sessionId)
-    void this.deps.readPage(apiServerId, { sessionId: listed.sessionId, provider })
-      .catch(() => null)
-      .finally(() => { this.prefetching.delete(listed.sessionId) })
-  }
 
   shows(sessionId: string): boolean {
     return this.copies.has(sessionId)
@@ -150,53 +130,50 @@ export class CloudTranscriptStore {
     if (!this.deps.savesSessionsToCloud(session)) return
     const apiServerId = this.deps.apiServerFor(session)
     if (!apiServerId) return
+    const target: SessionLoadTarget = {
+      sessionId: session.id,
+      serverId: apiServerId,
+      source: 'cloud',
+      provider: session.run.provider ?? 'claude-code',
+    }
     const copy = new CloudTranscript(apiServerId)
     this.copies.set(session.id, copy)
     copy.stopWatch = this.deps.watchRows(apiServerId, session.id, () => { copy.hasNewerRows = true })
-    const isStale = () => this.copies.get(session.id) !== copy || this.deps.sessionFor(tabId) !== session
-    const cached = await this.seedCached(tabId, session, copy, apiServerId, isStale)
-    if (isStale()) return
+    const isCurrent = () => this.copies.get(session.id) === copy && this.deps.sessionFor(tabId) === session
+    let paintedCache = false
+    const markReady = (active: Session, page: SessionHistoryPage) => {
+      copy.notePage(page)
+      copy.newestRowAt = active.messages.at(-1)?.timestamp ?? 0
+      copy.status = 'ready'
+    }
     try {
-      const page = await this.readPage(session, copy, undefined)
-      if (isStale() || (cached && sameHistoryPage(cached, page))) return
-      const transcript = await this.deps.materialize(tabId, session, apiServerId, page)
-      if (isStale()) return
-      if (!cached && session.messages.length > 0) { this.release(session.id); return }
-      this.applyTranscript(session, copy, transcript)
+      await this.deps.sessionLoader.load({
+        tabId,
+        target,
+        displayCwd: this.deps.displayCwdOf(session),
+        allowCold: true,
+        isCurrent,
+        onSeeded: (active, cached) => {
+          paintedCache = true
+          markReady(active, cached)
+        },
+        onPageLoaded: (page) => {
+          if (isCurrent()) copy.notePage(page)
+        },
+        onApplied: (active, page) => {
+          if (!paintedCache && active.messages.length > 0 && copy.status === 'loading') {
+            markReady(active, page)
+            return
+          }
+          markReady(active, page)
+        },
+      })
     } catch (error) {
-      if (isStale() || cached) return
+      if (!isCurrent() || paintedCache) return
       console.warn('[Solus] The cloud copy of the session did not load.', error)
       copy.failure = error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null }
       copy.status = 'error'
     }
-  }
-
-  private async seedCached(
-    tabId: string,
-    session: Session,
-    copy: CloudTranscript,
-    apiServerId: string,
-    isStale: () => boolean,
-  ): Promise<SessionHistoryPage | null> {
-    const provider = session.run.provider ?? 'claude-code'
-    const cached = this.deps.cachedPage?.(apiServerId, { sessionId: session.id, provider }) ?? null
-    if (!cached || cached.messages.length === 0) return null
-    copy.notePage(cached)
-    const seeded = await this.deps.materialize(tabId, session, apiServerId, cached)
-    if (isStale()) return null
-    if (session.messages.length > 0) { this.release(session.id); return null }
-    this.applyTranscript(session, copy, seeded)
-    return cached
-  }
-
-  private applyTranscript(session: Session, copy: CloudTranscript, transcript: CloudTranscriptPage): void {
-    session.messages.splice(0, session.messages.length, ...transcript.messages)
-    session.historyCursor = transcript.before ?? null
-    session.historyPendingMessages = transcript.pendingMessages
-    session.historyTruncated = session.historyCursor !== null
-    this.deps.rebuildAgentConversations(session)
-    copy.newestRowAt = session.messages.at(-1)?.timestamp ?? 0
-    copy.status = 'ready'
   }
 
   async reload(tabId: string): Promise<void> {
@@ -244,8 +221,8 @@ export class CloudTranscriptStore {
     }
   }
 
-  private async readPage(session: Session, copy: CloudTranscript, before: string | undefined): Promise<SessionHistoryPage> {
-    const page = await this.deps.readPage(copy.apiServerId, { sessionId: session.id, provider: session.run.provider ?? 'claude-code', before })
+  private async readPage(session: Session, copy: CloudTranscript, before: string | undefined, turnLimit?: number): Promise<SessionHistoryPage> {
+    const page = await this.deps.readPage(copy.apiServerId, { sessionId: session.id, provider: session.run.provider ?? 'claude-code', before, turnLimit })
     if (this.copies.get(session.id) === copy) copy.notePage(page)
     return page
   }
@@ -266,12 +243,6 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
       const { organizationId } = session
       return !organizationId || organizationId === LOCAL_ORGANIZATION_ID || readsSessionsFromSolusApi(organizationId, serversStore)
     },
-    cachedPage: (apiServerId, request) => sessionHistoryReader.cache.getSync(apiServerId, {
-      sessionId: request.sessionId,
-      provider: request.provider,
-      turnLimit: INITIAL_HISTORY_TURNS,
-      deferArtifactHtml: true,
-    }),
     readPage: (apiServerId, request) => readSessionCloudPage(
       serverConnections.apiFor(apiServerId), request, { reader: sessionHistoryReader, serverId: apiServerId },
     ),
@@ -279,15 +250,8 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
     watchRows: (apiServerId, sessionId, onNewerRows) => serverConnections.eventsFor(apiServerId).subscribe('session.transcriptChanged', (event) => {
       if (event.sessionId === sessionId) onNewerRows()
     }),
-    materialize: (tabId, session, apiServerId, page) => {
-      const folder = runDirectoryName(session.run)
-      return loadSessionTranscript(workspace, {
-        sessionId: session.id, loadPath: folder, displayCwd: folder,
-        provider: session.run.provider ?? workspace.settings.activeAgent,
-        ctx: workspace.ctxFor(tabId), turnLimit: INITIAL_HISTORY_TURNS, history: Promise.resolve(page), serverId: apiServerId,
-      })
-    },
-    rebuildAgentConversations: (session) => workspace.eventReducer.rebuildAgentConversations(session),
+    displayCwdOf: (session) => runDirectoryName(session.run),
+    sessionLoader: workspace.sessionLoader,
   }
 }
 

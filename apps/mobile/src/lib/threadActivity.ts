@@ -165,6 +165,7 @@ export interface ThreadFeedMessage {
   readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
   readonly hostForkPointId?: string;
   readonly replyHtmlLayout?: import("@solus/contracts/session-history").ReplyHtmlLayout[];
+  readonly replyImageSizes?: import("@solus/contracts/session-history").ReplyImageSize[];
   readonly backgroundCommand?: BackgroundCommandWake;
 }
 
@@ -2595,6 +2596,7 @@ export type ThreadFeedSourceRow =
       readonly hostTime?: string;
       readonly hostForkPointId?: string;
       readonly replyHtmlLayout?: import("@solus/contracts/session-history").ReplyHtmlLayout[];
+      readonly replyImageSizes?: import("@solus/contracts/session-history").ReplyImageSize[];
       readonly hostBackgroundCommand?: BackgroundCommandWake;
       readonly hostTool?: { readonly renderResult?: () => import("react").ReactNode; readonly hasDetail: boolean; readonly load?: () => Promise<OrchestrationV2TurnItem> };
     })
@@ -2845,6 +2847,7 @@ export function buildThreadFeed(
           ...(row.hostTime === undefined && { projectedItem: row }),
           ...(row.hostForkPointId && { hostForkPointId: row.hostForkPointId }),
           ...(row.replyHtmlLayout && { replyHtmlLayout: row.replyHtmlLayout }),
+          ...(row.replyImageSizes && { replyImageSizes: row.replyImageSizes }),
           backgroundCommand: row.hostBackgroundCommand,
         },
       };

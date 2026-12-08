@@ -16,16 +16,15 @@ import { toasts } from '../../lib/toasts'
 import { makeSession, makeTab } from './session.factories'
 import { worktreeProjectRoot, gitCheckoutFromState, isSolusWorktreePath, sessionProjectRoot } from '@solus/contracts/types'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
-import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
-import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
-import { canReusePaintedPage, seedCachedSessionTranscript, type SeededHistoryBox } from './session-open-cache'
-import { loadSessionTranscript, readTranscriptDependencies } from './session-transcript'
+import type { SessionLoadTarget } from '@solus/client-core/session-loader'
+import type { SessionPrefetchLife } from './session-loader'
 import { fitTranscriptToWatch } from './running-turn-fit'
 import { measureOpenStep } from '../../lib/mount-timing'
 import { track } from '../../lib/analytics'
 import { requestInputFocus } from '../../lib/inputFocus'
 import { guessTaskProject } from '../../lib/task-project'
 import { serverConnections } from '@solus/client-core/server-connections'
+import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { readSessionMeta } from '@solus/client-core/session-meta'
 import { ownedTaskId } from './session-draft.svelte'
 import { type GitRefreshResult } from '../git/session-environment.store.svelte'
@@ -73,6 +72,7 @@ type SessionOpeningWorkspace = Pick<WorkspaceContext,
   | 'runFor'
   | 'selectTab'
   | 'serverIdFor'
+  | 'sessionLoader'
   | 'sessionFor'
   | 'sessions'
   | 'setActiveTab'
@@ -96,25 +96,6 @@ function machineOf(listed: ListedSession): string | null {
 
 
 type FirstPageFacts = Pick<SessionMeta, 'sessionId' | 'serverId' | 'provider' | 'projectPath' | 'cwd'>
-
-export interface OpeningPrefetchLife {
-  maxAgeMs: number
-  isCurrent?: () => boolean
-}
-
-const MAX_PREFETCHED_DESCRIPTIONS = 16
-
-function descriptionKey(serverId: string, sessionId: string): string {
-  return `${serverId}\u0000${sessionId}`
-}
-
-interface PrefetchedDescription {
-  serverId: string
-  sessionId: string
-  expiresAt: number
-  isCurrent?: () => boolean
-  result: Promise<SessionDescription>
-}
 
 interface Opening {
   meta: SessionMeta
@@ -174,9 +155,11 @@ function adoptRecordCodebase(session: Session | undefined, meta: SessionMeta): v
   if (session) session.run.location = chooseCodebase(session.run.location, meta.codebaseId ?? null)
 }
 
+const COLD_OPEN_GRACE_MS = 40
+
 export class SessionOpening {
   private taskOpenCount = 0
-  private prefetchedDescriptions = new Map<string, PrefetchedDescription>()
+  private foregroundOpenToken = 0
 
   constructor(private readonly workspace: SessionOpeningWorkspace) {}
 
@@ -327,81 +310,19 @@ export class SessionOpening {
     requestInputFocus()
   }
 
-  private firstPageRequest(meta: FirstPageFacts): SessionHistoryPageRequest & { projectPath: string } {
+  private targetFor(meta: FirstPageFacts): SessionLoadTarget {
     const defaultDir = meta.cwd || hosts.get(meta.serverId)?.machineInfo?.homePath || '~'
     return {
       sessionId: meta.sessionId,
-      projectPath: meta.projectPath || defaultDir,
+      serverId: meta.serverId ?? '',
+      source: 'host',
       provider: meta.provider ?? this.workspace.settings.activeAgent,
-      turnLimit: INITIAL_HISTORY_TURNS,
-      deferArtifactHtml: true,
-      replyLayout: true,
-      knownHistoryBlocks: [],
+      projectPath: meta.projectPath || defaultDir,
     }
   }
 
-  prefetchOpening(meta: FirstPageFacts, life: OpeningPrefetchLife = { maxAgeMs: 30_000 }): void {
-    const { serverId } = meta
-    if (!serverId || !hosts.hasExecution(serverId)) return
-    const request = this.firstPageRequest(meta)
-    if (findOpenTabForSession(meta.sessionId, this.workspace.tabs, this.workspace.sessions.byId,
-      this.workspace.tabOrder, request.provider, serverId)) return
-    const api = serverConnections.apiFor(serverId)
-    void sessionHistoryReader.prefetch(api, serverId, request, {
-      maxAgeMs: life.maxAgeMs,
-      isCurrent: life.isCurrent,
-    })
-      .then((page) => {
-        const dependencies = readTranscriptDependencies(this.workspace, page.messages, serverId)
-        void dependencies.automations.catch(() => null)
-        void dependencies.artifactFileBodies.catch(() => null)
-      })
-      .catch(() => null)
-    if (this.servesDescription(serverId, meta.sessionId)) return
-    const result = api.describeSession(meta.sessionId)
-    result.catch(() => {})
-    const key = descriptionKey(serverId, meta.sessionId)
-    this.prefetchedDescriptions.delete(key)
-    this.prefetchedDescriptions.set(key, { serverId, sessionId: meta.sessionId, expiresAt: Date.now() + life.maxAgeMs, isCurrent: life.isCurrent, result })
-    while (this.prefetchedDescriptions.size > MAX_PREFETCHED_DESCRIPTIONS) {
-      const oldest = this.prefetchedDescriptions.keys().next().value
-      if (oldest === undefined) break
-      this.prefetchedDescriptions.delete(oldest)
-    }
-  }
-
-  private seedCachedTranscript(
-    tabId: string,
-    serverId: string,
-    request: SessionHistoryPageRequest & { projectPath: string },
-    workingDirectory: string,
-    meta: SessionMeta,
-  ): SeededHistoryBox {
-    if (meta.status === 'running' || meta.status === 'connecting') return { page: null }
-    const targetSession = this.workspace.sessionFor(tabId)
-    if (!targetSession) return { page: null }
-    return seedCachedSessionTranscript({
-      workspace: this.workspace,
-      tabId,
-      serverId,
-      request,
-      displayCwd: workingDirectory,
-      targetSession,
-      requireLoadingHistory: true,
-      applyMessages: (session, messages) => { session.messages.splice(0, session.messages.length, ...messages) },
-    })
-  }
-
-  private servesDescription(serverId: string, sessionId: string): boolean {
-    const held = this.prefetchedDescriptions.get(descriptionKey(serverId, sessionId))
-    return !!held && held.expiresAt > Date.now() && (held.isCurrent?.() ?? true)
-  }
-
-  private describe(serverId: string, sessionId: string): Promise<SessionDescription> {
-    const key = descriptionKey(serverId, sessionId)
-    const held = this.servesDescription(serverId, sessionId) ? this.prefetchedDescriptions.get(key)!.result : null
-    this.prefetchedDescriptions.delete(key)
-    return held ?? serverConnections.apiFor(serverId).describeSession(sessionId)
+  prefetchOpening(meta: FirstPageFacts, life?: SessionPrefetchLife): void {
+    this.workspace.sessionLoader.prefetch(this.targetFor(meta), life)
   }
 
   async resumeSession(
@@ -415,12 +336,15 @@ export class SessionOpening {
   ): Promise<string> {
     const openedAt = performance.now()
     if (!meta.serverId) throw new Error(`Session ${meta.sessionId} names no host`)
-    sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
-    if (!hosts.hasExecution(meta.serverId)) return this.openFromRecordHome(meta.sessionId, meta.serverId)
+    if (!hosts.hasExecution(meta.serverId)) {
+      sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
+      return this.openFromRecordHome(meta.sessionId, meta.serverId)
+    }
     const selectedServerId = meta.serverId
     const resumedSessionId = meta.sessionId
     const background = opts?.background ?? false
     const intoTabId = opts?.intoTabId
+    const openToken = !background && !intoTabId ? ++this.foregroundOpenToken : 0
     if (!intoTabId) {
       if (opts?.stillWanted?.() === false) return ''
       const earlyProvider = meta.provider ?? this.workspace.settings.activeAgent
@@ -433,6 +357,7 @@ export class SessionOpening {
         selectedServerId,
       )
       if (openTabId) {
+        sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
         const openSession = this.workspace.sessionFor(openTabId)
         if (openSession && !openSession.parentSessionId && opts?.parentSessionId) openSession.parentSessionId = opts.parentSessionId
         if (!background) {
@@ -442,50 +367,52 @@ export class SessionOpening {
         return openTabId
       }
     }
-    const wasPrefetched = !intoTabId && this.servesDescription(selectedServerId, resumedSessionId)
-    let combinedHistory: Promise<SessionHistoryPage> | null = null
-    let combinedDescription: SessionDescription | undefined
-    let combinedWatch: WatchSessionResult | undefined
-    const usesCombinedOpen = !opts?.intoTabId && !wasPrefetched
-    let describing: Promise<SessionDescription>
+    let openingDescription: SessionDescription | undefined
+    let resumedWatch: WatchSessionResult | undefined
     const descriptionStartedAt = performance.now()
-    if (usesCombinedOpen) {
-      const api = serverConnections.apiFor(selectedServerId)
-      const combinedRequest = this.firstPageRequest(meta)
-      this.workspace.eventReducer.holdEvents(resumedSessionId)
-      combinedHistory = sessionHistoryReader.open(
-        api,
-        selectedServerId,
-        { ...combinedRequest, openSession: true },
-        {
-          resume: {
-            onOpened: (opened) => {
-              combinedDescription = opened.openingDescription
-              combinedWatch = opened.resumedWatch
-            },
-          },
-        },
-      )
-      combinedHistory.catch(() => {})
-      describing = combinedHistory
-        .then(() => {
-          measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
-          return combinedDescription ?? { lineage: null, meta: null }
-        })
-    } else {
-      describing = this.describe(selectedServerId, resumedSessionId).then((description) => {
-        measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
-        return description
-      })
-    }
+    this.workspace.eventReducer.holdEvents(resumedSessionId)
+    const initialTarget = this.targetFor(meta)
+    const opened = this.workspace.sessionLoader.fetchPage(initialTarget, {
+      allowCold: !intoTabId,
+      openSession: true,
+      onOpened: (reply) => {
+        openingDescription = reply.openingDescription
+        resumedWatch = reply.resumedWatch
+      },
+    })
+    const history = opened.page
+    let historySettled = false
+    const historyDone = history.then(() => { historySettled = true }, () => { historySettled = true })
+    const describing = history.then(() => {
+      measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
+      return openingDescription ?? { lineage: null, meta: null }
+    })
     describing.catch(() => {})
+    const initialRequest = this.workspace.sessionLoader.requestFor(initialTarget, { turnLimit: opened.request.turnLimit })
+    const hasSyncCache = !intoTabId && meta.status !== 'running' && meta.status !== 'connecting'
+      && !!sessionHistoryCache.getSync(selectedServerId, initialRequest)
+    if (!background && !intoTabId && !hasSyncCache) {
+      await Promise.race([
+        historyDone,
+        new Promise<void>((resolve) => setTimeout(resolve, COLD_OPEN_GRACE_MS)),
+      ])
+      if (opts?.stillWanted?.() === false || (openToken !== 0 && openToken !== this.foregroundOpenToken)) {
+        this.workspace.eventReducer.releaseEvents(resumedSessionId)
+        return ''
+      }
+    }
     const isGuessed = !opts?.intoTabId
     const guessedFrom = meta
-    const opening = isGuessed ? guessedOpening(meta) : describedOpening(meta, await describing)
+    const opening = isGuessed
+      ? guessedOpening(meta)
+      : await describing.then((description) => describedOpening(meta, description)).catch((error: unknown) => {
+        this.workspace.eventReducer.releaseEvents(resumedSessionId)
+        throw error
+      })
     meta = opening.meta
     const { handoff, activeProviderSessionId } = opening
-    if (opts?.stillWanted?.() === false) {
-      if (usesCombinedOpen) this.workspace.eventReducer.releaseEvents(resumedSessionId)
+    if (opts?.stillWanted?.() === false || (openToken !== 0 && openToken !== this.foregroundOpenToken)) {
+      this.workspace.eventReducer.releaseEvents(resumedSessionId)
       return ''
     }
     const provider = meta.provider ?? this.workspace.settings.activeAgent
@@ -500,16 +427,19 @@ export class SessionOpening {
         meta.serverId,
       )
       if (openTabId) {
+        sessionListStore.markOpened({ serverId: selectedServerId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
         if (!background) {
           if (openTabId === this.workspace.activeTabId) {
             this.workspace.revealConversation()
           } else this.workspace.selectTab(openTabId, 'click')
         }
+        this.workspace.eventReducer.releaseEvents(resumedSessionId)
         return openTabId
       }
     }
     let { defaultDir, workingDirectory } = openingFolders(meta)
-    const firstPage = this.firstPageRequest({ ...meta, provider })
+    const loadTarget = this.targetFor({ ...meta, provider })
+    const firstPage = this.workspace.sessionLoader.requestFor(loadTarget, { turnLimit: opened.request.turnLimit })
     const title = sessionTitleOf(meta)
 
     const hadActiveTab = !!this.workspace.activeTab
@@ -521,40 +451,41 @@ export class SessionOpening {
       && targetSession.status !== 'connecting' && targetSession.status !== 'running'
       && targetSession.messages.length === 0
     if (intoTabId && !canTakeOver) {
+      this.workspace.eventReducer.releaseEvents(resumedSessionId)
       throw new Error('A session can only resume into an empty, idle tab')
     }
     const shouldCreateNewTab = !intoTabId && (background || !canTakeOver)
+    const shouldActivateNewTab = shouldCreateNewTab && (!background || !hadActiveTab)
+    const deferActivationUntilLoaded = shouldActivateNewTab && historySettled
+    const createTabStart = shouldCreateNewTab ? performance.now() : 0
     if (shouldCreateNewTab) {
-      const shouldActivate = !background || !hadActiveTab
-      const createTabStart = performance.now()
       tabId = await this.workspace.createTab(workingDirectory, {
-        activate: shouldActivate,
+        activate: false,
+        focusInput: false,
+        sessionId: resumedSessionId,
+        codebaseId: meta.codebaseId ?? null,
         gitContext: null,
         gitInitialization: 'skip',
         skipPluginCommands: true,
         worktreeRequested: false,
         serverId: meta.serverId,
         thread,
+        initialSession: {
+          threadProvider: provider,
+          agentSessionId: activeProviderSessionId,
+          handoffPending: !!handoff && !activeProviderSessionId,
+          readOnlyReason: null,
+          loadingHistory: true,
+          title,
+          titleCustom: !!meta.customTitle,
+          startedBy: meta.startedBy,
+          parentSessionId: parentSessionIdOf(meta) ?? opts?.parentSessionId,
+          organizationId: meta.organizationId ?? null,
+        },
       })
-      measureOpenStep('createTab', createTabStart)
       const session = this.workspace.sessionFor(tabId)
       const tab = this.workspace.tabs[tabId]
       if (!session || !tab) throw new Error('The resumed session tab was not created')
-      session.threadProvider = provider
-      session.agentSessionId = activeProviderSessionId
-      session.handoffPending = !!handoff && !activeProviderSessionId
-      session.readOnlyReason = null
-      session.loadingHistory = true
-      session.title = title
-      session.titleCustom = !!meta.customTitle
-      session.startedBy = meta.startedBy
-      session.parentSessionId = parentSessionIdOf(meta) ?? opts?.parentSessionId
-      session.organizationId = meta.organizationId ?? null
-      if (shouldActivate) {
-        if (this.workspace.settings.activeAgent !== provider) {
-          this.workspace.config.followActiveSessionAgent(provider)
-        }
-      }
     } else {
       const session = targetSession!
       session.threadProvider = provider
@@ -571,21 +502,45 @@ export class SessionOpening {
       session.startedBy = meta.startedBy
       session.parentSessionId = parentSessionIdOf(meta) ?? opts?.parentSessionId
       session.organizationId = meta.organizationId ?? null
-
-      if (!background && !intoTabId) {
-        this.workspace.setActiveTab(targetTab!.id)
-        if (this.workspace.settings.activeAgent !== provider) {
-          this.workspace.config.followActiveSessionAgent(provider)
-        }
-      }
+      this.workspace.adoptSessionId(tabId, resumedSessionId)
+      adoptRecordCodebase(this.workspace.sessionFor(tabId), meta)
     }
-    this.workspace.adoptSessionId(tabId, resumedSessionId)
-    adoptRecordCodebase(this.workspace.sessionFor(tabId), meta)
-    const seeded = !intoTabId
-      ? this.seedCachedTranscript(tabId, selectedServerId, firstPage, workingDirectory, meta)
+    const activeTargetSession = this.workspace.sessionFor(tabId)
+    const canSeed = !intoTabId && !deferActivationUntilLoaded && meta.status !== 'running' && meta.status !== 'connecting' && !!activeTargetSession
+    const seeded = canSeed
+      ? this.workspace.sessionLoader.seedCached({
+          tabId,
+          target: loadTarget,
+          request: firstPage,
+          displayCwd: workingDirectory,
+          targetSession: activeTargetSession,
+          requireLoadingHistory: true,
+        })
       : { page: null }
     if (seeded.page) measureOpenStep('cachedTranscriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
-    if (!background && !intoTabId) this.workspace.revealConversation()
+    let tabActivated = false
+    const activateTabNow = (activeProvider: SessionMeta['provider'] = provider) => {
+      if (tabActivated) return
+      tabActivated = true
+      sessionListStore.markOpened({ serverId: selectedServerId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
+      if (shouldActivateNewTab) {
+        if (activeProvider && this.workspace.settings.activeAgent !== activeProvider) {
+          this.workspace.config.followActiveSessionAgent(activeProvider)
+        }
+        this.workspace.setActiveTab(tabId)
+        this.workspace.revealConversation()
+        measureOpenStep('createTab', createTabStart)
+      } else if (shouldCreateNewTab) {
+        measureOpenStep('createTab', createTabStart)
+      } else if (!background && !intoTabId) {
+        this.workspace.setActiveTab(targetTab!.id)
+        if (activeProvider && this.workspace.settings.activeAgent !== activeProvider) {
+          this.workspace.config.followActiveSessionAgent(activeProvider)
+        }
+        this.workspace.revealConversation()
+      }
+    }
+    if (!deferActivationUntilLoaded) activateTabNow(provider)
     sessionListStore.noteSessionMeta(selectedServerId, meta)
     if (meta.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, meta.execution)
     this.workspace.runHosts.opened(tabId)
@@ -593,12 +548,9 @@ export class SessionOpening {
       void this.workspace.lifecycle.refreshTurnSnapshots(resumedSessionId)
     }
 
-    if (!usesCombinedOpen) this.workspace.eventReducer.holdEvents(resumedSessionId)
     let watchedTurn: number | undefined
-    const watchPromise = combinedHistory
-      ? combinedHistory.then(() => combinedWatch ?? { runtime: null })
-      : this.workspace.apiFor(tabId).watchSession({ sessionId: resumedSessionId, attachRuntime: true })
-    const runtimeAttach = watchPromise
+    const runtimeAttach = history
+      .then(() => resumedWatch ?? { runtime: null })
       .then(
         (watched) => {
           watchedTurn = watched.runningTurnStartedAt
@@ -621,8 +573,6 @@ export class SessionOpening {
 
     try {
       const api = this.workspace.apiFor(tabId)
-      const history = combinedHistory ?? sessionHistoryReader.consumeOrLoad(api, selectedServerId, firstPage)
-      history.catch(() => {})
       void this.workspace.issuesStore.ensureSessionBinding(resumedSessionId, projectHome(this.workspace.runFor(tabId))?.serverId).catch(() => null)
       let threadProvider = provider
       if (isGuessed) {
@@ -639,7 +589,7 @@ export class SessionOpening {
         if (describedSession) {
           const thread = { provider: threadProvider, model: described.meta.model, reasoningEffort: described.meta.reasoningEffort }
           applyDescribedOpening(describedSession, described, workingDirectory, this.workspace.config.threadRunFor(thread, describedSession.run))
-          if (!background && this.workspace.settings.activeAgent !== threadProvider) {
+          if (!background && tabActivated && this.workspace.settings.activeAgent !== threadProvider) {
             this.workspace.config.followActiveSessionAgent(threadProvider)
           }
         }
@@ -648,28 +598,29 @@ export class SessionOpening {
         ? api.gitIdentity(defaultDir).catch(() => null)
         : Promise.resolve(null)
       const taskFolderPending = isTaskFolderPath(defaultDir) ? api.taskFolderOf(defaultDir).catch(() => null) : Promise.resolve(null)
-      const transcriptArgs = { sessionId: resumedSessionId, loadPath: firstPage.projectPath, displayCwd: workingDirectory,
-        provider: threadProvider, ctx: this.workspace.ctxFor(tabId), turnLimit: INITIAL_HISTORY_TURNS }
-      const transcript = await loadSessionTranscript(this.workspace, { ...transcriptArgs, history })
+      const loadPath = firstPage.projectPath ?? workingDirectory
+      const transcriptArgs = { sessionId: resumedSessionId, loadPath, displayCwd: workingDirectory,
+        provider: threadProvider, ctx: this.workspace.ctxFor(tabId), turnLimit: firstPage.turnLimit }
       const loadedPage = await history
       const pageTurn = loadedPage.runningTurnStartedAt
       const earlyAttachFailure = pageTurn === undefined ? undefined : await runtimeAttach
+      const applied = await this.workspace.sessionLoader.applyLoadedPage({
+        tabId,
+        target: { ...loadTarget, provider: threadProvider },
+        request: { ...firstPage, provider: threadProvider },
+        displayCwd: workingDirectory,
+        loadedPage,
+        seeded,
+        isCurrent: () => currentResumeTarget() !== null,
+      })
 
       const session = currentResumeTarget()
-      if (session) {
-        const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage, pageTurn)
-        if (!alreadyPaintedSame) {
-          session.messages.splice(0, session.messages.length, ...transcript.messages)
-          this.workspace.eventReducer.rebuildAgentConversations(session)
-        }
+      if (session && applied) {
+        if (!tabActivated) activateTabNow(threadProvider)
         if (earlyAttachFailure !== undefined && watchedTurn === pageTurn) this.workspace.eventReducer.releaseEvents(resumedSessionId)
-        session.progress = transcript.progress
-        session.historyTruncated = transcript.truncated
-        session.historyCursor = transcript.before
-        session.historyPendingMessages = transcript.pendingMessages
-        session.loadingHistory = false
         measureOpenStep('transcriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
-        if (transcript.endsInRefusedLogin) this.workspace.offerSignInAgain(session.id, session)
+        if (applied.endsInRefusedLogin) this.workspace.offerSignInAgain(session.id, session)
+        const { planIds } = applied
 
         void (async () => {
           const [identity, taskFolder] = await Promise.all([identityPending, taskFolderPending])
@@ -694,7 +645,7 @@ export class SessionOpening {
           }
 
           void this.workspace.lifecycle.refreshPluginCommands(workingDirectory, tabId)
-          await Promise.all(transcript.planIds.map((planId) => this.workspace.planStore.hydrateAnnotations(planId)))
+          await Promise.all(planIds.map((planId) => this.workspace.planStore.hydrateAnnotations(planId)))
 
           if (environmentRefresh) await environmentRefresh
           if (worktreePath && gitContext && currentResumeTarget()) {
@@ -712,7 +663,7 @@ export class SessionOpening {
       if (session) session.loadingHistory = false
     }
 
-    if (intoTabId) requestInputFocus({ tabId })
+    if (!background) requestInputFocus({ tabId })
     track('session_resumed', {})
     return tabId
   }

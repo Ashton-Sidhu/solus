@@ -99,12 +99,12 @@ export class ProviderInstancesClient {
       if (this.inspections.get(instanceId) === request) this.publish({ error: error instanceof Error ? error.message : 'Could not read provider status.' })
     }
   }
-  async signIn(instanceId: string): Promise<void> {
+  async signIn(instanceId: string, browserOnHost = false): Promise<void> {
     if (this.view.action) return
     const scopeGeneration = this.scopeGeneration
     this.publish({ action: instanceId, error: '' })
     try {
-      const result = await this.api().providerInstanceSignIn({ instanceId })
+      const result = await this.api().providerInstanceSignIn(browserOnHost ? { instanceId, browserOnHost } : { instanceId })
       if (scopeGeneration !== this.scopeGeneration) return
       this.publish({ verification: { instanceId, result } })
       await this.inspect(instanceId)

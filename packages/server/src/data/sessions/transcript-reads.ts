@@ -188,6 +188,8 @@ export async function transcriptRowTimestamp(scope: RecordScope, sessionId: stri
 }
 
 const PAGE_SCAN_ROWS = 500
+const INITIAL_SCAN_MIN_ROWS = 80
+const INITIAL_SCAN_ROWS_PER_TURN = 24
 
 export async function readTranscriptPage(scope: RecordScope, sessionId: string, turnLimit: number, before?: string): Promise<SessionHistoryPage> {
   const db = getDatabase()
@@ -195,29 +197,36 @@ export async function readTranscriptPage(scope: RecordScope, sessionId: string, 
   let bound = before === undefined ? undefined : positionOf(before)
   let turns = 0
   let bytes = 0
+  let batchLimit = Math.min(PAGE_SCAN_ROWS, Math.max(INITIAL_SCAN_MIN_ROWS, turnLimit * INITIAL_SCAN_ROWS_PER_TURN))
   for (;;) {
     const olderThan = bound === undefined ? sql`` : sql`AND position < ${bound}`
     const rows = rowSchema.array().parse(await db.all(sql`
       SELECT position, message FROM ${sessionTranscripts}
       WHERE ${scopeClause(scope)} AND session_id = ${sessionId} ${olderThan}
-      ORDER BY position DESC LIMIT ${PAGE_SCAN_ROWS}
+      ORDER BY position DESC LIMIT ${batchLimit}
     `))
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index]!
       const message = messageOf(sessionId, row.message)
       messages.push(message)
       bytes += Buffer.byteLength(row.message)
       const pageEnds = startsHistoryTurn(message)
         && (++turns >= turnLimit || historyPageIsFull(messages.length, bytes))
       if (pageEnds || historyPageMustCut(messages.length, bytes)) {
-        const older = await db.all(sql`
-          SELECT position FROM ${sessionTranscripts}
-          WHERE ${scopeClause(scope)} AND session_id = ${sessionId} AND position < ${row.position}
-          LIMIT 1
-        `)
-        return { messages: messages.reverse(), before: older.length > 0 ? String(row.position) : null }
+        let hasOlder = index + 1 < rows.length
+        if (!hasOlder && rows.length === batchLimit) {
+          const older = await db.all(sql`
+            SELECT position FROM ${sessionTranscripts}
+            WHERE ${scopeClause(scope)} AND session_id = ${sessionId} AND position < ${row.position}
+            LIMIT 1
+          `)
+          hasOlder = older.length > 0
+        }
+        return { messages: messages.reverse(), before: hasOlder ? String(row.position) : null }
       }
     }
-    if (rows.length < PAGE_SCAN_ROWS) return { messages: messages.reverse(), before: null }
-    bound = rows[rows.length - 1].position
+    if (rows.length < batchLimit) return { messages: messages.reverse(), before: null }
+    bound = rows[rows.length - 1]!.position
+    batchLimit = PAGE_SCAN_ROWS
   }
 }

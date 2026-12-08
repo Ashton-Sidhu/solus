@@ -15,7 +15,6 @@ import { DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES } from '@solus/contracts/upli
 import { generateMachineName } from '@solus/contracts/machine-name'
 import { cloudHostStartSteps, defaultSize, machineStepProgress, offersCloudMachine, newCloudHostRequest, reachability, usableHostGroups, type HostStartStep } from './lib/cloud-compute'
 import {
-  defaultCheckedProjects,
   footerFor,
   isAlreadyDone,
   nextOpenStep,
@@ -49,7 +48,6 @@ class OnboardingStore {
 
   readonly checkedProjects = new SvelteSet<string>()
   otherFolders = $state<string[]>([])
-  private hasSeededProjects = false
   readonly folded = new SvelteSet<OnboardingStep>()
 
   isAddingComputer = $state(false)
@@ -125,6 +123,11 @@ class OnboardingStore {
 
   get readyAgents(): number {
     return SETUP_PROVIDERS.filter(({ id }) => this.isAgentReady(id)).length
+  }
+
+  get canSignInAgent(): boolean {
+    if (this.agentsWait) return false
+    return !(this.setup.readinessError && !this.setup.readiness)
   }
 
   get pendingAgent(): string | null {
@@ -210,6 +213,7 @@ class OnboardingStore {
       signedIn: accountStore.isSignedIn,
       readyAgents: this.readyAgents,
       pendingAgent: this.pendingAgent,
+      canSignInAgent: this.canSignInAgent,
       checkedProjects: this.checkedProjects.size,
       landingProject: landing ? folderName(landing) : null,
       isAddingComputer: this.isAddingComputer,
@@ -244,7 +248,6 @@ class OnboardingStore {
     this.showsIntro = false
     this.checkedProjects.clear()
     this.otherFolders = []
-    this.hasSeededProjects = false
     if (this.flow === 'desktop') accountStore.start()
     if (this.flow === 'host') void pageHostStore.startPairing()
     const reopenedAt = this.flow === 'cloud' ? cloud.reopenedAt : null
@@ -415,7 +418,6 @@ class OnboardingStore {
       }
       if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close()
       this.isAddingComputer = false
-      if (!this.isPageHostConnected) return 'finish'
     }
     if (step === 'code') cloud.chosenRepositoryKeys.clear()
     if (step === 'projects') this.checkedProjects.clear()
@@ -440,14 +442,6 @@ class OnboardingStore {
     if (state.kind === 'signing-in') void localApi.openExternal(state.authorizeUrl)
   }
 
-
-  async loadProjects(): Promise<void> {
-    await agentHistoryStore.load(this.serverId)
-    const projects = agentHistoryStore.projects
-    if (!projects || this.hasSeededProjects) return
-    this.hasSeededProjects = true
-    for (const path of defaultCheckedProjects(projects, Date.now())) this.checkedProjects.add(path)
-  }
 
   toggleProject(path: string): void {
     if (this.checkedProjects.has(path)) this.checkedProjects.delete(path)

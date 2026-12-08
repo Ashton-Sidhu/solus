@@ -31,7 +31,7 @@ export function withFrameHeight(sizes: ArtifactMeasurements, width: number, heig
   return [...others, measured].sort((a, b) => a[0] - b[0])
 }
 
-function versionLayoutId(workId: string, contentVersion: number): string {
+export function versionLayoutId(workId: string, contentVersion: number): string {
   return artifactLayoutId(`artifact-version\0${workId}\0${contentVersion}`)
 }
 

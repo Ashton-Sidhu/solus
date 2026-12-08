@@ -5,6 +5,7 @@ import { SessionQueueController } from './session-queue.store.svelte'
 import { createAppContext } from '../app/create-app-context'
 import { ToolHistoryStore } from './tool-history.store'
 import { CloudTranscriptStore, workspaceCloudTranscriptDeps } from './cloud-transcript.store.svelte'
+import { SessionLoader } from './session-loader'
 import { recordHomeOf } from './machine-references'
 import { splitHostKey } from '@solus/client-core/host-key'
 import { browserStore } from '../browser/browser.store.svelte'
@@ -96,7 +97,7 @@ import {
   reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
 import { z } from 'zod'
-import { checkoutGit, checkoutPlace, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedCodebase, checkoutHost } from './run-location'
+import { checkoutGit, checkoutPlace, chooseCodebase, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedCodebase, checkoutHost } from './run-location'
 
 export interface PullRequestOpenTarget {
   number: number
@@ -144,6 +145,10 @@ export type SessionFields = {
 
 export interface CreateTabOptions {
   activate?: boolean
+  focusInput?: boolean
+  sessionId?: string
+  codebaseId?: string | null
+  initialSession?: Partial<Omit<Session, 'id' | 'run'>>
   target?: OpenTarget
   reveal?: boolean
   freshTask?: boolean
@@ -169,6 +174,7 @@ export interface ForkTabOptions {
 export class WorkspaceContext implements SurfaceContext {
   get workspace(): WorkspaceContext { return this }
   readonly toolHistory = new ToolHistoryStore()
+  readonly sessionLoader = new SessionLoader(this)
   readonly cloudTranscripts = new CloudTranscriptStore(workspaceCloudTranscriptDeps(this))
   readonly presence = presenceStore
   registry: TabRegistry
@@ -923,12 +929,15 @@ export class WorkspaceContext implements SurfaceContext {
       serverId: options.serverId,
     }, this.settings.modelOptionsByProvider)
     if (options.thread) Object.assign(run, this.config.threadRunFor(options.thread, run))
+    if (options.codebaseId !== undefined) run.location = chooseCodebase(run.location, options.codebaseId)
     const worktreeRequested = options.worktreeRequested ?? false
     if (worktreeRequested) run.location = chooseStart(run.location, { kind: 'new-worktree' })
     const session = makeSession(this.settings, {
+      ...options.initialSession,
+      id: options.sessionId,
       run,
       pluginCommands: this.pluginCommands,
-      task: options.taskId ? { kind: 'existing', issueId: options.taskId } : { kind: 'none' },
+      task: options.taskId ? { kind: 'existing', issueId: options.taskId } : (options.initialSession?.task ?? { kind: 'none' }),
     })
     const tab = makeTab(session.id)
     const tabId = tab.id
@@ -946,7 +955,7 @@ export class WorkspaceContext implements SurfaceContext {
       else await gitInitialization
     }
     if (!options.skipPluginCommands) void this.lifecycle.refreshPluginCommands(checkoutPlace(run)?.path ?? null)
-    if (options.activate !== false) requestInputFocus()
+    if (options.activate !== false && options.focusInput !== false) requestInputFocus()
     return tabId
   }
 

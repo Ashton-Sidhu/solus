@@ -26,6 +26,64 @@ function estimateRowBytes(row: SessionLoadMessage): number {
   return size
 }
 
+export async function loadClaudeHistoryPages(filePath: string, turnLimits: readonly number[]): Promise<Map<number, ProviderHistoryPage>> {
+  const sortedLimits = [...new Set(turnLimits.filter((limit) => limit > 0))].sort((a, b) => a - b)
+  if (!sortedLimits.length) return new Map()
+  const file = await open(filePath, 'r')
+  try {
+    const stat = await file.stat()
+    const inode = String(stat.ino)
+    const messages: SessionLoadMessage[] = []
+    const budget = new LazyPageByteBudget(estimateRowBytes)
+    const snapshots = new Map<number, { count: number; before: string | null }>()
+    let nextLimitIndex = 0
+    let turns = 0
+    let lineBytes = 0
+    let bytes = 0
+
+    await readJsonlTailLines(file, stat.size, (line) => {
+      lineBytes += line.bytes.length
+      const rows = claudeHistoryRows(line.bytes.toString('utf8'))
+      if (!rows.length) return false
+      for (const row of rows.reverse()) {
+        messages.push(row)
+        bytes = budget.add(row)
+      }
+      const startsTurn = rows.some(startsHistoryTurn)
+      if (startsTurn) turns++
+      const fullOnTurn = startsTurn && historyPageIsFull(messages.length, bytes)
+      const mustStop = historyPageMustCut(messages.length, bytes) || lineBytes >= TURN_READ_BYTES
+      let computedAnchor: string | null | undefined
+      while (nextLimitIndex < sortedLimits.length) {
+        const limit = sortedLimits[nextLimitIndex]!
+        const pageEnds = (startsTurn && turns >= limit) || fullOnTurn
+        if (!pageEnds && !mustStop) break
+        if (computedAnchor === undefined) {
+          computedAnchor = line.offset > 0 ? JSON.stringify(buildJsonlAnchor(line.offset, inode, line.bytes)) : null
+        }
+        snapshots.set(limit, { count: messages.length, before: computedAnchor })
+        nextLimitIndex++
+      }
+      return nextLimitIndex >= sortedLimits.length
+    })
+
+    const pages = new Map<number, ProviderHistoryPage>()
+    const clonesRows = sortedLimits.length > 1
+    for (const limit of sortedLimits) {
+      const snapshot = snapshots.get(limit) ?? { count: messages.length, before: null }
+      const ordered = messages.slice(0, snapshot.count).reverse()
+      const rows = clonesRows ? ordered.map((row) => ({ ...row })) : ordered
+      pages.set(limit, {
+        messages: withClaudeForkedSkills(filePath, routeClaudeTaskReplies(rows), undefined),
+        before: snapshot.before,
+      })
+    }
+    return pages
+  } finally {
+    await file.close()
+  }
+}
+
 export async function loadClaudeHistoryPage(filePath: string, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
   const file = await open(filePath, 'r')
   try {

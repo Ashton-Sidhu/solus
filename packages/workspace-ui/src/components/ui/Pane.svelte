@@ -117,6 +117,24 @@
         <PrsPageSkeleton />
       {:else if ref.name === "folio"}
         <ListPageSkeleton page="folio" label="Loading workspace" hasPrimaryAction />
+      {:else if ref.name === "notifications"}
+        <ListPageSkeleton
+          page="notifications"
+          label="Loading notifications"
+          hasViewSwitcher={false}
+          toolbarFilters
+          filterSlots={1}
+          identWidth={120}
+          plan={[[60, 40, 52, 34]]}
+        />
+      {:else if ref.name === "projects"}
+        <ListPageSkeleton
+          page="projects"
+          label="Loading projects"
+          hasViewSwitcher={false}
+          hasPrimaryAction
+          toolbarFilters
+        />
       {:else if ref.name === "reviewMode"}
         <PrReviewSkeleton />
       {:else if ref.name === "plan"}

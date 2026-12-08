@@ -24,6 +24,7 @@ import { applyMemberFiles } from '../../seats/member-files'
 
 export const ANTIGRAVITY_APP_DATA_DIR = 'antigravity-acp'
 export const ANTIGRAVITY_TOKEN_FILE = join(ANTIGRAVITY_APP_DATA_DIR, 'acp_token.json')
+export const ANTIGRAVITY_OAUTH_TOKEN_FILE = join(ANTIGRAVITY_APP_DATA_DIR, 'antigravity-oauth-token')
 export const ANTIGRAVITY_SIGN_IN_FILE = 'solus-sign-in.json'
 export const ANTIGRAVITY_ADC_FILE = 'solus-application-default-credentials.json'
 
@@ -63,6 +64,12 @@ export function antigravitySignedIn(profile: string, auth = antigravityAuthOf(pr
     case 'gemini-api-key': return !!auth.apiKey
     case 'agent-platform': return !!auth.apiKey || existsSync(join(profile, ANTIGRAVITY_ADC_FILE))
   }
+}
+
+
+export function antigravityFileToken(profile: string): string | null {
+  const file = join(profile, ANTIGRAVITY_OAUTH_TOKEN_FILE)
+  return existsSync(file) ? file : null
 }
 
 

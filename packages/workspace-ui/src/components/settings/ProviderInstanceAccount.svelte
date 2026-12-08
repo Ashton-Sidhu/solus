@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localApi } from "@solus/client-core/local-api";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { providerStatusCheckedLabel, providerStatusLabel } from "@solus/client-core/provider-instances";
@@ -11,7 +12,7 @@
   import { runtime } from "../../contexts";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  let { instanceId, client, view }: { instanceId: string; client: ProviderInstancesClient; view: ProviderInstancesView } = $props();
+  let { instanceId, codex, browserOnHost, client, view }: { instanceId: string; codex: boolean; browserOnHost: boolean; client: ProviderInstancesClient; view: ProviderInstancesView } = $props();
   const status = $derived(view.statuses.get(instanceId));
   const statusDescription = $derived(
     [providerStatusLabel(status), status?.version, status && providerStatusCheckedLabel(status.checkedAt)].filter(Boolean).join(" · "),
@@ -20,6 +21,13 @@
   let code = $state("");
   let revealAccount = $state(false);
   let confirmSignOut = $state(false);
+
+  async function signIn(useBrowserCallback: boolean) {
+    const selected = instanceId;
+    await client.signIn(selected, useBrowserCallback);
+    const pending = client.current().verification;
+    if (codex && selected === instanceId && pending?.instanceId === selected) void localApi.openExternal(pending.result.verificationUrl);
+  }
 
   function focusCodeField(element: HTMLInputElement): void {
     if (!runtime.shouldSuppressFocus) element.focus({ preventScroll: true });
@@ -41,7 +49,8 @@
   <SettingsRow {...settingsDefinitions["providers.account"]}>
     {#snippet control()}
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={view.action !== null || status?.phase === "connecting"} onclick={() => void client.signIn(instanceId)}>{status?.authenticated ? "Change account" : "Sign in"}</Button>
+        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={view.action !== null || status?.phase === "connecting"} onclick={() => void signIn(codex && browserOnHost)}>{status?.authenticated ? "Change account" : codex ? "Sign in with ChatGPT" : "Sign in"}</Button>
+        {#if codex && browserOnHost && !verification}<Button variant="ghost" size="sm" disabled={view.action !== null} onclick={() => void signIn(false)}>Use a device code</Button>{/if}
         {#if status?.authenticated}<Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={view.action !== null} onclick={() => (confirmSignOut = true)}>Sign out</Button>{/if}
       </div>
     {/snippet}

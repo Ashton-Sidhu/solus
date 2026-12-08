@@ -332,13 +332,16 @@
 >
   {#if dropLineTop !== null}
     <div
-      class="pointer-events-none absolute inset-x-2.5 z-10 h-px -translate-y-1/2 rounded-full bg-[color-mix(in_oklch,var(--foreground)_30%,transparent)]"
+      class="pointer-events-none absolute inset-x-2 z-10 flex -translate-y-1/2 items-center animate-in fade-in duration-100 motion-reduce:animate-none"
       style:top="{dropLineTop}px"
       aria-hidden="true"
-    ></div>
+    >
+      <span class="size-1.5 shrink-0 rounded-full border-[1.5px] border-[color-mix(in_oklch,var(--color-primary)_65%,white)] bg-sidebar"></span>
+      <span class="h-[1.5px] flex-1 rounded-r-full bg-[linear-gradient(to_right,color-mix(in_oklch,var(--color-primary)_65%,white),color-mix(in_oklch,var(--color-primary)_20%,transparent))]"></span>
+    </div>
   {/if}
   <div
-    class="pointer-events-none absolute inset-y-0 right-0 w-[0.03125rem] bg-[linear-gradient(to_bottom,transparent,var(--color-sidebar-border)_3.5rem,var(--color-sidebar-border)_calc(100%-3.5rem),transparent)]"
+    class="pointer-events-none absolute inset-y-0 right-0 w-[0.03125rem] bg-[linear-gradient(to_bottom,transparent,var(--color-sidebar-border)_0.5rem,var(--color-sidebar-border)_calc(100%-3.5rem),transparent)]"
     aria-hidden="true"
   ></div>
   <div class="flex min-h-0 flex-col items-center gap-0.5 pointer-coarse:gap-2">

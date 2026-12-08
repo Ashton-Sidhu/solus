@@ -8,7 +8,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { HostApi } from "@solus/client-core/host-api";
-import type { AgentId, AgentUsageLimits } from "@solus/contracts/types";
+import type { AgentId, AgentUsageLimits, VoiceModelStatus } from "@solus/contracts/types";
+import { DEFAULT_VOICE_MODEL_ID } from "@solus/contracts/types";
 import {
   awaitsUsageData,
   buildUsageOverview,
@@ -35,6 +36,8 @@ import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { SettingsScreen } from "../features/settings/components/SettingsScreen";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { SettingsRow } from "../features/settings/components/SettingsRow";
+import { ListChoiceRow } from "../components/ui/ListChoiceRow";
+import { formatBytes } from "../lib/formatBytes";
 import { useSolusSettingsFilter } from "../features/settings/settings-environment-filter";
 import { useSettingsEnvironmentMenu } from "../features/settings/components/SettingsEnvironmentFilterHeader";
 import { useNowMinuteMs } from "../lib/clock";
@@ -619,7 +622,7 @@ export function UsageAccountSettings({
                   : account.status === "signed_out"
                     ? "Signed out on this host."
                     : account.status === "unsupported"
-                      ? usageUnsupportedMessage(account.provider)
+                      ? usageUnsupportedMessage(account)
                       : "Could not read subscription limits."}
               </Note>
             </SettingsSection>
@@ -647,6 +650,21 @@ export function UsageAccountSettings({
   );
 }
 
+function formatHostVoiceStatus(status: VoiceModelStatus | undefined): string {
+  if (!status) return "Reading model status…";
+  if (status.state === "ready") return "Ready";
+  if (status.state === "installing") return "Installing…";
+  if (status.state === "error") return status.error ? `Failed: ${status.error}` : "Download failed";
+  if (status.state === "downloading") {
+    if (status.totalBytes && status.receivedBytes !== undefined) {
+      const pct = Math.max(0, Math.min(100, Math.round((status.receivedBytes / status.totalBytes) * 100)));
+      return `Downloading · ${pct}% (${formatBytes(status.receivedBytes)} / ${formatBytes(status.totalBytes)})`;
+    }
+    return "Downloading…";
+  }
+  return "Checking…";
+}
+
 const readModel = (api: HostApi) => api.voiceModelStatus();
 export function VoiceModelSettings({
   route,
@@ -657,29 +675,67 @@ export function VoiceModelSettings({
     "voice.modelStatusChanged",
   );
   const { run, busy } = useSettingsAction(state.refresh);
+  const models = state.data?.models ?? [];
+  const activeModelId = state.data?.modelId ?? DEFAULT_VOICE_MODEL_ID;
+  const statusLine = state.error ?? formatHostVoiceStatus(state.data);
   return (
     <SettingsPage title="Transcription model">
-      <SettingsSection title="Host model">
-        <Note>
-          {state.error ??
-            state.data?.error ??
-            state.data?.state ??
-            "Reading model status…"}
-        </Note>
-        {state.data?.state === "error" && (
+      {models.length > 0 ? (
+        <SettingsSection title="Host model">
+          {models.map((model, index) => {
+            const selected = model.id === activeModelId;
+            const badge = selected
+              ? statusLine
+              : model.installed
+                ? "Installed"
+                : "Downloads when selected";
+            return (
+              <ListChoiceRow
+                key={model.id}
+                label={model.default ? `${model.label} (Default)` : model.label}
+                description={`${model.description} · ${formatBytes(model.sizeBytes)} — ${badge}`}
+                selected={selected}
+                separated={index > 0}
+                disabled={busy || !state.api}
+                onPress={() => {
+                  if (selected || !state.api) return;
+                  void run(() => state.api!.voiceModelSelect(model.id));
+                }}
+              />
+            );
+          })}
+          {state.data?.state === "error" && (
+            <SettingsRow
+              icon="arrow.clockwise"
+              label="Retry model installation"
+              disabled={busy}
+              onPress={() => void run(() => state.api!.voiceModelRetry())}
+            />
+          )}
           <SettingsRow
             icon="arrow.clockwise"
-            label="Retry model installation"
-            disabled={busy}
-            onPress={() => void run(() => state.api!.voiceModelRetry())}
+            label="Refresh"
+            onPress={state.refresh}
           />
-        )}
-        <SettingsRow
-          icon="arrow.clockwise"
-          label="Refresh"
-          onPress={state.refresh}
-        />
-      </SettingsSection>
+        </SettingsSection>
+      ) : (
+        <SettingsSection title="Host model">
+          <Note>{statusLine}</Note>
+          {state.data?.state === "error" && (
+            <SettingsRow
+              icon="arrow.clockwise"
+              label="Retry model installation"
+              disabled={busy}
+              onPress={() => void run(() => state.api!.voiceModelRetry())}
+            />
+          )}
+          <SettingsRow
+            icon="arrow.clockwise"
+            label="Refresh"
+            onPress={state.refresh}
+          />
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }

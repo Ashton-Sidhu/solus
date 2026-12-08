@@ -83,7 +83,9 @@ Decision 1 is approved by the user. Decisions 2–6 are proposed implementation 
 9. **Signed in is synced — approved 2026-10-12:** replaces decision 2. Signed in to
    Solus Cloud, personal settings sync through the account, with no switch per
    device. Sign-in is the consent: the same rule plan 020 §10 made for the agent
-   profile, which carries the more sensitive material. The device fields of §3.2 are
+   profile, which carries the more sensitive material. This consent is for the
+   client only. A host syncs only when its owner connects it
+   (`docs/plans/host-availability.md`). The device fields of §3.2 are
    the answer to "this computer is different", not a switch. At sign-in the client
    reads the account: a document with content is adopted; an absent or empty one is
    created from this device's portable preferences, with no prompt. "Replace with this

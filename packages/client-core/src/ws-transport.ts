@@ -449,7 +449,9 @@ export class WsTransport {
     const isRestart = close.opened && close.code === HOST_SOCKET_CLOSE.restarting
     if (isRestart) {
       this.logConnection('waiting socket signaled ready', { reason: close.reason || String(close.code) })
-      if (!this.destroyed && !this.blocked) this.opts.onDialOutcome?.({ kind: 'dial-failed', isRestart: true })
+      if (!this.destroyed && !this.blocked) {
+        this.opts.onDialOutcome?.({ kind: 'dial-failed', isRestart: true, isWaitReady: close.reason === 'ready' })
+      }
       return
     }
     const isUnavailable = close.opened && close.code === HOST_SOCKET_CLOSE.unavailable

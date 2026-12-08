@@ -4,6 +4,7 @@ import type { Prompt } from "@solus/contracts/types";
 import type PromptEditor from "../../ui/PromptEditor.svelte";
 import { localApi } from "@solus/client-core/local-api";
 import { FOCUS_INPUT_EVENT, requestInputFocus } from "../../../lib/inputFocus";
+import { afterPaint } from "../../../lib/after-paint";
 import { quotedReplyDraft } from "@solus/client-core/quoted-reply";
 import { checkoutPlace } from "../../../contexts/workspace/run-location";
 import { onReferenceSessionsRequest } from "../../../lib/session-drag";
@@ -48,38 +49,72 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     });
   });
 
+  let focusScheduled = false;
+  let focusFrame = 0;
+  let focusGeneration = 0;
+  function cancelScheduledFocus() {
+    focusGeneration++;
+    if (focusFrame) cancelAnimationFrame(focusFrame);
+    focusFrame = 0;
+    focusScheduled = false;
+  }
+  function scheduleFocus(waitForPaint: boolean) {
+    if (focusScheduled && !waitForPaint) return;
+    cancelScheduledFocus();
+    focusScheduled = true;
+    const generation = focusGeneration;
+    const apply = () => {
+      if (generation !== focusGeneration) return;
+      focusFrame = 0;
+      focusScheduled = false;
+      if (options.active() && !session.ui.unifiedPickerOpen && !options.isReadOnly() && !runtime.shouldSuppressFocus) {
+        options.editor()?.focus();
+      }
+    };
+    if (waitForPaint) void afterPaint().then(apply);
+    else focusFrame = requestAnimationFrame(apply);
+  }
+
   let prevFocusable = untrack(() => options.active() && !session.ui.unifiedPickerOpen);
+  let wasLoadingHistory = untrack(() => !!options.session()?.loadingHistory);
+  let prevTabId = untrack(() => options.tabId());
+  let hasMountedPaint = false;
+  $effect(() => {
+    let cancelled = false;
+    void afterPaint().then(() => {
+      if (!cancelled) hasMountedPaint = true;
+    });
+    return () => { cancelled = true; };
+  });
+  function isTextInputFocused(): boolean {
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!focused || focused === document.body) return false;
+    return focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable;
+  }
+
   $effect(() => {
     if (!options.isPrimary()) return;
-    void checkoutPlace(options.session()?.run)?.path;
-    void options.session()?.readOnlyReason;
+    const currentSession = options.session();
+    const currentTabId = options.tabId();
+    const tabChanged = currentTabId !== prevTabId;
+    prevTabId = currentTabId;
+    const loadingHistory = !!currentSession?.loadingHistory;
+    const finishedLoading = wasLoadingHistory && !loadingHistory;
+    wasLoadingHistory = loadingHistory;
+    void checkoutPlace(currentSession?.run)?.path;
+    void currentSession?.readOnlyReason;
     const isFocusable = options.active() && !session.ui.unifiedPickerOpen;
     const justBecameFocusable = isFocusable && !prevFocusable;
     prevFocusable = isFocusable;
 
-    if (!isFocusable || options.isReadOnly() || runtime.shouldSuppressFocus) return;
+    if (!isFocusable || options.isReadOnly() || runtime.shouldSuppressFocus || loadingHistory) return;
     if (!untrack(() => options.isFocusedPaneComposer())) return;
 
-    if (justBecameFocusable) {
-      requestAnimationFrame(() => {
-        if (options.active() && !session.ui.unifiedPickerOpen && !options.isReadOnly()) {
-          options.editor()?.focus();
-        }
-      });
+    if (justBecameFocusable || finishedLoading || tabChanged || !hasMountedPaint) {
+      scheduleFocus(true);
       return;
     }
-
-    const focusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (
-      focusedElement &&
-      focusedElement !== document.body &&
-      (focusedElement.tagName === "INPUT" ||
-        focusedElement.tagName === "TEXTAREA" ||
-        focusedElement.isContentEditable)
-    ) {
-      return;
-    }
-    options.editor()?.focus();
+    if (!isTextInputFocused()) scheduleFocus(false);
   });
 
   function insertQuote(text: string) {
@@ -122,8 +157,6 @@ export function useComposerFocus(options: ComposerFocusOptions) {
   });
 
   $effect(() => {
-    let isFocusPending = false;
-    let focusFrame = 0;
     const handleFocusRequest = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       const requestedTabId = detail?.tabId;
@@ -134,18 +167,12 @@ export function useComposerFocus(options: ComposerFocusOptions) {
       )
         return;
       if (!options.active() || session.ui.unifiedPickerOpen || options.isReadOnly()) return;
-      if (isFocusPending) return;
-      isFocusPending = true;
-      focusFrame = requestAnimationFrame(() => {
-        isFocusPending = false;
-        if (options.active() && !session.ui.unifiedPickerOpen && !options.isReadOnly()) {
-          options.editor()?.focus();
-        }
-      });
+      if (options.session()?.loadingHistory) return;
+      scheduleFocus(!hasMountedPaint);
     };
     window.addEventListener(FOCUS_INPUT_EVENT, handleFocusRequest);
     return () => {
-      if (isFocusPending) cancelAnimationFrame(focusFrame);
+      cancelScheduledFocus();
       window.removeEventListener(FOCUS_INPUT_EVENT, handleFocusRequest);
     };
   });

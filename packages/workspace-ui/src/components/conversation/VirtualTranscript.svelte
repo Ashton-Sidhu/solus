@@ -4,15 +4,17 @@
   import { untrack, type Snippet } from "svelte";
   import type { Turn } from "./lib/turns";
   import { userBurstAt, type UserBurst } from "./lib/user-burst";
+  import { estimateTurnHeight } from "./lib/transcript-geometry";
   import { TranscriptVirtualizer } from "./lib/transcript-virtualizer.svelte";
 
-  let { tabId, turns, reservedTurn, scrollElement, active, paintReady = true, element = $bindable(null), virtualizer, children }: {
+  let { tabId, turns, reservedTurn, scrollElement, active, paintReady = true, followingEnd = () => false, element = $bindable(null), virtualizer, children }: {
     tabId: string;
     turns: Turn[];
     reservedTurn?: { key: string; minHeight: string };
     scrollElement: HTMLElement | null;
     active: boolean;
     paintReady?: boolean;
+    followingEnd?: () => boolean;
     element?: HTMLDivElement | null;
     virtualizer: TranscriptVirtualizer;
     children: Snippet<[Turn, number, UserBurst]>;
@@ -26,12 +28,13 @@
 
   $effect.pre(() => {
     const keys = turns.map((turn) => turn.id);
-    untrack(() => virtualizer.setKeys(keys));
+    const estimates = turns.map(estimateTurnHeight);
+    untrack(() => virtualizer.setKeys(keys, estimates));
   });
   $effect(() => {
     const scroll = scrollElement;
     const content = element;
-    if (scroll && content && active) return untrack(() => virtualizer.connect(scroll, content));
+    if (scroll && content && active) return untrack(() => virtualizer.connect(scroll, content, followingEnd));
   });
   const slots = $derived.by(() => {
     void virtualizer.revision;

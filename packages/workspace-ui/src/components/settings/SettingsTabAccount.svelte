@@ -5,6 +5,7 @@
   import { accountSearchWords as searchWords } from "./lib/settings-search-data";
   import AccountConnectionsLink from "./AccountConnectionsLink.svelte";
   import CloudAddressSetting from "./CloudAddressSetting.svelte";
+  import HostAvailabilitySelect from "../connections/HostAvailabilitySelect.svelte";
   import { untrack } from "svelte";
   import { RefreshCw as SyncIcon } from "@lucide/svelte";
   import { accountStore, accountSyncStore, getWorkspaceContext, hosts, serversStore } from "../../contexts";
@@ -111,7 +112,14 @@
 
 <SettingsSection {...settingsDefinitions["account.section-hosts"]} visible={isVisible && serversStore.executionServers.length > 0}>
   {#each hostDisplay.rows(serversStore.executionServers, (host) => host.id) as server (server.id)}
-    <SettingsRow label={server.label} description={hostAccountText(hosts.get(server.id).account, server.readiness === "ready")} />
+    {@const host = hosts.get(server.id)}
+    <SettingsRow label={server.label} description={hostAccountText(host.account, server.readiness === "ready")}>
+      {#snippet control()}
+        {#if server.readiness === "ready" && host.serverInfoRecord?.hostKind === "personal" && host.me.may("host.admin")}
+          <HostAvailabilitySelect serverId={server.id} offersLocalOnly={host.serverInfoRecord.principal === "local-owner"} />
+        {/if}
+      {/snippet}
+    </SettingsRow>
   {/each}
 </SettingsSection>
 

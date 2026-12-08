@@ -87,6 +87,7 @@
                 onFilter(option.key);
               }}
               projectsFirst
+              busyFirst
               showAdd={!!onAddProject}
               {onAddProject}
             />

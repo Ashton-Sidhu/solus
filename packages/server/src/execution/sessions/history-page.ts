@@ -46,7 +46,7 @@ export async function loadHistoryPage(
     const page = segment.sessionId
       ? await read(segment, Math.max(1, turnLimit - turns), providerCursor)
       : { messages: [], before: null }
-    messages = page.messages.concat(messages)
+    messages = messages.length === 0 ? page.messages : page.messages.concat(messages)
     if (page.before !== null) {
       return { messages, before: JSON.stringify({ scope, segment: index, prefix: providerPrefix(segments, index), before: page.before }) }
     }
@@ -54,7 +54,7 @@ export async function loadHistoryPage(
       turns += page.messages.filter(startsHistoryTurn).length
       for (const message of page.messages) bytes += Buffer.byteLength(JSON.stringify(message))
     }
-    if (segment.divider) messages.unshift(segment.divider)
+    if (segment.divider) messages = [segment.divider, ...messages]
     index--
     providerCursor = undefined
     if ((turns >= turnLimit || historyPageIsFull(messages.length, bytes)) && index >= 0) {

@@ -10,18 +10,30 @@
 
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import { untrack } from "svelte";
+  import { afterPaint } from "../../lib/after-paint";
   import { dictationInsertion } from "../input/lib/dictation-text";
   import { isPasteAsTextChord, readComposerPaste } from "../input/lib/composer-clipboard";
   import type { SessionReference } from "@solus/contracts/types";
 
-  let props: ComponentProps<typeof PromptEditorComponent> = $props();
+  let { defer = false, holdMount = false, ...props }: ComponentProps<typeof PromptEditorComponent> & { defer?: boolean; holdMount?: boolean } = $props();
 
   let editor = $state<PromptEditorComponent | null>(null);
   let standIn = $state<HTMLTextAreaElement | null>(null);
+  let editorReady = $state(untrack(() => !defer));
   let isFocusRequested = false;
   let standInHadFocus = false;
   let pasteAsText = false;
   let droppedText: Pick<DataTransfer, "getData"> | null = null;
+
+  $effect(() => {
+    if (editorReady || holdMount) return;
+    let cancelled = false;
+    void afterPaint().then(() => {
+      if (!cancelled) editorReady = true;
+    });
+    return () => { cancelled = true; };
+  });
 
   function pasteIntoStandIn(event: ClipboardEvent) {
     const literal = pasteAsText;
@@ -69,7 +81,7 @@
   }
 
   $effect.pre(() => {
-    if (LoadedEditor && standIn && document.activeElement === standIn) standInHadFocus = true;
+    if (LoadedEditor && editorReady && standIn && document.activeElement === standIn) standInHadFocus = true;
   });
 
   $effect(() => {
@@ -107,7 +119,7 @@
   }
 </script>
 
-{#if LoadedEditor}
+{#if LoadedEditor && editorReady}
   <LoadedEditor bind:this={editor} {...props} />
 {:else}
   <textarea

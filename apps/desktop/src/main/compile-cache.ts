@@ -20,7 +20,9 @@ const processHost: CompileCacheHost = {
 export function compileCacheDir(host: CompileCacheHost = processHost): string {
   const cacheRoot = host.platform === 'linux'
     ? host.xdgCacheHome || join(host.homeDir(), '.cache')
-    : host.tempDir()
+    : host.platform === 'darwin'
+      ? join(host.homeDir(), 'Library', 'Caches')
+      : host.tempDir()
   return join(cacheRoot, 'solus', 'compile-cache')
 }
 

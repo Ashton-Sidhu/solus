@@ -188,11 +188,22 @@ export class KeptHistory {
     const revision = await historyFileRevision(filePath)
     if (!revision) return { messages: [], before: null }
     const key = JSON.stringify([filePath, turnLimit, before])
+    const companionLimits = before === undefined && turnLimit > 5 ? [5, turnLimit] : null
     const { page } = await this.historyPages.readOrLoad(
       key,
       revision,
       () => historyFileRevision(filePath),
-      () => this.readPageFromDisk(filePath, turnLimit, before),
+      async () => {
+        if (!companionLimits) return this.readPageFromDisk(filePath, turnLimit, before)
+        const pages = await this.readPagesFromDisk(filePath, companionLimits)
+        const latestRevision = await historyFileRevision(filePath)
+        if (latestRevision === revision) {
+          for (const [limit, loadedPage] of pages) {
+            if (limit !== turnLimit) this.historyPages.save(JSON.stringify([filePath, limit, undefined]), revision, loadedPage)
+          }
+        }
+        return pages.get(turnLimit) ?? { messages: [], before: null }
+      },
     )
     return page
   }
@@ -203,6 +214,62 @@ export class KeptHistory {
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
       throw error
+    }
+  }
+
+  private async readPagesFromDisk(filePath: string, turnLimits: readonly number[]): Promise<Map<number, ProviderHistoryPage>> {
+    const sortedLimits = [...new Set(turnLimits.filter((limit) => limit > 0))].sort((a, b) => a - b)
+    if (!sortedLimits.length) return new Map()
+    const file = await this.openHistoryFile(filePath)
+    if (!file) return new Map(sortedLimits.map((limit) => [limit, { messages: [], before: null }]))
+    try {
+      const stat = await file.stat()
+      const inode = String(stat.ino)
+      const pendingUpdates = new Map<string, ToolUpdateEntry>()
+      const reversed: SessionLoadMessage[] = []
+      const budget = new LazyPageByteBudget(estimateRowBytes)
+      const snapshots = new Map<number, { count: number; before: string | null }>()
+      let nextLimitIndex = 0
+      let turns = 0
+
+      await readJsonlTailLines(file, stat.size, (entry) => {
+        const parsed = parseHistoryLine(entry.bytes.toString('utf8'), filePath)
+        if (!parsed) return false
+        const message = applyBackwardsRow(parsed, pendingUpdates)
+        if (!message) return false
+        reversed.push(message)
+        const bytes = budget.add(message)
+        const startsTurn = startsHistoryTurn(message)
+        if (startsTurn) turns += 1
+        const fullOnTurn = startsTurn && historyPageIsFull(reversed.length, bytes)
+        const mustStop = historyPageMustCut(reversed.length, bytes)
+        let computedCursor: string | null | undefined
+        while (nextLimitIndex < sortedLimits.length) {
+          const limit = sortedLimits[nextLimitIndex]!
+          const pageEnds = (startsTurn && turns >= limit) || fullOnTurn
+          if (!pageEnds && !mustStop) break
+          if (computedCursor === undefined) {
+            computedCursor = entry.offset > 0 ? encodeCursor(entry.offset, inode, entry.bytes, pendingUpdates) : null
+          }
+          snapshots.set(limit, { count: reversed.length, before: computedCursor })
+          nextLimitIndex++
+        }
+        return nextLimitIndex >= sortedLimits.length
+      })
+
+      const pages = new Map<number, ProviderHistoryPage>()
+      const clonesRows = sortedLimits.length > 1
+      for (const limit of sortedLimits) {
+        const snapshot = snapshots.get(limit) ?? { count: reversed.length, before: null }
+        const ordered = reversed.slice(0, snapshot.count).reverse()
+        pages.set(limit, {
+          messages: clonesRows ? ordered.map((row) => ({ ...row })) : ordered,
+          before: snapshot.before,
+        })
+      }
+      return pages
+    } finally {
+      await file.close()
     }
   }
 

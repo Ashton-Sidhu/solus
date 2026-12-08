@@ -31,7 +31,7 @@
   const shown = $derived(shownProjectRows(rows, store.checkedProjects, showsAll));
   const hiddenCount = $derived(rows.length - shown.length);
 
-  onMount(() => void store.loadProjects());
+  onMount(() => void history.load(store.serverId));
 </script>
 
 {#snippet checkbox(isChecked: boolean, isAdded: boolean)}
@@ -60,7 +60,7 @@
 {:else if history.error && history.projects === null}
   <div class="flex min-h-10 items-center gap-3.5">
     <p class="m-0 min-w-0 flex-1 text-[13px] leading-4.5 text-(--solus-status-error)" role="alert">Could not read your agent history: {history.error}</p>
-    <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void store.loadProjects()}>Try again</Button>
+    <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void history.load(store.serverId)}>Try again</Button>
   </div>
 {:else if rows.length === 0}
   <p class="m-0 py-2 text-[13px] leading-4.5 text-(--solus-text-tertiary)">No Claude Code or Codex history on this {machineNoun} yet.</p>

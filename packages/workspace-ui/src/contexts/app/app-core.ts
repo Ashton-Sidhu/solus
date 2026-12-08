@@ -31,6 +31,7 @@ import {
 import { OtelSettingsStore, setOtelSettingsStore } from '../projects/otel-settings.store.svelte'
 import { AgentContext, setAgentContext } from './agent.context.svelte'
 import { SessionSidebarStore, setSessionSidebarStore } from '../workspace/session-sidebar.store.svelte'
+import { sessionListStore } from '../workspace/session-list.store.svelte'
 import {
   PullRequestsContext,
   setPullRequestsContext,
@@ -102,6 +103,8 @@ export function createAppCore(shell: ClientShellContext): AppCore {
     isSolusApi: isSolusApiId,
     isConnected: (serverId) => !!serverId && serversStore.readinessFor(serverId).readiness === 'ready',
   }, () => serversStore.activeOrganizationId, (serverId) => serversStore.readinessFor(serverId).readiness)
+  sessionListStore.restoreCached()
+  sessionSidebarStore.restoreCachedPins()
   session.trackVisibleConversations()
   trackBranchReviewGuides(session, sessionEnvironmentStore)
   session.onTabClosing = (tabId) => sessionSidebarStore.releaseTab(tabId)

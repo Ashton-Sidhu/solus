@@ -29,6 +29,8 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
+import { readArtifactPageAttachmentId } from "@solus/contracts/artifact-page";
+import { type FrameHeightTarget, useFrameHeightReport } from "../../solus/frame-height-report";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -129,6 +131,7 @@ export function HtmlRenderWebView(
     | { readonly html: string; readonly uri?: never }
   ) & {
     readonly onHeight?: (height: number) => void;
+    readonly onContentSize?: (width: number, height: number) => void;
     readonly title: string;
     readonly nested: boolean;
     readonly onLoadError?: () => void;
@@ -144,6 +147,7 @@ export function HtmlRenderWebView(
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
   const [preview, setPreview] = useState<{ url: string | undefined; source: FilePreviewSource } | null>(null);
   const webView = useRef<WebView<object>>(null);
+  const frameWidth = useRef(0);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
   const source = useMemo(
@@ -184,6 +188,9 @@ export function HtmlRenderWebView(
   if (props.nested && !previewsReady) return null;
   return (
     <View
+      onLayout={(event) => {
+        frameWidth.current = event.nativeEvent.layout.width;
+      }}
       style={
         props.nested
           ? { flex: 1 }
@@ -255,6 +262,8 @@ export function HtmlRenderWebView(
             if (next) {
               setOverflow(next);
               if (next.height > 0) props.onHeight?.(clampHtmlRenderHeight(next.height));
+              if (next.height > 0 && frameWidth.current > 0)
+                props.onContentSize?.(frameWidth.current, next.height);
             }
           }}
         />
@@ -283,6 +292,10 @@ export function ThreadHtmlRender(props: {
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
   const height = htmlRenderFrameHeight(props.render, props.frameWidth);
+  const reportHeight = useFrameHeightReport(
+    readArtifactPageAttachmentId(attachmentId),
+    props.render.heights,
+  );
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -348,6 +361,7 @@ export function ThreadHtmlRender(props: {
             uri={uri}
             title={title}
             nested
+            onContentSize={reportHeight}
             onLoadError={handleLoadError}
           />
         ) : failed || asset._tag === "Failure" ? (
@@ -392,14 +406,19 @@ export function InlineHtmlRender({
   height: frameHeight,
   initialHeight,
   heightCacheKey,
+  reportTarget,
+  storedHeights,
 }: {
   readonly html: string;
   readonly title: string;
   readonly height?: number;
   readonly initialHeight?: number;
   readonly heightCacheKey?: string;
+  readonly reportTarget?: FrameHeightTarget;
+  readonly storedHeights?: ReadonlyArray<readonly [width: number, height: number]>;
 }) {
   const gt = useGT();
+  const reportHeight = useFrameHeightReport(reportTarget ?? null, storedHeights);
   const [height, setHeight] = useState(
     () => (heightCacheKey ? measuredInlineHeights.get(heightCacheKey) : undefined) ?? initialHeight ?? 120,
   );
@@ -426,6 +445,7 @@ export function InlineHtmlRender({
         title={title}
         nested={nested}
         onHeight={nested && frameHeight === undefined ? handleMeasuredHeight : undefined}
+        onContentSize={nested ? reportHeight : undefined}
         onLoadError={() => setFailed(true)}
       />
     );

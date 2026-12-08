@@ -24,6 +24,8 @@ import { HostRegistry } from '../features/hosts/host-registry'
 import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { previewHost, type HostPreview, type PreviewResult } from '../features/hosts/lib/pair-input'
 import { ThreadDirectory, type PresumedHost } from '../features/threads/thread-directory'
+import { COLD_HISTORY_TURNS, INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
+import { prioritizeWarmRecords } from '@solus/client-core/session-history-warmer'
 import { HistoryPrefetch } from '../features/threads/history-prefetch'
 import { noteSessionPress } from '../features/conversation/lib/open-timing'
 import { SessionRunHosts } from '../features/threads/session-run-hosts'
@@ -97,7 +99,7 @@ export interface LastRoute {
 
 const LAST_ROUTE_KEY = 'solus.mobile.lastRoute'
 const LAST_SESSION_LIST_KEY = 'solus.mobile.lastSessionList'
-export const WARM_DELAY_MS = 2_000
+export const WARM_DELAY_MS = 400
 const lastSessionListSchema = z.object({
   scope: z.string(),
   hosts: z.array(z.object({ id: z.string().min(1), installationId: z.string().min(1), identityKey: z.string().optional() })),
@@ -269,14 +271,14 @@ export class SolusApp {
       savesSessionsToCloud: (organizationId) => this.account.savesSessionsToCloud(organizationId),
     })
     this.registry.changes.subscribe(() => this.cloudSessions.followSessionSource())
-    this.cloudHistory = new CloudHistory(this.cloudSessions)
+    this.offlineCache = new OfflineCache(platform.offlineCache ?? memoryOfflineCacheDatabase())
+    this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
+    this.cloudHistory = new CloudHistory(this.cloudSessions, this.sessionCache)
     this.connections.changes.subscribe(() => { if (this.cloudSessions.recordCount > 0) this.cloudSessions.changes.notify() })
     this.runHosts = new SessionRunHosts({
       readyConnection: (hostId) => this.connections.readyConnections().find((connection) => connection.hostId === hostId) ?? null,
       cloudHeadFor: this.cloudSessions.headFor,
     })
-    this.offlineCache = new OfflineCache(platform.offlineCache ?? memoryOfflineCacheDatabase())
-    this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
       waitForWrite: platform.waitForSessionShellWrite,
@@ -288,14 +290,14 @@ export class SolusApp {
         const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
         this.threadList.receiveShell(hostId, snapshot.rows, false)
-        this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
+        this.scheduleHydrateHistory(hostId, prioritizeWarmRecords(snapshot.rows.map(row => row.record)).map(record => record.sessionId))
         return shellHostThreads(hostId, this.shellLabel(hostId), snapshot, null)
       },
       restore: async (hostId) => {
         const snapshot = await this.shells.restore(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
         this.threadList.receiveShell(hostId, snapshot.rows, false)
-        this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
+        this.scheduleHydrateHistory(hostId, prioritizeWarmRecords(snapshot.rows.map(row => row.record)).map(record => record.sessionId))
         return shellHostThreads(hostId, this.shellLabel(hostId), snapshot, null)
       },
       follows: this.shells.follows,
@@ -322,6 +324,9 @@ export class SolusApp {
     this.diffFilter = new DiffFilterPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
     this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
+    const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
+    this.personal.changes.subscribe(followFoundHostAnswers)
+    followFoundHostAnswers()
     this.agentProfile = new AgentProfileLocalStore(storage)
     this.accountSync = new AccountSync(this.personal, this.agentProfile, {
       settingsRequests: this.account.settingsRequests(),
@@ -512,7 +517,7 @@ export class SolusApp {
     const generation = this.connections.state(hostId)?.sessionGeneration
     if (live && generation !== undefined && this.warmedShells.get(hostId) !== generation) {
       this.warmedShells.set(hostId, generation)
-      if (snapshot) this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
+      if (snapshot) this.scheduleHydrateHistory(hostId, prioritizeWarmRecords(snapshot.rows.map(row => row.record)).map(record => record.sessionId))
       this.warmHistory(hostId)
     }
   }
@@ -630,7 +635,11 @@ export class SolusApp {
     noteSessionPress(hostId, sessionId)
     if (this.conversations.has(conversationKey(hostId, sessionId))) return
     const thread = this.threads.thread(hostId, sessionId)
-    if (!thread || thread.cloudOnly) return
+    if (!thread) return
+    if (thread.cloudOnly || this.connections.state(hostId)?.readiness !== 'ready') {
+      this.cloudHistory.prefetch(sessionId, thread.record.provider)
+      return
+    }
     const cache = this.sessionCache.forHost(hostId)
     if (!cache.historySync(sessionId) && cache.hasHistoryKey(sessionId) !== false) {
       void cache.warmMemory(sessionId).catch(() => {})
@@ -638,7 +647,8 @@ export class SolusApp {
     const savedAt = cache.historySavedAt(sessionId)
     const isFresh = savedAt !== undefined && savedAt >= thread.record.lastActivityAt
     if (isFresh || thread.record.status === 'running') return
-    void this.historyPrefetch.prefetch(hostId, thread.record)
+    const turnLimit = cache.hasHistoryKey(sessionId) === false ? COLD_HISTORY_TURNS : INITIAL_HISTORY_TURNS
+    void this.historyPrefetch.prefetch(hostId, thread.record, turnLimit)
   }
 
   private scheduleHydrateHistory(hostId: string, sessionIds: readonly string[]): void {
@@ -657,8 +667,11 @@ export class SolusApp {
     clearTimeout(this.warmTimers.get(hostId))
     this.warmTimers.set(hostId, setTimeout(() => {
       this.warmTimers.delete(hostId)
-      const records = this.threads.threads()
-        .filter((thread) => thread.hostId === hostId && !thread.cloudOnly).map((thread) => thread.record)
+      const records = prioritizeWarmRecords(
+        this.threads.threads()
+          .filter((thread) => thread.hostId === hostId && !thread.cloudOnly)
+          .map((thread) => thread.record),
+      )
       void this.historyPrefetch.warmer.warm(hostId, records)
     }, WARM_DELAY_MS))
   }

@@ -38,7 +38,16 @@ export default cloudModeScenario('cloud sign-in: identity, registration without 
   const info = serverInfoSchema.parse(await client.rpc('connectionsGetServerInfo'))
   ctx.check('the host sees her as its remote owner', info.principal === 'remote-owner', info.principal)
 
-  ctx.step('the host trades her token for a personal delegation')
+  ctx.step('a dial alone does not connect the host to her account')
+  const quiet = await ctx.until(() => host.log().some((entry) => entry.msg === 'delegation_held'), (yes) => yes, 3_000)
+  ctx.check('the host made no delegation from the dial', !quiet)
+  const before = await client.rpc('hostAccountGet')
+  ctx.check('the host has not been asked yet', before.kind === 'signed-out' && before.connection === 'unasked', JSON.stringify(before))
+
+  ctx.step('alice connects the host to her account, and the host trades her token for a personal delegation')
+  const token = await signedIn.oauth.accessToken({ kind: 'host', hostId })
+  const connected = await client.rpc('hostAccountConnect', { accessToken: token ?? '' })
+  ctx.check('the host says it is connected', connected.kind === 'signed-in' && connected.connection === 'connected', JSON.stringify(connected))
   const held = await ctx.until(() => host.log().find((entry) => entry.msg === 'delegation_held' && entry.userId === alice.userId), (entry) => entry !== undefined)
   ctx.check('the host holds alice\'s delegation', held !== undefined)
   ctx.check('it is the owner\'s delegation, in no organization', held !== undefined && !held.organizationId, JSON.stringify(held))

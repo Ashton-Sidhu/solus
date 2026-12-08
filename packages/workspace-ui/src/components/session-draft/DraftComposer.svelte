@@ -4,11 +4,11 @@
   import { getSettingsContext, getWorkspaceContext } from "../../contexts";
   import type { SessionDraft } from "../../contexts/workspace/session-draft.svelte";
   import type { PaneSurfaceProps } from "../ui/lib/pane-surface";
+  import ComposerCard from "../input/ComposerCard.svelte";
   import InputBar from "../input/InputBar.svelte";
   import InputBarFooter from "../input/InputBarFooter.svelte";
   import InputToolbar from "../input/InputToolbar.svelte";
   import PromptStashButton from "../input/PromptStashButton.svelte";
-  import { cn } from "../../lib/utils";
   import { draftModelSelection } from "./lib/draft-selection";
   import { useDraftPreflight } from "./lib/draft-preflight.svelte";
   import { checkoutPlace, runHost, isChatRun, runDirectoryName } from "../../contexts/workspace/run-location";
@@ -76,18 +76,7 @@
   }
 </script>
 
-<div
-  data-slot="composer"
-  data-session-drop-area
-  class={cn(
-    "@container/composer overflow-hidden rounded-3xl bg-(--solus-input-pill-bg) px-3 pb-3 has-[[data-session-drop-target]]:outline-1 has-[[data-session-drop-target]]:outline-dashed has-[[data-session-drop-target]]:outline-primary/50",
-    // Over a page the card lifts off it; on a pane it rests with a soft drop
-    // in light mode and on its ring alone in dark.
-    floating
-      ? "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_8px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)]"
-      : "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_12px_28px_-18px_rgb(0_0_0/40%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
-  )}
->
+<ComposerCard {floating}>
   <InputBar
     bind:this={composerInput}
     {active}
@@ -133,7 +122,7 @@
       </InputToolbar>
     {/snippet}
   </InputBar>
-</div>
+</ComposerCard>
 
 {#if !destinationFixed}
   <InputBarFooter

@@ -2,6 +2,7 @@ import type { Attachment, Prompt, PromptFileRef, PromptImageRef, PromptOptions, 
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostReferenceContext } from '@solus/contracts/host-link'
+import { dataUrlPixelSize } from '@solus/contracts/image-size'
 import type { PlanStore } from '../plans/plan.store.svelte'
 import type { WorksStore } from '../works/works.store.svelte'
 import { runHost } from './run-location'
@@ -100,7 +101,7 @@ export class PromptComposer {
       const storedByRunHost = !!attachment.hostPath
         && (!attachment.hostServerId || attachment.hostServerId === serverId)
       if (hostResolvesRefs && storedByRunHost) {
-        refs.push({ mimeType, hostPath: attachment.hostPath!, name: attachment.name })
+        refs.push({ mimeType, hostPath: attachment.hostPath!, name: attachment.name, width: attachment.width, height: attachment.height })
       } else if (attachment.dataUrl) {
         inline.push({ mimeType, dataUrl: attachment.dataUrl })
       }
@@ -126,6 +127,16 @@ export class PromptComposer {
     if (imagePayload.refs.length > 0) context.imageAttachmentRefs = imagePayload.refs
     if (imagePayload.inline.length > 0) context.imageAttachments = imagePayload.inline
     return context
+  }
+}
+
+export function measureImageAttachments(attachments: Attachment[]): void {
+  for (const attachment of attachments) {
+    if (attachment.type !== 'image' || attachment.width || !attachment.dataUrl) continue
+    const size = dataUrlPixelSize(attachment.dataUrl)
+    if (!size) continue
+    attachment.width = size.width
+    attachment.height = size.height
   }
 }
 

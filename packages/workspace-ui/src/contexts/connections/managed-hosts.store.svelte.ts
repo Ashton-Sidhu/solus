@@ -13,7 +13,7 @@ export interface ManagedHostsTiming {
   listingPollMs: number
 }
 
-const DEFAULT_TIMING: ManagedHostsTiming = { listingTimeoutMs: 30_000, listingPollMs: 500 }
+const DEFAULT_TIMING: ManagedHostsTiming = { listingTimeoutMs: 30_000, listingPollMs: 150 }
 
 export class ManagedHostsStore {
   catalog = $state<ManagedHostCatalog | null>(null)

@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -13,9 +12,8 @@ import { resolveHomePath } from '../../../platform/paths'
 import { identityFor } from '../../seats/acting-identity'
 import type { TurnSeat } from '../../seats/seat-manager'
 import {
-  ANTIGRAVITY_APP_DATA_DIR,
-  ANTIGRAVITY_TOKEN_FILE,
   antigravityAuthOf,
+  antigravityFileToken,
   antigravityEnvironment,
   hostAntigravityProfile,
   type AntigravityAuth,
@@ -67,47 +65,49 @@ export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<Agent
   const auth = antigravityAuthOf(profile)
   const snapshot = { provider: 'antigravity', fiveHour: null, weekly: null, planType: null, fetchedAt: Date.now(), stale: false } as const
   if (auth.method === 'gemini-api-key' || auth.method === 'agent-platform') return { ...snapshot, usageMode: 'api' }
-  if (seat?.seat.kind === 'user') return null
 
-  if (auth.method !== 'oauth-personal') return null
-  const hasFileLogin = existsSync(join(profile, ANTIGRAVITY_TOKEN_FILE))
-    || existsSync(join(profile, ANTIGRAVITY_APP_DATA_DIR, 'antigravity-oauth-token'))
-  const base = seat?.launch?.env ?? identityFor(HOST_LOGIN_SEAT).launchOptionsSync().env
-  if (hasFileLogin || base.AGY_CLI_FORCE_FILE_TOKEN_STORAGE) return null
-  if (auth.verifiedAt === undefined) return { ...snapshot, usageMode: 'signed_out' }
+  const launch = seat?.launch ?? identityFor(seat?.seat ?? HOST_LOGIN_SEAT).launchOptionsSync()
+  if (launch.user) return { ...snapshot, unavailableReason: 'separate_user' }
+  const token = antigravityFileToken(profile)
+  if (!token) return auth.verifiedAt === undefined ? { ...snapshot, usageMode: 'signed_out' } : { ...snapshot, unavailableReason: 'sign_in_again' }
 
   const binary = await resolveHostAntigravity()
   if (!binary) return null
   const version = await antigravityVersion(binary)
-  if (!version || compareVersions(version, '1.5.22') < 0) return null
-  const modelGroups = await queryAntigravityUsage(binary, base, auth)
-  return modelGroups
-    ? { ...snapshot, fetchedAt: Date.now(), usageMode: 'subscription', modelGroups }
-    : { ...snapshot, fetchedAt: Date.now(), usageMode: 'signed_out' }
+  if (version && compareVersions(version, '1.5.22') < 0) return { ...snapshot, unavailableReason: 'update_cli' }
+  const result = await queryAntigravityUsage(binary, launch.env, auth, token)
+  if (result === 'signed_out') return { ...snapshot, fetchedAt: Date.now(), usageMode: 'signed_out' }
+  if (result === 'update_cli') return { ...snapshot, fetchedAt: Date.now(), unavailableReason: 'update_cli' }
+  return { ...snapshot, fetchedAt: Date.now(), usageMode: 'subscription', modelGroups: result }
 }
 
-async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth): Promise<AgentUsageModelGroup[] | null> {
+async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth, token: string): Promise<AgentUsageModelGroup[] | 'signed_out' | 'update_cli'> {
   const directory = await mkdtemp(join(tmpdir(), 'solus-agy-usage-'))
   try {
+    const home = join(directory, 'home')
+    const appData = join(home, '.gemini', 'antigravity-cli')
+    await mkdir(appData, { recursive: true, mode: 0o700 })
+    await copyFile(token, join(appData, 'antigravity-oauth-token'))
     const env = antigravityEnvironment(base, join(directory, 'profile'), auth)
-    delete env.SSH_CONNECTION
-    delete env.SSH_CLIENT
-    delete env.SSH_TTY
+    env.HOME = home
+    env.USERPROFILE = home
+    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1'
     env.TMPDIR = directory
     env.TMP = directory
     env.TEMP = directory
-    const stdout = await new Promise<string | null>((resolve, reject) => {
+    const stdout = await new Promise<string | 'signed_out' | 'update_cli'>((resolve, reject) => {
       const command = startableCommand(binary, env)
       const child = execFile(command.file, [...command.args, 'usage', '--json'], {
         cwd: resolveHomePath(directory), env, timeout: 20_000, maxBuffer: 256 * 1024, killSignal: 'SIGKILL', windowsHide: true,
       }, (error, output, stderr) => {
-        if (error?.code === 1 && stderr.includes('Please sign in to view account usage.')) resolve(null)
+        if (error?.code === 1 && stderr.includes('Please sign in to view account usage.')) resolve('signed_out')
+        else if (error && stderr.includes('unexpected argument "usage"')) resolve('update_cli')
         else if (error) reject(new Error('Antigravity could not read subscription limits.'))
         else resolve(output)
       })
       child.stdin?.end()
     })
-    if (stdout === null) return null
+    if (stdout === 'signed_out' || stdout === 'update_cli') return stdout
     try {
       return parseAntigravityUsage(stdout)
     } catch {

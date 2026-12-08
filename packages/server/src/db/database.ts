@@ -1,10 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { SQLInputValue } from 'node:sqlite'
 import { DrizzleQueryError, type SQL } from 'drizzle-orm'
-import { drizzle as drizzlePostgres, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
-import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator'
+import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { drizzle as drizzleSqliteProxy, type SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
-import postgres from 'postgres'
+import type postgres from 'postgres'
 import { closeDbForShutdown, getDb, withAsyncTx } from '.'
 import { resolveEngine, type DatabaseEngine } from './engine'
 import { migrationsFolder } from './migration-files'
@@ -175,29 +174,23 @@ class PostgresTransaction implements Db {
   }
 }
 
+interface PostgresRuntime {
+  client: ReturnType<typeof postgres>
+  drizzle: PostgresJsDatabase
+  root: PostgresTransaction
+}
+
 class PostgresDb implements RootDb {
   readonly engine = 'postgres' as const
-  private readonly client: ReturnType<typeof postgres>
-  private readonly drizzle: PostgresJsDatabase
-  private readonly root: PostgresTransaction
-  private readonly ready: Promise<void>
+  private readonly ready: Promise<PostgresRuntime>
 
   constructor(url: string, migrate: boolean) {
-    this.client = postgres(url, {
-      max: 3,
-      idle_timeout: 30,
-      onnotice: () => {},
-      types: { bigint: { to: 20, from: [20], serialize: (value: number) => String(value), parse: Number } },
-      connection: { statement_timeout: 5_000, lock_timeout: 1_000, idle_in_transaction_session_timeout: 10_000 },
-    })
-    this.drizzle = drizzlePostgres(this.client)
-    this.root = new PostgresTransaction(this.drizzle)
-    this.ready = migrate ? migrateWithoutLimits(url) : Promise.resolve()
+    this.ready = openPostgresRuntime(url, migrate)
   }
 
   private async executor(): Promise<Db> {
-    await this.ready
-    return activeTransaction.getStore() ?? this.root
+    const runtime = await this.ready
+    return activeTransaction.getStore() ?? runtime.root
   }
 
   async all<T>(query: SQL): Promise<T[]> {
@@ -213,23 +206,54 @@ class PostgresDb implements RootDb {
   }
 
   async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    await this.ready
+    const runtime = await this.ready
     const open = activeTransaction.getStore()
     if (open) return fn(open)
-    return withCommitCallbacks(() => this.drizzle.transaction((drizzleTx) => {
+    return withCommitCallbacks(() => runtime.drizzle.transaction((drizzleTx) => {
       const tx = new PostgresTransaction(drizzleTx)
       return activeTransaction.run(tx, () => fn(tx))
     }))
   }
 
   async close(): Promise<void> {
-    await this.ready.catch(() => undefined)
-    await this.client.end()
+    const runtime = await this.ready.catch(() => null)
+    await runtime?.client.end()
   }
 }
 
-async function migrateWithoutLimits(url: string): Promise<void> {
-  const client = postgres(url, { max: 1, onnotice: () => {} })
+async function openPostgresRuntime(url: string, migrate: boolean): Promise<PostgresRuntime> {
+  const [{ default: createPostgres }, { drizzle: drizzlePostgres }] = await Promise.all([
+    import('postgres'),
+    import('drizzle-orm/postgres-js'),
+  ])
+  const client = createPostgres(url, {
+    max: 3,
+    idle_timeout: 30,
+    fetch_types: false,
+    onnotice: () => {},
+    types: { bigint: { to: 20, from: [20], serialize: (value: number) => String(value), parse: Number } },
+    connection: { statement_timeout: 5_000, lock_timeout: 1_000, idle_in_transaction_session_timeout: 10_000 },
+  })
+  const drizzle = drizzlePostgres(client)
+  const root = new PostgresTransaction(drizzle)
+  if (migrate) {
+    try {
+      await migrateWithoutLimits(url, createPostgres, drizzlePostgres)
+    } catch (error) {
+      await client.end().catch(() => undefined)
+      throw error
+    }
+  }
+  return { client, drizzle, root }
+}
+
+async function migrateWithoutLimits(
+  url: string,
+  createPostgres: typeof postgres,
+  drizzlePostgres: typeof import('drizzle-orm/postgres-js').drizzle,
+): Promise<void> {
+  const { migrate: migratePostgres } = await import('drizzle-orm/postgres-js/migrator')
+  const client = createPostgres(url, { max: 1, onnotice: () => {} })
   try {
     await migratePostgres(drizzlePostgres(client), { migrationsFolder: migrationsFolder('postgres') })
     await rebuildMirroredSearch(new PostgresTransaction(drizzlePostgres(client)))

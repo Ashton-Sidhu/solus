@@ -384,7 +384,8 @@ export class ProviderEvents {
         } else if (event.type === 'question_request' && event.responseMode === 'message') {
           if (!asyncQuestionStore.saveQuestion(session.sessionId, agentSessionId, event)) return
           this.rt.statuses.questionsChanged(agentSessionId, session.sessionId)
-          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.runEvent(run, event))
+          const question = event
+          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.questionAsked(run, question))
         } else if (event.type === 'permission_request' || event.type === 'question_request') {
           session.hasPendingInput = true
           session.pendingInputEvents.push(event)

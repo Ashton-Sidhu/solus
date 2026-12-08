@@ -1,5 +1,5 @@
 import { cutText } from '@solus/contracts/text-cut'
-import { attachmentPromptPath, composeAttachmentContext, composeFileRefs } from './prompt-composer'
+import { attachmentPromptPath, composeAttachmentContext, composeFileRefs, measureImageAttachments } from './prompt-composer'
 import type { IpcContext, Message, Session, OutboundPrompt, Prompt, PromptFileRef, PromptImageRef, PromptDelivery } from '@solus/contracts/types'
 import type { QueueAttachment } from '@solus/contracts/session-queue'
 import { parseReviewCommand, reviewGuideKeyForTarget, reviewGuideTargetId } from '@solus/contracts/review'
@@ -434,6 +434,7 @@ export class PromptDispatch {
       return false
     }
 
+    measureImageAttachments(input.attachments)
     const sent: Prompt = {
       text: prompt,
       attachments: [...input.attachments],

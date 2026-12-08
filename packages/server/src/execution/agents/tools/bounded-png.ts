@@ -1,12 +1,13 @@
-import { PNG } from 'pngjs'
+import type { PNG } from 'pngjs'
 import { pngPixelSize } from '../../../docs/png'
 
 export async function downscalePng(png: Buffer, maxEdge: number): Promise<Buffer> {
   const size = pngPixelSize(png)
   if (!size || Math.max(size.width, size.height) <= maxEdge) return png
-  const source = await decode(png)
+  const { PNG: PngCodec } = await import('pngjs')
+  const source = await decode(PngCodec, png)
   const scale = maxEdge / Math.max(source.width, source.height)
-  const target = new PNG({
+  const target = new PngCodec({
     width: Math.max(1, Math.round(source.width * scale)),
     height: Math.max(1, Math.round(source.height * scale)),
   })
@@ -14,9 +15,9 @@ export async function downscalePng(png: Buffer, maxEdge: number): Promise<Buffer
   return encode(target)
 }
 
-function decode(png: Buffer): Promise<PNG> {
+function decode(PngCodec: typeof PNG, png: Buffer): Promise<PNG> {
   return new Promise((resolve, reject) => {
-    new PNG().parse(png, (error, decoded) => (error ? reject(error) : resolve(decoded)))
+    new PngCodec().parse(png, (error, decoded) => (error ? reject(error) : resolve(decoded)))
   })
 }
 

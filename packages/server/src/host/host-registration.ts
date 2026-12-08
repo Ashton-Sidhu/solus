@@ -16,10 +16,12 @@ import {
   type HostRegistration,
   type HostRegistrationRequest,
   type HostRegistrationStatus,
+  type LinkHostResponse,
 } from '@solus/contracts/uplink'
 import type { FetchLike } from '../admission/access-tokens'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
+import { persistEnrolledLink } from '../transport/uplink/link'
 import type { BootLinkCode } from './boot-link-code'
 import type { CloudMachineFacts } from './machine-kind'
 import {
@@ -67,6 +69,7 @@ interface MachineFacts {
 interface Enrollment {
   registration: HostRegistration
   key: { clientId: string; privateJwk: PrivateJwk }
+  link?: LinkHostResponse
 }
 
 export interface HostRegistrarDeps {
@@ -279,7 +282,7 @@ export class HostRegistrar {
   }
 }
 
-async function enroll(request: HostRegistrationRequest, machine: MachineFacts, privateJwk: PrivateJwk, fetchImpl: FetchLike = fetch): Promise<Enrollment> {
+async function enroll(request: HostRegistrationRequest, machine: MachineFacts, privateJwk: PrivateJwk, fetchImpl: FetchLike = fetch, proxiedPort?: number): Promise<Enrollment> {
   const body: EnrollHostRequest = {
     ticket: request.ticket,
     installationId: machine.installationId,
@@ -288,6 +291,7 @@ async function enroll(request: HostRegistrationRequest, machine: MachineFacts, p
     publicJwk: publicJwkOf(privateJwk),
   }
   if (request.address && isOrganizationTicket(request.ticket)) body.address = request.address
+  if (proxiedPort !== undefined && isOrganizationTicket(request.ticket)) body.proxiedPort = proxiedPort
   const response = await fetchImpl(`${normalizeOrigin(request.directoryUrl)}/v1/hosts/enroll`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -302,7 +306,12 @@ async function enroll(request: HostRegistrationRequest, machine: MachineFacts, p
     throw new HostRegistrationError('register-rejected', registerRejectionMessage(response.status, detail.data?.error))
   }
   const enrolled = enrollHostResponseSchema.parse(await response.json())
-  return { registration: enrolled.registration, key: { clientId: enrolled.oauthClient.clientId, privateJwk } }
+  const result: Enrollment = {
+    registration: enrolled.registration,
+    key: { clientId: enrolled.oauthClient.clientId, privateJwk },
+  }
+  if (enrolled.link) result.link = enrolled.link
+  return result
 }
 
 function storeEnrollment(enrollment: Enrollment): void {
@@ -324,7 +333,7 @@ function assertTicketFitsDataDirectory(ticket: string): void {
   }
 }
 
-export async function enrollAtBoot(input: { code: BootLinkCode; machine: MachineFacts; holdsWork?: () => Promise<boolean>; fetchImpl?: FetchLike; wait?: (delayMs: number) => Promise<void> }): Promise<HostRegistration | null> {
+export async function enrollAtBoot(input: { code: BootLinkCode; machine: MachineFacts; proxiedPort?: number; holdsWork?: () => Promise<boolean>; fetchImpl?: FetchLike; wait?: (delayMs: number) => Promise<void> }): Promise<HostRegistration | null> {
   const stored = readPersistedRegistration()?.registration
   if (stored && loadHostKey()?.generation === stored.generation) return null
   if (!input.code.code.includes('@')) throw new HostRegistrationError('register-rejected', 'The link code in the environment does not name its Solus cloud.')
@@ -339,9 +348,10 @@ export async function enrollAtBoot(input: { code: BootLinkCode; machine: Machine
   const { privateJwk } = await generateHostKey()
   for (let delayMs = BOOT_ENROLL_RETRY_FIRST_MS; ; delayMs = Math.min(delayMs * 2, BOOT_ENROLL_RETRY_MAX_MS)) {
     try {
-      const enrollment = await enroll(request, input.machine, privateJwk, input.fetchImpl)
+      const enrollment = await enroll(request, input.machine, privateJwk, input.fetchImpl, input.proxiedPort)
       storeEnrollment(enrollment)
       writePersistedRegistration({ version: 1, registration: enrollment.registration })
+      if (enrollment.link) persistEnrolledLink(enrollment.registration.hostId, enrollment.link)
       log.info('host_enrolled_at_boot', { hostId: enrollment.registration.hostId, generation: enrollment.registration.generation, organizationId: enrollment.registration.organizationId ?? null })
       return enrollment.registration
     } catch (error) {

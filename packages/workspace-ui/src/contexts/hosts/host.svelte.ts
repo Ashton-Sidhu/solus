@@ -6,6 +6,7 @@ import type {
   AgentUsageLimits,
   HostCapabilities,
   StartInfo,
+  VoiceModelId,
   VoiceModelStatus,
 } from '@solus/contracts/types'
 import type { DetectedTools, HostFact, HostFactKey, HostFactValues, HostFacts, HostPresence } from '@solus/client-core/host-facts'
@@ -171,6 +172,11 @@ export class Host {
   async retryVoiceModel(): Promise<void> {
     if (this.capabilityRecord?.voiceModel !== true) return
     this.#facts.set('voiceModel', await serverConnections.apiFor(this.id).voiceModelRetry())
+  }
+
+  async selectVoiceModel(modelId: VoiceModelId): Promise<void> {
+    if (this.capabilityRecord?.voiceModel !== true) return
+    this.#facts.set('voiceModel', await serverConnections.apiFor(this.id).voiceModelSelect(modelId))
   }
 
   refresh(key: HostFactKey, opts?: { maxAgeMs?: number; force?: boolean }): Promise<void> {

@@ -1,4 +1,4 @@
-import { query, type McpServerStatus, type Query } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus, Query } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { resolveHomePath } from '../../../platform/paths'
 import { solusPluginsDir } from '../plugins'
@@ -38,6 +38,7 @@ export async function openTurnlessClaude(opts: { cwd: string; seat?: ClaudeSeat 
       abortController.signal.addEventListener('abort', () => resolve(), { once: true }))
     yield* []
   }
+  const { query } = await import('@anthropic-ai/claude-agent-sdk')
   const session = query({
     prompt: emptyInput(),
     options: {

@@ -27,6 +27,7 @@
   import TaskRefCard from "./TaskRefCard.svelte";
   import TurnImageGallery from "./TurnImageGallery.svelte";
   import BrowserRecordingCard from "../browser/BrowserRecordingCard.svelte";
+  import BrowserCompletionRow from "./BrowserCompletionRow.svelte";
   import AgentConversationGroup from "./agent-conversation/AgentConversationGroup.svelte";
   import UpdateLine from "./agent-conversation/UpdateLine.svelte";
   import { replyWithoutUpdateMark } from "@solus/contracts/session-exchange";
@@ -171,6 +172,8 @@
   {:else}
     <UserMessageBubble message={item.message} {burst} {tabId} />
   {/if}
+{:else if item.kind === "browser-completion"}
+  <BrowserCompletionRow messageId={item.message.id} title={item.title} />
 {:else if item.kind === "assistant"}
   {@const displayContent = sess?.parentSessionId ? replyWithoutUpdateMark(item.message.content) : item.message.content}
   {#if displayContent.trim()}

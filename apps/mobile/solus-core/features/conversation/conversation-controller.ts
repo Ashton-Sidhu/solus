@@ -96,7 +96,7 @@ export interface ConversationDeps {
   uuid(): string
   attachmentIo?: AttachmentIo
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
-  cloudHistory?: Pick<CloudHistory, 'read' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
+  cloudHistory?: Pick<CloudHistory, 'read' | 'readCachedSync' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
   onChange(changes: { items: string[]; order: boolean; meta: boolean }): void
 }
 
@@ -110,9 +110,9 @@ export function conversationOutboxPrefix(hostId: string): string {
   return `solus.sendOutbox.v1.${hostId}/`
 }
 
-const HISTORY_CACHE_WAIT_MS = 50
-const SAVED_OPENING_CACHE_WAIT_MS = 200
-const PREFETCH_WAIT_MS = 1_500
+const HISTORY_CACHE_WAIT_MS = 15
+const SAVED_OPENING_CACHE_WAIT_MS = 45
+const PREFETCH_WAIT_MS = 45
 const COLD_HISTORY_TURNS = 5
 const OPENING_PAGE_TURNS = 2
 
@@ -970,19 +970,35 @@ export class ConversationController {
     }
   }
 
+  private sameCloudTranscript(left: TranscriptModel, right: TranscriptModel): boolean {
+    return left.visibleOrder.length === right.visibleOrder.length
+      && left.olderCursor === right.olderCursor
+      && left.visibleOrder.at(-1) === right.visibleOrder.at(-1)
+  }
+
   async readCloudHistory(): Promise<void> {
     const history = this.deps.cloudHistory
     if (!history || !this.started || this.showsHostConversation || this.cloudRead.kind === 'loading' || this.closed) return
-    this.cloudRead = { kind: 'loading' }
+    const provider = this.threadProvider ?? this.run.provider
+    const cachedModel = history.readCachedSync?.(this.run.sessionId, provider) ?? null
+    if (cachedModel) {
+      this.keepUnsentPrompts(cachedModel)
+      this.model = cachedModel
+      this.cloudRead = { kind: 'ready' }
+    } else {
+      this.cloudRead = { kind: 'loading' }
+    }
     this.flush(true)
     try {
-      const model = await history.read(this.run.sessionId, this.threadProvider ?? this.run.provider)
+      const model = await history.read(this.run.sessionId, provider)
       if (this.closed || this.showsHostConversation) return
-      this.keepUnsentPrompts(model)
-      this.model = model
+      if (!cachedModel || !this.sameCloudTranscript(model, cachedModel)) {
+        this.keepUnsentPrompts(model)
+        this.model = model
+      }
       this.cloudRead = { kind: 'ready' }
     } catch (error) {
-      if (this.closed || this.showsHostConversation) return
+      if (this.closed || this.showsHostConversation || cachedModel) return
       this.cloudRead = { kind: 'error', failure: error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null } }
     }
     this.flush(true)

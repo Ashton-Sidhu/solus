@@ -39,7 +39,7 @@
 {#if visible}
   <div
     data-testid={testId}
-    class="px-4 py-3.5 {isInert ? 'opacity-55' : ''}"
+    class="px-4 py-3.5 group-data-settings-sheet/sheet:px-0 {isInert ? 'opacity-55' : ''}"
     aria-disabled={disabled || isLocked || undefined}
   >
     <div
@@ -64,7 +64,7 @@
           {/if}
         </div>
         {#if description}
-          <p class="text-pretty text-[13px] leading-[1.45] text-muted-foreground">
+          <p class="text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)">
             {description}
           </p>
         {/if}

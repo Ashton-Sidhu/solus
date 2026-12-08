@@ -20,6 +20,7 @@ import { newGrants, sessionShareOf, type SessionShare } from './shared-sessions'
 import { CloudSessions } from './cloud-sessions.svelte'
 import { completeSessionTree } from '@solus/client-core/session-completion'
 import { sessionListOutbox, waitsForHost, type SessionListOutbox } from '@solus/client-core/session-list-outbox'
+import { clearCachedSessionList, loadCachedSessionList, saveCachedSessionList, type CachedHostSessions } from './session-list-cache'
 
 export interface ListedSession {
   serverId: string
@@ -97,7 +98,7 @@ const registryHosts: SessionListHosts = {
   savesSessionsToCloud,
 }
 
-const NO_RECORDS: Pick<SessionRecordList, 'records'> = { records: [] }
+const NO_RECORDS: SessionRecordList = { records: [], indexing: false }
 
 const NO_STATE: SessionListState = { settledAt: null, settledBy: null, archivedAt: null, snoozedUntil: null, snoozeNote: null }
 
@@ -114,6 +115,14 @@ export class SessionListStore {
   private formerShares = new SvelteMap<string, FormerShare>()
   private openedShares = new SvelteMap<string, number>(loadOpenedShares())
   private listedRecords = new Map<string, Map<string, SessionRecord>>()
+  private hostRecords = new Map<string, SessionRecord[]>()
+  private hostRevisions = new Map<string, string>()
+  private hostLoads = new Map<string, { api: ReturnType<typeof serverConnections.apiFor>; promise: Promise<void> }>()
+  private cacheSaveTimer: ReturnType<typeof setTimeout> | null = null
+  private coldHydrateTimer: ReturnType<typeof setTimeout> | null = null
+  private hasCompletedInitialLoad = $state(false)
+  private initialLoadRunning = $state(false)
+  private coldHydrating = $state(false)
   private hostTurnsBySession = new SvelteMap<string, SessionHostTurns>()
   private readonly hostTurnsBook = new SessionHostTurnsBook(this.hostTurnsBySession)
   private askedHostTurns = new Set<string>()
@@ -129,34 +138,181 @@ export class SessionListStore {
     onSessionMetaRead((serverId, meta) => this.noteSessionMeta(serverId, meta))
   }
 
-  async load(): Promise<void> {
-    await Promise.all(this.hosts.serverIds().map((serverId) => this.loadHost(serverId)))
+  get isInitialLoading(): boolean {
+    return this.initialLoadRunning && this.listedBySession.size === 0
   }
 
-  private async loadHost(serverId: string): Promise<void> {
-    this.watchHost(serverId)
-    const api = serverConnections.apiFor(serverId)
-    const isSource = this.isSessionSource(serverId)
-    if (isSolusApiId(serverId)) this.sessionSources.set(serverId, isSource)
-    const answer = isSource ? await api.sessionRecordList().catch(() => null) : NO_RECORDS
-    if (!answer || serverConnections.apiFor(serverId) !== api) return
-    if (this.isSessionSource(serverId) !== isSource) return
+  get isColdHydrating(): boolean {
+    return this.coldHydrating
+  }
+
+  restoreCached(): void {
+    const cachedHosts = loadCachedSessionList()
+    if (!cachedHosts.length) return
+    const knownServerIds = new Set(this.hosts.serverIds())
+    for (const cached of cachedHosts) {
+      if (knownServerIds.size > 0 && !knownServerIds.has(cached.serverId)) continue
+      if (this.hostRecords.has(cached.serverId)) continue
+      this.hostRecords.set(cached.serverId, cached.records)
+      if (cached.revision) this.hostRevisions.set(cached.serverId, cached.revision)
+      if (cached.cloudRows?.length && isSolusApiId(cached.serverId)) {
+        this.cloud.restoreRows(cached.serverId, cached.cloudRows)
+      }
+      this.applyHostRecords(cached.serverId, cached.records, false)
+    }
+  }
+
+  recordsForHost(serverId: string): SessionRecord[] {
+    return this.hostRecords.get(serverId) ?? []
+  }
+
+  cachedHosts(): Array<{ serverId: string; records: SessionRecord[] }> {
+    const hosts: Array<{ serverId: string; records: SessionRecord[] }> = []
+    for (const [serverId, records] of this.hostRecords) {
+      if (records.length > 0) hosts.push({ serverId, records })
+    }
+    return hosts
+  }
+
+  clearCache(): void {
+    if (this.cacheSaveTimer) {
+      clearTimeout(this.cacheSaveTimer)
+      this.cacheSaveTimer = null
+    }
+    this.hostRevisions.clear()
+    this.hostRecords.clear()
+    clearCachedSessionList()
+  }
+
+  private scheduleCacheSave(): void {
+    if (this.cacheSaveTimer) return
+    this.cacheSaveTimer = setTimeout(() => {
+      this.cacheSaveTimer = null
+      const hosts: CachedHostSessions[] = []
+      for (const [serverId, records] of this.hostRecords) {
+        const cloudRows = isSolusApiId(serverId) ? this.cloud.rowsFor(serverId) : undefined
+        const entry: CachedHostSessions = {
+          serverId,
+          records,
+        }
+        const revision = this.hostRevisions.get(serverId)
+        if (revision) entry.revision = revision
+        if (cloudRows?.length) entry.cloudRows = cloudRows
+        hosts.push(entry)
+      }
+      saveCachedSessionList(hosts)
+    }, 250)
+  }
+
+  private beginColdHydration(): void {
+    if (this.hasCompletedInitialLoad) return
+    this.coldHydrating = true
+    if (this.coldHydrateTimer) clearTimeout(this.coldHydrateTimer)
+    this.coldHydrateTimer = setTimeout(() => {
+      this.coldHydrateTimer = null
+      this.coldHydrating = false
+    }, 1500)
+  }
+
+  private endColdHydration(): void {
+    if (this.coldHydrateTimer) {
+      clearTimeout(this.coldHydrateTimer)
+      this.coldHydrateTimer = null
+    }
+    this.hasCompletedInitialLoad = true
+    this.coldHydrating = false
+  }
+
+  async load(): Promise<void> {
+    const serverIds = this.hosts.serverIds()
+    if (!this.hasCompletedInitialLoad) {
+      this.initialLoadRunning = true
+      this.beginColdHydration()
+    }
+    try {
+      await Promise.all(serverIds.map((serverId) => this.loadHost(serverId)))
+    } finally {
+      this.initialLoadRunning = false
+      if (serverIds.length > 0) this.endColdHydration()
+    }
+  }
+
+  private applyHostRecords(serverId: string, sourceRecords: readonly SessionRecord[], announce: boolean): SessionRecord[] {
     if (isSolusApiId(serverId)) {
-      for (const record of answer.records) this.cloud.writeRecord(serverId, record)
-      void this.cloud.load(serverId)
+      for (const record of sourceRecords) this.cloud.writeRecord(serverId, record)
     }
     const records = isSolusApiId(serverId)
-      ? answer.records.filter((record) => !this.runsOnConnectedPersonalHost(record))
-      : answer.records.filter((record) => this.homeOf(serverId, record) === serverId)
+      ? sourceRecords.filter((record) => !this.runsOnConnectedPersonalHost(record))
+      : sourceRecords.filter((record) => this.homeOf(serverId, record) === serverId)
     const answered = new Set(records.map((record) => record.sessionId))
     for (const [sessionId, homes] of this.listedRecords) {
       if (!homes.has(serverId) || answered.has(sessionId)) continue
       this.dropListedRecord(serverId, sessionId)
     }
     for (const record of records) this.writeListed(serverId, record)
-    this.announceRecords(serverId, records)
     sessionPullRequestsStore.adopt(serverId, records)
-    this.announceNewGrants(serverId, records)
+    if (announce) {
+      this.announceRecords(serverId, records)
+      this.announceNewGrants(serverId, records)
+    }
+    return records
+  }
+
+  private loadHost(serverId: string): Promise<void> {
+    this.watchHost(serverId)
+    const api = serverConnections.apiFor(serverId)
+    const existing = this.hostLoads.get(serverId)
+    if (existing?.api === api) return existing.promise
+    const promise = this.readHost(serverId, api).finally(() => {
+      if (this.hostLoads.get(serverId)?.promise === promise) this.hostLoads.delete(serverId)
+    })
+    this.hostLoads.set(serverId, { api, promise })
+    return promise
+  }
+
+  private async readHost(serverId: string, api: ReturnType<typeof serverConnections.apiFor>): Promise<void> {
+    const isSource = this.isSessionSource(serverId)
+    if (isSolusApiId(serverId)) {
+      this.sessionSources.set(serverId, isSource)
+      if (isSource) {
+        void this.cloud.load(serverId).then(() => {
+          if (serverConnections.apiFor(serverId) === api) this.scheduleCacheSave()
+        })
+      }
+    }
+    const knownRevision = isSource ? this.hostRevisions.get(serverId) : undefined
+    const hasExistingForHost = this.hostRecords.has(serverId)
+    const onFirstPage = isSource && !hasExistingForHost && !knownRevision
+      ? (firstPage: { records: SessionRecord[]; indexing: boolean }) => {
+          if (serverConnections.apiFor(serverId) !== api || this.isSessionSource(serverId) !== isSource) return
+          if (!firstPage.records.length) return
+          const records = isSolusApiId(serverId)
+            ? firstPage.records.filter((record) => !this.runsOnConnectedPersonalHost(record))
+            : firstPage.records.filter((record) => this.homeOf(serverId, record) === serverId)
+          for (const record of records) this.writeListed(serverId, record)
+          sessionPullRequestsStore.adopt(serverId, records)
+        }
+      : undefined
+    const answer = isSource
+      ? await api.sessionRecordList(knownRevision ? { knownRevision } : undefined, onFirstPage).catch(() => null)
+      : NO_RECORDS
+    if (!answer || serverConnections.apiFor(serverId) !== api) return
+    if (this.isSessionSource(serverId) !== isSource) return
+    if (answer.unchanged) {
+      const existingRecords = this.hostRecords.get(serverId)
+      if (existingRecords) {
+        const filtered = isSolusApiId(serverId)
+          ? existingRecords.filter((record) => !this.runsOnConnectedPersonalHost(record))
+          : existingRecords.filter((record) => this.homeOf(serverId, record) === serverId)
+        this.announceRecords(serverId, filtered)
+      }
+      return
+    }
+    this.hostRecords.set(serverId, answer.records)
+    if (answer.revision) this.hostRevisions.set(serverId, answer.revision)
+    else this.hostRevisions.delete(serverId)
+    this.applyHostRecords(serverId, answer.records, true)
+    this.scheduleCacheSave()
   }
 
   async loadConnected(serverId: string): Promise<void> {
@@ -192,7 +348,10 @@ export class SessionListStore {
     if (record && isSolusApiId(serverId)) this.cloud.writeRecord(serverId, record)
     const isListed = !!record && record.listed !== false && !record.parentSessionId
       && (isSolusApiId(serverId) || this.homeOf(serverId, record) === serverId)
-    if (record) this.announceRecords(serverId, [record])
+    if (record) {
+      this.hostRevisions.delete(serverId)
+      this.announceRecords(serverId, [record])
+    }
     if (isListed) {
       this.writeListed(serverId, record)
       this.announceNewGrants(serverId, [record])
@@ -280,6 +439,7 @@ export class SessionListStore {
       automationId: record.startedBy?.kind === 'automation' ? record.startedBy.automationId : undefined,
       title: record.customTitle ?? record.title ?? record.slug,
       projectPath: record.projectRoot ?? record.cwd ?? null,
+      repositoryKey: record.projectRemote,
       createdAt: record.createdAt,
       lastActivityAt: record.lastActivityAt,
       status: record.status,
@@ -328,6 +488,10 @@ export class SessionListStore {
   forgetHost(serverId: string): void {
     this.cloud.forget(serverId)
     this.sessionSources.delete(serverId)
+    this.hostRecords.delete(serverId)
+    this.hostRevisions.delete(serverId)
+    this.hostLoads.delete(serverId)
+    this.scheduleCacheSave()
     const homes = new Set<string>()
     for (const [sessionId, listed] of this.listedBySession) {
       if (listed.homeServerId === serverId) {
@@ -389,11 +553,13 @@ export class SessionListStore {
 
   private applyState(serverId: string, sessionId: string, state: SessionState | null): void {
     if (!this.isHomeOf(serverId, sessionId)) return
+    this.hostRevisions.delete(serverId)
     this.writeState(sessionId, state)
   }
 
   private applyView(serverId: string, sessionId: string, view: SessionView | null): void {
     if (!this.isHomeOf(serverId, sessionId)) return
+    this.hostRevisions.delete(serverId)
     this.writeView(sessionId, view, serverId)
     const listed = this.listedBySession.get(sessionId)
     if (view?.archivedAt != null) {
@@ -589,6 +755,8 @@ export class SessionListStore {
   async complete(target: SessionListTarget, checkScope?: () => void): Promise<{ targets: SessionListTarget[]; delivery: ListChangeDelivery }> {
     const serverId = this.homeFor(target)
     const root = { ...target, serverId }
+    const previousView = this.viewsBySession.get(target.sessionId)
+    this.writeView(target.sessionId, { ...(previousView ?? EMPTY_SESSION_VIEW), settledAt: Date.now() })
     try {
       const targets = await completeSessionTree(root, {
         checkScope,
@@ -602,8 +770,16 @@ export class SessionListStore {
       })
       return { targets, delivery: this.outbox.pending(serverId, target.sessionId)?.settled ? 'queued' : 'sent' }
     } catch (error) {
-      if (!waitsForHost(error) || serverConnections.readinessFor(serverId).readiness === 'ready') throw error
-      return { targets: [root], delivery: await this.setSettled(root, true) }
+      if (!waitsForHost(error) || serverConnections.readinessFor(serverId).readiness === 'ready') {
+        this.writeView(target.sessionId, previousView)
+        throw error
+      }
+      try {
+        return { targets: [root], delivery: await this.setSettled(root, true) }
+      } catch (failure) {
+        this.writeView(target.sessionId, previousView)
+        throw failure
+      }
     }
   }
 

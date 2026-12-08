@@ -17,7 +17,7 @@ import {
   type ProjectRef,
 } from './project-catalog'
 import { projectDirLabel } from '../../lib/paths'
-import { isInsideHostPath } from '@solus/contracts/host-path'
+import { hostPathKey } from '@solus/contracts/host-path'
 import { isContainerRootOnClient } from '../codebases/codebase-rules'
 
 const STORAGE_KEY = 'solus-host-projects'
@@ -75,6 +75,14 @@ const liveUntrackHosts: UntrackHosts = {
 
 type IsContainerRoot = (folder: Place) => boolean
 
+function parentHostPathKey(key: string): string | null {
+  if (key.endsWith('/')) return null
+  const at = key.lastIndexOf('/')
+  if (at < 0) return null
+  const parent = key.slice(0, at + 1)
+  return parent === '/' || /^[a-z]:\/$/i.test(parent) ? parent : parent.slice(0, -1) || null
+}
+
 async function fetchHostRecentProjects(serverId: string): Promise<RecentProject[]> {
   if (!serverConnections.localServerId() && serverId === LOCAL_SERVER_ID) return []
   return serverConnections.withTemporaryConnection(serverId, (api) => api.listRecentProjects())
@@ -96,30 +104,50 @@ export class ProjectsStore {
     for (const host of stored) this.projectsByHost.set(host.serverId, host.projects)
   }
 
-  get entries(): ProjectCatalogEntry[] {
+  readonly entries: ProjectCatalogEntry[] = $derived.by(() => {
     const entries: ProjectCatalogEntry[] = []
     for (const serverId of this.projectsByHost.keys()) {
       for (const project of this.projectsFor(serverId)) entries.push(checkoutOf(serverId, project))
     }
     return entries.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
-  }
+  })
+
+  private readonly groupedProjects: LogicalProject[] = $derived(groupLogicalProjects(this.entries))
+
+  private readonly checkoutsByProject: Map<string, ProjectCatalogEntry[]> = $derived(
+    new Map(this.groupedProjects.map((project) => [project.key, project.checkouts])),
+  )
+
+  private readonly listedByPathKey: Map<string, Map<string, ProjectEntry>> = $derived.by(() => {
+    const index = new Map<string, Map<string, ProjectEntry>>()
+    for (const [serverId, projects] of this.projectsByHost) {
+      const byPathKey = new Map<string, ProjectEntry>()
+      for (const project of projects) {
+        const key = hostPathKey(project.path)
+        if (!byPathKey.has(key)) byPathKey.set(key, project)
+      }
+      index.set(serverId, byPathKey)
+    }
+    return index
+  })
 
   logicalProjects(): LogicalProject[] {
-    return groupLogicalProjects(this.entries)
+    return this.groupedProjects
   }
 
   private checkoutHolding(serverId: string, path: string): ProjectCatalogEntry | null {
-    const folder = normalizeProjectRoot(path)
-    let found: ProjectEntry | null = null
-    for (const project of this.listedFor(serverId)) {
-      if (isInsideHostPath(project.path, folder) && (!found || project.path.length > found.path.length)) found = project
+    const byPathKey = this.listedByPathKey.get(serverId)
+    if (!byPathKey?.size) return null
+    for (let key: string | null = hostPathKey(normalizeProjectRoot(path)); key; key = parentHostPathKey(key)) {
+      const project = byPathKey.get(key)
+      if (project) return checkoutOf(serverId, project)
     }
-    return found ? checkoutOf(serverId, found) : null
+    return null
   }
 
-  projectKeyFor(serverId: string, path: string): string {
+  projectKeyFor(serverId: string, path: string, repositoryKey?: string | null): string {
     const checkout = this.checkoutHolding(serverId, path)
-    return checkout ? logicalProjectKeyFor(checkout) : projectKeyOf({ serverId, path: normalizeProjectRoot(path) })
+    return checkout ? logicalProjectKeyFor(checkout) : projectKeyOf({ serverId, path: normalizeProjectRoot(path), repositoryKey })
   }
 
   repositoryKeyFor(serverId: string, path: string): string | null {
@@ -127,7 +155,7 @@ export class ProjectsStore {
   }
 
   checkoutsOf(projectKey: string): ProjectCatalogEntry[] {
-    return this.entries.filter((entry) => logicalProjectKeyFor(entry) === projectKey)
+    return this.checkoutsByProject.get(projectKey) ?? []
   }
 
   checkoutFor(projectKey: string): ProjectRef | null {
@@ -328,7 +356,7 @@ export const projectsStore = new ProjectsStore()
 
 export const CHATS_GROUP_KEY = 'solus:chats'
 
-export function groupKeyFor(serverId: string, projectKey: string): string {
+export function groupKeyFor(serverId: string, projectKey: string, repositoryKey?: string | null): string {
   if (isChat(projectKey)) return CHATS_GROUP_KEY
-  return projectKey === '~' ? projectKey : projectsStore.projectKeyFor(serverId, projectKey)
+  return projectKey === '~' ? projectKey : projectsStore.projectKeyFor(serverId, projectKey, repositoryKey)
 }

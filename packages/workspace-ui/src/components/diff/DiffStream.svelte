@@ -10,7 +10,7 @@
   } from "@pierre/diffs";
   import type { DiffComment } from "@solus/contracts/types";
   import type { ReviewComment } from "@solus/contracts/providers";
-  import { DIFF_FIND_HIGHLIGHT_CSS } from "../../lib/diffTheme";
+  import { DIFF_CARD_CSS, DIFF_FIND_HIGHLIGHT_CSS } from "../../lib/diffTheme";
   import { diffRenderOptions } from "../../lib/pierre-diff/options";
   import { DiffFindHighlighter } from "../../lib/diff-find-highlight";
   import type { DiffFindMatch } from "../../lib/diff-state.svelte";
@@ -33,8 +33,7 @@
   import { CommentComposer } from "../ui/comment-composer";
   import { DiffAnnotations, type AnnotationMeta, type DiffImageAnnotation } from "./lib/diff-annotations.svelte";
   import type { DiffScope } from "@solus/contracts/types";
-  import { workingTreeImagePath } from "./lib/working-tree-image";
-  import { structuralItemVersion } from "./lib/diff-stream-items";
+  import { workingTreeImagePath } from "./lib/working-tree-image";  import { structuralItemVersion } from "./lib/diff-stream-items";
   import { getInlineCommentDraft } from "./diff-comment-draft.store.svelte";
   import {
     DiffCollapseState,
@@ -45,9 +44,9 @@
 
   const annotationContexts = getAllContexts();
   const ACTION_BAR_SCROLL_GUTTER = 88;
-  const DIFF_HEADER_HEIGHT = 32;
-  const DIFF_HEADER_HEIGHT_COMPACT = 30;
-  const DIFF_HEADER_HEIGHT_PHONE = 28;
+  const DIFF_HEADER_HEIGHT = 40;
+  const DIFF_HEADER_HEIGHT_COMPACT = 36;
+  const DIFF_HEADER_HEIGHT_PHONE = 32;
   const diffHeaderHeight = $derived(
     isStackedPane(panelWidth)
       ? DIFF_HEADER_HEIGHT_PHONE
@@ -303,6 +302,11 @@
       event.preventDefault();
       onFileActions(filePath, event.clientX, event.clientY);
     });
+    wrap.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("button")) return;
+      if (window.getSelection()?.toString()) return;
+      toggleCollapse(filePath);
+    });
     wrap.appendChild(buildCollapseButton(filePath));
     wrap.appendChild(buildTypeBadge(filePath));
 
@@ -362,7 +366,7 @@
     button.title = "Open in configured editor";
     button.className = "labelled-action-btn header-action-btn";
     button.innerHTML =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" fill="currentColor" viewBox="0 0 256 256">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 256 256">` +
       `<path d="M224,104a8,8,0,0,1-16,0V59.32l-82.34,82.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"></path>` +
       `</svg>`;
     button.addEventListener("click", (e) => {
@@ -377,8 +381,10 @@
     if (!canOpenFileActions) return null;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "labelled-action-btn header-action-btn";
-    button.textContent = "File actions";
+    button.className = "header-action-btn";
+    button.setAttribute("aria-label", "File actions");
+    button.title = "File actions";
+    button.innerHTML = DOTS_SVG;
     button.setAttribute("aria-haspopup", "menu");
     button.addEventListener("click", (e) => {
       e.preventDefault();
@@ -403,8 +409,9 @@
     return button;
   }
 
-  const COPY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" fill="currentColor" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></svg>`;
-  const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" fill="currentColor" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"></path></svg>`;
+  const DOTS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 256 256"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"></path></svg>`;
+  const COPY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></svg>`;
+  const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"></path></svg>`;
 
   function buildCopyPathButton(filePath: string): HTMLElement {
     const button = document.createElement("button");
@@ -470,12 +477,8 @@
   }
 
   function paintItemBackgrounds() {
-    const firstFilePath = fileDiffs[0]?.name;
     for (const item of codeView?.getRenderedItems() ?? []) {
       item.element.style.backgroundColor = "transparent";
-      if (item.id === firstFilePath)
-        delete item.element.dataset.solusFileBoundary;
-      else item.element.dataset.solusFileBoundary = "";
       if (collapseState.isUnreviewed(item.id))
         item.element.dataset.solusUnreviewed = "";
       else delete item.element.dataset.solusUnreviewed;
@@ -503,16 +506,16 @@
         hunkSeparators: "line-info-basic",
         loadDiffFiles,
         disableFileHeader: false,
-        extraCSS: `${DIFF_FIND_HIGHLIGHT_CSS}\n${CODE_SYMBOL_HOVER_CSS}`,
+        extraCSS: `${DIFF_FIND_HIGHLIGHT_CSS}\n${CODE_SYMBOL_HOVER_CSS}\n${DIFF_CARD_CSS}`,
       }),
       lineHoverHighlight: "number" as const,
       enableLineSelection: !commentingDisabled,
       enableGutterUtility: !commentingDisabled,
       stickyHeaders: true,
       layout: {
-        paddingTop: 0,
+        paddingTop: 12,
         paddingBottom: ACTION_BAR_SCROLL_GUTTER,
-        gap: 8,
+        gap: 20,
       },
       itemMetrics: { diffHeaderHeight },
       onPostRender: () => {
@@ -804,6 +807,7 @@
 
 <style>
   .diff-stream-root {
+    clip-path: inset(8px 0 0 0);
     overflow-y: auto;
     overscroll-behavior-y: contain;
     --diffs-font-family: var(--solus-code-font-family);
@@ -856,6 +860,7 @@
     gap: 0.5rem;
     min-width: 0;
     overflow: hidden;
+    cursor: pointer;
   }
 
   :global(.diff-type-badge) {
@@ -885,12 +890,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 0.75rem;
     color: var(--solus-text-tertiary);
   }
 
   :global(.diff-file-name) {
     flex-shrink: 0;
     white-space: nowrap;
+    font-weight: 600;
     color: var(--solus-text-primary);
   }
 
@@ -936,57 +943,51 @@
     font-weight: 500;
   }
 
-  :global([data-solus-unreviewed]) {
-    box-shadow: inset 0.125rem 0 0
-      color-mix(in srgb, var(--solus-accent) 70%, transparent);
+  .diff-stream-root :global(diffs-container) {
+    margin-inline: 0.75rem;
+    border-radius: var(--radius-md);
+    overflow: clip;
+    overflow-clip-margin: 1px;
+    box-shadow: var(--solus-diff-card-shadow);
   }
 
-  :global([data-solus-file-boundary]) {
-    background-image: linear-gradient(
-      to right,
-      color-mix(in srgb, var(--solus-container-border) 72%, transparent),
-      color-mix(in srgb, var(--solus-container-border) 72%, transparent)
-    );
-    background-position: center top;
-    background-repeat: no-repeat;
-    background-size: calc(100% - 1.5rem) 0.0625rem;
+  .diff-stream-root :global(diffs-container[data-solus-unreviewed]) {
+    box-shadow:
+      inset 0.125rem 0 0 color-mix(in srgb, var(--solus-accent) 70%, transparent),
+      var(--solus-diff-card-shadow);
   }
 
   :global(.header-action-btn) {
     border: 0;
     background: transparent;
     padding: 0;
-    opacity: 0.7;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 0.3125rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.375rem;
     color: var(--solus-text-tertiary);
     transition:
-      opacity 160ms ease,
       background-color 160ms ease,
       color 160ms ease;
     cursor: pointer;
   }
 
   :global(.header-action-btn:hover) {
-    opacity: 1 !important;
-    color: var(--solus-accent);
+    color: var(--solus-text-primary);
     background: var(--solus-surface-hover);
   }
 
   :global(.labelled-action-btn) {
     width: auto;
-    height: 1.625rem;
+    height: 1.5rem;
     gap: 0.375rem;
     padding-inline: 0.5rem;
     border-radius: 0.5rem;
     font-size: var(--text-xs);
     white-space: nowrap;
-    opacity: 1;
   }
 
   :global(.labelled-action-btn:hover) {
@@ -1018,7 +1019,6 @@
   }
 
   :global(.header-action-btn:focus-visible) {
-    opacity: 1 !important;
     outline: 0.125rem solid var(--solus-accent);
     outline-offset: 0.0625rem;
   }

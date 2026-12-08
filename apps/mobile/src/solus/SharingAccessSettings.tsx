@@ -10,6 +10,7 @@ import { ListChoiceRow } from "../components/ui/ListChoiceRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { useSolusSettingsFilter } from "../features/settings/settings-environment-filter";
 import { AppAddressesSection } from "./AppAddressesSection";
+import { HostAvailabilitySection } from "./HostAvailabilitySection";
 import { HostDevicesSection } from "./HostDevicesSection";
 import { ApproveSignInSection, OutsideAppsSection } from "./OutsideAppsSection";
 import { Note } from "./SettingsFeedback";
@@ -53,6 +54,10 @@ export function SharingAccessSettings({
       </SettingsSection>
       {host ? (
         <Fragment key={host.id}>
+          <HostAvailabilitySection
+            hostId={host.id}
+            isConnected={solus.connections.readiness(host.id).readiness === "ready"}
+          />
           <OutsideAppsSection hostId={host.id} hostName={host.label} />
           <AppAddressesSection hostId={host.id} hostName={host.label} />
           <HostDevicesSection hostId={host.id} />

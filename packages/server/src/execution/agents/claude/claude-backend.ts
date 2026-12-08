@@ -7,7 +7,7 @@ import { providerHistoryInstanceId, type ProviderRuntime } from '../../seats/pro
 import { captureActingScope } from '../../../connection-credentials/acting-scope'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
 import { claudeForkHistoryPath, withClaudeForkedSkills } from './claude-forked-skills'
-import { loadClaudeFirstTurn, loadClaudeHistoryPage } from './claude-history-page'
+import { loadClaudeFirstTurn, loadClaudeHistoryPage, loadClaudeHistoryPages } from './claude-history-page'
 import { createInterface } from 'node:readline'
 import { open, readdir, stat as fsStat } from 'node:fs/promises'
 import { createReadStream, existsSync } from 'node:fs'
@@ -560,16 +560,36 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       const key = JSON.stringify([filePath, turnLimit, before, runningPage])
       revisionMs = performance.now() - locatedAt
       const resolvedPath = filePath
+      const companionTurnLimit = before === undefined && turnLimit > 5 ? 5 : null
+      let companionPage: { key: string; page: { messages: SessionLoadMessage[]; before: string | null } } | null = null
       const { page: result, hit } = await this.historyPages.readOrLoad(
         key,
         revision,
         () => claudePageRevision(resolvedPath),
         async () => {
+          if (companionTurnLimit !== null) {
+            const pages = await loadClaudeHistoryPages(resolvedPath, [companionTurnLimit, turnLimit])
+            const small = pages.get(companionTurnLimit)
+            const full = pages.get(turnLimit) ?? { messages: [], before: null }
+            if (small) {
+              companionPage = {
+                key: JSON.stringify([resolvedPath, companionTurnLimit, undefined, runningPage]),
+                page: { ...small, messages: claudeForkResponses(small.messages, runningPage) },
+              }
+            }
+            return { ...full, messages: claudeForkResponses(full.messages, runningPage) }
+          }
           const page = await loadClaudeHistoryPage(resolvedPath, turnLimit, before)
           return { ...page, messages: claudeForkResponses(page.messages, runningPage) }
         },
         () => (this.isSessionRunning(sessionId) && before === undefined) === runningPage,
       )
+      if (!hit && companionPage && revision && (this.isSessionRunning(sessionId) && before === undefined) === runningPage) {
+        const companion: { key: string; page: { messages: SessionLoadMessage[]; before: string | null } } = companionPage
+        if (revision === await claudePageRevision(resolvedPath)) {
+          this.historyPages.save(companion.key, revision, companion.page)
+        }
+      }
       cache = hit ? 'hit' : 'miss'
       messageCount = result.messages.length
       return result

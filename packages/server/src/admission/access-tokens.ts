@@ -1,4 +1,6 @@
 import { createPublicKey, verify as verifySignature, type KeyObject } from 'crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { z } from 'zod'
 import { ACCESS_TOKEN_TTL_SECONDS, accessTokenClaimsSchema, tokenAudiences, type AccessTokenClaims } from '@solus/contracts/uplink'
 import { createLogger } from '../logger'
@@ -28,6 +30,7 @@ export interface AccessTokenVerifierOptions {
   issuer: string
   jwksUrl: string
   audience: string
+  cachePath?: string
   fetchImpl?: FetchLike
   now?: () => number
 }
@@ -45,6 +48,7 @@ const jwkSchema = z.object({
   y: z.string().min(1),
 })
 const jwksSchema = z.object({ keys: z.array(z.unknown()) })
+const cachedJwksSchema = z.object({ jwksUrl: z.string().min(1), keys: z.array(jwkSchema) })
 
 function decodeJwtPart<T>(part: string, schema: z.ZodType<T>): T {
   return schema.parse(JSON.parse(Buffer.from(part, 'base64url').toString('utf8')))
@@ -55,7 +59,13 @@ export class AccessTokenVerifier {
   private lastRefreshAt = 0
   private refreshInFlight: Promise<void> | null = null
 
-  constructor(private readonly options: AccessTokenVerifierOptions) {}
+  constructor(private readonly options: AccessTokenVerifierOptions) {
+    this.loadCachedKeys()
+  }
+
+  prewarm(): void {
+    void this.refreshKeys(this.options.now?.() ?? Date.now())
+  }
 
   get audience(): string {
     return this.options.audience
@@ -114,14 +124,17 @@ export class AccessTokenVerifier {
         if (!response.ok) throw new Error(`JWKS answered ${response.status}`)
         const body = jwksSchema.parse(await response.json())
         const next = new Map<string, KeyObject>()
+        const validJwks: z.infer<typeof jwkSchema>[] = []
         for (const candidate of body.keys) {
           const jwk = jwkSchema.safeParse(candidate)
           if (!jwk.success) continue
+          validJwks.push(jwk.data)
           next.set(jwk.data.kid, createPublicKey({ key: jwk.data, format: 'jwk' }))
         }
         if (next.size > 0) {
           this.keys.clear()
           for (const [kid, key] of next) this.keys.set(kid, key)
+          this.saveCachedKeys(validJwks)
         }
         this.lastRefreshAt = now
         log.info('access_token_jwks_refreshed', { keys: this.keys.size })
@@ -133,5 +146,30 @@ export class AccessTokenVerifier {
       }
     })()
     return this.refreshInFlight
+  }
+
+  private loadCachedKeys(): void {
+    const cachePath = this.options.cachePath
+    if (!cachePath || !existsSync(cachePath)) return
+    try {
+      const parsed = cachedJwksSchema.safeParse(JSON.parse(readFileSync(cachePath, 'utf8')))
+      if (!parsed.success || parsed.data.jwksUrl !== this.options.jwksUrl) return
+      for (const jwk of parsed.data.keys) {
+        this.keys.set(jwk.kid, createPublicKey({ key: jwk, format: 'jwk' }))
+      }
+    } catch {
+    }
+  }
+
+  private saveCachedKeys(keys: readonly z.infer<typeof jwkSchema>[]): void {
+    const cachePath = this.options.cachePath
+    if (!cachePath) return
+    try {
+      mkdirSync(dirname(cachePath), { recursive: true })
+      const tmp = `${cachePath}.tmp`
+      writeFileSync(tmp, JSON.stringify({ jwksUrl: this.options.jwksUrl, keys }), { mode: 0o600 })
+      renameSync(tmp, cachePath)
+    } catch {
+    }
   }
 }

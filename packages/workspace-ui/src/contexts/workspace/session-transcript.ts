@@ -1,7 +1,7 @@
 import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
 import { stripSessionReferenceContext } from '@solus/contracts/injected-context'
 import { measureOpenStep } from '../../lib/mount-timing'
-import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import { sessionHistoryReader } from '@solus/client-core/session-history-page'
 import type { AgentId, AutomationTrigger, IpcContext, Message, NormalizedEvent, PermissionRequest, QueuedPromptSnapshot, QuestionRequest, Session, SessionProgress } from '@solus/contracts/types'
 import { z } from 'zod'
 import { encodePathAsFolder } from '@solus/contracts/types'
@@ -313,6 +313,7 @@ export function materializeSessionTranscript(
     if (m.role === 'user' && m.author) msg.author = m.author
     if (m.role === 'user' && m.suggestedBy) msg.suggestedBy = m.suggestedBy
     if (m.role === 'assistant' && m.replyHtmlLayout) msg.replyHtmlLayout = m.replyHtmlLayout
+    if (m.role === 'assistant' && m.replyImageSizes) msg.replyImageSizes = m.replyImageSizes
     if (m.role === 'user' && m.imageAttachmentRefs?.length) {
       msg.attachments = [...(msg.attachments ?? []), ...(imageRefAttachments(m.imageAttachmentRefs) ?? [])]
     }
@@ -405,7 +406,7 @@ export function materializeSessionTranscript(
     } else if (m.role === 'tool' && m.toolName?.endsWith('update_work')) {
       messages.push(msg)
       const result = resultsByToolId.get(m.toolId ?? '') ?? m
-      const revision = workUpdateFromHistory(m, result, (workId) => ctx.worksStore.get(workId), artifactFileBodies?.get(m.toolId ?? ''))
+      const revision = workUpdateFromHistory(m, result, (workId) => ctx.worksStore.get(workId), artifactFileBodies?.get(m.toolId ?? ''), { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider })
       if (revision) messages.push(revision)
       continue
     } else if (m.role === 'tool' && isArtifactRenderTool(m.toolName)) {
@@ -417,16 +418,16 @@ export function materializeSessionTranscript(
         if (input.preview) continue
         const kind = input.kind === 'image' ? 'image' : 'html'
         const html = input.html_path ? artifactFileBodies?.get(m.toolId ?? '') : input.html
-        if (kind === 'html' && input.html_path && html === undefined) continue
-        const historyHtml = kind === 'html' && html === undefined && !input.html_path && m.toolInputKey && result.artifactWorkRef?.contentVersion
-          ? { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider, key: m.toolInputKey }
+        const historyHtml = kind === 'html' && html === undefined && (input.html_path || m.toolInputKey) && result.artifactWorkRef?.contentVersion
+          ? { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider, key: input.html_path ? undefined : m.toolInputKey }
           : undefined
+        if (kind === 'html' && input.html_path && html === undefined && !historyHtml) continue
         let path = input.path
         if (path && !isAbsoluteHostPath(path)) path = joinHostPath(args.displayCwd, path)
         let workRef: Message['workRef']
         if (kind === 'html' && (html || historyHtml)) {
           const ref = result.artifactWorkRef
-          if (ref) workRef = { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion }
+          if (ref) workRef = { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion, layout: ref.layout }
         }
         messages.push({
           id: nextMsgId(),
@@ -488,14 +489,6 @@ export function materializeSessionTranscript(
     endsInRefusedLogin: !args.before && history.at(-1)?.loginRefused === true,
   }
 }
-
-export function loadRestoredSessionTranscript(
-  ctx: WorkspaceContext,
-  args: Omit<SessionTranscriptLoadArgs, 'turnLimit'>,
-): ReturnType<typeof loadSessionTranscript> {
-  return loadSessionTranscript(ctx, { ...args, turnLimit: INITIAL_HISTORY_TURNS })
-}
-
 
 export function syncPendingInputFromEvent(ctx: WorkspaceContext, session: Session, events: NormalizedEvent[]): void {
   const newPermissions: PermissionRequest[] = []

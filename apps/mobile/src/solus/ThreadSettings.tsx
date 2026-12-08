@@ -87,7 +87,7 @@ function Picker({
     const seat = seatProviderSchema.safeParse(agentId);
     if (!seat.success || !controller.mayDrive) return undefined;
     return {
-      label: `Connect ${AGENT_LABELS[seat.data]}`,
+      label: seat.data === "codex" ? "Sign in with ChatGPT" : `Connect ${AGENT_LABELS[seat.data]}`,
       onPress: () => {
         navigation.goBack();
         void controller.auth.run({ kind: "login", provider: seat.data }, meta.run.workingDirectory);

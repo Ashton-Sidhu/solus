@@ -36,7 +36,7 @@
 
 {#if request}
   {@const label = seatLabel(request.provider)}
-  {@const codeFlow = signInCodeFlow(request.provider)}
+  {@const codeFlow = signInCodeFlow(request.provider, seatsStore.browserOnHost(request.serverId))}
   <div bind:this={cardEl}>
     {#if resolved}
       <AttentionCard
@@ -81,7 +81,7 @@
               {verification}
               starting={seatsStore.isBusy(request.serverId, request.provider)}
               error={seatsStore.errorFor(request.serverId, request.provider)}
-              startLabel={request.refused ? "Sign in again" : action === "switch" ? "Switch account" : undefined}
+              startLabel={request.refused ? "Sign in again" : action === "switch" ? "Switch account" : request.provider === "codex" ? "Sign in with ChatGPT" : undefined}
               onstart={() => void seatsStore.connect(request.serverId, request.provider)}
               onsubmit={(code) => seatsStore.submitCode(request.serverId, request.provider, code)}
               oncancel={() => void seatsStore.cancel(request.serverId, request.provider)}

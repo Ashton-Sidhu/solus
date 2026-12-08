@@ -218,7 +218,7 @@ export class SessionFolders implements SessionFolderGate {
     if (!session.codebaseId || session.noCodebase) return []
     const codebase = await codebasesFor(actor).get(session.codebaseId)
     if (!codebase || codebase.deletedAt !== null) return []
-    const members = await membersOf(codebase, getInstallationId())
+    const members = await membersOf(codebase, getInstallationId(), { includeGitFacts: false })
     return members.filter((member) => member.state !== 'missing').map((member) => resolve(member.path))
   }
 
@@ -545,7 +545,7 @@ export class SessionFolders implements SessionFolderGate {
     state.place ??= this.storedPlaceOf(sessionId)
     const codebase = state.codebaseId ? await codebasesFor(actor).get(state.codebaseId) : null
     state.codebase = codebase && codebase.deletedAt === null ? codebase : null
-    const members = state.codebase ? await membersOf(state.codebase, getInstallationId()) : []
+    const members = state.codebase ? await membersOf(state.codebase, getInstallationId(), { includeGitFacts: false }) : []
 
     const workingDirectory = state.place ? await realPathOf(state.place.workingDirectory) : null
     const repositoryRoot = state.place?.repositoryRoot ? await realPathOf(state.place.repositoryRoot) : null

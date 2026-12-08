@@ -1,8 +1,33 @@
 import type { SessionHistoryPage } from '@solus/contracts/session-history'
+import { settleFor, type SessionState, type SessionView } from '@solus/contracts/session-state'
 
 export interface WarmRecord {
   sessionId: string
   lastActivityAt: number
+  state?: SessionState | null
+  view?: SessionView | null
+}
+
+export function prioritizeWarmRecords<R extends WarmRecord>(
+  records: readonly R[],
+  openShare = 2,
+  completedShare = 1,
+): R[] {
+  const sorted = [...records].sort((left, right) => right.lastActivityAt - left.lastActivityAt)
+  const open: R[] = []
+  const completed: R[] = []
+  for (const record of sorted) {
+    if (settleFor(record.state, record.view).settledAt != null) completed.push(record)
+    else open.push(record)
+  }
+  const ordered: R[] = []
+  let openIndex = 0
+  let completedIndex = 0
+  while (openIndex < open.length || completedIndex < completed.length) {
+    for (let count = 0; count < openShare && openIndex < open.length; count++) ordered.push(open[openIndex++]!)
+    for (let count = 0; count < completedShare && completedIndex < completed.length; count++) ordered.push(completed[completedIndex++]!)
+  }
+  return ordered
 }
 
 export interface SessionHistoryWarmTarget<R extends WarmRecord> {

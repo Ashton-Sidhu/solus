@@ -22,9 +22,11 @@ import { agentProfileLocalStore } from '../seats/agent-profile-local.store.svelt
 import { accountSyncStore } from '../account/account-sync.store.svelte'
 import { startActivityLeaseHeartbeat } from '@solus/client-core/activity-lease'
 import { startHostStallToasts } from '../connections/host-stall-toasts'
+import { startHostAvailabilityPrompts } from '../connections/host-availability-prompts'
 import { pairApprovalsStore } from '../connections/pair-approvals.store.svelte'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
-import { byRecentActivity, createSessionHistoryWarmer } from '../workspace/session-history-warming'
+import { isSolusApiId } from '@solus/contracts/uplink'
+import { listedSessionTarget, sessionRecordTarget } from '../workspace/session-loader'
 
 export function logConnectionReadError(operation: string, error: Parameters<typeof String>[0]): void {
   if (error instanceof TransportDisconnectedError) return
@@ -42,11 +44,10 @@ export function refreshRuntime(
   void afterPaint().then(() => session.lifecycle.readRunOnAgents())
     .catch((error) => logConnectionReadError('agent list initialization', error))
 
+  session.bootstrap.materializeTabs()
+  void sidebarStore.loadPinnedSessions({ unreadOnly: true })
+  void sessionListStore.load()
   void session.bootstrap.bootstrapRuntimeTabs()
-    .then(() => {
-      void sidebarStore.loadPinnedSessions({ unreadOnly: true })
-      void sessionListStore.load()
-    })
     .catch((error) => logConnectionReadError('session runtime initialization', error))
 
 }
@@ -83,9 +84,30 @@ export function initializeRuntime(
   session: WorkspaceContext,
   sidebarStore: SessionSidebarStore,
 ): () => void {
-  const historyWarmer = createSessionHistoryWarmer(session)
+  const cloudTargetsFor = (apiServerId: string) => sessionListStore.cloud.listedRows()
+    .filter((row) => row.homeServerId === apiServerId)
+    .flatMap((row) => {
+      const target = listedSessionTarget(row)
+      return target ? [target] : []
+    })
+  const warmCloudForApi = (apiServerId: string) => {
+    const targets = cloudTargetsFor(apiServerId)
+    if (!targets.length) return
+    void session.sessionLoader.hydrateMemory(targets, 16)
+    void session.sessionLoader.warm(targets)
+  }
+  for (const cached of sessionListStore.cachedHosts()) {
+    if (isSolusApiId(cached.serverId)) warmCloudForApi(cached.serverId)
+    else void session.sessionLoader.hydrateMemory(cached.records.map((record) => sessionRecordTarget(cached.serverId, record)))
+  }
   const stopHistoryWarm = sessionListStore.onRecordsRead((serverId, records) => {
-    void historyWarmer.warm(serverId, byRecentActivity(records))
+    if (isSolusApiId(serverId)) {
+      warmCloudForApi(serverId)
+      return
+    }
+    const targets = records.map((record) => sessionRecordTarget(serverId, record))
+    void session.sessionLoader.hydrateMemory(targets)
+    void session.sessionLoader.warm(targets)
   })
   refreshRuntime(session, sidebarStore)
   reconcileGoneMachines(session)
@@ -107,7 +129,7 @@ export function initializeRuntime(
   })
   const stopConnections = serverConnections.onConnectionCreated((connection) => {
     if (connection.presence === 'gone') {
-      historyWarmer.cancel(connection.serverId)
+      session.sessionLoader.cancel(connection.serverId)
       sessionHistoryCache.forgetHost(connection.serverId)
       sessionListStore.forgetHost(connection.serverId)
       reconcileGoneMachines(session)
@@ -118,6 +140,8 @@ export function initializeRuntime(
   })
 
   const personal = session.settings.personal
+  hostCatalog.setFoundHostAnswers({ ...personal.values.foundHostAnswers })
+  const stopFoundHostAnswers = personal.onChange(() => hostCatalog.setFoundHostAnswers({ ...personal.values.foundHostAnswers }))
   const homeHostId = () => personalSettingsHomeId({ deviceHostId: serverConnections.deviceHostId(), defaultServerId: serverConnections.defaultServerId() })
   const shownHostId = () => personal.settingsHostId ?? homeHostId()
   const personalHosts = new PersonalSettingsHosts({
@@ -155,8 +179,10 @@ export function initializeRuntime(
     settingsSyncStore.personalChanged(personalHosts.homeHostId, change)
   })
   const stopPersonalAccount = accountSyncStore.onSettingsCopyChanged(() => {
-    historyWarmer.stop()
+    session.sessionLoader.stop()
     sessionHistoryCache.clearMemory()
+    sessionListStore.clearCache()
+    sidebarStore.clearCachedPins()
     personalHosts.accountChanged()
     profileHome.forget()
     profileHome.refresh()
@@ -179,17 +205,28 @@ export function initializeRuntime(
     reconcileGoneMachines(session)
     session.loadShownConversations()
     session.runHosts.hostReady(serverId)
+    if (isSolusApiId(serverId)) {
+      warmCloudForApi(serverId)
+    } else {
+      const knownRecords = sessionListStore.recordsForHost(serverId)
+      if (knownRecords.length > 0) {
+        void session.sessionLoader.warm(knownRecords.map((record) => sessionRecordTarget(serverId, record)))
+      }
+    }
   })
 
   const stopUnreadRose = notificationHubStore.onUnreadRose(() => { void sessionListStore.load() })
 
   const stopStallToasts = startHostStallToasts()
+  const stopAvailabilityPrompts = startHostAvailabilityPrompts({
+    answer: (installationId, answer) => { session.settings.setPersonal('foundHostAnswers', { ...personal.values.foundHostAnswers, [installationId]: answer }) },
+  })
 
   const stopPairApprovals = pairApprovalsStore.start()
 
   startActivityLeaseHeartbeat()
   return () => {
-    historyWarmer.stop()
+    session.sessionLoader.stop()
     stopHistoryWarm()
     stopCatalog()
     stopProviderInstances()
@@ -200,12 +237,14 @@ export function initializeRuntime(
     stopSettingsHost()
     stopSettingsSync()
     stopPersonalChanges()
+    stopFoundHostAnswers()
     stopPersonalAccount()
     stopPersonalHostEvents()
     stopProfileChanges()
     stopReadiness()
     stopUnreadRose()
     stopStallToasts()
+    stopAvailabilityPrompts()
     stopPairApprovals()
   }
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LogOut as SignOutIcon } from "@lucide/svelte";
-  import { SEAT_PROVIDERS } from "@solus/contracts/seats";
+  import { SEAT_PROVIDERS, seatLoginEndsSoon } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import ClaudeIcon from "../ClaudeIcon.svelte";
@@ -34,13 +34,14 @@
   {#each SEAT_PROVIDERS as provider (provider)}
     {@const status = seatsStore.statusFor(serverId, provider)}
     {@const action = seatAction(status)}
+    {@const endsSoon = seatLoginEndsSoon(status, Date.now())}
     {#snippet panel()}
-      <SeatConnectPanel {serverId} {provider} />
+      <SeatConnectPanel {serverId} {provider} signInAgain={endsSoon} />
     {/snippet}
     <SettingsRow
       label={seatLabel(provider)}
       description={seatDescription(status, seatsStore.errorFor(serverId, provider))}
-      body={action !== "disconnect" ? panel : undefined}
+      body={!status?.providedByOrganization && (action !== "disconnect" || endsSoon) ? panel : undefined}
       testId="seat-row-{provider}"
     >
       {#snippet labelExtra()}
@@ -56,7 +57,7 @@
         <ProviderConnectedCheck connected={status?.state === "connected"} provider={seatLabel(provider)} />
       {/snippet}
       {#snippet control()}
-        {#if action === "disconnect"}
+        {#if action === "disconnect" && !status?.providedByOrganization}
           <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={seatsStore.isBusy(serverId, provider)} onclick={() => void disconnect(provider)}>
             <SignOutIcon size={13} />
             Disconnect

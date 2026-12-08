@@ -11,7 +11,7 @@ import { LINK_CODE_ENV, type HostRegistration } from '@solus/contracts/uplink'
 const log = createLogger('main', 'standalone')
 
 interface StandaloneArgs {
-  command: 'serve' | 'auth-session-create' | 'git-credential'
+  command: 'serve' | 'auth-session-create' | 'git-credential' | 'warmup-cache'
   dataDir?: string
   host?: string
   port?: number
@@ -40,6 +40,9 @@ function parseArgs(argv: string[]): StandaloneArgs {
     const extracted = extractGitCredentialAction(argv.slice(1), coerceGitCredentialAction)
     out.credentialAction = extracted.action
     argv = extracted.args
+  } else if (argv[0] === 'warmup-cache') {
+    out.command = 'warmup-cache'
+    argv = argv.slice(1)
   }
 
   parseFlags(argv, {
@@ -126,9 +129,11 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
     dispatchStarted()
     return fetch(input, init)
   }
+  const proxiedPort = parseInt(process.env.SOLUS_TUNNEL_PORT ?? '') || 34118
   const enrollment = enrollAtBoot({
     code,
     machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() },
+    proxiedPort,
     holdsWork: async () => false,
     fetchImpl: fetchAndSignal,
   })
@@ -147,6 +152,16 @@ async function main(): Promise<void> {
     return
   }
   nameServerEntry()
+
+  if (args.command === 'warmup-cache') {
+    await Promise.all([
+      import('@solus/server/platform/secrets'),
+      import('@solus/server/boot-core'),
+      import('@solus/server/browser/playwright-host'),
+      import('@solus/server/browser/recording-encoder-playwright'),
+    ])
+    return
+  }
 
   if (args.command === 'auth-session-create') {
     const auth = await import('@solus/server/admission/auth')
@@ -214,10 +229,14 @@ async function main(): Promise<void> {
     startupEnrollment,
   })
 
-  const { registerPlaywrightBrowserHost } = await import('@solus/server/browser/playwright-host')
-  const { registerPlaywrightRecordingEncoderHost } = await import('@solus/server/browser/recording-encoder-playwright')
-  const closePageHost = await registerPlaywrightBrowserHost()
-  const closeRecordingEncoder = await registerPlaywrightRecordingEncoderHost()
+  const [{ registerPlaywrightBrowserHost }, { registerPlaywrightRecordingEncoderHost }] = await Promise.all([
+    import('@solus/server/browser/playwright-host'),
+    import('@solus/server/browser/recording-encoder-playwright'),
+  ])
+  const [closePageHost, closeRecordingEncoder] = await Promise.all([
+    registerPlaywrightBrowserHost(),
+    registerPlaywrightRecordingEncoderHost(),
+  ])
   const closeBrowserHost = closePageHost || closeRecordingEncoder
     ? async () => {
       await closeRecordingEncoder?.()
@@ -225,13 +244,17 @@ async function main(): Promise<void> {
     }
     : null
 
-  const endpoint = bestEndpoint(await listReachableEndpoints(core.booted.host, core.booted.port))!
-  const baseUrl = `http://${hostForUrl(endpoint.host)}:${endpoint.port}`
-  process.stdout.write(`Solus server reachable at ${baseUrl}\n`)
+  const resolvedUrl = machineKind() === 'cloud'
+    ? `http://${hostForUrl(core.booted.host)}:${core.booted.port}`
+    : await listReachableEndpoints(core.booted.host, core.booted.port).then((endpoints) => {
+      const endpoint = bestEndpoint(endpoints)!
+      return `http://${hostForUrl(endpoint.host)}:${endpoint.port}`
+    })
+  process.stdout.write(`Solus server reachable at ${resolvedUrl}\n`)
 
   if (machineKind() !== 'cloud' && !isApiMode()) {
     const pairToken = auth.generatePairToken()
-    const pairUrl = `${baseUrl}/pair#token=${pairToken.token}`
+    const pairUrl = `${resolvedUrl}/pair#token=${pairToken.token}`
     process.stdout.write([
       '',
       'Pair a client with this server.',

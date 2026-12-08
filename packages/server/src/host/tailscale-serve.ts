@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { connect } from 'net'
 import { z } from 'zod'
-import { findTailscaleBin, readTailscaleStatus, type TailscaleStatus } from '../transport/endpoints'
+import { findTailscaleBinAsync, readTailscaleStatus, type TailscaleStatus } from '../transport/endpoints'
 import type { TailscaleServeStatus } from '@solus/contracts/host-api'
 import type { HostRoute } from '@solus/contracts/host-routes'
 import { getServerSettings } from './settings'
@@ -135,7 +135,7 @@ export function serveMappingsToPort(raw: string, localPort: number): number[] {
 }
 
 export const systemServeCommand: ServeCommand = async (args) => {
-  const executable = findTailscaleBin()
+  const executable = await findTailscaleBinAsync()
   if (!executable) throw new Error('Install the Tailscale CLI, then try again.')
   return new Promise((resolve, reject) => execFile(executable, args, {
     encoding: 'utf8', timeout: 10_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,

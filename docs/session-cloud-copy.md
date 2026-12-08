@@ -9,6 +9,12 @@ it for each host and each person that the control plane serves.
 
 How a client selects its source from this setting is in `docs/read-sources.md`.
 
+A personal host saves sessions to Solus Cloud only when its owner connects it to
+their account: its availability on its **Access** page is **Connected to my
+account**. A sign-in on a client does not connect a host. The default
+availability is **Reachable from my devices**, and no session data leaves the
+host in that state (`docs/plans/host-availability.md`).
+
 ## Where the setting is
 
 | Level | Where | It governs |
@@ -26,7 +32,7 @@ The host enforces the setting before it sends anything. The answer is one
 function, `sessionCloudCopyRefusal` in
 `packages/server/src/host/policy/host-policy-store.ts`: the control plane's
 config, then the policy. The host reads the config in its standing
-(`HostOrganizationsResponse.sessionCloudSync`) each minute. Until the control
+(`HostOrganizationsResponse.sessionCloudSync`) every five minutes. Until the control
 plane answers, and when an older control plane does not say, the host reads
 `true`. A host that has not received the policy of an organization sends
 nothing of that organization's work.

@@ -5,11 +5,14 @@
   import {
     getMarkdownImageContext,
     isMarkdownVideo,
+    knownImageWidth,
     markdownAssetId,
     markdownImageFileName,
     markdownImagePath,
     zoomScrollOffset,
   } from "./lib/markdown-image";
+  import { getReplyFrameMessage, replyImageSizeOf } from "./lib/reply-frame-layout";
+  import { dataUrlPixelSize } from "@solus/contracts/image-size";
   import { ImageOff as ImageOffIcon } from "@lucide/svelte";
   import { HostVideoPlayer, VideoPlayer } from "../ui/video-player";
   import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
@@ -74,6 +77,14 @@
   const assetId = $derived(markdownAssetId(href));
   const path = $derived(hostPath ?? markdownImagePath(href, context?.cwd()));
   const isVideo = $derived(isMarkdownVideo(href, path, assetId));
+  const replyMessage = getReplyFrameMessage();
+  const knownSize = $derived(
+    path
+      ? replyImageSizeOf(replyMessage?.(), path, context?.cwd())
+      : /^\s*data:image\//i.test(href)
+        ? (dataUrlPixelSize(href.trim()) ?? undefined)
+        : undefined,
+  );
   const hostRequest = $derived.by((): HostMediaRequest | null => {
     const serverId = context?.serverId();
     if (!serverId || (!path && !assetId)) return null;
@@ -123,6 +134,15 @@
       <span class="max-w-full truncate text-xs opacity-60 @max-[10rem]:hidden">{text || fileName}</span>
     {/if}
   </span>
+{:else if !src && knownSize}
+  <span
+    role="img"
+    aria-label={text || "Image"}
+    aria-busy="true"
+    style:width={knownImageWidth(knownSize, expandable ? 30 : undefined)}
+    style:aspect-ratio={`${knownSize.width} / ${knownSize.height}`}
+    class={expandable ? "block max-h-[30rem] max-w-[min(100%,30rem)] rounded-lg border border-border/40" : "block max-w-full"}
+  ></span>
 {:else if src && expandable}
   <button
     type="button"
@@ -137,6 +157,8 @@
       alt={text}
       loading="lazy"
       onerror={() => (brokenSrc = src)}
+      style:width={knownSize ? knownImageWidth(knownSize, 30) : undefined}
+      style:aspect-ratio={knownSize ? `${knownSize.width} / ${knownSize.height}` : undefined}
       class="block h-auto max-h-[30rem] max-w-[min(100%,30rem)] rounded-lg border border-border/40"
     />
   </button>
@@ -181,5 +203,15 @@
     {/if}
   </dialog>
 {:else if src}
-  <img use:fileDrag={dragSource} {src} {title} alt={text} loading="lazy" onerror={() => (brokenSrc = src)} class="block h-auto max-w-full" />
+  <img
+    use:fileDrag={dragSource}
+    {src}
+    {title}
+    alt={text}
+    loading="lazy"
+    onerror={() => (brokenSrc = src)}
+    style:width={knownSize ? knownImageWidth(knownSize) : undefined}
+    style:aspect-ratio={knownSize ? `${knownSize.width} / ${knownSize.height}` : undefined}
+    class="block h-auto max-w-full"
+  />
 {/if}

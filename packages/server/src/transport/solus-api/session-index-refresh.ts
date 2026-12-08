@@ -1,4 +1,6 @@
+import { settleFor } from '@solus/contracts/session-state'
 import type { WorkspaceOperations } from '../../data/workspace/operations'
+import { selectPrewarmSessionIds } from '../../execution/sessions/history-prewarm'
 
 export function refreshingSessionIndexOnList(
   operations: WorkspaceOperations,
@@ -11,7 +13,10 @@ export function refreshingSessionIndexOnList(
       if (!query.cursor) requestRefresh()
       const page = await operations.listSessions(context, query)
       if (!query.cursor && !query.sessionIds && query.scope !== 'pinned' && page.items.length > 0) {
-        onFirstPageListed?.(page.items.map((item) => item.id))
+        onFirstPageListed?.(selectPrewarmSessionIds(page.items.map((item) => ({
+          sessionId: item.id,
+          settled: settleFor(item.state, item.view).settledAt != null,
+        }))))
       }
       return page
     },

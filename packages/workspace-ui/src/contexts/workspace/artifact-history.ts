@@ -15,6 +15,7 @@ export function workUpdateFromHistory(
   result: WireSessionLoadMessage,
   getWork: (workId: string) => Pick<WorkMeta, 'type' | 'title'> | undefined,
   fileBody?: string,
+  deferredHtml?: Omit<DeferredToolInput, 'key'>,
 ): Message | undefined {
   if (result.status === 'error' || tool.toolStatus === 'error' || tool.toolStatus === 'running') return
   try {
@@ -27,7 +28,7 @@ export function workUpdateFromHistory(
         timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
       }
     }
-    return artifactUpdateMessage(input, tool, result, work, fileBody)
+    return artifactUpdateMessage(input, tool, result, work, fileBody, deferredHtml)
   } catch { return undefined }
 }
 
@@ -37,17 +38,19 @@ function artifactUpdateMessage(
   result: WireSessionLoadMessage,
   work: Pick<WorkMeta, 'type' | 'title'> | undefined,
   fileBody?: string,
+  deferredHtml?: Omit<DeferredToolInput, 'key'>,
 ): Message | undefined {
   const html = input.html_path ? fileBody : input.content
-  if (html === undefined) return
-  const ref = result.artifactWorkRef ?? (work?.type === 'artifact'
-    ? { workId: input.work_id, title: input.title ?? resolveArtifactTitle(undefined, html), contentVersion: result.workContentVersion }
+  const ref: WireSessionLoadMessage['artifactWorkRef'] = result.artifactWorkRef ?? (work?.type === 'artifact'
+    ? { workId: input.work_id, title: input.title ?? resolveArtifactTitle(undefined, html ?? ''), contentVersion: result.workContentVersion }
     : undefined)
   if (!ref || ref.workId !== input.work_id) return
+  const historyHtml = html === undefined && input.html_path && ref.contentVersion ? deferredHtml : undefined
+  if (html === undefined && !historyHtml) return
   return {
     id: nextMsgId(), role: 'assistant', content: '',
-    artifact: { kind: 'html', html, toolId: tool.toolId },
-    workRef: { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion },
+    artifact: historyHtml ? { kind: 'html', historyHtml: { ...historyHtml }, toolId: tool.toolId } : { kind: 'html', html, toolId: tool.toolId },
+    workRef: { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion, layout: ref.layout },
     timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
   }
 }
@@ -119,7 +122,7 @@ export function loadArtifactHtml(message: Message, sources: ArtifactHtmlSources)
       const fromWork = message.workRef && version
         ? await savedBody(sources, message.workRef.workId, version, ref.serverId).catch(() => null)
         : null
-      const html = fromWork ?? await inputHtmlOf(ref, sources)
+      const html = fromWork ?? (ref.key ? await inputHtmlOf({ ...ref, key: ref.key }, sources) : null)
       if (message.artifact?.historyHtml !== ref) return
       if (html === null) {
         ref.error = 'This artifact is no longer available.'

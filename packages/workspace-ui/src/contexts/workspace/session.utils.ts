@@ -342,6 +342,8 @@ export function imageRefAttachments(refs: PromptImageRef[] | undefined): Message
     name: ref.name ?? '',
     hostPath: ref.hostPath,
     mimeType: ref.mimeType,
+    width: ref.width,
+    height: ref.height,
     type: 'image' as const,
   }))
 }

@@ -60,7 +60,8 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   useMemberSwitch(memberUsers?.layout()?.switch ?? null)
   await syncBundledPlugins()
   phaseDone('plugins_synced')
-  useHostPolicyStore(new HostPolicyStore({ mdm: await loadMachinePolicy(), standing: () => null }))
+  const mdmPolicy = await loadMachinePolicy()
+  useHostPolicyStore(new HostPolicyStore({ mdm: mdmPolicy, standing: () => null }))
   await configureOtel(getHostConfig().config.otel, hostPolicies().hostSetting('otel') !== null)
   useGitCommandMeter((measurement) => {
     const { duration, count } = gitCommandSeries(measurement)
@@ -72,6 +73,7 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   phaseDone('control_plane_ready')
   const booted = await bootServer({
     ...opts,
+    mdmPolicy,
     sessionRuntime,
     agentIdFromContext,
   })

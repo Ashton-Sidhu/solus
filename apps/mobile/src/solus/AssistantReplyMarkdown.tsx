@@ -109,6 +109,8 @@ export function AssistantReplyMarkdown({
               : UNMEASURED_REPLY_HEIGHT
           }
           heightCacheKey={heightCacheKey}
+          reportTarget={segment.layout ? { attachmentId: segment.layout.attachmentId } : undefined}
+          storedHeights={segment.layout?.heights}
         />
       );
     }

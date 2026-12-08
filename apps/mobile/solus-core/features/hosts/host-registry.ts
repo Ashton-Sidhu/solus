@@ -8,6 +8,8 @@ import { HostCatalog, type AnswerState, type CachedHostCatalogSnapshot, type Hos
 import { decodeCredentials, encodeCredentials, type HostCredential, type HostCredentialStorage } from '@solus/client-core/host-credentials'
 import type { HostListSource } from '@solus/client-core/host-list-source'
 import type { KnownHost } from '@solus/client-core/known-host'
+import type { FoundHost } from '@solus/client-core/host-join'
+import type { FoundHostAnswer } from '@solus/contracts/settings'
 import type { KnownWorkspace } from '@solus/client-core/workspace-registry'
 import { withoutRoute, withRouteMoved, withUserRoute } from '@solus/client-core/host-route-control'
 import { Listeners } from '../../lib/listeners'
@@ -147,6 +149,12 @@ export class HostRegistry {
   }
 
   hosts = (): readonly KnownHost[] => this.catalog.hosts()
+
+  foundHosts = (): readonly FoundHost[] => this.catalog.foundHosts()
+
+  setFoundHostAnswers(answers: Readonly<Record<string, FoundHostAnswer>>): void {
+    this.catalog.setFoundHostAnswers(answers)
+  }
 
   skipsAutomaticPairing(hostId: string): boolean {
     return Boolean(this.storage.getItem(automaticPairingSkipKey(hostId)))

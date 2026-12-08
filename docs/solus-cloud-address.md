@@ -9,10 +9,10 @@ its own Solus Cloud. Your administrator gives you the address, for example
 
 Sign out first. The address can change only while you are signed out.
 
-- **Desktop:** open **Settings → Account & sync**. In **Account**, enter the
+- **Desktop:** open **Settings → Solus Cloud → Account**. In **Account**, enter the
   address in **Solus Cloud address** and select **Save**. Then select
   **Sign in**. To go back, select **Use app.solus.sh**.
-- **Mobile:** open **Settings → Solus account & sync**. Select **Use a
+- **Mobile:** open **Settings → Solus Cloud**. Select **Use a
   different Solus Cloud address**, enter the address, and select **Save**.
   Then select **Sign in to Solus Cloud**.
 - **Web:** there is nothing to set. Open the web client at the address of your

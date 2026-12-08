@@ -4,7 +4,8 @@ import { sessionRecord } from '@solus/contracts/solus-api/records'
 import type { SessionShellRow } from '@solus/contracts/session-shell'
 import type { SessionRecord } from '@solus/contracts/types'
 import { sessionRecordsIndexing } from '../../data/sessions/session-records'
-import type { HistoryPrewarm } from '../../execution/sessions/history-prewarm'
+import { settleFor } from '@solus/contracts/session-state'
+import { selectPrewarmSessionIds, type HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 import type { SessionShell, SessionShellReads } from '../events/session-shell'
 import type { SolusServer } from '../server'
 import { listSessionRows, readPinnedOutOfList, readSessionRowFacts, sessionApiClient } from './session-directory-handler'
@@ -109,7 +110,10 @@ export function registerSessionShellHandler(
     const result = await shell.open(caller, after.success ? after.data : undefined)
     if (prewarm) {
       if (result.kind === 'snapshot') {
-        void prewarm.warm(result.snapshot.rows.map(row => row.record.sessionId))
+        void prewarm.warm(selectPrewarmSessionIds(result.snapshot.rows.map(row => ({
+          sessionId: row.record.sessionId,
+          settled: settleFor(row.record.state, row.record.view).settledAt != null,
+        }))))
       } else {
         const updatedIds = result.changes.flatMap(change => change.kind === 'row.updated' ? [change.row.record.sessionId] : [])
         if (updatedIds.length) void prewarm.warm(updatedIds)

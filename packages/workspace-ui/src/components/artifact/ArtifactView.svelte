@@ -13,12 +13,14 @@
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
   import ArtifactRail, { type ArtifactVersions } from "./ArtifactRail.svelte";
   import SandboxFrame from "./SandboxFrame.svelte";
+  import type { StoredFrameSizes } from "./lib/artifact-view";
   import { runHost } from "../../contexts/workspace/run-location";
 
   interface Artifact {
     kind: "html" | "image";
     html?: string;
     path?: string;
+    streaming?: boolean;
   }
 
   interface Props {
@@ -32,6 +34,8 @@
     skipMotion?: boolean;
     reloadKey?: number;
     heightKey?: string;
+    storedSizes?: StoredFrameSizes;
+    loadingHtml?: boolean;
   }
 
   let {
@@ -45,6 +49,8 @@
     skipMotion,
     reloadKey = 0,
     heightKey,
+    storedSizes,
+    loadingHtml = false,
   }: Props = $props();
 
   const session = getSurfaceContext();
@@ -87,7 +93,7 @@
   });
 
   const frameHtml = $derived.by(() => {
-    if (artifact.kind === "html") return artifact.html ?? "";
+    if (artifact.kind === "html") return artifact.streaming ? undefined : (artifact.html ?? "");
     if (isSvg) return svgText ?? undefined;
     return undefined;
   });
@@ -212,8 +218,9 @@
     </SandboxFrame>
   {:else if frameHtml !== undefined}
     <SandboxFrame
-      html={frameHtml}
+      html={loadingHtml ? undefined : frameHtml}
       {heightKey}
+      {storedSizes}
       {fillAvailable}
       reloadKey={retryAttempt + reloadKey}
       lazy={!fillAvailable}

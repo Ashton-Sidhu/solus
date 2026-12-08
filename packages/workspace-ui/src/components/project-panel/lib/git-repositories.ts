@@ -99,7 +99,7 @@ export function gitCardRepositories(input: {
   members: readonly CodebaseMember[]
   taskFolder?: GitRepositoriesInput['taskFolder']
 }): GitRepositoryRow[] {
-  const folders = input.sessionFolders ?? (input.working.repositoryPath ? [] : memberRepositoryFolders(input.members))
+  const folders = input.sessionFolders ?? memberRepositoryFolders(input.members)
   return gitRepositoryRows({ working: input.working, folders, taskFolder: input.sessionFolders ? input.taskFolder : null })
 }
 

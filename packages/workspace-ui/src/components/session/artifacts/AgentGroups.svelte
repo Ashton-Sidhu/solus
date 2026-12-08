@@ -7,6 +7,7 @@
   import { toasts } from "../../../lib/toasts";
   import { sessionListStore } from "../../../contexts/workspace/session-list.store.svelte";
   import type { SidebarSession } from "../lib/sidebar-rows";
+  import { completeSidebarSession } from "../lib/session-actions";
   import { snoozeToastLabel } from "../lib/snooze";
   import type { RailAgentRow } from "../../project-panel/lib/rail-agents";
   import SessionContextMenu from "../SessionContextMenu.svelte";
@@ -46,18 +47,6 @@
   function stopAgent(row: RailAgentRow, rowServerId: string, tabId: string | null) {
     if (tabId) session.controls.interruptTabSession(tabId);
     else void serverConnections.apiFor(rowServerId).stopSession(row.id);
-  }
-
-  async function completeRow(sessionRow: SidebarSession) {
-    try {
-      await sidebarStore.completeTask(sessionRow);
-    } catch (error) {
-      toasts.error("Couldn't complete session", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      requestInputFocus();
-    }
   }
 
   function snooze(row: RailAgentRow, rowServerId: string, until: number, note = "") {
@@ -125,7 +114,7 @@
     rowActions={{
       onStop: target.row.standing === "live" ? () => stopAgent(target.row, target.serverId, target.tabId) : undefined,
       done: sessionRow?.status === "done",
-      onToggleDone: sessionRow ? () => void completeRow(sessionRow) : undefined,
+      onToggleDone: sessionRow ? () => void completeSidebarSession(sidebarStore, sessionRow) : undefined,
       onSnooze:
         wakesAt(target.row) === null
           ? (until?: number) => {

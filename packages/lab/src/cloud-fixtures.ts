@@ -128,6 +128,9 @@ export async function ownedRegisteredHost(ctx: CloudScenarioContext, options: { 
   ctx.defer('alice closes her socket', async () => owner.close())
   const dialed = await owner.connect()
   if (!dialed.ok) throw new Error(`alice could not dial the host: ${JSON.stringify(dialed)}`)
+  const token = await alice.oauth.accessToken({ kind: 'host', hostId })
+  if (!token) throw new Error('alice has no host token')
+  await owner.rpc('hostAccountConnect', { accessToken: token })
   const held = await ctx.until(() => host.log().some((entry) => entry.msg === 'delegation_held' && entry.userId === alice.persona.userId && !entry.organizationId), (yes) => yes)
   if (!held) throw new Error('The host made no personal delegation for alice')
   return { alice, host, hostId, owner }

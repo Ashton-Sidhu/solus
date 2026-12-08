@@ -1,8 +1,8 @@
-import type { HostAccountOrganization, HostAccountState } from '@solus/contracts/host-account'
+import type { HostAccountConnection, HostAccountOrganization, HostAccountState } from '@solus/contracts/host-account'
 import type { HostDelegation } from '@solus/contracts/uplink'
 import { cloudOrganizationId } from './machine-kind'
 
-const SIGNED_OUT: HostAccountState = { kind: 'signed-out' }
+const SIGNED_OUT: HostAccountState = { kind: 'signed-out', connection: 'unasked' }
 
 export interface AccountRemoval {
   userId: string
@@ -14,11 +14,22 @@ class Account {
   private people = new Map<string, HostDelegation>()
   private state: HostAccountState = SIGNED_OUT
   private isKnown = false
+  private connection: HostAccountConnection = 'unasked'
   private readonly listeners = new Set<(state: HostAccountState, previous: HostAccountState | null) => void>()
   private readonly removalListeners = new Set<(removal: AccountRemoval) => void>()
 
   current(): HostAccountState {
     return this.state
+  }
+
+  connectionAnswer(): HostAccountConnection {
+    return this.connection
+  }
+
+  setConnection(connection: HostAccountConnection): void {
+    if (connection === this.connection) return
+    this.connection = connection
+    this.settle([])
   }
 
   accountId(): string | null {
@@ -91,11 +102,11 @@ class Account {
   private ownerState(): HostAccountState {
     if (cloudOrganizationId()) return SIGNED_OUT
     const owner = this.people.values().next().value
-    if (!owner) return SIGNED_OUT
+    if (!owner) return { kind: 'signed-out', connection: this.connection }
     const organizations = [...owner.organizations]
       .sort((left, right) => left.organizationId.localeCompare(right.organizationId))
       .map(({ organizationId, name }): HostAccountOrganization => name ? { organizationId, name } : { organizationId })
-    const state: HostAccountState = { kind: 'signed-in', accountId: owner.userId, organizations }
+    const state: HostAccountState = { kind: 'signed-in', accountId: owner.userId, organizations, connection: this.connection }
     if (owner.displayName) state.displayName = owner.displayName
     if (owner.email) state.email = owner.email
     return state

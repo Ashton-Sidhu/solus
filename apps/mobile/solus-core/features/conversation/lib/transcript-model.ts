@@ -32,7 +32,7 @@ export type Delivery = 'sending' | 'queued' | 'sent' | 'failed'
 
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; sender?: PromptSender; author?: User; suggestedBy?: User; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
-  | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
+  | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; replyImageSizes?: import('@solus/contracts/session-history').ReplyImageSize[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
   | { kind: 'browser_recording'; id: string; recording: BrowserRecordingRef }
   | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
   | { kind: 'image'; id: string; path: string }
@@ -306,7 +306,7 @@ export class TranscriptModel {
       return id
     }
     if (row.role === 'assistant' && row.content.trim()) {
-      this.items.set(id, { kind: 'assistant', id, text: row.content, ...(row.replyHtmlLayout && { replyHtmlLayout: row.replyHtmlLayout }), timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, forkPointId: row.forkPointId })
+      this.items.set(id, { kind: 'assistant', id, text: row.content, ...(row.replyHtmlLayout && { replyHtmlLayout: row.replyHtmlLayout }), ...(row.replyImageSizes && { replyImageSizes: row.replyImageSizes }), timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, forkPointId: row.forkPointId })
       return id
     }
     if (row.role === 'tool' && row.toolId) {

@@ -74,7 +74,7 @@ type OrchestrationHooks = Pick<SessionOrchestrator,
   | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf'> & {
   received: Pick<SessionExchanges,
     | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
-    | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'backgroundExchangeIds' | 'backgroundEnded'>
+    | 'inputRequested' | 'inputResolved' | 'questionAsked' | 'questionClosed' | 'runEvent' | 'targetStopped' | 'backgroundExchangeIds' | 'backgroundEnded'>
 }
 
 export interface SessionRunLifecycle {

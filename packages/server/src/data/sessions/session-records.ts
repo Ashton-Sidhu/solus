@@ -469,8 +469,8 @@ export function createResponseForkRecord(
   return serialized(input.sessionId, () => upsertRecordNow(birth.organizationId, input, birth, false, activity))
 }
 
-export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bornSettled?: boolean; indexedThreadId?: string } = {}): Promise<SessionRecord> {
-  return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false, undefined, options.indexedThreadId))
+export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bornSettled?: boolean; indexedThreadId?: string; decidesProject?: boolean } = {}): Promise<SessionRecord> {
+  return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false, undefined, options.indexedThreadId, options.decidesProject ?? false))
 }
 
 async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecordUpsert): Promise<{ record: SessionRecord; startedAt: number | null; checkoutMoved: boolean } | null> {
@@ -486,7 +486,7 @@ async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecord
   }
 }
 
-async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, birth: SessionBirth | null, bornSettled = false, forkActivity?: Extract<Activity, { kind: 'forked' }>, indexedThreadId?: string): Promise<SessionRecord> {
+async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, birth: SessionBirth | null, bornSettled = false, forkActivity?: Extract<Activity, { kind: 'forked' }>, indexedThreadId?: string, decidesProject = false): Promise<SessionRecord> {
   const now = Date.now()
   const merged = await getDatabase().transaction(async (db) => {
     const stored = await readStoredRecord(db, scope, input)
@@ -496,6 +496,8 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
       if (workspaceThreadWasMoved(lineage) && stored.record.title) input = { ...input, title: stored.record.title }
       if (stored.checkoutMoved) {
         input = { ...input, projectPath: stored.record.projectPath, cwd: undefined, projectRoot: undefined, projectRemote: undefined, isWorktree: undefined, branch: undefined }
+      } else if (!decidesProject && stored.record.projectRoot && stored.record.projectRoot !== input.projectRoot) {
+        input = { ...input, projectRoot: undefined, projectRemote: undefined }
       }
     }
     if (forkActivity && stored) throw new Error('The fork session already exists.')

@@ -13,7 +13,7 @@ import { answersAsSavedHost, HostLink, isSavedHost, type LinkTransport, type Sav
 import { readHostHealth } from '@solus/client-core/host-http'
 import { routeNeedsProof } from '@solus/contracts/host-identity'
 import { CHECKING_HOST, GONE_HOST, type HostReadinessState } from '@solus/client-core/host-readiness'
-import { awaitsManagedCompute, managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
+import { awaitsManagedCompute, managedHostIsBooting, managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
 import { dialableRoutes, dialChoicesOf, routesForMachine, ROUTE_CHECK_TIMEOUT_MS } from '@solus/contracts/host-routes'
 import { checkRouteToAdd, type NewRouteRefusal } from '@solus/client-core/host-route-control'
 import { classifyVisibilityReturn, type WakeSignal } from '@solus/client-core/wake-signals'
@@ -161,7 +161,8 @@ export class HostConnections {
     const host = this.deps.registry.host(hostId)
     if (!host) return null
     const [route] = dialableRoutes(routesForMachine(host.routes, host.uplink?.kind), '', null, dialChoicesOf(host))
-    if (awaitsManagedCompute(host.uplink) || !route) return this.idle(hostId, undialedReadiness(host))
+    const canDialBooting = managedHostIsBooting(host.uplink?.managedState) && Boolean(route)
+    if ((awaitsManagedCompute(host.uplink) && !canDialBooting) || !route) return this.idle(hostId, undialedReadiness(host))
     this.idleStates.delete(hostId)
 
     let connection: HostConnection | null = null
@@ -528,8 +529,9 @@ export class HostConnections {
 
   private async verifyIdentity(hostId: string, url: string): Promise<boolean> {
     const host = this.deps.registry.host(hostId)
-    const health = host ? await readHostHealth(this.deps.fetch, url, AbortSignal.timeout(HEALTH_TIMEOUT_MS)) : null
-    if (!host || !health) return true
+    if (!host || host.uplink?.kind === 'cloud') return true
+    const health = await readHostHealth(this.deps.fetch, url, AbortSignal.timeout(HEALTH_TIMEOUT_MS))
+    if (!health) return true
     if (!isSavedHost({ installationId: host.id, uplink: host.uplink }, health)) return false
     this.deps.registry.touch(host.id, health.os)
     return true

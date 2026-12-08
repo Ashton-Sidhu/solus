@@ -24,7 +24,6 @@
   import { codebasesStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts } from "../../contexts";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { toasts } from "../../lib/toasts";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
     getAttentionMark,
@@ -52,6 +51,7 @@
   import SessionNameInput from "../session/SessionNameInput.svelte";
   import DotMatrix from "../ui/DotMatrix.svelte";
   import { sidebarStatusFor, type SidebarSession } from "../session/lib/sidebar-rows";
+  import { completeSidebarSession } from "../session/lib/session-actions";
   import {
     breadcrumbLeafLabels,
     breadcrumbTaskGroups,
@@ -270,18 +270,6 @@
     if (item.key === task?.key) menu = null;
     sidebarStore.removeRow(item);
     requestInputFocus();
-  }
-
-  async function completeTask(item: SidebarSession) {
-    try {
-      await sidebarStore.completeTask(item);
-    } catch (error) {
-      toasts.error("Couldn't complete session", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      requestInputFocus();
-    }
   }
 
   function closeSession(childTabId: string) {
@@ -843,7 +831,7 @@
               : undefined,
           done: menuSessionRow?.status === "done",
           onToggleDone: menuSessionRow
-            ? () => void completeTask(menuSessionRow)
+            ? () => void completeSidebarSession(sidebarStore, menuSessionRow)
             : undefined,
         }}
         onClose={() => (contextMenu = null)}

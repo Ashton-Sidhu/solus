@@ -2,6 +2,7 @@
 import type { HostListing } from '@solus/contracts/host-list'
 import type { HostOperatingSystem } from '@solus/contracts/types'
 import type { DirectoryHost } from '@solus/contracts/uplink'
+import type { FoundHostAnswer } from '@solus/contracts/settings'
 import { dialableRoutes, listedRoutes, mergeRoutes, type HostRoute, type RouteSource } from '@solus/contracts/host-routes'
 import { deviceRoutes, isDeviceRoute, type HostCredential } from './host-credentials'
 import { LOCAL_SERVER_ID, pairedAddress, type KnownHost, type KnownHostUplink } from './known-host'
@@ -30,6 +31,32 @@ export interface CatalogAnswers {
   credentials: ReadonlyMap<string, HostCredential>
   learned: ReadonlyMap<string, LearnedFacts>
   deviceHostId?: string | null
+  foundHostAnswers?: Readonly<Record<string, FoundHostAnswer>>
+}
+
+export interface FoundHost {
+  installationId: string
+  label: string
+  os?: HostOperatingSystem
+  answer: 'unasked' | 'not-now'
+}
+
+function isFoundHost(listed: DirectoryHost, answers: CatalogAnswers): boolean {
+  return listed.kind === 'personal'
+    && listed.installationId !== answers.deviceHostId
+    && !answers.credentials.get(listed.installationId)?.token
+    && answers.foundHostAnswers?.[listed.installationId] !== 'connect'
+}
+
+export function foundHostsOf(answers: CatalogAnswers): FoundHost[] {
+  const listedIds = new Set(answers.listings.keys())
+  return (answers.directory?.hosts ?? [])
+    .filter((listed) => !listedIds.has(listed.installationId) && isFoundHost(listed, answers))
+    .map((listed) => {
+      const found: FoundHost = { installationId: listed.installationId, label: listed.label, answer: answers.foundHostAnswers?.[listed.installationId] === 'not-now' ? 'not-now' : 'unasked' }
+      if (listed.os) found.os = listed.os
+      return found
+    })
 }
 
 function uplinkOf(host: DirectoryHost, directoryUrl: string): KnownHostUplink {
@@ -116,7 +143,7 @@ export function joinHosts(answers: CatalogAnswers, now: number, clientOrigin: st
     add(hostOfListing(listing), listed)
   }
   for (const listed of byInstallation.values()) {
-    if (seen.has(listed.installationId)) continue
+    if (seen.has(listed.installationId) || isFoundHost(listed, answers)) continue
     add({ id: listed.installationId, label: listed.label, sessionToken: '', installationId: listed.installationId, lastConnected: 0, routes: [], os: listed.os }, listed)
   }
   for (const [id, credential] of answers.credentials) {

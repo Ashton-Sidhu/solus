@@ -5,7 +5,7 @@ import { homedir } from 'os'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod'
 import { AGENT_BIN, type AgentId, type CloneAuth, type CloneProtocol, type DispatchHistoryRoot, type GitCommitIdentity, type GithubDelegatedCredential, type HostCapabilities, type HostReadiness, type SetupAdoptProjectResult, type SetupAgent, type SetupAgentAuthCheckResult, type SetupCloneProjectRequest, type SetupCloneProjectResult, type SetupGithubRepo, type SetupGithubReposResult, type SetupLogEvent, type SetupSshAccessResult, type SetupStatusEvent, type SetupStepResult, type SetupStreamStep } from '@solus/contracts/types'
-import { providerLoginConnected, type LoginProbe } from '../../execution/seats/seat-login'
+import { providerLoginConnected, readClaudeLogin, type LoginProbe, type ReadClaudeLogin } from '../../execution/seats/seat-login'
 import type { SeatStore } from '../../execution/seats/seat-manager'
 import { seatFor } from '../../admission/actor'
 import type { SeatProvider } from '@solus/contracts/seats'
@@ -26,7 +26,7 @@ import { currentIdentity } from '../../connection-credentials/acting-scope'
 import { githubCredentials, type GithubStoredToken } from '../../providers/github/credentials'
 import { buildClient } from '../../providers/github/octokit'
 import { hasGithubCliScopes, parseGithubScopes } from '@solus/contracts/github-auth'
-import { PARAKEET_MODEL_DIR } from '../../model-downloader'
+import { hasInstalledVoiceModel } from '../../model-downloader'
 import { getServerSettings, setProjectsBaseDirectory } from '../../host/settings'
 import { memberFoldersFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { isInsideRoot } from '../../paths'
@@ -141,6 +141,7 @@ export interface AgentAuthProbeDeps {
   hasClaudeAuth?: () => Promise<boolean>
   hasCodexAuth?: () => Promise<boolean>
   hasAntigravityAuth?: () => Promise<boolean>
+  readClaudeLogin?: ReadClaudeLogin
 }
 
 const SETUP_AGENTS = {
@@ -171,7 +172,7 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
       codex: !!await whichAgentBinary('codex'),
       agy: !!await whichAgentBinary('antigravity'),
     },
-    dictation: existsSync(join(PARAKEET_MODEL_DIR, '.installed')),
+    dictation: hasInstalledVoiceModel(),
     platform: process.platform,
     fileManager: await hostFileManager(),
     version: opts.version,
@@ -768,7 +769,11 @@ function installStepForAgent(agent: SetupAgent): SetupStreamStep {
 
 async function agentReadiness(agent: SetupAgent, deps: AgentAuthProbeDeps = {}): Promise<HostReadiness['agents'][SetupAgent]> {
   const check = await checkAgentAuth(agent, deps)
-  return { installed: check.installed, signedIn: check.installed && check.authenticated === true }
+  const readiness: HostReadiness['agents'][SetupAgent] = { installed: check.installed, signedIn: check.installed && check.authenticated === true }
+  if (agent !== 'claude' || !readiness.signedIn) return readiness
+  const loginEndsAt = (await (deps.readClaudeLogin ?? readClaudeLogin)(null).catch(() => null))?.loginEndsAt
+  if (loginEndsAt !== undefined) readiness.loginEndsAt = loginEndsAt
+  return readiness
 }
 
 async function checkAgentAuth(agent: SetupAgent, deps: AgentAuthProbeDeps = {}): Promise<SetupAgentAuthCheckResult> {

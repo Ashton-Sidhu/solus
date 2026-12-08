@@ -54,7 +54,7 @@ export const sessionQueueMutationSchema: z.ZodType<SessionQueueMutation> = z.dis
     attachments: z.array(queueAttachmentSchema).optional(),
     composer: queuedComposerSchema.nullish(),
     images: z.array(z.object({ mimeType: z.string(), dataUrl: z.string() })).optional(),
-    imageRefs: z.array(z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional() })).optional(),
+    imageRefs: z.array(z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional(), width: z.number().int().positive().optional(), height: z.number().int().positive().optional() })).optional(),
   }),
   z.object({ kind: z.enum(['remove', 'steer']), ...revision }),
   z.object({ kind: z.literal('move'), ...revision, beforeQueueId: z.string().nullable() }),

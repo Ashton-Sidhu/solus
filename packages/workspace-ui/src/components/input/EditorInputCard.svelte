@@ -3,6 +3,7 @@
   import { cn } from "../../lib/utils";
   import { getWorkspaceContext } from "../../contexts";
   import { hasSessionStarted } from "../../lib/sessionUtils";
+  import ComposerCard from "./ComposerCard.svelte";
   import InputBar from "./InputBar.svelte";
   import InputBarFooter from "./InputBarFooter.svelte";
   import RunHostNote from "./RunHostNote.svelte";
@@ -67,8 +68,6 @@
   const isPrimary = $derived(
     tabId === undefined && session.router.destination.name !== "draft",
   );
-
-  let focused = $state(false);
 </script>
 
 <div class={cn("flex flex-col", className)}>
@@ -78,26 +77,7 @@
     {#if graceHostId}
       <HostUnavailable serverId={graceHostId} variant="whisper" />
     {/if}
-  <div
-    data-slot="composer"
-    data-composer-surface
-    data-session-drop-area
-    class={cn(
-      // The `composer` container. The toolbar row's disclosure ladder measures
-      // this card, so it narrows identically whether the cause is a phone, a
-      // laptop, or a companion pane opening beside it. During the fold, the bar
-      // tweens this card out of flow while the root holds its final height.
-      "@container/composer overflow-hidden rounded-2xl bg-(--solus-input-pill-bg) px-3 pb-3 transition-[box-shadow] duration-[180ms] has-[[data-session-drop-target]]:outline-1 has-[[data-session-drop-target]]:outline-dashed has-[[data-session-drop-target]]:outline-primary/50",
-      focused
-        ? "shadow-[shadow:0_0_0_0.0625rem_color-mix(in_oklch,var(--solus-accent)_34%,transparent),0_0_0_0.25rem_color-mix(in_oklch,var(--solus-accent)_9%,transparent)]"
-        : "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
-      // An open stash tray sits just before the card: the card keeps its
-      // resting hairline then, the same line the tray has.
-      "[[data-composer-stash-drawer]+&]:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
-    )}
-    onfocusin={() => (focused = true)}
-    onfocusout={() => (focused = false)}
-  >
+  <ComposerCard>
     <InputBar
       {active}
       spacious
@@ -126,7 +106,7 @@
         />
       {/snippet}
     </InputBar>
-  </div>
+  </ComposerCard>
   {#if !started}
     <InputBarFooter {active} sourceId={tabId} {paneId} />
   {:else if targetTabId}

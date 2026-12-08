@@ -109,6 +109,7 @@ export const sessionLimitsSchema = z.object({
   providers: z.object({
     allowed: z.array(agentIdSchema).nonempty().optional(),
     launch: z.partialRecord(agentIdSchema, providerLaunchPinSchema).optional(),
+    claudeAdminConsoleOrganizations: z.array(z.uuid()).nonempty().optional(),
   }).strict().optional(),
   models: z.partialRecord(agentIdSchema, z.array(z.string().trim().min(1)).nonempty()).optional(),
   insights: z.object({ syncAll: z.boolean() }).strict().optional(),

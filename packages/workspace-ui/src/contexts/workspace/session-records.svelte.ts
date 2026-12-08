@@ -16,9 +16,17 @@ export class SessionRecords {
   byId = $state<Record<string, Session>>({})
   private readonly executions = new SvelteMap<string, SessionExecution>()
   private readonly activities = new SvelteMap<string, AgentActivity>()
+  private readonly adoptedAt = new Map<string, number>()
 
   executionFor(serverId: string | null | undefined, sessionId: string, toolId = ''): SessionExecution | undefined {
     return serverId ? this.executions.get(this.executionKey(serverId, sessionId, toolId)) : undefined
+  }
+
+  executionSinceTurnStart(serverId: string | null | undefined, sessionId: string, localTurnStartedAt: number | null): SessionExecution | undefined {
+    const execution = this.executionFor(serverId, sessionId)
+    if (!serverId || !execution || execution.current || localTurnStartedAt === null) return execution
+    const adoptedAt = this.adoptedAt.get(this.executionKey(serverId, sessionId, '')) ?? 0
+    return adoptedAt < localTurnStartedAt ? undefined : execution
   }
 
   activityFor(serverId: string, sessionId: string): AgentActivity | null {
@@ -34,6 +42,7 @@ export class SessionRecords {
     const key = this.executionKey(serverId, sessionId, toolId)
     const held = this.executions.get(key)
     if (held && held.revision >= execution.revision) return
+    this.adoptedAt.set(key, Date.now())
     this.executions.set(key, execution)
     if (!toolId && sessionExecutionStatus(execution) !== 'running') this.activities.delete(key)
   }

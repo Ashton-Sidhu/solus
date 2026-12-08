@@ -109,7 +109,7 @@ function LocalSettingsRouteScreen() {
         {
           id: "SettingsSolusAccount",
           icon: "person.crop.circle",
-          label: gt("Solus account & sync"),
+          label: gt("Solus Cloud"),
           target: "SettingsSolusAccount",
         },
         environmentsRow(gt("Environments"), environments.length),

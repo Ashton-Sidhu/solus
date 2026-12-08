@@ -27,6 +27,7 @@
     completedRowsWithinRetention,
     SIDEBAR_COMPLETED_RETENTION_CHECK_MS,
   } from "../../lib/completed-row-retention";
+  import { listedSessionTarget } from "../../contexts/workspace/session-loader";
   import SidePanel from "../layout/SidePanel.svelte";
   import HistoryNavButtons from "../layout/HistoryNavButtons.svelte";
   import {
@@ -249,6 +250,21 @@
   const isCompletedShelfExpanded = $derived(
     completedShelfOpen || (isSearching && searchedCompletedTasks.length > 0),
   );
+  $effect(() => {
+    if (!isCompletedShelfExpanded || searchedCompletedTasks.length === 0) return;
+    const rows = searchedCompletedTasks.slice(0, 24);
+    untrack(() => {
+      const targets = rows.flatMap((row) => {
+        if (row.tabIds.length > 0 || !row.sessionId) return [];
+        const listed = sessionListStore.listed(row.sessionId);
+        const target = listed ? listedSessionTarget(listed) : null;
+        return target ? [target] : [];
+      });
+      if (!targets.length) return;
+      void session.sessionLoader.hydrateMemory(targets, 24);
+      void session.sessionLoader.warm(targets);
+    });
+  });
   const listInput: SidebarListInput = $derived({
     drafts: sidebarStore.draftRows,
     sessions: searchedSessionRows,
@@ -268,9 +284,9 @@
   const hoverActions = $derived(sidebarRowActionsOf(theme.sidebarRowActions));
   const listShared: SidebarListShared = $derived({
     scrollEl,
-    motionMs: theme.sidebarMotionMs,
+    motionMs: sessionListStore.isColdHydrating ? 0 : theme.sidebarMotionMs,
     rowHeightHint: sidebarRowHeightHint(rowLayout),
-    isLoading: !session.issuesStore.loaded,
+    isLoading: sessionListStore.isInitialLoading,
     taskRow,
     pinnedRow,
     onOpenDraft: openDraft,
@@ -489,13 +505,18 @@
     sidebarStore.prepareOpen(task);
     if (event && event.detail > 0) tooltipQuietAt = { x: event.clientX, y: event.clientY };
     requestInputFocus();
+    const finish = () => {
+      if (renamingTabId) return;
+      void sidebarStore.selectTask(task);
+      requestInputFocus();
+      onSessionSelect?.();
+    };
+    if (!task.tabIds.length || (event?.detail ?? 0) === 0) {
+      finish();
+      return;
+    }
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (renamingTabId) return;
-        void sidebarStore.selectTask(task);
-        requestInputFocus();
-        onSessionSelect?.();
-      });
+      requestAnimationFrame(finish);
     });
   }
 
@@ -550,7 +571,7 @@
     dragSessions(event, referencesForRows(referenceSources, rows));
     const reorderData = event.defaultPrevented || rows.length !== 1 ? null : event.dataTransfer;
     if (reorderData) reorderData.effectAllowed = "all";
-    rowReorder.begin(reorderData ? task.key : null);
+    rowReorder.begin(reorderData ? task.key : null, event.clientY);
   }
 
   function dragDraft(event: DragEvent, draft: DraftRowModel) {
@@ -575,16 +596,7 @@
       toasts.error(`“${blocked.title}” cannot be completed right now.`);
       return;
     }
-    for (const row of rows) {
-      try {
-        await sidebarStore.completeTask(row);
-      } catch (error) {
-        toasts.error(`Stopped after “${row.title}”`, {
-          description: error instanceof Error ? error.message : String(error),
-        });
-        break;
-      }
-    }
+    const completions = rows.map((row) => sidebarStore.completeTask(row));
     selectedTaskIds.clear();
     if (
       onScreenRow &&
@@ -593,6 +605,14 @@
       navigateAfterLifecycleMove(next);
     }
     requestInputFocus();
+    const results = await Promise.allSettled(completions);
+    const failedIndex = results.findIndex((result) => result.status === "rejected");
+    const failure = results[failedIndex];
+    if (failure?.status === "rejected") {
+      toasts.error(`Couldn't complete “${rows[failedIndex]!.title}”`, {
+        description: failure.reason instanceof Error ? failure.reason.message : String(failure.reason),
+      });
+    }
   }
 
   function bulkArchive() {

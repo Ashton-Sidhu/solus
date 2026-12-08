@@ -34,6 +34,8 @@
   import { getOuterScrollbarContext } from "../layout/lib/outer-scrollbar.context";
   import PermissionCard from "./PermissionCard.svelte";
   import QuestionCard from "./QuestionCard.svelte";
+  import ChildRequestSlot from "./agent-conversation/ChildRequestSlot.svelte";
+  import { childRequests } from "./agent-conversation/lib/agent-conversation";
   import SecretRequestCard from "./SecretRequestCard.svelte";
   import AddMachineCard from "./AddMachineCard.svelte";
   import HostProvidersCard from "./HostProvidersCard.svelte";
@@ -97,6 +99,7 @@
   import { showsBackgroundWork } from "@solus/client-core/background-work";
   import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import { measureMount } from "../../lib/mount-timing";
+  import { afterPaint } from "../../lib/after-paint";
   measureMount("ConversationView");
 
   const session = getWorkspaceContext();
@@ -218,6 +221,43 @@
   let transcriptWidth = $state(0);
   let readingColumnWidth = $state(0);
   const wideRoom = $derived(wideRenderRoom(transcriptWidth, readingColumnWidth));
+  $effect(() => {
+    const scroll = scrollEl;
+    const column = readingColumnEl;
+    if (!scroll && !column) return;
+    let hasPainted = false;
+    let pendingScrollWidth: number | undefined;
+    let pendingScrollHeight: number | undefined;
+    let pendingColumnWidth: number | undefined;
+    let cancelled = false;
+    const flush = () => {
+      if (pendingScrollWidth !== undefined) transcriptWidth = pendingScrollWidth;
+      if (pendingScrollHeight !== undefined) scrollerHeight = pendingScrollHeight;
+      if (pendingColumnWidth !== undefined) readingColumnWidth = pendingColumnWidth;
+    };
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === scroll) {
+          pendingScrollWidth = entry.contentRect.width;
+          pendingScrollHeight = entry.contentRect.height;
+        } else if (entry.target === column) {
+          pendingColumnWidth = entry.contentRect.width;
+        }
+      }
+      if (hasPainted) flush();
+    });
+    if (scroll) ro.observe(scroll);
+    if (column) ro.observe(column);
+    void afterPaint().then(() => {
+      if (cancelled) return;
+      hasPainted = true;
+      flush();
+    });
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+    };
+  });
   let endFollow: ReturnType<typeof createEndFollow> | undefined;
   $effect(() => {
     if (!scrollEl) return;
@@ -288,8 +328,6 @@
     follower: () => endFollow,
     openingSearch: () => searchNavigation.opening,
     pendingRowData: () => (sess ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined),
-    hasOlderHistory: () => hasOlderTurnsToLoad && !historyError && !searchNavigation.opening,
-    loadOlderHistory: () => session.lifecycle.expandHistory(tabId),
     onSettled: () => backfillShortTranscript(),
   });
   const showsCloudPane = $derived(
@@ -391,20 +429,27 @@
     await tick();
   }
 
+  const childAsks = $derived(childRequests(sess?.messages ?? []));
+
   const scrollTrigger = $derived.by(() => {
     const msgCount = sess?.messages.length ?? 0;
     const permLen = sess?.permissionQueue?.length ?? 0;
     const qLen = sess?.questionQueue?.length ?? 0;
     const outbound = sess?.outboundPrompts?.length ?? 0;
-    return `${msgCount}:${permLen}:${qLen}:${outbound}`;
+    return `${msgCount}:${permLen}:${qLen}:${outbound}:${childAsks.length}`;
   });
 
   let previousQuestionCount = 0;
+  let hasMountedScrollTrigger = false;
   $effect(() => {
     void scrollTrigger;
     const questionCount = sess?.questionQueue?.length ?? 0;
     const questionMounted = previousQuestionCount === 0 && questionCount > 0;
     previousQuestionCount = questionCount;
+    if (!hasMountedScrollTrigger) {
+      hasMountedScrollTrigger = true;
+      if (!questionMounted) return;
+    }
     if (isVisible && endFollow?.atEnd) {
       if (questionMounted) {
         endFollow?.hold();
@@ -697,7 +742,12 @@
     const el = scrollEl;
     const content = readingColumnEl;
     if (!el || !content) return;
+    let initial = true;
     const ro = new ResizeObserver(() => {
+      if (initial) {
+        initial = false;
+        return;
+      }
       if (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight && hasOlderTurnsToLoad) {
         backfillShortTranscript();
         return;
@@ -769,8 +819,6 @@
       {/if}
       <div
         bind:this={scrollEl}
-        bind:clientWidth={transcriptWidth}
-        bind:clientHeight={scrollerHeight}
         data-slot="transcript"
         data-conversation-tab-id={tabId}
         class:outer-scroll-source={!!outerScrollbar}
@@ -780,7 +828,6 @@
       >
         <div
           bind:this={readingColumnEl}
-          bind:clientWidth={readingColumnWidth}
           style:min-height={answeredRoomHeight}
           class="w-full"
           class:opacity-0={hidesTranscript}
@@ -828,6 +875,7 @@
             {reservedTurn}
             scrollElement={scrollEl}
             paintReady={!waitingForHistory && !arrival.pending}
+            followingEnd={() => !!(endFollow?.atEnd && !viewState.position)}
             active={isVisible}
             bind:element={messagesEl}
           >
@@ -910,6 +958,8 @@
               />
             {/if}
             </div>
+          {:else if sess.permissionQueue.length === 0}
+            <ChildRequestSlot tabId={tab.id} requests={childAsks} />
           {/if}
 
           {#if sess.status === "rate_limited"}

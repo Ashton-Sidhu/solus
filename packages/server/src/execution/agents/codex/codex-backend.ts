@@ -8,7 +8,7 @@ import { captureActingScope, requireActingScope, withActingScope, type ActingSco
 import { asyncQuestionStore } from '../../../data/sessions/async-questions'
 import { sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
-import { historyPageTurnId, historyPageWholeTurnId, loadCodexHistoryPage } from './codex-history-page'
+import { historyPageTurnId, historyPageWholeTurnId, loadCodexHistoryPage, loadCodexHistoryPages } from './codex-history-page'
 import { readCodexHistoryFind } from './codex-history-find'
 import { BaseAgentBackend } from '../base-backend'
 import { randomUUID } from 'node:crypto'
@@ -1411,7 +1411,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       nextStage('items')
       const cacheable = file && turns.every(turn => (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') && turn.id && ['completed', 'failed', 'interrupted'].includes(turn.status ?? ''))
       const key = cacheable ? JSON.stringify([sessionId, file.path, turnLimit, before]) : null
-      const loadPage = () => loadCodexHistoryPage(sessionId, turns, async (params) => {
+      const readItem = async (params: CodexItemsListParams) => {
         const requestedAt = performance.now()
         itemRequests++
         try {
@@ -1419,7 +1419,20 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         } finally {
           itemRequestMs += performance.now() - requestedAt
         }
-      }, turnLimit, before)
+      }
+      const companionLimits = key && file && before === undefined && turnLimit > 5 ? [5, turnLimit] : null
+      const loadPage = async () => {
+        if (!companionLimits || !file) return loadCodexHistoryPage(sessionId, turns, readItem, turnLimit, before)
+        const pages = await loadCodexHistoryPages(sessionId, turns, readItem, companionLimits)
+        if (!this.isSessionRunning(sessionId) && file.revision === await historyFileRevision(file.path)) {
+          for (const [limit, loadedPage] of pages) {
+            if (limit !== turnLimit) {
+              this.historyPages.save(JSON.stringify([sessionId, file.path, limit, undefined]), file.revision, loadedPage)
+            }
+          }
+        }
+        return pages.get(turnLimit) ?? { messages: [], before: null }
+      }
       const { page, hit } = key && file
         ? await this.historyPages.readOrLoad(
             key,

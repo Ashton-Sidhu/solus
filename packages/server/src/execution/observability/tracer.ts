@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { createRequire } from 'node:module'
 import {
   SpanKind as OtelSpanKind,
   SpanStatusCode,
@@ -8,18 +9,14 @@ import {
   type Span,
   type Tracer,
 } from '@opentelemetry/api'
-import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks'
-import {
-  AlwaysOnSampler,
-  BasicTracerProvider,
-  SimpleSpanProcessor,
-  type IdGenerator,
-  type ReadableSpan,
-  type Span as RecordingSpan,
-  type SpanProcessor,
+import type {
+  IdGenerator,
+  ReadableSpan,
+  Span as RecordingSpan,
+  SpanProcessor,
 } from '@opentelemetry/sdk-trace-node'
 import { createLogger } from '../../logger'
-import { otelResource } from '../../otel-resource'
+import { appVersion } from '../../platform/paths'
 import {
   SPAN_ATTRS,
   SPAN_KINDS,
@@ -111,20 +108,49 @@ class TraceSinks implements SpanProcessor {
   }
 }
 
-const sinks = new TraceSinks(new SimpleSpanProcessor(new SqliteSpanExporter()))
+interface TraceRuntime {
+  contextHooks: typeof import('@opentelemetry/context-async-hooks')
+  sdkTrace: typeof import('@opentelemetry/sdk-trace-node')
+  resources: typeof import('@opentelemetry/resources')
+}
 
+function loadTraceRuntime(): TraceRuntime {
+  try {
+    return {
+      contextHooks: require('@opentelemetry/context-async-hooks'),
+      sdkTrace: require('@opentelemetry/sdk-trace-node'),
+      resources: require('@opentelemetry/resources'),
+    }
+  } catch {
+    const req = createRequire(import.meta.url)
+    return {
+      contextHooks: req('@opentelemetry/context-async-hooks'),
+      sdkTrace: req('@opentelemetry/sdk-trace-node'),
+      resources: req('@opentelemetry/resources'),
+    }
+  }
+}
 
-
-context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
-
+let sinks: TraceSinks | null = null
+let pendingOtlp: SpanProcessor | null = null
 let tracer: Tracer | null = null
 
 function solusTracer(): Tracer {
   if (!tracer) {
-    tracer = new BasicTracerProvider({
-      resource: otelResource(),
+    const { contextHooks, sdkTrace, resources } = loadTraceRuntime()
+    context.setGlobalContextManager(new contextHooks.AsyncLocalStorageContextManager().enable())
+    sinks = new TraceSinks(new sdkTrace.SimpleSpanProcessor(new SqliteSpanExporter()))
+    if (pendingOtlp) {
+      sinks.replaceOtlpProcessor(pendingOtlp)
+      pendingOtlp = null
+    }
+    tracer = new sdkTrace.BasicTracerProvider({
+      resource: resources.resourceFromAttributes({
+        'service.name': 'solus',
+        'service.version': appVersion(),
+      }),
       idGenerator: new SolusIdGenerator(),
-      sampler: new AlwaysOnSampler(),
+      sampler: new sdkTrace.AlwaysOnSampler(),
       spanProcessors: [sinks],
     }).getTracer('solus')
   }
@@ -132,6 +158,12 @@ function solusTracer(): Tracer {
 }
 
 export async function replaceOtlpSpanProcessor(processor: SpanProcessor | null): Promise<void> {
+  if (!sinks) {
+    const previous = pendingOtlp
+    pendingOtlp = processor
+    await previous?.shutdown()
+    return
+  }
   await sinks.replaceOtlpProcessor(processor)?.shutdown()
 }
 
@@ -188,7 +220,7 @@ export function w3cTraceparent(span: Span): string {
 
 export function updateOpenTurn(span: Span, input: { attrs?: SpanAttributes; dimensions?: SpanDimensions }): void {
   span.setAttributes({ ...dimensionAttributes(input.dimensions), ...input.attrs })
-  sinks.rewriteOpenTurn(span.spanContext().spanId)
+  sinks?.rewriteOpenTurn(span.spanContext().spanId)
 }
 
 export interface EndSolusSpanInput {

@@ -194,7 +194,7 @@ export function useThreadScreenData({
     sendsOrConnects({ needsConnection: connectionNeededIn(machine, meta.run.provider, meta.run.workingDirectory), isBusy: busy }) === "connect"
     ? {
         provider: seatProvider.data,
-        label: `Connect ${AGENT_LABELS[seatProvider.data]} to send`,
+        label: seatProvider.data === "codex" ? "Sign in with ChatGPT" : `Connect ${AGENT_LABELS[seatProvider.data]} to send`,
         onPress: () => void controller.auth.run({ kind: "login", provider: seatProvider.data }, meta.run.workingDirectory),
       }
     : null;

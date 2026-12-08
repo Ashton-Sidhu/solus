@@ -128,7 +128,9 @@ export class HostPairingFollower {
   }
 
   private needsPairing(pairing: PairingCandidate): boolean {
-    const saved = this.savedHost(pairing.listing.installationId)
+    const id = pairing.listing.installationId
+    if (this.options.hosts().some((host) => host.local && host.installationId === id)) return false
+    const saved = this.savedHost(id)
     if (!saved?.sessionToken) return true
     return 'pairedAt' in pairing && this.options.isRefused(saved.id) && (saved.ownerPairedAt ?? 0) < pairing.pairedAt
   }

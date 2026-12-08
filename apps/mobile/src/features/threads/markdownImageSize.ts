@@ -1,3 +1,6 @@
+import { dataUrlPixelSize } from "@solus/contracts/image-size";
+import type { ReplyImageSize } from "@solus/contracts/session-history";
+
 export const MARKDOWN_IMAGE_MAX_WIDTH = 480;
 const MARKDOWN_IMAGE_MAX_HEIGHT = 480;
 
@@ -81,4 +84,12 @@ export function resolveMarkdownImageDisplaySize(input: {
     width: input.sourceWidth * scale,
     height: input.sourceHeight * scale,
   };
+}
+
+export function replyImageSize(
+  sizes: ReadonlyArray<ReplyImageSize> | undefined,
+  src: string,
+): MarkdownImageDisplaySize | undefined {
+  if (/^\s*data:image\//i.test(src)) return dataUrlPixelSize(src.trim()) ?? undefined;
+  return sizes?.find((size) => size.src === src);
 }

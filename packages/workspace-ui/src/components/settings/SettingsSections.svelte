@@ -5,7 +5,6 @@
   import { getWorkspaceContext } from "../../contexts";
   import { settingsSection } from "./lib/settings-section-loaders";
   import SettingsSectionSkeleton from "./SettingsSectionSkeleton.svelte";
-  import SettingsServerGroups from "./SettingsServerGroups.svelte";
   import SettingsChooseServer from "./SettingsChooseServer.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
@@ -82,14 +81,6 @@
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "account"}
-  {#await settingsSection("account")}
-    {@render loading()}
-  {:then { default: SettingsTabAccount }}
-    <SettingsTabAccount searchQuery={pageQuery} />
-  {:catch}
-    {@render loadError()}
-  {/await}
 {:else if session.settingsTab === "agent-profile"}
   {#await settingsSection("agent-profile")}
     {@render loading()}
@@ -98,7 +89,7 @@
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "cloud" || session.settingsTab === "organization" || session.settingsTab === "policy"}
+{:else if session.settingsTab === "account" || session.settingsTab === "cloud" || session.settingsTab === "organization" || session.settingsTab === "policy"}
   {#await settingsSection("cloud")}
     {@render loading()}
   {:then { default: SolusCloudPage }}
@@ -230,79 +221,63 @@
       {@render loadError()}
     {/await}
   {/key}
-{:else if session.settingsTab === "tools" && scopedSettingsHosts.length > 0}
+{:else if session.settingsTab === "tools" && selectedSettingsHost}
   {#await settingsSection("tools")}
     {@render loading()}
   {:then { default: SettingsTabTools }}
-    <SettingsServerGroups hosts={scopedSettingsHosts}>
-      {#snippet children(host)}
-        <SettingsTabTools
-          searchQuery={pageQuery}
-          serverId={host.serverId}
-          api={serverConnections.apiFor(host.serverId)}
-          hostLabel={host.label}
-        />
-      {/snippet}
-    </SettingsServerGroups>
+    {#key selectedSettingsHost.serverId}
+      <SettingsTabTools
+        searchQuery={pageQuery}
+        serverId={selectedSettingsHost.serverId}
+        api={serverConnections.apiFor(selectedSettingsHost.serverId)}
+        hostLabel={selectedSettingsHost.label}
+      />
+    {/key}
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "integrations" && scopedSettingsHosts.length > 0}
-  {#await settingsSection("integrations")}
-    {@render loading()}
-  {:then { default: IntegrationAccounts }}
-    <SettingsServerGroups hosts={scopedSettingsHosts}>
-      {#snippet children(host)}
-        {#key host.serverId}
-          <IntegrationAccounts serverId={host.serverId} />
-        {/key}
-      {/snippet}
-    </SettingsServerGroups>
-  {:catch}
-    {@render loadError()}
-  {/await}
-{:else if session.settingsTab === "mcp" && scopedSettingsHosts.length > 0}
+{:else if session.settingsTab === "integrations" && selectedSettingsHost}
+  {#key selectedSettingsHost.serverId}
+    {#await settingsSection("integrations")}
+      {@render loading()}
+    {:then { default: IntegrationAccounts }}
+      <IntegrationAccounts serverId={selectedSettingsHost.serverId} />
+    {:catch}
+      {@render loadError()}
+    {/await}
+  {/key}
+{:else if session.settingsTab === "mcp" && selectedSettingsHost}
   <div class="flex flex-col gap-5">
     {@render scopeControl()}
     {#await settingsSection("mcp")}
       {@render loading()}
     {:then { default: SettingsTabMcpScope }}
-      <SettingsServerGroups hosts={scopedSettingsHosts}>
-        {#snippet children(host)}
-          {#key host.serverId}
-            <SettingsTabMcpScope searchQuery={pageQuery} serverId={host.serverId} hostLabel={host.label}
-              place={session.settingsScopeCodebaseId ? { codebaseId: session.settingsScopeCodebaseId }
-                : host.serverId === selectedSettingsHost?.serverId && session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
-          {/key}
-        {/snippet}
-      </SettingsServerGroups>
+      {#key selectedSettingsHost.serverId}
+        <SettingsTabMcpScope searchQuery={pageQuery} serverId={selectedSettingsHost.serverId} hostLabel={selectedSettingsHost.label}
+          place={session.settingsScopeCodebaseId ? { codebaseId: session.settingsScopeCodebaseId }
+            : session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
+      {/key}
     {:catch}
       {@render loadError()}
     {/await}
   </div>
-{:else if session.settingsTab === "skills" && scopedSettingsHosts.length > 0}
+{:else if session.settingsTab === "skills" && selectedSettingsHost}
   {#await settingsSection("skills")}
     {@render loading()}
   {:then { default: SettingsTabSkills }}
-    <SettingsServerGroups hosts={scopedSettingsHosts}>
-      {#snippet children(host)}
-        <SettingsTabSkills serverId={host.serverId} api={serverConnections.apiFor(host.serverId)} hostLabel={host.label} />
-      {/snippet}
-    </SettingsServerGroups>
+    {#key selectedSettingsHost.serverId}
+      <SettingsTabSkills serverId={selectedSettingsHost.serverId} api={serverConnections.apiFor(selectedSettingsHost.serverId)} hostLabel={selectedSettingsHost.label} />
+    {/key}
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "devices" && scopedSettingsHosts.length > 0}
+{:else if session.settingsTab === "devices" && selectedSettingsHost}
   {#await settingsSection("devices")}
     {@render loading()}
   {:then { default: DeviceSettings }}
-    <SettingsServerGroups hosts={scopedSettingsHosts}>
-      {#snippet children(host)}
-        {#key host.serverId}
-          <DeviceSettings serverId={host.serverId} />
-        {/key}
-      {/snippet}
-    </SettingsServerGroups>
+    {#key selectedSettingsHost.serverId}
+      <DeviceSettings serverId={selectedSettingsHost.serverId} />
+    {/key}
   {:catch}
     {@render loadError()}
   {/await}

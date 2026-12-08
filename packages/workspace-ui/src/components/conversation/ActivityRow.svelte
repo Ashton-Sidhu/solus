@@ -142,7 +142,7 @@
     min-width: 0;
     flex: 1;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.5rem;
     border: none;
     background: transparent;
     padding: 0;
@@ -166,11 +166,11 @@
 
   .activity-glyph {
     display: inline-flex;
-    min-width: 1.375rem;
+    min-width: 1rem;
     height: 1.125rem;
     flex-shrink: 0;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: center;
     gap: 0.3125rem;
     color: var(--muted-foreground);
   }
@@ -240,7 +240,7 @@
     display: flex;
     min-width: 0;
     align-items: flex-start;
-    gap: 0.625rem;
+    gap: 0.5rem;
     padding-bottom: 0.25rem;
   }
   .activity-strip-inset {

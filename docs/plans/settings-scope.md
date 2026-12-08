@@ -19,8 +19,8 @@ On mobile, open **Settings → Navigation tabs** to hide or restore Pull request
 | Kind | Pages | With all servers |
 |---|---|---|
 | `values` | Host, Telemetry | One control for each host setting. It shows the primary server's value and **Mixed** when a server differs. A change sets every server in scope. A lock on any server locks the control, because the change goes to every one. |
-| `grouped` | Tools, MCP, Skills, Integrations, Devices, Webhooks | Each server under its name, the primary first (`SettingsServerGroups.svelte`). The Webhooks page keeps one list, with the host on each row, and shows the rows of the servers in scope: it has no Host filter of its own. |
-| `one-server` | Every other page with a host: General, Sessions, Source control, Providers, Voice, Sharing & access, Solus Cloud, Policy, and the personal pages that a signed-out host keeps | The menu has no All servers. With all servers in scope, the page shows the primary server. |
+| `all-servers` | Webhooks | One list, with the host on each row. It shows the rows of the servers in scope: it has no Host filter of its own. |
+| `one-server` | Every other page with a host: General, Sessions, Source control, Providers, Tools, MCP, Skills, Integrations, Devices, Voice, Sharing & access, Solus Cloud, Policy, and the personal pages that a signed-out host keeps | The menu has no All servers. With all servers in scope, the page shows the primary server. |
 
 On a `values` page, a section that belongs to one server shows **Choose one server…** with a button for each server (`SettingsChooseServer.svelte`), as T3's scope notice does:
 
