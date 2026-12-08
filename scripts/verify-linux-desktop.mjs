@@ -129,19 +129,20 @@ try {
   await expect(input).toContainText('Restored by second launch')
   checks.push('second launch reuses and restores app')
   await page.screenshot({ animations: 'disabled', path: join(evidence, 'restored.png') })
+  const settings = page.getByRole('tabpanel')
   if (executable?.endsWith('/solus')) {
     await page.keyboard.press('Control+,')
-    const update = page.getByRole('button', { name: 'Download Linux update', exact: true })
+    const update = settings.getByRole('button', { name: 'Download Linux update', exact: true })
     await expect(update).toBeVisible({ timeout: 15000 })
     await update.scrollIntoViewIfNeeded()
-    await expect(page.getByRole('switch', { name: 'Toggle automatic update downloads' })).toHaveCount(0)
+    await expect(settings.getByRole('switch', { name: 'Toggle automatic update downloads' })).toHaveCount(0)
     checks.push('manual package update shown accurately')
     await page.screenshot({ animations: 'disabled', path: join(evidence, 'manual-updates.png') })
   }
   if (appImage) {
     await page.keyboard.press('Control+,')
-    await expect(page.getByRole('switch', { name: 'Toggle automatic update downloads' })).toBeVisible({ timeout: 15000 })
-    await expect(page.getByRole('button', { name: 'Download Linux update', exact: true })).toHaveCount(0)
+    await expect(settings.getByRole('switch', { name: 'Toggle automatic update downloads' })).toBeVisible({ timeout: 15000 })
+    await expect(settings.getByRole('button', { name: 'Download Linux update', exact: true })).toHaveCount(0)
     checks.push('AppImage automatic update controls available')
     await page.screenshot({ animations: 'disabled', path: join(evidence, 'appimage-updates.png') })
   }

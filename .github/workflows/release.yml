@@ -15,6 +15,9 @@ on:
       release_tag:
         description: Latest published release to retry on Windows and Linux
         type: string
+      linux_only:
+        description: Retry only Linux for the selected release tag
+        type: boolean
       verify_only:
         description: Build all desktop packages from main without publishing
         type: boolean
@@ -345,7 +348,14 @@ jobs:
           /usr/bin/time -f 'Desktop bundle: %e seconds, %M KiB peak RSS' bun run build:desktop --mode production
           /usr/bin/time -f 'Linux packaging: %e seconds, %M KiB peak RSS' bun run electron-builder --linux --x64 --publish never
       - name: Verify packaged desktop
-        run: xvfb-run -a node scripts/verify-linux-desktop.mjs x11 release/linux-unpacked/solus
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+            git show "$GITHUB_SHA:scripts/verify-linux-desktop.mjs" > scripts/verify-linux-desktop.mjs
+          fi
+          xvfb-run -a node scripts/verify-linux-desktop.mjs x11 release/linux-unpacked/solus
       - name: Save Linux packages
         uses: actions/upload-artifact@v4
         with:
@@ -390,6 +400,7 @@ jobs:
             release/*.deb
 
   build-windows:
+    if: ${{ !inputs.release_tag || !inputs.linux_only }}
     needs: build-web
     runs-on: windows-latest
     timeout-minutes: 60
