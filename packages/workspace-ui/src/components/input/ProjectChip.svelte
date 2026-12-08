@@ -36,21 +36,15 @@
     projectChipOptions,
     type ProjectChipOption,
   } from "./lib/project-chip-options";
-  import { untrack } from "svelte";
   import {
     chipAtRest,
     chipHint,
     codebaseChipOptions,
     codebaseChoiceStep,
-    codebaseTooltip,
     marksProjectRow,
     type CodebaseChipOption,
-    type CodebaseChipRoot,
   } from "./lib/codebase-choice";
-  import { membersOnHost } from "../../contexts/codebases/host-members";
-  import { sameHostPath } from "@solus/contracts/host-path";
   import CodebaseBadge from "../codebases/CodebaseBadge.svelte";
-  import CodebaseTooltip from "./CodebaseTooltip.svelte";
   import { codebaseOf, isDispatch, projectHome, projectRoot, refusesCodebase, runHost, homeHost } from "../../contexts/workspace/run-location";
 
   interface Props {
@@ -98,16 +92,9 @@
   const projectOnRunHost = $derived(
     projectDir && projectDir !== "~" && !inChat && !isDispatch(run) ? projectDir : null,
   );
-  function repositoriesIn(id: string, root: CodebaseChipRoot): string[] | null {
-    const read = membersOnHost(codebasesStore.membersOf(id), root.serverId);
-    if (!read.isRead) return null;
-    return read.members
-      .filter((member) => member.discovered && member.state === "git" && sameHostPath(member.rootPath, root.path))
-      .map((member) => member.path);
-  }
   const chipRun = $derived({ serverId: selectedHostId, projectPath: projectOnRunHost, codebaseId });
   function codebaseOption(codebase: Codebase): CodebaseChipOption | null {
-    return codebaseChipOptions([codebase], chipRun, (installationId) => codebasesStore.hostOf(installationId), repositoriesIn)[0] ?? null;
+    return codebaseChipOptions([codebase], chipRun, (installationId) => codebasesStore.hostOf(installationId))[0] ?? null;
   }
   const currentCodebase = $derived(onSelectCodebase && codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
   const currentOption = $derived(currentCodebase ? codebaseOption(currentCodebase) ?? undefined : undefined);
@@ -157,13 +144,6 @@
     tooltipOpen = false;
     query = "";
     void projectsStore.loadRecentProjects(hostId);
-    if (onSelectCodebase) {
-      untrack(() => {
-        for (const codebase of codebasesStore.codebases) {
-          if (codebase.roots.some((root) => root.container)) void codebasesStore.refreshMembers(codebase.id);
-        }
-      });
-    }
   });
 
   function handleCloseAutoFocus(event: Event) {
@@ -342,30 +322,22 @@
           {#if row.kind === "codebase"}
             {@const codebase = row.option}
             {@const step = codebaseChoiceStep(codebase)}
-            <TooltipUI.Root>
-              <TooltipUI.Trigger>
-                {#snippet child({ props: rowTooltipProps })}
-                  <Command.Item
-                    {...rowTooltipProps}
-                    value="codebase {codebase.name} {codebase.id}"
-                    disabled={step.kind === "none"}
-                    onSelect={() => chooseCodebaseOption(codebase)}
-                    data-menu-current={codebase.isCurrent ? "" : undefined}
-                    class="menu-item-stagger"
-                  >
-                    <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={codebase.mark} /></span>
-                    <span class="min-w-0 flex-1 truncate">{codebase.name}</span>
-                    {#if codebase.note}
-                      <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">{codebase.note}</span>
-                    {/if}
-                    {#if codebase.isCurrent}
-                      <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
-                    {/if}
-                  </Command.Item>
-                {/snippet}
-              </TooltipUI.Trigger>
-              <CodebaseTooltip details={codebaseTooltip(codebase)} />
-            </TooltipUI.Root>
+            <Command.Item
+              value="codebase {codebase.name} {codebase.id}"
+              disabled={step.kind === "none"}
+              onSelect={() => chooseCodebaseOption(codebase)}
+              data-menu-current={codebase.isCurrent ? "" : undefined}
+              class="menu-item-stagger"
+            >
+              <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={codebase.mark} /></span>
+              <span class="min-w-0 flex-1 truncate">{codebase.name}</span>
+              {#if codebase.note}
+                <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">{codebase.note}</span>
+              {/if}
+              {#if codebase.isCurrent}
+                <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
+              {/if}
+            </Command.Item>
           {:else if row.kind === "not-here"}
             <Command.Item value="project {row.name} {row.projectId}" onSelect={() => openProjectPage(row.projectId)} class="menu-item-stagger">
               <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={row.mark} /></span>
