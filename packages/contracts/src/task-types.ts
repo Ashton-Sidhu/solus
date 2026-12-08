@@ -41,6 +41,7 @@ export interface IssueEpic {
 }
 
 export interface IssueAssigneeCandidate {
+  accountId?: string
   login: string
   avatarUrl?: string
 }

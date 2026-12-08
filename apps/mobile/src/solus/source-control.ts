@@ -38,6 +38,7 @@ import { providerDataFromMetadata, type TaskProviderData, type TaskProviderEvent
 import type { ProjectEntry } from "@solus/contracts/types";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import { repositoryKeyOf } from "@solus/contracts/repository-key";
+import { issueSourceKey, supportsAssigneeSearch } from "@solus/contracts/task-sources";
 import { githubIssueRow, githubPullRequestRow } from "./issue-pr-rows";
 import { solus } from "./runtime";
 
@@ -224,8 +225,8 @@ function issueRow(task: IssueSummary, projects: readonly ProjectEntry[]): IssueL
     closedAt: null,
     author: null,
     assignees: (task.assignees ?? []).map((a) => ({
-      login: a.login,
-      name: null,
+      login: a.accountId ?? a.login,
+      name: a.accountId ? a.login : null,
       avatarUrl: a.avatarUrl ?? null,
     })),
     labels: task.labels.map((name) => ({ name, color: null })),
@@ -253,20 +254,24 @@ const issueSnapshot = hostQuery(
       );
     };
     const [tasks, projects] = await Promise.all([readTasks(), api.listProjects()]);
+    const configuredKeys = new Set(sources.map(issueSourceKey));
+    const scopes = new Map<string, IssueScopeRef>();
     const rows = tasks.flatMap((task) => {
       const row = issueRow(task, projects);
-      return row ? [{
+      if (!row) return [];
+      const { projectId, tracker, host } = row;
+      const sourceKeys = tracker === "jira"
+        ? task.placements.map((placement) => placement.sourceKey).filter((key) => configuredKeys.has(key))
+        : [row.scope];
+      for (const scope of sourceKeys) {
+        scopes.set(JSON.stringify([projectId, tracker, host, scope]), { projectId, tracker, host, scope });
+      }
+      return [{
         ...row,
         solusTaskId: task.id,
         ...(task.providerId === "github" && task.state.id && { solusPlanningStatus: task.state.name }),
-      }] : [];
+      }];
     });
-    const scopes = new Map(
-      rows.map(({ projectId, tracker, host, scope }) => [
-        JSON.stringify([projectId, tracker, host, scope]),
-        { projectId, tracker, host, scope },
-      ]),
-    );
     const groups = new Map(
       rows.map((row) => [
         row.host + " " + row.tracker,
@@ -275,7 +280,7 @@ const issueSnapshot = hostQuery(
           tracker: row.tracker,
           configured: true,
           detail: null,
-          capabilities: issueCapabilities,
+          capabilities: { ...issueCapabilities, assignees: row.tracker === "jira" },
           projectCount: 1,
         },
       ]),
@@ -728,8 +733,23 @@ export const solusPrDiff = hostQuery(
 );
 
 export const solusIssueCandidates = hostQuery(
-  async (id, input: IssueScopeRef & { query?: string }): Promise<IssueCandidates> => {
+  async (id, input: IssueScopeRef & { query?: string; assigneeQuery?: string }): Promise<IssueCandidates> => {
     const api = sourceControlApi(id);
+    const source = input.tracker === "jira"
+      ? solus.personal.current().issueSources.find((configured) => issueSourceKey(configured) === input.scope)
+      : undefined;
+    const assigneeSearch = !!source && supportsAssigneeSearch(source);
+    if (input.assigneeQuery) {
+      if (!source || !assigneeSearch) return { labels: [], assignees: [], truncated: false };
+      const people = await api.issuesListAssigneeCandidates({ source, query: input.assigneeQuery });
+      return {
+        labels: [],
+        assignees: people.flatMap((person) => person.accountId ? [{
+          id: person.accountId, login: person.accountId, name: person.login, avatarUrl: person.avatarUrl ?? null,
+        }] : []),
+        truncated: false,
+      };
+    }
     if (
       input.query !== undefined &&
       input.tracker === "github" &&
@@ -762,13 +782,14 @@ export const solusIssueCandidates = hostQuery(
     const rows = tasks.flatMap((task) => {
       const row = issueRow(task, []);
       return row &&
-        row.scope === input.scope &&
+        (source ? task.placements.some((placement) => placement.sourceKey === input.scope) : row.scope === input.scope) &&
         row.tracker === input.tracker &&
         (!input.host || row.host === input.host)
         ? [row]
         : [];
     });
     return {
+      assigneeSearch,
       labels: [
         ...new Map(
           rows.flatMap((row) =>

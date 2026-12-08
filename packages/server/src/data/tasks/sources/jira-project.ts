@@ -2,7 +2,7 @@ import type { TaskInvolvement } from '@solus/contracts/task-data'
 import type { IssueSource } from '@solus/contracts/task-sources'
 import type { IssueAssigneeCandidate, IssueColumn } from '@solus/contracts/task-types'
 import { jiraStatusCategory } from '../status-category'
-import { createJiraTask, movedJiraTask, transitionJiraIssue } from '../providers/jira'
+import { createJiraTask, searchJiraAssignees, movedJiraTask, transitionJiraIssue } from '../providers/jira'
 import {
   escapeJql,
   issueToTask,
@@ -138,8 +138,8 @@ export class JiraProjectSource implements TaskSourceAdapter {
     return movedJiraTask(input.current, to)
   }
 
-  async assignees(source: IssueSource): Promise<IssueAssigneeCandidate[]> {
-    jiraProject(source)
-    return []
+  async assignees(source: IssueSource, query?: string): Promise<IssueAssigneeCandidate[]> {
+    const { cloudId, projectKey } = jiraProject(source)
+    return query ? searchJiraAssignees(this.jira, cloudId, [projectKey], query) : []
   }
 }

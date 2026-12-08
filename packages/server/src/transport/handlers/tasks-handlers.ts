@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import type { IssueSourceState, PrepareSessionIssueResult } from '@solus/contracts/task-types'
 import { ISSUE_COMMENT_AUDIENCES, MAX_SIDEBAR_ISSUE_IDS } from '@solus/contracts/task-types'
-import { MAX_ISSUE_SOURCES, issueSourceKey, issueSourceSchema } from '@solus/contracts/task-sources'
+import { MAX_ASSIGNEE_QUERY_LENGTH, MAX_ISSUE_SOURCES, issueSourceKey, issueSourceSchema } from '@solus/contracts/task-sources'
 import { permissionsAllow } from '@solus/contracts/permissions'
 import { permissionsFor } from '../../admission/access-policy'
 import {
@@ -170,7 +170,10 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
 
   server.register('issuesListAssigneeCandidates', (args) => {
     const [target] = args
-    return listTaskAssignees('issueId' in target ? target : { source: issueSourceSchema.parse(target.source) })
+    return listTaskAssignees('issueId' in target ? target : {
+      source: issueSourceSchema.parse(target.source),
+      query: z.string().trim().max(MAX_ASSIGNEE_QUERY_LENGTH).optional().parse(target.query),
+    })
   })
 
   server.register('issuesAttachArtifact', (args, ctx) => {

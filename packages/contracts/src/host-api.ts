@@ -828,7 +828,7 @@ export interface SolusAPI {
   issuesComment(id: string, input: IssueCommentInput): Promise<IssueDetails>
   issuesRetryComment(id: string, commentId: string): Promise<IssueDetails>
   issuesDeleteComment(id: string, commentId: string): Promise<IssueDetails>
-  issuesListAssigneeCandidates(target: { issueId: string } | { source: IssueSource }): Promise<IssueAssigneeCandidate[]>
+  issuesListAssigneeCandidates(target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]>
   issuesLinkSession(
     taskId: string,
     sessionId: string,

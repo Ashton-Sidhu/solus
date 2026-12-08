@@ -225,7 +225,7 @@ function IssueIdentity(props: {
         {issue.assignees.map((actor) => (
           <View key={actor.login} className="flex-row items-center gap-1.5">
             <PullRequestAvatar actor={actor} size={18} />
-            <Text className="text-xs font-t3-medium">{actor.login}</Text>
+            <Text className="text-xs font-t3-medium">{actor.name ?? actor.login}</Text>
           </View>
         ))}
         {canAssign ? (

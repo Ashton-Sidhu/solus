@@ -1,10 +1,10 @@
 import type { TaskInvolvement } from '@solus/contracts/task-data'
-import type { z } from 'zod'
+import { z } from 'zod'
 import type { IssueSource } from '@solus/contracts/task-sources'
 import type { IssueAssigneeCandidate, IssueColumn } from '@solus/contracts/task-types'
 import type { AtlassianRequest } from '../../../atlassian/api'
 import { jiraStatusCategory } from '../status-category'
-import { createJiraTask, movedJiraTask, transitionJiraIssue } from '../providers/jira'
+import { createJiraTask, searchJiraAssignees, movedJiraTask, transitionJiraIssue } from '../providers/jira'
 import {
   boardConfigurationSchema,
   boardIssuesSchema,
@@ -197,8 +197,18 @@ export class JiraBoardSource implements TaskSourceAdapter {
     return movedJiraTask(input.current, to)
   }
 
-  async assignees(source: IssueSource): Promise<IssueAssigneeCandidate[]> {
-    jiraBoard(source)
-    return []
+  async assignees(source: IssueSource, query?: string): Promise<IssueAssigneeCandidate[]> {
+    const board = jiraBoard(source)
+    if (!query) return []
+    const keys: string[] = []
+    for (;;) {
+      const page = await this.agile(board, {
+        path: `/rest/agile/1.0/board/${board.boardId}/project`,
+        query: { startAt: String(keys.length) },
+      }, z.object({ values: z.array(z.object({ key: z.string() })), isLast: z.boolean() }))
+      keys.push(...page.values.map((project) => project.key))
+      if (page.isLast || !page.values.length) break
+    }
+    return keys.length ? searchJiraAssignees(this.jira, board.cloudId, keys, query) : []
   }
 }

@@ -135,7 +135,7 @@ export interface TaskSourceAdapter {
   search(source: IssueSource, query: string, involvement?: TaskInvolvement): Promise<ProviderTask[]>
   create(input: { source: IssueSource; writeState: SourceWriteState | null; draft: TaskDraft }): Promise<SourceItem>
   move(input: SourceMove): Promise<ProviderTask | null>
-  assignees(source: IssueSource): Promise<IssueAssigneeCandidate[]>
+  assignees(source: IssueSource, query?: string): Promise<IssueAssigneeCandidate[]>
 }
 
 export interface TaskProviderAdapter {

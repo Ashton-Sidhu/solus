@@ -63,6 +63,7 @@ export const issueSchema = z.object({
     status: statusSchema,
     priority: z.object({ name: z.string() }).nullish(),
     assignee: z.object({
+      accountId: z.string().nullish(),
       displayName: z.string().nullish(),
       avatarUrls: z.record(z.string(), z.string()).nullish(),
     }).nullish(),
@@ -211,8 +212,16 @@ export function parentEpic(issue: JiraIssue, siteUrl: string | null): IssueEpic 
   }
 }
 
+function issueAssignees(person: JiraIssue['fields']['assignee']) {
+  const login = person?.displayName ?? person?.accountId
+  return login && person ? [{
+    login, accountId: person.accountId ?? undefined, avatarUrl: person.avatarUrls?.['48x48'],
+  }] : []
+}
+
 export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string | null): ProviderTask {
   const { fields } = issue
+  const assignees = issueAssignees(fields.assignee)
   const projectType = fields.project?.projectTypeKey
   const created = fields.created ? Date.parse(fields.created) : NaN
   return {
@@ -224,8 +233,9 @@ export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string |
     body: adfToMarkdown(fields.description),
     state: { name: fields.status.name, category: jiraStatusCategory(fields.status.statusCategory.key) },
     stateId: fields.status.id,
-    assignee: fields.assignee?.displayName ?? undefined,
-    assigneeAvatarUrl: fields.assignee?.avatarUrls?.['48x48'],
+    assignees,
+    assignee: assignees[0]?.login,
+    assigneeAvatarUrl: assignees[0]?.avatarUrl,
     ...(fields.reporter?.displayName && {
       author: { login: fields.reporter.displayName, avatarUrl: fields.reporter.avatarUrls?.['48x48'] },
     }),

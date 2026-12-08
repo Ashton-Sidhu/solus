@@ -13,6 +13,12 @@ export const issueSourceSchema = z.discriminatedUnion('kind', [
 ])
 export type IssueSource = z.infer<typeof issueSourceSchema>
 
+export const MAX_ASSIGNEE_QUERY_LENGTH = 320
+
+export function supportsAssigneeSearch(source: IssueSource): source is Extract<IssueSource, { cloudId: string }> {
+  return source.kind === 'jira-project' || source.kind === 'jira-board'
+}
+
 export const MAX_ISSUE_SOURCES = 32
 
 export type IssueStatusCategory = 'open' | 'active' | 'done'

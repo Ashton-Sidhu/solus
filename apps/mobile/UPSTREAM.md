@@ -1760,3 +1760,5 @@ New session placement follows the uptime rule from
 Mobile uses the Solus host resource RPC and the same scheduler as desktop and
 web. It checks the person's host preferences when choosing a machine for a
 fresh task. An explicit environment, branch, or saved draft keeps its host.
+
+The native Issues assignee filter uses the debounced person search from [T3 Code #50581](https://github.com/pingdotgg/t3code/pull/50581). The Solus adapter keeps label searches separate and maps Jira account IDs to the filter's login field.

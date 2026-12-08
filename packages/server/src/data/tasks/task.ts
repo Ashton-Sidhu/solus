@@ -1,7 +1,7 @@
 import { serializeTaskWrite } from './task-writes'
 import type { TaskInvolvement } from '@solus/contracts/task-data'
 import { sql } from 'drizzle-orm'
-import { parseIssueKey, issueKey, issueSourceKey, type IssueRef, type IssueSource, type IssueStatusCategory } from '@solus/contracts/task-sources'
+import { parseIssueKey, issueKey, issueSourceKey, supportsAssigneeSearch, type IssueRef, type IssueSource, type IssueStatusCategory } from '@solus/contracts/task-sources'
 import type {
   Issue,
   IssueAssigneeCandidate,
@@ -414,13 +414,14 @@ async function deleteTaskCommentNow(scope: RecordScope, taskId: string, commentI
   return taskDetails(scope, taskId)
 }
 
-export async function listTaskAssignees(target: { issueId: string } | { source: IssueSource }): Promise<IssueAssigneeCandidate[]> {
+export async function listTaskAssignees(target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]> {
   try {
     if ('issueId' in target) {
       const { home } = await writableTask(target.issueId)
       return await taskAdapters().provider(home.provider).assignees(home)
     }
-    return await taskAdapters().source(target.source.kind).assignees(target.source)
+    if (target.query && !supportsAssigneeSearch(target.source)) return []
+    return await taskAdapters().source(target.source.kind).assignees(target.source, target.query)
   } catch (error) {
     throw taskWriteError(error)
   }

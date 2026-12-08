@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { readFile } from 'node:fs/promises'
 import type { IssueRef, IssueStatusCategory } from '@solus/contracts/task-sources'
 import type { IssueAssigneeCandidate, IssueCommentAudience, IssueEpic, IssueUpdatePatch } from '@solus/contracts/task-types'
@@ -48,6 +49,22 @@ type JiraHome = Extract<TaskHome, { provider: 'jira' }>
 function jiraHome(home: TaskHome): JiraHome {
   if (home.provider !== 'jira') throw new Error(`The Jira task provider cannot write to a ${home.provider} task.`)
   return home
+}
+
+const peopleSchema = z.array(z.object({
+  accountId: z.string(),
+  displayName: z.string(),
+  avatarUrls: z.record(z.string(), z.string()).optional(),
+}))
+
+export async function searchJiraAssignees(jira: JiraTransport, cloudId: string, projectKeys: string[], query: string) {
+  const people = await jira.request({
+    cloudId, path: '/rest/api/3/user/assignable/multiProjectSearch',
+    query: { projectKeys: projectKeys.join(','), query },
+  }, peopleSchema)
+  return people.map((person) => ({
+    accountId: person.accountId, login: person.displayName, avatarUrl: person.avatarUrls?.['48x48'],
+  }))
 }
 
 function issuePath(idOrKey: string): string {
@@ -101,7 +118,7 @@ export async function readJiraTask(jira: JiraTransport, cloudId: string, idOrKey
     commentsTruncated,
     providerMetadata: {
       author: null,
-      assignees: task.assignee ? [{ login: task.assignee, avatarUrl: task.assigneeAvatarUrl }] : [],
+      assignees: task.assignees ?? [],
       commentsTruncated,
       reactions: [],
       pullRequests: [],

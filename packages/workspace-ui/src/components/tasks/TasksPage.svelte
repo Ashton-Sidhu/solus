@@ -16,6 +16,7 @@
   import { ISSUES_AUTH_ERROR_PREFIX, type IssueCreateInput, type IssueMoveTarget } from "@solus/contracts/task-types";
   import type { Issue } from "../../contexts/tasks/task.svelte";
   import TaskSourceSetup from "./sources/TaskSourceSetup.svelte";
+  import TaskAssigneeFilter from "./TaskAssigneeFilter.svelte";
   import TaskSourceStrip from "./TaskSourceStrip.svelte";
   import TasksBulkBar from "./TasksBulkBar.svelte";
   import {
@@ -580,13 +581,16 @@
     compactText
     placeholder={splitList ? "Search issues…" : "Search issues, labels, assignees…"}
     {filters}
-    activeCount={Number(!view.boardLayout && !isOpenColumnFilter(view.columns, view.columnIds)) + Number(view.involvement !== "all")}
+    activeCount={Number(!view.boardLayout && !isOpenColumnFilter(view.columns, view.columnIds)) + Number(view.involvement !== "all") + Number(!!view.assignee)}
     onClearFilters={clearMenuFilters}
   >
     {#snippet filterContent()}
       {#if !view.boardLayout}
         <ListFilterGroup label={view.source ? "Column" : "Status"} icon={CircleDashedIcon} options={view.columnOptions} selected={view.columnIds} onChange={(next) => (view.selectedColumnIds = next)} multiple showAll emptyLabel="None" />
       {/if}
+      {#key issueScope()}
+        <TaskAssigneeFilter host={issueSourcesStore.host} sources={view.sources} known={view.assigneeChoices} selected={view.assignee} select={(person) => (view.assignee = person)} />
+      {/key}
       <ListFilterGroup label="Involvement" icon={UserRoundIcon} options={TASK_INVOLVEMENT_OPTIONS} selected={[view.involvement]} onChange={([next]) => (view.involvement = next)} />
       {#if view.involvement === "mentioned"}
         <p class="px-2 py-1 text-xs text-muted-foreground">Mentions search covers GitHub issues. Jira and Linear do not offer a reliable mention filter.</p>

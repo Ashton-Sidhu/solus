@@ -24,6 +24,7 @@ import {
   type SourcesFailure,
   type SourcesSyncState,
 } from './lib/tasks-page'
+import { taskAssigneeChoices } from './lib/assignee-filter'
 import type { ProviderTaskSearch } from './lib/provider-search.svelte'
 
 interface TasksPageViewInput {
@@ -42,6 +43,7 @@ export class TasksPageView {
   involvement = $state<'all' | 'authored' | 'assigned' | 'mentioned'>('all')
   runningOnly = $state(false)
   overdueOnly = $state(false)
+  assignee = $state<NonNullable<TaskViewFilters['assignee']> | null>(null)
   assignedOnly = $state(false)
   selectedColumnIds = $state<string[] | null>(null)
   #sourceKey = $state<string | null>(null)
@@ -55,6 +57,7 @@ export class TasksPageView {
   snapshot(): TaskViewFilters {
     return { sourceKey: this.#sourceKey, query: this.query, layout: this.layout, sort: this.sort,
       involvement: this.involvement, runningOnly: this.runningOnly, overdueOnly: this.overdueOnly,
+      ...(this.assignee && { assignee: this.assignee }),
       assignedOnly: this.assignedOnly, columnIds: this.selectedColumnIds }
   }
 
@@ -66,6 +69,7 @@ export class TasksPageView {
     this.involvement = filters.involvement
     this.runningOnly = filters.runningOnly
     this.overdueOnly = filters.overdueOnly
+    this.assignee = filters.assignee ?? null
     this.assignedOnly = filters.assignedOnly
     this.selectedColumnIds = filters.columnIds === null ? null : [...filters.columnIds]
   }
@@ -85,6 +89,7 @@ export class TasksPageView {
   readonly syncState: SourcesSyncState = $derived(sourcesSyncState(this.sources))
 
   showSource(sourceKey: string | null): void {
+    this.assignee = null
     this.#sourceKey = sourceKey
     this.selectedColumnIds = null
   }
@@ -120,6 +125,8 @@ export class TasksPageView {
 
   readonly inView: Issue[] = $derived(this.searched)
 
+  readonly assigneeChoices = $derived(this.inView.flatMap(taskAssigneeChoices))
+
   readonly columns: BoardColumn<Issue>[] = $derived(buildBoard(this.inView, this.board))
   readonly columnIds: string[] = $derived(this.selectedColumnIds ?? openColumnIds(this.columns))
 
@@ -131,13 +138,15 @@ export class TasksPageView {
     if (this.runningOnly) rows = rows.filter((task) => this.#input.runningSessionsFor(task.id) > 0)
     if (this.overdueOnly) rows = rows.filter(this.isOverdue)
     if (this.assignedOnly) rows = rows.filter((task) => !!task.assignee)
+    const selected = this.assignee
+    if (selected) rows = rows.filter((task) => taskAssigneeChoices(task).some((person) => person.key === selected.key))
     return sortTasks(rows, this.sort)
   })
 
   readonly awaitingProvider: boolean = $derived(this.visibleTasks.length === 0 && this.#input.providerSearch.searching)
 
   readonly boardUnfiltered: boolean = $derived(
-    !this.query.trim() && this.involvement === 'all' && !this.runningOnly && !this.overdueOnly && !this.assignedOnly,
+    !this.query.trim() && this.involvement === 'all' && !this.runningOnly && !this.overdueOnly && !this.assignedOnly && !this.assignee,
   )
 
   readonly filterCounts = $derived.by(() => ({
@@ -172,6 +181,7 @@ export class TasksPageView {
     this.involvement = 'all'
     this.runningOnly = false
     this.overdueOnly = false
+    this.assignee = null
     this.assignedOnly = false
     this.selectedColumnIds = null
   }

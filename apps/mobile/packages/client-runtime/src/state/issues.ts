@@ -466,10 +466,11 @@ export function createMergedIssueListAtoms<E>(
 
 export interface IssueCandidatesTarget {
   readonly environmentId: EnvironmentId;
-  readonly input: IssueScopeRef;
+  readonly input: IssueScopeRef & { readonly assigneeQuery?: string };
 }
 
 export interface MergedIssueCandidates {
+  readonly assigneeSearch: ReadonlyArray<IssueCandidatesTarget>;
   readonly labels: ReadonlyArray<IssueLabelCandidate>;
   readonly assignees: ReadonlyArray<IssueAssigneeCandidate>;
   readonly error: string | null;
@@ -478,6 +479,7 @@ export interface MergedIssueCandidates {
 }
 
 const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
+  assigneeSearch: [],
   labels: [],
   assignees: [],
   error: null,
@@ -499,6 +501,7 @@ export function createMergedIssueCandidatesAtoms<E>(
       let error: string | null = null;
       let isPending = false;
       let truncated = false;
+      const assigneeSearch: IssueCandidatesTarget[] = [];
       for (const target of JSON.parse(key) as ReadonlyArray<IssueCandidatesTarget>) {
         const result = get(candidates(target));
         isPending ||= result.waiting;
@@ -506,12 +509,14 @@ export function createMergedIssueCandidatesAtoms<E>(
         const value = Option.getOrNull(AsyncResult.value(result));
         if (value === null) continue;
         truncated ||= value.truncated;
+        if (value.assigneeSearch) assigneeSearch.push(target);
         for (const label of value.labels)
           if (!labels.has(label.name)) labels.set(label.name, label);
         for (const actor of value.assignees)
           if (!assignees.has(actor.login)) assignees.set(actor.login, actor);
       }
       return {
+        assigneeSearch,
         labels: [...labels.values()].sort((a, b) => a.name.localeCompare(b.name)),
         assignees: [...assignees.values()].sort((a, b) => a.login.localeCompare(b.login)),
         error,

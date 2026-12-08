@@ -55,7 +55,7 @@ export const taskHomeSchema: z.ZodType<TaskHome> = z.union([
 export const taskColumnsSchema: z.ZodType<IssueColumn[]> = z.array(z.object({ id: z.string(), name: z.string(), category: categorySchema }))
 
 const authorSchema = z.object({ login: z.string(), avatarUrl: z.string().optional() })
-const assigneesSchema = z.array(authorSchema)
+const assigneesSchema = z.array(authorSchema.extend({ accountId: z.string().optional() }))
 
 const taskRowSchema = z.object({
   id: z.string(),

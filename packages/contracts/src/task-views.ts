@@ -9,6 +9,7 @@ export const taskViewFiltersSchema = z
     involvement: z.enum(['all', 'authored', 'assigned', 'mentioned']),
     runningOnly: z.boolean(),
     overdueOnly: z.boolean(),
+    assignee: z.object({ key: z.string().max(2048), label: z.string().max(512) }).optional(),
     assignedOnly: z.boolean(),
     columnIds: z.array(z.string().max(256)).max(100).nullable()
   })

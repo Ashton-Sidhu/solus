@@ -362,6 +362,7 @@ export const IssueAssigneeCandidate = Schema.Struct({
 export type IssueAssigneeCandidate = typeof IssueAssigneeCandidate.Type;
 
 export const IssueCandidates = Schema.Struct({
+  assigneeSearch: Schema.optional(Schema.Boolean),
   labels: Schema.Array(IssueLabelCandidate),
   assignees: Schema.Array(IssueAssigneeCandidate),
   truncated: Schema.Boolean,
