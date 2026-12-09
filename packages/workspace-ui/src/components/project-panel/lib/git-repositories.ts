@@ -4,6 +4,7 @@ import { isSolusWorktreePath, type GitState } from '@solus/contracts/types'
 import type { CodebaseHostMembers } from '../../../contexts/codebases/codebases.store.svelte'
 import type { SessionFolderPlace } from '../../../contexts/git/session-environment.store.svelte'
 import { changesRow } from './changes-row'
+import { hasGitRowsBesideRepositories, isPanelItemShown, isSectionShown } from './panel-items'
 
 
 const ISOLATED_NOTE = 'A worktree of this session: its changes stay out of the repository until they are merged.'
@@ -105,6 +106,36 @@ export function gitCardRepositories(input: {
 
 export function showsRepositoryRows(rows: readonly GitRepositoryRow[]): boolean {
   return rows.length > 1 || (rows.length === 1 && !rows[0]!.isWorkingDirectory)
+}
+
+export interface GitCardView {
+  isShown: boolean
+  showsRepositories: boolean
+  showsGitRows: boolean
+  hiddenRepositoryName: string | null
+}
+
+export function gitCardView(input: {
+  hiddenItems: readonly string[]
+  rows: readonly GitRepositoryRow[]
+  hasCheckout: boolean
+  hasStarted: boolean
+  canSetUp: boolean
+}): GitCardView {
+  const { hiddenItems, rows, hasCheckout } = input
+  const isSectionOn = isSectionShown(hiddenItems, 'git')
+  const hasRepositoryRows = showsRepositoryRows(rows)
+  const showsRepositories = isSectionOn && hasRepositoryRows && isPanelItemShown(hiddenItems, 'git.repositories')
+  const hasGitTarget = hasRepositoryRows
+    ? hasCheckout || input.hasStarted
+    : hasCheckout || (input.canSetUp && isPanelItemShown(hiddenItems, 'git.setup'))
+  const showsGitRows = isSectionOn && hasGitRowsBesideRepositories(hiddenItems) && hasGitTarget
+  return {
+    isShown: showsRepositories || showsGitRows,
+    showsRepositories,
+    showsGitRows,
+    hiddenRepositoryName: showsGitRows && hasRepositoryRows && !showsRepositories ? rows[0]!.name : null,
+  }
 }
 
 export const GIT_REPOSITORY_ROWS_FOLDED = 4

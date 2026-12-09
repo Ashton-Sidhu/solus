@@ -12,6 +12,7 @@
     gitFolderOf,
     gitRepositoryChoice,
     showsRepositoryRows,
+    type GitCardView,
     type GitRepositoryRow,
   } from "./lib/git-repositories";
   import { isPanelItemShown } from "./lib/panel-items";
@@ -21,8 +22,9 @@
     active: boolean;
     hiddenItems: readonly string[];
     rows: readonly GitRepositoryRow[];
+    card: GitCardView;
   }
-  let { sourceId, active, hiddenItems, rows }: Props = $props();
+  let { sourceId, active, hiddenItems, rows, card }: Props = $props();
 
   const session = getWorkspaceContext();
   const environmentStore = getSessionEnvironmentStore();
@@ -30,18 +32,22 @@
   const panelSession = $derived(session.sessionFor(sourceId));
   const isStarted = $derived(!!panelSession && hasSessionStarted(panelSession));
   const env = $derived(environmentStore.environmentFor(session.runFor(sourceId)));
-  const showsRows = $derived(showsRepositoryRows(rows));
+  const hasRepositoryRows = $derived(showsRepositoryRows(rows));
   const gitSetupShown = $derived(isPanelItemShown(hiddenItems, "git.setup"));
 
   const view = $derived(isStarted ? conversationViewStates(session).forTab(sourceId) : null);
-  const chosen = $derived(view && showsRows ? chosenGitRepository(rows, view.gitRepositoryPath) : null);
+  const chosen = $derived(
+    view && hasRepositoryRows && card.showsGitRows
+      ? chosenGitRepository(rows, card.showsRepositories ? view.gitRepositoryPath : null)
+      : null,
+  );
   const folder = $derived(gitFolderOf(chosen));
   let draftRepositoriesExpanded = $state(false);
   const fold = $derived(foldGitRepositoryRows(rows, chosen?.key ?? null, view ? view.gitRepositoriesExpanded : draftRepositoriesExpanded));
-  const hasGitSection = $derived(!!env.checkout || !!folder);
+  const hasGitSection = $derived(card.showsGitRows && (!!env.checkout || !!folder));
 
   function choose(row: GitRepositoryRow) {
-    if (view) view.gitRepositoryPath = gitRepositoryChoice(rows, row);
+    if (view && card.showsGitRows) view.gitRepositoryPath = gitRepositoryChoice(rows, row);
     else session.openFiles(sourceId, row.path);
     requestInputFocus({ tabId: sourceId });
   }
@@ -53,7 +59,7 @@
   }
 </script>
 
-{#if showsRows}
+{#if card.showsRepositories}
   <GitRepositories {sourceId} {active} {fold} chosenKey={chosen?.key ?? null} onChoose={choose} onToggleFold={toggleFold} />
 {/if}
 {#if hasGitSection}
@@ -63,12 +69,12 @@
       {active}
       {hiddenItems}
       {folder}
-      onOpenChanges={showsRows ? () => session.showRepositoryDiff(sourceId, folder?.path ?? null) : undefined}
+      onOpenChanges={hasRepositoryRows ? () => session.showRepositoryDiff(sourceId, folder?.path ?? null) : undefined}
     />
     {#if gitSetupShown}
       <GitSetupSection {sourceId} {active} {folder} />
     {/if}
   {/key}
-{:else if gitSetupShown && !showsRows}
+{:else if card.showsGitRows && gitSetupShown && !hasRepositoryRows}
   <GitSetupSection {sourceId} {active} />
 {/if}
