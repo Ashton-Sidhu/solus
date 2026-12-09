@@ -64,6 +64,7 @@ export const sessionRepositoryCardSchema = z.strictObject({
   repositoryKey: z.string().nullable(),
   branch: z.string().nullable(),
   lastActivityAt: z.number().int().min(0),
+  parentSessionId: id.nullable().default(null),
 })
 export type SessionRepositoryCard = z.infer<typeof sessionRepositoryCardSchema>
 export const sessionRepositoryHeadRequestSchema = z.discriminatedUnion('event', [

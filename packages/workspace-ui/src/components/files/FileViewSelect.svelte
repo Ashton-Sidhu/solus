@@ -10,11 +10,13 @@
     value,
     onSelect,
     ariaLabel,
+    keepTriggerFocus = false,
   }: {
     options: ReadonlyArray<{ value: T; label: string }>;
     value: T;
     onSelect: (value: T) => void;
     ariaLabel: string;
+    keepTriggerFocus?: boolean;
   } = $props();
 
   const selectedLabel = $derived(
@@ -24,7 +26,7 @@
 
 <DropdownMenu.Root
   onOpenChange={(next) => {
-    if (!next) requestInputFocus();
+    if (!next && !keepTriggerFocus) requestInputFocus();
   }}
 >
   <DropdownMenu.Trigger>

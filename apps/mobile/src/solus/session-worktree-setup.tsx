@@ -57,7 +57,7 @@ function HostSetupDetails({ card, canRetry, canRetrySync, store, rowId }: {
   return (
     <>
       {card.steps.map(step => {
-        const lines = (step.substeps ?? []).map(sub => [sub.label, sub.status, sub.detail].filter(Boolean).join(" · "));
+        const lines = (step.substeps ?? []).map(sub => [sub.label, sub.status, sub.percent !== undefined ? sub.percent + "%" : null, sub.detail].filter(Boolean).join(" · "));
         if (!WORKTREE_SETUP_STAGE_ORDER.some(id => id === step.id)) {
           lines.unshift([step.label, step.status, step.detail].filter(Boolean).join(" · "));
         }

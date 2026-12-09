@@ -79,7 +79,7 @@ export interface HostEventMap {
   'session.transcriptChanged': { sessionId: string }
   'session.executionChanged': { sessionId: string; toolId?: string; runnerHostId?: string; execution: import('./session-execution').SessionExecution }
   'exchange.updated': import('./session-exchange').ExchangeUpdate
-  'session.statusChanged': { sessionId: string; agentSessionId: string | null; status: SessionStatus; at: number; hasPendingQuestion?: true; awaitingApproval?: true; delegatedRequest?: import('./session-execution').DelegatedRequest }
+  'session.statusChanged': { sessionId: string; agentSessionId: string | null; status: SessionStatus; at: number; hasPendingQuestion?: true; needsUserAction?: true; awaitingApproval?: true; delegatedRequest?: import('./session-execution').DelegatedRequest }
   'session.activityChanged': { sessionId: string; activity: AgentActivity | null; at: number }
   'setup.statusChanged': SetupStatusEvent
   'setup.logAppended': SetupLogEvent
@@ -132,6 +132,7 @@ export interface HostEventMap {
   'host.sshProgress': SshAddProgress
   'host.forwardedHostsChanged': { hosts: ForwardedHost[] }
   'host.environmentNameChanged': Record<string, never>
+  'host.projectsBaseDirectoryChanged': Record<string, never>
   'host.listChanged': Record<string, never>
   'host.pairApprovalsChanged': { approvals: PairApprovalRequest[] }
   'device.surfaceRequested': { sessionId: string; devicePreviewId: string; openedBy: 'user' | 'agent' }
@@ -251,6 +252,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'host.sshProgress': { owner: 'connections', category: 'targeted', recovery: 'reset', description: 'A step of adding a machine over SSH; the request id names the add.' },
   'host.forwardedHostsChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The forwarded hosts, or the state of a forward, changed; the payload is the whole list.' },
   'host.environmentNameChanged': { owner: 'connections', category: 'invalidation', recovery: 'reload', description: 'Read the environment name from the host capabilities.' },
+  'host.projectsBaseDirectoryChanged': { owner: 'connections', category: 'invalidation', recovery: 'reload', description: 'Read the Projects folder from the host capabilities.' },
   'host.listChanged': { owner: 'connections', category: 'invalidation', recovery: 'reload', description: "The owner's host list changed; read it again." },
   'host.pairApprovalsChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The open approval requests changed; the payload is the whole list.' },
   'device.stateChanged': { owner: 'devices', category: 'snapshot', recovery: 'reload', description: 'Device inventory, helper status, previews or control changed; the payload is the bounded snapshot.' },

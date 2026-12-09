@@ -108,7 +108,7 @@ An installed command opens as a card in the Installed list.
   state between calls, such as a browser or a database connection, needs
   "Never". A command set to never stop is not stopped to make room at the limit
   of 16 commands. Only a host admin changes it. A new time applies at once to
-  the process that runs. Agents set it with `update_mcp_server`
+  the process that runs. Agents set it with `solus_mcp_server_update`
   (`server: { idle_stop }`, alone). A server at an address has no process on
   the host, so it takes no stop time.
 - **Reading.** The command is in a quiet well. Each word that the host starts

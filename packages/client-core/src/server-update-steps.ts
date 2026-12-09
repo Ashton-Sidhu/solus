@@ -53,7 +53,11 @@ function currentText(operation: ServerUpdateOperation, connected: boolean, downl
   return downloadPercent === null ? 'Downloading' : `Downloading ${downloadPercent}%`
 }
 
-export function serverUpdateStepLine(progress: ServerUpdateProgress): string {
+export function serverUpdateStepLabel(progress: ServerUpdateProgress): string {
   const number = progress.steps.findIndex((step) => step.state === 'current') + 1
-  return `Step ${number} of ${progress.steps.length} · ${progress.current}`
+  return `Step ${number} of ${progress.steps.length}`
+}
+
+export function serverUpdateStepLine(progress: ServerUpdateProgress): string {
+  return `${serverUpdateStepLabel(progress)} · ${progress.current}`
 }

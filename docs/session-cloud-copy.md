@@ -84,6 +84,27 @@ The format is in `docs/plans/session-storage.md`.
 | Session search | The hosts, and the Solus API for cloud machines | The hosts only |
 | A machine that Solus makes, while it is stopped | Its sessions are listed and readable | Its sessions are not listed until it starts |
 
+### Who lists a session
+
+The host that ran a session owns its row in the session list. The list from
+Solus Cloud (`listMySessions`) is only a fallback for a session whose host is
+not connected. The list from a host is a view: it does not show children,
+archived sessions, or sessions that are older than the list window. Thus a
+client never reads "the host does not list it" as "the host does not have it".
+A client uses two rules:
+
+1. **The owner decides.** A client does not show a cloud row when the host
+   that last ran the session (`lastRunHostId`) is connected. A client finds
+   that host from its registered host id: a host from the directory by its
+   `uplink.hostId`, and the client's own host by its installation in the
+   directory (`HostCatalog.localServerOf`).
+2. **The same rule for each list.** A child session is never a top-level row.
+   A host sends the parent of each session in its card (`parentSessionId`), so
+   a client applies this rule to a cloud row too.
+
+A card that a host sent before this change has no parent. The row gets its
+parent when its host sends the session again.
+
 When the host of a session is away and the conversation shows no rows, each
 client shows one card in the conversation (`awayHostCloudText` in
 `packages/client-core/src/session-cloud-read-text.ts`). Its title names the
@@ -127,3 +148,7 @@ from the directory too (`DirectoryResponse.sessionCloudSync`); it uses it to
 say why a personal session on a host that is away has no copy. Update the
 control plane before the clients. A client that gets no value reads as before:
 it treats the organization as one that saves its sessions.
+
+Deploy the Solus API before hosts that send `parentSessionId` in a card. The
+card is a strict object, so an older Solus API refuses a card with this field.
+A newer Solus API accepts a card without it and stores no parent.

@@ -87,7 +87,7 @@ export const THEME_CSS_HOOKS = [
 
 export const THEME_GUIDE = [
   'Theme CSS restyles Solus itself on desktop and web. The phone app does not use it.',
-  'Write it with update_config: `personal.themeCss` replaces the whole CSS, and an empty string removes it. `personal.themeMode` is system, light, or dark.',
+  'Write it with solus_config_update: `personal.themeCss` replaces the whole CSS, and an empty string removes it. `personal.themeMode` is system, light, or dark.',
   '',
   'Colors: prefer setting color tokens to writing rules. Set them on `:root` for both appearances, or on `.light` or `.dark` for one.',
   ...THEME_COLOR_TOKENS.map((entry) => `- ${entry.token}: ${entry.colors}`),

@@ -22,8 +22,8 @@
     inlineCodeParts,
     optionLabelParts,
   } from "./lib/interrupt";
-  import { formatAnswer, isVerbatimPreview, previewMarkdown, questionKey, questionTakesAttachments } from "@solus/contracts/question-answer";
-  import { requestExpiryText, type AgentId, type QuestionRequest, type QuestionItem } from "@solus/contracts/types";
+  import { formatAnswer, isVerbatimPreview, previewMarkdown, questionKey, questionParts, questionTakesAttachments } from "@solus/contracts/question-answer";
+  import { AGENT_LABELS, requestExpiryText, type AgentId, type QuestionRequest, type QuestionItem } from "@solus/contracts/types";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
@@ -32,6 +32,7 @@
   import RemindTurnAuthor from "./RemindTurnAuthor.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
   import { formatComboText } from "../../lib/keybindings/match";
+  import { providerMark } from "../insights/lib/provider";
 
   const deferKey = formatComboText({ alt: true, code: "Enter" });
   const submitKey = formatComboText({ mod: true, code: "Enter" });
@@ -61,13 +62,13 @@
     hosts.get(serverId)?.capabilityRecord?.attachUpload === true &&
     canDriveSession(serverId, sess?.id, "drive.prompt"),
   );
-  const agentName = $derived(provider === "codex" ? "Codex" : provider === "claude-code" ? "Claude" : "the agent");
+  const agentName = $derived(provider ? AGENT_LABELS[provider] : "the agent");
   const othersTurn = $derived(othersTurnLabel(request.turnAuthor, self));
   const eyebrow = $derived(
     `${request.serverName ?? othersTurn ?? (agentName === "the agent" ? "The agent" : agentName)} asks${request.responseMode === "message" ? " · turn continues" : ""}`,
   );
 
-  type QState = { selections: string[]; files: File[] };
+  type QState = { selections: string[]; files: File[]; showsContext: boolean };
 
   let states = $state<Record<string, QState>>({});
   let currentIndex = $state(0);
@@ -84,7 +85,7 @@
     void request.questionId;
     const init: Record<string, QState> = {};
     for (const q of request.questions) {
-      init[questionKey(q)] = { selections: [], files: [] };
+      init[questionKey(q)] = { selections: [], files: [], showsContext: false };
     }
     states = init;
     currentIndex = 0;
@@ -92,6 +93,20 @@
     isUploading = false;
     attachmentError = "";
     askedAt = Date.now();
+  });
+
+  let contextField = $state<HTMLDivElement | null>(null);
+  let contextIsClamped = $state(false);
+
+  $effect(() => {
+    const field = contextField;
+    void parts.context;
+    if (!field || showsContext) return;
+    const measure = () => { contextIsClamped = field.scrollHeight - field.clientHeight > 1; };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(field);
+    return () => observer.disconnect();
   });
 
   const onScreen = conversationIsVisible();
@@ -106,6 +121,13 @@
   const isFirst = $derived(currentIndex === 0);
   const isLast = $derived(currentIndex === total - 1);
   const hasOptions = $derived((currentQuestion?.options.length ?? 0) > 0);
+  const parts = $derived(questionParts(currentQuestion?.question ?? ""));
+  const showsContext = $derived(currentQuestion ? states[questionKey(currentQuestion)]?.showsContext === true : false);
+  const questionHeader = $derived(
+    currentQuestion?.header?.trim() && currentQuestion.header.trim() !== currentQuestion.question.trim() ? currentQuestion.header.trim() : "",
+  );
+  const title = $derived(questionHeader ? `${eyebrow} · ${questionHeader}` : eyebrow);
+  const mark = $derived(request.serverName || othersTurn ? null : providerMark(provider));
   const isMcpRequest = $derived(
     request.kind === "mcp_form" || request.kind === "mcp_url"
   );
@@ -142,7 +164,7 @@
   function ensureState(q: QuestionItem): QState {
     const key = questionKey(q);
     if (!states[key]) {
-      states[key] = { selections: [], files: [] };
+      states[key] = { selections: [], files: [], showsContext: false };
     }
     return states[key];
   }
@@ -299,9 +321,64 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
+{#snippet answerRow(isInList: boolean)}
+  <div class:is-in-list={isInList} class="answer-row flex items-start gap-3 py-2.5 pr-3 pl-3 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
+    <span class="answer-mark" aria-hidden="true"><WriteIcon size={16} /></span>
+    <Textarea
+      bind:ref={answerField}
+      name="question-answer"
+      aria-label="Your answer"
+      value={getRemark(currentQuestion)}
+      placeholder={hasOptions ? "Something else…" : "Write your answer…"}
+      disabled={closed}
+      rows={1}
+      mic
+      class="max-h-[7.5rem] min-h-0 mr-8 rounded-none border-0 bg-transparent p-0 text-sm leading-5! font-normal shadow-none placeholder:leading-relaxed! focus-visible:ring-0 dark:bg-transparent"
+      oninput={(e) => {
+        (request.remarks ??= {})[questionKey(currentQuestion)] = (e.target as HTMLTextAreaElement).value;
+      }}
+      onpaste={(event) => {
+        if (!canAttach || closed) return;
+        const pasted = attachmentFilesFromDataTransfer(event.clipboardData);
+        if (pasted.length === 0) return;
+        event.preventDefault();
+        ensureState(currentQuestion).files.push(...pasted);
+        attachmentError = "";
+      }}
+    />
+    {#if canAttach}
+      <input
+        bind:this={fileInput}
+        type="file"
+        multiple
+        class="hidden"
+        disabled={closed}
+        onchange={(event) => {
+          const input = event.currentTarget;
+          ensureState(currentQuestion).files.push(...Array.from(input.files ?? []));
+          input.value = "";
+          attachmentError = "";
+          answerField?.focus();
+        }}
+      />
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        disabled={closed}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => fileInput?.click()}
+        aria-label="Attach files to answer"
+        title="Attach files"
+        class="-my-1.5 size-7 shrink-0 self-center rounded-full text-(--solus-mic-color) hover:bg-(--solus-mic-bg) hover:text-(--solus-mic-color)"
+      ><Paperclip size={14} /></Button>
+    {/if}
+  </div>
+{/snippet}
+
 <InterruptCard
   type="question"
-  title={eyebrow}
+  {title}
+  {mark}
   blocking={request.responseMode !== "message"}
   testId="question-card"
 >
@@ -330,14 +407,40 @@
             <div class="interrupt-divider my-2" aria-hidden="true"></div>
           {/if}
 
-          <div class="prose prose-question interrupt-title min-w-0">
+          <div class="prose prose-question interrupt-title min-w-0" class:question-ask={parts.context !== ""}>
             <SvelteMarkdown
-              source={currentQuestion.question}
+              source={parts.ask}
               options={{ breaks: true }}
               renderers={bodyRenderers}
               sanitizeUrl={markdownSanitizeUrl}
             />
           </div>
+
+          {#if parts.context}
+            <div
+              bind:this={contextField}
+              class="prose prose-question mt-1 min-w-0 [--prose-ink:var(--solus-text-secondary)] [--prose-size:var(--text-sm)] {showsContext ? '' : 'line-clamp-2'}"
+              data-testid="question-context"
+            >
+              <SvelteMarkdown
+                source={parts.context}
+                options={{ breaks: true }}
+                renderers={bodyRenderers}
+                sanitizeUrl={markdownSanitizeUrl}
+              />
+            </div>
+            {#if showsContext || contextIsClamped}
+              <button
+                type="button"
+                class="context-toggle self-start text-transcript-meta"
+                aria-expanded={showsContext}
+                onclick={() => {
+                  const state = ensureState(currentQuestion);
+                  state.showsContext = !state.showsContext;
+                }}
+              >{showsContext ? "Less" : "Details"}</button>
+            {/if}
+          {/if}
 
           {#if request.kind === "mcp_url" && request.url}
             <div class="font-mono text-transcript-meta leading-relaxed break-all text-(--muted-foreground)">
@@ -351,48 +454,56 @@
         </div>
 
         {#if hasOptions}
-          <div class="flex flex-col gap-1.5" role={currentQuestion.multiSelect ? "group" : "radiogroup"}>
-            {#each currentQuestion.options as opt, i (opt.label)}
-              {@const selected = isSelected(currentQuestion, opt.label)}
-              {@const label = optionLabelParts(opt.label)}
-              <button
-                type="button"
-                class="option-row interrupt-choice flex items-start gap-3 px-3 py-2.5 text-left"
-                class:is-selected={selected}
-                role={currentQuestion.multiSelect ? "checkbox" : "radio"}
-                aria-checked={selected}
-                disabled={closed || !canDrive}
-                onclick={() => toggleOption(currentQuestion, opt.label)}
-              >
-                <span
-                  class="option-mark"
-                  class:is-check={currentQuestion.multiSelect}
-                  class:is-on={selected}
-                  aria-hidden="true"
+          <div class="option-list flex flex-col">
+            <div class="flex flex-col" role={currentQuestion.multiSelect ? "group" : "radiogroup"}>
+              {#each currentQuestion.options as opt, i (opt.label)}
+                {@const selected = isSelected(currentQuestion, opt.label)}
+                {@const label = optionLabelParts(opt.label)}
+                <button
+                  type="button"
+                  class="option-row flex items-start gap-3 px-3 py-2.5 text-left"
+                  class:is-selected={selected}
+                  title={!selected && opt.description ? opt.description : undefined}
+                  role={currentQuestion.multiSelect ? "checkbox" : "radio"}
+                  aria-checked={selected}
+                  disabled={closed || !canDrive}
+                  onclick={() => toggleOption(currentQuestion, opt.label)}
                 >
-                  {#if currentQuestion.multiSelect}<CheckIcon size={10} strokeWidth={3} />{/if}
-                </span>
-                <span class="flex min-w-0 flex-1 flex-col gap-px">
-                  <span class="option-label text-sm leading-5">
-                    {#each inlineCodeParts(label.text) as part, p (p)}
-                      {#if part.code}<code class="option-code">{part.text}</code
-                        >{:else}{part.text}{/if}
-                    {/each}{#if label.note}<span class="option-note"
-                        >{label.note}</span
-                      >{/if}
+                  <span
+                    class="option-mark"
+                    class:is-check={currentQuestion.multiSelect}
+                    class:is-on={selected}
+                    aria-hidden="true"
+                  >
+                    {#if currentQuestion.multiSelect}<CheckIcon size={10} strokeWidth={3} />{/if}
                   </span>
-                  {#if opt.description}
-                    <span class="text-[0.8125rem] leading-[1.1875rem] text-pretty text-(--solus-text-secondary)">
-                      {#each inlineCodeParts(opt.description) as part, p (p)}
+                  <span class="flex min-w-0 flex-1 {selected ? 'flex-col gap-px' : 'items-baseline gap-2.5'}">
+                    <span class="option-label text-sm leading-5 {selected ? '' : 'max-w-full shrink-0 truncate'}">
+                      {#each inlineCodeParts(label.text) as part, p (p)}
                         {#if part.code}<code class="option-code">{part.text}</code
                           >{:else}{part.text}{/if}
-                      {/each}
+                      {/each}{#if label.note}<span class="option-note"
+                          >{label.note}</span
+                        >{/if}
                     </span>
-                  {/if}
-                </span>
-                <span class="option-index shrink-0 pointer-coarse:hidden">{i + 1}</span>
-              </button>
-            {/each}
+                    {#if opt.description}
+                      <span
+                        class="text-[0.8125rem] leading-[1.1875rem] {selected
+                          ? 'text-pretty text-(--solus-text-secondary)'
+                          : 'min-w-0 truncate text-(--muted-foreground)'}"
+                      >
+                        {#each inlineCodeParts(opt.description) as part, p (p)}
+                          {#if part.code}<code class="option-code">{part.text}</code
+                            >{:else}{part.text}{/if}
+                        {/each}
+                      </span>
+                    {/if}
+                  </span>
+                  <span class="option-index shrink-0 pointer-coarse:hidden">{i + 1}</span>
+                </button>
+              {/each}
+            </div>
+            {#if canDrive && !request.expired}{@render answerRow(true)}{/if}
           </div>
         {/if}
 
@@ -426,57 +537,7 @@
         {/if}
 
         {#if canDrive && !request.expired}
-          <div class="answer-row flex items-start gap-3 py-2.5 pr-3 pl-3 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
-            <span class="answer-mark" aria-hidden="true"><WriteIcon size={16} /></span>
-            <Textarea
-              bind:ref={answerField}
-              name="question-answer"
-              aria-label="Your answer"
-              value={getRemark(currentQuestion)}
-              placeholder={hasOptions ? "Something else…" : "Write your answer…"}
-              disabled={closed}
-              rows={1}
-              mic
-              class="max-h-[7.5rem] min-h-0 mr-8 rounded-none border-0 bg-transparent p-0 text-sm leading-5! font-normal shadow-none placeholder:leading-relaxed! focus-visible:ring-0 dark:bg-transparent"
-              oninput={(e) => {
-                (request.remarks ??= {})[questionKey(currentQuestion)] = (e.target as HTMLTextAreaElement).value;
-              }}
-              onpaste={(event) => {
-                if (!canAttach || closed) return;
-                const pasted = attachmentFilesFromDataTransfer(event.clipboardData);
-                if (pasted.length === 0) return;
-                event.preventDefault();
-                ensureState(currentQuestion).files.push(...pasted);
-                attachmentError = "";
-              }}
-            />
-            {#if canAttach}
-              <input
-                bind:this={fileInput}
-                type="file"
-                multiple
-                class="hidden"
-                disabled={closed}
-                onchange={(event) => {
-                  const input = event.currentTarget;
-                  ensureState(currentQuestion).files.push(...Array.from(input.files ?? []));
-                  input.value = "";
-                  attachmentError = "";
-                  answerField?.focus();
-                }}
-              />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                disabled={closed}
-                onmousedown={(e) => e.preventDefault()}
-                onclick={() => fileInput?.click()}
-                aria-label="Attach files to answer"
-                title="Attach files"
-                class="-my-1.5 size-7 shrink-0 self-center rounded-full text-(--solus-mic-color) hover:bg-(--solus-mic-bg) hover:text-(--solus-mic-color)"
-              ><Paperclip size={14} /></Button>
-            {/if}
-          </div>
+          {#if !hasOptions}{@render answerRow(false)}{/if}
           {#if canAttach && (files.length || isUploading || attachmentError)}
             <div class="flex flex-wrap items-center gap-1.5 pl-10">
               {#each files as file, index}
@@ -569,6 +630,69 @@
     color: color-mix(in oklch, var(--solus-art-3) 62%, var(--foreground));
   }
 
+  .question-ask {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .context-toggle {
+    margin-top: 0.125rem;
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    font-weight: 500;
+    color: var(--solus-text-primary);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklch, var(--foreground) 22%, transparent);
+    text-underline-offset: 0.1875rem;
+  }
+  .context-toggle:hover {
+    text-decoration-color: currentColor;
+  }
+  .context-toggle:focus-visible {
+    outline: 0.125rem solid var(--solus-tx-focus-ring);
+    outline-offset: 0.125rem;
+    border-radius: 0.125rem;
+  }
+
+  .option-list {
+    overflow: hidden;
+    border: 0.0625rem solid color-mix(in oklch, var(--foreground) 11%, transparent);
+    border-radius: 0.625rem;
+    background: var(--solus-tx-card-bg);
+  }
+  .option-row {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    transition: background var(--duration-quick) var(--ease-premium);
+  }
+  .option-row + .option-row,
+  .answer-row.is-in-list {
+    border-top: 0.0625rem solid color-mix(in oklch, var(--foreground) 8%, transparent);
+  }
+  .option-row:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--foreground) 2.5%, transparent);
+  }
+  .option-row.is-selected {
+    background: color-mix(in oklch, var(--foreground) 4%, transparent);
+  }
+  .option-row:focus-visible {
+    outline: 0.125rem solid var(--solus-tx-focus-ring);
+    outline-offset: -0.125rem;
+  }
+  .option-row:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  @media (pointer: coarse) {
+    .option-row {
+      min-height: 3rem;
+    }
+  }
+
   .option-note {
     margin-left: 0.375rem;
     font-weight: 400;
@@ -645,6 +769,13 @@
   }
   .answer-row:focus-within {
     box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 32%, transparent);
+  }
+  .answer-row.is-in-list {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .answer-row.is-in-list:focus-within {
+    background: color-mix(in oklch, var(--foreground) 4%, transparent);
   }
   .answer-mark {
     display: inline-flex;

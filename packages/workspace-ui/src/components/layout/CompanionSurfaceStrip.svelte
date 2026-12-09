@@ -33,7 +33,8 @@
   import * as TooltipUI from "../ui/tooltip";
   import * as ContextMenu from "../ui/context-menu";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import { surfaceLabel, type SurfaceTitleSources } from "./lib/surface-labels";
+  import { surfaceLabel, surfaceTooltip, type SurfaceTitleSources } from "./lib/surface-labels";
+  import { browserTab, closeBrowserPage } from "../browser/lib/page-tabs";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
 
   interface Props {
@@ -83,6 +84,7 @@
     planTitle: (planId) => session.planStore.get(planId)?.title,
     automationName: (automationId) => session.automationsStore.get(automationId)?.name,
     appName: (serverId, slugOrId) => appRowOf({ serverId, slug: slugOrId })?.app.name,
+    browserPage: (serverId, browserPageId) => browserTab(serverId ?? session.fallbackServerId, browserPageId),
   };
 
   function appRowOf(params: { serverId?: string; slug: string }): AppRow | undefined {
@@ -137,7 +139,25 @@
     router.activateSurface(index);
   }
 
+  function closePagesOf(refs: RouteRef[]) {
+    for (const ref of refs) {
+      if (ref.name !== "browser" || !ref.params.browserPageId) continue;
+      closeBrowserPage(ref.params.serverId ?? session.fallbackServerId, ref.params.browserPageId);
+    }
+  }
+
+  function closeOthers(index: number) {
+    closePagesOf(pane.surfaces.filter((_, surfaceIndex) => surfaceIndex !== index));
+    router.closeOtherSurfaces(index);
+  }
+
+  function closeToTheRight(index: number) {
+    closePagesOf(pane.surfaces.slice(index + 1));
+    router.closeSurfacesToRight(index);
+  }
+
   function close(index: number) {
+    closePagesOf(pane.surfaces.slice(index, index + 1));
     router.closeSurface(index);
     requestInputFocus();
   }
@@ -252,7 +272,7 @@
         data-surface-index={index}
         aria-selected={isActive}
         tabindex={isActive ? 0 : -1}
-        title={label}
+        title={surfaceTooltip(surface, titles)}
         class="flex min-w-0 cursor-pointer items-center overflow-hidden border-0 bg-transparent p-0 text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)]"
         onclick={() => select(index)}
       >
@@ -355,13 +375,13 @@
       <ContextMenu.Item onSelect={() => runMenuAction(() => close(target.index))}>Close</ContextMenu.Item>
       <ContextMenu.Item
         disabled={pane.surfaces.length < 2}
-        onSelect={() => runMenuAction(() => router.closeOtherSurfaces(target.index))}
+        onSelect={() => runMenuAction(() => closeOthers(target.index))}
       >
         Close Others
       </ContextMenu.Item>
       <ContextMenu.Item
         disabled={target.index >= pane.surfaces.length - 1}
-        onSelect={() => runMenuAction(() => router.closeSurfacesToRight(target.index))}
+        onSelect={() => runMenuAction(() => closeToTheRight(target.index))}
       >
         Close to the Right
       </ContextMenu.Item>

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
-    Check as CheckIcon,
     HardDrive as DesktopTowerIcon,
     Plus as PlusIcon,
     FileKey as CopiedFilesIcon,
@@ -290,18 +289,15 @@
 </script>
 
 {#snippet hostRow(hostId: string, row: HostRow & { isCurrent: boolean; disabled: boolean }, select: () => void)}
-  <div class="flex items-center">
+  <div class="group/host-row flex items-center">
     <DropdownMenu.Item class="min-w-0 flex-1"
       data-menu-current={row.isCurrent ? "" : undefined}
       disabled={row.disabled}
       onSelect={select}
     >
       <HostRowContent {row} wrap={variant === "scope"} />
-      {#if row.isCurrent}
-        <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
-      {/if}
     </DropdownMenu.Item>
-    <HostPinItem {hostId} label={row.label} />
+    <HostPinItem {hostId} label={row.label} current={row.isCurrent} />
   </div>
 {/snippet}
 

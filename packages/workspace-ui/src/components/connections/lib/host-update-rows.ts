@@ -24,11 +24,11 @@ export function hostUpdateLine(status: HostUpdateStatus | undefined): string {
   return `${status.currentVersion} · ${checkStatusLine(status.check)}`
 }
 
-export function hostOperationLine(operation: ServerUpdateOperation): string {
-  const line = operation.phase === 'succeeded' ? `Updated to ${operation.version}`
-    : operation.phase === 'failed' ? 'Update failed'
-      : operation.phase === 'cancelled' ? 'Update cancelled'
-        : `Updating to ${operation.version}…`
+export function hostOperationLine(operation: ServerUpdateOperation): string | null {
+  if (operation.phase === 'succeeded') return null
+  const line = operation.phase === 'failed' ? 'Update failed'
+    : operation.phase === 'cancelled' ? 'Update cancelled'
+      : `Updating to ${operation.version}…`
   return operation.message ? `${line}: ${operation.message}` : line
 }
 

@@ -243,7 +243,7 @@ export class WorktreeMover {
     const start = await this.agentMoveStart(request)
     if ('refusal' in start) return start
     const target = request.checkout === 'new_worktree' ? null : await checkoutOfRepository(start.from, request.checkout)
-    if (request.checkout !== 'new_worktree' && !target) return { refusal: `${request.checkout} is not a checkout of this session's repository. checkout_status lists them.` }
+    if (request.checkout !== 'new_worktree' && !target) return { refusal: `${request.checkout} is not a checkout of this session's repository. solus_checkout_status lists them.` }
     if (target === start.fromReal && request.removeWorktree) return { refusal: 'You cannot remove the worktree you stay in.' }
     const targetBranch = start.checkouts.find((checkout) => checkout.real === target)?.branch ?? null
     if (target && !request.branch) {

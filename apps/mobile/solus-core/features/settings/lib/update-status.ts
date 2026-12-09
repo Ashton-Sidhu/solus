@@ -16,12 +16,12 @@ export function updateStatusText(status: Pick<HostUpdateStatus, 'install' | 'che
   }
 }
 
-export function serverUpdateText(operation: ServerUpdateOperation): string {
+export function serverUpdateText(operation: ServerUpdateOperation): string | null {
   switch (operation.phase) {
     case 'waiting': return 'Waiting for running work to finish…'
     case 'downloading': return `Downloading version ${operation.version}…`
     case 'restarting': return 'Restarting and reconnecting…'
-    case 'succeeded': return `Updated to ${operation.version}`
+    case 'succeeded': return null
     case 'failed': return operation.message ? `Update failed: ${operation.message}` : 'Update failed'
     case 'cancelled': return 'Update cancelled'
   }

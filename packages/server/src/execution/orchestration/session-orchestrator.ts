@@ -27,7 +27,7 @@ export * from './session-orders'
 
 const log = createLogger('orchestration', 'session-orchestrator.ts')
 
-const LOST_ON_HOST = 'The host that runs this session does not hold this message. Use read_session to see what the session did, and send_session to continue it.'
+const LOST_ON_HOST = 'The host that runs this session does not hold this message. Use solus_session_read to see what the session did, and solus_session_send to continue it.'
 
 function sentMessage(exchangeId: string, result: Prompted, waited: OrchestrationItem | null | undefined): SentMessage {
   const sent: SentMessage = { exchangeId, disposition: result.disposition }
@@ -94,7 +94,7 @@ export class SessionOrchestrator {
     this.exchanges = this.ledger.exchanges
     this.received = new SessionExchanges(this.ledger, runtime, deps, {
       changed: (exchange) => this.adopt(exchange),
-      delegatedRequestOf: (sessionId) => this.delegatedRequestOf(sessionId),
+      delegatedRequestOf: (sessionId) => this.targetRequestOf(sessionId),
     })
     for (const exchange of this.exchanges.values()) {
       if (!isOpenExchange(exchange) || isRemoteSender(exchange.senderSessionId)) continue
@@ -429,12 +429,25 @@ export class SessionOrchestrator {
       let request = waitingRequestOf(exchange)
       if (!request && target && !seen.has(target)) {
         seen.add(target)
-        request = this.delegatedRequestOf(target, seen)
+        request = this.targetRequestOf(target, seen)
       }
       if (request && (!found || REQUEST_RANK[request] < REQUEST_RANK[found])) found = request
       if (found === 'permission') return found
     }
     return found
+  }
+
+  private targetRequestOf(targetSessionId: string, seen = new Set([targetSessionId])): DelegatedRequest | undefined {
+    const delegated = this.delegatedRequestOf(targetSessionId, seen)
+    return delegated !== 'permission' && this.runtime.needsUserAction(targetSessionId) ? 'question' : delegated
+  }
+
+  userActionChanged(targetSessionId: string): void {
+    for (const exchange of this.exchanges.values()) {
+      if (exchange.targetSessionId !== targetSessionId || !isOpenExchange(exchange)) continue
+      this.delegatedRequestChanged(exchange.senderSessionId)
+      this.received.delegatedRequestChanged(exchange)
+    }
   }
 
   senderTurnEnded(senderSessionId: string): void {

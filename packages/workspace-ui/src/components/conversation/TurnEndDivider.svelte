@@ -27,7 +27,7 @@
         : null,
   );
 
-  const RETRY_LABEL = "Retry from your message";
+  const RETRY_LABEL = "Retry";
 </script>
 
 {#snippet stopGlyph()}<SquareIcon size={9} />{/snippet}

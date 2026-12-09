@@ -70,7 +70,7 @@ async function addMcpServer(name: string, cwd: string, sessionId: string | undef
 }
 
 export const addMcpServerAgentTool: AgentTool = {
-  name: 'add_mcp_server',
+  name: 'solus_mcp_server_add',
   description:
     'Give an MCP server that you installed for your CLI to every agent in Solus. Call it after `claude mcp add`, `codex mcp add`, or an edit of a Claude Code or Codex config file, with the server\'s name as the file has it. Solus reads the file again, adds the server with the file\'s values, and starts a command once. Claude and Codex then get its tools from the next turn, and each tool shows once. A server that only a repository file has is not added: the user adds it in Settings → MCP.',
   inputFields: {

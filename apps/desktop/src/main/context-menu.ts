@@ -12,7 +12,7 @@ function createTemplateMenuIcon(svg: string): Electron.NativeImage {
 }
 
 
-const quoteInReplyIcon = createTemplateMenuIcon(
+const citeIcon = createTemplateMenuIcon(
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 256 256"><path fill="#000" d="M116,72v88a48.05,48.05,0,0,1-48,48H64a8,8,0,0,1,0-16H68a32,32,0,0,0,32-32v-8H48a16,16,0,0,1-16-16V72A16,16,0,0,1,48,56h52A16,16,0,0,1,116,72Zm96-16H160a16,16,0,0,0-16,16v64a16,16,0,0,0,16,16h52v8a32,32,0,0,1-32,32h-4a8,8,0,0,0,0,16h4a48.05,48.05,0,0,0,48-48V72A16,16,0,0,0,212,56Z"/></svg>'
 )
 
@@ -115,8 +115,8 @@ export function attachContextMenu(
       const sourceTabId = quoteContextTabId
       menuItems.push({ type: 'separator' })
       menuItems.push({
-        label: 'Quote in reply',
-        icon: quoteInReplyIcon,
+        label: 'Cite',
+        icon: citeIcon,
         click: () => win.webContents.send('solus:quote-selection', params.selectionText, sourceTabId),
       })
       menuItems.push({

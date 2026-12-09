@@ -1320,7 +1320,7 @@ export interface StatusCardStep {
   substeps?: StatusCardSubstep[]
 }
 
-export type StatusCardSubstep = Pick<StatusCardStep, 'id' | 'label' | 'detail' | 'status' | 'startedAt' | 'endedAt'>
+export type StatusCardSubstep = Pick<StatusCardStep, 'id' | 'label' | 'detail' | 'status' | 'percent' | 'startedAt' | 'endedAt'>
 
 export interface StatusCardState {
   id: string

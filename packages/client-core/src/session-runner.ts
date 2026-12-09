@@ -6,8 +6,9 @@ import type { KnownHost } from './known-host'
 export function knownRunnerFor(
   runnerHostId: string,
   known: readonly Pick<KnownHost, 'id' | 'uplink'>[] = hostCatalog.hosts(),
+  localServerOf: (hostId: string) => string | null = (hostId) => hostCatalog.localServerOf(hostId),
 ): string | null {
-  return known.find((host) => host.uplink?.hostId === runnerHostId)?.id ?? null
+  return known.find((host) => host.uplink?.hostId === runnerHostId)?.id ?? localServerOf(runnerHostId)
 }
 
 export function connectedRunnerFor(

@@ -16,6 +16,12 @@ To change the order of pinned or active sessions on desktop and web, drag a row 
 
 In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
 
+## Cite part of a reply
+
+On desktop and web, select text in an assistant reply and press `Option+C` on macOS or `Alt+C` on Windows and Linux. You can also right-click the selection and choose **Cite**. On web, `Shift+F10` or the context menu key opens the menu. On mobile, touch and hold the reply, select the text, and tap **Cite**.
+
+**Cite** adds the selection to the conversation’s draft and focuses the input. To change the shortcut, search for **Cite** in **Settings → Keybindings**. On desktop and web, **Ask in New Session** opens a fork with the selection as an unsent draft. Your draft in the source conversation stays in place.
+
 ## Switch providers during background work
 
 After the current reply ends, select a different provider and send a prompt.
@@ -64,6 +70,9 @@ The session keeps its address, conversation, links, and schedules. Files stay
 in their current folders. Worktree files also stay in place. When the session
 moves, it leaves its previous codebase and folder grants. The next turn starts
 a fresh thread with the same agent and carries prior conversation context.
+A divider in the conversation shows where the session moved, with the name of
+the new project. An agent that moves a chat into a project shows the same
+divider.
 After that turn, you can switch agents as usual.
 
 Wait for running and queued work to finish before you move the session. If a

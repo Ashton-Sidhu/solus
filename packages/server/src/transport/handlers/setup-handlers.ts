@@ -27,8 +27,8 @@ import { githubCredentials, type GithubStoredToken } from '../../providers/githu
 import { buildClient } from '../../providers/github/octokit'
 import { hasGithubCliScopes, parseGithubScopes } from '@solus/contracts/github-auth'
 import { hasInstalledVoiceModel } from '../../model-downloader'
-import { getServerSettings, setProjectsBaseDirectory } from '../../host/settings'
-import { memberFoldersFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
+import { setProjectsBaseDirectory } from '../../host/settings'
+import { memberFoldersFor, projectsBaseDirectoryFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { isInsideRoot } from '../../paths'
 import { listProjects, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
 import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
@@ -183,7 +183,7 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
     gitAuth: {
       github: await hasGithubAuth(),
     },
-    ...projectsBaseDirectoryFor(opts.principal),
+    ...ensureProjectsBaseDirectoryFor(opts.principal),
     ...(memberFolders.length > 0 && { memberFolders }),
   }
 }
@@ -267,15 +267,10 @@ export function coerceSetupAgent(value: string): SetupAgent {
 
 
 
-export function projectsBaseDirectoryFor(
-  principal: Principal | undefined,
-): Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet'> {
-  const root = projectsRootFor(principal)
-  try { mkdirSync(root, { recursive: true }) } catch {}
-  return {
-    projectsBaseDirectory: root,
-    projectsBaseDirectoryIsSet: principal?.kind !== 'org-member' && !!getServerSettings().projectsBaseDirectory,
-  }
+function ensureProjectsBaseDirectoryFor(principal: Principal | undefined) {
+  const folder = projectsBaseDirectoryFor(principal)
+  try { mkdirSync(folder.projectsBaseDirectory, { recursive: true }) } catch {}
+  return folder
 }
 
 export function projectsVisibleTo<T extends { path: string }>(principal: Principal | undefined, projects: T[], hostRoot = setupProjectsRoot()): T[] {
@@ -337,7 +332,9 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
   server.register('setProjectsBaseDirectory', (args, ctx) => {
     const [path] = args
     setProjectsBaseDirectory(z.string().parse(path))
-    return projectsBaseDirectoryFor(ctx.principal)
+    const folder = ensureProjectsBaseDirectoryFor(ctx.principal)
+    void deps.events?.broadcast('host.projectsBaseDirectoryChanged', {})
+    return folder
   })
 
   server.register('setupInstallAgentCli', async (args, ctx) => {

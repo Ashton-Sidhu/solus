@@ -130,7 +130,7 @@ export class SessionEventReducer {
     if (session.historyTruncated && activity.at < (session.messages[0]?.timestamp ?? -Infinity)) return
     const message = activityMessage(activity, `activity:${activity.id}`, activity.at)
     const last = session.messages.length - 1
-    const precedesPrompt = activity.kind === 'forked' || activity.kind === 'agent_switched' || activity.kind === 'codebase_formed'
+    const precedesPrompt = activity.kind === 'forked' || activity.kind === 'agent_switched' || activity.kind === 'codebase_formed' || activity.kind === 'moved_to_folder'
     if (precedesPrompt && session.messages[last]?.role === 'user') session.messages.splice(last, 0, message)
     else session.messages.push(message)
   }

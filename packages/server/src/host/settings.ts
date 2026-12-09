@@ -204,7 +204,7 @@ export function hostUserSettings(): HostUserSettings {
   return hostUser
 }
 
-export function setHostConfig(patch: HostConfigPatch): HostConfigSnapshot {
+export function setHostConfig(patch: HostConfigPatch, projectsBaseDirectory?: string): HostConfigSnapshot {
   if (patch.worktreeCleanupEnabled === true && !canEnableWorktreeCleanup()) {
     throw new Error('Automatic worktree cleanup is available only on personal hosts that are not shared.')
   }
@@ -214,9 +214,14 @@ export function setHostConfig(patch: HostConfigPatch): HostConfigSnapshot {
   const hostConfig = mergeHostConfig(getServerSettings().hostConfig, patch)
   if (machineKind() === 'cloud') hostConfig.continueSessionsAfterHostRestart = false
   const next = { ...getServerSettings(), hostConfig }
+  const keys = Object.keys(patch)
+  if (projectsBaseDirectory !== undefined) {
+    next.projectsBaseDirectory = normalizeProjectsBaseDirectory(projectsBaseDirectory)
+    keys.push('projectsBaseDirectory')
+  }
   persistSettings(next)
   _settings = next
-  log.info('host_config_changed', { keys: Object.keys(patch).sort() })
+  log.info('host_config_changed', { keys: keys.sort() })
   return getHostConfig()
 }
 

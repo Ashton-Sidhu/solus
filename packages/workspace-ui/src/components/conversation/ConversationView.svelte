@@ -70,7 +70,7 @@
   } from "./lib/find";
   import { createEndFollow, newTurnMinHeight, scrollConversationTo } from "./lib/response-scroll";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
-  import { answeredQuestionRoom, questionAnchorScrollTop } from "./lib/question-scroll";
+  import { questionAnchorScrollTop } from "./lib/question-scroll";
   import { ConversationFind } from "./lib/conversation-find.svelte";
   import {
     hasVisibleTurnBody,
@@ -474,35 +474,6 @@
     }
   });
 
-  let questionSlotEl: HTMLDivElement | null = $state(null);
-  let answeredRoom = $state<{ sessionId: string; runStartedAt: number; px: number } | null>(null);
-  let questionShown = false;
-  $effect.pre(() => {
-    const isShown = (sess?.questionQueue?.length ?? 0) > 0;
-    const wasShown = questionShown;
-    questionShown = isShown;
-    if (!wasShown || isShown) return;
-    untrack(() => {
-      const el = scrollEl;
-      const column = readingColumnEl;
-      const slot = questionSlotEl;
-      const runStartedAt = sess?.currentTurnStartedAt;
-      if (!el || !column || !slot || !sess || !runStartedAt || !isVisible || !isTurnLive) return;
-      const px = answeredQuestionRoom({
-        scrollTop: el.scrollTop,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        contentHeight: column.getBoundingClientRect().height,
-        cardHeight: slot.getBoundingClientRect().height,
-      });
-      if (px !== null) answeredRoom = { sessionId: sess.id, runStartedAt, px };
-    });
-  });
-  const answeredRoomHeight = $derived(
-    answeredRoom && isTurnLive && answeredRoom.sessionId === sess?.id && answeredRoom.runStartedAt === sess.currentTurnStartedAt
-      ? `${answeredRoom.px}px`
-      : undefined,
-  );
 
   const hasOlderTurnsToLoad = $derived(!detachedHistory && (sess?.historyTruncated ?? false));
 
@@ -718,10 +689,12 @@
 
   let firstMessageId = $state<string | null>(null);
   let scrollerHeight = $state(0);
+  let attentionCardsHeight = $state(0);
+  let floatingCardsHeight = $state(0);
   const reservedTurn = $derived.by(() => {
     const turnId = firstMessageId ? messageTurns.get(firstMessageId) : undefined;
     if (!turnId || turnId !== turns.at(-1)?.id) return undefined;
-    return { key: turnId, minHeight: newTurnMinHeight(scrollerHeight, reservesBandRoom ? CRUMB_OFFSET : 0) };
+    return { key: turnId, minHeight: newTurnMinHeight(scrollerHeight, (reservesBandRoom ? CRUMB_OFFSET : 0) + attentionCardsHeight) };
   });
   $effect(() => {
     const handler = (e: Event) => {
@@ -822,13 +795,13 @@
         data-slot="transcript"
         data-conversation-tab-id={tabId}
         class:outer-scroll-source={!!outerScrollbar}
-        class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 pb-[var(--solus-composer-inset,0px)] transition-opacity duration-300 motion-reduce:transition-none"
+        class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 transition-opacity duration-300 motion-reduce:transition-none"
         style="overscroll-behavior-y:contain;overflow-anchor:none"
+        style:padding-bottom="calc(var(--solus-composer-inset, 0px) + {floatingCardsHeight}px)"
         onscroll={handleScroll}
       >
         <div
           bind:this={readingColumnEl}
-          style:min-height={answeredRoomHeight}
           class="w-full"
           class:opacity-0={hidesTranscript}
           inert={hidesTranscript}
@@ -911,7 +884,7 @@
               navigateToSourceSession={navigateToSourceSession} />
           {/snippet}
 
-          <div class="relative z-[7]">
+          <div class="relative z-[7]" bind:clientHeight={attentionCardsHeight}>
           {#if !isHostAway}
           <SessionStatusCard {sess} {tabId} onCancel={stopRun} />
           <ContinuationNotice {sess} {tabId} />
@@ -929,7 +902,7 @@
           {/if}
 
           {#if sess.questionQueue.length > 0}
-            <div bind:this={questionSlotEl}>
+            <div>
             {#if sess.questionQueue[0].kind === "secret"}
               {#key sess.questionQueue[0].questionId}
                 <SecretRequestCard tabId={tab.id} request={sess.questionQueue[0]} />
@@ -962,23 +935,6 @@
             <ChildRequestSlot tabId={tab.id} requests={childAsks} />
           {/if}
 
-          {#if sess.status === "rate_limited"}
-            <RateLimitCard tabId={tab.id} />
-          {/if}
-
-          {#if connectRequestStore.visibleFor(runHost(sess.run), sess.id)}
-            <ConnectCard tabId={tab.id} />
-          {/if}
-
-          {#if turnRefusalStore.visibleFor(runHost(sess.run), sess.id)}
-            <TurnRefusalCard tabId={tab.id} />
-          {/if}
-          {#if seatsStore.visibleFor(runHost(sess.run), sess.id)}
-            <SeatConnectCard />
-          {/if}
-          {#if agentAuthStore.visibleFor(runHost(sess.run), sess.id)}
-            <AgentAuthCard />
-          {/if}
           {/if}
           </div>
           <SessionLifecycleLine tabId={tab.id} />
@@ -1005,14 +961,41 @@
       {/if}
 
       {#if showSessionActions}
-        <SessionActionRow
-          {tabId}
-          {paneId}
-          isAwayFromEnd={arrival.isAwayFromEnd}
-          onJumpToEnd={jumpToEnd}
-          leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}
-        />
+        <div class={floatingCardsHeight > 0 ? "hidden" : "contents"}>
+          <SessionActionRow
+            {tabId}
+            {paneId}
+            isAwayFromEnd={arrival.isAwayFromEnd}
+            onJumpToEnd={jumpToEnd}
+            leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}
+          />
+        </div>
       {/if}
+
+      <div
+        class="floating-cards pointer-events-none absolute inset-x-4 bottom-0 z-[8]"
+        style="transform:translateY(calc(-1 * var(--solus-composer-height, 0px)))"
+      >
+        <div class="pointer-events-auto mx-auto max-w-(--solus-reading-max)" bind:clientHeight={floatingCardsHeight}>
+          {#if !isHostAway}
+            {#if sess.status === "rate_limited"}
+              <RateLimitCard tabId={tab.id} />
+            {/if}
+            {#if connectRequestStore.visibleFor(runHost(sess.run), sess.id)}
+              <ConnectCard tabId={tab.id} />
+            {/if}
+            {#if turnRefusalStore.visibleFor(runHost(sess.run), sess.id)}
+              <TurnRefusalCard tabId={tab.id} />
+            {/if}
+            {#if seatsStore.visibleFor(runHost(sess.run), sess.id)}
+              <SeatConnectCard />
+            {/if}
+            {#if agentAuthStore.visibleFor(runHost(sess.run), sess.id)}
+              <AgentAuthCard />
+            {/if}
+          {/if}
+        </div>
+      </div>
 
       <div
         class="transcript-fade pointer-events-none absolute inset-x-0 bottom-0 z-5 h-5"
@@ -1064,12 +1047,14 @@
   }
 
   .activity-strip,
+  .floating-cards,
   .transcript-fade {
     transition: transform var(--solus-composer-fold-duration, 0ms)
       var(--solus-composer-fold-easing, linear);
   }
   @media (prefers-reduced-motion: reduce) {
     .activity-strip,
+    .floating-cards,
     .transcript-fade {
       transition: none;
     }

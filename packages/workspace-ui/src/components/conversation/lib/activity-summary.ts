@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cutText } from '@solus/contracts/text-cut'
 
 import type { BackgroundTask, BackgroundTaskKind, Message, TurnStartKind } from '@solus/contracts/types'
 import { isQuestionTool } from '@solus/contracts/question-history'
@@ -407,6 +408,12 @@ function describeSolusTool(
 
 export function failedToolLabel(name: string): string {
   return `${integrationAgentToolLabel(name) ?? mcpToolLabel(name) ?? prettyToolName(name)} failed`
+}
+
+export function failedToolLine(errorHead: string | undefined): string {
+  const first = (errorHead ?? '').split('\n').map((line) => line.trim()).find(Boolean)
+  if (!first) return ''
+  return first.length > 240 ? `${cutText(first, 237)}…` : first
 }
 
 function describeMcpTool(

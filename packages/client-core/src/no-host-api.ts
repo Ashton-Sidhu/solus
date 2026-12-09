@@ -1,3 +1,4 @@
+import { onBrowserQuoteSelection } from './quoted-reply'
 import type { LocalApi } from './host-api'
 import { NATIVE_ONLY_SOLUS_METHODS } from './native-api-overlay'
 
@@ -10,7 +11,7 @@ export function createNoHostSolusApi(): LocalApi {
     getPlatform: () => 'web',
     getPathForFile: () => '',
     setQuoteContext: () => {},
-    onQuoteSelection: () => () => {},
+    onQuoteSelection: onBrowserQuoteSelection,
     onAskSelectionInNewSession: () => () => {},
     onOpenSelectedLink: () => () => {},
     openExternal: (url: string): Promise<boolean> => {

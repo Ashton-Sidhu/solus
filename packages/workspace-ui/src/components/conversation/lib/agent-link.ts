@@ -45,8 +45,9 @@ export function agentExecutionLink(
   const label = executionLabels[status]
   if (status === 'awaiting_plan') return { standing: 'live', mark: { kind: 'glyph', status: 'plan' }, label }
   if (execution.awaitingApproval) return { standing: 'live', mark: { kind: 'glyph', status: 'approval' }, label: 'Waiting for approval' }
-  if (execution.hasPendingQuestion || status === 'awaiting_input') {
-    return { standing: 'live', mark: { kind: 'glyph', status: 'question' }, label: execution.hasPendingQuestion ? 'Waiting for answer' : label }
+  if (execution.hasPendingQuestion || execution.needsUserAction || status === 'awaiting_input') {
+    const waitLabel = execution.hasPendingQuestion ? 'Waiting for answer' : execution.needsUserAction ? 'Waiting for you to act' : label
+    return { standing: 'live', mark: { kind: 'glyph', status: 'question' }, label: waitLabel }
   }
   if (status === 'rate_limited') {
     const limitResetsAt = execution.current?.rateLimitResetsAt

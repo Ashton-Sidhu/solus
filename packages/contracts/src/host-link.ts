@@ -69,11 +69,11 @@ export function hostsNamedIn(text: string): HostReference[] {
 export function hostReferenceContext(text: string, isRunHost?: (host: HostReference) => boolean): string {
   return hostsNamedIn(text)
     .map((host) => {
-      const startWork = `give host "${host.serverId}" to a session you start with start_sessions`;
+      const startWork = `give host "${host.serverId}" to a session you start with solus_session_start`;
       const whatToDo = !isRunHost
         ? `To run work on it, ${startWork}. The host you run on needs no host there.`
         : isRunHost(host)
-          ? "It is the host you run on: a session you start with start_sessions runs on it with no host."
+          ? "It is the host you run on: a session you start with solus_session_start runs on it with no host."
           : `It is not the host you run on. To run work on it, ${startWork}.`;
       return `[Referenced Host: "${host.label}" (host: ${host.serverId})]\nThe user means this Solus host. ${whatToDo}`;
     })

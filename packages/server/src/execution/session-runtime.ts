@@ -71,7 +71,7 @@ function isTurnPrompt(event: NormalizedEvent): boolean {
 
 type OrchestrationHooks = Pick<SessionOrchestrator,
   | 'reportsAccepted' | 'reportsDisposed' | 'isWaitingForAgents' | 'cancelSentBy' | 'senderTurnEnded'
-  | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf'> & {
+  | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf' | 'userActionChanged'> & {
   received: Pick<SessionExchanges,
     | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
     | 'inputRequested' | 'inputResolved' | 'questionAsked' | 'questionClosed' | 'runEvent' | 'targetStopped' | 'backgroundExchangeIds' | 'backgroundEnded'>
@@ -176,7 +176,10 @@ export class SessionRuntime extends EventEmitter {
   readonly restarts: RestartRecovery
   readonly statuses = new SessionStatuses(this)
   readonly providerEvents = new ProviderEvents(this)
-  readonly backgroundTasks = new BackgroundTasks((sessionId, event) => this.publish(sessionId, event))
+  readonly backgroundTasks = new BackgroundTasks((sessionId, event) => this.publish(sessionId, event), (sessionId) => {
+    this.statuses.userActionChanged(sessionId)
+    this.orchestration?.userActionChanged(sessionId)
+  })
   readonly inputRequests = new InputRequests(this)
   readonly launcher = new RunLauncher(this)
   readonly turns = new Turns((sessionId, turn) => this.publish(sessionId, { type: 'turn_started', turnId: turn.id, startedAt: Date.now() }))

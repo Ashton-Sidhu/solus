@@ -140,7 +140,7 @@ async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepo
       if (request.syncedTurn < before.synced_turn || request.syncedTurn === before.synced_turn && request.head !== before.head) return { refused: null, row: before, conflict: true, changed: false }
       if (request.syncedTurn === before.synced_turn) return { refused: null, row: before, conflict: false, changed: false }
       row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET head = ${request.head}, synced_turn = ${request.syncedTurn}, last_run_host_id = ${request.hostId}, running_host_id = CASE WHEN running_host_id = ${request.hostId} THEN NULL ELSE running_host_id END,
-        title = ${request.card.title}, provider = ${request.card.provider}, model = ${request.card.model}, repository_key = ${request.card.repositoryKey}, branch = ${request.card.branch}, last_activity_at = ${request.card.lastActivityAt}
+        title = ${request.card.title}, provider = ${request.card.provider}, model = ${request.card.model}, repository_key = ${request.card.repositoryKey}, branch = ${request.card.branch}, last_activity_at = ${request.card.lastActivityAt}, parent_session_id = ${request.card.parentSessionId}
         WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND synced_turn < ${request.syncedTurn} RETURNING *`)
       if (!row) {
         const current = (await readSessionRepository(tx, scope, request.sessionId))!

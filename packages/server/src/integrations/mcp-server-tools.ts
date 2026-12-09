@@ -158,7 +158,7 @@ function folderPlace(entry: ProjectEntry): ToolPlace {
 async function folderOfCall(toolName: string, path: string | undefined, context: AgentToolContext): Promise<ToolPlace | AgentToolResult> {
   const folder = await folderOf(path, context)
   const entry = await personFolderHolding(toolName, folder, context)
-  if (!entry) return { ok: false, text: `No folder of this host that you can use holds ${folder}. Use list_projects.` }
+  if (!entry) return { ok: false, text: `No folder of this host that you can use holds ${folder}. Use solus_project_list.` }
   return folderPlace(entry)
 }
 
@@ -190,7 +190,7 @@ function isRefusal<T extends object>(value: T | AgentToolResult | null): value i
 }
 
 const pathField = z.string().trim().min(1).optional().describe('A folder on this host, or a folder inside one. Defaults to the folder of this session.')
-const projectField = z.string().trim().min(1).optional().describe('A project id or name, from list_projects. Defaults to the project of this session.')
+const projectField = z.string().trim().min(1).optional().describe('A project id or name, from solus_project_list. Defaults to the project of this session.')
 const scopeField = z.enum(SCOPES)
 
 
@@ -204,7 +204,7 @@ async function allProjectsAnswer(scope: PersonScope, context: AgentToolContext, 
   const integrations = scope.tools.store.list(recordScopeOf(scope.principal), scope.personKey)
   const needsProjects = integrations.some((integration) => (integration.offInProjects ?? []).length > 0 || (integration.projectKey !== undefined && !integration.projectName))
   const needsCodebases = integrations.some((integration) => (integration.offInCodebases ?? []).length > 0)
-  const projects: ProjectEntry[] = needsProjects ? await personFolders('read_mcp_servers', context).catch(() => []) : []
+  const projects: ProjectEntry[] = needsProjects ? await personFolders('solus_mcp_servers_read', context).catch(() => []) : []
   const projectNames = new Map(projects.map((project) => [resolveProjectKey(project.path), project.folderName]))
   const codebaseNames = new Map(needsCodebases ? (await listCodebases(recordScopeOf(scope.principal))).map((codebase) => [codebase.id, codebase.name]) : [])
   const servers = integrations.map((integration) => {
@@ -228,8 +228,8 @@ const readFields = {
 }
 
 export const readMcpServersAgentTool: AgentTool<typeof readFields> = {
-  name: 'read_mcp_servers',
-  description: 'List the user\'s MCP servers. Each one is available in all projects, one project, or one folder, and can be off in some projects and folders. A session in a project gets the project\'s servers and the servers of its folders. The MCP servers of a project\'s shared setup are in read_project.',
+  name: 'solus_mcp_servers_read',
+  description: 'List the user\'s MCP servers. Each one is available in all projects, one project, or one folder, and can be off in some projects and folders. A session in a project gets the project\'s servers and the servers of its folders. The MCP servers of a project\'s shared setup are in solus_project_read.',
   inputFields: readFields,
   strictInput: true,
   requiresApproval: false,
@@ -237,7 +237,7 @@ export const readMcpServersAgentTool: AgentTool<typeof readFields> = {
     const person = personScope()
     if (isRefusal(person)) return person
     const scope = input.scope ?? (input.path === undefined && (input.project !== undefined || await codebaseOfSession(context.sessionId())) ? 'project' : 'folder')
-    const place = await placeOfScope('read_mcp_servers', scope, input, person.principal, context)
+    const place = await placeOfScope('solus_mcp_servers_read', scope, input, person.principal, context)
     if (isRefusal(place)) return place
     return place ? placeAnswer(person, place) : allProjectsAnswer(person, context)
   }),
@@ -332,7 +332,7 @@ async function removeServer(call: UpdateCall): Promise<AgentToolResult> {
     if (call.place && other) {
       return { ok: false, text: `${other.name} is ${other === call.member ? 'a server of a member project' : 'one of the user\'s servers for all projects'}, not this ${call.place.kind}'s own. To turn it off here, give server: { enabled: false }.` }
     }
-    return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use read_mcp_servers.` }
+    return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use solus_mcp_servers_read.` }
   }
   await call.tools.writes.remove(removing, call.principal)
   log.info('mcp_server_removed', { integrationId: removing.id, scope: call.scope })
@@ -343,7 +343,7 @@ async function removeServer(call: UpdateCall): Promise<AgentToolResult> {
 
 function setIdleStop(call: UpdateCall, idleStop: number | 'never'): Promise<AgentToolResult> | AgentToolResult {
   const changing = target(call) ?? call.member ?? call.forAll
-  if (!changing) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use read_mcp_servers.` }
+  if (!changing) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use solus_mcp_servers_read.` }
   if (changing.kind !== 'stdio') return { ok: false, text: `${changing.name} is not a command: only a command has a process that stops without use.` }
   if (!mayRunCommands(call.principal)) return { ok: false, text: COMMAND_CHANGE_REFUSAL }
   call.tools.writes.changeIdleStop(changing, idleStop, call.principal)
@@ -352,7 +352,7 @@ function setIdleStop(call: UpdateCall, idleStop: number | 'never'): Promise<Agen
 
 function switchHere(call: UpdateCall, place: ToolPlace, enabled: boolean): Promise<AgentToolResult> | AgentToolResult {
   const switching = call.own ?? call.member ?? call.forAll
-  if (!switching) return { ok: false, text: `No server named '${call.name}' joins this ${place.kind}. Use read_mcp_servers.` }
+  if (!switching) return { ok: false, text: `No server named '${call.name}' joins this ${place.kind}. Use solus_mcp_servers_read.` }
   call.tools.writes.switchIn(switching, switchKeyOf(place), enabled, call.principal)
   log.info('mcp_server_switched', { integrationId: switching.id, enabled, place: place.kind, forAllProjects: switching === call.forAll })
   return answerOf(call, { switched: switching.name, enabled })
@@ -360,8 +360,8 @@ function switchHere(call: UpdateCall, place: ToolPlace, enabled: boolean): Promi
 
 async function moveServer(call: UpdateCall, to: Scope, input: { path?: string; project?: string }): Promise<AgentToolResult> {
   const moving = target(call)
-  if (!moving) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use read_mcp_servers.` }
-  const destination = await placeOfScope('update_mcp_server', to, input, call.principal, call.context)
+  if (!moving) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use solus_mcp_servers_read.` }
+  const destination = await placeOfScope('solus_mcp_server_update', to, input, call.principal, call.context)
   if (isRefusal(destination)) return destination
   if (destination) {
     const servers = call.tools.store.list(recordScopeOf(call.principal), call.personKey)
@@ -439,7 +439,7 @@ async function updateServer(input: z.infer<z.ZodObject<typeof updateFields>>, co
   }
   const person = personScope()
   if (isRefusal(person)) return person
-  const place = await placeOfScope('update_mcp_server', input.scope, input, person.principal, context)
+  const place = await placeOfScope('solus_mcp_server_update', input.scope, input, person.principal, context)
   if (isRefusal(place)) return place
   const servers = person.tools.store.list(recordScopeOf(person.principal), person.personKey)
   const call: UpdateCall = { ...person, scope: input.scope, place, name: input.name, ...serversNamed(servers, place, input.name), context }
@@ -455,7 +455,7 @@ async function updateServer(input: z.infer<z.ZodObject<typeof updateFields>>, co
 }
 
 export const updateMcpServerAgentTool: AgentTool<typeof updateFields> = {
-  name: 'update_mcp_server',
+  name: 'solus_mcp_server_update',
   description: 'Change one of the user\'s MCP servers in a scope: `project` (default: this session\'s), `folder` (default: this session\'s), or `all_projects`. `server: null` removes the server of that scope. `{ enabled }` alone switches a server in a project or folder. `{ move_to }` alone moves a server to another scope. `{ idle_stop }` alone sets when the host stops a command without use. `url` (+ `auth` or `header_names`) or `command` (+ `args`, `env_names`) adds or replaces the server of that scope. Give names only: the user enters values in a card.',
   inputFields: updateFields,
   strictInput: true,

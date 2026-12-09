@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ToolSchema } from '@modelcontextprotocol/core'
 
 import { Server, type CallToolRequest, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
+import { solusToolCallName } from '@solus/contracts/agent-tools'
 import type { PermissionMode } from '@solus/contracts/types'
 import type { AppAccess } from '@solus/contracts/host-api'
 import type { Actor } from '../../../admission/actor'
@@ -195,8 +196,9 @@ function appOperationCall(operations: readonly AppOperationTool[], args: ToolArg
 }
 
 function solusToolCall(tools: readonly AgentTool[], name: string, args: ToolArguments, access: AppAccess): OutsideAppCall {
-  const agentTool = tools.find((candidate) => candidate.name === name)
-  if (!agentTool) return { refusal: appToolRefusal({ name, requiresApproval: false }, access) ?? `Unknown tool: ${name}` }
+  const currentName = solusToolCallName(name)
+  const agentTool = tools.find((candidate) => candidate.name === currentName)
+  if (!agentTool) return { refusal: appToolRefusal({ name: currentName, requiresApproval: false }, access) ?? `Unknown tool: ${name}` }
   return { agentTool, input: args ?? {} }
 }
 

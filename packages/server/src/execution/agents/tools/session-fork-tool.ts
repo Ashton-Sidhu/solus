@@ -17,7 +17,7 @@ export interface SessionForkHost {
 }
 
 const DESCRIPTION =
-  "fork: copy a session (default: this one) through point_id into a new session; no turn runs until send_session. merge_back: bring a fork's findings to its source; to this session they come back as the result."
+  "fork: copy a session (default: this one) through point_id into a new session; no turn runs until solus_session_send. merge_back: bring a fork's findings to its source; to this session they come back as the result."
 
 const fields = {
   action: z.enum(['fork', 'merge_back']),
@@ -33,12 +33,12 @@ function linkOf(meta: SessionMeta | null, record: Pick<SessionRecord, 'sessionId
 
 export async function runSessionFork(input: ForkInput, context: Pick<AgentToolContext, 'provider'> & { callerSessionId: string | undefined }): Promise<AgentToolResult> {
   const forkHost = getSessionController()?.fork
-  if (!forkHost) return { ok: false, text: 'fork_session is not available on this host.' }
+  if (!forkHost) return { ok: false, text: 'solus_session_fork is not available on this host.' }
   const sessionId = input.session_id ?? context.callerSessionId
-  if (!sessionId) return { ok: false, text: 'fork_session needs a session_id: this session has no id yet.' }
+  if (!sessionId) return { ok: false, text: 'solus_session_fork needs a session_id: this session has no id yet.' }
   if (input.action === 'merge_back' && input.point_id) return { ok: false, text: 'point_id is for fork only.' }
   const principal = workspaceToolAuthority()
-  if (!principal) return { ok: false, text: 'fork_session needs the person this session works for.' }
+  if (!principal) return { ok: false, text: 'solus_session_fork needs the person this session works for.' }
   const actor = actorFor(principal)
   const reads = forkHost.readsFor(actor.principal)
   try {
@@ -71,21 +71,21 @@ async function fork(
   const forked = await reads.sessionInfo(record.sessionId).catch(() => null)
   return {
     ok: true,
-    text: `Forked ${sessionLink(source)} into ${linkOf(forked, record)} (session id ${record.sessionId}). No turn runs yet. Use send_session with this session id to start work in it.`,
+    text: `Forked ${sessionLink(source)} into ${linkOf(forked, record)} (session id ${record.sessionId}). No turn runs yet. Use solus_session_send with this session id to start work in it.`,
   }
 }
 
 async function mergeBack(host: SessionForkHost, sessionId: string, actor: Actor, reads: SessionReads, callerSessionId: string | undefined): Promise<AgentToolResult> {
   const merge = await mergeBackPrompt(sessionId, reads)
   if (merge.target.runnerHostId) {
-    return { ok: false, text: `The fork source "${merge.target.title}" runs on another host. fork_session merges back on this host only.` }
+    return { ok: false, text: `The fork source "${merge.target.title}" runs on another host. solus_session_fork merges back on this host only.` }
   }
   if (merge.target.sessionId === callerSessionId) {
     return { ok: true, text: `This session is the fork source. The findings of the fork follow; use them in your work.\n\n${merge.prompt}` }
   }
   const orchestration = getSessionOrchestration()
-  if (!orchestration) return { ok: false, text: 'fork_session cannot send messages: no session orchestrator is wired.' }
-  if (!callerSessionId) return { ok: false, text: 'fork_session cannot send messages before this session has an id.' }
+  if (!orchestration) return { ok: false, text: 'solus_session_fork cannot send messages: no session orchestrator is wired.' }
+  if (!callerSessionId) return { ok: false, text: 'solus_session_fork cannot send messages before this session has an id.' }
   await assertToolMay('promptHeadlessSession', merge.target.sessionId)
   const sent = await orchestration.send(callerSessionId, merge.target.sessionId, { prompt: merge.prompt, delivery: 'queue', notify: false, waitMs: 0 })
   const target = await reads.sessionInfo(merge.target.sessionId).catch(() => null)
@@ -95,7 +95,7 @@ async function mergeBack(host: SessionForkHost, sessionId: string, actor: Actor,
 }
 
 export const forkSessionAgentTool: AgentTool<typeof fields> = {
-  name: 'fork_session',
+  name: 'solus_session_fork',
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,

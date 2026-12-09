@@ -1,4 +1,4 @@
-import type { ReviewView, RouteName, RouteRef } from '../../../contexts/workspace/routing/route-registry'
+import type { ReviewView, RouteName, RouteParams, RouteRef } from '../../../contexts/workspace/routing/route-registry'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 
 export interface SurfaceTitleSources {
@@ -8,6 +8,7 @@ export interface SurfaceTitleSources {
   planTitle(planId: string): string | undefined
   automationName(automationId: string): string | undefined
   appName(serverId: string | undefined, slugOrId: string): string | undefined
+  browserPage(serverId: string | undefined, browserPageId: string): { title: string; branch?: string } | undefined
 }
 
 const REVIEW_VIEW_LABELS = {
@@ -75,6 +76,19 @@ function subjectName(ref: RouteRef, sources: SurfaceTitleSources): string | unde
   }
 }
 
+function browserTabName(params: RouteParams['browser'], sources: SurfaceTitleSources): string {
+  if (!params.browserPageId) return 'New page'
+  return sources.browserPage(params.serverId, params.browserPageId)?.title || KIND_LABELS.browser
+}
+
 export function surfaceLabel(ref: RouteRef, sources: SurfaceTitleSources): string {
+  if (ref.name === 'browser') return browserTabName(ref.params, sources)
   return subjectName(ref, sources) || KIND_LABELS[ref.name]
+}
+
+export function surfaceTooltip(ref: RouteRef, sources: SurfaceTitleSources): string {
+  const label = surfaceLabel(ref, sources)
+  if (ref.name !== 'browser' || !ref.params.browserPageId) return label
+  const branch = sources.browserPage(ref.params.serverId, ref.params.browserPageId)?.branch
+  return branch ? `${label} · ${branch}` : label
 }

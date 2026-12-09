@@ -51,12 +51,12 @@ async function nearbyHosts(): Promise<{ name: string; hostId: string; url: strin
 }
 
 function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: ListedRemoteHost['source'] | null; isThisHost: boolean }, isSignedIn: boolean): string[] {
-  const actions = ['check_host']
-  if (!row.isThisHost) actions.push('update_host release')
-  if (row.source && row.source !== 'account') actions.push('remove_host')
+  const actions = ['solus_host_check']
+  if (!row.isThisHost) actions.push('solus_host_update release')
+  if (row.source && row.source !== 'account') actions.push('solus_host_remove')
   if (!isSignedIn) return actions
-  if (row.kind === 'cloud' && row.hasManagedCompute && !row.isThisHost) actions.push('start_host', 'stop_host', 'restart_host', 'update_host packages setup_script')
-  if (row.kind === 'cloud' && !row.isThisHost) actions.push('delete_host')
+  if (row.kind === 'cloud' && row.hasManagedCompute && !row.isThisHost) actions.push('solus_host_start', 'solus_host_stop', 'solus_host_restart', 'solus_host_update packages setup_script')
+  if (row.kind === 'cloud' && !row.isThisHost) actions.push('solus_host_delete')
   return actions
 }
 
@@ -105,7 +105,7 @@ async function remoteMachine(row: ListedRemoteHost, caller: ReachCaller): Promis
 }
 
 async function thisMachine(context: AgentToolContext): Promise<HostMachine | null> {
-  const person = personCall('list_hosts', context)
+  const person = personCall('solus_host_list', context)
   if ('error' in person) return null
   return machineOf({ capabilities: () => person.call('serverGetCapabilities'), resources: () => person.call('hostResources') })
 }
@@ -126,8 +126,8 @@ function toolReachCaller(context: AgentToolContext): ReachCaller | null {
 }
 
 export const listHostsAgentTool: AgentTool<Record<string, never>> = {
-  name: 'list_hosts',
-  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name, kind, organizations, state, connection status, machine (for an online host: OS, Solus version, headless, agent CLIs, CPU count, memory, and disk; null when it does not answer), and the actions that apply to each (not-paired: use add_host). Also this host with its machine, your organizations, the sizes of a new cloud machine, and, for the local owner, nearby: Solus hosts on the LAN or tailnet here that are not added (use add_host url). Use an id or name as host in the other host tools, list_agent_targets, or start_sessions. No credentials are returned.',
+  name: 'solus_host_list',
+  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name, kind, organizations, state, connection status, machine (for an online host: OS, Solus version, headless, agent CLIs, CPU count, memory, and disk; null when it does not answer), and the actions that apply to each (not-paired: use solus_host_add). Also this host with its machine, your organizations, the sizes of a new cloud machine, and, for the local owner, nearby: Solus hosts on the LAN or tailnet here that are not added (use solus_host_add url). Use an id or name as host in the other host tools, list_agent_targets, or solus_session_start. No credentials are returned.',
   inputFields: {},
   requiresApproval: false,
   async execute(_input, context) {
@@ -168,9 +168,9 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const self = getHostId()
     const catalog = directory?.managedHostCatalog
     const known = new Set(hosts.map((row) => row.id))
-    const nearby = found?.filter((server) => !known.has(server.hostId)).map((server) => ({ ...server, actions: ['add_host url'] }))
+    const nearby = found?.filter((server) => !known.has(server.hostId)).map((server) => ({ ...server, actions: ['solus_host_add url'] }))
     return answered({
-      thisHost: { id: self, machine: ownMachine, actions: ['check_host'], note: 'This host never stops, restarts, updates, or deletes itself.' },
+      thisHost: { id: self, machine: ownMachine, actions: ['solus_host_check'], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
       ...(nearby ? { nearby } : {}),
       ...(directory ? {
@@ -233,7 +233,7 @@ async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, co
 }
 
 export const updateHostAgentTool: AgentTool<typeof updateFields> = {
-  name: 'update_host',
+  name: 'solus_host_update',
   description: 'Update a host. release: true installs the newest Solus release, on any host. packages and setup_script change the stored setup of a cloud machine that Solus runs; with none of them on such a machine, a card shows the current setup so the person can edit it. Each change restarts the host. Never this host.',
   inputFields: updateFields,
   requiresApproval: false,
@@ -256,18 +256,18 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
 }
 
 const checkFields = {
-  host: z.string().max(200).optional().describe('The host: its id or exact name from list_hosts. This host when absent.'),
+  host: z.string().max(200).optional().describe('The host: its id or exact name from solus_host_list. This host when absent.'),
 }
 
 export const checkHostAgentTool: AgentTool<typeof checkFields> = {
-  name: 'check_host',
+  name: 'solus_host_check',
   description: 'Check the health of a host: its self test (can people and other hosts reach it) and its CPU, memory, and disk space now. This host when host is absent.',
   inputFields: checkFields,
   requiresApproval: false,
   async execute(input, context) {
     const named = input.host?.trim()
     if (!named || namesThisHost(named)) {
-      return asPerson('check_host', context, async (call) => {
+      return asPerson('solus_host_check', context, async (call) => {
         const [selfTest, resources] = await Promise.all([call('hostSelfTest'), call('hostResources')])
         return answered({ host: 'this host', selfTest, resources })
       })

@@ -80,7 +80,7 @@ export class CloudSessions {
     const hostIds = this.deps.hostIds()
     const fallbackHostId = hostIds.find((hostId) => this.deps.isReady(hostId)) ?? hostIds[0]
     for (const record of this.records.values()) {
-      if (isListedByHost(record.sessionId)) continue
+      if (record.parentSessionId || isListedByHost(record.sessionId)) continue
       const ranOnHostId = record.lastRunHostId ?? record.runnerHostId
       const lastRunHostId = ranOnHostId ? this.deps.savedHostFor(ranOnHostId) : null
       if (lastRunHostId && this.deps.isReady(lastRunHostId)) continue
@@ -191,6 +191,7 @@ export class CloudSessions {
     const isSameCard = record !== undefined && record.title === item.title && record.provider === item.provider
       && record.model === item.model && record.projectRemote === item.repositoryKey
       && record.branch === item.branch && record.lastActivityAt === item.lastActivityAt
+      && record.parentSessionId === item.parentSessionId
     if (isSameCard) writeFacts(record, item)
     else this.records.set(item.sessionId, cloudRecord(item))
   }
@@ -224,7 +225,7 @@ function cloudRecord(item: CloudEntry): CloudSessionRecord {
     status: 'idle',
     model: item.model,
     reasoningEffort: null,
-    parentSessionId: null,
+    parentSessionId: item.parentSessionId,
     rootSessionId: null,
     createdAt: item.lastActivityAt,
     lastActivityAt: item.lastActivityAt,

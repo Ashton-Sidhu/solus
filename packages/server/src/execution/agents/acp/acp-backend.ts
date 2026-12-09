@@ -424,7 +424,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     if (request.prompt.trimStart().startsWith('/')) return request.prompt
     const codebase = codebaseBlock(request.codebase, {
       attachFolder: hasTools && request.tools.some(({ name }) => name === 'attach_folder'),
-      startSessions: hasTools && request.tools.some(({ name }) => name === 'start_sessions'),
+      startSessions: hasTools && request.tools.some(({ name }) => name === 'solus_session_start'),
     })
     const newIntegrations = (request.integrationInstructions ?? []).filter((entry) => !live.announcedIntegrations.has(entry.slug))
     for (const entry of newIntegrations) live.announcedIntegrations.add(entry.slug)

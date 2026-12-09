@@ -16,14 +16,14 @@ export function setWorktreeMover(mover: WorktreeMover, sessionActor: (sessionId:
 }
 
 const MOVE_CHECKOUT_DESC = [
-  'Say where THIS session works next: a checkout of its repository, and the branch that checkout must be on. Solus works out the Git steps and binds the session there, so the diff, Git status, changed files, and branch follow. Use this, not `git worktree add`, `git switch` in another checkout, `cd`, or EnterWorktree, to start isolated work in a worktree or to leave one. Get the paths and branches from `checkout_status` first.',
+  'Say where THIS session works next: a checkout of its repository, and the branch that checkout must be on. Solus works out the Git steps and binds the session there, so the diff, Git status, changed files, and branch follow. Use this, not `git worktree add`, `git switch` in another checkout, `cd`, or EnterWorktree, to start isolated work in a worktree or to leave one. Get the paths and branches from `solus_checkout_status` first.',
   'Call last in your turn. Your process stays in the old folder until the turn ends; the next turn starts in the new one with the conversation kept. Put the work that remains in `continue_with`: it starts that turn. Leave it out only when you must stop for the user\'s input; then the session waits for the next message.',
   'Git steps that change a checkout run when the turn ends, and the result lists them. A checkout they change must have no uncommitted changes, and no other session can work in it. A branch checked out in the worktree you leave is freed only with `remove_worktree`.',
-  'From a chat: pass the folder of a project as `checkout`, with no `branch`. When the turn ends, the chat becomes a session of that project and the conversation continues there. Decide from the conversation if the person wants to continue in that project, for example one that you made with `create_project`.',
+  'From a chat: pass the folder of a project as `checkout`, with no `branch`. When the turn ends, the chat becomes a session of that project and the conversation continues there. Decide from the conversation if the person wants to continue in that project, for example one that you made with `solus_project_create`.',
 ].join('\n\n')
 
 const moveCheckoutFields = {
-  checkout: z.string().min(1).describe('The checkout to work in: its path as checkout_status lists it (the project folder or a worktree), or "new_worktree" to make a new worktree. From a chat: the folder of a project.'),
+  checkout: z.string().min(1).describe('The checkout to work in: its path as solus_checkout_status lists it (the project folder or a worktree), or "new_worktree" to make a new worktree. From a chat: the folder of a project.'),
   branch: z.string().min(1).optional().describe('The branch that checkout must be on: an existing branch, or a new one to make. Required for an existing checkout; pass the branch it is on to keep it. Optional only for "new_worktree": omitted, the naming settings name a new branch. Omit it when a chat moves into a project folder.'),
   base_branch: z.string().min(1).optional().describe('Only for a branch that does not exist yet: the branch it starts from. Default: the target branch.'),
   remove_worktree: z.boolean().optional().describe('Remove the worktree you leave when the turn ends. Its branch and commits stay. Default false.'),
@@ -33,7 +33,7 @@ const moveCheckoutFields = {
 const moveCheckoutInput = z.object(moveCheckoutFields).strict()
 
 export const moveCheckoutAgentTool: AgentTool = {
-  name: 'move_checkout',
+  name: 'solus_checkout_move',
   description: MOVE_CHECKOUT_DESC,
   inputFields: moveCheckoutFields,
   requiresApproval: false,
@@ -42,7 +42,7 @@ export const moveCheckoutAgentTool: AgentTool = {
     if (!parsed.success) return { ok: false, text: z.prettifyError(parsed.error) }
     const input = parsed.data
     const sessionId = context.sessionId()
-    if (!sessionId) return { ok: false, text: 'move_checkout needs a Solus session. A sub-agent cannot move its parent session.' }
+    if (!sessionId) return { ok: false, text: 'solus_checkout_move needs a Solus session. A sub-agent cannot move its parent session.' }
     if (!worktreeMover) return { ok: false, text: 'Checkout moves are not available on this host.' }
     const result = await worktreeMover.moveForAgent({
       sessionId,
@@ -74,7 +74,7 @@ function moveResultText(result: AgentMoveResult, continues: boolean): string {
 }
 
 const CHECKOUT_STATUS_DESC = [
-  'Report where Solus binds THIS session and every checkout of its repository: the project folder first, then each worktree, with its branch, uncommitted changes, and the other sessions that work there. Check before `move_checkout`.',
+  'Report where Solus binds THIS session and every checkout of its repository: the project folder first, then each worktree, with its branch, uncommitted changes, and the other sessions that work there. Check before `solus_checkout_move`.',
   'Pass `branches` to also list branches, each with the checkout that holds it. The list does not fetch unless `refresh` is true.',
 ].join('\n\n')
 
@@ -91,7 +91,7 @@ const checkoutStatusFields = {
 const checkoutStatusInput = z.object(checkoutStatusFields)
 
 export const checkoutStatusAgentTool: AgentTool = {
-  name: 'checkout_status',
+  name: 'solus_checkout_status',
   description: CHECKOUT_STATUS_DESC,
   inputFields: checkoutStatusFields,
   requiresApproval: false,
@@ -99,7 +99,7 @@ export const checkoutStatusAgentTool: AgentTool = {
     const parsed = checkoutStatusInput.safeParse(rawInput)
     if (!parsed.success) return { ok: false, text: z.prettifyError(parsed.error) }
     const sessionId = context.sessionId()
-    if (!sessionId) return { ok: false, text: 'checkout_status needs a Solus session.' }
+    if (!sessionId) return { ok: false, text: 'solus_checkout_status needs a Solus session.' }
     if (!worktreeMover) return { ok: false, text: 'Checkout status is not available on this host.' }
     const status = await worktreeMover.status(sessionId, resolveHomePath(context.cwd))
     if (!status) return { ok: true, text: 'This session is not in a git repository.' }

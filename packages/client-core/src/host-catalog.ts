@@ -152,6 +152,11 @@ export class HostCatalog {
     return this.cloudIds
   }
 
+  localServerOf(hostId: string): string | null {
+    for (const host of this.pageHosts.values()) if (host.local && host.hostId === hostId) return host.id
+    return null
+  }
+
   workspaces(): readonly KnownWorkspace[] {
     return this.directory?.workspaces ?? []
   }

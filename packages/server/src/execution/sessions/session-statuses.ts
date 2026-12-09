@@ -21,7 +21,7 @@ function pendingQuestionFact(sessionId: string): { hasPendingQuestion?: true } {
   return asyncQuestionStore.hasPending(sessionId) ? { hasPendingQuestion: true } : {}
 }
 
-type WaitFacts = Pick<HostEventMap['session.statusChanged'], 'hasPendingQuestion' | 'awaitingApproval' | 'delegatedRequest'>
+type WaitFacts = Pick<HostEventMap['session.statusChanged'], 'hasPendingQuestion' | 'needsUserAction' | 'awaitingApproval' | 'delegatedRequest'>
 
 function newestPendingRequest(events: NormalizedEvent[]): Extract<NormalizedEvent, { type: 'permission_request' | 'question_request' }> | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -39,6 +39,7 @@ export class SessionStatuses {
   recordStatusWritten = new Map<string, SessionRecordStatus>()
   private hadActiveWork = false
   private readonly approvalWaits = new Set<string>()
+  private readonly userActionAttention = new Set<string>()
   runWatchdogTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly rt: SessionRuntime) {
@@ -191,12 +192,14 @@ export class SessionStatuses {
         ? 'permission'
         : null
 
+    const hadUserAction = this.userActionAttention.delete(sessionId)
     if (!pending && (newStatus === 'running' || newStatus === 'completed' || newStatus === 'background' || newStatus === 'idle')) {
+      const projectKey = session?.gitContext?.repoRoot
+        ?? session?.runInput?.projectPath
+        ?? session?.runInput?.workingDirectory
+      if (this.setUserActionAttention(agentSessionId, sessionId, projectKey)) return
       const asyncQuestion = asyncQuestionStore.pendingQuestions(sessionId).at(-1)
       if (asyncQuestion) {
-        const projectKey = session?.gitContext?.repoRoot
-          ?? session?.runInput?.projectPath
-          ?? session?.runInput?.workingDirectory
         this.rt.attention.set({
           sessionId: agentSessionId,
           kind: 'question',
@@ -208,7 +211,10 @@ export class SessionStatuses {
     }
 
     const action = attentionActionForStatus(newStatus, pending)
-    if (action.type === 'ignore') return
+    if (action.type === 'ignore') {
+      if (hadUserAction) this.rt.attention.resolve(agentSessionId)
+      return
+    }
     if (action.type === 'resolve') {
       this.rt.attention.resolve(agentSessionId)
       return
@@ -233,10 +239,30 @@ export class SessionStatuses {
     })
   }
 
+  private setUserActionAttention(agentSessionId: string, sessionId: string, projectKey: string | undefined): boolean {
+    const task = this.rt.backgroundTasks.userAction(sessionId)
+    if (!task) return false
+    const description = task.description?.trim()
+    this.userActionAttention.add(sessionId)
+    this.rt.attention.set({
+      sessionId: agentSessionId,
+      kind: 'question',
+      summary: description ? `Action needed: ${description.length > 120 ? `${cutText(description, 117)}…` : description}` : 'Action needed',
+      projectKey,
+    })
+    return true
+  }
+
   questionsChanged(agentSessionId: string, sessionId: string): void {
     const status = this.rt.activeSessions.get(sessionId)?.status ?? 'completed'
     this.syncAttention(agentSessionId, sessionId, status)
     this.rt.emit('session-question', { sessionId, agentSessionId, status, at: Date.now(), ...this.waitFacts(sessionId) })
+  }
+
+  userActionChanged(sessionId: string): void {
+    const session = this.rt.activeSessions.get(sessionId)
+    if (session?.agentSessionId) this.syncAttention(session.agentSessionId, sessionId, session.status)
+    this.delegatedRequestChanged(sessionId)
   }
 
   delegatedRequestChanged(sessionId: string): void {
@@ -247,6 +273,7 @@ export class SessionStatuses {
 
   private waitFacts(sessionId: string): WaitFacts {
     const facts: WaitFacts = pendingQuestionFact(sessionId)
+    if (this.rt.backgroundTasks.userAction(sessionId)) facts.needsUserAction = true
     if (this.approvalWaits.has(sessionId)) facts.awaitingApproval = true
     const delegatedRequest = this.rt.orchestration?.delegatedRequestOf(sessionId)
     if (delegatedRequest) facts.delegatedRequest = delegatedRequest

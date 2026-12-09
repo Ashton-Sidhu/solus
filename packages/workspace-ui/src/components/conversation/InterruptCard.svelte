@@ -6,10 +6,13 @@
     Server as HostIcon,
     TriangleAlert as WarningIcon,
   } from '@lucide/svelte'
+  import ProviderMark from '../ui/ProviderMark.svelte'
+  import type { ProviderMarkId } from '../insights/lib/provider'
 
   interface Props {
     type: 'permission' | 'question' | 'host'
     title: string
+    mark?: ProviderMarkId
     tone?: 'neutral' | 'destructive'
     blocking?: boolean
     testId: string
@@ -18,7 +21,7 @@
     footer: Snippet
   }
 
-  let { type, title, tone = 'neutral', blocking = true, testId, rail, children, footer }: Props = $props()
+  let { type, title, mark = null, tone = 'neutral', blocking = true, testId, rail, children, footer }: Props = $props()
 </script>
 
 <div class="py-1 animate-msg-in-side">
@@ -29,10 +32,11 @@
     data-testid={testId}
   >
     <div class="interrupt-eyebrow px-4.5 pt-3.5">
-      <span class="interrupt-eyebrow-glyph">
+      <span class="interrupt-eyebrow-glyph" class:has-mark={!!mark && tone !== 'destructive' && type === 'question'}>
         {#if tone === 'destructive'}<WarningIcon size={13} strokeWidth={2.4} />
         {:else if type === 'permission'}<PermissionIcon size={13} strokeWidth={2.4} />
         {:else if type === 'host'}<HostIcon size={13} strokeWidth={2.4} />
+        {:else if mark}<ProviderMark {mark} size={13} transparent />
         {:else}<QuestionIcon size={13} strokeWidth={2.4} />{/if}
       </span>
       <span class="interrupt-eyebrow-title min-w-0 truncate">{title}</span>
@@ -89,6 +93,9 @@
     border-radius: 0.375rem;
     background: var(--solus-accent-soft);
     color: var(--solus-accent);
+  }
+  .interrupt-eyebrow-glyph.has-mark {
+    background: transparent;
   }
   .interrupt-eyebrow-title {
     font-weight: 500;

@@ -48,6 +48,25 @@ notify, and the row stays while the work runs.
 - A Codex command holds by default. `background_wait` with `waiting: false`
   lets it run without holding.
 
+## A wait that needs the user
+
+Some work ends only after the user acts outside the session, such as a CLI
+sign-in that waits for them to open a link. A Claude agent marks such a wait
+with `background_wait` and `needs_user_action: true`. Other providers refuse the
+flag and mark nothing.
+
+- The task still holds, and the agent still wakes when the task ends.
+- The session gets the wait fact `needsUserAction` in `session.statusChanged`
+  and in its `SessionExecution`. The clients show it as Input (`awaiting`), the
+  same as an open question.
+- The host sets the attention entry `question` ("Action needed: …"), so the
+  normal alerts go out. An open permission or plan request comes first.
+- A sender of an open exchange to the session gets `delegatedRequest:
+  'question'`, also across hosts.
+- Each mark replaces the last one. `waiting: false`, a mark without the flag,
+  or the end of the task clears it. Marks live only in host memory, so a host
+  restart clears them too.
+
 ## Stop
 
 The row's Stop calls `stopBackgroundTasks`. It asks the backend of each thread

@@ -68,14 +68,14 @@ export function alignRunProvider(
   fallbackProvider: AgentId | null,
 ): RunConfig {
   const provider =
-    knownProviderForModel(run.modelConfig.modelId) ?? run.provider ?? fallbackProvider
+    knownProviderForModel(run.modelConfig.modelId, [run.provider, fallbackProvider]) ?? run.provider ?? fallbackProvider
   return provider && run.provider !== provider ? { ...run, provider } : run
 }
 
-function knownProviderForModel(modelId: string | null): AgentId | null {
+function knownProviderForModel(modelId: string | null, preferred: (AgentId | null | undefined)[]): AgentId | null {
   if (!modelId) return null
   const matches = AGENT_IDS.filter((provider) => MODEL_PROFILES[provider]?.[modelId])
-  return matches.length === 1 ? matches[0] : null
+  return preferred.find((provider): provider is AgentId => !!provider && matches.includes(provider)) ?? matches[0] ?? null
 }
 
 function modelDefaultEffort(run: RunConfig): RunConfig['modelConfig']['reasoningEffort'] | null {

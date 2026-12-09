@@ -87,7 +87,7 @@ export interface SessionController {
   loadPlanContent(provider: AgentId, sessionId: string, projectPath: string, planToolUseId: string): Promise<string | null>
   listPlans(provider: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]>
   invalidatePlanCaches(sessionId: string): void
-  awaitBackgroundTasks?(sessionId: string, taskIds: readonly string[], waiting: boolean): AwaitedTasksResult | null
+  awaitBackgroundTasks?(sessionId: string, taskIds: readonly string[], waiting: boolean, needsUserAction: boolean): AwaitedTasksResult | null
   fork?: SessionForkHost
   providerUsage?: ProviderUsageReaders
   renameSession?(callerSessionId: string, sessionId: string, title: string): Promise<void>
@@ -128,7 +128,7 @@ function senderOf(deps: SessionToolDeps): string | undefined {
 
 export function clientReadNote(readsItself: boolean, exchangeId: string, waited: OrchestrationItem | null | undefined): string {
   if (!readsItself || waited?.type === 'report') return ''
-  return ` read_session_exchange with exchange_id=${exchangeId} reads its result, and read_session reads the session.`
+  return ` read_session_exchange with exchange_id=${exchangeId} reads its result, and solus_session_read reads the session.`
 }
 
 export interface SessionToolDeps {
@@ -161,7 +161,7 @@ export const ATTACHMENTS_FIELD = z
   .describe(`Up to ${MAX_SESSION_TOOL_ATTACHMENTS} files on this host, 10 MB each, as absolute or cwd-relative paths. Copied now to the target host. PNG, JPEG, GIF and WebP arrive as images; other files arrive as readable paths.`)
 
 const listAgentTargetsFields = {
-  host: HOST_FIELD.describe('Optional. List what another of your hosts offers, by its id or name, with its projects to use as start_sessions cwd. Omit for this host.'),
+  host: HOST_FIELD.describe('Optional. List what another of your hosts offers, by its id or name, with its projects to use as solus_session_start cwd. Omit for this host.'),
 }
 
 const MAX_READ_ITEMS = 100
@@ -173,7 +173,7 @@ const readSessionFields = {
   after_position: z.number().int().min(0).optional().describe('Read after this position; pass nextPosition to read on.'),
   limit: z.number().int().min(1).optional().describe(`Default 50, at most ${MAX_READ_ITEMS}.`),
   max_chars_per_item: z.number().int().min(1).optional().describe(`Default 20000, at most ${MAX_ITEM_CHARS}.`),
-  item_id: z.string().optional().describe('Read one item, such as a search_sessions hit.'),
+  item_id: z.string().optional().describe('Read one item, such as a solus_session_search hit.'),
   text_offset: z.number().int().min(0).optional().describe('With item_id: pass nextTextOffset to read the rest of a cut item.'),
 }
 
@@ -217,13 +217,13 @@ const stopSessionFields = {
 }
 
 const LIST_AGENT_TARGETS_DESC =
-  'List the agent providers and models currently configured on this Solus host for Solus sessions and delegated agents, including runtime availability and supported reasoning levels. Superseded model generations are left out (`legacyModelsOmitted` counts them); start_sessions still accepts their ids. This catalog does not establish native subagent model support; consult the built-in tool schema for that. With `host`, list what that host offers instead, and the projects on that host.'
+  'List the agent providers and models currently configured on this Solus host for Solus sessions and delegated agents, including runtime availability and supported reasoning levels. Superseded model generations are left out (`legacyModelsOmitted` counts them); solus_session_start still accepts their ids. This catalog does not establish native subagent model support; consult the built-in tool schema for that. With `host`, list what that host offers instead, and the projects on that host.'
 const SEARCH_SESSIONS_DESC =
-  "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `read_session` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
+  "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `solus_session_read` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
 const READ_SESSION_DESC =
   "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a start_sessions report. Cannot target your own session."
+  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a solus_session_start report. Cannot target your own session."
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -301,11 +301,11 @@ function searchWindow(afterArg: string, beforeArg: string): SearchWindow | { err
     return endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(value) ? base + 86_399_999 : base
   }
   const sinceTs = afterArg ? parseBound(afterArg, false) : undefined
-  if (sinceTs === null) return { error: `search_sessions: could not parse after="${afterArg}". Use an ISO date like 2026-06-01 or 2026-06-01T09:00:00Z.` }
+  if (sinceTs === null) return { error: `solus_session_search: could not parse after="${afterArg}". Use an ISO date like 2026-06-01 or 2026-06-01T09:00:00Z.` }
   const untilTs = beforeArg ? parseBound(beforeArg, true) : undefined
-  if (untilTs === null) return { error: `search_sessions: could not parse before="${beforeArg}". Use an ISO date like 2026-06-30 or 2026-06-30T23:59:59Z.` }
+  if (untilTs === null) return { error: `solus_session_search: could not parse before="${beforeArg}". Use an ISO date like 2026-06-30 or 2026-06-30T23:59:59Z.` }
   if (sinceTs !== undefined && untilTs !== undefined && sinceTs > untilTs) {
-    return { error: `search_sessions: after (${afterArg}) is later than before (${beforeArg}) — no messages can match.` }
+    return { error: `solus_session_search: after (${afterArg}) is later than before (${beforeArg}) — no messages can match.` }
   }
   if (sinceTs !== undefined || untilTs !== undefined) return { sinceTs, untilTs, rangeNote: '' }
   const now = Date.now()
@@ -442,7 +442,7 @@ async function remoteProjects(remote: RemoteHost): Promise<{ name: string; path:
 }
 
 async function readSessionTool(args: z.infer<z.ZodObject<typeof readSessionFields>>, deps: SessionToolDeps): Promise<SessionToolResult> {
-  if (!sessionController) return { ok: false, text: 'read_session is unavailable — no session controller is wired.' }
+  if (!sessionController) return { ok: false, text: 'solus_session_read is unavailable — no session controller is wired.' }
   const controller = sessionController
   const request: TimelineRequest = {
     view: args.view ?? 'messages',
@@ -520,7 +520,7 @@ async function findOffHost(sessionId: string, caller: ReachCaller | null): Promi
 
 async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSessionsFields>>): Promise<SessionToolResult> {
   const query = args.query.trim()
-  if (!query) return { ok: false, text: 'search_sessions requires a non-empty query.' }
+  if (!query) return { ok: false, text: 'solus_session_search requires a non-empty query.' }
 
   const role = args.role
   const window = searchWindow(args.after?.trim() ?? '', args.before?.trim() ?? '')
@@ -561,19 +561,19 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
     const item = target ? `\nitem id: ${messageItemId(target.role, target.messageId, target.timestamp)}` : ''
     return `${sessionLink(session)}\nproject: ${project} (${session.projectRoot ?? session.cwd})\nprovider: ${session.provider}\nsession id: ${session.sessionId}${item}\ntimestamp: ${new Date(ts).toISOString()}\nsnippet: ${snippet ? truncate(plainSnippet(snippet), 500) : '(matched by its name)'}`
   })
-  const nextStep = '→ To read a passage, call read_session with its session id and item_id. Its position tells you where to page from: after_position reads what follows it.'
+  const nextStep = '→ To read a passage, call solus_session_read with its session id and item_id. Its position tells you where to page from: after_position reads what follows it.'
   return { ok: true, text: `${scopeNote}${rangeNote}Search results:\n\n${lines.join('\n\n')}\n\n${nextStep}` }
 }
 
 async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionFields>>, deps: SessionToolDeps): Promise<SessionToolResult> {
-  if (!sessionOrchestration) return { ok: false, text: 'send_session is unavailable — no session orchestrator is wired.' }
+  if (!sessionOrchestration) return { ok: false, text: 'solus_session_send is unavailable — no session orchestrator is wired.' }
   const sessionId = args.session_id.trim()
   const callerSessionId = deps.ctx?.sessionId
   const sender = senderOf(deps)
-  if (!sender) return { ok: false, text: 'send_session is unavailable before the calling session is initialized.' }
+  if (!sender) return { ok: false, text: 'solus_session_send is unavailable before the calling session is initialized.' }
   if (sessionId === callerSessionId) return { ok: false, text: 'Cannot message your own session.' }
   const message = args.message
-  if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'send_session requires a non-empty message.' }
+  if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
   const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
   const order = sendOrderFor(args, reportsBack)
@@ -686,7 +686,7 @@ function holdNote(hold: RateLimitHold | undefined): string {
   if (!hold) return ''
   const until = hold.resetsAt ? `until ${new Date(hold.resetsAt).toISOString()}` : 'until the limit resets (no reset time known)'
   const limit = hold.limitType ? ` (${hold.limitType})` : ''
-  return ` A rate limit${limit} holds it ${until}. If the user says the limit is reset, call send_session with release_rate_limit=true and an empty message: this message is already queued.`
+  return ` A rate limit${limit} holds it ${until}. If the user says the limit is reset, call solus_session_send with release_rate_limit=true and an empty message: this message is already queued.`
 }
 
 type SendRecipient =
@@ -720,7 +720,7 @@ export async function attachTo(order: { attachments?: string[] }, paths: string[
 }
 
 const readExchangeFields = {
-  exchange_id: z.string().min(1).describe('The exchange id returned by start_sessions or send_session.'),
+  exchange_id: z.string().min(1).describe('The exchange id returned by solus_session_start or solus_session_send.'),
   reply_offset: z.number().int().nonnegative().optional().describe('Read the full saved reply in bounded pages. Start at 0, then use the returned next_reply_offset until it is null. Offsets count UTF-16 code units.'),
 }
 
@@ -745,7 +745,7 @@ async function readExchangeTool(args: z.infer<z.ZodObject<typeof readExchangeFie
 }
 
 async function stopSessionTool(args: z.infer<z.ZodObject<typeof stopSessionFields>>, deps: SessionToolDeps): Promise<SessionToolResult> {
-  if (!sessionOrchestration) return { ok: false, text: 'stop_session is unavailable — no session orchestrator is wired.' }
+  if (!sessionOrchestration) return { ok: false, text: 'solus_session_stop is unavailable — no session orchestrator is wired.' }
   const sessionId = args.session_id.trim()
   if (sessionId === deps.ctx?.sessionId) return { ok: false, text: 'Cannot stop your own session.' }
   const sender = senderOf(deps)
@@ -765,14 +765,14 @@ async function stopSessionTool(args: z.infer<z.ZodObject<typeof stopSessionField
 }
 
 const SESSION_TOOL_HANDLERS = new Map<string, SessionToolHandler>([
-  ['list_hosts', validatedSessionTool(z.object({}), listHostsTool, () => 'list_hosts takes no arguments.')],
+  ['solus_host_list', validatedSessionTool(z.object({}), listHostsTool, () => 'solus_host_list takes no arguments.')],
   ['list_agent_targets', validatedSessionTool(z.object(listAgentTargetsFields), listAgentTargetsTool, () => 'list_agent_targets received invalid arguments.')],
-  ['read_session', validatedSessionTool(z.object(readSessionFields), readSessionTool,
-    (error) => `read_session received invalid arguments: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)],
+  ['solus_session_read', validatedSessionTool(z.object(readSessionFields), readSessionTool,
+    (error) => `solus_session_read received invalid arguments: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)],
   ['read_session_exchange', validatedSessionTool(z.object(readExchangeFields), readExchangeTool, () => 'read_session_exchange requires exchange_id and an initialized calling session.')],
-  ['search_sessions', validatedSessionTool(z.object(searchSessionsFields), searchSessionsTool, () => 'search_sessions requires a non-empty query.')],
-  ['send_session', validatedSessionTool(z.object(sendSessionFields).strict(), sendSessionTool, () => 'send_session received invalid arguments.')],
-  ['stop_session', validatedSessionTool(z.object(stopSessionFields), stopSessionTool, () => 'stop_session requires session_id.')],
+  ['solus_session_search', validatedSessionTool(z.object(searchSessionsFields), searchSessionsTool, () => 'solus_session_search requires a non-empty query.')],
+  ['solus_session_send', validatedSessionTool(z.object(sendSessionFields).strict(), sendSessionTool, () => 'solus_session_send received invalid arguments.')],
+  ['solus_session_stop', validatedSessionTool(z.object(stopSessionFields), stopSessionTool, () => 'solus_session_stop requires session_id.')],
 ])
 
 function sessionAgentTool(
@@ -797,10 +797,10 @@ function sessionAgentTool(
   }
 }
 
-export const searchSessionsAgentTool = sessionAgentTool('search_sessions', SEARCH_SESSIONS_DESC, searchSessionsFields, false)
+export const searchSessionsAgentTool = sessionAgentTool('solus_session_search', SEARCH_SESSIONS_DESC, searchSessionsFields, false)
 export const listAgentTargetsAgentTool = sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false)
 export const readSessionExchangeAgentTool = sessionAgentTool('read_session_exchange', 'Read the stored state and result of a message this session (or this app) sent. Use when a result is needed mid-turn, or after a timeout or restart. This read does not consume or cancel a pending report. A completed provider turn can still be waiting_for_children; settled is the final exchange result.', readExchangeFields, false)
-export const readSessionAgentTool = sessionAgentTool('read_session', READ_SESSION_DESC, readSessionFields, false)
+export const readSessionAgentTool = sessionAgentTool('solus_session_read', READ_SESSION_DESC, readSessionFields, false)
 
-export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('send_session', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
-export const stopSessionAgentTool = sessionAgentTool('stop_session', STOP_SESSION_DESC, stopSessionFields, false)
+export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('solus_session_send', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
+export const stopSessionAgentTool = sessionAgentTool('solus_session_stop', STOP_SESSION_DESC, stopSessionFields, false)

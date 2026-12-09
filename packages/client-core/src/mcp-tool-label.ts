@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { solusAgentToolName } from '@solus/contracts/agent-tools'
 
 export function mcpToolLabel(name: string): string | null {
   const rest = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name.startsWith('mcp__') ? name.slice('mcp__'.length) : null
@@ -8,7 +9,7 @@ export function mcpToolLabel(name: string): string | null {
   return `${rest.slice(0, split)} · ${rest.slice(split + 2)}`
 }
 
-const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'add_mcp_server', 'read_mcp_servers', 'update_mcp_server'])
+const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'solus_mcp_server_add', 'solus_mcp_servers_read', 'solus_mcp_server_update'])
 
 const integrationInputSchema = z.object({
   server: z.string().optional(),
@@ -59,7 +60,7 @@ function integrationInput(input: string | null | undefined): z.infer<typeof inte
 }
 
 export function integrationAgentToolLabel(name: string, input?: string | null): string | null {
-  const bare = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name
+  const bare = solusAgentToolName(name) ?? (name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name)
   if (!INTEGRATION_AGENT_TOOLS.has(bare)) return null
   const { server, uri, watching, service, custom, name: serverName } = integrationInput(input)
   const onServer = (action: string) => (server ? `${server} · ${action}` : action[0].toUpperCase() + action.slice(1))
@@ -70,11 +71,11 @@ export function integrationAgentToolLabel(name: string, input?: string | null): 
       return onServer(uri ? `read ${uri}` : 'read resource')
     case 'watch_integration_resource':
       return onServer(`${watching === false ? 'stop watching' : 'watch'} ${uri ?? 'resource'}`)
-    case 'add_mcp_server':
+    case 'solus_mcp_server_add':
       return `Add ${serverName ?? 'an MCP server'} for every agent`
-    case 'read_mcp_servers':
+    case 'solus_mcp_servers_read':
       return readServersLabel(input)
-    case 'update_mcp_server':
+    case 'solus_mcp_server_update':
       return updateServerLabel(input)
     default:
       return service ? `Connect ${service}` : custom ? 'Connect a server' : 'Connect a service'

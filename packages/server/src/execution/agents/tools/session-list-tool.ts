@@ -10,7 +10,7 @@ import { findSession, getSessionController, sessionLink } from './session-tools'
 const MAX_LIST = 50
 
 const DESCRIPTION =
-  "List the user's sessions, newest activity first: this session's project, all_projects, or the sessions parent_session_id started. Page with cursor. search_sessions finds a session by its words. Name a session by its link."
+  "List the user's sessions, newest activity first: this session's project, all_projects, or the sessions parent_session_id started. Page with cursor. solus_session_search finds a session by its words. Name a session by its link."
 
 const fields = {
   project: z.string().optional().describe('A project path. Defaults to the project of this session.'),
@@ -23,7 +23,7 @@ const inputSchema = z.object(fields)
 type ListInput = z.output<typeof inputSchema>
 
 export async function listSessions(input: ListInput, callerSessionId: string | undefined, callerCwd: string | undefined): Promise<AgentToolResult> {
-  if (!callerSessionId) return { ok: false, text: 'list_sessions is unavailable before the calling session is initialized.' }
+  if (!callerSessionId) return { ok: false, text: 'solus_session_list is unavailable before the calling session is initialized.' }
   const { operations, context } = await workspaceToolContext(callerSessionId)
   const projectPath = input.all_projects || input.parent_session_id ? undefined
     : resolveHomePath(input.project?.trim() || (await findSession(callerSessionId))?.projectPath || callerCwd || '~')
@@ -51,7 +51,7 @@ function sessionRow(session: WorkspaceSession, callerSessionId: string): string 
 }
 
 export const listSessionsAgentTool: AgentTool<typeof fields> = {
-  name: 'list_sessions',
+  name: 'solus_session_list',
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,

@@ -51,6 +51,7 @@ export function orchestrateSessions(sessionRuntime: SessionRuntime): SessionOrch
     trackWork: (work) => sessionRuntime.trackUpdateWork(work),
     repliesEnded: (senderSessionId) => sessionRuntime.providerEvents.endBackgroundWait(senderSessionId),
     delegatedRequestChanged: (sessionId) => sessionRuntime.statuses.delegatedRequestChanged(sessionId),
+    needsUserAction: (sessionId) => !!sessionRuntime.backgroundTasks.userAction(sessionId),
   }, {
     findPullRequest: async (checkout, projectScope) => {
       if (!checkout.branch) return null

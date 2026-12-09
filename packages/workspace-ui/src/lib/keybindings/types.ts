@@ -9,6 +9,7 @@ export type KeyCombo = {
 
 export type Scope =
   | 'global'
+  | 'conversation'
   | 'composer'
   | 'list-filters'
   | 'diff-panel'

@@ -149,7 +149,7 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
-  themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call read_theme for the guide first. An empty string removes it.'),
+  themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
   activeAgent: z.enum(AGENT_IDS).describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: z.enum(PERMISSION_MODES),
   notifications: notificationPreferencesPatchSchema.transform((patch) => mergeNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES, patch)),
@@ -219,7 +219,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   issueSavedViews: issueSavedViewsSchema.describe('Named personal issue filters, synced across clients.'),
   delegationInstructions: z.string().max(MAX_INSTRUCTIONS).describe('Additional instructions for an agent when it delegates work.'),
   workerModel: workerModelSelectionSchema.nullable().describe('The default provider, model, and reasoning for child sessions. Applies when the caller specifies neither a provider nor a model.'),
-  fallbackModel: workerModelSelectionSchema.nullable().describe('The provider, model, and reasoning for a session that start_sessions starts with neither a provider nor a model while the provider of its default model is out of usage. Null: no fallback.'),
+  fallbackModel: workerModelSelectionSchema.nullable().describe('The provider, model, and reasoning for a session that solus_session_start starts with neither a provider nor a model while the provider of its default model is out of usage. Null: no fallback.'),
   textGenerationModel: modelSelectionSchema.describe('The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.'),
   sourceControlWriterModel: modelSelectionSchema.nullable().describe('The model that writes commit messages and pull request text. Null uses textGenerationModel.'),
   sourceControlWriting: z.object({

@@ -107,7 +107,8 @@ export function setupActivityLabel(card: StatusCardState | null | undefined): st
   if (!step) return null
   const running = step.label === CODEBASE_COPY_STEP_LABEL ? step.label : RUNNING_STEP_PHRASES[step.id] ?? step.label
   const phrase = `${running}…`
-  return step.percent === undefined ? phrase : `${phrase} ${step.percent}%`
+  const percent = step.percent ?? step.substeps?.findLast((substep) => substep.status === 'active')?.percent
+  return percent === undefined ? phrase : `${phrase} ${percent}%`
 }
 
 export function setupOutputTail(output: readonly string[] | undefined, size = 8): string {

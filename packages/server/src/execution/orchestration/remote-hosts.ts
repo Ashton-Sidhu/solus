@@ -251,7 +251,7 @@ export class RemoteHosts {
 
   connect(host: HostTarget): RemoteHost | { error: string } {
     if (host.source === 'listed') {
-      return { error: `${host.label} is on your host list, but this host holds no credential for it. Add it here with add_host, then try again.` }
+      return { error: `${host.label} is on your host list, but this host holds no credential for it. Add it here with solus_host_add, then try again.` }
     }
     if (host.managedState && host.managedState !== 'ready') {
       return { error: `${host.label} is ${host.managedState}. Start it first, then try again.` }

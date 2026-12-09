@@ -1,3 +1,4 @@
+import { onBrowserQuoteSelection } from './quoted-reply'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind } from '@solus/contracts/media-types'
 import { uuid } from '@solus/contracts/uuid'
@@ -15,7 +16,7 @@ export function withBrowserCapabilities<Api extends object>(
     getPlatform: () => 'web',
     getPathForFile: () => '',
     setQuoteContext: () => {},
-    onQuoteSelection: () => () => {},
+    onQuoteSelection: onBrowserQuoteSelection,
     onAskSelectionInNewSession: () => () => {},
     onOpenSelectedLink: () => () => {},
   }

@@ -38,6 +38,29 @@ export function draftWithUnsentRemarks(draft: string, remarks: readonly string[]
   return draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text
 }
 
+export interface QuestionParts {
+  ask: string
+  context: string
+}
+
+const LONGEST_ASK = 160
+
+export function questionParts(text: string): QuestionParts {
+  const whole = { ask: text, context: '' }
+  const trimmed = text.trim()
+  if (!trimmed.endsWith('?')) return whole
+  const boundaries = [...trimmed.matchAll(/[.!:]\s+(?=\S)|\n\s*\n(?=\S)/g)]
+  const last = boundaries.at(-1)
+  if (!last || last.index === undefined) return whole
+  const cut = last.index + last[0].length
+  const context = trimmed.slice(0, cut).trimEnd()
+  const ask = trimmed.slice(cut)
+  if (ask.length > LONGEST_ASK || /\n/.test(ask)) return whole
+  if ((ask.match(/`/g)?.length ?? 0) % 2 !== 0) return whole
+  if ((context.match(/```/g)?.length ?? 0) % 2 !== 0) return whole
+  return { ask, context }
+}
+
 export function isVerbatimPreview(preview: string): boolean {
   return !/^ {0,3}(```|~~~)/m.test(preview)
 }

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import type { Snippet } from "svelte";
-  import { Check as CheckIcon } from "@lucide/svelte";
   import { serversStore, type ServerItem } from "../../contexts";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import HostPinItem from "./HostPinItem.svelte";
@@ -45,12 +44,11 @@
     <DropdownMenu.Label>Run on</DropdownMenu.Label>
     {#each hostDisplay.rows(machines, (host) => host.id) as machine (machine.id)}
       {@const bound = machine.id === currentId}
-      <div class="flex items-center">
+      <div class="group/host-row flex items-center">
         <DropdownMenu.Item class="min-w-0 flex-1" data-menu-current={bound ? "" : undefined} onSelect={() => onSelect(machine)}>
           <HostRowContent row={hostRowOf(machine, serversStore)} />
-          <CheckIcon size={12} class="shrink-0 text-primary {bound ? '' : 'opacity-0'}" />
         </DropdownMenu.Item>
-        <HostPinItem hostId={machine.id} label={machine.label} />
+        <HostPinItem hostId={machine.id} label={machine.label} current={bound} />
       </div>
     {/each}
   </DropdownMenu.Content>

@@ -6,7 +6,7 @@ export function executionAttention(execution: SessionExecution | undefined): Att
   const status = sessionExecutionStatus(execution)
   if (status === 'awaiting_input') return execution.awaitingApproval ? 'approval' : 'awaiting'
   if (status === 'awaiting_plan') return 'awaiting_plan'
-  if (execution.hasPendingQuestion) return 'awaiting'
+  if (execution.hasPendingQuestion || execution.needsUserAction) return 'awaiting'
   const delegated = delegatedAttention(execution)
   if (delegated) return delegated
   if (status === 'rate_limited') return 'limited'

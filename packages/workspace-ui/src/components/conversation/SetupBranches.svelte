@@ -83,9 +83,16 @@
           {#if substep.status === "active"}
             {@const elapsed = substepElapsedNote(substep, now)}
             <span class="flex shrink-0 items-center gap-1.5">
-              <span class="inline-flex size-4 items-center justify-center text-(--solus-status-working)">
-                <DotMatrix mark="working" size={14} label="Running" />
-              </span>
+              {#if substep.percent !== undefined}
+                <span class="flex h-0.5 w-24 overflow-hidden rounded-full bg-(--hairline) @max-[30rem]/pane:hidden">
+                  <span class="h-full rounded-full bg-(--solus-text-primary) transition-[width] duration-350 ease-(--ease-premium) motion-reduce:transition-none" style:width="{substep.percent}%"></span>
+                </span>
+                <span class="text-transcript-meta text-(--solus-text-secondary) tabular-nums">{substep.percent}%</span>
+              {:else}
+                <span class="inline-flex size-4 items-center justify-center text-(--solus-status-working)">
+                  <DotMatrix mark="working" size={14} label="Running" />
+                </span>
+              {/if}
               {#if elapsed}<span class="text-transcript-meta text-(--solus-text-secondary) tabular-nums">{elapsed}</span>{/if}
             </span>
           {:else if note}

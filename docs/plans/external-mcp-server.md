@@ -137,12 +137,12 @@ These tools can be reached from the harness turns of organization members today:
 
 | Tool | Gap | New declaration |
 |---|---|---|
-| `update_config` | Writes host config and SSH device hosts with no check (`config-tools.ts:170-203`) | `host.admin`, `destructive` |
+| `solus_config_update` | At the time of this audit, writes to host config and SSH device hosts lacked an access check | `host.admin`, `destructive` |
 | `reply_comment`, `resolve_comment` | No access check | `comment` on the work or plan |
 | `publish_work`, `pull_work_upstream` | No role check on the local path | `edit` on the work |
 | `read_issue` | No check for each person (to confirm) | `read` on the issue |
 | `create_automation`, `create_webhook` | With no session, the host user becomes the owner | Record the actor as the owner |
-| `start_sessions` | With no parent, the session runs as the host (`prompt-dispatch.ts:388-399`) | Run as the caller's person |
+| `solus_session_start` | With no parent, the session runs as the host (`prompt-dispatch.ts:388-399`) | Run as the caller's person |
 
 ## 6. Approval
 
@@ -170,8 +170,8 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 
 | Area | Tools | T3 Code tools they match |
 |---|---|---|
-| Sessions | `list_agent_targets`, `list_sessions`, `search_sessions`, `read_session`, `start_sessions`, `send_session`, `read_session_exchange`, `stop_session`, `organize_session`, `queue_session` | `t3_thread_*`, `t3_thread_launch`, `orchestrator_capabilities`, `t3_queue` |
-| Projects | `list_projects`, `read_project`, `create_project`, `update_project` | `t3_project_*` |
+| Sessions | `list_agent_targets`, `solus_session_list`, `solus_session_search`, `solus_session_read`, `solus_session_start`, `solus_session_send`, `read_session_exchange`, `solus_session_stop`, `solus_session_organize`, `solus_session_queue` | `t3_thread_*`, `t3_thread_launch`, `orchestrator_capabilities`, `t3_queue` |
+| Projects | `solus_project_list`, `solus_project_read`, `solus_project_create`, `solus_project_update` | `t3_project_*` |
 | Issues | `list_issues`, `read_issue`, `create_issue`, `comment_issue`, `update_issue_status` | issues |
 | Pull requests | `pull_request_list`, `pull_request_read`, `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, `pull_request_merge`, `ci_logs`, `ci_rerun`, `list_thread_pull_requests`, `link`, `unlink`, `list_links` | pullRequests |
 | Automations | `create_automation`, `list_automations`, `read_automation`, `update_automation`, `delete_automation`, `run_automation`, `list_automation_runs` | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `run_scheduled_task_now` |
@@ -181,30 +181,30 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 
 - `browser_*` and `device_*`.
 - `render_artifact` and the app tools.
-- The webhook tools, `query_insights`, `add_host`, `remove_host`, `list_hosts`, `connection_status`, `connect_integration`, and `add_mcp_server`.
-- `request_secret`, `background_wait`, `move_checkout`, `checkout_status`, `attach_folder`, `watch_pull_request`, and `fork_session`.
+- The webhook tools, `query_insights`, `solus_host_add`, `solus_host_remove`, `solus_host_list`, `connection_status`, `connect_integration`, and `solus_mcp_server_add`.
+- `request_secret`, `background_wait`, `solus_checkout_move`, `solus_checkout_status`, `attach_folder`, `watch_pull_request`, and `solus_session_fork`.
 - `comment_document`, `reply_comment`, `resolve_comment`, `read_plan`, `publish_work`, `pull_work_upstream`, and `request_work_review`.
-- `delete_project`, `read_config`, `update_config`, `read_theme`, and `update_theme`.
+- `solus_project_delete`, `solus_config_read`, `solus_config_update`, `solus_theme_read`, and `solus_theme_update`.
 - Every integration tool, the integration resource tools, and the app operation tools.
 
 To add a tool to the list, set `exposeToApps`, make it work with no session (§8), and add a test.
 
-A tool that does something else with no calling session gives an app its own text in `outsideAppDescription`. `start_sessions` does: for an app, a session it starts is a new top-level session, not a child, it sends no report, and with no `cwd` it works in the home folder. T3 Code solves the same problem with two names: `delegate_task` for a thread's child, and `t3_thread_launch` for an outside client.
+A tool that does something else with no calling session gives an app its own text in `outsideAppDescription`. `solus_session_start` does: for an app, a session it starts is a new top-level session, not a child, it sends no report, and with no `cwd` it works in the home folder. T3 Code solves the same problem with two names: `delegate_task` for a thread's child, and `t3_thread_launch` for an outside client.
 
 ## 8. Sessions and ids
 
 An outside app never has a session id at the start. T3 Code works the same way (`threadAccess.ts:241-262`).
 
-- **Optional `session_id`.** An exposed tool that acts on a session takes an optional `session_id`. A session caller that leaves it empty gets its own session. A client caller gets: `Pass session_id: this app is not running inside a Solus session.` The app finds ids with `list_sessions` and `search_sessions`, or from the result of `start_sessions`.
-  - `list_sessions` takes `project` or `all_projects` when it has no session.
+- **Optional `session_id`.** An exposed tool that acts on a session takes an optional `session_id`. A session caller that leaves it empty gets its own session. A client caller gets: `Pass session_id: this app is not running inside a Solus session.` The app finds ids with `solus_session_list` and `solus_session_search`, or from the result of `solus_session_start`.
+  - `solus_session_list` takes `project` or `all_projects` when it has no session.
   - The pull request tools use the checkout of the session they name.
-- **Requester key.** Every caller has a requester key: `session:<id>` or `client:<grantId>`. Exchanges use this key instead of `senderSessionId` (`execution/orchestration/exchange.ts`, `exchange-ledger.ts`). Then `start_sessions`, `send_session`, and `read_session_exchange` work for an outside app, and a request that is sent again is found again. (T3 Code: `requestNamespace`, `McpOAuth.ts:644`.)
-- **Sessions that a client starts.** A session that `start_sessions` starts for a client caller:
+- **Requester key.** Every caller has a requester key: `session:<id>` or `client:<grantId>`. Exchanges use this key instead of `senderSessionId` (`execution/orchestration/exchange.ts`, `exchange-ledger.ts`). Then `solus_session_start`, `solus_session_send`, and `read_session_exchange` work for an outside app, and a request that is sent again is found again. (T3 Code: `requestNamespace`, `McpOAuth.ts:644`.)
+- **Sessions that a client starts.** A session that `solus_session_start` starts for a client caller:
   - runs as the client's person, with that person's seat and integrations;
   - gets its organization from `organizationForNew(principal)`;
   - has a permission mode at or below the grant level;
   - is marked "Started by <app label> via MCP" and shows in the person's session list, where it can be opened or stopped like any session.
-- **Results.** `start_sessions` in wait mode waits up to 600 s. For longer work, the app calls `read_session_exchange` or `read_session`.
+- **Results.** `solus_session_start` in wait mode waits up to 600 s. For longer work, the app calls `read_session_exchange` or `solus_session_read`.
 
 ## 9. Harness configuration
 
@@ -218,7 +218,7 @@ Codex `mcpToolCall` items are already handled (`codex-utils.ts:752`, `codex-even
 
 Both timeouts are above the one-hour wait of `request_secret`.
 
-A Claude run does not get the person's claude.ai connector to Solus (`disallowedTools: ['mcp__claude_ai_Solus']`, `claude-agent.ts`). The run already has every Solus tool as `mcp__solus__*`, bound to its session. Through the connector, the same tools reach the host as an outside app with no session: a session that `start_sessions` starts there has no parent, sends no report, and works in the home folder. Clients open an agent card only for this host's own spellings of the session tools (`orchestrationToolOf`, `session-exchange.ts`), so a call from another server stays a tool row.
+A Claude run does not get the person's claude.ai connector to Solus (`disallowedTools: ['mcp__claude_ai_Solus']`, `claude-agent.ts`). The run already has every Solus tool as `mcp__solus__*`, bound to its session. Through the connector, the same tools reach the host as an outside app with no session: a session that `solus_session_start` starts there has no parent, sends no report, and works in the home folder. Clients open an agent card only for this host's own spellings of the session tools (`orchestrationToolOf`, `session-exchange.ts`), so a call from another server stays a tool row.
 
 ### 9.1 Cards and progress without a call id
 
@@ -299,7 +299,7 @@ Other apps use their own connector screens with the same URL.
 1. **Access foundation.** Add `access` to every tool, fix the gaps in §5.4, delete the fallbacks in §5.3, and add the toolbox test. Harness behavior does not change.
 2. **Endpoint and Claude.** Add `/mcp`, session tokens, `ActiveRun`, the gate, and approval. Move the cards to tool results (§9.1). Move Claude to HTTP. Delete the in-process server.
 3. **Codex.** Move Codex to `mcp_servers` with `solus-direct`, and accept its approval elicitations for the Solus servers. Delete the dynamic tools.
-4. **Outside apps.** Add OAuth on the host with approval in the app and by pairing code, client admission, `exposeToApps`, the `session_id` arguments, requester keys, `start_sessions` as the person, and the UI on all three clients.
+4. **Outside apps.** Add OAuth on the host with approval in the app and by pairing code, client admission, `exposeToApps`, the `session_id` arguments, requester keys, `solus_session_start` as the person, and the UI on all three clients.
 5. **Account approval.** Add approval with a Solus account on linked hosts, for organization members.
 6. **Docs.** Add the user page and update `docs/` where tool behavior changed.
 
@@ -315,7 +315,7 @@ Other apps use their own connector screens with the same URL.
 - **Session token:** a call between turns is refused. Each call uses the actor of the current turn. A dropped token is refused.
 - **Approval:** a destructive call waits for the card. `plan` refuses it. `full-access` runs it. The harness does not ask a second time.
 - **Codex:** a `solus-direct` call shows as the same transcript row as a `solus` call.
-- **Outside session:** `start_sessions` from a client caller runs as that person, with that person's integrations, not the host's.
+- **Outside session:** `solus_session_start` from a client caller runs as that person, with that person's integrations, not the host's.
 - **Sign-in:** an approval in the app and a pairing code each give a token. A denied approval, an expired code, or a reused authorization code gives none. A wrong PKCE verifier is refused. A revoked grant gets `401` on its next call.
 - **Cards:** `render_artifact` and `update_work` show their cards from the tool result, on Claude and on Codex.
 

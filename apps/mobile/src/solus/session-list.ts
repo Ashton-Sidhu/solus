@@ -138,7 +138,7 @@ export function createSessionListProjection(
       const agentActivity = facts.agentActivity?.get(key);
       const hostAway = awayHosts?.has(hostId) === true;
       const since = execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? facts.statusSince?.get(key) ?? attention?.since;
-      const pendingQuestion = execution ? execution.hasPendingQuestion === true || execution.delegatedRequest !== undefined : live === undefined
+      const pendingQuestion = execution ? execution.hasPendingQuestion === true || execution.needsUserAction === true || execution.delegatedRequest !== undefined : live === undefined
         ? record.hasPendingQuestion === true
         : facts.pendingQuestions?.has(key) === true;
       const readEvent = facts.viewedAt?.get(key);

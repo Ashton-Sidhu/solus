@@ -1,17 +1,6 @@
 <script lang="ts">
   import { browserCaptureAttachAction, browserCaptureSession } from "./lib/capture-attachment";
-  import {
-    Bot,
-    GitBranch,
-    LoaderCircle,
-    MonitorX,
-    Plus,
-    TriangleAlert,
-    Unplug,
-    X,
-  } from "@lucide/svelte";
   import type {
-    BrowserAgentUse,
     BrowserAppearance,
     BrowserDiscoveredTarget,
     BrowserEvidenceOptions,
@@ -32,9 +21,7 @@
   import { paneActions } from "../ui/lib/pane-actions.svelte";
   import { underStrip } from "../ui/lib/pane-strip";
   import PaneChrome from "../ui/PaneChrome.svelte";
-  import * as TooltipUI from "../ui/tooltip";
   import BrowserAnnotationBar from "./BrowserAnnotationBar.svelte";
-  import BrowserCloseConfirm from "./BrowserCloseConfirm.svelte";
   import BrowserCommentPopup from "./BrowserCommentPopup.svelte";
   import BrowserCookiePrompt from "./BrowserCookiePrompt.svelte";
   import BrowserCaptureButton from "./BrowserCaptureButton.svelte";
@@ -47,13 +34,7 @@
     mergeAnnotationAttachment,
   } from "./lib/annotation-attachment";
   import { commentAnchorPosition } from "./lib/comment-anchor";
-  import {
-    failureLabel,
-    groupPagesByBranch,
-    pageLabel,
-    pageStatus,
-    routeLabel,
-  } from "./lib/page-strip";
+  import { groupPagesByBranch } from "./lib/page-tabs";
   import {
     shouldUseNativeBrowser,
     supportsNativeBrowser,
@@ -77,7 +58,7 @@
   const activeKey = $derived(
     params.browserPageId
       ? browserStore.keyOf(serverId, params.browserPageId)
-      : browserStore.activeKey,
+      : null,
   );
   const entry = $derived(activeKey ? browserStore.pages.get(activeKey) : null);
   const statedViewport = $derived(
@@ -85,6 +66,8 @@
   );
   const pages = $derived(browserStore.entries);
   const pageGroups = $derived(groupPagesByBranch(pages));
+  let pageGroupsBeforeOpen = $state<typeof pageGroups | null>(null);
+  const pickerPageGroups = $derived(pageGroupsBeforeOpen ?? pageGroups);
   const targets = $derived(browserStore.targetsFor(serverId));
 
   const projectRoot = $derived(
@@ -158,20 +141,18 @@
     }
   });
 
-  let choosingTarget = $state(false);
   let isOpeningTarget = $state(false);
-  let hadPageBeforeOpen = $state(false);
-  const showsPageStrip = $derived(
-    pages.length > 0 && (!isOpeningTarget || hadPageBeforeOpen),
-  );
   let openingPageKey = $state<string | null>(null);
   let openingUrl = $state<string | null>(null);
 
-  function finishOpeningTarget(dismissPicker = true) {
+  function finishOpeningTarget() {
+    const openedKey = openingPageKey;
     openingPageKey = null;
     openingUrl = null;
+    pageGroupsBeforeOpen = null;
     isOpeningTarget = false;
-    if (dismissPicker) choosingTarget = false;
+    const opened = openedKey ? browserStore.pages.get(openedKey) : undefined;
+    if (opened) showPage(opened, { inPlace: true });
   }
 
   $effect(() => {
@@ -224,8 +205,8 @@
 
   function openBrowser(target: BrowserTarget) {
     if (isOpeningTarget) return;
-    hadPageBeforeOpen = Boolean(entry);
     isOpeningTarget = true;
+    pageGroupsBeforeOpen = pageGroups;
     openingUrl = target.kind === "url" ? target.url : null;
     void browserStore
       .open(serverId, openRequestFor(target, projectRoot, nextProfileId))
@@ -234,7 +215,7 @@
       })
       .catch((error: Error) => {
         failed("Couldn't open that browser")(error);
-        finishOpeningTarget(false);
+        finishOpeningTarget();
       });
   }
 
@@ -521,48 +502,24 @@
       .open(current.serverId, { target: current.page.target, profileId })
       .then((key) => {
         const opened = browserStore.pages.get(key);
-        if (opened) activatePage(opened);
+        if (opened) showPage(opened);
       })
       .catch(failed("Couldn't open that browser page"));
   }
 
-  let closeRequest = $state<{
-    key: string;
-    label: string;
-    use: BrowserAgentUse;
-  } | null>(null);
-
-  function requestClose(key: string, label: string, force = false) {
-    void browserStore
-      .close(key, { force })
-      .then((result) => {
-        closeRequest = result.closed ? null : { key, label, use: result.agentUse };
-      })
-      .catch(failed("Couldn't close that browser page"));
-  }
-
-  let stripElement = $state<HTMLDivElement | null>(null);
-
-  $effect(() => {
-    const key = activeKey;
-    const strip = stripElement;
-    void pages.length;
-    if (!key || !strip) return;
-    const chip = strip.querySelector(`[data-page-key="${CSS.escape(key)}"]`);
-    chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
-
-  function activatePage(candidate: (typeof pages)[number]) {
+  function showPage(
+    candidate: (typeof pages)[number],
+    opts: { inPlace?: boolean } = {},
+  ) {
     if (annotating && activeKey) {
       const previousKey = activeKey;
       annotating = false;
       void leaveAnnotationMode(previousKey).catch(() => {});
     }
-    const key = browserStore.keyOf(
+    browserStore.activeKey = browserStore.keyOf(
       candidate.serverId,
       candidate.page.browserPageId,
     );
-    browserStore.activeKey = key;
     session.router.navigate(
       {
         name: "browser",
@@ -571,9 +528,46 @@
           serverId: candidate.serverId,
         },
       },
-      { replace: true },
+      { inPlace: opts.inPlace, replace: opts.inPlace },
     );
   }
+
+  $effect(() => {
+    if (surfaceVisible && activeKey) browserStore.activeKey = activeKey;
+  });
+
+  $effect(() => {
+    const followKey = browserStore.activeKey;
+    if (!entry || !followKey || followKey === activeKey) return;
+    const popup = browserStore.pages.get(followKey);
+    if (
+      popup?.serverId === entry.serverId &&
+      popup.page.openerPageId === entry.page.browserPageId
+    ) {
+      showPage(popup);
+    }
+  });
+
+  let hadEntry = false;
+  let openerPageId: string | undefined;
+  $effect(() => {
+    if (entry) {
+      hadEntry = true;
+      openerPageId = entry.page.openerPageId;
+      return;
+    }
+    if (!hadEntry || !params.browserPageId) return;
+    hadEntry = false;
+    const closedPageId = params.browserPageId;
+    session.router.closeSurfacesWhere(
+      (ref) =>
+        ref.name === "browser" && ref.params.browserPageId === closedPageId,
+    );
+    const opener = openerPageId
+      ? browserStore.pages.get(browserStore.keyOf(serverId, openerPageId))
+      : undefined;
+    if (opener) showPage(opener);
+  });
 </script>
 
 <div
@@ -584,155 +578,13 @@
     : 'border-l border-(--solus-container-border)'}"
   onfocusin={() => session.router.focusPane(paneId)}
 >
-  {#if showsPageStrip || !isUnderStrip()}
-  <div
-    class="workspace-titlebar flex h-(--solus-chrome-row-h,2.5rem) shrink-0 items-center gap-1.5 pr-[max(0.625rem,var(--solus-pane-chrome-inset,6.25rem))] pl-[max(0.625rem,var(--solus-chrome-lead-inset,0px))] pointer-coarse:pr-[max(0.625rem,var(--solus-pane-chrome-inset,9.625rem))]"
-  >
-    {#if showsPageStrip}
-      <div
-        bind:this={stripElement}
-        class="no-scrollbar no-drag flex min-w-0 flex-1 items-center gap-2 overflow-x-auto"
-      >
-        {#each pageGroups as group (group.key)}
-          {@const holdsActive = group.entries.some(
-            (candidate) =>
-              browserStore.keyOf(
-                candidate.serverId,
-                candidate.page.browserPageId,
-              ) === activeKey,
-          )}
-          <div
-            class="no-drag flex shrink-0 items-center gap-0.5 rounded-full py-0.5 pr-0.5 pl-2.5 {holdsActive
-              ? 'bg-[var(--wash-1)] shadow-[shadow:0_0_0_0.5px_var(--hairline)]'
-              : ''}"
-          >
-            <GitBranch
-              class="size-3 shrink-0 text-(--solus-text-tertiary)"
-              aria-hidden="true"
-            />
-            <span
-              class="text-workspace-chrome mr-1 ml-1.5 max-w-32 shrink-0 truncate text-(--solus-text-tertiary)"
-              title={group.label}
-            >
-              {group.label}
-            </span>
-            {#each group.entries as candidate (browserStore.keyOf(candidate.serverId, candidate.page.browserPageId))}
-              {@const key = browserStore.keyOf(
-                candidate.serverId,
-                candidate.page.browserPageId,
-              )}
-              {@const status = pageStatus(candidate.page)}
-              <div
-                data-page-key={key}
-                class="group/page flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-full py-1 pr-1 pl-2.5 transition-colors {key ===
-                activeKey
-                  ? 'bg-[var(--card)] shadow-[shadow:0_0_0_0.5px_var(--hairline-strong)]'
-                  : 'hover:bg-[var(--wash-2)]'}"
-              >
-                {#if status}
-                  {@const label =
-                    status === "loading"
-                      ? "Loading"
-                      : failureLabel(status, candidate.page.problem?.message)}
-                  <TooltipUI.Root>
-                    <TooltipUI.Trigger>
-                      {#snippet child({ props })}
-                        <span
-                          {...props}
-                          class="flex shrink-0 {status === 'loading'
-                            ? 'text-(--solus-text-tertiary)'
-                            : 'text-[var(--failure)]'}"
-                          role="img"
-                          aria-label={label}
-                        >
-                          {#if status === "loading"}
-                            <LoaderCircle
-                              class="size-3 animate-spin motion-reduce:animate-none"
-                            />
-                          {:else if status === "unreachable"}
-                            <Unplug class="size-3" />
-                          {:else if status === "crashed"}
-                            <MonitorX class="size-3" />
-                          {:else}
-                            <TriangleAlert class="size-3" />
-                          {/if}
-                        </span>
-                      {/snippet}
-                    </TooltipUI.Trigger>
-                    <TooltipUI.Content side="bottom" value={label} />
-                  </TooltipUI.Root>
-                {/if}
-                {#if candidate.page.agentUse}
-                  <TooltipUI.Root>
-                    <TooltipUI.Trigger>
-                      {#snippet child({ props })}
-                        <span
-                          {...props}
-                          class="flex shrink-0 text-[var(--warning)]"
-                          role="img"
-                          aria-label="An agent is using this page"
-                        >
-                          <Bot class="size-3" />
-                        </span>
-                      {/snippet}
-                    </TooltipUI.Trigger>
-                    <TooltipUI.Content
-                      side="bottom"
-                      value="An agent is using this page"
-                    />
-                  </TooltipUI.Root>
-                {/if}
-                <button
-                  type="button"
-                  class="text-workspace-chrome min-w-0 max-w-40 truncate font-medium {status &&
-                  status !== 'loading'
-                    ? 'text-[color:color-mix(in_oklch,var(--failure)_72%,var(--foreground))]'
-                    : key === activeKey
-                      ? 'text-(--solus-text-primary)'
-                      : 'text-(--solus-text-secondary)'}"
-                  title={routeLabel(candidate.page.url)}
-                  onclick={() => activatePage(candidate)}
-                >
-                  {pageLabel(candidate.page, group.entries)}
-                </button>
-                <button
-                  type="button"
-                  class="flex size-4 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) transition-opacity group-hover/page:opacity-100 hover:bg-[var(--wash-3)] hover:text-(--solus-text-primary) focus-visible:opacity-100 {key ===
-                  activeKey
-                    ? 'opacity-50'
-                    : 'opacity-0'}"
-                  aria-label="Close {routeLabel(candidate.page.url)}"
-                  onclick={() =>
-                    requestClose(key, routeLabel(candidate.page.url))}
-                >
-                  <X class="size-2.5" />
-                </button>
-              </div>
-            {/each}
-          </div>
-        {/each}
-      </div>
-      <button
-        type="button"
-        class="no-drag flex size-6 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) transition-colors hover:bg-[var(--wash-2)] hover:text-(--solus-text-primary)"
-        aria-label="Open another browser page"
-        title="Open another browser page"
-        onclick={() => {
-          choosingTarget = true;
-          // The list behind this is as old as the last time the pane opened;
-          // a server started since then is exactly what the user is looking for.
-          void browserStore
-            .loadTargets(serverId)
-            .catch(failed("Couldn't scan for dev servers"));
-        }}
-      >
-        <Plus class="size-3.5" />
-      </button>
-    {/if}
-  </div>
+  {#if !isUnderStrip()}
+    <div
+      class="workspace-titlebar h-(--solus-chrome-row-h,2.5rem) shrink-0"
+    ></div>
   {/if}
 
-  {#if entry && activeKey && !choosingTarget && !isOpeningTarget}
+  {#if entry && activeKey && !isOpeningTarget}
     <BrowserToolbar
       pageKey={activeKey}
       page={entry.page}
@@ -854,9 +706,8 @@
       onOpenUrl={openUrl}
       onRefused={refuseAddress}
       {openingUrl}
-      onCancel={entry && (!isOpeningTarget || hadPageBeforeOpen)
-        ? () => (choosingTarget = false)
-        : undefined}
+      pageGroups={pickerPageGroups}
+      onShowPage={(candidate) => showPage(candidate, { inPlace: true })}
     >
       {#snippet profile()}
         <BrowserProfileChip
@@ -878,19 +729,6 @@
         onClose={closeCookiePrompt}
       />
     {/if}
-  {/if}
-
-  {#if closeRequest}
-    <BrowserCloseConfirm
-      pageLabel={closeRequest.label}
-      use={closeRequest.use}
-      onCancel={() => (closeRequest = null)}
-      onConfirm={() => {
-        const pending = closeRequest;
-        closeRequest = null;
-        if (pending) requestClose(pending.key, pending.label, true);
-      }}
-    />
   {/if}
 
   <PaneChrome

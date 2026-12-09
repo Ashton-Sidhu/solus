@@ -91,6 +91,12 @@ export class SessionConfigController {
     this.globalDefaults = defaults
     this.globalDefaults.modelConfig = this.defaultModelConfigFor(deps.settings.activeAgent)
     this.tabGroupMode = deps.settings.tabGroupMode
+    deps.settings.personal.onChange((change) => {
+      const changed = [...Object.keys(change.set), ...change.reset]
+      if (changed.includes('activeAgent') || changed.includes('defaultModels')) {
+        this.globalDefaults.modelConfig = this.defaultModelConfigFor(deps.settings.activeAgent)
+      }
+    })
   }
 
   private ownerFor(sourceId?: string): RunOwner | null {
@@ -167,7 +173,6 @@ export class SessionConfigController {
     if (this.deps.settings.activeAgent === agentId) return
     track('agent_switched', { from: this.deps.settings.activeAgent, to: agentId, via })
     this.deps.settings.setPersonal('activeAgent', agentId)
-    this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
     this.deps.setPluginCommands({ global: [], project: [] })
     this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
   }
@@ -175,7 +180,6 @@ export class SessionConfigController {
   followActiveSessionAgent(agentId: AgentId): void {
     if (this.deps.settings.activeAgent === agentId) return
     this.deps.settings.setPersonal('activeAgent', agentId)
-    this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
   }
 
   private switchDraftAgent(sourceId: string | undefined, agentId: AgentId, via: Via): boolean {
@@ -421,7 +425,6 @@ export class SessionConfigController {
 
   setDefaultModel(agentId: AgentId, modelId: string): void {
     this.deps.settings.setPersonal('defaultModels', withProviderDefault($state.snapshot(this.deps.settings.defaultModels), agentId, modelId))
-    this.refreshDefaultModel(agentId)
   }
 
   refreshDefaultModel(agentId: AgentId): void {

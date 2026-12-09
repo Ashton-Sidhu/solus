@@ -191,6 +191,7 @@
       {/if}
       <div
         class="cv-msg-body min-w-0"
+        data-assistant-text
         data-conversation-message-content
         data-conversation-message-id={item.message.id}
       >

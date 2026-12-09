@@ -82,6 +82,7 @@ export class HostFacts {
         if (this.requested.has('usage')) void this.refresh('usage', { force: true })
       }),
       source.events.subscribe('host.environmentNameChanged', () => void this.refresh('capabilities', { force: true })),
+      source.events.subscribe('host.projectsBaseDirectoryChanged', () => void this.refresh('capabilities', { force: true })),
       source.events.subscribe('host.modelProfilesChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
       source.events.subscribe('host.seatChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
       source.events.subscribe('usage.limitsChanged', ({ snapshots }) => this.set('usage', snapshots)),

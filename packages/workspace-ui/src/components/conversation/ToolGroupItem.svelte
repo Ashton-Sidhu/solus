@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { cutText } from "@solus/contracts/text-cut";
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
   import { openToolLines, toolGroupKey } from "./lib/open-tool-lines";
   import { Brain as BrainIcon, CircleAlert as WarningCircleIcon } from "@lucide/svelte";
@@ -29,6 +28,7 @@
     activityKinds,
     activitySummary,
     failedToolLabel,
+    failedToolLine,
     formatActivityDuration,
     getToolDescription,
     getToolDescriptionFromParsed,
@@ -128,13 +128,6 @@
   );
   const doneCount = $derived(tools.filter((t) => t.toolStatus !== "running").length);
 
-  const failureLine = $derived.by(() => {
-    if (!failedTool) return "";
-    const text = (failedTool.errorHead || "").trim();
-    const first = text.split("\n").map((line) => line.trim()).find(Boolean);
-    return first ? (first.length > 240 ? `${cutText(first, 237)}…` : first) : "";
-  });
-
   function describe(tool: Message, parsed: ParsedToolInput | null): string {
     const toolName = tool.toolName || "Tool";
     return parsed
@@ -176,8 +169,8 @@
 <div class="activity-host {skipMotion ? '' : 'animate-msg-in-side'}">
   {#if thought}
     <button type="button" aria-expanded="false" onclick={toggleExpanded}
-      class="flex w-full items-start gap-2.5 rounded-sm border-0 bg-transparent p-0 pt-1.75 pb-1.5 text-left text-activity-label text-muted-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent-border-medium)">
-      <span class="inline-flex h-lh min-w-5.5 shrink-0 items-center"><BrainIcon class="size-(--text-activity-label)" /></span>
+      class="flex w-full items-start gap-2 rounded-sm border-0 bg-transparent p-0 pt-1.75 pb-1.5 text-left text-activity-label text-muted-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent-border-medium)">
+      <span class="inline-flex h-lh min-w-4 shrink-0 items-center justify-center"><BrainIcon class="size-(--text-activity-label)" /></span>
       <span class="line-clamp-4 min-w-0">{thought}</span>
     </button>
   {/if}
@@ -256,9 +249,6 @@
 
     {#snippet detail()}
       {#if history}<ToolInputStatus {tools} {history} />{/if}
-      {#if failureLine}
-        <div class="tool-stderr font-mono">{failureLine}</div>
-      {/if}
       {#each rowSteps as step (step.id)}
         {#if step.thoughts?.length}
           <ThoughtStep messageId={step.id} thoughts={step.thoughts} />
@@ -312,6 +302,10 @@
               </span>
             {/if}
           </div>
+          {@const failureLine = failed ? failedToolLine(step.errorHead) : ""}
+          {#if failureLine}
+            <div class="tool-stderr ps-8 font-mono">{failureLine}</div>
+          {/if}
           {#if code}
             <div class="ps-8 [&_pre]:max-h-80 [&_pre]:overflow-y-auto [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere" data-slot="tool-call-code">
               <CodeBlock text={code.code} lang={code.language} />

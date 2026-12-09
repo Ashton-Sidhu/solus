@@ -1,19 +1,22 @@
 <script lang="ts">
+  import CheckIcon from "@lucide/svelte/icons/check";
   import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
+  import XIcon from "@lucide/svelte/icons/x";
   import Maximize2Icon from "@lucide/svelte/icons/maximize-2";
   import { Button } from "../button/index.js";
   import { toastMessageDialog } from "./toast-message.svelte";
   import { listRows } from "./toast-list";
+  import type { ToastRow } from "../../../lib/toasts";
 
   let {
     title,
     text,
     opensDialog,
     progress,
-    isList = false,
+    rows,
     onExpand,
-  }: { title: string; text: string; opensDialog: boolean; progress?: number; isList?: boolean; onExpand: () => void } = $props();
-  const list = $derived(isList ? listRows(text) : null);
+  }: { title: string; text: string; opensDialog: boolean; progress?: number; rows?: ToastRow[]; onExpand: () => void } = $props();
+  const list = $derived(rows ? listRows(rows) : null);
 
   let line = $state<HTMLSpanElement>();
   let isTruncated = $state(false);
@@ -30,12 +33,27 @@
 </script>
 
 {#if list}
-  <ul class="flex min-w-0 flex-col">
+  <ul class="-mb-1 flex min-w-0 flex-col">
     {#each list.rows as row, index (index)}
-      <li class="truncate" title={row}>{row}</li>
+      <li class="flex h-7 min-w-0 items-center gap-2">
+        {#if row.tone === "done"}
+          <CheckIcon class="size-3.5 shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
+        {:else if row.tone === "failed"}
+          <XIcon class="size-3.5 shrink-0 text-(--solus-status-error)" aria-hidden="true" />
+        {:else}
+          <span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+            <span class="size-1.5 rounded-full bg-(--solus-status-running)"></span>
+          </span>
+        {/if}
+        <span class="min-w-0 max-w-[60%] shrink-0 truncate text-popover-foreground" title={row.label}>{row.label}</span>
+        <span class="ml-auto min-w-0 truncate text-muted-foreground tabular-nums" title={row.status}>{row.status}</span>
+        {#if row.action}
+          <Button variant="ghost" size="xs" class="-mr-2 shrink-0 text-[length:inherit]" onclick={row.action.onAction}>{row.action.label}</Button>
+        {/if}
+      </li>
     {/each}
     {#if list.hidden}
-      <li>
+      <li class="flex h-7 items-center">
         <Button variant="link" size="xs" class="h-auto p-0 text-[length:inherit] text-muted-foreground" aria-haspopup="dialog" onclick={() => toastMessageDialog.open({ title, text })}>{list.hidden} more</Button>
       </li>
     {/if}

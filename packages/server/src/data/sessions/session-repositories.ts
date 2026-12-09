@@ -8,7 +8,7 @@ export interface SessionRepositoryRow {
   cloud_scope: string; session_id: string; owner_user_id: string; repository: string; storage_scope: string
   head: string | null; synced_turn: number; last_run_host_id: string | null; running_host_id: string | null
   title: string | null; provider: SessionRepositoryCard['provider'] | null; model: string | null
-  repository_key: string | null; branch: string | null; last_activity_at: number
+  repository_key: string | null; branch: string | null; last_activity_at: number; parent_session_id: string | null
 }
 
 export function cloudSessionRepositoryName(scope: SessionCloudScope, sessionId: string): string {
@@ -34,6 +34,6 @@ export async function listPersonalSessionRepositories(db: Db, ownerUserId: strin
   const rows = await db.all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope = ${`person:${ownerUserId}`} AND owner_user_id = ${ownerUserId} AND head IS NOT NULL ORDER BY last_activity_at DESC`)
   return { items: rows.filter(row => row.provider !== null).map(row => ({
     sessionId: row.session_id, ...sessionRepositoryFacts(row), title: row.title, provider: row.provider!, model: row.model,
-    repositoryKey: row.repository_key, branch: row.branch, lastActivityAt: row.last_activity_at,
+    repositoryKey: row.repository_key, branch: row.branch, lastActivityAt: row.last_activity_at, parentSessionId: row.parent_session_id,
   })) }
 }

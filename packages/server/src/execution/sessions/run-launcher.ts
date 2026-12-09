@@ -624,7 +624,10 @@ export class RunLauncher {
                   if (isProgress && lastLineIsProgress) setupOutput[setupOutput.length - 1] = line
                   else setupOutput.push(line)
                   lastLineIsProgress = isProgress
-                  setStep('repository', { status: 'active', percent: progressPercent(line) ?? undefined })
+                  if (codebaseCopy) {
+                    if (isProgress) codebaseCopy.progressWorking(line)
+                    setStep('repository', { status: 'active', substeps: codebaseCopy.snapshot() })
+                  } else setStep('repository', { status: 'active', percent: progressPercent(line) ?? undefined })
                   if (mayPublish()) publishSetupCard()
                 },
               },

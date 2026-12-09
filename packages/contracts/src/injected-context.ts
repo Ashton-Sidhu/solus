@@ -3,7 +3,7 @@ export const REVIEW_GUIDE_CONTEXT = '\n\n[Session review guide instructions]\n'
 
 const INJECTED_CONTEXT_REGEX = /\[Referenced Plan:|\[Referenced Work:|\[Referenced Host:/
 const DRAFT_REFERENCE_BLOCK = /(?:^|\r?\n\r?\n)\[Referenced Draft\] \{[^\r\n]*\}(?=\r?\n\r?\n|$)/g
-const SESSION_REFERENCE_BLOCK = /(?:^|\r?\n\r?\n)\[Referenced Session: "(?:(?!\r?\n\r?\n\[Referenced Session: )[\s\S])*?" \(session_id: ([^,\r\n]+), provider: [\w-]+\)\]\r?\nCall read_session with session_id "\1" to read its transcript before responding\.(?=\r?\n\r?\n|$)/g
+const SESSION_REFERENCE_BLOCK = /(?:^|\r?\n\r?\n)\[Referenced Session: "(?:(?!\r?\n\r?\n\[Referenced Session: )[\s\S])*?" \(session_id: ([^,\r\n]+), provider: [\w-]+\)\]\r?\nCall (?:read_session|solus_session_read) with session_id "\1" to read its transcript before responding\.(?=\r?\n\r?\n|$)/g
 
 const LEADING_ATTACHED_FILES = /^(?:\[Attached file: [^\n]+\]\n)+\n/
 

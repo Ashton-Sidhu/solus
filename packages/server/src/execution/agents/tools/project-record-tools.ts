@@ -21,7 +21,7 @@ import {
 const LIST_MAX = 200
 const SCOPES = ['yours', 'team', 'all'] as const
 
-export const projectField = z.string().trim().min(1).optional().describe('A project id or name, from list_projects. Defaults to the project of this session.')
+export const projectField = z.string().trim().min(1).optional().describe('A project id or name, from solus_project_list. Defaults to the project of this session.')
 
 interface ProjectRow {
   id: string
@@ -76,12 +76,12 @@ const listFields = {
 }
 
 export const listProjectsAgentTool: AgentTool<typeof listFields> = {
-  name: 'list_projects',
+  name: 'solus_project_list',
   description: 'List projects, as the Projects page does. A project is one or more folders and repositories with a shared setup. It is only yours, or shared with a team or the organization. Each row has its id, folders, state on this host, and sharing.',
   inputFields: listFields,
   strictInput: true,
   requiresApproval: false,
-  execute: (input, context) => asPerson('list_projects', context, async (call) => {
+  execute: (input, context) => asPerson('solus_project_list', context, async (call) => {
     const catalog = await readCatalog(call, context)
     const found = inScope(catalog, input.scope ?? 'yours').filter((project) => !input.query || matches(project, input.query))
     const start = Number(input.cursor ?? 0)
@@ -122,12 +122,12 @@ async function folderViews(call: PersonCall, catalog: ProjectCatalog, project: C
 const readFields = { project: projectField }
 
 export const readProjectAgentTool: AgentTool<typeof readFields> = {
-  name: 'read_project',
+  name: 'solus_project_read',
   description: 'Read one project (default: this session\'s): description, repositories, folders by host with the .solus/config.json settings of each folder on this host, the repositories found in its folders, the shared setup (instructions, setup script, MCP servers, issue boards), and sharing.',
   inputFields: readFields,
   strictInput: true,
   requiresApproval: false,
-  execute: (input, context) => asPerson('read_project', context, async (call) => {
+  execute: (input, context) => asPerson('solus_project_read', context, async (call) => {
     const catalog = await readCatalog(call, context)
     const project = await projectNamed(catalog, input.project, context)
     const rootKeysHere = rootsHere(project, catalog.hostId).flatMap((root) => root.repositoryKey ?? [])
@@ -151,23 +151,23 @@ export const readProjectAgentTool: AgentTool<typeof readFields> = {
 }
 
 
-const deleteFields = { project: z.string().trim().min(1).describe('A project id or name, from list_projects.') }
+const deleteFields = { project: z.string().trim().min(1).describe('A project id or name, from solus_project_list.') }
 
 async function deleteCodebase(call: PersonCall, project: CatalogProject): Promise<void> {
   const current = project.codebase
   if (!current) return
   const deletedAt = nextUpdatedAt(current, Date.now())
   const kept = await call('codebaseSave', { ...current, updatedAt: deletedAt, deletedAt })
-  if (kept.deletedAt === null) throw new Error('A newer copy of this project came from a different host. Read it again with read_project, then try again.')
+  if (kept.deletedAt === null) throw new Error('A newer copy of this project came from a different host. Read it again with solus_project_read, then try again.')
 }
 
 export const deleteProjectAgentTool: AgentTool<typeof deleteFields> = {
-  name: 'delete_project',
+  name: 'solus_project_delete',
   description: 'Delete a project. A shared project is deleted for everyone, and only a person who can edit it can delete it. The folders on disk and the sessions stay.',
   inputFields: deleteFields,
   strictInput: true,
   requiresApproval: true,
-  execute: (input, context) => asPerson('delete_project', context, async (call) => {
+  execute: (input, context) => asPerson('solus_project_delete', context, async (call) => {
     const catalog = await readCatalog(call, context)
     const project = await projectNamed(catalog, input.project, context)
     if (!canEdit(project)) return { ok: false, text: project.shared ? 'You cannot delete this project. Its creator, its team, and the organization owners and admins can delete it.' : 'Solus cannot read this shared project now. Try again later.' }

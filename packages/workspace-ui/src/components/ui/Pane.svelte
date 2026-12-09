@@ -35,6 +35,7 @@
   import ReviewLoadingSurface from "../review/ReviewLoadingSurface.svelte";
   import PlanModalSkeleton from "../plan/PlanModalSkeleton.svelte";
   import FilesRouteSkeleton from "../files/FilesRouteSkeleton.svelte";
+  import BrowserSkeleton from "../browser/BrowserSkeleton.svelte";
   import SessionDraftPane from "../session-draft/SessionDraftPane.svelte";
   import ConversationPane from "../conversation/ConversationPane.svelte";
   import DocumentModalSkeleton from "../document-modal/DocumentModalSkeleton.svelte";
@@ -161,6 +162,14 @@
           <PaneChrome
             onClose={actions.close}
             closeLabel="Close loading files"
+          />
+        </div>
+      {:else if ref.name === "browser"}
+        <div class="relative h-full min-h-0 w-full">
+          <BrowserSkeleton label="browser" />
+          <PaneChrome
+            onClose={actions.close}
+            closeLabel="Close loading browser"
           />
         </div>
       {:else if ref.name === "artifacts" || ref.name === "app"}

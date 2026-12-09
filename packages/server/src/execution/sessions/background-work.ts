@@ -13,6 +13,7 @@ export interface TrackedTask {
   lineageToolUseId?: string
   awaitable: boolean
   awaited: boolean
+  needsUserActionAt?: number
 }
 
 export interface AwaitedTasksResult {
@@ -24,30 +25,38 @@ export interface AwaitedTasksResult {
 export class BackgroundTasks {
   private readonly bySession = new Map<string, Map<string, TrackedTask>>()
 
-  constructor(private readonly publish: (sessionId: string, event: NormalizedEvent) => void) {}
+  constructor(
+    private readonly publish: (sessionId: string, event: NormalizedEvent) => void,
+    private readonly userActionChanged: (sessionId: string) => void = () => {},
+  ) {}
 
-  start(sessionId: string, task: Omit<TrackedTask, 'awaited'>): void {
+  start(sessionId: string, task: Omit<TrackedTask, 'awaited' | 'needsUserActionAt'>): void {
     let tasks = this.bySession.get(sessionId)
     const isFirst = !tasks?.size
     if (!tasks) this.bySession.set(sessionId, tasks = new Map())
-    tasks.set(task.taskId, { ...task, awaited: tasks.get(task.taskId)?.awaited ?? false })
+    const known = tasks.get(task.taskId)
+    tasks.set(task.taskId, { ...task, awaited: known?.awaited ?? false, ...(known?.needsUserActionAt !== undefined && { needsUserActionAt: known.needsUserActionAt }) })
     if (isFirst) this.publish(sessionId, { type: 'background_work', running: true })
   }
 
   settle(sessionId: string, taskId: string, status: SettledStatus, reporter: 'provider' | 'host'): boolean {
     const tasks = this.bySession.get(sessionId)
-    if (!tasks?.delete(taskId)) return false
+    const task = tasks?.get(taskId)
+    if (!tasks || !task) return false
+    tasks.delete(taskId)
     if (reporter === 'host') this.publish(sessionId, { type: 'background_task_settled', taskId, status })
     if (!tasks.size) {
       this.bySession.delete(sessionId)
       this.publish(sessionId, { type: 'background_work', running: false })
     }
+    if (task.needsUserActionAt !== undefined) this.userActionChanged(sessionId)
     return true
   }
 
-  markAwaited(sessionId: string, threadId: string | null, taskIds: readonly string[], waiting: boolean, backend?: CommandWaitBackend): AwaitedTasksResult {
+  markAwaited(sessionId: string, threadId: string | null, taskIds: readonly string[], waiting: boolean, backend?: CommandWaitBackend, needsUserAction = false): AwaitedTasksResult {
     const result: AwaitedTasksResult = { matched: [], unmatched: [] }
     const tasks = this.bySession.get(sessionId)
+    let userActionMoved = false
     const setCommandWaiting = threadId && backend?.setBackgroundCommandWaiting?.bind(backend, threadId)
     for (const taskId of new Set(taskIds)) {
       const commandId = setCommandWaiting
@@ -61,13 +70,23 @@ export class BackgroundTasks {
       if (task) {
         if (setCommandWaiting) task.awaitable = true
         task.awaited = waiting
+        userActionMoved = markUserAction(task, waiting && needsUserAction) || userActionMoved
       }
       result.matched.push(taskId)
     }
+    if (userActionMoved) this.userActionChanged(sessionId)
     if (backend?.backgroundCommandsForWait && result.unmatched.length && threadId) {
       result.running = backend.backgroundCommandsForWait(threadId)
     }
     return result
+  }
+
+  userAction(sessionId: string): TrackedTask | undefined {
+    let newest: TrackedTask | undefined
+    for (const task of this.bySession.get(sessionId)?.values() ?? []) {
+      if ((task.needsUserActionAt ?? -1) >= (newest?.needsUserActionAt ?? 0)) newest = task
+    }
+    return newest
   }
 
   isRunning(sessionId: string): boolean {
@@ -93,6 +112,16 @@ export class BackgroundTasks {
   taskForTool(sessionId: string, toolUseId: string): TrackedTask | undefined {
     return this.tasksOf(sessionId).find((task) => task.lineageToolUseId === toolUseId)
   }
+}
+
+function markUserAction(task: TrackedTask, needsUserAction: boolean): boolean {
+  if (needsUserAction) {
+    task.needsUserActionAt = Date.now()
+    return true
+  }
+  if (task.needsUserActionAt === undefined) return false
+  delete task.needsUserActionAt
+  return true
 }
 
 export function hasOpenBackgroundQuery(session: BackendSession, tasks: BackgroundTasks): boolean {

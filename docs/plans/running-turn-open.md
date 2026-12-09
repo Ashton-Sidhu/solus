@@ -109,7 +109,7 @@ prompt until the turn ended.
 
 - In Solus API mode `watchSession` does not replay, and the mirror's history
   page is not cut. A reader of the cloud copy sees the turn as the mirror has it.
-- `loadSession` (the whole transcript), `read_session`, session search, and
+- `loadSession` (the whole transcript), `solus_session_read`, session search, and
   the transcript mirror read the provider's history as it is, running turn
   included.
 - A response fork's page (`forkHistory`) is not cut.

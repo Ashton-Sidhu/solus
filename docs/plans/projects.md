@@ -86,7 +86,11 @@ session works in.
    out: for a folder, Solus stops listing it (the folder stays); for a shared
    project, Solus forgets its folders on your hosts (the project and the
    folders stay); for a project of only you, the project goes away (the
-   folders stay), after a question.
+   folders stay), after a question. Each row of the composer picker, other
+   than the current project, has a remove button on hover. It removes the
+   project at once and shows a toast with Undo; the removal is done when the
+   toast closes (`removeFromPickerWithUndo`). If the project gave you task
+   boards, a second toast offers **Remove boards**.
 9. **Skills are not shared setup.** Each repository brings its own skills.
 
 ## 4. The records
@@ -374,7 +378,7 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   (`execution/projects/project-setup-script.ts`) runs after Set up and as the
   setup card step "Run the project setup script" after a worktree or a task
   folder. It also runs with that label after a move to a new worktree or task
-  folder (`execution/sessions/worktree-move.ts`; `move_checkout` and Continue
+  folder (`execution/sessions/worktree-move.ts`; `solus_checkout_move` and Continue
   in worktree), never after a move back to the project folder. A failure is a
   note to the agent, and the move completes. The project instructions come after the codebase block for Claude,
   Codex, and ACP.
@@ -408,7 +412,7 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   (`rootHeldElsewhere` in `client-core/src/codebases.ts`). The host refuses a
   save that adds such a root (`saveCodebase`; a root that the stored copy has
   already is not checked), and the client store, the folder picker, Set up,
-  `update_project`, and codebase formation refuse it first with the text
+  `solus_project_update`, and codebase formation refuse it first with the text
   `"<path>" is in the project <name>. Remove it there first.` Set up does not
   use a checkout of a different project. When the project folder of a session
   is in a codebase, an attached repository goes into that codebase; formation
@@ -422,16 +426,16 @@ Repository names, paths, and commands use the UI font, not the monospace font.
 - **Agent tools.** The project tools use the model of the Projects page
   (`execution/agents/tools/project-catalog.ts`): the codebases of the
   person, the shared projects of the organization of the session, and each
-  folder of the host that no codebase holds. `list_projects` has the scopes
-  `yours`, `team`, and `all`. `read_project` gives the folders, the
+  folder of the host that no codebase holds. `solus_project_list` has the scopes
+  `yours`, `team`, and `all`. `solus_project_read` gives the folders, the
   `.solus/config.json` settings of each folder on the host, the shared setup,
-  and sharing. `create_project` takes folders, repositories, or a new Git
-  folder, and `share`. `update_project` changes the name, description,
+  and sharing. `solus_project_create` takes folders, repositories, or a new Git
+  folder, and `share`. `solus_project_update` changes the name, description,
   folders, repositories, shared setup, sharing, and `folder_settings`. A
   reader of a shared project can change only its folders on the host.
-  `delete_project` deletes the project. Agents do not run Set up on an
-  existing project; `create_project` clones its missing repositories. A chat
-  that makes or finds a project can continue there: `move_checkout` with the
+  `solus_project_delete` deletes the project. Agents do not run Set up on an
+  existing project; `solus_project_create` clones its missing repositories. A chat
+  that makes or finds a project can continue there: `solus_checkout_move` with the
   folder of the project and no branch holds the move until the turn ends, then
   moves the chat with the same workspace move as the person's folder picker
   (`moveChatAtTurnEnd` in `execution/sessions/session-workspace.ts`). With
@@ -440,7 +444,7 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   codebase tools and `clone_project` are removed. In the MCP server tools, the
   scope `project` is a project, and `folder` is one folder. A session in no
   organization sees no shared projects. "In your picker" is changed with
-  `update_config` (`pinnedProjectIds`).
+  `solus_config_update` (`pinnedProjectIds`).
 
 Not built yet:
 

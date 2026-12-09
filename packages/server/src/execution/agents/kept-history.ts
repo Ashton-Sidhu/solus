@@ -354,7 +354,7 @@ export class TurnHistory {
       const row: SessionLoadMessage = {
         role: 'tool',
         toolId: update.messageId,
-        toolName: started ? 'start_sessions' : 'send_session',
+        toolName: started ? 'solus_session_start' : 'solus_session_send',
         toolStatus: 'completed',
         toolInput: JSON.stringify(started
           ? { sessions: [{ title: update.title, prompt: update.prompt, agent_provider: update.provider }] }

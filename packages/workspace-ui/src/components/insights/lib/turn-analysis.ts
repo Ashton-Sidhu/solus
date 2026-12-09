@@ -1,3 +1,4 @@
+import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import type {
   MetricsSessionSummary,
   MetricsSpan,
@@ -369,12 +370,12 @@ export const READ_ONLY_TOOLS = new Set([
   'WebFetch',
   'WebSearch',
   'TodoWrite',
-  'mcp__solus__browser_snapshot',
-  'mcp__solus__browser_status',
-  'mcp__solus__read_issue',
-  'mcp__solus__list_issues',
-  'mcp__solus__read_session',
-  'mcp__solus__search_sessions',
+  'browser_snapshot',
+  'browser_status',
+  'read_issue',
+  'list_issues',
+  'solus_session_read',
+  'solus_session_search',
 ])
 
 const READ_ONLY_COMMAND = /^\s*(cat|ls|head|tail|wc|git\s+(status|log|diff|show|branch)|rg|grep|find|which|echo|pwd|bun\s+test)\b/
@@ -392,7 +393,7 @@ export interface ModelChoiceHint {
 }
 
 function isReadOnlyCall(span: MetricsSpan): boolean {
-  if (READ_ONLY_TOOLS.has(span.name)) return true
+  if (READ_ONLY_TOOLS.has(solusAgentToolName(span.name) ?? span.name)) return true
   if (span.name !== 'Bash') return false
   const input = asStringOrNull(span.attrs.input)
   if (!input) return false

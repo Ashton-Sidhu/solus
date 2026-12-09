@@ -4,6 +4,7 @@
   import FilePreviewStream, { type FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import HtmlFilePreview from "./HtmlFilePreview.svelte";
+  import LargeMarkdownFilePreview from "./LargeMarkdownFilePreview.svelte";
   import LargeTextFilePreview from "./LargeTextFilePreview.svelte";
   import MarkdownFileSurface from "./MarkdownFileSurface.svelte";
   import NonTextFilePreview from "./NonTextFilePreview.svelte";
@@ -50,6 +51,31 @@
     markdownSurfaceRef?: MarkdownFileSurface | null;
     filePreviewRef?: FilePreviewStream | null;
   } = $props();
+  let largeMarkdown: LargeMarkdownFilePreview | undefined = $state();
+
+  export function openFind() {
+    return largeMarkdown?.openFind() || markdownSurfaceRef?.openFind();
+  }
+
+  export function closeFind() {
+    return largeMarkdown?.closeFind() || markdownSurfaceRef?.closeFind();
+  }
+
+  export function focusMarkdown() {
+    if (largeMarkdown) largeMarkdown.focus();
+    else markdownSurfaceRef?.focus();
+  }
+
+  async function markdownPage(index: number) {
+    if (index === selectedPage?.index && selectedContents !== null) return selectedContents;
+    const revision = selectedPage!.revision;
+    const result = await readPage(selectedPath!, index, revision);
+    if (!result.ok) throw new Error(result.error);
+    if (result.kind !== "text" || result.page?.index !== index || result.page.revision !== revision) {
+      throw new Error("The file changed. Reload the preview.");
+    }
+    return result.contents;
+  }
 </script>
 
 <section data-file-editor-pane class="flex h-full min-h-0 min-w-0 flex-col">
@@ -68,7 +94,11 @@
       <NonTextFilePreview {serverId} {ctx} file={selectedNonText} title={selectedPath} />
     {/key}
   {:else if selectedPath && selectedContents !== null}
-    {#if selectedPage}
+    {#if selectedPage && isSelectedMarkdown && markdownViewMode === "rendered"}
+      {#key revealEpoch}
+        <LargeMarkdownFilePreview bind:this={largeMarkdown} count={selectedPage.count} read={markdownPage} reload={() => reload(selectedPath!)} />
+      {/key}
+    {:else if selectedPage}
       {#key revealEpoch}
         <LargeTextFilePreview
           positionKey={selectedPositionKey}

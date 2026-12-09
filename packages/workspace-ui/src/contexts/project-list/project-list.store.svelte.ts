@@ -383,6 +383,25 @@ class ProjectListStore {
     return boardsQuestion
   }
 
+  removeFromPickerWithUndo(settings: ProjectPinSettings, item: ProjectItem): void {
+    if (this.#pendingDeleteIds.has(item.id)) return
+    this.#pendingDeleteIds.add(item.id)
+    toasts.undo(`${item.name} removed from your picker`, () => this.#pendingDeleteIds.delete(item.id), {
+      onDismiss: () => {
+        void this.removeFromPicker(settings, item)
+          .then((boardsQuestion) => {
+            if (boardsQuestion !== 'remove') return
+            toasts.show({
+              message: `Remove the task boards of ${item.name} too?`,
+              action: { label: 'Remove boards', onAction: () => this.dropBoards(settings, item) },
+            })
+          })
+          .catch((error) => toasts.error(error instanceof Error ? error.message : 'Solus could not remove the project from your picker.'))
+          .finally(() => this.#pendingDeleteIds.delete(item.id))
+      },
+    })
+  }
+
   loadBoards(settings: ProjectPinSettings, item: ProjectItem): boolean {
     const next = withTaskSources({ issueSources: $state.snapshot(settings.issueSources) }, item.setup.taskSources)
     return next ? settings.setPersonal('issueSources', next.issueSources) : true

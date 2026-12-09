@@ -8,7 +8,7 @@ You can browse and preview files with paths up to 4,096 characters when the host
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.
 
-In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop, right-click the chip; the file actions are at the top of the menu, above **Copy** and **Quote in reply**. On web, right-click the chip to open its menu. On mobile, touch and hold a file link or a path in inline code.
+In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop, right-click the chip; the file actions are at the top of the menu, above **Copy** and **Cite**. On web, right-click the chip to open its menu. On mobile, touch and hold a file link or a path in inline code.
 
 Solus puts the full path on the checkout host on your clipboard as plain text. If the checkout is remote, the path is on that remote host.
 
@@ -17,6 +17,12 @@ Solus puts the full path on the checkout host on your clipboard as plain text. I
 Use **Save file** in the chat link menu, in the Files tree menu, or in the preview toolbar. On mobile, use **Save or share** from the file link or the preview menu. The selected host sends the file through a signed asset URL. The client saves the bytes from disk, including when the checkout is on another machine.
 
 On macOS and Windows, drag a conversation image into Finder, File Explorer, or an app that accepts files. This works for image attachments and assistant images, including files on a remote host. The drag limit is 10 MiB. Click the image to open its preview.
+
+## Find text in rendered Markdown
+
+On desktop or web, open a Markdown file or attachment and select **Editor**. With focus in the preview or its toolbar, press **Cmd+F** on macOS or **Ctrl+F** on Windows or Linux. Type a phrase to see the current match and total. Press **Enter** for the next match, **Shift+Enter** for the previous match, or **Escape** to close Find.
+
+Large files are read-only. Find shows **Searching…** while it reads the remaining sections. Selecting a match opens its section and scrolls to the text.
 
 ## Reading position
 

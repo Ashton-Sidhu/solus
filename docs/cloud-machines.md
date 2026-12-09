@@ -171,25 +171,25 @@ The reasons are in `plans/provider-terms-compliance.md`.
 
 An agent can do these tasks for you in a conversation
 (`plans/035-cloud-machine-tools.md`, `plans/036-host-tools.md`). Each tool
-applies only where its action is real. `list_hosts` shows, for each host, the
+applies only where its action is real. `solus_host_list` shows, for each host, the
 actions that apply to it.
 
 | Tool | Applies to |
 | --- | --- |
-| `list_hosts` | Every host: your computers and the cloud machines of your organizations. For the local owner, also `nearby`: the Solus hosts that this host finds on its LAN or tailnet and that are not added yet, each with the address that `add_host` takes. This is the same scan that the Add host dialog shows |
-| `add_host` | Pair a computer. With `organization`, join a machine that you run as a cloud machine of that organization |
-| `create_host` | A new cloud machine that Solus makes |
-| `start_host`, `stop_host`, `restart_host` | A cloud machine that Solus makes |
-| `update_host` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
-| `check_host` | Every host: its self test, and its CPU and memory |
-| `remove_host` | Forget a host here. The machine and its sessions stay |
-| `delete_host` | A cloud machine. Solus destroys a machine that it makes, with its disk |
+| `solus_host_list` | Every host: your computers and the cloud machines of your organizations. For the local owner, also `nearby`: the Solus hosts that this host finds on its LAN or tailnet and that are not added yet, each with the address that `solus_host_add` takes. This is the same scan that the Add host dialog shows |
+| `solus_host_add` | Pair a computer. With `organization`, join a machine that you run as a cloud machine of that organization |
+| `solus_host_create` | A new cloud machine that Solus makes |
+| `solus_host_start`, `solus_host_stop`, `solus_host_restart` | A cloud machine that Solus makes |
+| `solus_host_update` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
+| `solus_host_check` | Every host: its self test, and its CPU and memory |
+| `solus_host_remove` | Forget a host here. The machine and its sessions stay |
+| `solus_host_delete` | A cloud machine. Solus destroys a machine that it makes, with its disk |
 
 The organization tools read the people and teams of an organization, and read
 or change its name and host rules (`list_organization_members`,
 `read_organization_policy`, `update_organization_policy`).
 
-The join (`add_host` with `organization`): only the owner of the host, at that
+The join (`solus_host_add` with `organization`): only the owner of the host, at that
 host, can do this, because the host connects with its own SSH keys. The host
 makes a link code and runs `solus setup --address URL` on the machine over SSH.
 The code goes on the standard input of the command, so it is not in the
@@ -202,17 +202,17 @@ The rules:
 - **Signed in for Solus Cloud.** The host sends each request to Solus Cloud as
   you, with the token it holds for you. A conversation of a person who is not
   signed in to Solus on that host does not get the tools that need it
-  (`create_host`, `start_host`, `stop_host`, `restart_host`, `delete_host`,
-  and the organization tools). `list_hosts`,
-  `add_host`, `update_host` with `release`, `check_host`, and `remove_host`
+  (`solus_host_create`, `solus_host_start`, `solus_host_stop`, `solus_host_restart`, `solus_host_delete`,
+  and the organization tools). `solus_host_list`,
+  `solus_host_add`, `solus_host_update` with `release`, `solus_host_check`, and `solus_host_remove`
   work signed out too.
 - **Not this host.** An agent never stops, restarts, updates, or deletes the
   host that runs its conversation, because that ends the conversation. Do that
   from another host, or in **Settings → Machines**. It can check this host.
 - **Only a machine that Solus makes has a stored setup.** On any other host,
-  `update_host` refuses `packages` and `setup_script`: install packages there
+  `solus_host_update` refuses `packages` and `setup_script`: install packages there
   yourself, or start a session there.
-- **Approval.** `delete_host`, `remove_host`, and a change of the host rules
+- **Approval.** `solus_host_delete`, `solus_host_remove`, and a change of the host rules
   ask for your approval first.
 - **The machine card.** When you did not say a choice, the agent shows a card
   in the conversation: the organization of a new machine or of a join, when

@@ -5,6 +5,7 @@ import { backgroundCommandWake, type BackgroundCommandWake } from '@solus/client
 import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from '@solus/contracts/browser-types'
 import { claudeAutoFallbackText } from '@solus/contracts/claude-auto-mode'
+import { hostPathBaseName } from '@solus/contracts/host-path'
 import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
 import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { SessionFolder } from '@solus/contracts/codebases'
@@ -286,7 +287,7 @@ export class TranscriptModel {
     if (row.activity?.kind === 'browser_captured' || row.activity?.kind === 'browser_recorded') return this.addBrowserCapture(row.activity, false)
     if (row.activity?.kind === 'worktree_offered') return this.addWorktreeOffer(row.activity, false)
     if (row.activity?.kind === 'agent_switched' || row.activity?.kind === 'forked') return this.addDivider(row.activity, false)
-    if (row.activity?.kind === 'stopped' || row.activity?.kind === 'claude_auto_fallback') return this.addSessionEvent(row.activity, false)
+    if (row.activity?.kind === 'stopped' || row.activity?.kind === 'claude_auto_fallback' || row.activity?.kind === 'moved_to_folder') return this.addSessionEvent(row.activity, false)
     if (row.activity) return null
     const id = row.messageId ?? this.mintId('h')
     if (row.compaction) {
@@ -1121,13 +1122,14 @@ export class TranscriptModel {
     else if (activity.kind === 'worktree_offered') this.addWorktreeOffer(activity, true)
     else if (activity.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(activity.offerId, activity.resolution)
     else if (activity.kind === 'agent_switched' || activity.kind === 'forked') this.addDivider(activity, true)
-    else if (activity.kind === 'stopped' || activity.kind === 'claude_auto_fallback') this.addSessionEvent(activity, true)
+    else if (activity.kind === 'stopped' || activity.kind === 'claude_auto_fallback' || activity.kind === 'moved_to_folder') this.addSessionEvent(activity, true)
   }
 
-  private addSessionEvent(activity: Extract<Activity, { kind: 'stopped' | 'claude_auto_fallback' }>, append: boolean): string | null {
+  private addSessionEvent(activity: Extract<Activity, { kind: 'stopped' | 'claude_auto_fallback' | 'moved_to_folder' }>, append: boolean): string | null {
     const id = `activity:${activity.id}`
     if (this.items.has(id)) return null
     const text = activity.kind === 'claude_auto_fallback' ? claudeAutoFallbackText(activity.restriction)
+      : activity.kind === 'moved_to_folder' ? (activity.chat ? 'Continued in a chat' : `Continued in project ${hostPathBaseName(activity.path) || activity.path}`)
       : activity.by.kind === 'agent'
       ? `Stopped by ${activity.by.title ?? 'an agent'}`
       : activity.by.kind === 'user' ? `Stopped by ${activity.by.user.displayName}` : 'Stopped'

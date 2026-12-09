@@ -101,7 +101,7 @@ function refusalText(status: number, code: string | null, message: string | null
     case 'organization_not_found':
       return 'Solus Cloud does not know this organization.'
     case 'host_not_found':
-      return 'Solus Cloud does not know this host. Call list_hosts to see the hosts.'
+      return 'Solus Cloud does not know this host. Call solus_host_list to see the hosts.'
     case 'refused_by_host_policy':
       return 'This organization\'s owners turned cloud hosts off. read_organization_policy shows its rules.'
     case 'managed_hosts_not_configured':
@@ -217,8 +217,8 @@ async function namedHost(person: CloudPerson, named: string, rules: { kind?: Dir
   const lower = name.toLowerCase()
   const matches = directory.value.hosts.filter((host) => (!rules.kind || host.kind === rules.kind) && (host.hostId === name || host.label.toLowerCase() === lower))
   const kind = rules.kind === 'cloud' ? 'cloud machine' : rules.kind === 'personal' ? 'personal host' : 'host'
-  if (matches.length === 0) return failed(`No ${kind} is named "${name}". Call list_hosts to see the hosts.`)
-  if (matches.length > 1) return failed(`Several hosts are named "${name}". Give the id from list_hosts.`)
+  if (matches.length === 0) return failed(`No ${kind} is named "${name}". Call solus_host_list to see the hosts.`)
+  if (matches.length > 1) return failed(`Several hosts are named "${name}". Give the id from solus_host_list.`)
   const host = matches[0]!
   if (!rules.mayBeThisHost && isThisHost(host)) return failed(NOT_THIS_HOST)
   return { host, directory: directory.value }
@@ -232,11 +232,11 @@ export async function personAndHost(context: AgentToolContext, named: string, ru
 }
 
 export const hostPath = (hostId: string, action: string) => `/v1/hosts/${encodeURIComponent(hostId)}/${action}`
-export const NOT_MADE_BY_SOLUS = 'Solus Cloud does not run this host, so this does not apply to it. list_hosts shows what applies to each host.'
+export const NOT_MADE_BY_SOLUS = 'Solus Cloud does not run this host, so this does not apply to it. solus_host_list shows what applies to each host.'
 
 export const packagesField = z.array(z.string().max(128)).max(64).optional()
 export const setupScriptField = z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH).optional()
-export const hostField = z.string().min(1).max(200).describe('The host: its id or exact name from list_hosts.')
+export const hostField = z.string().min(1).max(200).describe('The host: its id or exact name from solus_host_list.')
 export const reasonField = z.string().min(1).max(300).describe('Why, in one sentence; a card shows it.')
 
 export function specProblem(packages: string[] | undefined, catalog: ManagedHostCatalog | undefined, size?: string): string | null {
@@ -265,7 +265,7 @@ const NO_CATALOG: ManagedHostCatalog = { sizes: [], defaultSize: null, supportsP
 const createFields = {
   organization: z.string().max(200).optional().describe('An organization id or name. Leave it out when the person did not say: a card asks when they have several.'),
   name: z.string().trim().min(1).max(120).optional().describe('Optional name for the machine. Leave it out unless the person asked for a specific name: Solus picks a generated two-noun name.'),
-  size: z.string().max(64).optional().describe('A size id from list_hosts; the default when absent.'),
+  size: z.string().max(64).optional().describe('A size id from solus_host_list; the default when absent.'),
   packages: packagesField.describe('apt packages to install, e.g. ["docker.io"].'),
   setup_script: setupScriptField.describe('A shell script that runs at the first boot, after the packages.'),
   idle_timeout_minutes: managedHostIdleTimeoutSchema.optional().describe('Minutes of inactivity before the machine sleeps (5-1440, or 0 for never). Defaults to 15.'),
@@ -273,8 +273,8 @@ const createFields = {
 }
 
 export const createHostAgentTool: AgentTool<typeof createFields> = {
-  name: 'create_host',
-  description: 'Create a cloud machine that Solus runs for an organization, when the person asks for one (e.g. "make me a cloud machine with Docker"). Give the packages and script they asked for. Waits until it is listed, then returns it; use it with start_sessions.',
+  name: 'solus_host_create',
+  description: 'Create a cloud machine that Solus runs for an organization, when the person asks for one (e.g. "make me a cloud machine with Docker"). Give the packages and script they asked for. Waits until it is listed, then returns it; use it with solus_session_start.',
   inputFields: createFields,
   requiresApproval: false,
   isOffered: isCloudPersonOffered,
@@ -307,8 +307,8 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
     const created = await cloudRequest(person, '/v1/hosts', createManagedHostResponseSchema, { method: 'POST', body: request })
     if (!created.ok) return failed(created.text)
     const listed = await listedSoon(person, (host) => host.hostId === created.value.hostId)
-    if (listed) return answered({ created: true, machine: machineFacts(listed), note: 'Use it with start_sessions.' })
-    return answered({ created: true, machine: { id: created.value.hostId }, note: 'Solus Cloud made the machine, but the directory does not list it yet. Call list_hosts in a minute.' })
+    if (listed) return answered({ created: true, machine: machineFacts(listed), note: 'Use it with solus_session_start.' })
+    return answered({ created: true, machine: { id: created.value.hostId }, note: 'Solus Cloud made the machine, but the directory does not list it yet. Call solus_host_list in a minute.' })
   },
 }
 
@@ -363,8 +363,8 @@ const startFields = {
 }
 
 export const startHostAgentTool: AgentTool<typeof startFields> = {
-  name: 'start_host',
-  description: 'Start a stopped cloud machine that Solus runs. It keeps its disk. It is ready for start_sessions when list_hosts shows "ready".',
+  name: 'solus_host_start',
+  description: 'Start a stopped cloud machine that Solus runs. It keeps its disk. It is ready for solus_session_start when solus_host_list shows "ready".',
   inputFields: startFields,
   requiresApproval: false,
   isOffered: isCloudPersonOffered,
@@ -378,12 +378,12 @@ export const startHostAgentTool: AgentTool<typeof startFields> = {
     return answered({ machine: { ...machineFacts(found.host), state: result.value.lifecycle } })
   },
 }
-export const stopHostAgentTool = lifecycleTool('stop_host', 'stop', 'Stop a cloud machine that Solus runs, to save cost. It keeps its disk; start_host brings it back. Never this host.', managedHostStopResponseSchema)
-export const restartHostAgentTool = lifecycleTool('restart_host', 'restart', 'Restart a running cloud machine that Solus runs, e.g. when it does not answer. Its disk stays. Never this host.', managedHostRestartResponseSchema)
+export const stopHostAgentTool = lifecycleTool('solus_host_stop', 'stop', 'Stop a cloud machine that Solus runs, to save cost. It keeps its disk; solus_host_start brings it back. Never this host.', managedHostStopResponseSchema)
+export const restartHostAgentTool = lifecycleTool('solus_host_restart', 'restart', 'Restart a running cloud machine that Solus runs, e.g. when it does not answer. Its disk stays. Never this host.', managedHostRestartResponseSchema)
 
 export const deleteHostAgentTool: AgentTool<{ host: typeof hostField }> = {
-  name: 'delete_host',
-  description: 'Delete a cloud machine from its organization. A machine that Solus runs is destroyed with its disk; this cannot be undone. Only when the person asks. Organization owners only. Never this host. To forget a personal host here, use remove_host.',
+  name: 'solus_host_delete',
+  description: 'Delete a cloud machine from its organization. A machine that Solus runs is destroyed with its disk; this cannot be undone. Only when the person asks. Organization owners only. Never this host. To forget a personal host here, use solus_host_remove.',
   inputFields: { host: hostField },
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
@@ -460,7 +460,7 @@ export const joinMachine = {
     const run = await deps.ssh.run(target, code, ['--address', address], { command: JOIN_COMMAND, acceptNewHostKey: true, timeoutMs: JOIN_TIMEOUT_MS })
     const output = `${run.stdout}\n${run.stderr}`.replaceAll(code, '[link code]').replaceAll(ticket.value.ticket, '[link code]').trim().slice(-MAX_OUTPUT)
     if (run.code !== 0) {
-      const hint = isSshAuthFailure(output) ? ' SSH refused the keys of this host: use add_host, or give identity_file.' : ''
+      const hint = isSshAuthFailure(output) ? ' SSH refused the keys of this host: use solus_host_add, or give identity_file.' : ''
       return failed(`The join failed on ${input.ssh_target} (exit ${run.code}).${hint} The code was not used, and it ends in ten minutes. Output:\n${output}`)
     }
     const listed = await listedSoon(person, (host) => !known.has(host.hostId) && host.kind === 'cloud' && host.organizationIds.includes(organizationId))
@@ -468,7 +468,7 @@ export const joinMachine = {
       joined: true,
       machine: listed ? machineFacts(listed) : null,
       output,
-      note: listed ? 'Use it with start_sessions.' : 'The command finished, but the directory does not list the machine yet. Call list_hosts in a minute.',
+      note: listed ? 'Use it with solus_session_start.' : 'The command finished, but the directory does not list the machine yet. Call solus_host_list in a minute.',
     })
   },
 }

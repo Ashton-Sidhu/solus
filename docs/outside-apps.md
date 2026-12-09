@@ -216,12 +216,16 @@ An operation runs on this host as you. It can use the app's integrations and sec
 
 ## Sessions and pull requests
 
+Tool discovery lists the current names. Existing scripts can still call old
+names such as `list_hosts`, `start_sessions`, and `list_projects` during the
+transition. The same access rules apply to both names.
+
 The app is not inside a Solus session, so it names what a tool acts on:
 
-- **A session.** `link`, `unlink`, and `list_links` take `session_id`. Get ids from `search_sessions` or `start_sessions`.
-- **A project.** The pull request tools take `project`, a folder of a project on the host, as `read_project` gives it, and use the code host of that folder. `repository` must be the repository of that folder.
+- **A session.** `link`, `unlink`, and `list_links` take `session_id`. Get ids from `solus_session_search` or `solus_session_start`.
+- **A project.** The pull request tools take `project`, a folder of a project on the host, as `solus_project_read` gives it, and use the code host of that folder. `repository` must be the repository of that folder.
 - **The results of its messages.** A session that the app starts or messages sends no report to the app. The app waits for the result in the same call with `wait_seconds`, or reads it later with `read_session_exchange` and the exchange id. Only the app that sent a message reads its exchange.
-- **Your other hosts.** `list_hosts` lists the hosts that you reach from this host. `list_agent_targets` with `host` shows the models and projects of one of them, and `start_sessions` with `host` starts work there. The app then uses `send_session`, `read_session`, `stop_session`, and `read_session_exchange` on that session, as on a session on this host. The app reaches the same hosts as an agent that works for you here: the host owner reaches their own hosts, and a member reaches only through their organization. Only the app that started a session on another host can message or stop it from here, and only that app reads its results. The other host shows that you started the session. The session starts in the permission mode that it gets on this host, and the other host also applies its own policy.
+- **Your other hosts.** `solus_host_list` lists the hosts that you reach from this host. `list_agent_targets` with `host` shows the models and projects of one of them, and `solus_session_start` with `host` starts work there. The app then uses `solus_session_send`, `solus_session_read`, `solus_session_stop`, and `read_session_exchange` on that session, as on a session on this host. The app reaches the same hosts as an agent that works for you here: the host owner reaches their own hosts, and a member reaches only through their organization. Only the app that started a session on another host can message or stop it from here, and only that app reads its results. The other host shows that you started the session. The session starts in the permission mode that it gets on this host, and the other host also applies its own policy.
 
 Tools that act as the calling session (for example the browser, devices, checkouts, secrets, and opening a pull request from a checkout) are only for agents inside Solus.
 

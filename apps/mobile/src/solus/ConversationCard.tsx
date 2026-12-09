@@ -194,7 +194,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
               { }
               {step.substeps?.map((substep) => (
                 <AppText key={substep.id} className="pl-4 text-foreground-secondary">
-                  {[substep.label, substep.status, substep.detail].filter(Boolean).join(" · ")}
+                  {[substep.label, substep.status, substep.percent !== undefined ? substep.percent + "%" : null, substep.detail].filter(Boolean).join(" · ")}
                 </AppText>
               ))}
             </View>

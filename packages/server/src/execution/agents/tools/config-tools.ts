@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { HOST_CONFIG_AGENT_HIDDEN_KEYS, HOST_CONFIG_KEYS, agentHostConfigPatchSchema } from '@solus/contracts/host-config'
 import type { HostConfigSnapshot } from '@solus/contracts/host-config'
@@ -28,9 +29,17 @@ import { agentDeviceSettingsPatchSchema, type AgentPersonalReply, type AgentPers
 import { seatProviderSchema } from '@solus/contracts/seats'
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { toolActionRefusal, workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
+import { startsAtHome } from '../../../files/host-path'
 import { getHostConfig, setHostConfig } from '../../../host/settings'
+import { projectsBaseDirectoryFor } from '../../../workspace'
 
 const AGENT_VISIBLE_HOST_KEYS = HOST_CONFIG_KEYS.filter((key) => !HOST_CONFIG_AGENT_HIDDEN_KEYS.includes(key))
+
+const hostPatchSchema = agentHostConfigPatchSchema.extend({
+  projectsBaseDirectory: z.string().trim().max(1024)
+    .refine((path) => !path.includes('\0') && (path === '' || isAbsolute(path) || startsAtHome(path)), 'Use an absolute or home-relative path on this host, or an empty string to reset.')
+    .optional().describe('The Projects folder on this host for new projects and clones. Use an absolute path or a path starting at ~. An empty string restores the host default.'),
+})
 
 const deviceManagerPatchSchema = deviceConfigureRequestSchema.omit({ onboardingCompleted: true }).extend({ sshHosts: sshDeviceHostConfigsSchema.optional().describe('The SSH device hosts: other machines whose devices this host reaches over SSH. The list replaces the current list.') }).strict()
 
@@ -85,7 +94,7 @@ interface ProfileChange {
 }
 
 const updateConfigInputSchema = z.object({
-  host: agentHostConfigPatchSchema.optional().describe("This machine's settings."),
+  host: hostPatchSchema.optional().describe("This machine's settings."),
   deviceManager: deviceManagerPatchSchema.optional().describe('The device manager. `sshHosts` replaces the whole SSH device host list.'),
   personal: personalSettingsDocumentSchema.optional().describe('The settings of the person this session works for.'),
   profile: profileChangeSchema.optional().describe("The person's agent profile: entries to set, keys to remove."),
@@ -106,6 +115,7 @@ export interface PersonalAnswer {
 
 export interface ConfigToolHost {
   hostConfigChanged(snapshot: HostConfigSnapshot): void
+  projectsBaseDirectoryChanged(): void
   deviceManager: {
     settings(): DeviceSettingsState
     configure(request: DeviceConfigureRequest): Promise<DeviceState>
@@ -121,16 +131,24 @@ function keysOf(section: Sections[Exclude<SectionName, 'profile'>]): string[] {
 }
 
 class HostConfigOwner {
-  constructor(private readonly announce: (snapshot: HostConfigSnapshot) => void) {}
+  constructor(private readonly host: ConfigToolHost | null) {}
 
   read() {
     const { config } = getHostConfig()
-    return Object.fromEntries(AGENT_VISIBLE_HOST_KEYS.map((key) => [key, config[key]]))
+    return {
+      ...Object.fromEntries(AGENT_VISIBLE_HOST_KEYS.map((key) => [key, config[key]])),
+      ...projectsBaseDirectoryFor(workspaceToolAuthority()),
+    }
   }
 
   write(patch: Sections['host']): string[] {
     const keys = keysOf(patch)
-    if (patch && keys.length > 0) this.announce(setHostConfig(patch))
+    if (patch && keys.length > 0) {
+      const { projectsBaseDirectory, ...config } = patch
+      const snapshot = setHostConfig(config, projectsBaseDirectory)
+      if (Object.keys(config).length > 0) this.host?.hostConfigChanged(snapshot)
+      if (projectsBaseDirectory !== undefined) this.host?.projectsBaseDirectoryChanged()
+    }
     return keys
   }
 }
@@ -207,7 +225,7 @@ class AgentSettings {
   private readonly person: PersonOwner | null
 
   constructor(host: ConfigToolHost | null, sessionId: string | undefined) {
-    this.hostConfig = new HostConfigOwner((snapshot) => host?.hostConfigChanged(snapshot))
+    this.hostConfig = new HostConfigOwner(host)
     this.deviceManager = host ? new DeviceManagerOwner(host.deviceManager) : null
     this.person = host ? new PersonOwner((session, request) => host.personal(session, request), sessionId) : null
   }
@@ -245,13 +263,13 @@ export function setConfigToolHost(next: ConfigToolHost): void {
 const SECTION_NAMES = ['host', 'deviceManager', 'personal', 'profile', 'device'] as const satisfies readonly SectionName[]
 
 const readConfigFields = {
-  schema: z.enum(SECTION_NAMES).optional().describe("Instead of the values, the keys of this section that update_config takes, with each key's allowed values."),
+  schema: z.enum(SECTION_NAMES).optional().describe("Instead of the values, the keys of this section that solus_config_update takes, with each key's allowed values."),
 }
 
 export const readConfigAgentTool: AgentTool<typeof readConfigFields> = {
-  name: 'read_config',
+  name: 'solus_config_read',
   description:
-    "Read Solus settings in five sections: `host` (this machine: tool availability, restart continuation, review warming, retention, analytics consent), `deviceManager` (simulators, emulators, and phones, and the SSH device hosts), `personal` (the settings of the person this session works for: models, permission mode, review, instructions, source control writing, appearance, and the rest), `profile` (their agent profile: provider files such as subagents and commands, skills, and MCP servers; a file shows its path, size, and hash, not its content), and `device` (the client device that started this turn: voice, editor and terminal, font smoothing and overrides, zoom, keybindings, analytics consent). update_config changes any of them. With `schema`, read what one section accepts before you change it.",
+    "Read Solus settings in five sections: `host` (this machine: Projects folder, tool availability, restart continuation, review warming, retention, analytics consent), `deviceManager` (simulators, emulators, and phones, and the SSH device hosts), `personal` (the settings of the person this session works for: models, permission mode, review, instructions, source control writing, appearance, and the rest), `profile` (their agent profile: provider files such as subagents and commands, skills, and MCP servers; a file shows its path, size, and hash, not its content), and `device` (the client device that started this turn: voice, editor and terminal, font smoothing and overrides, zoom, keybindings, analytics consent). solus_config_update changes any of them. With `schema`, read what one section accepts before you change it.",
   inputFields: readConfigFields,
   requiresApproval: false,
   execute: async (input, context) => {
@@ -263,9 +281,9 @@ export const readConfigAgentTool: AgentTool<typeof readConfigFields> = {
 }
 
 export const updateConfigAgentTool: AgentTool = {
-  name: 'update_config',
+  name: 'solus_config_update',
   description:
-    "Change Solus settings. Pass any of `host`, `deviceManager`, `personal`, `profile`, and `device`. All but `profile` take only the keys to change, as read_config with `schema` lists them; keys not named keep their value. `profile` takes entries to `set` (a file by its text) and keys to `remove`. A personal or profile change is applied on the person's connected Solus client and syncs from there; a `device` change applies only on the client that started this turn and never syncs. Every key is checked before any is written.",
+    "Change Solus settings. Pass any of `host`, `deviceManager`, `personal`, `profile`, and `device`. All but `profile` take only the keys to change, as solus_config_read with `schema` lists them; keys not named keep their value. `profile` takes entries to `set` (a file by its text) and keys to `remove`. A personal or profile change is applied on the person's connected Solus client and syncs from there; a `device` change applies only on the client that started this turn and never syncs. Every key is checked before any is written.",
   inputFields: Object.fromEntries(SECTION_NAMES.map((name) => [name, z.looseObject({}).optional()])),
   requiresApproval: false,
   execute: async (input, context) => {
@@ -273,7 +291,7 @@ export const updateConfigAgentTool: AgentTool = {
     if (parsed.success) {
       const principal = workspaceToolAuthority()
       const refusal = principal && (parsed.data.host || parsed.data.deviceManager)
-        ? await toolActionRefusal('update_config', principal, 'host.admin', null)
+        ? await toolActionRefusal('solus_config_update', principal, 'host.admin', null)
         : null
       if (refusal) return { ok: false, text: refusal }
       return new AgentSettings(toolHost, context.sessionId()).write(parsed.data)
@@ -284,9 +302,9 @@ export const updateConfigAgentTool: AgentTool = {
 }
 
 export const readThemeAgentTool: AgentTool = {
-  name: 'read_theme',
+  name: 'solus_theme_read',
   description:
-    "Read how to restyle Solus itself: its color tokens, its stable CSS selectors, and the person's current `themeMode` and `themeCss`. Call it before you change the theme CSS with update_theme, and only when the person asks to change how Solus looks.",
+    "Read how to restyle Solus itself: its color tokens, its stable CSS selectors, and the person's current `themeMode` and `themeCss`. Call it before you change the theme CSS with solus_theme_update, and only when the person asks to change how Solus looks.",
   inputFields: {} as const,
   requiresApproval: false,
   execute: async (_input, context) => {
@@ -300,9 +318,9 @@ export const readThemeAgentTool: AgentTool = {
 }
 
 export const updateThemeAgentTool: AgentTool = {
-  name: 'update_theme',
+  name: 'solus_theme_update',
   description:
-    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `css` replaces their custom theme CSS (read_theme first; empty removes it). It syncs to all their clients.",
+    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `css` replaces their custom theme CSS (solus_theme_read first; empty removes it). It syncs to all their clients.",
   inputFields: {
     appearance: PERSONAL_SETTING_SCHEMAS.themeMode.optional(),
     css: PERSONAL_SETTING_SCHEMAS.themeCss.optional(),

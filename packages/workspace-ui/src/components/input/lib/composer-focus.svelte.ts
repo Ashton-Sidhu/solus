@@ -8,6 +8,10 @@ import { afterPaint } from "../../../lib/after-paint";
 import { quotedReplyDraft } from "@solus/client-core/quoted-reply";
 import { checkoutPlace } from "../../../contexts/workspace/run-location";
 import { onReferenceSessionsRequest } from "../../../lib/session-drag";
+import { citationSelection } from "../../conversation/lib/citation-selection";
+import { isEditableTarget } from "../../../lib/keybindings/dispatcher.svelte";
+import { IS_WEB } from "../../../lib/keybindings/match";
+import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
 
 interface ComposerFocusOptions {
   active: () => boolean;
@@ -124,8 +128,19 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     const next = existing.trim() ? `${existing}\n\n${quoted}` : quoted;
     options.prompt().text = next;
     options.editor()?.setValueAndCursor(next, true, true);
-    requestInputFocus();
+    requestInputFocus({ tabId: options.tabId() });
   }
+
+  function selectedCitation() {
+    if (!options.active() || options.isReadOnly() || isEditableTarget(document.activeElement)) return null;
+    const selection = citationSelection(window.getSelection(), IS_WEB);
+    return selection && selection.tabId === options.tabId() ? selection : null;
+  }
+
+  useKeybinding("conversation.cite", () => {
+    const selection = selectedCitation();
+    if (selection) insertQuote(selection.text);
+  }, { enabled: () => selectedCitation() !== null });
 
   $effect(() => {
     if (!options.active()) return;

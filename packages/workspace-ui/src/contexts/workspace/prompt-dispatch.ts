@@ -28,7 +28,7 @@ import { SEAT_REQUIRED_CODE } from '@solus/contracts/seats'
 import { turnRefusalSchema } from '@solus/contracts/organization-scope'
 import { seatProviderOf, seatsStore } from '../seats/seats.store.svelte'
 import { turnRefusalStore } from '../connections/turn-refusal.store.svelte'
-import { clearSettledCards } from './settled-cards'
+import { clearSettledCards, dropRequestsDeclinedByMessage } from './settled-cards'
 import { showPendingWorktreeSetup } from './pending-setup-card'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
@@ -397,6 +397,7 @@ export class PromptDispatch {
     }
 
     clearSettledCards(session)
+    if (deliveryFor(session, delivery) !== 'queue') dropRequestsDeclinedByMessage(session)
 
     if (needsHostPreparation(session)) {
       session.currentTurnStartedAt = Date.now()

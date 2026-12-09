@@ -1,5 +1,6 @@
 import { setupAgentLabel } from '@solus/client-core/host-update-text'
 import type { HostUpdateItem } from './host-updates.store.svelte'
+import type { ToastRow } from '../../lib/toasts'
 
 export interface UpdateLine { target: HostUpdateItem['target']; version: string; host: string }
 export type UpdateOutcome = { phase: 'running'; detail: string | null } | { phase: 'succeeded' } | { phase: 'failed'; error: string }
@@ -16,23 +17,35 @@ export function updateNoticeText(lines: UpdateLine[]): ToastText {
   return { message: `${lines.length} updates available`, description: lines.map(lineText).join(' · ') }
 }
 
-export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number }
+export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number; step?: string; cancel?: () => void }
 
-export function updateProgressText(entries: ProgressEntry[]): ToastText & { list: boolean; progress?: number } {
+export interface UpdateProgressToast { message: string; rows: ToastRow[]; progress?: number }
+
+export function updateProgressText(entries: ProgressEntry[]): UpdateProgressToast {
   const hasSolus = entries.some((entry) => entry.target === 'solus')
   if (entries.length === 1) {
     const [entry] = entries
-    const detail = entry.outcome.phase === 'running' ? entry.outcome.detail : null
-    return { message: `Updating ${updateTargetLabel(entry.target)} on ${entry.host}…`, list: false, ...(detail ? { description: detail, progress: entry.fraction } : {}) }
+    return {
+      message: `Updating ${updateTargetLabel(entry.target)} on ${entry.host}…`,
+      rows: [progressRow(entry, entry.step ?? rowState(entry.outcome), entry.step ? rowState(entry.outcome) : '')],
+      progress: hasSolus ? entry.fraction ?? 0 : undefined,
+    }
   }
   const isHostsOnly = entries.every((entry) => entry.target === 'solus') && new Set(entries.map((entry) => entry.host)).size === entries.length
-  const rows = entries.map((entry) => `${isHostsOnly ? entry.host : `${updateTargetLabel(entry.target)} on ${entry.host}`}: ${rowState(entry.outcome)}`)
   const done = (entry: ProgressEntry) => entry.outcome.phase === 'running' ? entry.fraction ?? 0 : 1
   return {
     message: isHostsOnly ? `Updating ${entries.length} hosts…` : `Installing ${entries.length} updates…`,
-    description: rows.join('\n'),
-    list: true,
+    rows: entries.map((entry) => progressRow(entry, isHostsOnly ? entry.host : `${updateTargetLabel(entry.target)} on ${entry.host}`, rowState(entry.outcome))),
     progress: hasSolus ? entries.reduce((sum, entry) => sum + done(entry), 0) / entries.length : undefined,
+  }
+}
+
+function progressRow(entry: ProgressEntry, label: string, status: string): ToastRow {
+  return {
+    label,
+    status,
+    tone: entry.outcome.phase === 'succeeded' ? 'done' : entry.outcome.phase === 'failed' ? 'failed' : 'running',
+    action: entry.cancel ? { label: 'Cancel', onAction: entry.cancel } : undefined,
   }
 }
 

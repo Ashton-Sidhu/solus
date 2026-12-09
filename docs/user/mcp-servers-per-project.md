@@ -55,6 +55,6 @@ that project only.
 
 ## Agents
 
-An agent uses `read_mcp_servers` and `update_mcp_server`. Each change names its
+An agent uses `solus_mcp_servers_read` and `solus_mcp_server_update`. Each change names its
 scope, `project`, `codebase`, or `all_projects`, and you approve each change. Solus does not
 start a command that an agent added: you start it in Settings → Data connections.

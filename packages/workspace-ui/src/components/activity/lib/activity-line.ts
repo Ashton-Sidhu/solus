@@ -48,6 +48,7 @@ function dividerPredicate(activity: Activity): string | null {
   switch (activity.kind) {
     case 'forked': return activity.midRun ? 'forked mid-run from' : 'forked from'
     case 'moved_to_worktree': return activity.projectFolder ? 'continued in the project folder on' : 'continued in worktree'
+    case 'moved_to_folder': return activity.chat ? 'continued in a chat' : 'continued in project'
     case 'agent_switched': return 'continued with'
     case 'claude_auto_fallback': return 'asked for approval because Claude Auto was unavailable'
     case 'codebase_formed': return 'made codebase'

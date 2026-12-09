@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, rmdir, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
+import type { ActivityKind } from '@solus/contracts/activity'
 import { isChat } from '@solus/contracts/chat'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
 import type { SessionWorkspaceRequest, SessionWorkspaceState } from '@solus/contracts/session-workspace'
@@ -138,6 +139,9 @@ async function moveWorkspace(
     rt.handoffs.workspaceMoved(sessionId)
     rt.launcher.failedSetupPrompts.delete(sessionId)
     rt.publish(sessionId, { type: 'session_workspace', ...destination })
+    const moved: Extract<ActivityKind, { kind: 'moved_to_folder' }> = { kind: 'moved_to_folder', path: destination.projectRoot ?? destination.cwd }
+    if (move.folder === null) moved.chat = true
+    await rt.recordActivity({ kind: 'session', id: sessionId }, actor, moved)
     rt.emit('session-index-updated', {
       provider: record.provider,
       projectPaths: [record.projectPath, encodePathAsFolder(destination.cwd)],

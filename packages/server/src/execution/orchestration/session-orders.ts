@@ -114,6 +114,7 @@ export interface OrchestratedRuntime {
   trackWork<T>(work: Promise<T>): Promise<T>
   repliesEnded(senderSessionId: string): void
   delegatedRequestChanged(sessionId: string): void
+  needsUserAction(sessionId: string): boolean
 }
 
 export interface OrchestratorDeps {
@@ -162,6 +163,6 @@ export const ANSWERING_ANOTHER_SESSION = 'Another Solus session sent you this wo
   + 'Do not stop to ask a question you can settle yourself: choose the sensible default, say so in your reply, and continue. Ask the user only when you cannot continue without a decision that only they can make. '
   + 'For nested work, keep wait_seconds=0, then end the turn while it runs. Its report wakes you. Read the result, do any required follow-up, and only then give your final reply. '
   + 'An ended turn with open child work is not a final result for the session that sent this request. '
-  + 'Do not use send_session to message the session that sent you this work; your reply reaches it. '
+  + 'Do not use solus_session_send to message the session that sent you this work; your reply reaches it. '
   + 'Do not watch or poll a pull request for that session: put its URL, its head commit SHA, and its pending checks and reviews in your reply, and the session that sent you the work watches it.'
 

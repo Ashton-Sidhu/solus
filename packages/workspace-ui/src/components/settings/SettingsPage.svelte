@@ -726,9 +726,9 @@
             <DropdownMenu.Separator />
           {/if}
           {#each hostDisplay.rows(settingsHosts, (host) => host.serverId) as host (host.serverId)}
-            <div class="flex items-center">
+            <div class="group/host-row flex items-center">
               <DropdownMenu.RadioItem
-                class="min-w-0 flex-1"
+                class="min-w-0 flex-1 pr-2.5 [&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
                 value={host.serverId}
                 onSelect={() => selectHost(host.serverId)}
               >
@@ -739,7 +739,7 @@
                   }}
                 />
               </DropdownMenu.RadioItem>
-              <HostPinItem hostId={host.serverId} label={host.label} />
+              <HostPinItem hostId={host.serverId} label={host.label} current={!showsAllServers && host.serverId === selectedSettingsHost.serverId} />
             </div>
           {/each}
         </DropdownMenu.RadioGroup>

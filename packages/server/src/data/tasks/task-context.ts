@@ -7,7 +7,7 @@ export function formatTaskContext(task: { id: string; title?: string }): string 
   const title = task.title ? ` — "${task.title}"` : ''
   return [
     `[Working On Issue${title} (issue_id: ${task.id})]`,
-    `Call read_issue with issue_id "${task.id}" before you start work. It returns the description, state, columns, comments, epic, and linked items. Call it again only to refresh them. It lists session IDs; use read_session for the status and history of a prior attempt.`,
+    `Call read_issue with issue_id "${task.id}" before you start work. It returns the description, state, columns, comments, epic, and linked items. Call it again only to refresh them. It lists session IDs; use solus_session_read for the status and history of a prior attempt.`,
   ].join('\n')
 }
 

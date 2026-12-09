@@ -25,8 +25,8 @@ type QueueInput = z.output<typeof inputSchema>
 
 export async function manageSessionQueue(input: QueueInput, callerSessionId: string | undefined): Promise<AgentToolResult> {
   const controller = getSessionController()
-  if (!controller?.sessionQueue || !controller.changeSessionQueue) return { ok: false, text: 'queue_session is unavailable on this host.' }
-  if (!callerSessionId) return { ok: false, text: 'queue_session is unavailable before the calling session is initialized.' }
+  if (!controller?.sessionQueue || !controller.changeSessionQueue) return { ok: false, text: 'solus_session_queue is unavailable on this host.' }
+  if (!callerSessionId) return { ok: false, text: 'solus_session_queue is unavailable before the calling session is initialized.' }
   const target = await queueTarget(input, callerSessionId)
   if ('error' in target) return { ok: false, text: target.error }
   const { sessionId, label } = target
@@ -102,7 +102,7 @@ function entryLine(entry: QueuedPromptSnapshot): string {
 }
 
 export const queueSessionAgentTool: AgentTool<typeof fields> = {
-  name: 'queue_session',
+  name: 'solus_session_queue',
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,

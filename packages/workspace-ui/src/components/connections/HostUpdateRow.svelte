@@ -55,7 +55,7 @@
   {#snippet body()}
     <div class="space-y-0.5 text-[13px] leading-[1.45] text-muted-foreground" aria-live="polite">
       {#if progress}<ServerUpdateTimeline {progress} />
-      {:else if operation}<p>{hostOperationLine(operation)}</p>{/if}
+      {:else if operation && hostOperationLine(operation)}<p>{hostOperationLine(operation)}</p>{/if}
       {#if desktop}<p>{updateStatusLine(updatesStore.state)}</p>{/if}
       {#if status?.check.kind === 'available' && !status.serverUpdate?.supported}<p>{status.serverUpdate?.reason ?? status.remediation}</p>{/if}
       {#if hostUpdatesStore.errors.get(host.id)}<p>{hostUpdatesStore.errors.get(host.id)}</p>{/if}

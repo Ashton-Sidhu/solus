@@ -30,6 +30,7 @@ interface PushTarget {
   hostId: string
   identity: SessionCloudIdentity
   provider: SessionRepositoryCard['provider']
+  parentSessionId: string | null
 }
 const MAX_BACKOFF_MS = 30 * 60_000
 const MAX_PUSHED_BYTES = 900 * 1024 * 1024
@@ -136,7 +137,7 @@ export class SessionPusher {
     if (!decision.allowed || !accountId) return null
     const hostId = this.deps.hostId()
     if (!hostId) return null
-    return { hostId, identity: sessionCloudIdentity(record, accountId), provider: record.provider }
+    return { hostId, identity: sessionCloudIdentity(record, accountId), provider: record.provider, parentSessionId: record.parentSessionId }
   }
 
   private async reportHead(row: Row, target: PushTarget): Promise<boolean> {
@@ -150,7 +151,8 @@ export class SessionPusher {
       const working = workingRepositoryOf(manifest)
       const card: SessionRepositoryCard = { title: manifest.session.title ?? null, provider: target.provider,
         model: manifest.session.model ?? null, repositoryKey: working?.repositoryKey ?? null,
-        branch: working ? lastHeadOf(manifest, working.name)?.branch ?? null : null, lastActivityAt: lastTurn?.endedAt ?? this.now() }
+        branch: working ? lastHeadOf(manifest, working.name)?.branch ?? null : null, lastActivityAt: lastTurn?.endedAt ?? this.now(),
+        parentSessionId: target.parentSessionId }
       const result = await this.deps.access.report({ hostId: target.hostId, sessionId, event: 'pushed', head, syncedTurn: row.turn_count, card }, target.identity)
       if (result !== 'accepted') { this.defer(sessionId, 60 * 60_000, 'The session head was not reported.'); return false }
       this.database().prepare('UPDATE session_storage SET reported_head = ?, push_attempts = 0, push_due_at = NULL, push_error_reason = NULL WHERE session_id = ?')

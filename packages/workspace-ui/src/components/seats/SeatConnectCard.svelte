@@ -8,7 +8,7 @@
   import { providerMark } from "../insights/lib/provider";
   import SignInSteps from "./SignInSteps.svelte";
   import { seatAction, seatLabel } from "./lib/seat-copy";
-  import { signInCodeFlow, signInLead } from "@solus/client-core/sign-in-steps";
+  import { signInCodeFlow } from "@solus/client-core/sign-in-steps";
 
   const request = $derived(seatsStore.required);
   const status = $derived(request ? seatsStore.statusFor(request.serverId, request.provider) : undefined);
@@ -16,6 +16,14 @@
   const resolved = $derived(connected && (!request?.requested || request.completed === true));
   const verification = $derived(request ? seatsStore.verificationFor(request.serverId, request.provider) : undefined);
   const action = $derived(seatAction(status));
+  let startedFor = $state<typeof request>(null);
+  const error = $derived(request && startedFor === request ? seatsStore.errorFor(request.serverId, request.provider) : undefined);
+
+  function start() {
+    if (!request) return;
+    startedFor = request;
+    void seatsStore.connect(request.serverId, request.provider);
+  }
 
   let cardEl = $state<HTMLDivElement | null>(null);
 
@@ -64,7 +72,7 @@
             <div class="flex min-w-0 flex-1 flex-col">
               <h3 class="m-0 truncate text-transcript-card font-semibold text-(--solus-text-primary)">Sign in to {label}</h3>
               <p class="m-0 truncate text-transcript-meta text-(--muted-foreground)">
-                {request.refused ? `${label} refused the login for this turn. Sign in again, then retry.` : request.requested ? `So Solus can work for you with your ${label} account` : `Connect your ${label} account to send this message`}
+                {request.refused ? `Your ${label} login stopped working` : request.requested ? `Use your ${label} account in Solus` : `Connect ${label} to send this message`}
               </p>
             </div>
             <TranscriptCardAction kind="icon" label="Close" class="self-start" onclick={dismiss}>
@@ -72,17 +80,14 @@
             </TranscriptCardAction>
           </header>
           <div class="flex flex-col gap-2.5 px-3.5 pb-3">
-            {#if !verification}
-              <p class="m-0 text-pretty text-activity-label text-(--solus-text-primary)">{signInLead(label, codeFlow)}</p>
-            {/if}
             <SignInSteps
               {label}
               {codeFlow}
               {verification}
               starting={seatsStore.isBusy(request.serverId, request.provider)}
-              error={seatsStore.errorFor(request.serverId, request.provider)}
+              {error}
               startLabel={request.refused ? "Sign in again" : action === "switch" ? "Switch account" : request.provider === "codex" ? "Sign in with ChatGPT" : undefined}
-              onstart={() => void seatsStore.connect(request.serverId, request.provider)}
+              onstart={start}
               onsubmit={(code) => seatsStore.submitCode(request.serverId, request.provider, code)}
               oncancel={() => void seatsStore.cancel(request.serverId, request.provider)}
               ondismiss={dismiss}

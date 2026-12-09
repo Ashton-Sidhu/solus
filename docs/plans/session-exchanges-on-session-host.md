@@ -5,7 +5,7 @@ Status: built (December 2026). §9 lists what stays different, each with its rea
 ## 1. Goal
 
 A sender (a session, or an outside app) sends work to a session with
-`start_sessions` and `send_session`. **Where that session runs is a fact
+`solus_session_start` and `solus_session_send`. **Where that session runs is a fact
 about the session. It is not a second mode of the feature.** A session on
 another host must behave as a session on this host does:
 
@@ -85,10 +85,10 @@ both kinds of host now, unless the last column says otherwise.
 
 | Tool | Another host, before | Now |
 | --- | --- | --- |
-| `stop_session`, `read_session_exchange` | Same | Same |
+| `solus_session_stop`, `read_session_exchange` | Same | Same |
 | `pending_request` | This host only (Code) | Same |
-| `read_session` | No task and no pending input (Code) | Not changed (§9) |
-| `queue_session`, `fork_session` | This host only (Code) | This host only (§9) |
+| `solus_session_read` | No task and no pending input (Code) | Not changed (§9) |
+| `solus_session_queue`, `solus_session_fork` | This host only (Code) | This host only (§9) |
 
 ### Failures
 
@@ -109,7 +109,7 @@ host that belong to the session host, and E is the reverse.
   gives directly, and it misses events while the connection is down.
 - **B. A command about the child goes to the sender host's runtime.** The
   answers, the plan decision, the rate-limit release, the model choice,
-  `pending_request`, and `queue_session` look for the session on the wrong
+  `pending_request`, and `solus_session_queue` look for the session on the wrong
   host.
 - **C. The sender host has the only record of the exchange.** Its restart
   rule assumes that the child stopped with it. That is true only for a child
@@ -245,10 +245,10 @@ the calls that a client makes, as before.
 
 ## 9. What stays different, and why
 
-1. **`fork_session` and `queue_session` work on this host only.** A fork and
+1. **`solus_session_fork` and `solus_session_queue` work on this host only.** A fork and
    its merge read the Git state of one host. The queue calls take a client's
    context (`sessionQueue(ctx)`), and no session on another host has one here.
-2. **`read_session` of a session on another host gives no task and no
+2. **`solus_session_read` of a session on another host gives no task and no
    pending input.** The pending question is on the card and in
    `pending_request`.
 3. **The card reads its live status from the session host.** The elapsed

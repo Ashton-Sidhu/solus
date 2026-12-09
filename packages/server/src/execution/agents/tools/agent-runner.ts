@@ -18,7 +18,7 @@ export function chooseRunner(targets: readonly AgentTarget[], requestedProvider:
     return { error: `Agent provider "${requestedProvider}" is unavailable${target.unavailableReason ? `: ${target.unavailableReason}` : '.'}` }
   }
   const modelId = requestedModel?.trim() || target.defaultModel
-  if (!modelId) return { error: 'start_sessions requires model_id.' }
+  if (!modelId) return { error: 'solus_session_start requires model_id.' }
   const suffixed = target.models.some((model) => model.id === modelId) ? null : splitEffortSuffix(modelId, target.models.map((model) => model.id))
   const profile = target.models.find((model) => model.id === (suffixed?.modelId ?? modelId))
   if (!profile || (suffixed && !profile.reasoningLevels.includes(suffixed.effort))) {

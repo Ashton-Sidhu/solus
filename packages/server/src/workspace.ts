@@ -6,7 +6,7 @@ import { CHAT_ROOT_NAME } from '@solus/contracts/chat'
 import { createLogger } from './logger'
 import { getServerSettings } from './host/settings'
 import { expandHome } from './files/host-path'
-import type { MemberFolderPlace } from '@solus/contracts/types'
+import type { HostCapabilities, MemberFolderPlace } from '@solus/contracts/types'
 import { memberFolderFor, otherMemberFolders } from './host/member-folders'
 import { memberUsers } from './host/member-users'
 import { applyMemberFiles } from './execution/seats/member-files'
@@ -54,6 +54,13 @@ export function projectsRootFor(principal: Principal | undefined, hostRoot = set
   const memberFolder = join(hostRoot, memberFolderFor(principal.userId, principal.displayName))
   if (!memberUsers()) mkdirSync(memberFolder, { recursive: true })
   return memberFolder
+}
+
+export function projectsBaseDirectoryFor(principal: Principal | undefined): Required<Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet'>> {
+  return {
+    projectsBaseDirectory: projectsRootFor(principal),
+    projectsBaseDirectoryIsSet: principal?.kind !== 'org-member' && !!getServerSettings().projectsBaseDirectory,
+  }
 }
 
 export function memberFoldersFor(principal: Principal | undefined, hostRoot = setupProjectsRoot()): MemberFolderPlace[] {

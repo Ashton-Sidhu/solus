@@ -8,7 +8,7 @@ import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { membersOf } from '../../files/codebase-members'
 import { createLogger } from '../../logger'
-import type { CodebaseCopyRun, PrepareDispatchCheckout } from './dispatch-repository'
+import { progressPercent, progressThrottle, type CodebaseCopyRun, type PrepareDispatchCheckout } from './dispatch-repository'
 
 const log = createLogger('SessionRuntime', 'dispatch-codebase.ts')
 
@@ -54,6 +54,10 @@ export class DispatchCodebaseCopy {
     this.set(0, 'active')
   }
 
+  progressWorking(line: string): void {
+    this.setPercent(0, line)
+  }
+
   finishWorking(path: string, status: 'done' | 'error', detail?: string): void {
     this.set(0, status, detail)
     if (status === 'done') this.roots.push({ path, name: this.substeps[0]?.label ?? '' })
@@ -91,10 +95,14 @@ export class DispatchCodebaseCopy {
       this.set(index, 'active')
       onChange()
       onOutput(`Copying ${member.name} from ${repository.cloneUrl}`)
+      const mayPublish = progressThrottle(250, this.now)
       try {
         const path = await prepare(repository, { principal: actor.principal, deviceId: run.deviceId }, {
           signal,
-          onOutput: (line, isProgress) => { if (!isProgress) onOutput(line) },
+          onOutput: (line, isProgress) => {
+            if (!isProgress) return onOutput(line)
+            if (this.setPercent(index, line) && mayPublish()) onChange()
+          },
         }, 'repository')
         this.roots.push({ path, name: member.name })
         this.set(index, 'done')
@@ -139,11 +147,20 @@ export class DispatchCodebaseCopy {
     return this.present
   }
 
+  private setPercent(index: number, line: string): boolean {
+    const substep = this.substeps[index]
+    const percent = progressPercent(line)
+    if (substep?.status !== 'active' || percent === null || substep.percent === percent) return false
+    substep.percent = percent
+    return true
+  }
+
   private set(index: number, status: StatusCardStepStatus, detail?: string): void {
     const substep = this.substeps[index]
     if (!substep) return
     const at = this.now()
     substep.status = status
+    if (status !== 'active') delete substep.percent
     if (status === 'active') substep.startedAt ??= at
     else if (status !== 'pending' && substep.startedAt !== undefined) substep.endedAt = at
     if (detail) substep.detail = detail

@@ -39,6 +39,7 @@
   import FileViewSelect from "./FileViewSelect.svelte";
   import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
   import { readPositionedFile } from "./lib/reading-position";
+  import { markdownFindShortcuts } from "../artifact/lib/file-find";
   import FilesPreview from "./FilesPreview.svelte";
   import {
     initialMarkdownFileViewMode,
@@ -174,6 +175,7 @@
   let selectedNonText = $state<NonTextFile | null>(null);
   let fileError = $state<string | null>(null);
   let saveState = $state<FileSaveState>("idle");
+  let preview: FilesPreview | undefined = $state();
   let markdownSurfaceRef: MarkdownFileSurface | null = $state(null);
   let filePreviewRef: FilePreviewStream | null = $state(null);
   let markdownViewMode = $state<MarkdownFileViewMode>("rendered");
@@ -197,7 +199,7 @@
     (saveState === "conflict" && !!selectedPath)
       || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
       || (selectedContents !== null && !selectedTruncated && !selectedPage)
-      || (isSelectedMarkdown && !selectedPage)
+      || isSelectedMarkdown
       || (isSelectedHtml && !selectedTruncated && !selectedPage),
   );
   const showsHtmlPreview = $derived(
@@ -381,7 +383,8 @@
       selectedReadOnly = result.isReadOnly;
       selectedTruncated = result.truncated === true;
       selectedPage = result.page ?? null;
-      if (selectedTruncated || selectedPage) {
+      if (selectedPage?.index) markdownViewMode = "source";
+      if (selectedTruncated) {
         markdownViewMode = "source";
         htmlViewMode = "source";
       }
@@ -394,7 +397,7 @@
       await tick();
       requestAnimationFrame(() => {
         if (generation !== fileLoadGeneration) return;
-        if (isMarkdownFile(path)) markdownSurfaceRef?.focus();
+        if (isMarkdownFile(path)) preview?.focusMarkdown();
         else filePreviewRef?.focus();
       });
     }
@@ -703,9 +706,11 @@
 
 <div
   class={`flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) ${isUnderStrip() ? "" : "pointer-fine:[--solus-pane-chrome-inset:4.625rem]"} ${bordered ? "border-l border-(--solus-container-border)" : ""}`}
+  use:markdownFindShortcuts={() => preview}
   bind:clientWidth={panelWidth}
 >
   <div
+    data-file-preview-header
     class="workspace-titlebar flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
     <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -765,11 +770,12 @@
           {#snippet copyIcon()}<CopyIcon strokeWidth={1.5} class="size-4" />{/snippet}
           {@render treeAction("Copy contents", copyContents, copyIcon)}
         {/if}
-        {#if isSelectedMarkdown && !selectedPage}
-          {#if selectedContents !== null && !selectedTruncated}
+        {#if isSelectedMarkdown}
+          {#if selectedContents !== null && !selectedTruncated && !selectedPage}
             {@render treeAction("Save as work", saveSelectedAsWork, saveAsWorkIcon)}
           {/if}
           <FileViewSelect
+            keepTriggerFocus
             options={MARKDOWN_FILE_VIEW_OPTIONS}
             value={markdownViewMode}
             onSelect={selectMarkdownView}
@@ -803,6 +809,7 @@
   >
     <Resizable.Pane order={1} minSize={stacked ? 45 : 0}>
       <FilesPreview
+        bind:this={preview}
         {api} {ctx} cwd={root || cwd} {serverId} {isDark}
         showSkeleton={(loading && treePaths.length === 0) || (fileLoading && !hasShownFile)}
         {fileLoading} {fileError}

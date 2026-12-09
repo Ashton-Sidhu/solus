@@ -12,15 +12,3 @@ export function questionAnchorScrollTop(
   )
   return Math.max(0, scrollTop + cardTopWithinViewport - contextHeight)
 }
-
-export function answeredQuestionRoom(view: {
-  scrollTop: number
-  scrollHeight: number
-  clientHeight: number
-  contentHeight: number
-  cardHeight: number
-}): number | null {
-  const endWithoutCard = Math.max(0, view.scrollHeight - view.cardHeight - view.clientHeight)
-  if (endWithoutCard >= view.scrollTop) return null
-  return Math.ceil(view.contentHeight)
-}

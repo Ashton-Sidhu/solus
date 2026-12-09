@@ -100,12 +100,25 @@ A browser recording stops after five minutes or as it approaches 50 MiB. The
 saved video keeps the portion that fits. The agent gets the size limit when it
 starts recording.
 
+## Browser tabs
+
+Each browser page is its own tab in the pane tab strip, beside Changes, Files,
+and the other tabs. The tab shows the page title. Hover over it to see the
+branch of the page. Close the tab to close the page. If an agent is using the
+page, Solus keeps it open and offers "Close anyway".
+
+Choose **+** › **Browser** to open a new page. The new page has one field:
+enter an address to open it, or enter words to search Google. Below the field
+are the pages that are already open and the dev servers that Solus found on
+the host. The toolbar address bar also searches when the text is not an
+address.
+
 ## Sign-in popups
 
 When a page opens a popup window, for example a "Sign in with Google" window,
-the Browser pane shows the popup as a new page, linked to the page that opened
-it. The popup can send its answer back to that page. When the popup closes
-itself, the pane shows the first page again. When the first page closes, its
+the popup opens as a new browser tab, linked to the page that opened it. The
+popup can send its answer back to that page. When the popup closes itself, its
+tab closes and the first page shows again. When the first page closes, its
 popups close too.
 
 A popup page always streams, on desktop as on web and mobile. A link that opens

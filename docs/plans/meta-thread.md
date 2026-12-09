@@ -12,8 +12,8 @@ sessions costs one turn, not one turn for each session.
 
 ## Terms
 
-- **Parent** — a session that started other sessions with `start_sessions`, or
-  sent them a message with `send_session`.
+- **Parent** — a session that started other sessions with `solus_session_start`, or
+  sent them a message with `solus_session_send`.
 - **Child** — a session that a parent started. An **independent** child
   (`independent: true`) continues after its parent stops. It reports to nobody.
 - **Update** — a report (the child's turn ended: completed, failed, or
@@ -23,7 +23,7 @@ sessions costs one turn, not one turn for each session.
 - **Relay** — the parent's reply to an update. It is in the parent's own words:
   what the child did, what the parent did about it, and what the person must
   decide, with a recommendation.
-- **Batch** — the sessions that one `start_sessions` call starts. A call that
+- **Batch** — the sessions that one `solus_session_start` call starts. A call that
   starts one session makes no batch.
 - **Session link** — the markdown link of a session, `[title](session://ref?…)`,
   which every client shows as the session chip. Each report and notice gives it
@@ -36,7 +36,7 @@ sessions costs one turn, not one turn for each session.
   Desktop and web show the session chip, then that text, in the type of a reply. The
   client makes it one sentence: no leading session name, a small first letter,
   and a full stop (`tidyUpdateLine`). A parent gives each session a name of one
-  to three words, so the sentence reads well (the `title` of `start_sessions`).
+  to three words, so the sentence reads well (the `title` of `solus_session_start`).
 - **Relay row** — a system row with `relay` that leads the parent's reply to
   updates. It draws nothing. It makes the reply a turn of its own, names the
   sessions the reply is about for the message rail, and finds their open
@@ -46,7 +46,7 @@ sessions costs one turn, not one turn for each session.
 
 1. **The host decides who hears, not the agent.** A session hears from each
    session it starts and each message it sends, unless the child is
-   independent. The `report` field of `start_sessions` and `send_session` is
+   independent. The `report` field of `solus_session_start` and `solus_session_send` is
    removed, and both tools refuse it, as they refuse any field they do not
    have. The orchestrator sets `notify` with this one rule
    (`SessionOrchestrator.openSpawn` and `sendSessionTool`). An outside app has
@@ -98,7 +98,7 @@ sessions costs one turn, not one turn for each session.
      of the parent tells all the news.
    - A parent that needs one result early starts that session in a call of its
      own. The tool description and the runtime instructions say so.
-   - A message with `send_session` is not part of a batch: its report wakes the
+   - A message with `solus_session_send` is not part of a batch: its report wakes the
      sender when it is ready.
    - A parent that stops the last session of a batch itself gets no report for
      that session. The reports that waited go then (`ParentDelivery.release`).

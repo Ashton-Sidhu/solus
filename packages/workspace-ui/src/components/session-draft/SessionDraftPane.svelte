@@ -206,7 +206,7 @@
     </div>
 
     {#if !isAside}
-      <GetStartedList run={current.run} sourceId={current.id} class="max-w-[max(min(60%,50rem),min(100%,44rem))]" />
+      <GetStartedList run={current.run} sourceId={current.id} class="relative max-w-[max(min(60%,50rem),min(100%,44rem))]" />
     {/if}
   </div>
 {/snippet}

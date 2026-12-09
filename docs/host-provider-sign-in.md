@@ -1,6 +1,6 @@
 # Sign in to a provider after you add a machine
 
-An agent can add a machine for you with `add_host`. You choose the machine on
+An agent can add a machine for you with `solus_host_add`. You choose the machine on
 the **Add machine** card, and Solus pairs it. Often you add the machine to run
 work there with one provider, for example "run the tests on my Build Mac with
 Antigravity". That provider must be signed in on the new machine.
@@ -9,7 +9,7 @@ Antigravity". That provider must be signed in on the new machine.
 
 1. You add the machine on the **Add machine** card.
 2. The agent passes the provider that the work needs (`provider` on
-   `add_host`). The session host reads the new machine's providers.
+   `solus_host_add`). The session host reads the new machine's providers.
    - The provider is signed in there: the work continues at once.
    - The provider is not signed in there: the conversation shows the
      **Sign in** card, "Sign in to Google Antigravity on Build Mac".

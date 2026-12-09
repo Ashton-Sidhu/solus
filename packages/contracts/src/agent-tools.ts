@@ -44,23 +44,23 @@ export const SOLUS_TOOL_GROUPS = [
     'manage_webhooks',
   ] },
   { id: 'hosts', label: 'Hosts', tools: [
-    'list_hosts',
-    'add_host',
-    'create_host',
-    'start_host',
-    'stop_host',
-    'restart_host',
-    'update_host',
-    'check_host',
-    'remove_host',
-    'delete_host',
+    'solus_host_list',
+    'solus_host_add',
+    'solus_host_create',
+    'solus_host_start',
+    'solus_host_stop',
+    'solus_host_restart',
+    'solus_host_update',
+    'solus_host_check',
+    'solus_host_remove',
+    'solus_host_delete',
   ] },
   { id: 'connections', label: 'Connections', tools: [
     'connection_status',
     'connect_integration',
-    'add_mcp_server',
-    'read_mcp_servers',
-    'update_mcp_server',
+    'solus_mcp_server_add',
+    'solus_mcp_servers_read',
+    'solus_mcp_server_update',
   ] },
   { id: 'organization', label: 'Organization', tools: [
     'list_organization_members',
@@ -77,10 +77,10 @@ export const SOLUS_TOOL_GROUPS = [
     'query_insights',
   ] },
   { id: 'config', label: 'Configuration', tools: [
-    'read_config',
-    'update_config',
-    'read_theme',
-    'update_theme',
+    'solus_config_read',
+    'solus_config_update',
+    'solus_theme_read',
+    'solus_theme_update',
   ] },
   { id: 'browser', label: 'Browser', tools: [
     'browser_status',
@@ -115,17 +115,17 @@ export const SOLUS_TOOL_GROUPS = [
     'pending_request',
     'request_secret',
     'list_agent_targets',
-    'search_sessions',
-    'read_session',
+    'solus_session_search',
+    'solus_session_read',
     'read_session_exchange',
-    'start_sessions',
-    'send_session',
-    'stop_session',
-    'fork_session',
+    'solus_session_start',
+    'solus_session_send',
+    'solus_session_stop',
+    'solus_session_fork',
     'continue_on_host',
-    'organize_session',
-    'queue_session',
-    'list_sessions',
+    'solus_session_organize',
+    'solus_session_queue',
+    'solus_session_list',
     'watch_pull_request',
     'list_thread_pull_requests',
     'pull_request_read',
@@ -143,16 +143,16 @@ export const SOLUS_TOOL_GROUPS = [
     'list_links',
     'link',
     'background_wait',
-    'checkout_status',
-    'move_checkout',
+    'solus_checkout_status',
+    'solus_checkout_move',
     'attach_folder',
   ] },
   { id: 'projects', label: 'Projects', tools: [
-    'list_projects',
-    'read_project',
-    'create_project',
-    'update_project',
-    'delete_project',
+    'solus_project_list',
+    'solus_project_read',
+    'solus_project_create',
+    'solus_project_update',
+    'solus_project_delete',
   ] },
   { id: 'tasks', label: 'Issues', tools: [
     'list_issues',
@@ -168,7 +168,50 @@ export type SolusToolPreferences = Partial<Record<ConfigurableSolusToolName, boo
 
 export const CONFIGURABLE_SOLUS_TOOL_NAMES = SOLUS_TOOL_GROUPS.flatMap((group) => [...group.tools])
 
+const SOLUS_TOOL_CALL_ALIASES = new Map<string, ConfigurableSolusToolName>([
+  ['read_config', 'solus_config_read'],
+  ['update_config', 'solus_config_update'],
+  ['read_solus_config', 'solus_config_read'],
+  ['update_solus_config', 'solus_config_update'],
+  ['read_theme', 'solus_theme_read'],
+  ['update_theme', 'solus_theme_update'],
+  ['add_mcp_server', 'solus_mcp_server_add'],
+  ['read_mcp_servers', 'solus_mcp_servers_read'],
+  ['update_mcp_server', 'solus_mcp_server_update'],
+  ['list_projects', 'solus_project_list'],
+  ['read_project', 'solus_project_read'],
+  ['create_project', 'solus_project_create'],
+  ['update_project', 'solus_project_update'],
+  ['delete_project', 'solus_project_delete'],
+  ['list_sessions', 'solus_session_list'],
+  ['search_sessions', 'solus_session_search'],
+  ['read_session', 'solus_session_read'],
+  ['start_sessions', 'solus_session_start'],
+  ['send_session', 'solus_session_send'],
+  ['stop_session', 'solus_session_stop'],
+  ['fork_session', 'solus_session_fork'],
+  ['organize_session', 'solus_session_organize'],
+  ['queue_session', 'solus_session_queue'],
+  ['checkout_status', 'solus_checkout_status'],
+  ['move_checkout', 'solus_checkout_move'],
+  ['list_hosts', 'solus_host_list'],
+  ['add_host', 'solus_host_add'],
+  ['create_host', 'solus_host_create'],
+  ['start_host', 'solus_host_start'],
+  ['stop_host', 'solus_host_stop'],
+  ['restart_host', 'solus_host_restart'],
+  ['update_host', 'solus_host_update'],
+  ['check_host', 'solus_host_check'],
+  ['remove_host', 'solus_host_remove'],
+  ['delete_host', 'solus_host_delete'],
+])
+
+export function solusToolCallName(name: string): string {
+  return SOLUS_TOOL_CALL_ALIASES.get(name) ?? name
+}
+
 const RENAMED_SOLUS_TOOLS: Readonly<Record<string, ConfigurableSolusToolName>> = {
+  ...Object.fromEntries(SOLUS_TOOL_CALL_ALIASES),
   find_works: 'list_works',
   list_automations: 'read_automations',
   read_automation: 'read_automations',
@@ -209,11 +252,12 @@ export const SOLUS_AGENT_TOOL_NAMES = [
 
 export type SolusAgentToolName = (typeof SOLUS_AGENT_TOOL_NAMES)[number]
 
-const BY_NAME: ReadonlyMap<string, SolusAgentToolName> = new Map(
-  SOLUS_AGENT_TOOL_NAMES.map((name): [string, SolusAgentToolName] => [name, name]),
-)
+const BY_NAME = new Map<string, SolusAgentToolName>([
+  ...SOLUS_AGENT_TOOL_NAMES.map((name): [string, SolusAgentToolName] => [name, name]),
+  ...Object.entries(RENAMED_SOLUS_TOOLS),
+])
 
 export function solusAgentToolName(name: string): SolusAgentToolName | null {
-  const bare = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name
+  const bare = name.replace(/^mcp__solus(?:-direct)?__/, '')
   return BY_NAME.get(bare) ?? null
 }

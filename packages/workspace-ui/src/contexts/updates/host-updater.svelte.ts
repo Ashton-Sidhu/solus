@@ -15,7 +15,6 @@ export type HostUpdateOutcome = { phase: 'running'; operation: ServerUpdateOpera
 interface HostUpdateInstallers {
   installProvider(serverId: string, agent: SetupAgent, installation?: 'native'): Promise<string | ProviderUpdateOperation | null>
   installSolus(serverId: string): Promise<string | null>
-  cancelSolus(serverId: string): Promise<string | null>
   operationFor(serverId: string): ServerUpdateOperation | undefined
   providerOperationFor?(serverId: string, agent: SetupAgent): ProviderUpdateOperation | undefined
 }
@@ -23,7 +22,6 @@ interface HostUpdateInstallers {
 const hostInstallers: HostUpdateInstallers = {
   installProvider: (serverId, agent, installation) => hostSetupStore.sessionFor(serverId).installProviderUpdate(agent, installation),
   installSolus: (serverId) => hostUpdatesStore.install(serverId),
-  cancelSolus: (serverId) => hostUpdatesStore.cancelUpdate(serverId),
   operationFor: (serverId) => hostUpdatesStore.operations.get(serverId),
   providerOperationFor: (serverId, agent) => hostUpdatesStore.providerUpdatesFor(serverId).find((provider) => provider.agent === agent)?.update,
 }
@@ -82,12 +80,6 @@ export class HostUpdater {
     const check = hostUpdatesStore.providerUpdatesFor(serverId).find((provider) => provider.agent === agent)?.check
     if (check?.kind !== 'available') return Promise.resolve()
     return this.update([{ serverId, target: agent, version: check.latestVersion, installation: 'native' }])
-  }
-
-  async cancelWaiting(): Promise<string[]> {
-    const waiting = this.items.filter((item) => item.target === 'solus' && this.outcomeOf(item).phase === 'running' && this.installers.operationFor(item.serverId)?.phase === 'waiting')
-    const failures = await Promise.all(waiting.map((item) => this.installers.cancelSolus(item.serverId)))
-    return failures.filter((failure) => failure !== null)
   }
 
   finish(): void { this.items.splice(0) }

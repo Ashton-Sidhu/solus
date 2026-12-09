@@ -162,13 +162,13 @@ They use the words of the UI.
 `scope` is `project` (at `path`, default the session's project), `codebase`
 (`codebase`, default the session's codebase), or `all_projects`.
 
-- `read_mcp_servers({ scope?, path?, codebase? })`. The default scope is the
+- `solus_mcp_servers_read({ scope?, path?, codebase? })`. The default scope is the
   session's codebase, else its project.
   - In a project or a codebase: the servers that can join its runs, each with
     `availableIn`, `enabled` there, and `replaced` in a codebase.
   - `all_projects`: every server of the person, each with `availableIn`,
     `place`, and `offIn` (the names of the projects and codebases).
-- `update_mcp_server({ name, scope, path?, codebase?, server })`. `scope` is
+- `solus_mcp_server_update({ name, scope, path?, codebase?, server })`. `scope` is
   required, so the agent always says where a change goes.
   - `server: null` removes the server of that scope. In a place it refuses a
     server for all projects, or a member's: it gives the switch.
@@ -179,9 +179,9 @@ They use the words of the UI.
     scope; `path` or `codebase` names the new place (decisions 7 and 13).
   - Every call needs approval.
 
-`add_mcp_server` (bring in a server that the agent installed for its CLI) and
+`solus_mcp_server_add` (bring in a server that the agent installed for its CLI) and
 `connect_integration` (the catalog and its sign-in) stay as they are. They are
-not scope tools: `add_mcp_server` takes the scope from the config file.
+not scope tools: `solus_mcp_server_add` takes the scope from the config file.
 
 ## Running threads
 

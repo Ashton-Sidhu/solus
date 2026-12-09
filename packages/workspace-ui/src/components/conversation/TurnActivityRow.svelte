@@ -124,7 +124,7 @@
       : (runningStep?.target ?? ""),
   );
 
-  const RETRY_LABEL = "Retry from your message";
+  const RETRY_LABEL = "Retry";
 </script>
 
 {#snippet liveTargetText()}{liveTarget}{/snippet}

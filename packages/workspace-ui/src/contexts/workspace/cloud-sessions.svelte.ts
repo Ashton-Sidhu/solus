@@ -18,6 +18,7 @@ export interface CloudSessionRow {
   repositoryKey: string | null
   branch: string | null
   lastActivityAt: number
+  parentSessionId: string | null
 }
 
 export class CloudSessions {
@@ -86,7 +87,7 @@ export class CloudSessions {
   }
 
   private listedRow(row: CloudSessionRow): ListedSession | null {
-    if (this.isListedByHost(row.sessionId)) return null
+    if (row.parentSessionId || this.isListedByHost(row.sessionId)) return null
     const lastRunHostId = this.factsBySession.get(row.sessionId)?.lastRunHostId
     if (lastRunHostId && this.hosts.connectedRunnerFor(lastRunHostId)) return null
     const serverId = (lastRunHostId ? this.knownRunnerFor(lastRunHostId) : null) ?? row.apiServerId
@@ -176,6 +177,7 @@ export class CloudSessions {
       repositoryKey: item.repositoryKey,
       branch: item.branch,
       lastActivityAt: item.lastActivityAt,
+      parentSessionId: item.parentSessionId,
     }
     this.rowsBySession.set(item.sessionId, keepEqual(row, this.rowsBySession.get(item.sessionId) ?? row))
   }

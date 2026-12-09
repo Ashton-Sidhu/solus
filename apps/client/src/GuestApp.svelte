@@ -11,13 +11,16 @@
   import * as Tooltip from '@solus/workspace-ui/components/ui/tooltip';
   import * as Empty from '@solus/workspace-ui/components/ui/empty';
   import WorkPane from '@solus/workspace-ui/components/work/WorkPane.svelte';
+  import TranscriptContextMenu from './shell/desktop/TranscriptContextMenu.svelte';
   import WebDesktopLayout from './shell/desktop/WebDesktopLayout.svelte';
   import { GuestShell } from './shell/guest-shell.svelte';
   import { guestBoot, type GuestShare } from './lib/guest-boot.svelte';
   import { createWebAttachments } from './components/input/lib/attachments';
+  import { installGlobalDispatcher } from '@solus/workspace-ui/lib/keybindings/use-keybinding.svelte';
 
   let { serverId, share }: { serverId: string; share: GuestShare } = $props();
-  const { settings, session, sessionSidebarStore } = createAppCore(new GuestShell(untrack(() => share.resource.kind)));
+  const { settings, session, sessionSidebarStore, keybindings } = createAppCore(new GuestShell(untrack(() => share.resource.kind)));
+  installGlobalDispatcher(keybindings, () => settings.keybindings, ['conversation']);
   serversStore.trackConnections();
   setupAgentEvents(session);
   const { attachFile } = createWebAttachments(session);
@@ -31,7 +34,9 @@
     }
     return null;
   });
-  const readOnlyReason = $derived(guestBoot.live ? null : 'The computer this session runs on is offline. You can read it; prompts resume when it is back.');
+  const readOnlyReason = $derived(guestBoot.revoked
+    ? 'This link no longer works'
+    : guestBoot.live ? null : 'The computer this session runs on is offline. You can read it; prompts resume when it is back.');
 
   onMount(() => presenceStore.listen());
   $effect(() => presenceStore.reportWorkspaceFocus(session));
@@ -60,6 +65,7 @@
   >
     <main class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="guest-main">
       {#if sharedSessionId}
+        <TranscriptContextMenu guest readOnly={!!readOnlyReason} />
         <WebDesktopLayout onAttachFile={attachFile} {readOnlyReason} />
       {:else if activeWork}
         <WorkPane params={activeWork.params} paneId={activeWork.paneId} />

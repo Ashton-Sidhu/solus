@@ -64,13 +64,15 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
     attached = true
     current.attach(id)
   }
-  const onStartLoading = (): void => {
+  const onStartNavigation = (event: Event): void => {
+    if ('isMainFrame' in event && event.isMainFrame === false) return
+    if ('isInPlace' in event && event.isInPlace === true) return
     loadState = 'loading'
     failure = undefined
     report()
   }
   const onStopLoading = (): void => {
-    if (loadState === 'failed') return
+    if (loadState !== 'loading') return
     loadState = 'ready'
     failure = undefined
     report()
@@ -91,7 +93,8 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
   node.addEventListener('dom-ready', onAttach)
   node.addEventListener('crashed', onCrash)
   node.addEventListener('render-process-gone', onCrash)
-  node.addEventListener('did-start-loading', onStartLoading)
+  node.addEventListener('did-start-navigation', onStartNavigation)
+  node.addEventListener('did-finish-load', onStopLoading)
   node.addEventListener('did-stop-loading', onStopLoading)
   node.addEventListener('did-navigate', onNavigate)
   node.addEventListener('did-navigate-in-page', onNavigate)
@@ -107,7 +110,8 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
       node.removeEventListener('dom-ready', onAttach)
       node.removeEventListener('crashed', onCrash)
       node.removeEventListener('render-process-gone', onCrash)
-      node.removeEventListener('did-start-loading', onStartLoading)
+      node.removeEventListener('did-start-navigation', onStartNavigation)
+      node.removeEventListener('did-finish-load', onStopLoading)
       node.removeEventListener('did-stop-loading', onStopLoading)
       node.removeEventListener('did-navigate', onNavigate)
       node.removeEventListener('did-navigate-in-page', onNavigate)

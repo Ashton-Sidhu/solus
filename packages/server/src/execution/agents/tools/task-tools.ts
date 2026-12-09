@@ -88,7 +88,7 @@ const commentTaskInputSchema = z.object(commentTaskFields)
 
 
 const READ_TASK_DESC =
-  'Read a GitHub, Jira or Linear issue by its issue key: description, state, columns, epic, comments, linked items, and linked session IDs. Use read_session for a session.'
+  'Read a GitHub, Jira or Linear issue by its issue key: description, state, columns, epic, comments, linked items, and linked session IDs. Use solus_session_read for a session.'
 const UPDATE_DESC =
   'Move an issue to a status category (open, active, done) or to a named column. This writes to GitHub, Jira or Linear.'
 const LIST_TASKS_DESC =
@@ -351,7 +351,7 @@ function formatTaskForAgent(
   if (task.epic) lines.push(...formatTaskEpic(task.epic))
   if (links.length) lines.push('', 'Linked:', ...links.map((link) => `- ${formatTaskLink(link)}`))
   if (sessions.length) {
-    lines.push('', 'Sessions (read_session with session_id):')
+    lines.push('', 'Sessions (solus_session_read with session_id):')
     for (const session of sessions) lines.push(`- ${session.sessionId} [${session.role ?? 'working'}]${session.sessionTitle ? ` — ${JSON.stringify(session.sessionTitle)}` : ''}`)
   }
   lines.push('', task.body.trim() || '(no description)')

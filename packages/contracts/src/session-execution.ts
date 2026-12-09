@@ -25,6 +25,7 @@ export const sessionExecutionSchema = z.strictObject({
     endedAt: z.number(),
   }).nullable(),
   hasPendingQuestion: z.literal(true).optional(),
+  needsUserAction: z.literal(true).optional(),
   awaitingApproval: z.literal(true).optional(),
   delegatedRequest: z.enum(['question', 'permission', 'plan']).optional(),
 })

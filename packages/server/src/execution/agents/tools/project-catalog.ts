@@ -246,13 +246,13 @@ export async function projectOfSession(catalog: ProjectCatalog, context: AgentTo
 export async function projectNamed(catalog: ProjectCatalog, named: string | undefined, context: AgentToolContext): Promise<CatalogProject> {
   if (!named) {
     const ofSession = await projectOfSession(catalog, context)
-    if (!ofSession) throw new Error('This session is in no project. Give `project`, from list_projects.')
+    if (!ofSession) throw new Error('This session is in no project. Give `project`, from solus_project_list.')
     return ofSession
   }
   const byId = catalog.projects.find((project) => project.id === named || project.codebase?.id === named)
   if (byId) return byId
   const byName = catalog.projects.filter((project) => project.name.toLowerCase() === named.trim().toLowerCase())
-  if (byName.length > 1) throw new Error(`More than one project is named "${named}". Give its id, from list_projects.`)
-  if (!byName[0]) throw new Error(`No project "${named}" that you can see. Use list_projects.`)
+  if (byName.length > 1) throw new Error(`More than one project is named "${named}". Give its id, from solus_project_list.`)
+  if (!byName[0]) throw new Error(`No project "${named}" that you can see. Use solus_project_list.`)
   return byName[0]
 }

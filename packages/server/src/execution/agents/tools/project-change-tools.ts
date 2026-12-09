@@ -32,7 +32,7 @@ import { addToSession, createFolder } from './project-tools'
 const SHARES = ['only_me', 'team', 'everyone'] as const
 type Share = (typeof SHARES)[number]
 
-const READ_AGAIN = 'A different person or host changed this project first. Nothing was saved. Read it again with read_project, then try again.'
+const READ_AGAIN = 'A different person or host changed this project first. Nothing was saved. Read it again with solus_project_read, then try again.'
 const NO_ORGANIZATION = 'This session is in no organization. Share a project from a session of the organization.'
 
 const hostPath = z.string().trim().min(1)
@@ -176,12 +176,12 @@ async function createProject(call: PersonCall, input: CreateInput, context: Agen
 }
 
 export const createProjectAgentTool: AgentTool<typeof createFields> = {
-  name: 'create_project',
-  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn). From a chat, move_checkout with that folder continues this chat in the project.',
+  name: 'solus_project_create',
+  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn). From a chat, solus_checkout_move with that folder continues this chat in the project.',
   inputFields: createFields,
   strictInput: true,
   requiresApproval: true,
-  execute: (input, context) => asPerson('create_project', context, async (call) => ({ ok: true, format: 'json', text: JSON.stringify(await createProject(call, input, context)) })),
+  execute: (input, context) => asPerson('solus_project_create', context, async (call) => ({ ok: true, format: 'json', text: JSON.stringify(await createProject(call, input, context)) })),
 }
 
 
@@ -280,7 +280,7 @@ async function nextProjectOf(call: PersonCall, catalog: ProjectCatalog, project:
   await changeFolders(call, catalog, project, input, next)
   changeRepositories(input, next)
   if (!project.isShared && !hasEnoughFolders({ roots: next.roots, project: { repositories: next.repositories } })) {
-    throw new Error('A project keeps at least one folder or repository. To remove it, use delete_project.')
+    throw new Error('A project keeps at least one folder or repository. To remove it, use solus_project_delete.')
   }
   return next
 }
@@ -398,10 +398,10 @@ async function updateProject(call: PersonCall, input: UpdateInput, context: Agen
 }
 
 export const updateProjectAgentTool: AgentTool<typeof updateFields> = {
-  name: 'update_project',
+  name: 'solus_project_update',
   description: 'Change a project (default: this session\'s): name, description, folders, repositories, shared setup (instructions, setup script, MCP servers, issue boards), sharing, or the .solus/config.json settings of one of its folders. Omitted fields keep their value. A shared project changes for everyone.',
   inputFields: updateFields,
   strictInput: true,
   requiresApproval: true,
-  execute: (input, context) => asPerson('update_project', context, async (call) => ({ ok: true, format: 'json', text: JSON.stringify(await updateProject(call, input, context)) })),
+  execute: (input, context) => asPerson('solus_project_update', context, async (call) => ({ ok: true, format: 'json', text: JSON.stringify(await updateProject(call, input, context)) })),
 }

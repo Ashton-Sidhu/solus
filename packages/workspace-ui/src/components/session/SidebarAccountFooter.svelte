@@ -202,11 +202,48 @@
     XIcon,
   )}
 {:else if offersSignIn}
-  {@render utilityButton(
-    signInLabel,
-    undefined,
-    false,
-    () => void accountStore.signIn().catch((error) => toasts.error(error instanceof Error ? error.message : "Could not sign in.")),
-    UserIcon,
-  )}
+  <DropdownMenu.Root
+    onOpenChange={(next) => {
+      if (!next) requestInputFocus();
+    }}
+  >
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Account: not signed in"
+          class="size-8 rounded-lg text-[color-mix(in_oklch,var(--foreground)_65%,transparent)] hover:bg-[color-mix(in_oklch,var(--foreground)_6%,transparent)] hover:text-foreground data-[state=open]:bg-[color-mix(in_oklch,var(--foreground)_6%,transparent)] data-[state=open]:text-foreground pointer-coarse:tap-area"
+        >
+          <UserIcon size={16} />
+        </Button>
+      {/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content
+      side="right"
+      align="end"
+      sideOffset={6}
+      class="w-[min(15rem,calc(100vw-2rem))]"
+    >
+      <div class="px-2 pt-1.5 pb-2">
+        <span class="text-sm font-medium text-foreground">Not signed in</span>
+      </div>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item
+        onSelect={() =>
+          void accountStore
+            .signIn()
+            .catch((error) => toasts.error(error instanceof Error ? error.message : "Could not sign in."))}
+      >
+        <UserIcon />
+        {signInLabel}
+        <ExternalIcon class="ml-auto text-muted-foreground" />
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => session.showSettings("account")}>
+        <GearIcon />
+        Account settings
+      </DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
 {/if}

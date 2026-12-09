@@ -1,6 +1,6 @@
 # The Add machine card
 
-An agent asks to add a machine with `add_host`. The **Add machine** card lists
+An agent asks to add a machine with `solus_host_add`. The **Add machine** card lists
 the machines that you can add. You choose one and click **Add**. The card does
 the work on the session's host, then answers the agent with the outcome only. A
 code or a password goes to the session's host once and is not kept.

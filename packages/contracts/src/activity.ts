@@ -28,6 +28,7 @@ export type ActivityKind =
 
   | { kind: 'forked'; sourceSessionId: string; sourceTitle?: string; midRun?: boolean }
   | { kind: 'moved_to_worktree'; path: string; branch?: string; projectFolder?: true }
+  | { kind: 'moved_to_folder'; path: string; chat?: true }
   | { kind: 'worktree_offered'; path: string; branch?: string; resolution?: WorktreeOfferResolution }
   | { kind: 'worktree_offer_decided'; offerId: string; resolution: WorktreeOfferResolution }
   | { kind: 'claude_auto_fallback'; providerSessionId: string; restriction: ClaudeAutoRestriction | null }
@@ -107,6 +108,7 @@ export const activityKindSchema: z.ZodType<ActivityKind> = z.discriminatedUnion(
   z.object({ kind: z.literal('stopped') }),
   z.object({ kind: z.literal('forked'), sourceSessionId: z.string(), sourceTitle: z.string().optional(), midRun: z.boolean().optional() }),
   z.object({ kind: z.literal('moved_to_worktree'), path: z.string(), branch: z.string().optional(), projectFolder: z.literal(true).optional() }),
+  z.object({ kind: z.literal('moved_to_folder'), path: z.string(), chat: z.literal(true).optional() }),
   z.object({ kind: z.literal('worktree_offered'), path: z.string(), branch: z.string().optional() }),
   z.object({ kind: z.literal('worktree_offer_decided'), offerId: z.string(), resolution: worktreeOfferResolutionSchema }),
   z.object({ kind: z.literal('claude_auto_fallback'), providerSessionId: z.string(), restriction: claudeAutoRestrictionSchema.nullable() }),

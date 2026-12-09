@@ -1,0 +1,1 @@
+ALTER TABLE `session_repositories` ADD `parent_session_id` text;

@@ -30,7 +30,7 @@ export async function organizeSession(input: OrganizeInput, callerSessionId: str
   const named = input.session_id?.trim()
   const sessionId = named && named !== callerSessionId ? (await findSession(named))?.sessionId : callerSessionId
   if (!sessionId) {
-    return { ok: false, text: named ? `Session ${named} not found.` : 'organize_session needs a session_id: this session has no id yet.' }
+    return { ok: false, text: named ? `Session ${named} not found.` : 'solus_session_organize needs a session_id: this session has no id yet.' }
   }
   const label = sessionId === callerSessionId ? 'This session' : `Session ${sessionId}`
   if (input.action === 'rename') return renameSession(input.title, callerSessionId, sessionId, label)
@@ -111,7 +111,7 @@ class SessionHome {
 }
 
 export const organizeSessionAgentTool: AgentTool<typeof fields> = {
-  name: 'organize_session',
+  name: 'solus_session_organize',
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,

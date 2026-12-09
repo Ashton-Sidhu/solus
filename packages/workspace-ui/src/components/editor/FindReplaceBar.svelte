@@ -55,8 +55,8 @@
 
     if (targetTop < 0) {
       scrollContainer.scrollBy({ top: targetTop, behavior: "smooth" });
-    } else if (targetBottom > 0) {
-      scrollContainer.scrollBy({ top: targetBottom, behavior: "smooth" });
+    } else if (targetBottom > containerRect.height) {
+      scrollContainer.scrollBy({ top: targetBottom - containerRect.height, behavior: "smooth" });
     }
   }
 
@@ -98,6 +98,10 @@
     editor.commands.setSearchCaseSensitive(caseSensitive);
     scrollToCurrent();
     refresh();
+  }
+
+  export function focusInput() {
+    void findBarRef?.focusInput();
   }
 
   function close() {

@@ -2,12 +2,13 @@
   import { claudeAutoFallbackText } from "@solus/contracts/claude-auto-mode";
   import type { Activity } from "@solus/contracts/activity";
   import { FolderGit2 as CodebaseIcon, GitFork as GitForkIcon, CirclePlus as PlusCircleIcon } from "@lucide/svelte";
-  import { codebasesStore, getWorkspaceContext, getPlanStore } from "../../contexts";
+  import { codebasesStore, getWorkspaceContext, getPlanStore, groupKeyFor } from "../../contexts";
   import { agentLabel } from "../../lib/agentAvailability";
   import ActivityRow from "../activity/ActivityRow.svelte";
+  import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import TranscriptDivider from "./TranscriptDivider.svelte";
   import WorktreeOfferCard from "./WorktreeOfferCard.svelte";
-  import { codebaseDividerName } from "./lib/codebase-divider";
+  import { codebaseDividerName, folderDividerName } from "./lib/codebase-divider";
   import { projectIdOfCodebase } from "../../contexts/project-list/project-list";
   import { worktreeDividerName } from "./lib/worktree-divider";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
@@ -48,6 +49,19 @@
       short
       title={worktreeDividerName(activity, movedCheckout ? movedCheckout.checkout : session.environment.environmentFor(sess?.run).checkout)}
     />
+  </TranscriptDivider>
+{:else if activity.kind === "moved_to_folder"}
+  {@const holding = sess && !activity.chat ? codebasesStore.codebasesOfFolder({ serverId: runHost(sess.run), path: activity.path })[0] : undefined}
+  {@const folderName = folderDividerName(activity, holding)}
+  <TranscriptDivider
+    timestamp={activity.at}
+    ariaLabel={holding ? `Open the project ${folderName}` : undefined}
+    onclick={holding ? () => session.openProjectPage(projectIdOfCodebase(holding)) : undefined}
+    testid="folder-moved-message"
+    {skipMotion}
+  >
+    {#snippet glyph()}<ProjectFavicon projectKey={sess ? groupKeyFor(runHost(sess.run), activity.path) : activity.path} codebaseId={holding?.id ?? null} class="size-3.5" />{/snippet}
+    <ActivityRow {activity} {self} short title={folderName} />
   </TranscriptDivider>
 {:else if activity.kind === "codebase_formed"}
   {@const codebaseName = codebaseDividerName(activity, codebasesStore.codebaseOf(activity.codebaseId))}

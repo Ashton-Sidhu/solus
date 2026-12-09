@@ -30,7 +30,7 @@ export function attachOutcomeText(outcome: AttachOutcome, path: string, provider
     case 'available':
       return `"${path}" is already available: this session works in "${outcome.folder}".`
     case 'other-host':
-      return `"${outcome.path}" is on the host "${outcome.host}", not on this host, so this session cannot work there. To change it, start a session on that host with start_sessions: host "${outcome.host}", cwd "${outcome.path}".`
+      return `"${outcome.path}" is on the host "${outcome.host}", not on this host, so this session cannot work there. To change it, start a session on that host with solus_session_start: host "${outcome.host}", cwd "${outcome.path}".`
     case 'refused':
       return `The person refused to attach "${outcome.folder}" to this session. Do not ask again in this turn. Continue without that folder.`
     case 'not-asked':

@@ -46,8 +46,8 @@ export function settleScroll(
 
 const NEW_TURN_TOP_GAP_PX = 16
 
-export function newTurnMinHeight(viewHeight: number, bandHeight: number): string {
-  return `max(0px, calc(${viewHeight - bandHeight - NEW_TURN_TOP_GAP_PX}px - var(--solus-composer-inset, 0px)))`
+export function newTurnMinHeight(viewHeight: number, occupiedHeight: number): string {
+  return `max(0px, calc(${viewHeight - occupiedHeight - NEW_TURN_TOP_GAP_PX}px - var(--solus-composer-inset, 0px)))`
 }
 
 const AT_END_PX = 60

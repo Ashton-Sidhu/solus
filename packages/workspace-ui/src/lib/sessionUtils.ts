@@ -64,7 +64,7 @@ export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string
   const status = execution ? sessionExecutionStatus(execution) : sess.status
   if (status === 'awaiting_plan') return 'awaiting_plan'
   if (status === 'awaiting_input') return (execution ? execution.awaitingApproval ? 'approval' : 'awaiting' : waitingAttention(sess)) ?? 'awaiting'
-  if (execution?.hasPendingQuestion) return 'awaiting'
+  if (execution?.hasPendingQuestion || execution?.needsUserAction) return 'awaiting'
   const waiting = waitingAttention(sess)
   if (waiting) return waiting
   if (plans && hasPendingPlanQuestion(plans)) {

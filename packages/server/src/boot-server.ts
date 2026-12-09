@@ -1417,9 +1417,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionQueue: (sessionId) => opts.sessionRuntime.scheduler.queueSnapshot(sessionId),
     changeSessionQueue: (callerSessionId, sessionId, mutation) =>
       opts.sessionRuntime.scheduler.changeSessionQueue(sessionId, mutation, opts.sessionRuntime.actorOfSession(callerSessionId) ?? HOST_ACTOR),
-    awaitBackgroundTasks: (sessionId, taskIds, waiting) => {
+    awaitBackgroundTasks: (sessionId, taskIds, waiting, needsUserAction) => {
       const session = opts.sessionRuntime.activeSessions.get(sessionId)
-      return session ? opts.sessionRuntime.backgroundTasks.markAwaited(sessionId, session.agentSessionId, taskIds, waiting, opts.sessionRuntime.backendFor(session.backendId)) : null
+      return session ? opts.sessionRuntime.backgroundTasks.markAwaited(sessionId, session.agentSessionId, taskIds, waiting, opts.sessionRuntime.backendFor(session.backendId), needsUserAction) : null
     },
   })
   server.register('decideSessionPlan', async (args, ctx) => {
@@ -1494,6 +1494,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   }, (clientId, event, payload, answer, timeoutMs) => ws.request(clientId, event, payload, answer, timeoutMs))
   setConfigToolHost({
     hostConfigChanged: (snapshot) => publishHostConfig(snapshot),
+    projectsBaseDirectoryChanged: () => { void events.broadcast('host.projectsBaseDirectoryChanged', {}) },
     deviceManager: {
       settings: () => devices.manager.settings(),
       configure: (request) => configureDevices(devices, request),

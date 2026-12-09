@@ -8,7 +8,7 @@ export const KEYBINDING_CATEGORIES: { key: string; label: string; scopes: Scope[
   { key: 'global', label: 'Global', scopes: ['global'] },
   { key: 'diff-panel', label: 'Diff Panel', scopes: ['diff-panel'] },
   { key: 'workspace', label: 'Workspace', scopes: ['workspace', 'attachment-preview', 'browser-pane', 'app-surface'] },
-  { key: 'editors', label: 'Editors', scopes: ['composer', 'file-editor', 'files-pane', 'plan-modal', 'document-modal'] },
+  { key: 'editors', label: 'Editors', scopes: ['conversation', 'composer', 'file-editor', 'files-pane', 'plan-modal', 'document-modal'] },
   { key: 'pages', label: 'Pages', scopes: ['automations', 'insights', 'tasks', 'prs', 'notifications'] },
   { key: 'review', label: 'Review & Annotate', scopes: ['plan-action-bar', 'pr-review'] },
   { key: 'overlays', label: 'Overlays', scopes: ['command-palette', 'task-picker', 'go-to-file', 'project-search'] },
@@ -16,6 +16,7 @@ export const KEYBINDING_CATEGORIES: { key: string; label: string; scopes: Scope[
 
 export const SCOPE_LABELS = {
   global: 'Global',
+  conversation: 'Conversation',
   'diff-panel': 'Diff Panel',
   workspace: 'Workspace',
   'attachment-preview': 'Attachment preview',

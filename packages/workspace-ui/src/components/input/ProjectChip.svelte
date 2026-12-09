@@ -176,6 +176,12 @@
     focusSearch();
   }
 
+  function removeFromPicker(itemId: string) {
+    const item = projectListStore.items.find((candidate) => candidate.id === itemId);
+    if (item) projectListStore.removeFromPickerWithUndo(settings, item);
+    focusSearch();
+  }
+
   function openNewProjectFlow() {
     open = false;
     onNewProject?.();
@@ -327,23 +333,26 @@
               disabled={step.kind === "none"}
               onSelect={() => chooseCodebaseOption(codebase)}
               data-menu-current={codebase.isCurrent ? "" : undefined}
-              class="menu-item-stagger"
+              class="group/project-row menu-item-stagger"
             >
               <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={codebase.mark} /></span>
               <span class="min-w-0 flex-1 truncate">{codebase.name}</span>
               {#if codebase.note}
                 <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">{codebase.note}</span>
               {/if}
-              {#if codebase.isCurrent}
-                <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
-              {/if}
+              <ProjectRowAction
+                selected={codebase.isCurrent}
+                label={codebase.name}
+                onRemove={codebase.isCurrent ? undefined : () => removeFromPicker(row.key)}
+              />
             </Command.Item>
           {:else if row.kind === "not-here"}
-            <Command.Item value="project {row.name} {row.projectId}" onSelect={() => openProjectPage(row.projectId)} class="menu-item-stagger">
+            <Command.Item value="project {row.name} {row.projectId}" onSelect={() => openProjectPage(row.projectId)} class="group/project-row menu-item-stagger">
               <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={row.mark} /></span>
               <span class="min-w-0 flex-1 truncate">{row.name}</span>
               <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">Not set up here</span>
               <StepIcon size={13} class="shrink-0 text-(--solus-text-tertiary)" />
+              <ProjectRowAction selected={false} label={row.name} onRemove={() => removeFromPicker(row.projectId)} />
             </Command.Item>
           {:else}
             {@const project = row.option}

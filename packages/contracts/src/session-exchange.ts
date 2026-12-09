@@ -292,7 +292,7 @@ export function clipReply(reply: string, exchangeId?: string): string {
   if (text.length <= ORCHESTRATION_LIMITS.reply) return text
   const hint = exchangeId
     ? `read_session_exchange exchange_id=${exchangeId} reply_offset=0 for the full saved reply`
-    : 'read_session for the full reply'
+    : 'solus_session_read for the full reply'
   return `${text.slice(0, ORCHESTRATION_LIMITS.reply)}… (cut; ${hint})`
 }
 
@@ -321,7 +321,7 @@ export function formatSessionReport(report: SessionReport): string {
   if (shown.length) {
     lines.push('Outputs:', ...shown.map(formatSessionOutput))
     const more = report.outputs.length - shown.length
-    if (more > 0) lines.push(`- +${more} more; call read_session with session_id=${report.sessionId}`)
+    if (more > 0) lines.push(`- +${more} more; call solus_session_read with session_id=${report.sessionId}`)
   }
   lines.push('Reply:', clipReply(report.reply, report.messageId))
   return lines.join('\n')
@@ -601,7 +601,12 @@ export function parseOrchestrationItems(text: string): OrchestrationItem[] | nul
 export function orchestrationToolOf(name: string | undefined): 'start_sessions' | 'send_session' | 'stop_session' | null {
   const unqualified = name?.startsWith('solus.') ? name.slice('solus.'.length) : name
   const tool = unqualified ? solusAgentToolName(unqualified) : null
-  return tool === 'start_sessions' || tool === 'send_session' || tool === 'stop_session' ? tool : null
+  switch (tool) {
+    case 'solus_session_start': return 'start_sessions'
+    case 'solus_session_send': return 'send_session'
+    case 'solus_session_stop': return 'stop_session'
+    default: return null
+  }
 }
 
 export function isSessionStartTool(name: string | undefined): boolean {

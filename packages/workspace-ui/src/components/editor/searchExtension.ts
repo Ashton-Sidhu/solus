@@ -1,3 +1,4 @@
+import { literalFindPattern } from "../artifact/lib/file-find";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -30,16 +31,25 @@ function findMatches(
 ): SearchMatch[] {
   const results: SearchMatch[] = [];
   if (!term) return results;
-  const needle = caseSensitive ? term : term.toLowerCase();
-
+  const pattern = literalFindPattern(term, caseSensitive);
   doc.descendants((node, pos) => {
-    if (!node.isText || !node.text) return;
-    const haystack = caseSensitive ? node.text : node.text.toLowerCase();
-    let idx = haystack.indexOf(needle);
-    while (idx !== -1) {
-      results.push({ from: pos + idx, to: pos + idx + term.length });
-      idx = haystack.indexOf(needle, idx + needle.length);
+    if (!node.isTextblock) return;
+    let run = "";
+    let start = pos + 1;
+    function flush() {
+      for (const match of run.matchAll(pattern)) {
+        results.push({ from: start + match.index, to: start + match.index + match[0].length });
+      }
+      run = "";
     }
+    node.forEach((child, offset) => {
+      if (child.isText) {
+        if (!run) start = pos + 1 + offset;
+        run += child.text;
+      } else flush();
+    });
+    flush();
+    return false;
   });
   return results;
 }
@@ -50,10 +60,11 @@ function buildDeco(
   currentIndex: number,
 ): DecorationSet {
   if (results.length === 0) return DecorationSet.empty;
-  const decos = results.map((r, i) =>
+  const visible = results.length > 2000 ? [results[currentIndex]!] : results;
+  const decos = visible.map((r) =>
     Decoration.inline(r.from, r.to, {
       class:
-        i === currentIndex
+        r === results[currentIndex]
           ? "search-match search-match--current"
           : "search-match",
     }),

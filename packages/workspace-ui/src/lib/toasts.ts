@@ -12,6 +12,13 @@ export interface ToastAction {
   onAction: () => void
 }
 
+export interface ToastRow {
+  label: string
+  status: string
+  tone: "running" | "done" | "failed"
+  action?: ToastAction
+}
+
 export interface ToastSpec {
   message: string
   description?: string
@@ -25,7 +32,7 @@ export interface ToastSpec {
   class?: string
   icon?: Component
   progress?: number
-  list?: boolean
+  rows?: ToastRow[]
 }
 
 export interface ProgressToast {
@@ -86,7 +93,7 @@ class ToastService {
     if (spec.id !== undefined) this.#settle(this.#active.get(spec.id), true)
 
     const actions = spec.actions?.length ? spec.actions : spec.action ? [spec.action] : []
-    const description = spec.description
+    const description = spec.rows ? spec.rows.map((row) => row.status ? `${row.label}: ${row.status}` : row.label).join("\n") : spec.description
     const active: ActiveToast = { onDismiss: spec.onDismiss, settled: false }
 
     const toastOptions: ExternalToast = {
@@ -101,9 +108,9 @@ class ToastService {
           : {
               title: spec.message,
               text: description,
-              opensDialog: isLongToastMessage(description),
+              opensDialog: !spec.rows && isLongToastMessage(description),
               progress: spec.progress,
-              isList: spec.list === true,
+              rows: spec.rows,
               onExpand: () => this.#expand(active, spec, description),
             },
       duration: spec.duration,

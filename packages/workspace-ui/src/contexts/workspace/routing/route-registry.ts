@@ -530,7 +530,7 @@ export const ROUTES: RouteTable = {
     },
     serialize: (p) => serializeScopedId(p.browserPageId ?? '', p.serverId),
     placement: 'surface',
-    surfaceKey: () => '',
+    surfaceKey: (p) => p.browserPageId ? serializeScopedId(p.browserPageId, p.serverId) : '',
     defaultWeight: 0.5,
     component: () => import('../../../components/browser/BrowserPane.svelte'),
   },

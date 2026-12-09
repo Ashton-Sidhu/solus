@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto'
 import { viewedImagePath } from '@solus/client-core/viewed-workspace-image'
 import { z } from 'zod'
 import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
+import { orchestrationToolOf } from '@solus/contracts/session-exchange'
 import type { SessionLoadMessage, WireSessionLoadMessage, SessionToolInput } from '@solus/contracts/session-history'
 
 
 const CARD_INPUT_TOOLS = [
   'create_work', 'render_artifact', 'update_work', 'manage_automations', 'create_automation', 'update_automation',
-  'start_sessions', 'send_session', 'stop_session',
   'AskUserQuestion', 'request_user_input',
   'claude_subagent', 'codex_subagent', 'spawnAgent',
 ]
@@ -38,6 +38,7 @@ export function deferSessionToolInputs(messages: WireSessionLoadMessage[]): Wire
       || message.toolStatus === 'running' || message.toolStatus === 'error' || message.status === 'error'
       || message.toolName === 'ImageGeneration'
       || message.toolName === 'Task' || message.toolName === 'Agent'
+      || orchestrationToolOf(message.toolName) !== null
       || CARD_INPUT_TOOLS.some((name) => message.toolName?.endsWith(name))) return message
     const { toolInput, ...rest } = message
     const summary = summarizeToolInput(toolInput)

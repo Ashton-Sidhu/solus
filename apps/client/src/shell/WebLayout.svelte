@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { getWorkspaceContext } from "@solus/workspace-ui/contexts";
   import WebDesktopLayout from "./desktop/WebDesktopLayout.svelte";
+  import TranscriptContextMenu from "./desktop/TranscriptContextMenu.svelte";
   import {
     FILE_PREVIEW_EVENT,
     filePreviewMediaKind,
@@ -64,6 +65,7 @@
   });
 </script>
 
+<TranscriptContextMenu />
 <WebDesktopLayout {onAttachFile} />
 
 {#if mediaPreview}

@@ -144,16 +144,16 @@ async function waitForSignIn(context: AgentToolContext, remote: RemoteHost, ask:
 
 async function providersAfterAdd(context: AgentToolContext, sessionId: string, host: ListedRemoteHost, provider: SetupAgent | undefined, reason: string): Promise<AddedHostProviders> {
   const remote = await connectRemoteHost(host.id, { sessionId })
-  if ('error' in remote) return { providers: null, note: `Agents here can use this host with start_sessions. Its providers could not be read: ${remote.error}` }
+  if ('error' in remote) return { providers: null, note: `Agents here can use this host with solus_session_start. Its providers could not be read: ${remote.error}` }
   const agents = await readAgents(remote)
-  if (!agents) return { providers: null, note: 'Agents here can use this host with start_sessions. It did not say which providers are signed in.' }
-  if (!provider || agents[provider].signedIn) return { providers: providerStates(agents), note: 'Agents here can use this host with start_sessions.' }
+  if (!agents) return { providers: null, note: 'Agents here can use this host with solus_session_start. It did not say which providers are signed in.' }
+  if (!provider || agents[provider].signedIn) return { providers: providerStates(agents), note: 'Agents here can use this host with solus_session_start.' }
   const signIn = await waitForSignIn(context, remote, { hostId: host.id, hostName: host.name, provider, reason })
   const label = SETUP_AGENT_LABELS[provider]
   if (signIn === 'stopped') return { providers: providerStates(agents), note: `The run stopped before ${label} was signed in on ${host.name}.` }
   const now = await readAgents(remote) ?? agents
   if (signIn === 'skipped') return { providers: providerStates(now), skippedSignIn: provider, note: `The person chose not to sign in to ${label} on ${host.name} now. Do not start work there with ${label}; ask what they want instead.` }
-  return { providers: providerStates(now), note: `${label} is signed in on ${host.name}. Continue the work there with start_sessions.` }
+  return { providers: providerStates(now), note: `${label} is signed in on ${host.name}. Continue the work there with solus_session_start.` }
 }
 
 function joinAsCloudMachine(input: z.output<z.ZodObject<typeof addHostFields>>, context: AgentToolContext): Promise<AgentToolResult> {
@@ -172,37 +172,37 @@ async function addPairedHost(input: z.output<z.ZodObject<typeof addHostFields>>,
   try {
     forOwner()
     const sessionId = context.sessionId()
-    if (!sessionId) throw new Error('add_host needs a session.')
+    if (!sessionId) throw new Error('solus_host_add needs a session.')
     const ask: AddMachineAsk = { reason: input.reason.trim() }
     if (input.hint?.trim()) ask.hint = input.hint.trim()
     if (input.url?.trim()) ask.url = askedOrigin(input.url)
     if (input.ssh_target?.trim()) ask.sshTarget = input.ssh_target.trim()
     if (input.identity_file?.trim()) ask.identityFile = input.identity_file.trim()
     const reached = reachedMatch(await listedRemoteHosts({ sessionId }) ?? [], ask)
-    if (reached) return { ok: true, text: JSON.stringify({ added: false, alreadyReached: true, host: hostFacts(reached), note: 'This host already reaches that machine, so no card was shown. Use it with start_sessions.' }) }
+    if (reached) return { ok: true, text: JSON.stringify({ added: false, alreadyReached: true, host: hostFacts(reached), note: 'This host already reaches that machine, so no card was shown. Use it with solus_session_start.' }) }
     const answers = await askOnCard(context, ask)
     if (!answers) return { ok: false, text: 'The run stopped before a machine was added.' }
     const outcome = readAddMachineOutcome(answers)
-    if (!outcome) return { ok: false, text: 'The card gave an answer that names no machine. Nothing was added; call add_host again if the person still wants it.' }
+    if (!outcome) return { ok: false, text: 'The card gave an answer that names no machine. Nothing was added; call solus_host_add again if the person still wants it.' }
     if (outcome.status === 'declined') return { ok: true, text: JSON.stringify({ added: false, declined: true, note: 'The person declined. Do not ask again unless they ask you to.' }) }
     const host = (await listedRemoteHosts({ sessionId }) ?? []).find((listed) => listed.id === outcome.hostId && listed.source !== 'listed')
-    if (!host) return { ok: false, text: 'The card said a machine was added, but this host holds no record for it. Nothing was added; call add_host again.' }
+    if (!host) return { ok: false, text: 'The card said a machine was added, but this host holds no record for it. Nothing was added; call solus_host_add again.' }
     const providers = await providersAfterAdd(context, sessionId, host, input.provider, input.reason.trim())
     return { ok: true, text: JSON.stringify({ added: true, way: outcome.way, host: hostFacts(host), ...providers }) }
   } catch (error) { return { ok: false, text: error instanceof Error ? error.message : 'Could not add the machine.' } }
 }
 
 export const addHostAgentTool: AgentTool<typeof addHostFields> = {
-  name: 'add_host',
-  description: 'Add another Solus host (a machine) for agent work. Shows the person an Add machine card: SSH from this host, an approval request, or a pairing code. Never ask for a code, password, or link in chat or with request_secret. No label: the host\'s own name is used. With organization, joins it as a cloud machine of that organization instead. Returns the added host, or one already reached. Local owner only. remove_host forgets.',
+  name: 'solus_host_add',
+  description: 'Add another Solus host (a machine) for agent work. Shows the person an Add machine card: SSH from this host, an approval request, or a pairing code. Never ask for a code, password, or link in chat or with request_secret. No label: the host\'s own name is used. With organization, joins it as a cloud machine of that organization instead. Returns the added host, or one already reached. Local owner only. solus_host_remove forgets.',
   inputFields: addHostFields,
   requiresApproval: false,
   execute: (input, context) => input.organization?.trim() ? joinAsCloudMachine(input, context) : addPairedHost(input, context),
 }
 
 export const removeHostAgentTool: AgentTool = {
-  name: 'remove_host',
-  description: 'Forget a host here by hostId from list_hosts or add_host. Clears credentials and forwards; connected owner clients forget it too. The remote server and sessions stay. Add it again to restore access.',
+  name: 'solus_host_remove',
+  description: 'Forget a host here by hostId from solus_host_list or solus_host_add. Clears credentials and forwards; connected owner clients forget it too. The remote server and sessions stay. Add it again to restore access.',
   inputFields: { hostId: z.string().min(1) }, requiresApproval: true,
   async execute(input) {
     try { return { ok: true, text: JSON.stringify({ removed: forOwner().forget(input.hostId) }) } }

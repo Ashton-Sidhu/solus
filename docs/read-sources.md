@@ -100,11 +100,11 @@ size of their output and not the output, and turn diffs.
 | Host directory | The account (`GET /v1/hosts`) | None | `client-core/src/host-catalog.ts` |
 | Facts of a host | One host | None | `client-core/src/host-facts.ts` |
 
-An agent reads too. `read_session` reads its own host first. On a miss it asks
+An agent reads too. `solus_session_read` reads its own host first. On a miss it asks
 each reachable host of the person and each Solus API at the same time, and a
 host wins over a Solus API, because a host has the full provider transcript
 (`server/src/execution/orchestration/remote-session-read.ts`).
-`search_sessions` reads its own host only.
+`solus_session_search` reads its own host only.
 
 ## When a host is offline
 

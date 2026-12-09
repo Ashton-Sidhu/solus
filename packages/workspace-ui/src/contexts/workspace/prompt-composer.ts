@@ -55,7 +55,7 @@ export class PromptComposer {
         }
         return [
           `[Referenced Session: "${ref.title}" (session_id: ${ref.sessionId}, provider: ${ref.provider})]`,
-          `Call read_session with session_id "${ref.sessionId}" to read its transcript before responding.`,
+          `Call solus_session_read with session_id "${ref.sessionId}" to read its transcript before responding.`,
         ].join('\n')
       }).join('\n\n')
       fullPrompt = fullPrompt ? `${fullPrompt}\n\n${sessionCtx}` : sessionCtx

@@ -2,15 +2,8 @@ import type { StatusCardState, StatusCardStep, StatusCardStepStatus, StatusCardS
 import { formatStepDuration, setupSpanMs, stepDurationMs } from '@solus/contracts/setup-card'
 import type { StepRailState } from '../../steps/lib/step-rail'
 
-export interface StatusCardLine {
-  type: string
-  rail: string
-}
-
-export function statusCardLine(card: StatusCardState, clientTotalMs: number): StatusCardLine {
-  if (card.status === 'error') return { type: 'failed', rail: '' }
-  if (card.status === 'done') return { type: 'ready', rail: formatStepDuration(setupSpanMs(card) ?? clientTotalMs) }
-  return { type: 'setting up', rail: '' }
+export function statusCardDuration(card: StatusCardState, clientTotalMs: number): string {
+  return card.status === 'done' ? formatStepDuration(setupSpanMs(card) ?? clientTotalMs) : ''
 }
 
 export function showsStepDetail(step: Pick<StatusCardStep, 'detail' | 'status'>): boolean {

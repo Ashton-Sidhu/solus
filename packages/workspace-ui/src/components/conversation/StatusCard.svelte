@@ -12,7 +12,7 @@
   import SetupBranches from "./SetupBranches.svelte";
   import { TerminalOutput } from "../ui/terminal-output";
   import { SetupStepTiming } from "./lib/setup-timing.svelte";
-  import { setupOutputHome, showsStepDetail, statusCardLine, stepRailStateOf, stepTrailingNote } from "./lib/status-card";
+  import { setupOutputHome, showsStepDetail, statusCardDuration, stepRailStateOf, stepTrailingNote } from "./lib/status-card";
   import { sessionSyncFailureAction } from "@solus/client-core/session-sync-card";
   import {
     isWorktreeSetupCard,
@@ -41,7 +41,7 @@
 
   const isDone = $derived(card.status === "done");
   const isError = $derived(card.status === "error");
-  const line = $derived(statusCardLine(card, timing.totalMs));
+  const duration = $derived(statusCardDuration(card, timing.totalMs));
   const canCancel = $derived(card.status === "active" && isWorktreeSetupCard(card) && !!onCancel);
   const canWorkLocally = $derived(mayWorkLocallyDuringSetup(card) && !!onWorkLocally);
 
@@ -54,13 +54,12 @@
   const output = $derived(outputHome && card.output ? setupOutputTail(card.output) : "");
 </script>
 
-{#snippet railTime()}{line.rail}{/snippet}
+{#snippet railTime()}{duration}{/snippet}
 
 <div role="status" aria-live="polite">
   <TranscriptCard
     title={card.title}
-    type={line.type}
-    rail={line.rail ? railTime : undefined}
+    rail={duration ? railTime : undefined}
     {expanded}
     failed={isError}
     glyphClass={isError ? "is-failed" : isDone ? "is-done" : ""}

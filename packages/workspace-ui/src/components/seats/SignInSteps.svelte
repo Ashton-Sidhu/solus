@@ -42,9 +42,9 @@
   const flow = $derived<SignInCodeFlow>(verification ? signInCodeFlowOf(verification) : codeFlow);
   let code = $state("");
   let submitting = $state(false);
-  let sentTo = $state<SeatConnectStartResult | null>(null);
+  let sentTo = $state.raw<SeatConnectStartResult | null>(null);
   const sent = $derived(!!verification && sentTo === verification);
-  let openedFor = $state<SeatConnectStartResult | null>(null);
+  let openedFor = $state.raw<SeatConnectStartResult | null>(null);
   const pageOpen = $derived(!!verification && (browserOpened || openedFor === verification));
   const steps = $derived(signInSteps(label, flow, !pageOpen ? "start" : submitting || sent ? "checking" : "code"));
 

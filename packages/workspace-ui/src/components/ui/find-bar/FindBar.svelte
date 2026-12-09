@@ -18,6 +18,7 @@
     onNext: () => void;
     onPrev: () => void;
     onClose: () => void;
+    status?: string;
     placeholder?: string;
     ariaLabel?: string;
     debounceMs?: number;
@@ -38,6 +39,7 @@
     onNext,
     onPrev,
     onClose,
+    status,
     placeholder = "Find",
     ariaLabel = "Find",
     debounceMs = 0,
@@ -160,7 +162,7 @@
       class="find-bar__input"
     />
     <span class="find-bar__count" aria-live="polite" aria-atomic="true"
-      >{query.trim().length >= minQueryLength ? `${current}/${total}` : ""}</span
+      >{status ?? (query.trim().length >= minQueryLength ? `${current}/${total}` : "")}</span
     >
     {#if onCaseSensitiveChange}
       <button

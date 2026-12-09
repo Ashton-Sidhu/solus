@@ -8,7 +8,7 @@ import { describePendingInput } from '../sessions/pending-input'
 import { addOutput, unansweredOutputs } from './session-outputs'
 import type { Exchange } from './exchange'
 
-export const CHILD_INTERRUPTED_BY_RESTART = 'The host restarted while this session was running. Its turn ended without a reply. Use read_session to see how far it got, and send_session to continue it.'
+export const CHILD_INTERRUPTED_BY_RESTART = 'The host restarted while this session was running. Its turn ended without a reply. Use solus_session_read to see how far it got, and solus_session_send to continue it.'
 
 export function settledUpdate(
   exchange: Exchange, outcome: ExchangeOutcome, reply: string,

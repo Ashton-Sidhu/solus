@@ -65,7 +65,7 @@ const continueOnHostFields = {
 
 export const continueOnHostAgentTool: AgentTool<typeof continueOnHostFields> = {
   name: 'continue_on_host',
-  description: 'Continue THIS session on another of the person\'s hosts: its code and history go there, and its next turn runs there. Call it instead of asking in chat; the person confirms on a card. When the person is leaving, stop at a safe point first. Put the remaining work in nextPrompt. It is not start_sessions, which starts other sessions. After a host is chosen, end your turn at once.',
+  description: 'Continue THIS session on another of the person\'s hosts: its code and history go there, and its next turn runs there. Call it instead of asking in chat; the person confirms on a card. When the person is leaving, stop at a safe point first. Put the remaining work in nextPrompt. It is not solus_session_start, which starts other sessions. After a host is chosen, end your turn at once.',
   inputFields: continueOnHostFields,
   requiresApproval: false,
   async execute(input, context) {
@@ -75,7 +75,7 @@ export const continueOnHostAgentTool: AgentTool<typeof continueOnHostFields> = {
     try {
       const actor = host.actorOfSession(sessionId)
       const targets = await host.targets(sessionId, actor)
-      if (targets.length === 0) return { ok: false, text: 'This host reaches no other host for the person. They can add one with add_host.' }
+      if (targets.length === 0) return { ok: false, text: 'This host reaches no other host for the person. They can add one with solus_host_add.' }
       const reason = input.reason.trim()
       const ask: ContinueHostAsk = { reason, targets }
       if (input.host?.trim()) {

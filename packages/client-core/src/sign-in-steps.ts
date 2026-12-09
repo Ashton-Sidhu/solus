@@ -26,15 +26,6 @@ export function signInCodeFlowOf(verification: SeatConnectStartResult): SignInCo
   return verification.input === 'redirect-url' ? 'paste-address' : 'paste'
 }
 
-export function signInLead(label: string, flow: SignInCodeFlow): string {
-  switch (flow) {
-    case 'paste': return `This takes about a minute. You'll sign in on ${label}'s website, then paste a short code here.`
-    case 'paste-address': return `This takes about a minute. You'll sign in with Google, then paste the address of the page you end on here.`
-    case 'enter': return `This takes about a minute. You'll sign in on ${label}'s website and enter a short code there.`
-    case 'browser': return `This takes about a minute. You'll sign in on ${label}'s website, and Solus finishes on its own.`
-  }
-}
-
 const PASTE_ADDRESS_STEP = { title: 'Paste the address of the page you end on', hint: "The page can say it can't be reached. Copy its whole address from the address bar." }
 
 export function signInSteps(label: string, flow: SignInCodeFlow, phase: SignInPhase): [SignInStep, SignInStep] {

@@ -35,8 +35,9 @@ export function useScope(
 export function installGlobalDispatcher(
   ctx: KeybindingsContext,
   getOverrides: () => BindingOverrides,
+  baseScopes: readonly Scope[] = ['global', 'conversation'],
 ): void {
-  useScope('global')
+  for (const scope of baseScopes) useScope(scope)
   $effect(() => {
     ctx.setOverrides(getOverrides())
   })
