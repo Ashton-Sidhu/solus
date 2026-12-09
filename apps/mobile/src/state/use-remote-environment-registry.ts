@@ -74,10 +74,10 @@ export async function pairEnvironment(
       };
     if (
       expectedEnvironmentId &&
-      (solus.registry.host(expectedEnvironmentId)?.installationId ?? expectedEnvironmentId) !== answer.preview.installationId
+      (solus.registry.host(expectedEnvironmentId)?.hostId ?? expectedEnvironmentId) !== answer.preview.hostId
     )
       return { ok: false, error: "This address belongs to another host." };
-    if (discoveredId && discoveredId !== answer.preview.installationId)
+    if (discoveredId && discoveredId !== answer.preview.hostId)
       return { ok: false, error: "This address belongs to another host." };
     if (!input.pairToken && !answer.preview.trusted)
       return { ok: false, needsCode: true, error: "This host requires a pairing code." };

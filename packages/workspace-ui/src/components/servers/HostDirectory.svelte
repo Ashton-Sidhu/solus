@@ -154,7 +154,7 @@
     </Button>
   {/snippet}
 
-  {#each serversStore.nearbyHosts as host (host.server.installationId)}
+  {#each serversStore.nearbyHosts as host (host.server.hostId)}
     <div class="flex items-center gap-3 px-4 py-3">
       <span
         class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)"

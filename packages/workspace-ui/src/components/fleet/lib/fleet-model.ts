@@ -15,7 +15,7 @@ export type FleetTone = 'ok' | 'warn' | 'bad' | 'off'
 
 export interface FleetMachine {
   serverId: string
-  installationId: string | null
+  hostId: string | null
   label: string
   os?: HostOperatingSystem
   isCloud: boolean
@@ -49,7 +49,7 @@ export interface RouteInUse {
 
 export interface FleetMachineInput {
   serverId: string
-  installationId?: string
+  hostId?: string
   label: string
   os?: HostOperatingSystem
   isThisDevice: boolean
@@ -76,7 +76,7 @@ export function fleetMachine(input: FleetMachineInput): FleetMachine {
   const isAnswering = state === 'running' || state === 'idle'
   return {
     serverId: input.serverId,
-    installationId: input.installationId ?? null,
+    hostId: input.hostId ?? null,
     label: input.label,
     os: input.os,
     isCloud: input.isCloud,

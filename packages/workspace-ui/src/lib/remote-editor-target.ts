@@ -3,9 +3,9 @@ import { forwardedHostsStore } from '../components/connections/forwarded-hosts.s
 import { hosts } from '../contexts/hosts/hosts.svelte'
 import { savedEditorSshTarget, type SshTarget } from './remote-editor-link'
 
-export function remoteEditorTarget(info: Pick<ConnectionsServerInfo, 'installationId' | 'sshTarget'>): SshTarget | undefined {
+export function remoteEditorTarget(info: Pick<ConnectionsServerInfo, 'hostId' | 'sshTarget'>): SshTarget | undefined {
   const device = hosts.device
   const forward = device && forwardedHostsStore.hostsFor(device.id)?.find((entry) =>
-    entry.installationId === info.installationId && entry.route.source === 'ssh')
+    entry.hostId === info.hostId && entry.route.source === 'ssh')
   return (forward && savedEditorSshTarget(forward.sshTarget)) || info.sshTarget
 }

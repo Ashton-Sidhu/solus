@@ -8,9 +8,9 @@ export interface DialError {
 }
 
 export interface HostDiagnostics {
-  hostId: string
+  serverId: string
   label: string
-  installationId: string | null
+  hostId: string | null
   state: HostReadinessState
   dialedUrl: string | null
   routes: readonly { kind: string; url: string }[]
@@ -58,8 +58,7 @@ export function hostDiagnosticRows(diagnostics: HostDiagnostics, now = Date.now(
   rows.push(
     { label: 'Host version', value: diagnostics.hostVersion ?? 'Unknown' },
     { label: 'This device', value: `Solus ${diagnostics.clientVersion}` },
-    { label: 'Host ID', value: diagnostics.hostId, isCode: true },
+    { label: 'Host ID', value: diagnostics.hostId ?? diagnostics.serverId, isCode: true },
   )
-  if (diagnostics.installationId) rows.push({ label: 'Installation ID', value: diagnostics.installationId, isCode: true })
   return rows
 }

@@ -35,7 +35,7 @@ export interface CatalogAnswers {
 }
 
 export interface FoundHost {
-  installationId: string
+  hostId: string
   label: string
   os?: HostOperatingSystem
   answer: 'unasked' | 'not-now'
@@ -43,17 +43,17 @@ export interface FoundHost {
 
 function isFoundHost(listed: DirectoryHost, answers: CatalogAnswers): boolean {
   return listed.kind === 'personal'
-    && listed.installationId !== answers.deviceHostId
-    && !answers.credentials.get(listed.installationId)?.token
-    && answers.foundHostAnswers?.[listed.installationId] !== 'connect'
+    && listed.hostId !== answers.deviceHostId
+    && !answers.credentials.get(listed.hostId)?.token
+    && answers.foundHostAnswers?.[listed.hostId] !== 'connect'
 }
 
 export function foundHostsOf(answers: CatalogAnswers): FoundHost[] {
   const listedIds = new Set(answers.listings.keys())
   return (answers.directory?.hosts ?? [])
-    .filter((listed) => !listedIds.has(listed.installationId) && isFoundHost(listed, answers))
+    .filter((listed) => !listedIds.has(listed.hostId) && isFoundHost(listed, answers))
     .map((listed) => {
-      const found: FoundHost = { installationId: listed.installationId, label: listed.label, answer: answers.foundHostAnswers?.[listed.installationId] === 'not-now' ? 'not-now' : 'unasked' }
+      const found: FoundHost = { hostId: listed.hostId, label: listed.label, answer: answers.foundHostAnswers?.[listed.hostId] === 'not-now' ? 'not-now' : 'unasked' }
       if (listed.os) found.os = listed.os
       return found
     })
@@ -112,7 +112,7 @@ function joinedHost(answers: HostAnswers, routes: HostRoute[], directoryUrl: str
   const host: KnownHost = {
     id: base.id,
     label: listed?.kind === 'cloud' ? listed.label : base.label,
-    installationId: base.installationId,
+    hostId: base.hostId,
     lastConnected: Math.max(base.lastConnected, learned?.lastConnected ?? 0),
     routes,
     ...credential,
@@ -128,7 +128,7 @@ function joinedHost(answers: HostAnswers, routes: HostRoute[], directoryUrl: str
 
 export function joinHosts(answers: CatalogAnswers, now: number, clientOrigin: string): KnownHost[] {
   const directoryUrl = answers.directory?.directoryUrl ?? ''
-  const byInstallation = new Map((answers.directory?.hosts ?? []).map((host) => [host.installationId, host]))
+  const byHostId = new Map((answers.directory?.hosts ?? []).map((host) => [host.hostId, host]))
   const joined: KnownHost[] = []
   const seen = new Set<string>()
   const add = (base: KnownHost, listed: DirectoryHost | undefined): void => {
@@ -138,25 +138,25 @@ export function joinHosts(answers: CatalogAnswers, now: number, clientOrigin: st
     if (routes) joined.push(joinedHost(hostAnswers, routes, directoryUrl))
   }
   for (const listing of answers.listings.values()) {
-    const listed = byInstallation.get(listing.installationId)
-    byInstallation.delete(listing.installationId)
+    const listed = byHostId.get(listing.hostId)
+    byHostId.delete(listing.hostId)
     add(hostOfListing(listing), listed)
   }
-  for (const listed of byInstallation.values()) {
-    if (seen.has(listed.installationId) || isFoundHost(listed, answers)) continue
-    add({ id: listed.installationId, label: listed.label, sessionToken: '', installationId: listed.installationId, lastConnected: 0, routes: [], os: listed.os }, listed)
+  for (const listed of byHostId.values()) {
+    if (seen.has(listed.hostId) || isFoundHost(listed, answers)) continue
+    add({ id: listed.hostId, label: listed.label, sessionToken: '', hostId: listed.hostId, lastConnected: 0, routes: [], os: listed.os }, listed)
   }
   for (const [id, credential] of answers.credentials) {
     if (seen.has(id) || id === LOCAL_SERVER_ID) continue
     if (answers.listState !== 'failed' && id !== answers.deviceHostId) continue
     const address = pairedAddress(credential)
-    add({ id, label: address ? urlHost(address) : id, sessionToken: '', installationId: id, lastConnected: 0, routes: [] }, undefined)
+    add({ id, label: address ? urlHost(address) : id, sessionToken: '', hostId: id, lastConnected: 0, routes: [] }, undefined)
   }
   return joined
 }
 
 function hostOfListing(listing: HostListing): KnownHost {
-  const host: KnownHost = { id: listing.id, label: listing.label, sessionToken: '', installationId: listing.installationId, lastConnected: listing.lastConnected, routes: listing.routes }
+  const host: KnownHost = { id: listing.id, label: listing.label, sessionToken: '', hostId: listing.hostId, lastConnected: listing.lastConnected, routes: listing.routes }
   if (listing.hasUserLabel) host.hasUserLabel = true
   if (listing.os) host.os = listing.os
   if (listing.identityKey) host.identityKey = listing.identityKey
@@ -165,7 +165,7 @@ function hostOfListing(listing: HostListing): KnownHost {
 
 export function listingOf(host: KnownHost): HostListing | null {
   if (host.id === LOCAL_SERVER_ID || host.uplink?.kind === 'cloud' || !host.sessionToken) return null
-  const listing: HostListing = { id: host.id, label: host.label, installationId: host.installationId, routes: listedRoutes(host.routes), lastConnected: host.lastConnected }
+  const listing: HostListing = { id: host.id, label: host.label, hostId: host.hostId, routes: listedRoutes(host.routes), lastConnected: host.lastConnected }
   if (host.hasUserLabel) listing.hasUserLabel = true
   if (host.os) listing.os = host.os
   if (host.identityKey) listing.identityKey = host.identityKey

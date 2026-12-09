@@ -18,13 +18,8 @@ export type AppSignInState =
   | { kind: 'open'; hostId: string; request: AppSignInRequest; deciding: AppSignInDecision | null; error: string | null }
   | { kind: 'decided'; hostId: string; request: AppSignInRequest; decision: AppSignInDecision }
 
-export interface AppSignInHost {
-  hostId: string
-  installationId: string
-}
-
 export interface AppSignInsDeps {
-  hosts: () => readonly AppSignInHost[]
+  hosts: () => readonly string[]
   hostsSettled: () => boolean
   onHostsChange: (listener: () => void) => () => void
   connectionFor: (hostId: string) => HostConnection | null
@@ -55,8 +50,8 @@ export class AppSignIns {
     const flow = this.start()
     const find = () => {
       if (flow !== this.flow) return
-      const hostId = hostForInstallation(this.deps.hosts(), target.hostId)
-      if (hostId) {
+      const hostId = target.hostId
+      if (this.deps.hosts().includes(hostId)) {
         this.stopWaitingForHosts()
         void this.read(flow, hostId, { requestId: target.requestId })
       } else if (this.deps.hostsSettled()) {
@@ -152,10 +147,6 @@ export class AppSignIns {
 
 export function appSignInLinkOf(link: string): { hostId: string; requestId: string } | null {
   return parseAppSignInLink(link.replace(/^solus-(?:dev|preview):/i, 'solus:'))
-}
-
-export function hostForInstallation(hosts: readonly AppSignInHost[], installationId: string): string | null {
-  return (hosts.find((host) => host.installationId === installationId) ?? hosts.find((host) => host.hostId === installationId))?.hostId ?? null
 }
 
 export function appSignInTimeLeft(expiresAt: number, now: number): string | null {

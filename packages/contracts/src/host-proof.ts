@@ -3,9 +3,9 @@ import { fromBase64Url, hostProofMessage, type HealthProof } from './host-identi
 
 
 
-export function verifyHostProof(identityKey: string, nonce: string, installationId: string, proof: HealthProof): boolean {
+export function verifyHostProof(identityKey: string, nonce: string, hostId: string, proof: HealthProof): boolean {
   try {
-    return ed25519.verify(fromBase64Url(proof.signature), hostProofMessage(nonce, installationId), fromBase64Url(identityKey))
+    return ed25519.verify(fromBase64Url(proof.signature), hostProofMessage(nonce, hostId), fromBase64Url(identityKey))
   } catch {
     return false
   }

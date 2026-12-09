@@ -14,7 +14,7 @@ export function appAddressesOf(addresses: readonly HostAddress[]): AppAddress[] 
 
 const PROBE_TIMEOUT_MS = 5_000
 const resourceSchema = z.object({ resource: z.string() })
-const healthSchema = z.object({ installationId: z.string() })
+const healthSchema = z.object({ hostId: z.string() })
 const fetchErrorSchema = z.object({
   name: z.string().catch(''),
   message: z.string().catch(''),
@@ -57,7 +57,7 @@ function hairpinNote(source: AppAddressSource): string {
 }
 
 export interface AppAddressProbeOptions {
-  installationId: string
+  hostId: string
   fetchImpl?: typeof fetch
 }
 
@@ -88,7 +88,7 @@ export async function probeAppAddress(address: AppAddress, options: AppAddressPr
   }
   if (body.data.resource !== address.url) return down(`${origin} names ${body.data.resource} as its MCP address, not ${address.url}. Check that the proxy sends the Host or X-Forwarded-Host and X-Forwarded-Proto headers.`)
   const health = await read('/health')
-  const installationId = 'response' in health && health.response.ok ? healthSchema.safeParse(await health.response.json().catch(() => null)) : null
-  if (installationId?.success && installationId.data.installationId !== options.installationId) return down(`Another Solus host answers at ${origin}.`)
+  const hostId = 'response' in health && health.response.ok ? healthSchema.safeParse(await health.response.json().catch(() => null)) : null
+  if (hostId?.success && hostId.data.hostId !== options.hostId) return down(`Another Solus host answers at ${origin}.`)
   return { reachable: true, reason: null }
 }

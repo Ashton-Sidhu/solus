@@ -4,7 +4,7 @@ import type { ProjectItem } from '../../../contexts/project-list/project-list'
 
 export function workspaceDestinations(
   items: readonly Pick<ProjectItem, 'name' | 'roots'>[],
-  installationId: string | undefined,
+  hostId: string | undefined,
   tracked: readonly Pick<ProjectEntry, 'path' | 'folderName'>[],
   cwd: string,
 ) {
@@ -13,7 +13,7 @@ export function workspaceDestinations(
   const current = hostPathKey(cwd)
   for (const item of items) {
     for (const root of item.roots) {
-      if (root.installationId !== installationId || root.container) continue
+      if (root.hostId !== hostId || root.container) continue
       const key = hostPathKey(root.path)
       if (key === current) continue
       namedPaths.add(key)

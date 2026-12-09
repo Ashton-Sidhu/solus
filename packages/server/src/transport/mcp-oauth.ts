@@ -6,7 +6,7 @@ import { permissionOf } from '@solus/contracts/permissions'
 import { HOST_CREDENTIALS_KEY } from '@solus/client-core/host-credentials'
 import { encodeQrByteMode } from '@solus/client-core/qr'
 import { authorize as authorizePrincipal } from '../admission/access-policy'
-import { getInstallationId, issueAppToken, revokeAppToken } from '../admission/auth'
+import { getHostId, issueAppToken, revokeAppToken } from '../admission/auth'
 import type { Doors } from '../admission/doors'
 import {
   appAccessChecks,
@@ -149,7 +149,7 @@ function authorize(request: Request, options: McpOAuthOptions): Response {
   const params = authorizeSchema.safeParse(Object.fromEntries(new URL(request.url).searchParams))
   const signIn = params.success ? signInOf(params.data) : null
   if (!params.success || !signIn) return consentError('This sign-in link is not valid. Start the connection again from the app.')
-  const html = consentPage(signIn, options.hostName, params.data, !options.proxied && !!options.pairApprovals, options.doors ? getInstallationId() : null, options.servesWebClient ? getInstallationId() : null)
+  const html = consentPage(signIn, options.hostName, params.data, !options.proxied && !!options.pairApprovals, options.doors ? getHostId() : null, options.servesWebClient ? getHostId() : null)
   return new Response(html, { headers: PAGE_HEADERS })
 }
 
@@ -218,7 +218,7 @@ function startInSolus(signIn: Omit<AuthorizationRequest, 'access'>, access: Auth
   if (!inSolusStarts.allow(options.remoteAddress)) return Response.json({ error: 'Too many attempts. Wait a minute.' }, { status: 429 })
   const started = startAppSignInRequest({ ...signIn, access })
   if (!started) return Response.json({ error: 'Too many sign-ins wait for approval. Try again later.' }, { status: 429 })
-  const link = appSignInLink(getInstallationId(), started.requestId)
+  const link = appSignInLink(getHostId(), started.requestId)
   return Response.json({ requestId: started.requestId, waitToken: started.waitToken, checkCode: started.checkCode, expiresAt: started.expiresAt, link, qrSvg: qrSvg(link) })
 }
 

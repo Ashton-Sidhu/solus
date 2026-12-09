@@ -10,6 +10,6 @@ export function hostProvidersTitle(ask: HostProvidersAsk): string {
   return `Sign in to ${providerLabel(ask.provider)} on ${ask.hostName}`
 }
 
-export function serverOfInstallation<Server extends { id: string; installationId?: string }>(servers: readonly Server[], installationId: string): Server | null {
-  return servers.find((server) => server.id === installationId || server.installationId === installationId) ?? null
+export function serverOfHost<Server extends { id: string; hostId?: string }>(servers: readonly Server[], hostId: string): Server | null {
+  return servers.find((server) => server.id === hostId || server.hostId === hostId) ?? null
 }

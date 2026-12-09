@@ -4,7 +4,7 @@ import type { UploadedAttachment } from './attachments'
 
 
 export function refsOnHost(refs: readonly ClipboardAttachmentRef[], hostId: string): boolean {
-  return refsMatchHost(refs, { installationId: hostId })
+  return refsMatchHost(refs, { hostId: hostId })
 }
 
 export function referencedAttachments(refs: readonly ClipboardAttachmentRef[], uuid: () => string): UploadedAttachment[] {

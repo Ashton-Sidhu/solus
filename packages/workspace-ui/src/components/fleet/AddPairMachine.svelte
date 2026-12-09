@@ -54,7 +54,7 @@
   async function pairNoCode() {
     codeNeeded = null;
     const found = await lookUpHost(url, new AbortController().signal);
-    const host = await pairWithoutCode({ url, installationId: found.installationId, name: found.name });
+    const host = await pairWithoutCode({ url, hostId: found.hostId, name: found.name });
     if (!host) {
       codeNeeded = { url, name: found.name };
       return;

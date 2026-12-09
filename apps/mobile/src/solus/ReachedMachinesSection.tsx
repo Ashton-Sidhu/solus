@@ -38,7 +38,7 @@ export function ReachedMachinesSection({ hostId }: { hostId: string }) {
         <>
           {rows.map((machine, index) => (
             <View
-              key={machine.installationId}
+              key={machine.hostId}
               accessible
               accessibilityLabel={`${machine.label}, ${reachedMachineDetail(machine)}`}
               className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}

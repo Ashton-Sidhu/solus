@@ -8,7 +8,7 @@ import { hosts } from '../hosts/hosts.svelte'
 import { hostAvailabilityStore } from './host-availability.store.svelte'
 
 export interface FoundHostAnswers {
-  answer(installationId: string, answer: FoundHostAnswer): void
+  answer(hostId: string, answer: FoundHostAnswer): void
 }
 
 export function startHostAvailabilityPrompts(answers: FoundHostAnswers): () => void {
@@ -18,17 +18,17 @@ export function startHostAvailabilityPrompts(answers: FoundHostAnswers): () => v
   const askFoundHosts = () => {
     if (!accountUser.isSignedIn) return
     for (const found of hostCatalog.foundHosts()) {
-      if (found.answer !== 'unasked' || askedFoundHosts.has(found.installationId)) continue
-      askedFoundHosts.add(found.installationId)
+      if (found.answer !== 'unasked' || askedFoundHosts.has(found.hostId)) continue
+      askedFoundHosts.add(found.hostId)
       toasts.show({
-        id: `found-host:${found.installationId}`,
+        id: `found-host:${found.hostId}`,
         message: `${found.label} is available. Connect it?`,
         description: 'You can use it from this device. It stays off your account until you connect it on its Access page.',
         duration: Infinity,
         closeButton: true,
         actions: [
-          { label: 'Connect', onAction: () => answers.answer(found.installationId, 'connect') },
-          { label: 'Not now', onAction: () => answers.answer(found.installationId, 'not-now') },
+          { label: 'Connect', onAction: () => answers.answer(found.hostId, 'connect') },
+          { label: 'Not now', onAction: () => answers.answer(found.hostId, 'not-now') },
         ],
       })
     }

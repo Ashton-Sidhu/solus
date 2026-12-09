@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import type { Codebase } from '@solus/contracts/codebases'
 import type { IntegrationPlace, IntegrationPlaceKeys, IntegrationPlaceMember } from '@solus/contracts/integration-types'
 import { recordScopeOf, type Principal } from '../admission/principal'
-import { getInstallationId } from '../admission/auth'
+import { getHostId } from '../admission/auth'
 import { getCodebase } from '../data/codebases/codebases'
 import { repositoriesInside } from '../files/codebase-members'
 import { resolveHomePath } from '../platform/paths'
@@ -14,8 +14,8 @@ export function projectRootOf(projectPath: string): string {
 }
 
 async function memberFolders(codebase: Codebase): Promise<string[]> {
-  const installationId = getInstallationId()
-  const roots = codebase.roots.filter((root) => root.installationId === installationId)
+  const hostId = getHostId()
+  const roots = codebase.roots.filter((root) => root.hostId === hostId)
   const folders = await Promise.all(roots.map((root) => root.container ? repositoriesInside(root.path).catch(() => []) : Promise.resolve([root.path])))
   return [...new Set(folders.flat())]
 }

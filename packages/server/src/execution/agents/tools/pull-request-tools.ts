@@ -7,7 +7,7 @@ import type { CheckItem } from '@solus/contracts/checks-types'
 import type { PrMergeMethod, PullRequest } from '@solus/contracts/providers'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { assertRpcAccess, authorize, type ResourceAccess } from '../../../admission/access-policy'
-import { getInstallationId } from '../../../admission/auth'
+import { getHostId } from '../../../admission/auth'
 import { recordScopeOf, type Principal } from '../../../admission/principal'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { linkedPullRequestRepository, readLinkedMetadata, threadPullRequestPage } from './thread-pull-requests'
@@ -131,7 +131,7 @@ const names = z.array(nonEmpty).min(1).max(25)
 const cursor = nonEmpty.max(4096).optional()
 
 function assertEnvironment(target?: string): void {
-  if (target !== undefined && target !== getInstallationId()) {
+  if (target !== undefined && target !== getHostId()) {
     throw new Error('Use a session on the target host. This tool uses the calling session’s authenticated checkout.')
   }
 }
@@ -280,7 +280,7 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
       if (!sessionId) throw new Error('Pass threadId: this app is not running inside a Solus session.')
       const admitted = callerSessionId || input.project ? await toolAdmission(agent, false, input.project) : null
       const caller = admitted ?? await callerAdmission('prGetDetail')
-      if (input.environmentId !== undefined && input.environmentId !== getInstallationId()) {
+      if (input.environmentId !== undefined && input.environmentId !== getHostId()) {
         if (!input.threadId) throw new Error('Pass threadId on the target host.')
         if (!callerSessionId) throw new Error(SESSION_REQUIRED)
         const remote = await connectRemoteHost(input.environmentId, { sessionId: callerSessionId })

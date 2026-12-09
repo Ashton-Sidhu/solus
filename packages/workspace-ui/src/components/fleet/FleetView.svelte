@@ -79,13 +79,13 @@
   const isOwner = (serverId: string) => hosts.get(serverId).me.principal === "local-owner" && hosts.get(serverId).me.may("host.local.reach");
   const owned = $derived(allMachines.filter((machine) => (machine.zone === "own" || machine.zone === "device") && machine.state !== "unreachable" && isOwner(machine.serverId)));
   const ownedIds = $derived(owned.map((machine) => machine.serverId).join("\n"));
-  const serverIdByInstallation = $derived(new Map(machines.flatMap((machine) => (machine.installationId ? [[machine.installationId, machine.serverId] as const] : []))));
+  const serverIdByHost = $derived(new Map(machines.flatMap((machine) => (machine.hostId ? [[machine.hostId, machine.serverId] as const] : []))));
   const edges = $derived(reachEdges(
     owned.filter((machine) => byId.has(machine.serverId)).map((machine) => ({
       serverId: machine.serverId,
       reached: reachedMachines(reachedMachinesStore.pairingsByServer.get(machine.serverId) ?? null, reachedMachinesStore.introductionsByServer.get(machine.serverId) ?? null, Date.now()),
     })),
-    (installationId) => serverIdByInstallation.get(installationId),
+    (hostId) => serverIdByHost.get(hostId),
   ));
   const selectedEdge = $derived(edges.find((edge) => edge.id === selectedEdgeId) ?? null);
   const blockOf = (serverId: string) => {
@@ -177,7 +177,7 @@
 
   function reachHost(serverId: string): ReachHost | null {
     const machine = byId.get(serverId);
-    return machine?.installationId ? { serverId, installationId: machine.installationId, label: machine.label } : null;
+    return machine?.hostId ? { serverId, hostId: machine.hostId, label: machine.label } : null;
   }
 
   async function introduce(sourceId: string, targetIds: string[], skipped: string[] = []) {

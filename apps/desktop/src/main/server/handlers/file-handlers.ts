@@ -45,7 +45,7 @@ const workspaceTargetRequestSchema = z.object({
     z.object({ kind: z.literal('local') }),
     z.object({
       kind: z.literal('remote'),
-      installationId: z.string().min(1),
+      hostId: z.string().min(1),
       os: z.enum(['macos', 'linux', 'windows']).optional(),
       fallbackSshTarget: z.object({
         host: z.string().min(1),
@@ -347,9 +347,9 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     action: z.infer<typeof workspaceTargetRequestSchema>['action'],
     fallbackTerminalId: z.infer<typeof workspaceTargetRequestSchema>['fallbackTerminalId'],
   ): Promise<boolean> {
-    const resolved = resolveRemoteSshTarget(location.installationId, location.os, location.fallbackSshTarget, deps.forwardedHosts)
+    const resolved = resolveRemoteSshTarget(location.hostId, location.os, location.fallbackSshTarget, deps.forwardedHosts)
     if (!resolved) {
-      log.warn('remote_open_no_ssh_target', { installationId: location.installationId })
+      log.warn('remote_open_no_ssh_target', { hostId: location.hostId })
       return false
     }
     const { target: sshTarget, isWindows } = resolved

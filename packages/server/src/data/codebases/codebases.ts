@@ -116,7 +116,7 @@ function assertValidCodebase(codebase: Codebase): void {
     throw new Error('A project has at least one folder.')
   }
   for (const root of codebase.roots) {
-    const holder = codebase.roots.find((other) => other !== root && other.installationId === root.installationId && isInsideHostPath(other.path, root.path))
+    const holder = codebase.roots.find((other) => other !== root && other.hostId === root.hostId && isInsideHostPath(other.path, root.path))
     if (holder) throw new Error(`"${root.path}" is inside "${holder.path}", which is in the codebase. A folder of a codebase covers the folders inside it.`)
   }
 }
@@ -157,8 +157,8 @@ async function writeCodebase(organizationId: string, createdBy: string, codebase
 
 const loggedOverlaps = new Set<string>()
 
-export async function codebasesOfFolder(scope: RecordScope, installationId: string, path: string): Promise<Codebase[]> {
-  const holders = codebasesHolding(await listCodebases(scope), { installationId, path })
+export async function codebasesOfFolder(scope: RecordScope, hostId: string, path: string): Promise<Codebase[]> {
+  const holders = codebasesHolding(await listCodebases(scope), { hostId, path })
   const codebaseIds = holders.map((codebase) => codebase.id).sort()
   const overlapKey = codebaseIds.join('\n')
   if (codebaseIds.length > 1 && !loggedOverlaps.has(overlapKey)) {
@@ -171,7 +171,7 @@ export async function codebasesOfFolder(scope: RecordScope, installationId: stri
 export interface ActorCodebases {
   list(options?: CodebaseListOptions): Promise<Codebase[]>
   get(codebaseId: string): Promise<Codebase | null>
-  ofFolder(installationId: string, path: string): Promise<Codebase[]>
+  ofFolder(hostId: string, path: string): Promise<Codebase[]>
   save(codebase: Codebase): Promise<Codebase>
 }
 
@@ -179,7 +179,7 @@ export function codebasesFor(actor: Actor): ActorCodebases {
   return {
     list: (options) => listCodebases(recordScopeOf(actor.principal), options),
     get: (codebaseId) => getCodebase(recordScopeOf(actor.principal), codebaseId),
-    ofFolder: (installationId, path) => codebasesOfFolder(recordScopeOf(actor.principal), installationId, path),
+    ofFolder: (hostId, path) => codebasesOfFolder(recordScopeOf(actor.principal), hostId, path),
     save: (codebase) => saveCodebase(organizationForNew(actor.principal), ownerKeyOf(actor) ?? hostUserKey(), codebase),
   }
 }

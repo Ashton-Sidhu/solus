@@ -12,6 +12,7 @@ import { createLogger } from '../../logger'
 import { SESSION_BUNDLE_CONTENT_TYPE, SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../../sync/sessions/session-bundle-transfers'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../orchestration/remote-hosts'
 import type { SessionRuntime } from '../session-runtime'
+import { getHostId } from '../../admission/auth'
 
 const log = createLogger('SessionContinuations', 'session-continuations.ts')
 
@@ -40,7 +41,6 @@ export interface SessionContinuationDeps {
   runInput(sessionId: string): Promise<SessionRunInput>
   markNewerCopy(sessionId: string, hostId: string): void
   publish(sessionId: string, continuation: SessionContinuation | null): void
-  selfHostId(): string
   fetchImpl?: typeof fetch
   syncFollowMs?: number
 }
@@ -81,7 +81,7 @@ export class SessionContinuations {
     if (existing?.state === 'pending' || existing?.state === 'continuing') {
       throw new Error(`This session already continues on ${existing.targetLabel}.`)
     }
-    if (targetHostId === this.deps.selfHostId()) throw new Error('The session already runs on this host.')
+    if (targetHostId === getHostId()) throw new Error('The session already runs on this host.')
     const remote = await this.deps.connect(actor, targetHostId)
     if ('error' in remote) throw new Error(remote.error)
     const continuation: SessionContinuation = {
@@ -207,7 +207,7 @@ export class SessionContinuations {
   }
 
   private async syncTarget(sessionId: string, remote: RemoteHost, pushed: { head: string; transferId?: string }, nextPrompt: string | undefined): Promise<void> {
-    const sync = { knownHead: pushed.head, sourceHostId: this.deps.selfHostId(), ...(pushed.transferId && { receivedTransferId: pushed.transferId }) }
+    const sync = { knownHead: pushed.head, sourceHostId: getHostId(), ...(pushed.transferId && { receivedTransferId: pushed.transferId }) }
     let settle: (outcome: SyncOutcome) => void = () => {}
     const ended = new Promise<SyncOutcome>((resolve) => { settle = resolve })
     const unsubscribe = remote.events.subscribe('session.eventReceived', (payload) => {
@@ -314,14 +314,13 @@ export async function continuationTargets(
   hosts: Pick<RemoteHosts, 'summaries' | 'connectTo'>,
   reach: ReachRequest,
   provider: AgentId | null,
-  selfHostId: string,
 ): Promise<SessionContinuationTarget[]> {
-  const listed = (await hosts.summaries(reach)).filter((host) => host.installationId !== selfHostId)
+  const listed = (await hosts.summaries(reach)).filter((host) => host.id !== getHostId())
   const agent = provider ? AGENT_BIN[provider] : undefined
   return Promise.all(listed.map(async (host): Promise<SessionContinuationTarget> => {
-    const target: SessionContinuationTarget = { hostId: host.installationId, label: host.name, os: null, reason: null }
+    const target: SessionContinuationTarget = { hostId: host.id, label: host.name, os: null, reason: null }
     if (host.status !== 'online') return { ...target, reason: REASON_OF_STATUS[host.status] }
-    const remote = await hosts.connectTo(reach, host.installationId)
+    const remote = await hosts.connectTo(reach, host.id)
     if ('error' in remote) return { ...target, reason: 'Not reachable' }
     const readiness = await within(remote.call('its readiness', () => remote.api.setupHostReadiness()), READINESS_MS).catch(() => null)
     if (!readiness) return target

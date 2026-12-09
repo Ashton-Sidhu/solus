@@ -8,7 +8,7 @@ import { hosts } from '../hosts/hosts.svelte'
 
 export interface CodebaseMachine {
   serverId: string
-  installationId: string | null
+  hostId: string | null
   label: string
   isReady: boolean
 }
@@ -17,17 +17,17 @@ export type CodebaseHostApi = Pick<HostApi, 'codebaseList' | 'codebaseSave' | 'c
 
 export interface CodebaseHostAccess {
   machines(): CodebaseMachine[]
-  resolveId(installationId: string): string
+  resolveId(hostId: string): string
   api(serverId: string): CodebaseHostApi
   onReadinessChange(listener: (serverId: string, isReady: boolean) => void): () => void
   onCodebasesChanged(listener: (serverId: string) => void): () => void
 }
 
-function installationIdOf(serverId: string): string | null {
+function hostIdOf(serverId: string): string | null {
   const serverInfo = hosts.get(serverId).serverInfo
-  if (serverInfo.state === 'ready') return serverInfo.value.installationId
+  if (serverInfo.state === 'ready') return serverInfo.value.hostId
   const listed = serversStore.hostFor(serverId)
-  return listed && 'installationId' in listed ? listed.installationId ?? null : null
+  return listed && 'hostId' in listed ? listed.hostId ?? null : null
 }
 
 export const liveCodebaseHostAccess: CodebaseHostAccess = {
@@ -37,12 +37,12 @@ export const liveCodebaseHostAccess: CodebaseHostAccess = {
       .filter((serverId) => !isSolusApiId(serverId) && hosts.hasExecution(serverId))
       .map((serverId) => ({
         serverId,
-        installationId: installationIdOf(serverId),
+        hostId: hostIdOf(serverId),
         label: hosts.get(serverId).name ?? serverId,
         isReady: serversStore.readinessFor(serverId).readiness === 'ready',
       }))
   },
-  resolveId: (installationId) => serverConnections.resolveId(installationId),
+  resolveId: (hostId) => serverConnections.resolveId(hostId),
   api: (serverId) => serverConnections.apiFor(serverId),
   onReadinessChange: (listener) =>
     serverConnections.onReadinessChange((serverId, readiness) => listener(serverConnections.resolveId(serverId), readiness === 'ready')),

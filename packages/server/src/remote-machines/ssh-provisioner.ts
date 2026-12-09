@@ -43,7 +43,7 @@ export interface ProvisionedHost {
   target: SshTarget
   os: HostOperatingSystem
   label: string
-  installationId: string
+  hostId: string
   remotePort: number
   startedBySolus: boolean
   session?: { sessionToken: string; identityKey: string }
@@ -59,7 +59,7 @@ interface RemoteMachine {
   name: string
   cli: string
   port: number | null
-  installationId: string
+  hostId: string
 }
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
@@ -103,14 +103,14 @@ export class SshProvisioner {
         target: request.target,
         os: machine.os,
         label: machine.name,
-        installationId: machine.installationId,
+        hostId: machine.hostId,
         remotePort: machine.port,
         startedBySolus,
       }
       progress('identity', `Reading the identity of ${machine.name}`)
-      const { installationId, ...session } = await this.createSession(request, machine)
+      const { hostId, ...session } = await this.createSession(request, machine)
       host.session = session
-      host.installationId = installationId
+      host.hostId = hostId
       log.info('ssh_host_provisioned', { os: host.os, startedBySolus })
       return { status: 'ready', host }
     } catch (error) {
@@ -142,7 +142,7 @@ export class SshProvisioner {
     return (await this.check({ target, authSecret })).port
   }
 
-  private async createSession(request: ProvisionRequest, machine: RemoteMachine): Promise<{ sessionToken: string; identityKey: string; installationId: string }> {
+  private async createSession(request: ProvisionRequest, machine: RemoteMachine): Promise<{ sessionToken: string; identityKey: string; hostId: string }> {
     const result = await this.runStep(request, machine, 'session', [request.deviceLabel], STEP_TIMEOUT_MS)
     const line = result.stdout.split(/\r?\n/).map((part) => part.trim()).filter(Boolean).at(-1) ?? ''
     const session = parseSession(line)
@@ -193,7 +193,7 @@ const STEP_VERBS = {
 
 const sessionSchema = z.object({
   sessionToken: z.string().min(1),
-  installationId: z.string().min(1),
+  hostId: z.string().min(1),
   identityKey: hostIdentityKeySchema,
 })
 
@@ -239,7 +239,7 @@ function parseCheck(stdout: string, shell: RemoteMachine['shell']): RemoteMachin
     name: fields.get('name') || 'the machine',
     cli: fields.get('cli') ?? '',
     port: Number.isInteger(port) && port > 0 ? port : null,
-    installationId: fields.get('installation') ?? '',
+    hostId: fields.get('host_id') ?? '',
   }
 }
 
@@ -279,9 +279,9 @@ function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
       '  pid="$(sed -n \'s/.*"pid": *\\([0-9][0-9]*\\).*/\\1/p\' "$data_dir/server.lock" | head -n 1)"',
       '  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then port="$(sed -n \'s/.*"port": *\\([0-9][0-9]*\\).*/\\1/p\' "$data_dir/server.lock" | head -n 1)"; fi',
       'fi',
-      'installation=""',
-      '[ -f "$data_dir/server-keys.json" ] && installation="$(sed -n \'s/.*"installationId": *"\\([^"]*\\)".*/\\1/p\' "$data_dir/server-keys.json" | head -n 1)"',
-      'printf \'os=%s\\nname=%s\\ncli=%s\\nport=%s\\ninstallation=%s\\n\' "$(uname -s)" "$(uname -n)" "$cli" "$port" "$installation"',
+      'host_id=""',
+      '[ -f "$data_dir/server-keys.json" ] && host_id="$(sed -n \'s/.*"hostId": *"\\([^"]*\\)".*/\\1/p\' "$data_dir/server-keys.json" | head -n 1)"',
+      'printf \'os=%s\\nname=%s\\ncli=%s\\nport=%s\\nhost_id=%s\\n\' "$(uname -s)" "$(uname -n)" "$cli" "$port" "$host_id"',
     ].join('\n')
     case 'install': return [
       'set -eu',
@@ -314,14 +314,14 @@ function windowsScript(step: RemoteStep, place: RemoteInstallPlace, args: string
         "$port = ''",
         "$lock = Join-Path $data 'server.lock'",
         'if (Test-Path -LiteralPath $lock) { try { $held = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json; if (Get-Process -Id $held.pid -ErrorAction SilentlyContinue) { $port = [string]$held.port } } catch {} }',
-        "$installation = ''",
+        "$hostId = ''",
         "$keys = Join-Path $data 'server-keys.json'",
-        'if (Test-Path -LiteralPath $keys) { try { $installation = (Get-Content -LiteralPath $keys -Raw | ConvertFrom-Json).installationId } catch {} }',
+        'if (Test-Path -LiteralPath $keys) { try { $hostId = (Get-Content -LiteralPath $keys -Raw | ConvertFrom-Json).hostId } catch {} }',
         '"os=Windows"',
         '"name=$env:COMPUTERNAME"',
         '"cli=$cli"',
         '"port=$port"',
-        '"installation=$installation"',
+        '"host_id=$hostId"',
       ].join('\n')
       case 'install': {
         const flags = '-Setup'

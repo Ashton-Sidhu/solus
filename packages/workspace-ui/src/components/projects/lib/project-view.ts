@@ -35,9 +35,9 @@ export function folderLinePlace(line: FolderLine, serverIdHere: string | null): 
   return { serverId: serverIdHere, path: line.path }
 }
 
-export function draftFolderPlace(folder: DraftFolder, serverIdOf: (installationId: string) => string | null): FolderPlace | null {
+export function draftFolderPlace(folder: DraftFolder, serverIdOf: (hostId: string) => string | null): FolderPlace | null {
   if (folder.kind === 'clone') return null
-  const serverId = serverIdOf(folder.root.installationId)
+  const serverId = serverIdOf(folder.root.hostId)
   return serverId ? { serverId, path: folder.root.path } : null
 }
 
@@ -92,7 +92,7 @@ export type DraftFolder =
   | { kind: 'clone'; key: string; name: string; repository: ProjectRepository }
 
 export function draftFolderOfRoot(root: CodebaseRoot): DraftFolder {
-  const key = `root:${root.installationId}:${root.path}`
+  const key = `root:${root.hostId}:${root.path}`
   return root.repositoryKey
     ? { kind: 'repository', key, name: root.name, repositoryKey: root.repositoryKey, root }
     : { kind: 'folder', key, name: root.name, root }

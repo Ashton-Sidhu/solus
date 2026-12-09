@@ -326,7 +326,7 @@ async function connectGuest(link: GuestLink, opening: GuestOpening, displayName:
     id: GUEST_SERVER_ID,
     label: 'Shared resource',
     sessionToken: '',
-    installationId: GUEST_SERVER_ID,
+    hostId: GUEST_SERVER_ID,
     lastConnected: 0,
     routes: opening.host,
     fallbackRoutes: mirror,

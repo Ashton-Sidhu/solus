@@ -6,7 +6,7 @@ import { codebasesHolding, nextUpdatedAt, rootHeldElsewhere, rootRefusal } from 
 import { plainCodebaseName, type Codebase, type CodebaseRoot, type SessionAttachedFolder } from '@solus/contracts/codebases'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import type { Actor } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { folderStateOf, isContainer } from '../../files/codebase-members'
 import { findTaskFolderContaining, projectRootOfPath } from '../../git/task-folder-store'
@@ -55,11 +55,11 @@ export function projectFolderOf(place: FormationPlace): string {
 }
 
 async function wasRemovedByAPerson(roots: readonly string[], actor: Actor): Promise<boolean> {
-  const installationId = getInstallationId()
+  const hostId = getHostId()
   const wanted = await realPathsOf(roots)
   for (const codebase of await codebasesFor(actor).list({ includeDeleted: true })) {
     if (codebase.deletedAt === null || codebase.roots.length !== roots.length) continue
-    if (codebase.roots.some((root) => root.installationId !== installationId)) continue
+    if (codebase.roots.some((root) => root.hostId !== hostId)) continue
     const removed = await realPathsOf(codebase.roots.map((root) => root.path))
     if (removed.size === wanted.size && [...wanted].every((path) => removed.has(path))) return true
   }
@@ -79,13 +79,13 @@ async function freeNameFor(base: string, actor: Actor, exceptId?: string): Promi
 }
 
 async function existingCodebaseOf(projectFolder: string, actor: Actor): Promise<Codebase | 'none' | 'several'> {
-  const holders = await codebasesFor(actor).ofFolder(getInstallationId(), projectFolder)
+  const holders = await codebasesFor(actor).ofFolder(getHostId(), projectFolder)
   if (holders.length === 0) return 'none'
   return holders.length === 1 ? holders[0] : 'several'
 }
 
 export async function rootOf(path: string): Promise<CodebaseRoot> {
-  const root: CodebaseRoot = { installationId: getInstallationId(), path, name: '' }
+  const root: CodebaseRoot = { hostId: getHostId(), path, name: '' }
   return await isContainer(path) ? { ...root, container: true } : root
 }
 
@@ -113,10 +113,10 @@ export async function containerCodebaseOf(sessionId: string | null, folder: stri
     const existing = await existingCodebaseOf(folder, actor)
     if (existing === 'several') return null
     if (existing !== 'none') return { codebase: existing, formed: false }
-    if (rootHeldElsewhere(await codebasesFor(actor).list(), null, { installationId: getInstallationId(), path: folder })) return null
+    if (rootHeldElsewhere(await codebasesFor(actor).list(), null, { hostId: getHostId(), path: folder })) return null
     if (await wasRemovedByAPerson([folder], actor)) return null
     const name = await freeNameFor(hostPathBaseName(folder) || folder, actor)
-    return { codebase: await makeCodebase(sessionId, [{ installationId: getInstallationId(), path: folder, name: '', container: true }], name, actor), formed: true }
+    return { codebase: await makeCodebase(sessionId, [{ hostId: getHostId(), path: folder, name: '', container: true }], name, actor), formed: true }
   })
 }
 
@@ -150,15 +150,15 @@ export async function formationFor(projectFolder: string, attached: SessionAttac
   const isRepository = attached.source !== 'observed' && await folderStateOf(attached.path) === 'git'
   if (!isRepository && !await listedProjectHolding(attached.path)) return null
   const roots: [string, string] = [projectFolder, resolve(attached.path)]
-  const installationId = getInstallationId()
+  const hostId = getHostId()
   const codebases = await codebasesFor(actor).list()
-  if (rootHeldElsewhere(codebases, null, { installationId, path: roots[1] })) return null
-  const holders = codebasesHolding(codebases, { installationId, path: projectFolder })
+  if (rootHeldElsewhere(codebases, null, { hostId, path: roots[1] })) return null
+  const holders = codebasesHolding(codebases, { hostId, path: projectFolder })
   if (holders.length === 1) {
     const joins = holders[0]!
-    return rootRefusal(joins.roots, { installationId, path: roots[1] }) ? null : { roots, name: joins.name, joins }
+    return rootRefusal(joins.roots, { hostId, path: roots[1] }) ? null : { roots, name: joins.name, joins }
   }
-  if (rootHeldElsewhere(codebases, null, { installationId, path: projectFolder }) || await holdsTooMuch(projectFolder)) return null
+  if (rootHeldElsewhere(codebases, null, { hostId, path: projectFolder }) || await holdsTooMuch(projectFolder)) return null
   if (await wasRemovedByAPerson(roots, actor)) return null
   const plain = plainCodebaseName(roots.map((path) => hostPathBaseName(path) || path))
   return { roots, name: await freeNameFor(plain, actor), joins: null }

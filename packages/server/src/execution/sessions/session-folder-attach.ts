@@ -5,7 +5,7 @@ import type { Codebase, SessionFolderSource } from '@solus/contracts/codebases'
 import { isInsideHostPath } from '@solus/contracts/host-path'
 import type { NormalizedEvent, PermissionMode } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { membersOf } from '../../files/codebase-members'
 import { readHostList } from '../../host/host-list'
@@ -130,16 +130,16 @@ export async function requestAttach(request: AttachRequest, path: string, option
 }
 
 async function rootOnOtherHost(state: AttachState, path: string): Promise<AttachOutcome | null> {
-  const installationId = getInstallationId()
-  const root = state.codebase?.roots.find((each) => each.installationId !== installationId && isInsideHostPath(each.path, path))
+  const hostId = getHostId()
+  const root = state.codebase?.roots.find((each) => each.hostId !== hostId && isInsideHostPath(each.path, path))
   if (!root || await stat(path).catch(() => null)) return null
-  const host = readHostList().find((each) => each.installationId === root.installationId)?.label || root.installationId
+  const host = readHostList().find((each) => each.hostId === root.hostId)?.label || root.hostId
   return { kind: 'other-host', host, path }
 }
 
 async function isMember(codebase: Codebase, folder: string): Promise<boolean> {
   const realPath = await realPathOf(folder)
-  for (const member of await membersOf(codebase, getInstallationId(), { includeGitFacts: false })) {
+  for (const member of await membersOf(codebase, getHostId(), { includeGitFacts: false })) {
     if (member.state !== 'missing' && await realPathOf(member.path) === realPath) return true
   }
   return false
@@ -210,11 +210,11 @@ async function askToAttach(request: AttachRequest, folder: string, asker: Attach
 export async function addCodebaseRoot(state: AttachState, folder: string, actor: Actor): Promise<boolean> {
   const { sessionId } = state
   if (!state.codebaseId) return false
-  const installationId = getInstallationId()
+  const hostId = getHostId()
   try {
     const codebase = await codebasesFor(actor).get(state.codebaseId)
     if (!codebase || codebase.deletedAt !== null) return false
-    if (codebase.roots.some((root) => root.installationId === installationId && isInsideHostPath(root.path, folder))) return false
+    if (codebase.roots.some((root) => root.hostId === hostId && isInsideHostPath(root.path, folder))) return false
     state.codebase = await codebasesFor(actor).save({
       ...codebase,
       roots: [...codebase.roots, await rootOf(folder)],

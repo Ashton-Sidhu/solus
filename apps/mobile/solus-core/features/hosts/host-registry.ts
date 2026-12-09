@@ -207,7 +207,7 @@ export class HostRegistry {
       id: input.id,
       label: input.label,
       sessionToken,
-      installationId: input.id,
+      hostId: input.id,
       routes: mergeRoutes([], [routeForUrl(input.url, input.onTailnet)], 'pairing', now),
       lastConnected: now,
     }

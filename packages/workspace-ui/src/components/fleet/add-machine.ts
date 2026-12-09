@@ -15,15 +15,15 @@ export async function pairWithCode(url: string, code: string | undefined, report
 
 export interface PairTarget {
   url: string
-  installationId?: string
+  hostId?: string
   name?: string
   label?: string
   onTailnet?: boolean
 }
 
 export async function pairWithoutCode(target: PairTarget): Promise<KnownHost | null> {
-  if (target.installationId && await serverConnections.pairAgain(target.installationId).catch(() => false)) {
-    const host = hostCatalog.find(target.installationId)
+  if (target.hostId && await serverConnections.pairAgain(target.hostId).catch(() => false)) {
+    const host = hostCatalog.find(target.hostId)
     if (host) return host
   }
   try {

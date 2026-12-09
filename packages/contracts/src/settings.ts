@@ -230,7 +230,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   hostBalancing: z.object({
     enabled: z.boolean(),
     preferences: z.record(z.string().max(200), z.enum(HOST_BALANCE_PREFERENCES)),
-  }).strict().describe('Auto balance of new sessions. preferences: by host installation id.'),
+  }).strict().describe('Auto balance of new sessions. preferences: by host id.'),
   foundHostAnswers: z.record(z.string().max(200), z.enum(FOUND_HOST_ANSWERS)).describe('The answer to "<host> is available. Connect it?" for each personal host of the account, by host installation id. connect: the clients of the account use the host. not-now: they do not ask again.'),
   worktreeBranchNaming: worktreeBranchNamingSchema.describe('How branches of new worktrees get their names. generated: {prefix}/{slug}, renamed when a title exists. static: {prefix}/{id}. custom: a template with {prefix}, {slug}, {id}, and {user}. The .solus/config.json of a project can override it.'),
   codebaseNaming: codebaseNamingSchema.describe('How Solus names a codebase that it forms from separate projects. generated: a short name from a small model call. folders: a name from the folder names. The .solus/config.json of a project can override it.'),

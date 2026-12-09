@@ -11,7 +11,7 @@ import {
   NEW_CODEBASE_NEEDS_FOLDERS,
   nextUpdatedAt,
   rootFor,
-  rootInstallationIds,
+  rootHostIds,
   rootRefusal,
   rootRemovalRefusal,
   suggestionsByRoot,
@@ -38,7 +38,6 @@ export interface CodebaseHostConnection {
 
 export interface CodebaseMachine {
   hostId: string
-  installationId: string
   label: string
   connection: CodebaseHostConnection | null
   generation: number
@@ -57,7 +56,6 @@ export type CodebaseHostStatus = 'loading' | 'ready' | 'unavailable'
 
 export interface CodebaseHost {
   hostId: string
-  installationId: string
   label: string
   isReady: boolean
   status: CodebaseHostStatus | null
@@ -78,8 +76,7 @@ export interface CodebaseRootMembers {
 export type CodebaseHostPresence = 'ready' | 'away' | 'unknown'
 
 export interface CodebaseHostMembers {
-  installationId: string
-  hostId: string | null
+  hostId: string
   label: string | null
   presence: CodebaseHostPresence
   state: 'idle' | 'loading' | 'ready' | 'error'
@@ -167,18 +164,14 @@ export class Codebases {
   hosts(): CodebaseHost[] {
     return this.deps.machines().map((machine) => ({
       hostId: machine.hostId,
-      installationId: machine.installationId,
       label: machine.label,
       isReady: machine.connection !== null,
       status: this.hostStatus.get(machine.hostId) ?? null,
     }))
   }
 
-  hostOf(installationId: string): CodebaseHost | null {
-    const hosts = this.hosts()
-    return hosts.find((host) => host.installationId === installationId)
-      ?? hosts.find((host) => host.hostId === installationId)
-      ?? null
+  hostOf(hostId: string): CodebaseHost | null {
+    return this.hosts().find((host) => host.hostId === hostId) ?? null
   }
 
   codebases(): Codebase[] {
@@ -198,8 +191,7 @@ export class Codebases {
   }
 
   codebasesOfFolder(hostId: string, path: string): Codebase[] {
-    const installationId = this.installationIdOf(hostId)
-    return installationId ? codebasesHolding(this.codebases(), { installationId, path }) : []
+    return codebasesHolding(this.codebases(), { hostId, path })
   }
 
   isContainerRoot(hostId: string, path: string): boolean {
@@ -207,22 +199,19 @@ export class Codebases {
   }
 
   containerCodebaseAt(hostId: string, path: string): Codebase | undefined {
-    const installationId = this.installationIdOf(hostId)
-    if (installationId === null) return undefined
-    return this.codebases().find((codebase) => isContainerRoot([codebase], { installationId, path }))
+    return this.codebases().find((codebase) => isContainerRoot([codebase], { hostId, path }))
   }
 
   membersOf(codebaseId: string): CodebaseHostMembers[] {
     const codebase = this.codebaseOf(codebaseId)
     if (!codebase) return []
-    return rootInstallationIds(codebase).map((installationId) => {
-      const host = this.hostOf(installationId)
+    return rootHostIds(codebase).map((hostId) => {
+      const host = this.hostOf(hostId)
       const read = host ? this.memberReads.get(memberReadKey(codebaseId, host.hostId)) : undefined
-      const roots = codebase.roots.filter((root) => root.installationId === installationId)
+      const roots = codebase.roots.filter((root) => root.hostId === hostId)
       const rootKeys = new Set(roots.map((root) => hostPathKey(root.path)))
       return {
-        installationId,
-        hostId: host?.hostId ?? null,
+        hostId,
         label: host?.label ?? null,
         presence: !host ? 'unknown' : host.isReady ? 'ready' : 'away',
         state: read?.state ?? 'idle',
@@ -307,7 +296,7 @@ export class Codebases {
     return saved
   }
 
-  async removeRoot(codebaseId: string, root: Pick<CodebaseRoot, 'installationId' | 'path'>): Promise<Codebase> {
+  async removeRoot(codebaseId: string, root: Pick<CodebaseRoot, 'hostId' | 'path'>): Promise<Codebase> {
     const current = this.requiredCodebase(codebaseId)
     const roots = current.roots.filter((existing) => !isSameRoot(existing, root))
     if (roots.length === current.roots.length) return current
@@ -432,9 +421,6 @@ export class Codebases {
     return connection
   }
 
-  private installationIdOf(hostId: string): string | null {
-    return this.deps.machines().find((machine) => machine.hostId === hostId)?.installationId ?? null
-  }
 
   private requiredCodebase(codebaseId: string): Codebase {
     const codebase = this.codebaseOf(codebaseId)
@@ -444,11 +430,9 @@ export class Codebases {
 
   private async scannedRoot(choice: CodebaseRootChoice): Promise<CodebaseRoot> {
     const connection = this.requiredConnection(choice.hostId)
-    const installationId = this.installationIdOf(choice.hostId)
-    if (!installationId) throw new Error('This host is not ready. Wait until it is connected, then try again.')
     const scan = await connection.api.codebaseScanFolder(choice.path)
     if (scan.state === 'missing') throw new CodebaseRootRefused('missing')
-    return rootFor(installationId, scan)
+    return rootFor(choice.hostId, scan)
   }
 
   private async commit(next: Codebase): Promise<Codebase> {
@@ -537,8 +521,8 @@ export class Codebases {
 
   private readyHostsOf(codebase: Codebase): CodebaseHost[] {
     const hosts: CodebaseHost[] = []
-    for (const installationId of rootInstallationIds(codebase)) {
-      const host = this.hostOf(installationId)
+    for (const hostId of rootHostIds(codebase)) {
+      const host = this.hostOf(hostId)
       if (host && this.hostStatus.get(host.hostId) === 'ready') hosts.push(host)
     }
     return hosts
@@ -558,7 +542,7 @@ export class Codebases {
       if (onlyHostId && host.hostId !== onlyHostId) continue
       const read = this.memberReads.get(memberReadKey(codebase.id, host.hostId))
       if (!read && !this.membersWatched.has(codebase.id)) continue
-      const isCurrent = read && !read.isStale && read.state !== 'error' && read.rootsKey === hostRootsKey(codebase, host.installationId)
+      const isCurrent = read && !read.isStale && read.state !== 'error' && read.rootsKey === hostRootsKey(codebase, host.hostId)
       if (!isCurrent) void this.readMembers(codebase, host)
     }
     if (onlyHostId) return
@@ -566,7 +550,7 @@ export class Codebases {
     for (const key of this.memberReads.keys()) {
       if (!key.startsWith(`${codebase.id}\n`)) continue
       const hostId = key.slice(codebase.id.length + 1)
-      const isNamed = namedHostIds.has(hostId) || rootInstallationIds(codebase).some((installationId) => this.hostOf(installationId)?.hostId === hostId)
+      const isNamed = namedHostIds.has(hostId) || rootHostIds(codebase).includes(hostId)
       if (isNamed) continue
       this.dropMemberRead(key)
       hasDropped = true
@@ -579,7 +563,7 @@ export class Codebases {
     if (!connection) return
     const key = memberReadKey(codebase.id, host.hostId)
     const previous = this.memberReads.get(key) ?? NOT_READ
-    const rootsKey = hostRootsKey(codebase, host.installationId)
+    const rootsKey = hostRootsKey(codebase, host.hostId)
     const token = ++this.memberReadCount
     this.memberReadTokens.set(key, token)
     const isCurrent = () => this.memberReadTokens.get(key) === token

@@ -48,20 +48,20 @@ export class ForwardedHosts {
     }
   }
 
-  async remove(hostId: string, installationId: string, stopRemote: boolean): Promise<void> {
-    await this.change(hostId, installationId, async (connection) => {
-      await connection.api.hostsRemoveForwarded({ installationId, stopRemote })
+  async remove(hostId: string, forwardedHostId: string, stopRemote: boolean): Promise<void> {
+    await this.change(hostId, forwardedHostId, async (connection) => {
+      await connection.api.hostsRemoveForwarded({ hostId: forwardedHostId, stopRemote })
       const current = this.stateOf(hostId)
-      if (current.kind === 'loaded') this.set(hostId, { ...current, hosts: current.hosts.filter((host) => host.installationId !== installationId) })
+      if (current.kind === 'loaded') this.set(hostId, { ...current, hosts: current.hosts.filter((host) => host.hostId !== forwardedHostId) })
     })
   }
 
-  async unlock(hostId: string, installationId: string, authSecret: string): Promise<void> {
-    await this.change(hostId, installationId, async (connection) => {
-      const unlocked = await connection.api.hostsUnlockForwarded({ installationId, authSecret })
+  async unlock(hostId: string, forwardedHostId: string, authSecret: string): Promise<void> {
+    await this.change(hostId, forwardedHostId, async (connection) => {
+      const unlocked = await connection.api.hostsUnlockForwarded({ hostId: forwardedHostId, authSecret })
       const current = this.stateOf(hostId)
       if (current.kind === 'loaded') {
-        this.set(hostId, { ...current, hosts: current.hosts.map((host) => host.installationId === installationId ? unlocked : host) })
+        this.set(hostId, { ...current, hosts: current.hosts.map((host) => host.hostId === forwardedHostId ? unlocked : host) })
       }
     })
   }
@@ -73,17 +73,17 @@ export class ForwardedHosts {
     this.changes.notify()
   }
 
-  private async change(hostId: string, installationId: string, run: (connection: ForwardedHostsConnection) => Promise<void>): Promise<void> {
+  private async change(hostId: string, forwardedHostId: string, run: (connection: ForwardedHostsConnection) => Promise<void>): Promise<void> {
     const connection = this.connectionFor(hostId)
     if (!connection) throw new Error('This host cannot be reached now.')
     const before = this.stateOf(hostId)
-    if (before.kind === 'loaded' && before.busyIds.includes(installationId)) return
-    if (before.kind === 'loaded') this.set(hostId, { ...before, busyIds: [...before.busyIds, installationId] })
+    if (before.kind === 'loaded' && before.busyIds.includes(forwardedHostId)) return
+    if (before.kind === 'loaded') this.set(hostId, { ...before, busyIds: [...before.busyIds, forwardedHostId] })
     try {
       await run(connection)
     } finally {
       const after = this.stateOf(hostId)
-      if (after.kind === 'loaded') this.set(hostId, { ...after, busyIds: after.busyIds.filter((id) => id !== installationId) })
+      if (after.kind === 'loaded') this.set(hostId, { ...after, busyIds: after.busyIds.filter((id) => id !== forwardedHostId) })
     }
   }
 

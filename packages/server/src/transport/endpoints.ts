@@ -11,6 +11,7 @@ import { machineKind } from '../host/machine-kind'
 import { isCloudMachine } from '../host/cloud-machine'
 import { DEFAULT_DESKTOP_SERVER_PORT, DEFAULT_SERVER_PORT } from '@solus/contracts/types'
 import { advertisedServeRoute } from '../host/tailscale-serve'
+import { getHostId } from '../admission/auth'
 
 const log = createLogger('main', 'endpoints')
 
@@ -72,7 +73,7 @@ const tailscaleStatusSchema = z.object({
   ExitNodeStatus: z.object({}).nullish(),
 })
 const discoveredHealthSchema = z.object({
-  installationId: z.string(),
+  hostId: z.string(),
   name: z.string().optional(),
   os: z.enum(['macos', 'windows', 'linux']).optional(),
 })
@@ -140,7 +141,6 @@ export async function listReachableEndpoints(bindHost: string, port: number): Pr
 
 export async function discoverTailnetServers(opts: {
   boundPort: number
-  ownInstallationId: string
   fetchImpl?: typeof fetch
   status?: TailscaleStatus
 }): Promise<DiscoveredServer[]> {
@@ -151,29 +151,28 @@ export async function discoverTailnetServers(opts: {
   const targets = discoveryProbeTargets(candidates, [...new Set([...DISCOVERY_PORTS, opts.boundPort])])
   const fetchImpl = opts.fetchImpl ?? fetch
   const found = await mapWithConcurrency(targets, DISCOVERY_CONCURRENCY, (target) =>
-    probeDiscoveredServer(target, opts.ownInstallationId, fetchImpl),
+    probeDiscoveredServer(target, fetchImpl),
   )
 
-  const byInstallation = new Map<string, DiscoveredServer>()
+  const byHostId = new Map<string, DiscoveredServer>()
   for (const server of found) {
     if (!server) continue
-    if (!byInstallation.has(server.installationId)) byInstallation.set(server.installationId, server)
+    if (!byHostId.has(server.hostId)) byHostId.set(server.hostId, server)
   }
-  return [...byInstallation.values()]
+  return [...byHostId.values()]
 }
 
 export async function discoverNearbyServers(opts: {
   discoverLan: () => Promise<DiscoveredServer[]>
   boundPort: number
-  ownInstallationId: string
 }): Promise<DiscoveredServer[]> {
   const [lan, tailnet] = await Promise.all([
     opts.discoverLan(),
-    discoverTailnetServers({ boundPort: opts.boundPort, ownInstallationId: opts.ownInstallationId }),
+    discoverTailnetServers({ boundPort: opts.boundPort }),
   ])
   const discovered = new Map<string, DiscoveredServer>()
   for (const candidate of [...tailnet, ...lan]) {
-    if (!discovered.has(candidate.installationId)) discovered.set(candidate.installationId, candidate)
+    if (!discovered.has(candidate.hostId)) discovered.set(candidate.hostId, candidate)
   }
   return [...discovered.values()]
 }
@@ -334,7 +333,6 @@ function discoveryProbeTargets(candidates: TailnetPeerCandidate[], ports: number
 
 async function probeDiscoveredServer(
   target: DiscoveryProbeTarget,
-  ownInstallationId: string,
   fetchImpl: typeof fetch,
 ): Promise<DiscoveredServer | null> {
   const controller = new AbortController()
@@ -343,13 +341,13 @@ async function probeDiscoveredServer(
     const res = await fetchImpl(`http://${target.host}:${target.port}/health`, { signal: controller.signal })
     if (!res.ok) return null
     const parsed = discoveredHealthSchema.safeParse(await res.json().catch(() => null))
-    if (!parsed.success || parsed.data.installationId === ownInstallationId) return null
+    if (!parsed.success || parsed.data.hostId === getHostId()) return null
     const body = parsed.data
     return {
       host: target.host,
       port: target.port,
       name: body.name || target.name,
-      installationId: body.installationId,
+      hostId: body.hostId,
       os: body.os,
       source: 'tailnet',
     }

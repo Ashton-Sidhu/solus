@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { HOST_ACTOR } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { readWorktreeCleanupProtection } from '../../data/sessions/worktree-cleanup-protection'
 import { membersOf } from '../../files/codebase-members'
@@ -34,7 +34,7 @@ export function startManagedWorktreeCleanup(runtime: SessionRuntime, hasKnownSta
       taskFolders: listTaskFolders,
       projectPaths: async () => {
         const codebases = await codebasesFor(HOST_ACTOR).list()
-        const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, getInstallationId())))).flat()
+        const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, getHostId())))).flat()
         const projects = await listProjects()
         return [...new Set([...projects, ...members.filter((member) => member.state === 'git' && !member.submodule)].map(({ path }) => path))]
       },

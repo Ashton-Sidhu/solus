@@ -9,7 +9,7 @@ export const CONTAINER_REPOSITORIES_MIN = 2
 export const CODEBASE_WORKTREE_DEFAULT_MAX = 8
 
 export const codebaseRootSchema = z.object({
-  installationId: z.string().min(1).max(200),
+  hostId: z.string().min(1).max(200),
   path: z.string().min(1).max(4096),
   name: z.string().max(200),
   container: z.literal(true).optional(),

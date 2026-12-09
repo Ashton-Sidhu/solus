@@ -38,12 +38,12 @@ export class NearbyDiscovery {
       const found = await this.app.scanNearby();
       const remaining: DiscoveredServer[] = [];
       for (const host of found) {
-        if (!this.storage.getItem(automaticPairingSkipKey(host.installationId))) {
+        if (!this.storage.getItem(automaticPairingSkipKey(host.hostId))) {
           try {
             const result = await this.app.preview(nearbyUrl(host));
             if (
               result.kind === "found" &&
-              result.preview.installationId === host.installationId &&
+              result.preview.hostId === host.hostId &&
               result.preview.trusted
             ) {
               await this.app.pair(

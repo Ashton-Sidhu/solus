@@ -227,7 +227,7 @@
 
   const copyRefs = $derived(
     !text && !isPending && allAttachments
-      ? clipboardAttachmentRefs(allAttachments, videoAttachmentPath, imageHost, (serverId) => serverConnections.diagnosticsFor(serverId).installationId)
+      ? clipboardAttachmentRefs(allAttachments, videoAttachmentPath, imageHost, (serverId) => serverConnections.diagnosticsFor(serverId).hostId)
       : [],
   );
   async function copyMedia() {

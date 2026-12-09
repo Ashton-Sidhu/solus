@@ -13,22 +13,22 @@ export function useConnectSolusMachine() {
   const cancel = useRef<AbortController | null>(null);
   const [connecting, setConnecting] = useState(false);
   useEffect(() => () => cancel.current?.abort(), []);
-  const connect = async (installationId: string, label: string, host: string | null, onConnected?: () => Promise<void>) => {
+  const connect = async (hostId: string, label: string, host: string | null, onConnected?: () => Promise<void>) => {
     if (active.current) return;
     active.current = true;
     const attempt = new AbortController();
     cancel.current = attempt;
     setConnecting(true);
     try {
-      const ready = () => solus.connections.state(installationId)?.readiness === "ready";
-      if (ready() || await solus.connections.pairThroughKnownMachine(installationId)) {
+      const ready = () => solus.connections.state(hostId)?.readiness === "ready";
+      if (ready() || await solus.connections.pairThroughKnownMachine(hostId)) {
         if (!attempt.signal.aborted && (ready() || await waitForConnection(ready, attempt.signal))) {
           if (!attempt.signal.aborted) await onConnected?.();
         } else if (!attempt.signal.aborted) Alert.alert("The paired machine did not connect.");
         return;
       }
       if (attempt.signal.aborted) return;
-      const environmentId = EnvironmentId.make(installationId);
+      const environmentId = EnvironmentId.make(hostId);
       setPrefill({ environmentId, label, host });
       navigation.navigate("ConnectionsNew", { linked: environmentId });
     } catch {

@@ -126,7 +126,7 @@ import type { RpcPlane } from './rpc-planes'
 
 
 export interface IntroducedHost {
-  installationId: string
+  hostId: string
   label: string
   url: string
   identityKey: string
@@ -135,11 +135,11 @@ export interface IntroducedHost {
 
 export interface IntroducedHostsSummary {
   hosts: IntroducedHost[]
-  refused: Array<{ installationId: string; label: string }>
+  refused: Array<{ hostId: string; label: string }>
 }
 
 export interface HostIntroduction {
-  installationId: string
+  hostId: string
   label: string
   urls: string[]
   sessionToken: string
@@ -202,7 +202,7 @@ export interface ConnectionsServerInfo {
   host: string
   port: number
   allowLan: boolean
-  installationId: string
+  hostId: string
   routes: HostRoute[]
   cloudWithoutTailnet?: boolean
   tailscaleServe?: TailscaleServeStatus
@@ -232,7 +232,7 @@ export interface ConnectionsServerInfo {
 export interface LocalConnectionInfo {
   port: number
   token: string
-  installationId: string
+  hostId: string
 }
 
 export interface SessionDirectoryPage {
@@ -416,18 +416,18 @@ export interface SolusAPI {
   connectionsListSessions(): Promise<Array<{ id: string; deviceLabel: string; deviceId: string | null; connectedAt: number; connectionCount: number; connectionIds: string[] }>>
   hostsAddOverSsh(request: SshAddRequest): Promise<SshAddResult>
   hostsListForwarded(): Promise<ForwardedHost[]>
-  hostsUnlockForwarded(args: { installationId: string; authSecret: string }): Promise<ForwardedHost>
+  hostsUnlockForwarded(args: { hostId: string; authSecret: string }): Promise<ForwardedHost>
   hostsListWslDistros(): Promise<WslDistroList>
   hostsListSshConfigHosts(): Promise<SshTargetCandidate[]>
   hostsAddWsl(request: WslAddRequest): Promise<SshAddResult>
-  hostsRemoveForwarded(args: { installationId: string; stopRemote: boolean }): Promise<{ removed: boolean }>
+  hostsRemoveForwarded(args: { hostId: string; stopRemote: boolean }): Promise<{ removed: boolean }>
   hostsPair(request: HostPairRequest): Promise<HostListing>
   hostsListPaired(): Promise<HostPairingsSnapshot>
-  hostsLinkedSessionPage(installationId: string, sessionId: string, before: string | null, turnLimit: number): Promise<{ meta: SessionMeta; page: SessionHistoryPage }>
+  hostsLinkedSessionPage(hostId: string, sessionId: string, before: string | null, turnLimit: number): Promise<{ meta: SessionMeta; page: SessionHistoryPage }>
   hostsPairApprovals(): Promise<PairApprovalRequest[]>
   hostsPairApprovalDecide(requestId: string, decision: PairApprovalDecision): Promise<boolean>
-  hostsPairClient(installationId: string): Promise<HostClientPairing>
-  hostsForget(installationId: string): Promise<{ removed: boolean }>
+  hostsPairClient(hostId: string): Promise<HostClientPairing>
+  hostsForget(hostId: string): Promise<{ removed: boolean }>
   hostListRead(): Promise<HostListing[]>
   hostListPut(listing: HostListing, mode?: HostListWriteMode): Promise<HostListing | void>
   hostListRemove(id: string): Promise<void>
@@ -448,10 +448,10 @@ export interface SolusAPI {
   accountPresent(request: { accessToken: string }): Promise<{ delegated: boolean }>
   solusApiRequest(request: SolusApiRequest): Promise<SolusApiResponse>
   hostIntroductionsList(): Promise<IntroducedHostsSummary>
-  hostIntroductionIssue(args: { installationId: string; label: string }): Promise<HostIntroduction>
+  hostIntroductionIssue(args: { hostId: string; label: string }): Promise<HostIntroduction>
   hostIntroductionAccept(args: { introduction: HostIntroduction; grantedDeviceId: string }): Promise<{ ok: true }>
-  hostIntroductionForget(args: { installationId: string }): Promise<{ forgotten: boolean }>
-  hostIntroductionAllow(args: { installationId: string }): Promise<{ allowed: boolean }>
+  hostIntroductionForget(args: { hostId: string }): Promise<{ forgotten: boolean }>
+  hostIntroductionAllow(args: { hostId: string }): Promise<{ allowed: boolean }>
   uplinkRegister(args: HostRegistrationRequest): Promise<UplinkStatus>
   uplinkStatus(): Promise<UplinkStatus>
   hostAccountGet(): Promise<HostAccountState>

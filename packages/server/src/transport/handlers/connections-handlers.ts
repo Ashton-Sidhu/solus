@@ -4,7 +4,7 @@ import { ownerKeyOf } from '../../admission/actor'
 import { credentialLocationOf } from '../../connection-credentials/connection-credentials'
 import { permissionsFor } from '../../admission/access-policy'
 import { wirePrincipalKind } from '../../admission/principal'
-import { generatePairToken, listPairedDevices, revokeDevice, getInstallationId } from '../../admission/auth'
+import { generatePairToken, listPairedDevices, revokeDevice, getHostId } from '../../admission/auth'
 import { appAccessChecks, appApproverOf, approvedRedirect, createAppPairingCode, type AppApprover } from '../../admission/app-sign-in'
 import { readAppSignInRequest, settleAppSignInRequest } from '../../admission/app-sign-in-requests'
 import { createTokenBucketRateLimiter } from '../rate-limit'
@@ -95,7 +95,7 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     const routes = await advertisedRoutes(info.host, info.port)
     const answer: ConnectionsServerInfo = {
       ...info,
-      installationId: getInstallationId(),
+      hostId: getHostId(),
       routes,
       cloudWithoutTailnet: await isCloudMachine() && !routes.some((route) => route.kind === 'tailnet'),
       tailscaleServe: await deps.getTailscaleServe(),
@@ -172,7 +172,7 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     const { source } = testAddressSchema.parse(args[0])
     const address = (await appAddresses()).find((candidate) => candidate.source === source)
     if (!address) return { reachable: false, reason: 'This host has no address from that source now.' }
-    const result = await probeAppAddress(address, { installationId: getInstallationId() })
+    const result = await probeAppAddress(address, { hostId: getHostId() })
     log.info('app_address_tested', { source, reachable: result.reachable })
     return result
   })
@@ -247,21 +247,21 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     const [{ introduction, grantedDeviceId }] = args
     const parsed = introductionSchema.parse(introduction)
     await deps.introducedHosts.accept(parsed, z.string().min(1).parse(grantedDeviceId))
-    deps.disconnectRemoteHost(parsed.installationId)
+    deps.disconnectRemoteHost(parsed.hostId)
     deps.onIntroduced?.()
     return { ok: true as const }
   })
 
   server.register('hostIntroductionForget', (args) => {
-    const [{ installationId }] = args
-    const forgotten = deps.introducedHosts.forget(installationId)
-    deps.disconnectRemoteHost(installationId)
+    const [{ hostId }] = args
+    const forgotten = deps.introducedHosts.forget(hostId)
+    deps.disconnectRemoteHost(hostId)
     return { forgotten }
   })
 
   server.register('hostIntroductionAllow', (args) => {
-    const [{ installationId }] = args
-    return { allowed: deps.introducedHosts.allow(installationId) }
+    const [{ hostId }] = args
+    return { allowed: deps.introducedHosts.allow(hostId) }
   })
 }
 
@@ -277,9 +277,9 @@ function signInApprover(ctx: HandlerCtx): AppApprover {
   return approver
 }
 
-const forHostSchema = z.object({ installationId: z.string().min(1), label: z.string().max(128) })
+const forHostSchema = z.object({ hostId: z.string().min(1), label: z.string().max(128) })
 const introductionSchema = z.object({
-  installationId: z.string().min(1),
+  hostId: z.string().min(1),
   label: z.string().max(128),
   urls: z.array(z.string().min(1)).max(16),
   sessionToken: z.string().min(1),

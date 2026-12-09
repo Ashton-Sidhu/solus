@@ -44,9 +44,9 @@
   const shownProblem = $derived(failure ?? (hasTriedCreate ? problem : null));
 
   function addFolder(serverId: string, scan: CodebaseFolderScan) {
-    const installationId = codebasesStore.hosts.find((host) => host.serverId === serverId)?.installationId;
-    if (!installationId) return;
-    folders = withDraftFolder(folders, draftFolderOfRoot(scannedRoot(installationId, scan)));
+    const hostId = codebasesStore.hosts.find((host) => host.serverId === serverId)?.hostId;
+    if (!hostId) return;
+    folders = withDraftFolder(folders, draftFolderOfRoot(scannedRoot(hostId, scan)));
     if (!name.trim() && folders.length === 1) name = folders[0]?.name ?? "";
   }
 
@@ -86,7 +86,7 @@
     {#if folders.length > 0}
       <div class="-mx-2 flex flex-col">
         {#each folders as folder, index (folder.key)}
-          <ProjectFolderLine isRepository={folder.kind !== "folder"} name={folder.name} note={draftFolderNote(folder, share)} place={draftFolderPlace(folder, (installationId) => codebasesStore.hostOf(installationId)?.serverId ?? null)}>
+          <ProjectFolderLine isRepository={folder.kind !== "folder"} name={folder.name} note={draftFolderNote(folder, share)} place={draftFolderPlace(folder, (hostId) => codebasesStore.hostOf(hostId)?.serverId ?? null)}>
             {#snippet trailing()}
               <Button
                 variant="ghost"

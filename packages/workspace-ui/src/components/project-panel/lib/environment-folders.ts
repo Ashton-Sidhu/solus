@@ -155,7 +155,7 @@ function otherHostSections(host: OtherHostFolders): EnvironmentMenuSection[] {
       return (holder === -1 ? 0 : holder) === index
     })
     return {
-      key: `${host.installationId}\n${hostPathKey(root.path)}`,
+      key: `${host.hostId}\n${hostPathKey(root.path)}`,
       place: 'other-host',
       path: root.path,
       repositoryPath: root.path,
@@ -184,7 +184,7 @@ export interface OtherHostRoot {
 }
 
 export interface OtherHostFolders {
-  installationId: string
+  hostId: string
   serverId: string | null
   label: string
   isLocal: boolean
@@ -207,7 +207,7 @@ export function otherHostFolders(
   return groups
     .filter((group) => group.serverId !== runServerId)
     .map((group) => ({
-      installationId: group.installationId,
+      hostId: group.hostId,
       serverId: group.serverId,
       label: group.label ?? 'Unknown host',
       isLocal: !!group.serverId && isLocalHost(group.serverId),

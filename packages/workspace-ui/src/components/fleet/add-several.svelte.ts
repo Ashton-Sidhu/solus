@@ -34,7 +34,7 @@ export class AddSeveral {
     try {
       await Promise.all(chosen.map(async (machine) => {
         this.outcomes.set(machine.key, { state: 'waiting' })
-        const host = await pairWithoutCode({ url: discoveredServerUrl(machine.server), installationId: machine.server.installationId, name: machine.name, onTailnet: machine.source === 'tailnet' })
+        const host = await pairWithoutCode({ url: discoveredServerUrl(machine.server), hostId: machine.server.hostId, name: machine.name, onTailnet: machine.source === 'tailnet' })
         if (!host) {
           this.outcomes.set(machine.key, { state: 'failed', message: `${machine.name} needs SSH or a pairing code. Choose Connect.` })
           return

@@ -108,7 +108,7 @@ export function pairRequest(attempt: Extract<CardAttempt, { way: 'approve' | 'co
 }
 
 export type SshCardOutcome =
-  | { kind: 'added'; installationId: string; label: string }
+  | { kind: 'added'; hostId: string; label: string }
   | { kind: 'ask-password'; message: string }
   | { kind: 'key-permissions'; identityFile: string; message: string }
   | { kind: 'failed'; message: string }
@@ -116,9 +116,9 @@ export type SshCardOutcome =
 export function sshCardOutcome(result: SshAddResult): SshCardOutcome {
   switch (result.status) {
     case 'forwarded':
-      return { kind: 'added', installationId: result.host.installationId, label: result.host.label }
+      return { kind: 'added', hostId: result.host.hostId, label: result.host.label }
     case 'session':
-      return { kind: 'added', installationId: result.installationId, label: result.label }
+      return { kind: 'added', hostId: result.hostId, label: result.label }
     case 'needs-auth':
       return { kind: 'ask-password', message: `${result.message} Enter the password for ${result.sshTarget}.` }
     case 'key-permissions':

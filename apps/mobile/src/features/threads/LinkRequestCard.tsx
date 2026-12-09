@@ -237,7 +237,7 @@ function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolea
       reachable: reachableMachines(known, sessionHostId),
       ssh,
       nearby: found.hosts
-        .filter((host) => host.installationId !== sessionHostId)
+        .filter((host) => host.hostId !== sessionHostId)
         .map((host) => ({ label: host.name, url: nearbyUrl(host), os: host.os })),
     });
   }, [ask, sessionHostId, ssh, found.hosts, environments]);
@@ -401,7 +401,7 @@ function useAddMachine(
       attempt = await runOnSessionHost(sshStep, { requestId: solus.platform.uuid() }, false);
     }
     if (attempt.kind === "added") {
-      solus.settingsSync.hostAdded(attempt.outcome.installationId, syncSettings);
+      solus.settingsSync.hostAdded(attempt.outcome.hostId, syncSettings);
       await onAnswer(addMachineOutcomeAnswers(attempt.outcome));
     }
     inFlight.current = false;

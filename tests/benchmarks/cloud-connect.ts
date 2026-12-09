@@ -33,7 +33,7 @@ async function startHost(): Promise<{ url: string; close: () => void }> {
   const http: HttpServer = createServer((request, response) => {
     response.setHeader('content-type', 'application/json')
     if (request.method === 'GET' && request.url === '/health') {
-      response.end(JSON.stringify({ ok: true, installationId: INSTALLATION_ID, name: 'Bench host' }))
+      response.end(JSON.stringify({ ok: true, hostId: INSTALLATION_ID, name: 'Bench host' }))
       return
     }
     response.statusCode = 404
@@ -87,7 +87,7 @@ function accountGrants(): () => Promise<string | null> {
 }
 
 async function answersAsHost(url: string, signal: AbortSignal): Promise<boolean> {
-  return (await readHostHealth(fetch, url, signal))?.installationId === INSTALLATION_ID
+  return (await readHostHealth(fetch, url, signal))?.hostId === INSTALLATION_ID
 }
 
 interface Dial {

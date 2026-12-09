@@ -8,7 +8,6 @@ import { HostSupervisor, type DialOutcome } from './host-supervisor'
 import type { LinkReadiness, RefusedReason } from './host-readiness'
 import type { DialError } from './host-diagnostics'
 import type { AddressReader, HostConnectionCheck } from './host-connection-check'
-import { installationIdDecision, type KnownHostUplink } from './known-host'
 import type { WakeSignal } from './wake-signals'
 import { readHostHealth, type HostHealth } from './host-http'
 
@@ -284,13 +283,12 @@ export class HostLink {
 
 export type AdvertisedHost = { routes: HostRoute[]; identityKey: string }
 
-export function isSavedHost(saved: { installationId: string; uplink?: KnownHostUplink }, health: HostHealth): boolean {
-  return installationIdDecision(saved.installationId, health.installationId, saved.uplink) === 'match'
+export function isSavedHost(saved: { hostId: string }, health: HostHealth): boolean {
+  return saved.hostId === health.hostId
 }
 
 export interface SavedHostIdentity {
-  installationId: string
-  uplink?: KnownHostUplink
+  hostId: string
   identityKey?: string
 }
 
@@ -311,5 +309,5 @@ export async function answersAsSavedHost(
   const health = await readHostHealth(fetchImpl, route.url, signal, sent)
   if (!health?.proof || !isSavedHost(saved, health)) return false
   const { verifyHostProof } = await proofCode
-  return verifyHostProof(saved.identityKey, sent, health.installationId, health.proof)
+  return verifyHostProof(saved.identityKey, sent, health.hostId, health.proof)
 }

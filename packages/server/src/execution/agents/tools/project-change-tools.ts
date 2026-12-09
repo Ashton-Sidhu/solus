@@ -68,7 +68,7 @@ function requiredRepository(named: string): ProjectRepository {
 async function addRoot(call: PersonCall, catalog: ProjectCatalog, roots: CodebaseRoot[], codebaseId: string | null, path: string): Promise<CodebaseRoot> {
   const scan = await call('codebaseScanFolder', resolveHomePath(path))
   if (scan.state === 'missing') throw new Error(`${path}: ${rootRefusalText('missing')}`)
-  const root = rootFor(catalog.installationId, scan)
+  const root = rootFor(catalog.hostId, scan)
   const repositoryKey = scan.state === 'git' ? scan.members.find((member) => !member.discovered && member.repositoryKey)?.repositoryKey : undefined
   if (repositoryKey) root.repositoryKey = repositoryKey
   const refusal = rootRefusal(roots, root)
@@ -219,9 +219,9 @@ type UpdateInput = z.output<z.ZodObject<typeof updateFields>>
 const SHARED_KEYS = ['name', 'description', 'add_repositories', 'remove_repositories', 'instructions', 'setup_script', 'mcp_servers', 'task_sources', 'share'] as const
 const PROJECT_KEYS = [...SHARED_KEYS, 'add_folders', 'remove_folders'] as const
 
-function rootNamed(roots: readonly CodebaseRoot[], path: string, installationId: string): CodebaseRoot {
+function rootNamed(roots: readonly CodebaseRoot[], path: string, hostId: string): CodebaseRoot {
   const matches = roots.filter((root) => hostPathKey(root.path) === hostPathKey(path))
-  const here = matches.find((root) => root.installationId === installationId)
+  const here = matches.find((root) => root.hostId === hostId)
   if (here) return here
   if (matches.length > 1) throw new Error(`${path} is a folder of this project on more than one host. Remove it on the project page, in Projects.`)
   if (!matches[0]) throw new Error(`${path} is not a folder of this project.`)
@@ -248,7 +248,7 @@ async function changeFolders(call: PersonCall, catalog: ProjectCatalog, project:
     if (repository && editor) next.repositories = withRepository(next.repositories, repository)
   }
   for (const path of input.remove_folders ?? []) {
-    const root = rootNamed(next.roots, resolveHomePath(path), catalog.installationId)
+    const root = rootNamed(next.roots, resolveHomePath(path), catalog.hostId)
     next.roots.splice(next.roots.findIndex((held) => isSameRoot(held, root)), 1)
     if (root.repositoryKey && editor) next.repositories = withoutRepository(next.repositories, root.repositoryKey)
   }
@@ -269,7 +269,7 @@ async function nextProjectOf(call: PersonCall, catalog: ProjectCatalog, project:
     name: input.name ?? project.name,
     description: input.description ?? project.description,
     repositories: [...project.repositories],
-    roots: project.folder ? rootsHere(project, catalog.installationId) : [...project.codebase?.roots ?? []],
+    roots: project.folder ? rootsHere(project, catalog.hostId) : [...project.codebase?.roots ?? []],
     setup: {
       instructions: input.instructions ?? setup.instructions,
       setupScript: input.setup_script ?? setup.setupScript,
@@ -378,7 +378,7 @@ async function saveProject(call: PersonCall, catalog: ProjectCatalog, project: C
   const next = await nextProjectOf(call, catalog, project, input)
   const sharing = project.isShared || (input.share !== undefined && input.share !== 'only_me')
   const id = sharing ? await saveShared(call, catalog, project, next, input) : await saveLocal(call, project, next)
-  return { id, rootsHere: next.roots.filter((root) => root.installationId === catalog.installationId) }
+  return { id, rootsHere: next.roots.filter((root) => root.hostId === catalog.hostId) }
 }
 
 async function updateProject(call: PersonCall, input: UpdateInput, context: AgentToolContext) {
@@ -387,7 +387,7 @@ async function updateProject(call: PersonCall, input: UpdateInput, context: Agen
   const changed = PROJECT_KEYS.filter((key) => input[key] !== undefined)
   if (changed.length === 0 && !input.folder_settings) throw new Error('Give at least one change.')
   assertMayChange(project, input)
-  const saved = changed.length > 0 ? await saveProject(call, catalog, project, input) : { id: project.id, rootsHere: rootsHere(project, catalog.installationId) }
+  const saved = changed.length > 0 ? await saveProject(call, catalog, project, input) : { id: project.id, rootsHere: rootsHere(project, catalog.hostId) }
   if (!input.folder_settings) return { id: saved.id, changed }
   try {
     return { id: saved.id, changed, folderSettings: await saveFolderSettings(call, saved.rootsHere, input.folder_settings) }

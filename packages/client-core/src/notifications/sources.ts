@@ -7,7 +7,7 @@ export type { NotificationSource }
 export interface NotificationHostEntry {
   serverId: string
   label: string
-  installationId?: string
+  hostId?: string
   isLocal?: boolean
   url?: string
 }
@@ -22,7 +22,7 @@ export function notificationSources(hosts: readonly NotificationHostEntry[], wor
   const seenHosts = new Set<string>()
   const distinctHosts: NotificationHostEntry[] = []
   for (const host of hosts) {
-    const identity = host.installationId ?? host.serverId
+    const identity = host.hostId ?? host.serverId
     if (seenHosts.has(identity)) continue
     seenHosts.add(identity)
     distinctHosts.push(host)
@@ -30,7 +30,7 @@ export function notificationSources(hosts: readonly NotificationHostEntry[], wor
   const labelCounts = new Map<string, number>()
   for (const host of distinctHosts) labelCounts.set(host.label, (labelCounts.get(host.label) ?? 0) + 1)
   for (const host of distinctHosts) {
-    const identity = host.installationId ?? host.serverId
+    const identity = host.hostId ?? host.serverId
     const label = (labelCounts.get(host.label) ?? 0) > 1 ? distinctLabel(host) : host.label
     sources.push({ sourceId: `host:${identity}`, serverId: host.serverId, kind: 'host', label })
   }

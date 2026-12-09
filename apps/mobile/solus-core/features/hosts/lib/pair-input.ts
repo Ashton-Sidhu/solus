@@ -36,7 +36,7 @@ export interface HostPreview {
   url: string
   host: string
   name: string
-  installationId: string
+  hostId: string
   os?: HostOperatingSystem
   trusted: boolean
   onTailnet?: boolean
@@ -44,7 +44,7 @@ export interface HostPreview {
 
 const healthSchema = z.object({
   ok: z.literal(true),
-  installationId: z.string().min(1),
+  hostId: z.string().min(1),
   name: z.string().min(1),
   os: z.enum(['macos', 'windows', 'linux']).optional().catch(undefined),
   requireAuth: z.boolean().optional().catch(undefined),
@@ -69,7 +69,7 @@ export async function previewHost(fetchImpl: typeof fetch, url: string, timeoutM
   if (!body.success) return { kind: 'not-solus' }
   return {
     kind: 'found',
-    preview: { url, host: urlHost(url), name: body.data.name, installationId: body.data.installationId, os: body.data.os, trusted: body.data.requireAuth === false },
+    preview: { url, host: urlHost(url), name: body.data.name, hostId: body.data.hostId, os: body.data.os, trusted: body.data.requireAuth === false },
   }
 }
 

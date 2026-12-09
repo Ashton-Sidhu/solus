@@ -8,7 +8,7 @@ import { hosts } from '../../contexts/hosts/hosts.svelte'
 
 class HostRoutesStore {
   private get viewer(): RouteViewer {
-    return { clientOrigin: globalThis.location?.origin ?? '', localHostId: serversStore.local?.installationId ?? null }
+    return { clientOrigin: globalThis.location?.origin ?? '', localHostId: serversStore.local?.hostId ?? null }
   }
 
   private known(serverId: string): KnownHost | undefined {

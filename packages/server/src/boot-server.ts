@@ -343,7 +343,7 @@ import { registerTasksHandlers } from './transport/handlers/tasks-handlers'
 import { setVoiceModelStatusListener } from './model-downloader'
 import { createLogger, isDebugEnabled } from './logger'
 import { acquireLock } from './host/server-lock'
-import { getInstallationId, issueSessionToken, revokeDevice } from './admission/auth'
+import { getHostId, issueSessionToken, revokeDevice } from './admission/auth'
 import { hostIdentity } from './host/host-identity'
 import { probeHostCapabilities, registerSetupHandlers } from './transport/handlers/setup-handlers'
 import packageJson from '../../../package.json'
@@ -433,7 +433,7 @@ async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistra
   if (isApiMode()) return null
   adoptRegistration(readStoredCloudMachine())
   const enrolled = code
-    ? await enrollAtBoot({ code, machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() }, proxiedPort: DEFAULT_TUNNEL_LISTENER_PORT, holdsWork: hasSessionRecords })
+    ? await enrollAtBoot({ code, machine: { hostId: getHostId(), label: machineDisplayName(), os: hostOperatingSystem() }, proxiedPort: DEFAULT_TUNNEL_LISTENER_PORT, holdsWork: hasSessionRecords })
     : null
   adoptRegistration(enrolled ?? readStoredRegistration())
   return enrolled
@@ -555,7 +555,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const enrolledAtBoot = await adoptStartupRegistration(opts.startupEnrollment)
   applyApiMode()
   const apiMode = isApiMode()
-  const apiSettings = solusApiSettings(apiMode, getInstallationId())
+  const apiSettings = solusApiSettings(apiMode, getHostId())
   const hostKind = () => resolveHostKind(apiMode)
   const credentialAlwaysRequired = () => hostKind() !== 'personal'
   let standingSource: () => HostStanding | null = () => null
@@ -711,7 +711,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const wslProvisioner = new SshProvisioner(machines, { ...installPlace, version: installPlace.version ?? appVersion() })
   const forwardedHosts = new ForwardedHosts({
     ssh: machines,
-    selfInstallationId: getInstallationId,
     remotePort: (target, authSecret) => sshProvisioner.remotePort(target, authSecret),
     onChange: (hosts) => events.broadcast('host.forwardedHostsChanged', { hosts }),
   })
@@ -1243,7 +1242,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   ))
   setSessionOrchestration(orchestrator)
   const introducedHosts = new IntroducedHosts(fetch, Date.now, {
-    installationId: getInstallationId,
     name: hostDisplayName,
     urls: async () => (await advertisedRoutes(host, actualPort)).map((route) => route.url),
     issueToken: issueSessionToken,
@@ -1287,8 +1285,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const actor = opts.sessionRuntime.activeRunRequests.get(caller.sessionId)?.actor
     return actor?.user ? actor.principal : null
   }
-  const hostPairings = new HostPairings(getInstallationId, hostDisplayName, fetch, Date.now, undefined,
-    (installationId) => introducedHosts.credential(installationId))
+  const hostPairings = new HostPairings(hostDisplayName, fetch, Date.now, undefined,
+    (hostId) => introducedHosts.credential(hostId))
   const pairApprovals = new PairApprovals()
   domainEventUnsubscribes.push(registerPairApprovalHandlers(server, pairApprovals, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
   setHostPairingTools(hostPairings)
@@ -1296,22 +1294,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     reads: accountReadsOfServer,
     people: () => apiMode ? [] : account.everyone(),
     owner: () => account.accountId(),
-    thisHost: () => ({ hostId: registrar.current()?.hostId ?? null, installationId: getInstallationId() }),
     ssh,
     accountOrigin: () => hostOrganizationsDeps.registration()?.directoryUrl ?? null,
   })
-  const remoteHosts = new RemoteHosts(accountReach, introducedHosts, () => registrar.current()?.hostId ?? null, () => lanDiscovery.discoverServers(), getInstallationId, forwardedHosts, fetch, hostPairings, readHostList)
+  const remoteHosts = new RemoteHosts(accountReach, introducedHosts, () => lanDiscovery.discoverServers(), forwardedHosts, fetch, hostPairings, readHostList)
   const hostIntroductionsAllowed = () => !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
   const mesh = hostMesh({
     self: () => ({
-      installationId: getInstallationId(),
+      hostId: getHostId(),
       label: hostDisplayName(),
       api: {
         hostIntroductionsList: async () => introducedHosts.list(),
         hostIntroductionIssue: (forHost) => introducedHosts.issue(forHost),
         hostIntroductionAccept: async ({ introduction, grantedDeviceId }) => {
           await introducedHosts.accept(introduction, grantedDeviceId)
-          remoteHosts.disconnect(introduction.installationId)
+          remoteHosts.disconnect(introduction.hostId)
           return { ok: true as const }
         },
       },
@@ -1335,19 +1332,17 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runInput: async (sessionId) => (await opts.sessionRuntime.dispatch.unattendedRunInput(sessionId)).input,
     markNewerCopy: (sessionId, hostId) => opts.sessionRuntime.sessionSync?.markNewerCopy(sessionId, hostId),
     publish: (sessionId, continuation) => opts.sessionRuntime.publish(sessionId, { type: 'session_continuation', continuation }),
-    selfHostId: getInstallationId,
   })
   const continuationTargetsFor = async (sessionId: string, actor: Actor) => continuationTargets(
     remoteHosts, continuationReach(actor),
     opts.sessionRuntime.activeSessions.get(sessionId)?.backendId ?? (await opts.sessionRuntime.history.sessionInfoOrRecord(sessionId))?.provider ?? null,
-    getInstallationId(),
   )
   opts.sessionRuntime.useSessionContinuations(sessionContinuations)
   registerSessionContinuationHandlers(server, sessionContinuations, continuationTargetsFor, (sessionId) => sessionArchive.stayingChangedFiles(sessionId))
   setContinueOnHostTool({ continuations: sessionContinuations, targets: continuationTargetsFor, actorOfSession: (sessionId) => opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR })
-  domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.installationId)))
+  domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.hostId)))
   setRemoteHosts(remoteHosts)
-  const discoverNearby = () => discoverNearbyServers({ discoverLan: () => lanDiscovery.discoverServers(), boundPort: actualPort, ownInstallationId: getInstallationId() })
+  const discoverNearby = () => discoverNearbyServers({ discoverLan: () => lanDiscovery.discoverServers(), boundPort: actualPort })
   setHostDiscovery(discoverNearby)
   registerIntegrationHandlers(server, {
     store: integrations,
@@ -1739,7 +1734,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if ('error' in target) return
       const remote = remoteHosts.connect(target)
       if ('error' in remote) return
-      await remote.call('session newer copy', () => remote.api.sessionNewerCopy({ sessionId, hostId: getInstallationId() }))
+      await remote.call('session newer copy', () => remote.api.sessionNewerCopy({ sessionId, hostId: getHostId() }))
     },
     prepareCheckout: setup.prepareDispatchCheckout,
     claimSession: (sessionId, principal, isProject) => shares.claimSession(sessionId, principal, { shareWithOrganization: isProject }),
@@ -1872,7 +1867,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const uplinkStatus = () => ({ registration: registrar.status(), link: uplinkManager.status() })
   const broadcastUplinkStatus = () => { if (uplinkManager) events.broadcast('host.uplinkStatusChanged', uplinkStatus()) }
   const registrar = new HostRegistrar({
-    installationId: getInstallationId,
     hostLabel: machineDisplayName,
     os: hostOperatingSystem,
     owner: () => hostOrganizations.owner(),
@@ -1969,7 +1963,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     })
     insightPull = new InsightPull({
       userId: () => account.accountId(),
-      hostId: () => registrar.current()?.hostId ?? null,
       organizations: () => {
         const userId = account.accountId()
         return userId ? account.organizationsOf(userId).filter(insightsEligible) : []
@@ -2434,7 +2427,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     lanDiscoveryStarting = startLanDiscoveryService(() => ({
       port: actualPort,
       name: hostDisplayName(),
-      installationId: getInstallationId(),
+      hostId: getHostId(),
       isReachable: !isLoopbackHost(host),
     })).then((started) => {
       if (isShuttingDown) return started.close()
@@ -2605,7 +2598,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     status: uplinkStatus,
     onBecameCloudMachine: () => { setTimeout(() => ws.disconnectWhere((principal) => principal.kind === 'owner', 'became-cloud-machine'), 1_000).unref() },
     selfTest: createHostSelfTest({
-      installationId: getInstallationId,
       status: uplinkStatus,
       isReachedDirectly: () => uplinkManager.isReachedDirectly(),
       isTunnelTurnedOffByPolicy: () => hostPolicies().hostSetting('cloudTunnel')?.value === false,
@@ -2635,7 +2627,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       const link = uplinkManager.status()
       if (!link.linked) return !link.error
       const answer = await probeAddress(fetch, `https://${link.tunnel.hostname}/health`, 8_000)
-      return answer.kind === 'status' && answer.status === 200 && answer.installationId === getInstallationId()
+      return answer.kind === 'status' && answer.status === 200 && answer.hostId === getHostId()
     })
     meshHosts()
     stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {

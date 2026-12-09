@@ -78,9 +78,9 @@ export async function removeAllAppShortcuts(confirmRemoval: (question: string) =
   await removeShortcuts(shortcuts)
 }
 
-export async function offerToRemoveHostAppShortcuts(serverId: string, removedHost: { installationId?: string; label: string } | undefined): Promise<void> {
+export async function offerToRemoveHostAppShortcuts(serverId: string, removedHost: { hostId?: string; label: string } | undefined): Promise<void> {
   await appShortcutsStore.loaded()
-  const host = removedHost?.installationId || serverId
+  const host = removedHost?.hostId || serverId
   const shortcuts = appShortcutsStore.ofHost(host)
   if (shortcuts.length === 0) return
   const { message, description } = hostShortcutsOfferMessage(removedHost?.label ?? 'The removed host', shortcuts.length)

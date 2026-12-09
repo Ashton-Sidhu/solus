@@ -8,9 +8,9 @@ import { SettingsSection } from "../features/settings/components/SettingsSection
 import { cn } from "../lib/cn";
 import { solus } from "./runtime";
 
-function answer(installationId: string, value: FoundHostAnswer) {
+function answer(hostId: string, value: FoundHostAnswer) {
   solus.personal.set({
-    foundHostAnswers: { ...solus.personal.current().foundHostAnswers, [installationId]: value },
+    foundHostAnswers: { ...solus.personal.current().foundHostAnswers, [hostId]: value },
   });
 }
 
@@ -26,7 +26,7 @@ export function FoundHostsSection() {
         <SettingsSection title="Available hosts">
           {unasked.map((host, index) => (
             <View
-              key={host.installationId}
+              key={host.hostId}
               className={cn("gap-2 px-4 py-3", index > 0 && "border-t border-border-subtle")}
             >
               <AppText className="text-foreground">{host.label} is available. Connect it?</AppText>
@@ -35,13 +35,13 @@ export function FoundHostsSection() {
                   label="Not now"
                   tone="secondary"
                   size="compact"
-                  onPress={() => answer(host.installationId, "not-now")}
+                  onPress={() => answer(host.hostId, "not-now")}
                 />
                 <Button
                   label="Connect"
                   tone="primary"
                   size="compact"
-                  onPress={() => answer(host.installationId, "connect")}
+                  onPress={() => answer(host.hostId, "connect")}
                 />
               </View>
             </View>
@@ -52,11 +52,11 @@ export function FoundHostsSection() {
         <SettingsSection title="Not connected">
           {notNow.map((host) => (
             <SettingsRow
-              key={host.installationId}
+              key={host.hostId}
               icon="desktopcomputer"
               label={host.label}
               value="Connect"
-              onPress={() => answer(host.installationId, "connect")}
+              onPress={() => answer(host.hostId, "connect")}
             />
           ))}
         </SettingsSection>

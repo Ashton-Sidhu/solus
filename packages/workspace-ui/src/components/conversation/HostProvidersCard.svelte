@@ -12,7 +12,7 @@
   import { codingProviderRows } from "../servers/lib/host-onboarding";
   import ProviderChoiceCard from "../servers/ProviderChoiceCard.svelte";
   import InterruptCard from "./InterruptCard.svelte";
-  import { hostProvidersTitle, providerLabel, serverOfInstallation } from "./lib/host-providers-card";
+  import { hostProvidersTitle, providerLabel, serverOfHost } from "./lib/host-providers-card";
 
   interface Props {
     tabId: string;
@@ -26,7 +26,7 @@
   const shell = getClientShellContext();
   const sess = $derived(session.sessionFor(tabId));
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
-  const server = $derived(serverOfInstallation(serversStore.servers, ask.installationId));
+  const server = $derived(serverOfHost(serversStore.servers, ask.hostId));
   const serverId = $derived(server?.id ?? null);
   const isReachable = $derived(server?.readiness === "ready");
   const setup = $derived(serverId ? hostSetupStore.sessionFor(serverId) : null);

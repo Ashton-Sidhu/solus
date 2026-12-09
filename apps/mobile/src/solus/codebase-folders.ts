@@ -68,10 +68,10 @@ function hostAnswer<A>(select: (hosts: readonly CodebaseHostMembers[], hostId: s
     family(JSON.stringify([target.environmentId, target.input.codebaseId]));
 }
 
-function installationIdOf(hostId: string): string {
+function readyHostId(hostId: string): string {
   const host = solus.codebases.hosts().find((entry) => entry.hostId === hostId);
   if (!host?.isReady) throw new Error("This host is not ready. Wait until it is connected, then try again.");
-  return host.installationId;
+  return host.hostId;
 }
 
 export const codebaseFolders = {
@@ -96,7 +96,7 @@ export const codebaseFolders = {
       }
       for (const folder of input.untrackFolders ?? []) {
         await solus.codebases.removeRoot(input.codebaseId, {
-          installationId: folder.otherHost?.installationId ?? installationIdOf(environmentId),
+          hostId: folder.otherHost?.hostId ?? readyHostId(environmentId),
           path: folder.path,
         });
       }
@@ -151,9 +151,7 @@ export function usePullRequestCodebase(
       (host) => (!environmentId || host.hostId === environmentId) &&
         environments.some((environment) => environment.isEnabled && environment.environmentId === host.hostId),
     ) : [];
-    const reachable = hosts.flatMap((host) =>
-      host.presence === "ready" && host.hostId ? [{ ...host, hostId: host.hostId }] : [],
-    );
+    const reachable = hosts.filter((host) => host.presence === "ready");
     const pathsByHost = new Map<string, ProjectId[]>();
     for (const { host, path } of codebaseRepositoryCheckouts(reachable)) {
       const paths = pathsByHost.get(host.hostId) ?? [];

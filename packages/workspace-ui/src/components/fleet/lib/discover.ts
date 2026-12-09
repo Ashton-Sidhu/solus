@@ -18,7 +18,7 @@ export interface FoundInput {
 export function foundMachines(input: FoundInput): FoundMachine[] {
   const found: FoundMachine[] = input.nearby.map((server) => ({
     kind: 'server',
-    key: `server:${server.installationId}`,
+    key: `server:${server.hostId}`,
     name: server.name || server.host,
     os: server.os,
     source: server.source,

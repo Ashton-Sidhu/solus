@@ -20,7 +20,7 @@ Solus takes from it and what it does not.
   apps on this computer. A person adds it and removes it.
 - **launcher** — the file of an app shortcut: a small app bundle on macOS, a
   Start menu shortcut on Windows, a desktop entry on Linux.
-- **app link** — `solus://app/<host>/<app id>`. `<host>` is the installation id
+- **app link** — `solus://app/<host>/<app id>`. `<host>` is the host id
   of the app's host, as a sidebar pin names it. The link names an app and
   grants nothing. A launcher opens it.
 - **shortcut link** — `solus://app-shortcut/<host>/<app id>`, with the
@@ -302,7 +302,7 @@ Account and host actions:
   cloud host) offers, in a toast, to remove the shortcuts of that host's apps:
   **<Host> has 2 app shortcuts on this computer.** with **Remove shortcuts**.
   It does not remove them unasked: a host that is paired again has the same
-  installation id, and its launchers then open again. A shortcut that stays
+  host id, and its launchers then open again. A shortcut that stays
   shows the app as unavailable.
 - **Settings → General → Applications → App shortcuts** (desktop only) shows
   how many apps have a shortcut on this computer, and **Remove all…** asks with
@@ -314,7 +314,7 @@ Account and host actions:
 ### Add app shortcut on the web client
 
 On the web client the app menu has **Add app shortcut** for an app with a UI
-whose host has an installation id. It opens a dialog:
+whose host has a host id. It opens a dialog:
 
 - One sentence: in Solus for desktop, the app shows where the computer lists
   apps and opens in its own window.
@@ -366,7 +366,7 @@ app link and the shortcut link. Each one opens an app, and nothing else.
      which opens the account settings in the workspace window.
    - The host is not on this computer's host list, and the link has an
      address: the window reads `/health` at the address with no credential.
-     When the host answers with the installation id of the link, **Add
+     When the host answers with the host id of the link, **Add
      host…** opens the Add host dialog of the workspace window at that
      address. When another host answers, the window says so and offers no
      add. When nothing answers, it says that this computer cannot reach the
@@ -496,9 +496,9 @@ launch of a copy whose program only wrote a file.
 | App pages for **signed-out**, **gone** (with **Uninstall**), and **offline** (with **Retry**). | Taken as the states of §2: unavailable, no longer available (both with **Remove app shortcut**), and not connected (with **Try again**). |
 | **Sign out** keeps installed apps; **Remove from this computer…** of an account uninstalls its apps, in one confirmed step. | Sign out is taken. A Solus host is not an account: removing it offers to remove its shortcuts after it is gone, and does not remove them unasked, because a host that is paired again opens them again. |
 | **Install as app** on the web dashboard: a dialog with **Open in Executor**, **Nothing opened? Update Executor**, the download buttons, and one sentence on a phone or a tablet (also an iPad that asks for desktop sites). | Taken, as **Add app shortcut** (§5). "Download Solus" in place of "Update", because the person may not have Solus for desktop. Linux has a download too. |
-| `executor://install?server=<origin>&app=…&org=…&name=…&team=…`, read strictly: an unknown or a repeated parameter, or an id of another shape, refuses it. `name` and `team` only label the prompt. | Taken, as the shortcut link. The host is in the path by installation id, as in the app link, because a Solus client names hosts by it. The `address` is optional: a page can reach its host only through the account. Solus has no team on a host, so `account` (the subject) takes the place of `org`, and only to tell "signed out" and "another account" from "not added". |
+| `executor://install?server=<origin>&app=…&org=…&name=…&team=…`, read strictly: an unknown or a repeated parameter, or an id of another shape, refuses it. `name` and `team` only label the prompt. | Taken, as the shortcut link. The host is in the path by host id, as in the app link, because a Solus client names hosts by it. The `address` is optional: a page can reach its host only through the account. Solus has no team on a host, so `account` (the subject) takes the place of `org`, and only to tell "signed out" and "another account" from "not added". |
 | `server` must be `https:`, or `http:` on a loopback address. | Not taken. Solus pairs hosts on a local network over `http:` and proves the host's identity key at the pairing. The address only fills the Add host dialog, which asks for the pairing code. |
-| The desktop reads `/.well-known/executor` at `server` with no cookies before it acts. | Taken, as a read of `/health`: the window offers to add the host only when the address answers with the link's installation id. |
+| The desktop reads `/.well-known/executor` at `server` with no cookies before it acts. | Taken, as a read of `/health`: the window offers to add the host only when the address answers with the link's host id. |
 | One link at a time; a link that already waits is ignored, and at most four wait. | Taken for the links that wait for the app to be ready. After that, a link opens a window, and one app has one window. |
 | A native **Install** dialog in the main process before the install. | Taken as a question in the app window, above the app frame, with the name that the host gives. The main process of Solus does not read hosts: the window does. The app frame is sandboxed and cannot press it. |
 | Prompts to sign in, to sign in to another team, or to sign in again. | Taken as the states of the app window (§5): another account, signed out, not added. They open the account settings; the person signs in there. |

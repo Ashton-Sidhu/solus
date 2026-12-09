@@ -103,7 +103,7 @@ class ProjectListStore {
     ),
   )
   readonly #folders: ProjectItem[] = $derived(
-    folderItems(this.#folderProjects, (serverId) => codebasesStore.hosts.find((host) => host.serverId === serverId)?.installationId ?? null),
+    folderItems(this.#folderProjects, (serverId) => codebasesStore.hosts.find((host) => host.serverId === serverId)?.hostId ?? null),
   )
   readonly items: ProjectItem[] = $derived(
     projectItems(codebasesStore.codebases, this.#shownDirectory?.projects ?? [], this.#folders).filter((item) => !this.#pendingDeleteIds.has(item.id)),
@@ -113,9 +113,9 @@ class ProjectListStore {
     return taskHostId()
   }
 
-  get installationIdHere(): string | null {
+  get hostIdHere(): string | null {
     const hostId = this.hostId
-    return codebasesStore.hosts.find((host) => host.serverId === hostId)?.installationId ?? null
+    return codebasesStore.hosts.find((host) => host.serverId === hostId)?.hostId ?? null
   }
 
   get teams() {
@@ -127,8 +127,8 @@ class ProjectListStore {
     return codebasesStore.hosts.find((host) => host.serverId === hostId)?.label ?? 'this computer'
   }
 
-  hostNameOf(installationId: string): string | null {
-    return codebasesStore.hostOf(installationId)?.label ?? null
+  hostNameOf(hostId: string): string | null {
+    return codebasesStore.hostOf(hostId)?.label ?? null
   }
 
   get readAt(): number | null {
@@ -150,10 +150,10 @@ class ProjectListStore {
     return teamId ? this.teams.find((team) => team.id === teamId)?.name ?? null : null
   }
 
-  repositoryKeyOfRoot(codebaseId: string, root: Pick<CodebaseRoot, 'installationId' | 'path' | 'repositoryKey'>): string | null {
+  repositoryKeyOfRoot(codebaseId: string, root: Pick<CodebaseRoot, 'hostId' | 'path' | 'repositoryKey'>): string | null {
     if (root.repositoryKey) return root.repositoryKey
     for (const group of codebasesStore.membersOf(codebaseId)) {
-      const entry = group.roots.find((candidate) => candidate.root.installationId === root.installationId && candidate.root.path === root.path)
+      const entry = group.roots.find((candidate) => candidate.root.hostId === root.hostId && candidate.root.path === root.path)
       if (entry?.member?.repositoryKey) return entry.member.repositoryKey
     }
     return null
@@ -167,7 +167,7 @@ class ProjectListStore {
     if (item.folder) return Math.max(0, ...item.folder.checkouts.map((checkout) => checkout.lastSeenAt))
     let lastUsed = 0
     for (const root of item.roots) {
-      const serverId = codebasesStore.hostOf(root.installationId)?.serverId
+      const serverId = codebasesStore.hostOf(root.hostId)?.serverId
       if (serverId) lastUsed = Math.max(lastUsed, this.#lastUsedByFolder.get(`${serverId}\0${root.path}`) ?? 0)
     }
     return lastUsed || (item.codebase?.updatedAt ?? 0)
@@ -326,9 +326,9 @@ class ProjectListStore {
   }
 
   async addFolder(item: ProjectItem, serverId: string, scan: CodebaseFolderScan): Promise<ProjectSaveResult> {
-    const installationId = codebasesStore.hosts.find((host) => host.serverId === serverId)?.installationId
-    if (!installationId) throw new Error('This host is not ready. Wait until it is connected, then try again.')
-    const root = scannedRoot(installationId, scan)
+    const hostId = codebasesStore.hosts.find((host) => host.serverId === serverId)?.hostId
+    if (!hostId) throw new Error('This host is not ready. Wait until it is connected, then try again.')
+    const root = scannedRoot(hostId, scan)
     const repository = repositoryOfRoot(root)
     if (!item.codebase && item.folder) {
       await this.#projectOfFolder(item, {}, [root])
@@ -358,7 +358,7 @@ class ProjectListStore {
     const codebase = item.codebase ? codebasesStore.codebaseOf(item.codebase.id) : undefined
     const root = folder.root
     if (!codebase || !root) return { kind: 'saved' }
-    const roots = codebase.roots.filter((held) => held.installationId !== root.installationId || held.path !== root.path)
+    const roots = codebase.roots.filter((held) => held.hostId !== root.hostId || held.path !== root.path)
     if (roots.length === 0 && item.sharedProject) await codebasesStore.delete(codebase.id)
     else await codebasesStore.saveProject(codebase.id, { roots })
     return { kind: 'saved' }

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { continueHostAnswers, type SessionContinuation } from '@solus/contracts/session-continuation'
 import type { IpcContext, SessionCtx, StatusBarCtx, WireNormalizedEvent } from '@solus/contracts/types'
 import { cloudModeScenario, type CloudHost, type CloudScenarioContext, type HostLogEntry } from '../../src/cloud-mode'
-import { directory, localRpc, ownedRegisteredHost } from '../../src/cloud-fixtures'
+import { localRpc, ownedRegisteredHost } from '../../src/cloud-fixtures'
 import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import type { LabClient } from '../../src/client'
 import { projectFixture } from '../../src/project-fixture'
@@ -63,8 +63,8 @@ const ranOn = (host: CloudHost, prompt: string) => recordedRuns({ host }).some((
 interface Hosts {
   ctx: CloudScenarioContext
   alice: SignedIn
-  a: { host: CloudHost; hostId: string; installationId: string; owner: LabClient }
-  b: { host: CloudHost; hostId: string; installationId: string; owner: LabClient }
+  a: { host: CloudHost; hostId: string; owner: LabClient }
+  b: { host: CloudHost; hostId: string; owner: LabClient }
 }
 
 async function ownerOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHost, hostId: string, what: string): Promise<LabClient> {
@@ -113,33 +113,32 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const ownedA = await ownedRegisteredHost(ctx, { environment: claude.environment })
   const ownedB = await ownedRegisteredHost(ctx, { environment: claude.environment })
   const alice = ownedA.alice
-  const listed = await directory(ctx.stack, alice)
-  const aInstallation = listed.find((host) => host.hostId === ownedA.hostId)!.installationId
-  const bInstallation = listed.find((host) => host.hostId === ownedB.hostId)!.installationId
+  const aHostId = ownedA.hostId
+  const bHostId = ownedB.hostId
 
   ctx.step('1. A reaches B; B does not reach A')
-  const fromA = await localRpc(ownedA.host, alice.persona, 'hostIntroductionIssue', { installationId: bInstallation, label: 'host B' })
-  const fromB = await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionIssue', { installationId: aInstallation, label: 'host A' })
+  const fromA = await localRpc(ownedA.host, alice.persona, 'hostIntroductionIssue', { hostId: bHostId, label: 'host B' })
+  const fromB = await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionIssue', { hostId: aHostId, label: 'host A' })
   await localRpc(ownedA.host, alice.persona, 'hostIntroductionAccept', { introduction: fromB, grantedDeviceId: fromA.deviceId })
   await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionAccept', { introduction: fromA, grantedDeviceId: fromB.deviceId })
-  const forgot = await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionForget', { installationId: aInstallation })
+  const forgot = await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionForget', { hostId: aHostId })
   ctx.check('B forgets its introduction to A', forgot.forgotten)
   ownedB.owner.close()
   const bHost = await ctx.restartHost(ownedB.host)
   const h: Hosts = {
     ctx, alice,
-    a: { host: ownedA.host, hostId: ownedA.hostId, installationId: aInstallation, owner: ownedA.owner },
-    b: { host: bHost, hostId: ownedB.hostId, installationId: bInstallation, owner: await ownerOn(ctx, ownedB.alice, bHost, ownedB.hostId, 'alice on restarted B') },
+    a: { host: ownedA.host, hostId: aHostId, owner: ownedA.owner },
+    b: { host: bHost, hostId: bHostId, owner: await ownerOn(ctx, ownedB.alice, bHost, ownedB.hostId, 'alice on restarted B') },
   }
   const probeId = randomUUID()
-  const fromAView = await ctx.until(() => h.a.owner.rpc('sessionContinuationTargets', { sessionId: probeId }), (answer) => answer.targets.some((target) => target.hostId === bInstallation && target.reason === null), 20_000)
-  const bOnA = fromAView.targets.find((target) => target.hostId === bInstallation)
+  const fromAView = await ctx.until(() => h.a.owner.rpc('sessionContinuationTargets', { sessionId: probeId }), (answer) => answer.targets.some((target) => target.hostId === bHostId && target.reason === null), 20_000)
+  const bOnA = fromAView.targets.find((target) => target.hostId === bHostId)
   ctx.check('A lists B as a target it reaches', bOnA?.reason === null, JSON.stringify(fromAView.targets))
   const fromBView = await h.b.owner.rpc('sessionContinuationTargets', { sessionId: probeId })
-  const aOnB = fromBView.targets.find((target) => target.hostId === aInstallation)
+  const aOnB = fromBView.targets.find((target) => target.hostId === aHostId)
   ctx.check('B does not reach A: A is listed on B with a reason', !!aOnB && aOnB.reason !== null, JSON.stringify(fromBView.targets))
   const introductionsOnB = await localRpc(h.b.host, ownedB.alice.persona, 'hostIntroductionsList')
-  ctx.check('B holds no introduction to A, and refuses one', !introductionsOnB.hosts.some((host) => host.installationId === aInstallation) && introductionsOnB.refused.some((host) => host.installationId === aInstallation), JSON.stringify(introductionsOnB))
+  ctx.check('B holds no introduction to A, and refuses one', !introductionsOnB.hosts.some((host) => host.hostId === aHostId) && introductionsOnB.refused.some((host) => host.hostId === aHostId), JSON.stringify(introductionsOnB))
   const afterReachCheck = new Date().toISOString()
 
   ctx.step('2. a Git project both hosts can clone; turn 1 on A edits a tracked file')
@@ -173,7 +172,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const second = await ownerOn(ctx, mobile, h.a.host, h.a.hostId, 'alice on A from a second client')
   await second.rpc('watchSession', { sessionId: s1.sessionId })
   const turnTwoFrom = await runningTurn(h, s1.sessionId, s1.cwd, s1.threadId, 'turn two')
-  const accepted = await h.a.owner.rpc('sessionContinue', { sessionId: s1.sessionId, targetHostId: bInstallation })
+  const accepted = await h.a.owner.rpc('sessionContinue', { sessionId: s1.sessionId, targetHostId: bHostId })
   ctx.check('sessionContinue during a running turn answers pending', accepted.state === 'pending', JSON.stringify(accepted))
   const secondReply = await second.rpc('watchSession', { sessionId: s1.sessionId })
   ctx.check('a second client reads continuation: pending in its watch reply', secondReply.continuation?.state === 'pending', JSON.stringify(secondReply.continuation))
@@ -205,7 +204,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   ctx.check('B\'s sync read the pushed copy (log: session_sync_fetched source push)',
     bLog.some(pushedSync), JSON.stringify(bLog.filter((entry) => entry.msg === 'session_sync_fetched')))
   ctx.check('B never dialed A (no remote host link from B to A, no newer-copy report)',
-    !bLog.some((entry) => (entry.msg === 'remote_host_phase' && (entry.hostId === h.a.hostId || entry.hostId === aInstallation)) || entry.msg === 'session_newer_copy_report_failed'),
+    !bLog.some((entry) => (entry.msg === 'remote_host_phase' && entry.hostId === aHostId) || entry.msg === 'session_newer_copy_report_failed'),
     JSON.stringify(bLog.filter((entry) => entry.msg === 'remote_host_phase' || entry.msg === 'session_newer_copy_report_failed')))
   const continuedLog = await ctx.until(() => h.a.host.log(), (entries) => entries.some((entry) => entry.msg === 'continuation_continued' && entry.sessionId === s1.sessionId), 5_000)
   ctx.check('A logged continuation_continued', continuedLog.some((entry) => entry.msg === 'continuation_continued' && entry.sessionId === s1.sessionId))
@@ -215,7 +214,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const idle = await startedSession(h, cloneIdle, 'idle', '__MOCK_WRITE_FILE__ idle turn')
   writeFileSync(join(idle.cwd, 'note.txt'), 'edited after the last turn\n')
   writeFileSync(join(idle.cwd, 'fresh.txt'), 'new after the last turn\n')
-  const idleAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: idle.sessionId, targetHostId: bInstallation })
+  const idleAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: idle.sessionId, targetHostId: bHostId })
   ctx.check('sessionContinue on an idle session is accepted', idleAccepted.state === 'pending' || idleAccepted.state === 'continuing', JSON.stringify(idleAccepted))
   const idleDone = await ctx.until(() => watchedState(h.a.owner, idle.sessionId), (state) => state === 'continued' || state === 'failed', 90_000)
   ctx.check('the idle session continued', idleDone === 'continued', String(idleDone))
@@ -228,7 +227,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const cancel = await startedSession(h, cloneCancel, 'cancel', 'cancel turn one')
   await second.rpc('watchSession', { sessionId: cancel.sessionId })
   await runningTurn(h, cancel.sessionId, cancel.cwd, cancel.threadId, 'cancel turn two')
-  const cancelAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: cancel.sessionId, targetHostId: bInstallation })
+  const cancelAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: cancel.sessionId, targetHostId: bHostId })
   ctx.check('accepted during a running turn: pending', cancelAccepted.state === 'pending')
   await h.a.owner.rpc('prompt', promptContext(cancel.sessionId, cancel.cwd, cancel.threadId), { prompt: 'new instructions', clientPromptId: `${cancel.sessionId}-new`, delivery: 'queue' })
   const clearedByPrompt = await ctx.until(() => continuationStates(second, cancel.sessionId), (seen) => seen.at(-1) === null, 5_000)
@@ -237,7 +236,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   await ctx.until(() => ranOn(h.a.host, 'new instructions') && isSettled(h.a.owner, cancel.sessionId), (done) => done, 30_000)
   ctx.check('the prompt ran on A (the agent got it)', ranOn(h.a.host, 'new instructions'))
   await runningTurn(h, cancel.sessionId, cancel.cwd, cancel.threadId, 'cancel turn four')
-  const secondAccept = await h.a.owner.rpc('sessionContinue', { sessionId: cancel.sessionId, targetHostId: bInstallation })
+  const secondAccept = await h.a.owner.rpc('sessionContinue', { sessionId: cancel.sessionId, targetHostId: bHostId })
   ctx.check('a new acceptance is pending again', secondAccept.state === 'pending')
   await h.a.owner.rpc('sessionContinueCancel', { sessionId: cancel.sessionId })
   ctx.check('sessionContinueCancel clears the row (watch reply)', await watchedState(second, cancel.sessionId) === null)
@@ -260,7 +259,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const aEvents = sessionEvents(h.a.owner, s1.sessionId).slice(aFrom)
   const syncStep = aEvents.flatMap((event) => event.type === 'status_card' ? event.card.steps.filter((step) => step.id === 'sync') : [])
   ctx.check('A\'s turn ran its sync setup step, and it ended done', syncStep.some((step) => step.status === 'done'), JSON.stringify(syncStep.map((step) => step.status)))
-  const pulledFromB = (entry: HostLogEntry) => entry.msg === 'session_sync_fetched' && entry.sessionId === s1.sessionId && entry.source === 'host' && entry.sourceHostId === bInstallation
+  const pulledFromB = (entry: HostLogEntry) => entry.msg === 'session_sync_fetched' && entry.sessionId === s1.sessionId && entry.source === 'host' && entry.sourceHostId === bHostId
   await ctx.until(() => h.a.host.log(), (entries) => entries.some(pulledFromB), 5_000)
   const aLog = h.a.host.log().filter((entry) => (entry.ts ?? '') >= syncedFrom)
   ctx.check('A\'s sync pulled from B (log: session_sync_fetched source host B)',
@@ -275,7 +274,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const cloneRestart = clone('host-a-restart')
   const restartSession = await startedSession(h, cloneRestart, 'restart', '__MOCK_WRITE_FILE__ restart turn one')
   await runningTurn(h, restartSession.sessionId, restartSession.cwd, restartSession.threadId, 'restart turn two')
-  const restartAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: restartSession.sessionId, targetHostId: bInstallation })
+  const restartAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: restartSession.sessionId, targetHostId: bHostId })
   ctx.check('accepted during a running turn: pending', restartAccepted.state === 'pending')
   h.a.owner.close()
   second.close()
@@ -307,10 +306,10 @@ export default cloudModeScenario('continue on another host: push to a host that 
   await h.a.owner.rpc('prompt', promptContext(tool.sessionId, tool.cwd, tool.threadId), { prompt: `__MOCK_TOOL__ ${toolInput}`, clientPromptId: `${tool.sessionId}-tool` })
   const card = await ctx.until(() => sessionEvents(h.a.owner, tool.sessionId).slice(toolFrom).find((event) => event.type === 'question_request' && event.kind === 'continue-host'), (event) => !!event, 20_000)
   const ask = card?.type === 'question_request' ? card.continueHost : undefined
-  ctx.check('the agent\'s card names B as the chosen host', ask?.chosenHostId === bInstallation, `${label} ${JSON.stringify(card)}`)
+  ctx.check('the agent\'s card names B as the chosen host', ask?.chosenHostId === bHostId, `${label} ${JSON.stringify(card)}`)
   if (card?.type === 'question_request') {
     const answered = await h.a.owner.rpc('respondQuestion', promptContext(tool.sessionId, tool.cwd, tool.threadId), tool.sessionId, card.questionId,
-      continueHostAnswers({ status: 'chosen', hostId: bInstallation }))
+      continueHostAnswers({ status: 'chosen', hostId: bHostId }))
     ctx.check('the card takes the answer', answered === true)
   }
   const toolStates = await ctx.until(() => continuationStates(h.a.owner, tool.sessionId), (seen) => seen.includes('continued') || seen.includes('failed'), 90_000)
@@ -322,7 +321,7 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const fail = await startedSession(h, cloneFail, 'fail', 'fail turn one')
   h.b.owner.close()
   await h.b.host.stop()
-  const failAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: fail.sessionId, targetHostId: bInstallation }).then(
+  const failAccepted = await h.a.owner.rpc('sessionContinue', { sessionId: fail.sessionId, targetHostId: bHostId }).then(
     (continuation) => ({ continuation, error: null }), (error: Error) => ({ continuation: null, error: error.message }))
   ctx.check('the request to an offline target is taken', !!failAccepted.continuation, JSON.stringify(failAccepted))
   const failed = await ctx.until(() => h.a.owner.rpc('watchSession', { sessionId: fail.sessionId }).then((reply) => reply.continuation ?? null), (row) => row?.state === 'failed' || row?.state === 'continued', 90_000)

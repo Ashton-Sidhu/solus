@@ -15,8 +15,8 @@
   let { servers, codebase }: Props = $props();
 
   const hostId = $derived(projectListStore.hostId);
-  const installationIdHere = $derived(projectListStore.installationIdHere);
-  const isHere = $derived(!!codebase && codebase.roots.some((root) => root.installationId === installationIdHere));
+  const hostIdHere = $derived(projectListStore.hostIdHere);
+  const isHere = $derived(!!codebase && codebase.roots.some((root) => root.hostId === hostIdHere));
   const hostState = $derived(hostId ? mcpStore.integrations.states.get(hostId) : undefined);
   const lines = $derived(
     hostId && codebase && hostState?.integrations

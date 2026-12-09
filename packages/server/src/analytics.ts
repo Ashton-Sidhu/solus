@@ -1,5 +1,5 @@
 import type { PostHog } from 'posthog-node'
-import { getInstallationId } from './admission/auth'
+import { getHostId } from './admission/auth'
 import { getHostConfig } from './host/settings'
 import { createLogger } from './logger'
 import type { ServerEventMap } from '@solus/contracts/analytics-events'
@@ -34,7 +34,7 @@ export function captureServerEvent<E extends keyof ServerEventMap>(event: E, pro
   if (!process.env.SOLUS_POSTHOG_KEY) return
   if (!getHostConfig().config.analyticsEnabled) return
 
-  const distinctId = getInstallationId()
+  const distinctId = getHostId()
   void getClient().then((posthog) => {
     if (!posthog) return
     posthog.capture({

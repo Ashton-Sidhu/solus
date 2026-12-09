@@ -33,46 +33,46 @@ export class AddSeveral {
 
   snapshot = (): AddSeveralState => this.state;
 
-  toggle(installationId: string): void {
+  toggle(hostId: string): void {
     const selected = new Set(this.state.selected);
-    if (!selected.delete(installationId)) selected.add(installationId);
+    if (!selected.delete(hostId)) selected.add(hostId);
     this.set({ selected });
   }
 
   toggleAll(hosts: readonly DiscoveredServer[]): void {
     const open = hosts.filter(
-      (host) => this.state.outcomes.get(host.installationId)?.state !== "added",
+      (host) => this.state.outcomes.get(host.hostId)?.state !== "added",
     );
-    const isAll = open.length > 0 && open.every((host) => this.state.selected.has(host.installationId));
+    const isAll = open.length > 0 && open.every((host) => this.state.selected.has(host.hostId));
     const selected = new Set(this.state.selected);
     for (const host of open) {
-      if (isAll) selected.delete(host.installationId);
-      else selected.add(host.installationId);
+      if (isAll) selected.delete(host.hostId);
+      else selected.add(host.hostId);
     }
     this.set({ selected });
   }
 
   async add(hosts: readonly DiscoveredServer[], pair: PairByApproval): Promise<void> {
-    const chosen = hosts.filter((host) => this.state.selected.has(host.installationId));
+    const chosen = hosts.filter((host) => this.state.selected.has(host.hostId));
     if (this.state.isRunning || !chosen.length) return;
     const controller = new AbortController();
     this.controller = controller;
     const checkCode = this.makeCheckCode();
     const outcomes = new Map(this.state.outcomes);
-    for (const host of chosen) outcomes.set(host.installationId, { state: "waiting" });
+    for (const host of chosen) outcomes.set(host.hostId, { state: "waiting" });
     this.set({ checkCode, isRunning: true, outcomes });
     try {
       await Promise.all(
         chosen.map(async (host) => {
-          const { installationId } = host;
+          const { hostId } = host;
           try {
             await pair(host, checkCode, controller.signal);
             const selected = new Set(this.state.selected);
-            selected.delete(installationId);
-            this.setOutcome(installationId, { state: "added" }, { selected });
+            selected.delete(hostId);
+            this.setOutcome(hostId, { state: "added" }, { selected });
           } catch (error) {
             this.setOutcome(
-              installationId,
+              hostId,
               controller.signal.aborted
                 ? null
                 : { state: "failed", message: error instanceof Error ? error.message : String(error) },
@@ -93,13 +93,13 @@ export class AddSeveral {
   }
 
   private setOutcome(
-    installationId: string,
+    hostId: string,
     outcome: AddOutcome | null,
     patch: Partial<AddSeveralState> = {},
   ): void {
     const outcomes = new Map(this.state.outcomes);
-    if (outcome) outcomes.set(installationId, outcome);
-    else outcomes.delete(installationId);
+    if (outcome) outcomes.set(hostId, outcome);
+    else outcomes.delete(hostId);
     this.set({ ...patch, outcomes });
   }
 

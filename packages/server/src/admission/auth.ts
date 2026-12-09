@@ -6,6 +6,7 @@ import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
 import { closeDb, getDb } from '../db'
 import { hostIdentity } from '../host/host-identity'
+import { readAssignedHostId } from '../host/boot-link-code'
 import { githubCredentials } from '../providers/github/credentials'
 import type { AppAccess, PairedDevice } from '@solus/contracts/host-api'
 import { OUTSIDE_APP_IDS, type OutsideAppId } from '@solus/contracts/outside-apps'
@@ -17,7 +18,7 @@ export const SESSION_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const PAIR_OPEN_ADMIN_TTL_MS = 60 * 1000
 
 interface ServerKeys {
-  installationId: string
+  hostId: string
   signingKey: string
 }
 
@@ -29,7 +30,7 @@ interface PairToken {
 
 const serverKeysSchema = z
   .object({
-    installationId: z.string().min(1),
+    hostId: z.string().min(1),
     signingKey: z.string().min(1),
   })
   .strict()
@@ -44,6 +45,7 @@ function loadOrCreateKeys(): ServerKeys {
   const file = keysFile()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
 
+  const assignedHostId = readAssignedHostId()
   if (existsSync(file)) {
     try {
       const raw = readFileSync(file, 'utf-8')
@@ -58,16 +60,16 @@ function loadOrCreateKeys(): ServerKeys {
   }
 
   _keys = {
-    installationId: randomBytes(16).toString('hex'),
+    hostId: assignedHostId ?? randomBytes(16).toString('hex'),
     signingKey: randomBytes(32).toString('hex'),
   }
   persistKeys()
-  log.info('server_keys_created', { installationId: _keys.installationId })
+  log.info('server_keys_created', { hostId: _keys.hostId })
   return _keys!
 }
 
-export function getInstallationId(): string {
-  return loadOrCreateKeys().installationId
+export function getHostId(): string {
+  return loadOrCreateKeys().hostId
 }
 
 export function getServerFingerprint(): string {
@@ -131,7 +133,7 @@ export function consumePairToken(tokenOrCode: string, now = Date.now()): boolean
 
 export interface SshBootstrapCredential {
   sessionToken: string
-  installationId: string
+  hostId: string
   fingerprint: string
   identityKey: string
 }
@@ -141,7 +143,7 @@ export function issueSshBootstrapCredential(deviceLabel: string, now = Date.now(
   const { token: sessionToken } = issueSessionToken(deviceLabel, now)
   return {
     sessionToken,
-    installationId: keys.installationId,
+    hostId: keys.hostId,
     fingerprint: getServerFingerprint(),
     identityKey: hostIdentity().publicKey(),
   }

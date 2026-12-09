@@ -35,7 +35,7 @@ export function useSshRunners(): SshRunner[] {
 function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
   if (outcome.kind === "forwarded") {
     void solus.forwardedHosts.load(runnerHostId);
-    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.installationId, syncSettings);
+    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.hostId, syncSettings);
   }
 }
 

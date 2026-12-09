@@ -23,7 +23,6 @@ import {
   setupScriptField,
   specChange,
   specProblem,
-  thisHostId,
 } from './cloud-machine-tools'
 import type { DiscoveredServer, HostCapabilities } from '@solus/contracts/types'
 import type { HostResources } from '@solus/contracts/host-resources'
@@ -31,6 +30,7 @@ import { asPerson, personCall } from './person-rpc'
 import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
+import { getHostId } from '../../../admission/auth'
 
 
 type HostKind = DirectoryHost['kind'] | 'unknown'
@@ -38,12 +38,12 @@ type HostKind = DirectoryHost['kind'] | 'unknown'
 let discoverNearby: (() => Promise<DiscoveredServer[]>) | null = null
 export function setHostDiscovery(next: (() => Promise<DiscoveredServer[]>) | null): void { discoverNearby = next }
 
-async function nearbyHosts(): Promise<{ name: string; installationId: string; url: string; os: string | null; network: DiscoveredServer['source'] }[] | null> {
+async function nearbyHosts(): Promise<{ name: string; hostId: string; url: string; os: string | null; network: DiscoveredServer['source'] }[] | null> {
   if (!discoverNearby || !mayPairHosts()) return null
   const found = await discoverNearby().catch(() => [])
   return found.map((server) => ({
     name: server.name,
-    installationId: server.installationId,
+    hostId: server.hostId,
     url: `http://${server.host}:${server.port}`,
     os: server.os ?? null,
     network: server.source,
@@ -138,7 +138,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const read = person ? await readDirectory(person) : null
     const directory = read?.ok ? read.value : null
     const isSignedIn = directory !== null
-    const inDirectory = (row: ListedRemoteHost) => directory?.hosts.find((host) => host.hostId === row.id || host.installationId === row.installationId)
+    const inDirectory = (row: ListedRemoteHost) => directory?.hosts.find((host) => host.hostId === row.id)
     const [machines, ownMachine, found] = await Promise.all([
       caller ? Promise.all(reached.map((row) => remoteMachine(row, caller))) : [],
       thisMachine(context),
@@ -150,7 +150,6 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
       const facts = { kind, hasManagedCompute: listed?.hasManagedCompute === true, source: row.source, isThisHost: false }
       return {
         id: row.id,
-        installationId: row.installationId,
         name: row.name,
         kind: facts.kind,
         organizationIds: listed?.organizationIds ?? [],
@@ -162,14 +161,14 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
       }
     })
     for (const host of directory?.hosts ?? []) {
-      if (host.kind !== 'cloud' || isThisHost(host) || hosts.some((row) => row.id === host.hostId || row.installationId === host.installationId)) continue
+      if (host.kind !== 'cloud' || isThisHost(host) || hosts.some((row) => row.id === host.hostId)) continue
       const facts = machineFacts(host)
       hosts.push({ ...facts, kind: host.kind, status: 'unreachable', machine: null, actions: actionsFor({ kind: host.kind, hasManagedCompute: facts.madeBySolus, source: null, isThisHost: false }, true) })
     }
-    const self = thisHostId()
+    const self = getHostId()
     const catalog = directory?.managedHostCatalog
-    const known = new Set(hosts.map((row) => row.installationId))
-    const nearby = found?.filter((server) => !known.has(server.installationId)).map((server) => ({ ...server, actions: ['add_host url'] }))
+    const known = new Set(hosts.map((row) => row.id))
+    const nearby = found?.filter((server) => !known.has(server.hostId)).map((server) => ({ ...server, actions: ['add_host url'] }))
     return answered({
       thisHost: { id: self, machine: ownMachine, actions: ['check_host'], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
@@ -212,7 +211,7 @@ async function isReachedHost(named: string, context: AgentToolContext): Promise<
   const name = named.trim()
   const caller = toolReachCaller(context)
   const reached = caller ? await listedRemoteHosts(caller) ?? [] : []
-  return reached.some((row) => row.id === name || row.installationId === name || row.name.toLowerCase() === name.toLowerCase())
+  return reached.some((row) => row.id === name || row.name.toLowerCase() === name.toLowerCase())
 }
 
 async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, context: AgentToolContext, found: { person: CloudPerson; host: DirectoryHost; directory: DirectoryResponse }): Promise<AgentToolResult> {
@@ -257,7 +256,7 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
 }
 
 const checkFields = {
-  host: z.string().max(200).optional().describe('The host: its id, installation id, or exact name from list_hosts. This host when absent.'),
+  host: z.string().max(200).optional().describe('The host: its id or exact name from list_hosts. This host when absent.'),
 }
 
 export const checkHostAgentTool: AgentTool<typeof checkFields> = {

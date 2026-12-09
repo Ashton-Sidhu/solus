@@ -92,7 +92,7 @@ export function forwardedRowStatus(host: Pick<ForwardedHost, 'state' | 'error'>)
 }
 
 export function forwardsNewlyWaiting(forwarded: readonly ForwardedHost[], waiting: ReadonlySet<string>): ForwardedHost[] {
-  return forwarded.filter((host) => host.state === 'needs-auth' && !waiting.has(host.installationId))
+  return forwarded.filter((host) => host.state === 'needs-auth' && !waiting.has(host.hostId))
 }
 
 export function forwardedReachNote(viewerHoldsForward: boolean, holderName: string): string | null {

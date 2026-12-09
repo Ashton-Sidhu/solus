@@ -58,9 +58,9 @@
     { id: "all" as const, label: `All of ${projectListStore.organizationName}`, count: scoped.all.length },
   ]);
   const rowContext = $derived({
-    installationIdHere: projectListStore.installationIdHere,
+    hostIdHere: projectListStore.hostIdHere,
     hostNameHere: projectListStore.hostNameHere,
-    hostNameOf: (installationId: string) => projectListStore.hostNameOf(installationId),
+    hostNameOf: (hostId: string) => projectListStore.hostNameOf(hostId),
     organizationName: projectListStore.organizationName,
     teamName: (teamId: string | null) => projectListStore.teamName(teamId),
     now: Date.now(),

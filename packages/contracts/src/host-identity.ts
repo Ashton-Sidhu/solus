@@ -10,8 +10,8 @@ export function newHealthNonce(): string {
   return toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(16)))
 }
 
-export function hostProofMessage(nonce: string, installationId: string): Uint8Array {
-  return new TextEncoder().encode(`solus-host-proof:v1\n${nonce}\n${installationId}`)
+export function hostProofMessage(nonce: string, hostId: string): Uint8Array {
+  return new TextEncoder().encode(`solus-host-proof:v1\n${nonce}\n${hostId}`)
 }
 
 export function routeNeedsProof(route: { url: string; source?: string }): boolean {

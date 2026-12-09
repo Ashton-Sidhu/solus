@@ -7,7 +7,7 @@ export type PairingPhase = 'empty' | 'looking' | 'found' | 'pairing' | 'paired' 
 export interface BridgeMachine {
   name: string
   os?: HostOperatingSystem
-  installationId?: string
+  hostId?: string
 }
 
 const OS_NAMES = { macos: 'macOS', windows: 'Windows', linux: 'Linux' } satisfies Record<HostOperatingSystem, string>
@@ -48,7 +48,7 @@ const LOOKUP_TIMEOUT_MS = 3_000
 
 export async function lookUpHost(url: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<BridgeMachine> {
   const health = await readHostHealth(fetchImpl, url, AbortSignal.any([signal, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]))
-  return health ? { name: health.name || urlHost(url), os: health.os, installationId: health.installationId } : { name: urlHost(url) }
+  return health ? { name: health.name || urlHost(url), os: health.os, hostId: health.hostId } : { name: urlHost(url) }
 }
 
 export function pairingPhase(state: {

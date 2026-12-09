@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
 import type { CloudScenarioContext } from './cloud-mode'
-import { directory, localRpc, ownedRegisteredHost } from './cloud-fixtures'
+import { localRpc, ownedRegisteredHost } from './cloud-fixtures'
 import { projectFixture } from './project-fixture'
 
 export function promptContext(sessionId: string, cwd: string, threadId: string | null = null, forked = false): IpcContext {
@@ -23,11 +23,10 @@ export async function introducedHosts(ctx: CloudScenarioContext) {
   ctx.defer('the project fixture is removed', async () => project.stop())
   const a = await ownedRegisteredHost(ctx)
   const b = await ownedRegisteredHost(ctx)
-  const hosts = await directory(ctx.stack, a.alice)
-  const aInstallation = hosts.find(host => host.hostId === a.hostId)!.installationId
-  const bInstallation = hosts.find(host => host.hostId === b.hostId)!.installationId
-  const fromA = await localRpc(a.host, a.alice.persona, 'hostIntroductionIssue', { installationId: bInstallation, label: 'host B' })
-  const fromB = await localRpc(b.host, b.alice.persona, 'hostIntroductionIssue', { installationId: aInstallation, label: 'host A' })
+  const aHostId = a.hostId
+  const bHostId = b.hostId
+  const fromA = await localRpc(a.host, a.alice.persona, 'hostIntroductionIssue', { hostId: bHostId, label: 'host B' })
+  const fromB = await localRpc(b.host, b.alice.persona, 'hostIntroductionIssue', { hostId: aHostId, label: 'host A' })
   await localRpc(a.host, a.alice.persona, 'hostIntroductionAccept', { introduction: fromB, grantedDeviceId: fromA.deviceId })
   await localRpc(b.host, b.alice.persona, 'hostIntroductionAccept', { introduction: fromA, grantedDeviceId: fromB.deviceId })
   const api = new Database(join(ctx.stack.solusApi.dataDir, 'solus.db'), { readonly: true })

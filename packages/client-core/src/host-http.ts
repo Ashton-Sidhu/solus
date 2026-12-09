@@ -6,7 +6,7 @@ import { httpClient } from './http-request'
 
 export interface HostHealth {
   ok: boolean
-  installationId: string
+  hostId: string
   name: string
   os?: HostOperatingSystem
   proof?: HealthProof
@@ -16,7 +16,7 @@ export interface HostHealth {
 
 const hostHealthSchema = z.object({
   ok: z.literal(true),
-  installationId: z.string().min(1),
+  hostId: z.string().min(1),
   name: z.string().catch(''),
   os: z.enum(['macos', 'windows', 'linux']).optional().catch(undefined),
   proof: healthProofSchema.optional().catch(undefined),

@@ -13,7 +13,7 @@ export class RootPickerState {
   constructor(private readonly existingRoots: () => readonly CodebaseRoot[], private readonly ownCodebaseId: () => string | null = () => null) {}
 
   get hosts(): CodebaseHost[] {
-    return codebasesStore.hosts.filter((host) => host.isReady && host.status === 'ready' && host.installationId !== null)
+    return codebasesStore.hosts.filter((host) => host.isReady && host.status === 'ready' && host.hostId !== null)
   }
 
   get host(): CodebaseHost | null {
@@ -47,15 +47,15 @@ export class RootPickerState {
 
   get refusal(): CodebaseRootRefusal | null {
     const host = this.host
-    if (!this.scan || !host?.installationId) return null
+    if (!this.scan || !host?.hostId) return null
     if (this.scan.state === 'missing') return 'missing'
-    return rootRefusal(this.existingRoots(), { installationId: host.installationId, path: this.scan.path })
+    return rootRefusal(this.existingRoots(), { hostId: host.hostId, path: this.scan.path })
   }
 
   get heldElsewhere(): string | null {
     const host = this.host
-    if (!this.scan || !host?.installationId || this.refusal) return null
-    const root = { installationId: host.installationId, path: this.scan.path }
+    if (!this.scan || !host?.hostId || this.refusal) return null
+    const root = { hostId: host.hostId, path: this.scan.path }
     const holder = rootHeldElsewhere(codebasesStore.codebases, this.ownCodebaseId(), root)
     return holder ? heldElsewhereText(root, holder) : null
   }
@@ -67,7 +67,7 @@ export class RootPickerState {
 
   get chosenRoots(): CodebaseRoot[] {
     const host = this.host
-    return this.scan && this.choice && host?.installationId ? [rootFor(host.installationId, this.scan)] : []
+    return this.scan && this.choice && host?.hostId ? [rootFor(host.hostId, this.scan)] : []
   }
 
   get problemText(): string | null {

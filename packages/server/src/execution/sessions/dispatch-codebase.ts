@@ -4,7 +4,7 @@ import type { CodebaseMember, CodebaseRoot } from '@solus/contracts/codebases'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
 import type { DispatchCodebaseMember, StatusCardStepStatus, StatusCardSubstep } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { membersOf } from '../../files/codebase-members'
 import { createLogger } from '../../logger'
@@ -118,10 +118,10 @@ export class DispatchCodebaseCopy {
         log.info('codebase_copy_roots_skipped', { sessionId, codebaseId, reason: 'no_codebase_on_host' })
         return
       }
-      const installationId = getInstallationId()
+      const hostId = getHostId()
       const roots: CodebaseRoot[] = [...codebase.roots]
       for (const { path, name } of this.roots) {
-        const root: CodebaseRoot = { installationId, path, name }
+        const root: CodebaseRoot = { hostId, path, name }
         const refusal = rootRefusal(roots, root)
         if (refusal === 'limit') log.warn('codebase_copy_root_refused', { sessionId, codebaseId, path, reason: refusal })
         if (!refusal) roots.push(root)
@@ -154,7 +154,7 @@ async function readMembersOnThisHost(codebaseId: string | null, actor: Actor): P
   if (!codebaseId) return []
   const codebase = await codebasesFor(actor).get(codebaseId).catch(() => null)
   if (!codebase || codebase.deletedAt !== null) return []
-  const members = await membersOf(codebase, getInstallationId()).catch(() => [])
+  const members = await membersOf(codebase, getHostId()).catch(() => [])
   return members.filter((member) => member.state === 'git' && member.repositoryKey)
 }
 

@@ -10,13 +10,13 @@ export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
   return (thread: ScopedThreadRef, title: string | null = null) => {
     const sources = solus.connections.pairingHolders();
     const ordered = [
-      ...sources.filter(({ info }) => info.installationId === viaEnvironmentId),
-      ...sources.filter(({ info }) => info.installationId !== viaEnvironmentId),
+      ...sources.filter(({ info }) => info.hostId === viaEnvironmentId),
+      ...sources.filter(({ info }) => info.hostId !== viaEnvironmentId),
     ];
     const linkSource = ordered.find(({ snapshot }) =>
-      snapshot?.hosts.some(({ listing }) => listing.installationId === thread.environmentId));
-    const linked = linkSource?.snapshot?.hosts.find(({ listing }) => listing.installationId === thread.environmentId);
-    const sourceId = linkSource ? EnvironmentId.make(linkSource.info.installationId) : viaEnvironmentId;
+      snapshot?.hosts.some(({ listing }) => listing.hostId === thread.environmentId));
+    const linked = linkSource?.snapshot?.hosts.find(({ listing }) => listing.hostId === thread.environmentId);
+    const sourceId = linkSource ? EnvironmentId.make(linkSource.info.hostId) : viaEnvironmentId;
     const cloud = solus.cloudSessions.recordFor(thread.threadId);
     const connected = solus.connections.state(thread.environmentId)?.readiness === "ready";
     if (

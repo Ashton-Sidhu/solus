@@ -72,8 +72,8 @@ export function track<E extends keyof SolusEventMap>(event: E, props: SolusEvent
   whenLoaded((ph) => ph.capture(event, props))
 }
 
-export function identifyInstallation(installationId: string): void {
-  whenLoaded((ph) => ph.identify(installationId))
+export function identifyHost(hostId: string): void {
+  whenLoaded((ph) => ph.identify(hostId))
 }
 
 export function registerSuperProps(

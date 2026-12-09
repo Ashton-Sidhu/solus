@@ -34,7 +34,7 @@ export function HostProvidersCard(props: {
 }) {
   const { ask } = props;
   const navigation = useNavigation();
-  const hostId = ask.installationId;
+  const hostId = ask.hostId;
   const isReachable = useListened(
     solus.connections.changes,
     () => solus.connections.readiness(hostId).readiness === "ready",

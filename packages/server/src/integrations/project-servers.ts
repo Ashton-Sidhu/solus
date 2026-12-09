@@ -2,7 +2,7 @@ import type { Codebase } from '@solus/contracts/codebases'
 import type { Integration, IntegrationAuthChoice, IntegrationLaunch } from '@solus/contracts/integration-types'
 import type { ProjectMcpServer } from '@solus/contracts/shared-projects'
 import { ownerKeyOf, type Actor } from '../admission/actor'
-import { getInstallationId } from '../admission/auth'
+import { getHostId } from '../admission/auth'
 import { ANY_ORGANIZATION, recordScopeOf } from '../admission/principal'
 import { listCodebases, onCodebasesChanged } from '../data/codebases/codebases'
 import { projectSetupOf } from '../data/codebases/project-setup'
@@ -58,9 +58,9 @@ export async function syncAllProjectServers(actor: Actor): Promise<void> {
   const linkedCodebaseIds = new Set(current.store.list(scope, owner)
     .filter((integration) => integration.codebaseId !== undefined && current.store.projectServerName(integration.id) !== null)
     .map((integration) => integration.codebaseId))
-  const installationId = getInstallationId()
+  const hostId = getHostId()
   const all = listCodebases(scope).then((codebases) => Promise.all(codebases
-    .filter((codebase) => codebase.roots.some((root) => root.installationId === installationId))
+    .filter((codebase) => codebase.roots.some((root) => root.hostId === hostId))
     .filter((codebase) => (projectSetupOf(codebase)?.mcpServers.length ?? 0) > 0 || linkedCodebaseIds.has(codebase.id))
     .map((codebase) => syncProjectServers(actor, codebase))))
     .catch((error) => log.warn('project_servers_list_sync_failed', { error: errorText(error) }))
@@ -78,10 +78,10 @@ export function onProjectServersChanged(listener: () => void): () => void {
   let reading = Promise.resolve()
   const check = () => {
     reading = reading.then(async () => {
-      const installationId = getInstallationId()
+      const hostId = getHostId()
       const next = JSON.stringify((await listCodebases(ANY_ORGANIZATION)).flatMap((codebase) => {
         const servers = projectSetupOf(codebase)?.mcpServers ?? []
-        const pathsHere = codebase.roots.filter((root) => root.installationId === installationId).map((root) => root.path)
+        const pathsHere = codebase.roots.filter((root) => root.hostId === hostId).map((root) => root.path)
         return servers.length > 0 && pathsHere.length > 0 ? [[codebase.id, pathsHere, servers]] : []
       }))
       if (next === declared) return
@@ -145,8 +145,8 @@ function keepCommandServer(deps: ProjectServersDeps, actor: Actor, owner: string
     log.info('project_command_not_allowed', { codebaseId: codebase.id, server: server.name })
     return null
   }
-  const installationId = getInstallationId()
-  const cwd = codebase.roots.find((root) => root.installationId === installationId)?.path
+  const hostId = getHostId()
+  const cwd = codebase.roots.find((root) => root.hostId === hostId)?.path
   const launch: IntegrationLaunch = cwd ? { command: server.command, args: server.args, cwd } : { command: server.command, args: server.args }
   if (!current) return linked(deps, deps.writes.addCommand(principal, owner, { name: server.name, launch, envNames: server.variables }, { codebase: place }), server)
   const sameLaunch = current.launch?.command === launch.command && sameNames(current.launch.args, launch.args, true) && current.launch.cwd === launch.cwd

@@ -9,8 +9,8 @@
   const settings = getSettingsContext();
   const found = $derived(hostAvailabilityStore.foundHosts);
 
-  function answer(installationId: string, value: FoundHostAnswer) {
-    settings.setPersonal("foundHostAnswers", { ...settings.personal.values.foundHostAnswers, [installationId]: value });
+  function answer(hostId: string, value: FoundHostAnswer) {
+    settings.setPersonal("foundHostAnswers", { ...settings.personal.values.foundHostAnswers, [hostId]: value });
     requestInputFocus();
   }
 </script>
@@ -20,7 +20,7 @@
   description="Your other hosts. Connect one to use it from this device."
   visible={found.length > 0}
 >
-  {#each found as host (host.installationId)}
+  {#each found as host (host.hostId)}
     <div class="flex items-center gap-3 px-4 py-3">
       <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)">
         <HostOperatingSystemIcon os={host.os} cloud={false} size={15} />
@@ -30,9 +30,9 @@
         <p class="mt-0.5 truncate text-chrome-dense text-(--solus-text-tertiary)">{host.answer === "not-now" ? "Not connected" : "Available"}</p>
       </div>
       {#if host.answer === "unasked"}
-        <Button variant="ghost" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Not now for ${host.label}`} onclick={() => answer(host.installationId, "not-now")}>Not now</Button>
+        <Button variant="ghost" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Not now for ${host.label}`} onclick={() => answer(host.hostId, "not-now")}>Not now</Button>
       {/if}
-      <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Connect ${host.label}`} onclick={() => answer(host.installationId, "connect")}>Connect</Button>
+      <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Connect ${host.label}`} onclick={() => answer(host.hostId, "connect")}>Connect</Button>
     </div>
   {/each}
 </SettingsSection>

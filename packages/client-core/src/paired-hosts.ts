@@ -7,7 +7,7 @@ import { lastSeenText } from './host-readiness'
 
 export interface PairingHolder {
   label: string
-  info: Pick<ConnectionsServerInfo, 'installationId'>
+  info: Pick<ConnectionsServerInfo, 'hostId'>
   snapshot: HostPairingsSnapshot | null
   isCurrent(): boolean
 }
@@ -22,11 +22,11 @@ export function pairedHostRoute(pairing: HostPairing): HostRoute | undefined {
 }
 
 export async function connectThroughMachine(
-  installationId: string,
+  hostId: string,
   sources: readonly { pairAgain(id: string): Promise<boolean> }[],
 ): Promise<boolean> {
   for (const source of sources) {
-    if (await source.pairAgain(installationId)) return true
+    if (await source.pairAgain(hostId)) return true
   }
   return false
 }

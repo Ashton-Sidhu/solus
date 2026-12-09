@@ -61,7 +61,7 @@ export class FakeHost {
         this.memberReads += 1;
         const codebase = this.copies.get(codebaseId);
         if (!codebase) throw new Error("This host has no copy of the codebase.");
-        const roots = codebase.roots.filter((root) => root.installationId === this.installationId);
+        const roots = codebase.roots.filter((root) => root.hostId === this.hostId);
         return {
           members: roots.flatMap((root) => {
             const folder = this.disk.get(root.path);
@@ -96,7 +96,6 @@ export class FakeHost {
 
   constructor(
     readonly hostId: string,
-    readonly installationId = hostId,
   ) {}
 
   announceChange(): void {
@@ -106,7 +105,6 @@ export class FakeHost {
   machine(): CodebaseMachine {
     return {
       hostId: this.hostId,
-      installationId: this.installationId,
       label: `Host ${this.hostId}`,
       connection: this.isReady ? this.connection : null,
       generation: this.generation,
@@ -160,14 +158,14 @@ export async function settle(): Promise<void> {
 }
 
 export const ELSEWHERE: Codebase["roots"][number] = {
-  installationId: "installation-elsewhere",
+  hostId: "host-elsewhere",
   path: "/srv/elsewhere",
   name: "elsewhere",
 };
 
 const TWO_ROOTS: Codebase["roots"] = [
-  { installationId: "installation-elsewhere", path: "/srv/one", name: "one" },
-  { installationId: "installation-elsewhere", path: "/srv/two", name: "two" },
+  { hostId: "host-elsewhere", path: "/srv/one", name: "one" },
+  { hostId: "host-elsewhere", path: "/srv/two", name: "two" },
 ];
 
 export function codebase(

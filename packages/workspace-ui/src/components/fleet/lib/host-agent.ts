@@ -17,7 +17,7 @@ export function hostToAskOn(machines: readonly FleetMachine[], deviceServerId: s
 export function hostReferenceOf(machine: FleetMachine): HostReference {
   const answers = machine.state === 'running' || machine.state === 'idle'
   return {
-    serverId: machine.installationId ?? machine.serverId,
+    serverId: machine.hostId ?? machine.serverId,
     label: machine.label,
     route: hostKindLabel(machine),
     system: machine.os,

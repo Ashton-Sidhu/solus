@@ -565,7 +565,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const refs = parseAttachmentClipboardHtml(clipboard.getData("text/html"));
     if (refs) {
       const runServerId = runHost(run) ?? LOCAL_SERVER_ID;
-      const runHostIds = { serverId: runServerId, installationId: serverConnections.diagnosticsFor(runServerId).installationId };
+      const runHostIds = { serverId: runServerId, hostId: serverConnections.diagnosticsFor(runServerId).hostId };
       if (refsMatchHost(refs, runHostIds)) {
         e.preventDefault();
         prompt.attachments.push(...refs.map((ref) => reattachedAttachment(ref, uuid())));

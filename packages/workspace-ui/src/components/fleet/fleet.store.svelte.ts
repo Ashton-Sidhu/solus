@@ -41,7 +41,7 @@ class FleetStore {
     const organizationId = server.uplink?.organizationIds?.[0]
     return fleetMachine({
       serverId: server.id,
-      installationId: server.installationId,
+      hostId: server.hostId,
       label: server.label,
       os: server.os,
       isThisDevice: server.local,

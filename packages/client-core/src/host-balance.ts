@@ -10,15 +10,15 @@ export const HOST_BALANCE_LABELS = { prefer: 'Prefer', normal: 'Normal', less: '
 
 export type HostBalancing = PersonalSettings['hostBalancing']
 
-export function hostBalanceKey(host: { id: string; installationId?: string | null }): string {
-  return host.installationId ?? host.id
+export function hostBalanceKey(host: { id: string; hostId?: string | null }): string {
+  return host.hostId ?? host.id
 }
 
-export function hostBalancePreference(balancing: HostBalancing, host: { id: string; installationId?: string | null }): HostBalancePreference {
+export function hostBalancePreference(balancing: HostBalancing, host: { id: string; hostId?: string | null }): HostBalancePreference {
   return balancing.preferences[hostBalanceKey(host)] ?? 'normal'
 }
 
-export function withHostBalancePreference(balancing: HostBalancing, host: { id: string; installationId?: string | null }, preference: HostBalancePreference): HostBalancing {
+export function withHostBalancePreference(balancing: HostBalancing, host: { id: string; hostId?: string | null }, preference: HostBalancePreference): HostBalancing {
   const key = hostBalanceKey(host)
   const preferences = { ...balancing.preferences }
   if (preference === 'normal') delete preferences[key]

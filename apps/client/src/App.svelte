@@ -58,7 +58,7 @@
   } from "@solus/workspace-ui/lib/keybindings/use-keybinding.svelte";
   import { requestInputFocus } from "@solus/workspace-ui/lib/inputFocus";
   import {
-    identifyInstallation,
+    identifyHost,
     initAnalytics,
     registerSuperProps,
     setAnalyticsBlockedByPolicy,
@@ -137,8 +137,8 @@
 
   $effect(() => {
     if (!analyticsStarted) return;
-    const installationId = serversStore.activeTarget?.installationId;
-    if (installationId) identifyInstallation(installationId);
+    const hostId = serversStore.activeTarget?.hostId;
+    if (hostId) identifyHost(hostId);
   });
 
   session.lifecycle.hydrateAgentsFromCache();
@@ -304,8 +304,8 @@
           label: host?.label ?? "this host",
           isPrimary: serverConnections.defaultServerId() === serverId,
         };
-        if (host && "installationId" in host && host.installationId) {
-          display.installationId = host.installationId;
+        if (host && "hostId" in host && host.hostId) {
+          display.hostId = host.hostId;
         }
         return display;
       },

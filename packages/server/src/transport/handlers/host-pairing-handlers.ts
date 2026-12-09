@@ -21,12 +21,12 @@ export function registerHostPairingHandlers(server: SolusServer, pairings: HostP
   server.register('hostsForget', ([id], ctx) => { ownerOnly(ctx); return { removed: pairings.forget(z.string().min(1).parse(id)) } })
   server.register('hostsLinkedSessionPage', async (args, ctx) => {
     ownerOnly(ctx)
-    const [installationId, sessionId, before, turnLimit] = z.tuple([
+    const [hostId, sessionId, before, turnLimit] = z.tuple([
       z.string().min(1).max(200), z.string().min(1).max(512),
       z.string().max(16_384).nullable(), z.number().int().min(1).max(100),
     ]).parse(args)
     if (!remoteHosts) throw new Error('This host cannot read linked sessions.')
-    const host = remoteHosts.connectPaired(installationId)
+    const host = remoteHosts.connectPaired(hostId)
     if ('error' in host) throw new Error(host.error)
     const meta = await host.call('the linked session', () => host.api.getSessionInfo(sessionId))
     if (!meta || meta.sessionId !== sessionId) throw new Error('The linked machine has no record of this session.')

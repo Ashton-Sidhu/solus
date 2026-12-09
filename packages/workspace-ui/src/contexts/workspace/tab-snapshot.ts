@@ -22,12 +22,12 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
         sessionId: tab.sessionId,
         title: restoredSession?.title ?? 'New Tab',
         titleCustom: restoredSession?.titleCustom ?? false,
-        serverInstallationId: knownHosts.find(
+        serverHostId: knownHosts.find(
           (server) => server.id === runHost({ location: persistedLocation }),
-        )?.installationId,
-        projectInstallationId: knownHosts.find(
+        )?.hostId,
+        projectHostId: knownHosts.find(
           (server) => server.id === homeHost(restoredSession?.run ?? session.defaultRunConfig),
-        )?.installationId,
+        )?.hostId,
         agentSessionId: restoredSession?.agentSessionId ?? null,
         pendingFork: restoredSession?.forked ? pendingForkOf(restoredSession) : undefined,
         forkedFromSessionId: restoredSession?.forkedFromSessionId ?? null,

@@ -42,7 +42,7 @@ export interface WorkspaceOpenState {
   canOpenTerminal: boolean
   canCopySshCommand: boolean
   remoteOs: HostOperatingSystem | undefined
-  installationId: string | undefined
+  hostId: string | undefined
   sshTarget: SshTarget | undefined
   editors: readonly DetectedEditor[]
   unavailableReason: WorkspaceOpenUnavailableReason
@@ -78,7 +78,7 @@ function localWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskto
     canOpenTerminal,
     canCopySshCommand: false,
     remoteOs: undefined,
-    installationId: undefined,
+    hostId: undefined,
     sshTarget: undefined,
     editors,
     unavailableReason,
@@ -113,10 +113,10 @@ function remoteUnavailableReason(input: {
   return null
 }
 
-function detectRemoteOs(sessionHost: Host, installationId: string | undefined): HostOperatingSystem | undefined {
+function detectRemoteOs(sessionHost: Host, hostId: string | undefined): HostOperatingSystem | undefined {
   const device = hosts.device
-  const forward = device && installationId
-    ? forwardedHostsStore.hostsFor(device.id)?.find((entry) => entry.installationId === installationId && entry.route.source === 'ssh')
+  const forward = device && hostId
+    ? forwardedHostsStore.hostsFor(device.id)?.find((entry) => entry.hostId === hostId && entry.route.source === 'ssh')
     : undefined
   if (forward?.os) return forward.os
   const platform = sessionHost.capabilityRecord?.platform
@@ -139,9 +139,9 @@ function remoteWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskt
   const sessionHost = hosts.get(serverId)
   const info = sessionHost.serverInfo
   const infoReady = info.state === 'ready'
-  const installationId = infoReady ? info.value.installationId : undefined
+  const hostId = infoReady ? info.value.hostId : undefined
   const sshTarget = infoReady ? remoteEditorTarget(info.value) : undefined
-  const remoteOs = detectRemoteOs(sessionHost, installationId)
+  const remoteOs = detectRemoteOs(sessionHost, hostId)
   const canUseRemote = infoReady && sessionHost.me.may('host.use') && sessionHost.me.may('host.files.read')
   const canUseSsh = canUseRemote && Boolean(sshTarget)
   const canOpenTerminal = canUseSsh && hasDesktop && Boolean(device?.me.may('host.terminal'))
@@ -166,7 +166,7 @@ function remoteWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskt
     canOpenTerminal,
     canCopySshCommand,
     remoteOs,
-    installationId,
+    hostId,
     sshTarget,
     editors,
     unavailableReason: remoteUnavailableReason({
@@ -193,7 +193,7 @@ export function workspaceOpenState(serverId: string | undefined, options: { read
       canOpenTerminal: false,
       canCopySshCommand: false,
       remoteOs: undefined,
-      installationId: undefined,
+      hostId: undefined,
       sshTarget: undefined,
       editors: [],
       unavailableReason: 'no-ssh-target',
@@ -214,10 +214,10 @@ export function workspaceOpenUnavailableMessage(reason: WorkspaceOpenUnavailable
 
 function targetLocation(state: WorkspaceOpenState): WorkspaceTargetLocation | null {
   if (state.isLocal) return { kind: 'local' }
-  if (!state.installationId) return null
+  if (!state.hostId) return null
   const location: Extract<WorkspaceTargetLocation, { kind: 'remote' }> = {
     kind: 'remote',
-    installationId: state.installationId,
+    hostId: state.hostId,
   }
   if (state.remoteOs) location.os = state.remoteOs
   if (state.sshTarget) location.fallbackSshTarget = state.sshTarget

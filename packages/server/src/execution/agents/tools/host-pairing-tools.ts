@@ -47,11 +47,11 @@ function reachedMatch(hosts: ListedRemoteHost[], ask: AddMachineAsk): ListedRemo
   const hint = ask.hint?.trim().toLowerCase()
   return hosts.find((host) => host.status === 'online' && (
     (ask.url !== undefined && host.routes.some((route) => originOf(route.url) === ask.url))
-    || (!!hint && [host.name, host.id, host.installationId].some((name) => name.toLowerCase() === hint))
+    || (!!hint && [host.name, host.id].some((name) => name.toLowerCase() === hint))
   ))
 }
 
-const hostFacts = ({ id, installationId, name, status, source }: ListedRemoteHost) => ({ id, installationId, name, status, source })
+const hostFacts = ({ id, name, status, source }: ListedRemoteHost) => ({ id, name, status, source })
 
 async function askOnCard(context: AgentToolContext, ask: AddMachineAsk): Promise<Record<string, string> | null> {
   const questionId = `host-link-${crypto.randomUUID()}`
@@ -143,12 +143,12 @@ async function waitForSignIn(context: AgentToolContext, remote: RemoteHost, ask:
 }
 
 async function providersAfterAdd(context: AgentToolContext, sessionId: string, host: ListedRemoteHost, provider: SetupAgent | undefined, reason: string): Promise<AddedHostProviders> {
-  const remote = await connectRemoteHost(host.installationId, { sessionId })
+  const remote = await connectRemoteHost(host.id, { sessionId })
   if ('error' in remote) return { providers: null, note: `Agents here can use this host with start_sessions. Its providers could not be read: ${remote.error}` }
   const agents = await readAgents(remote)
   if (!agents) return { providers: null, note: 'Agents here can use this host with start_sessions. It did not say which providers are signed in.' }
   if (!provider || agents[provider].signedIn) return { providers: providerStates(agents), note: 'Agents here can use this host with start_sessions.' }
-  const signIn = await waitForSignIn(context, remote, { installationId: host.installationId, hostName: host.name, provider, reason })
+  const signIn = await waitForSignIn(context, remote, { hostId: host.id, hostName: host.name, provider, reason })
   const label = SETUP_AGENT_LABELS[provider]
   if (signIn === 'stopped') return { providers: providerStates(agents), note: `The run stopped before ${label} was signed in on ${host.name}.` }
   const now = await readAgents(remote) ?? agents
@@ -185,7 +185,7 @@ async function addPairedHost(input: z.output<z.ZodObject<typeof addHostFields>>,
     const outcome = readAddMachineOutcome(answers)
     if (!outcome) return { ok: false, text: 'The card gave an answer that names no machine. Nothing was added; call add_host again if the person still wants it.' }
     if (outcome.status === 'declined') return { ok: true, text: JSON.stringify({ added: false, declined: true, note: 'The person declined. Do not ask again unless they ask you to.' }) }
-    const host = (await listedRemoteHosts({ sessionId }) ?? []).find((listed) => listed.installationId === outcome.installationId && listed.source !== 'listed')
+    const host = (await listedRemoteHosts({ sessionId }) ?? []).find((listed) => listed.id === outcome.hostId && listed.source !== 'listed')
     if (!host) return { ok: false, text: 'The card said a machine was added, but this host holds no record for it. Nothing was added; call add_host again.' }
     const providers = await providersAfterAdd(context, sessionId, host, input.provider, input.reason.trim())
     return { ok: true, text: JSON.stringify({ added: true, way: outcome.way, host: hostFacts(host), ...providers }) }
@@ -202,10 +202,10 @@ export const addHostAgentTool: AgentTool<typeof addHostFields> = {
 
 export const removeHostAgentTool: AgentTool = {
   name: 'remove_host',
-  description: 'Forget a host here by installationId from list_hosts or add_host. Clears credentials and forwards; connected owner clients forget it too. The remote server and sessions stay. Add it again to restore access.',
-  inputFields: { installationId: z.string().min(1) }, requiresApproval: true,
+  description: 'Forget a host here by hostId from list_hosts or add_host. Clears credentials and forwards; connected owner clients forget it too. The remote server and sessions stay. Add it again to restore access.',
+  inputFields: { hostId: z.string().min(1) }, requiresApproval: true,
   async execute(input) {
-    try { return { ok: true, text: JSON.stringify({ removed: forOwner().forget(input.installationId) }) } }
+    try { return { ok: true, text: JSON.stringify({ removed: forOwner().forget(input.hostId) }) } }
     catch (error) { return { ok: false, text: error instanceof Error ? error.message : 'Could not forget the host.' } }
   },
 }

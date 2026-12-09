@@ -26,7 +26,6 @@ export async function accountApi(stack: LocalCloudStack, signedIn: SignedIn, pat
 const directorySchema = z.object({
   hosts: z.array(z.object({
     hostId: z.string(),
-    installationId: z.string(),
     kind: z.string(),
     routes: z.array(z.object({ kind: z.string(), url: z.string() })),
     organizationIds: z.array(z.string()),

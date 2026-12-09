@@ -12,7 +12,7 @@ import { requireRunningServerUrl, withLocalRpc } from './local-rpc'
 import { defaultDataDir, runtimePaths } from './runtime'
 
 function hostListText(snapshot: HostPairingsSnapshot): string {
-  return snapshot.hosts.map(({ listing: host }) => `${host.label} (${host.installationId})\n  ${host.routes.map((route) => route.url).join(', ')}`).join('\n') || 'No paired hosts.'
+  return snapshot.hosts.map(({ listing: host }) => `${host.label} (${host.hostId})\n  ${host.routes.map((route) => route.url).join(', ')}`).join('\n') || 'No paired hosts.'
 }
 
 function approvalListText(approvals: PairApprovalRequest[], now = Date.now()): string {
@@ -67,8 +67,8 @@ export interface SshAddReport {
 
 export function sshAddText(result: SshAddResult): SshAddReport {
   switch (result.status) {
-    case 'forwarded': return { text: `Added ${result.host.label} (${result.host.installationId}) through an SSH forward.`, isAdded: true }
-    case 'session': return { text: `Added ${result.label} (${result.installationId}).`, isAdded: true }
+    case 'forwarded': return { text: `Added ${result.host.label} (${result.host.hostId}) through an SSH forward.`, isAdded: true }
+    case 'session': return { text: `Added ${result.label} (${result.hostId}).`, isAdded: true }
     case 'key-permissions': return { text: `${result.message}\nRun the command again with --fix-key-permissions to let only you read it.`, isAdded: false }
     case 'needs-auth': return { text: `${result.message}\nUse a key with --identity-file, or add the machine in the app to give a password.`, isAdded: false }
     case 'needs-target': return { text: `${result.message}\nTry: ${result.candidates.map((candidate) => candidate.target).join(', ') || result.defaultTarget}`, isAdded: false }
@@ -136,7 +136,7 @@ export async function runHostCommand(argv: string[], log: (line: string) => void
     return
   }
   if (command === 'remove') {
-    if (positional.length !== 1) throw new Error('Usage: solus host remove <installation-id>')
+    if (positional.length !== 1) throw new Error('Usage: solus host remove <host-id>')
     const result = await withLocalRpc<{ removed: boolean }>(serverUrl, (call) => call('hostsForget', [positional[0]]))
     log(options.json ? JSON.stringify(result) : result.removed ? 'Host forgotten.' : 'Host was already absent.')
     return
@@ -152,5 +152,5 @@ async function runPair(serverUrl: string, positional: string[], options: ReturnT
   const request = pairRequestOf(normalizeServerUrl(positional[0]!), options, log)
   const timeoutMs = request.checkCode ? PAIR_APPROVAL_TTL_MS + 30_000 : undefined
   const host = await withLocalRpc<HostListing>(serverUrl, (call) => call('hostsPair', [request], timeoutMs))
-  log(options.json ? JSON.stringify(host) : `Paired with ${host.label} (${host.installationId}).`)
+  log(options.json ? JSON.stringify(host) : `Paired with ${host.label} (${host.hostId}).`)
 }

@@ -27,7 +27,7 @@ const log = createLogger('main', 'lan-discovery')
 export interface LanDiscoveryAdvertisement {
   port: number
   name: string
-  installationId: string
+  hostId: string
   isReachable: boolean
 }
 
@@ -68,7 +68,7 @@ export async function startLanDiscoveryService(
         const packet = Buffer.from(JSON.stringify(discoveryQuery(nonce)))
         await Promise.allSettled(lanBroadcastAddresses(lanInterfaces()).map((address) => send(socket, packet, address)))
         await new Promise<void>((resolve) => setTimeout(resolve, DISCOVERY_WINDOW_MS))
-        return discoveredServersFrom(packets, nonce, getAdvertisement().installationId)
+        return discoveredServersFrom(packets, nonce, getAdvertisement().hostId)
       } finally {
         pending.delete(nonce)
       }
@@ -87,7 +87,7 @@ function respondToQuery(
   const response = discoveryResponse(query.nonce, {
     port: advertisement.port,
     name: advertisement.name,
-    installationId: advertisement.installationId,
+    hostId: advertisement.hostId,
     os: hostOperatingSystem(),
   })
   void send(socket, Buffer.from(JSON.stringify(response)), remote.address, remote.port).catch((err) => {

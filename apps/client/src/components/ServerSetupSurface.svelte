@@ -190,7 +190,7 @@
         <div
           class="flex flex-col overflow-hidden rounded-2xl border border-(--solus-container-border) bg-(--solus-surface-hover)/40 p-1"
         >
-          {#each serversStore.nearbyHosts as host (host.server.installationId)}
+          {#each serversStore.nearbyHosts as host (host.server.hostId)}
             {@render nearbyRow(host)}
           {/each}
         </div>

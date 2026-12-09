@@ -4,6 +4,7 @@ import type { ConnectionStageReport, ConnectionStageResult, HostSelfTest, HostSe
 import type { UplinkStatus } from '@solus/contracts/uplink'
 import type { FetchLike } from '../../admission/access-tokens'
 import type { ConnectorFacts } from './connector'
+import { getHostId } from '../../admission/auth'
 
 
 const TUNNEL_EDGE_HOSTS = ['region1.v2.argotunnel.com', 'region2.v2.argotunnel.com']
@@ -14,14 +15,14 @@ const LISTENER_TIMEOUT_MS = 3_000
 const dnsErrorSchema = z.object({ code: z.enum(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME']) })
 const dnsFailureSchema = z.union([dnsErrorSchema, z.object({ cause: dnsErrorSchema })])
 
-const healthSchema = z.object({ installationId: z.string() })
+const healthSchema = z.object({ hostId: z.string() })
 
 export type AddressProbe =
-  | { kind: 'status'; status: number; installationId: string | null }
+  | { kind: 'status'; status: number; hostId: string | null }
   | { kind: 'dns-failed' | 'timeout' | 'network-error' }
 
 export interface SelfTestFacts {
-  installationId: string
+  hostId: string
   registered: boolean
   hostname: string | null
   linkError: string | null
@@ -87,8 +88,8 @@ function edgeProblem({ connector, endpoint, isEdgeReachable, exitNode }: SelfTes
 function addressProblem(facts: SelfTestFacts): HostSelfTestProblem | null {
   const { connector, endpoint, hostname, listener, exitNode } = facts
   const status = statusOf(endpoint)
-  if (status === 200 && endpoint?.kind === 'status' && endpoint.installationId) {
-    return endpoint.installationId === facts.installationId
+  if (status === 200 && endpoint?.kind === 'status' && endpoint.hostId) {
+    return endpoint.hostId === facts.hostId
       ? null
       : problem('host', 'other-host-answered', `Another Solus server answers at ${hostname}.`, 'Turn the link off and on again on this machine.')
   }
@@ -207,7 +208,7 @@ export async function probeAddress(fetchImpl: FetchLike, url: string, timeoutMs:
   try {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' })
     const health = response.ok ? healthSchema.safeParse(await response.json().catch(() => null)) : null
-    return { kind: 'status', status: response.status, installationId: health?.success ? health.data.installationId : null }
+    return { kind: 'status', status: response.status, hostId: health?.success ? health.data.hostId : null }
   } catch (error) {
     if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) return { kind: 'timeout' }
     return { kind: dnsFailureSchema.safeParse(error).success ? 'dns-failed' : 'network-error' }
@@ -228,7 +229,6 @@ function canOpenTcp(host: string, port: number): Promise<boolean> {
 }
 
 export interface HostSelfTestDeps {
-  installationId: () => string
   status: () => UplinkStatus
   isReachedDirectly: () => boolean
   isTunnelTurnedOffByPolicy: () => boolean
@@ -243,7 +243,7 @@ export interface HostSelfTestDeps {
 async function readListener(deps: HostSelfTestDeps, fetchImpl: FetchLike, port: number): Promise<boolean | null> {
   if (deps.boundPort() !== port) return null
   const probe = await probeAddress(fetchImpl, `http://127.0.0.1:${port}/health`, LISTENER_TIMEOUT_MS)
-  return probe.kind === 'status' && probe.installationId === deps.installationId()
+  return probe.kind === 'status' && probe.hostId === getHostId()
 }
 
 async function readEdge(openTcp: NonNullable<HostSelfTestDeps['openTcp']>): Promise<boolean> {
@@ -263,7 +263,7 @@ async function gatherFacts(deps: HostSelfTestDeps): Promise<SelfTestFacts> {
     tunnel ? deps.exitNode().catch(() => null) : null,
   ])
   return {
-    installationId: deps.installationId(),
+    hostId: getHostId(),
     registered: registration.registered,
     hostname: tunnel?.hostname ?? null,
     linkError: (link.linked ? link.state.error : link.error) ?? null,

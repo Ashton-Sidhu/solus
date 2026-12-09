@@ -1,5 +1,5 @@
 import { CLIENT_SOLUS_API_SCOPES, solusApiScopeSchema } from '@solus/contracts/solus-api'
-import { getInstallationId, isDeviceRevoked } from '../../admission/auth'
+import { getHostId, isDeviceRevoked } from '../../admission/auth'
 import { principalExpiresAt, type Principal } from '../../admission/principal'
 import type { Doors } from '../../admission/doors'
 import type { WorkspaceAdmission, WorkspaceRequestContext } from '../../admission/workspace-credentials'
@@ -7,7 +7,7 @@ import type { WorkspaceRecordHome } from '@solus/contracts/solus-api'
 import type { HttpServerOptions } from '../http'
 
 export function workspaceAdmissionFor(options: Pick<HttpServerOptions, 'isApiMode' | 'solusApi'>, doors: Doors): WorkspaceAdmission {
-  const serviceId = options.solusApi?.serviceId ?? getInstallationId()
+  const serviceId = options.solusApi?.serviceId ?? getHostId()
   const homeFor = (principal: Principal): WorkspaceRecordHome | null => {
     if (principal.kind === 'system' || principal.kind === 'runner') return null
     if (principal.deviceId && isDeviceRevoked(principal.deviceId)) return null

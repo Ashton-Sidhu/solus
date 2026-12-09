@@ -43,13 +43,13 @@ export type SshAddResult =
   | { status: 'needs-target'; candidates: SshTargetCandidate[]; defaultTarget: string; message: string }
   | { status: 'needs-auth'; sshTarget: string; message: string }
   | { status: 'key-permissions'; identityFile: string; message: string }
-  | { status: 'session'; installationId: string; label: string; os?: HostOperatingSystem; sessionToken: string; identityKey: string }
+  | { status: 'session'; hostId: string; label: string; os?: HostOperatingSystem; sessionToken: string; identityKey: string }
   | { status: 'forwarded'; host: ForwardedHost; sessionToken: string }
 
 export type ForwardedHostState = 'open' | 'reconnecting' | 'failed' | 'needs-auth'
 
 export interface ForwardedHost {
-  installationId: string
+  hostId: string
   label: string
   sshTarget: string
   os?: HostOperatingSystem

@@ -103,7 +103,7 @@ export class SessionRunHosts {
   }
 
   private hostRef(hostId: string): string {
-    return this.deps.readyConnection(hostId)?.facts.value('serverInfo')?.installationId ?? hostId
+    return this.deps.readyConnection(hostId)?.facts.value('serverInfo')?.hostId ?? hostId
   }
 
 }

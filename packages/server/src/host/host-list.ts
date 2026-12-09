@@ -69,29 +69,29 @@ export function readHostList(): HostListing[] {
   return readHostRecords().filter((record) => !record.forgotten).map((record) => record.listing)
 }
 
-function credentialLocation(installationId: string) {
-  const key = `host-connection-${createHash('sha256').update(installationId).digest('hex')}`
+function credentialLocation(hostId: string) {
+  const key = `host-connection-${createHash('sha256').update(hostId).digest('hex')}`
   return { key, path: join(dataDir(), `${key}.bin`) }
 }
 
-export function hostCredential(installationId: string, kind: keyof HostCredentials): string | null {
-  const record = findHostRecord(installationId)
+export function hostCredential(hostId: string, kind: keyof HostCredentials): string | null {
+  const record = findHostRecord(hostId)
   if (!record || record.forgotten || !record[kind]) return null
-  const { key, path } = credentialLocation(installationId)
+  const { key, path } = credentialLocation(hostId)
   return secretStore().loadJson(key, path, credentialsSchema)?.[kind] ?? null
 }
 
 export function saveHostRecord(record: HostRecord): void {
   record = recordSchema.parse(record)
   const db = getDb()
-  const old = findHostRecord(record.listing.installationId)
+  const old = findHostRecord(record.listing.hostId)
   if (!record.forgotten && (!old || old.forgotten)) {
     const { count } = z.object({ count: z.number() }).parse(db.prepare("SELECT COUNT(*) AS count FROM host_list WHERE json_valid(listing) AND json_extract(listing, '$.forgotten') = 0").get())
     if (count >= HOST_LIST_MAX_ENTRIES) throw new HostListFullError()
   }
   db.prepare(`INSERT INTO host_list (id, listing, last_connected) VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET listing = excluded.listing, last_connected = excluded.last_connected`)
-    .run(record.listing.installationId, JSON.stringify(record), record.listing.lastConnected)
+    .run(record.listing.hostId, JSON.stringify(record), record.listing.lastConnected)
   for (const listener of changedListeners) listener()
 }
 
@@ -99,9 +99,9 @@ export function saveHostConnection(
   listing: HostListing,
   connection: { kind: 'forward'; settings: HostForward; token: string } | { kind: 'introduction'; settings: HostIntroductionConnection; token: string } | { kind: 'pairing'; settings: z.infer<typeof pairingSchema>; token: string },
 ): void {
-  const old = findHostRecord(listing.installationId)
+  const old = findHostRecord(listing.hostId)
   if (old?.forgotten && connection.kind === 'introduction') throw new Error(`${listing.label} was forgotten on this host.`)
-  const { key, path } = credentialLocation(listing.installationId)
+  const { key, path } = credentialLocation(listing.hostId)
   const credentials = secretStore().loadJson(key, path, credentialsSchema) ?? {}
   credentials[connection.kind] = connection.token
   secretStore().saveJson(key, path, credentials)
@@ -121,16 +121,16 @@ export function saveHostConnection(
   saveHostRecord(record)
 }
 
-export function removeHostConnection(installationId: string, kind: keyof HostCredentials): void {
-  const record = findHostRecord(installationId)
+export function removeHostConnection(hostId: string, kind: keyof HostCredentials): void {
+  const record = findHostRecord(hostId)
   if (!record) return
   delete record[kind]
   saveHostRecord(record)
-  clearHostCredential(installationId, kind)
+  clearHostCredential(hostId, kind)
 }
 
-export function clearHostCredential(installationId: string, kind: keyof HostCredentials): void {
-  const { key, path } = credentialLocation(installationId)
+export function clearHostCredential(hostId: string, kind: keyof HostCredentials): void {
+  const { key, path } = credentialLocation(hostId)
   const credentials = secretStore().loadJson(key, path, credentialsSchema) ?? {}
   delete credentials[kind]
   secretStore().saveJson(key, path, credentials)
@@ -143,7 +143,7 @@ export class HostListFullError extends Error {
 }
 
 export function putHostListing(listing: HostListing, mode?: HostListWriteMode): HostListing | void {
-  const record = findHostRecord(listing.installationId)
+  const record = findHostRecord(listing.hostId)
   if (mode === 'rename') {
     if (!record || record.forgotten) throw new Error('This host is no longer on your saved list.')
     const label = listing.label.trim()
@@ -164,11 +164,11 @@ export function putHostListing(listing: HostListing, mode?: HostListWriteMode): 
 export function removeHostListing(id: string): boolean {
   const record = findHostRecord(id)
   if (!record) {
-    saveHostRecord({ listing: { id, installationId: id, label: id, routes: [], lastConnected: 0 }, forgotten: true })
+    saveHostRecord({ listing: { id, hostId: id, label: id, routes: [], lastConnected: 0 }, forgotten: true })
     return false
   }
   if (record.forgotten) return false
-  const { key, path } = credentialLocation(record.listing.installationId)
+  const { key, path } = credentialLocation(record.listing.hostId)
   secretStore().remove(key, path)
   saveHostRecord({ listing: record.listing, forgotten: true })
   for (const listener of removedListeners) listener(record)

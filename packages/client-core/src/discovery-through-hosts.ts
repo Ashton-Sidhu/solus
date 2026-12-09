@@ -6,7 +6,7 @@ export function mergeDiscovered(own: readonly DiscoveredServer[], fromHosts: rea
   const merged = new Map<string, DiscoveredServer>()
   const candidates = [...own, ...fromHosts.flatMap((answer) => answer.filter((server) => server.source === 'tailnet'))]
   for (const server of candidates) {
-    if (!merged.has(server.installationId)) merged.set(server.installationId, server)
+    if (!merged.has(server.hostId)) merged.set(server.hostId, server)
   }
   return [...merged.values()]
 }

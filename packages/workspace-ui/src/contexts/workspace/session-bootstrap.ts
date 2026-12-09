@@ -247,15 +247,15 @@ function _materializeTabs(
     const draftText = drafts?.tabs[snapTab.tabId] ?? ''
 
     if (!tab || !session) {
-      const reidentify = (serverId: string, installationId: string | undefined): string =>
-        installationId
-          ? knownHosts.find((server) => server.installationId === installationId)?.id ?? serverId
+      const reidentify = (serverId: string, hostId: string | undefined): string =>
+        hostId
+          ? knownHosts.find((server) => server.hostId === hostId)?.id ?? serverId
           : serverId
       const saved = snapTab.location
       const location = savedLocation(remapHosts(saved, (serverId) =>
         serverId === runHost(snapTab)
-          ? reidentify(serverId, snapTab.serverInstallationId)
-          : reidentify(serverId, snapTab.projectInstallationId)))
+          ? reidentify(serverId, snapTab.serverHostId)
+          : reidentify(serverId, snapTab.projectHostId)))
       const serverId = runHost({ location })
       const run: Partial<RunConfig> = {
         location: isNewChat({ location }) || checkoutPlace({ location })?.path

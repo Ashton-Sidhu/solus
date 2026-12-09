@@ -105,7 +105,7 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
     { readBootLinkCode },
     { enrollAtBoot, readStoredCloudMachine },
     { adoptRegistration },
-    { getInstallationId },
+    { getHostId },
     { machineDisplayName },
     { hostOperatingSystem },
   ] = await Promise.all([
@@ -132,7 +132,7 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
   const proxiedPort = parseInt(process.env.SOLUS_TUNNEL_PORT ?? '') || 34118
   const enrollment = enrollAtBoot({
     code,
-    machine: { installationId: getInstallationId(), label: machineDisplayName(), os: hostOperatingSystem() },
+    machine: { hostId: getHostId(), label: machineDisplayName(), os: hostOperatingSystem() },
     proxiedPort,
     holdsWork: async () => false,
     fetchImpl: fetchAndSignal,

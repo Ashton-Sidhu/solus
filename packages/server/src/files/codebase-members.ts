@@ -131,10 +131,10 @@ export async function isContainer(folder: string): Promise<boolean> {
 
 export async function membersOf(
   codebase: Codebase,
-  installationId: string,
+  hostId: string,
   options?: { includeGitFacts?: boolean },
 ): Promise<CodebaseMember[]> {
-  const roots = codebase.roots.filter((root) => root.installationId === installationId)
+  const roots = codebase.roots.filter((root) => root.hostId === hostId)
   const reads = await runBounded(roots.map((root) => () => root.container ? readFolder(root.path, root.name) : readProject(root.path, root.name)), GIT_READS)
   const rootKeys = new Set(roots.map((root) => hostPathKey(root.path)))
   const seen = new Set<string>()
@@ -195,8 +195,8 @@ export async function scanFolder(path: string): Promise<CodebaseFolderScan> {
   }
 }
 
-export async function membersReadOf(codebase: Codebase, installationId: string): Promise<CodebaseMembersRead> {
-  const members = await membersOf(codebase, installationId)
+export async function membersReadOf(codebase: Codebase, hostId: string): Promise<CodebaseMembersRead> {
+  const members = await membersOf(codebase, hostId)
   const roots = members.filter((member) => !member.discovered && member.state !== 'missing')
   const suggestions = await runBounded(roots.map((root) => async () => {
     return (await workspaceSuggestions(root.path)).map((suggestion) => ({ ...suggestion, rootPath: root.path }))

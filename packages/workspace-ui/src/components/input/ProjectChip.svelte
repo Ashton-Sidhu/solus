@@ -94,7 +94,7 @@
   );
   const chipRun = $derived({ serverId: selectedHostId, projectPath: projectOnRunHost, codebaseId });
   function codebaseOption(codebase: Codebase): CodebaseChipOption | null {
-    return codebaseChipOptions([codebase], chipRun, (installationId) => codebasesStore.hostOf(installationId))[0] ?? null;
+    return codebaseChipOptions([codebase], chipRun, (hostId) => codebasesStore.hostOf(hostId))[0] ?? null;
   }
   const currentCodebase = $derived(onSelectCodebase && codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
   const currentOption = $derived(currentCodebase ? codebaseOption(currentCodebase) ?? undefined : undefined);

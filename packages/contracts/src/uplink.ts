@@ -4,6 +4,9 @@ import { hostRouteSchema } from './host-routes'
 
 export const ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60
 
+export const HOST_ID_PATTERN = /^[a-z0-9]{16,32}$/
+export const hostIdSchema = z.string().regex(HOST_ID_PATTERN)
+
 export function hostAudience(hostId: string): string {
   return `urn:solus:host:${hostId}`
 }
@@ -238,7 +241,6 @@ export type ManagedHostLifecycle = z.infer<typeof managedHostLifecycleSchema>
 
 export const directoryHostSchema = z.object({
   hostId: z.string().min(1),
-  installationId: z.string().min(1),
   label: z.string(),
   os: hostOperatingSystemSchema.optional().catch(undefined),
   routes: z.array(hostRouteSchema),
@@ -317,7 +319,7 @@ export type LinkHostResponse = z.infer<typeof linkHostResponseSchema>
 
 export const enrollHostRequestSchema = z.object({
   ticket: z.string().min(1),
-  installationId: z.string().min(1),
+  hostId: hostIdSchema,
   label: z.string().min(1).max(120),
   os: hostOperatingSystemSchema.optional(),
   address: z.string().min(1).optional(),
@@ -646,6 +648,7 @@ export type HookDrainResponse = z.infer<typeof hookDrainResponseSchema>
 
 export const LINK_CODE_ENV = 'SOLUS_LINK_CODE'
 export const MACHINE_ADDRESS_ENV = 'SOLUS_MACHINE_ADDRESS'
+export const HOST_ID_ENV = 'SOLUS_HOST_ID'
 
 
 export const DELEGATION_TOKEN_TTL_SECONDS = 60 * 60

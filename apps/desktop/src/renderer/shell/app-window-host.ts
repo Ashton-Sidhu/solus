@@ -28,13 +28,13 @@ export interface AppWindowAccount {
 export const APP_WINDOW_HOST_UNKNOWN_TEXT = 'This computer has no connection to the host of this app.'
 
 export function appWindowHost(
-  knownHosts: ReadonlyArray<{ id: string; installationId?: string }>,
+  knownHosts: ReadonlyArray<{ id: string; hostId?: string }>,
   listState: AnswerState,
-  installationId: string,
+  hostId: string,
   offer: AppShortcutOffer | null = null,
   account: AppWindowAccount = { hasAnswered: true, subject: null },
 ): AppWindowHost {
-  const host = knownHosts.find((candidate) => candidate.installationId === installationId)
+  const host = knownHosts.find((candidate) => candidate.hostId === hostId)
   if (host) return { kind: 'known', serverId: host.id }
   if (listState === 'loading') return { kind: 'finding' }
   if (offer?.account) {
@@ -52,13 +52,13 @@ const ADDRESS_CHECK_TIMEOUT_MS = 5_000
 export async function checkLinkAddress(
   fetchImpl: typeof fetch,
   address: string,
-  installationId: string,
+  hostId: string,
   signal: AbortSignal,
 ): Promise<Exclude<LinkAddressCheck, 'checking'>> {
   const timeout = AbortSignal.timeout(ADDRESS_CHECK_TIMEOUT_MS)
   const health = await readHostHealth(fetchImpl, address, AbortSignal.any([signal, timeout]))
   if (!health) return 'no-answer'
-  return health.installationId === installationId ? 'same-host' : 'other-host'
+  return health.hostId === hostId ? 'same-host' : 'other-host'
 }
 
 export interface AppWindowHostGapView {

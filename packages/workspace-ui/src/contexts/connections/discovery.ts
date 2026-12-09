@@ -3,8 +3,8 @@ import type { DiscoveredServer } from '@solus/contracts/types'
 
 export interface DiscoveryFilterInput {
   discovered: DiscoveredServer[]
-  knownHosts: readonly Pick<KnownHost, 'id' | 'installationId'>[]
-  selfInstallationId?: string
+  knownHosts: readonly Pick<KnownHost, 'id' | 'hostId'>[]
+  selfHostId?: string
 }
 
 export interface NearbyHost {
@@ -21,18 +21,18 @@ export function discoveredServerUrl(server: Pick<DiscoveredServer, 'host' | 'por
 export function filterUnsavedDiscoveredServers(input: DiscoveryFilterInput): DiscoveredServer[] {
   const registered = new Set<string>()
   for (const server of input.knownHosts) {
-    if (server.installationId) registered.add(server.installationId)
+    if (server.hostId) registered.add(server.hostId)
     registered.add(server.id)
   }
 
   const out: DiscoveredServer[] = []
   const seen = new Set<string>()
   for (const server of input.discovered) {
-    if (!server.installationId) continue
-    if (server.installationId === input.selfInstallationId) continue
-    if (registered.has(server.installationId)) continue
-    if (seen.has(server.installationId)) continue
-    seen.add(server.installationId)
+    if (!server.hostId) continue
+    if (server.hostId === input.selfHostId) continue
+    if (registered.has(server.hostId)) continue
+    if (seen.has(server.hostId)) continue
+    seen.add(server.hostId)
     out.push(server)
   }
   return out
@@ -48,13 +48,13 @@ export function mergeNearbyHosts(
   now: number,
 ): NearbyHost[] {
   const merged = new Map<string, NearbyHost>()
-  for (const [installationId, nearbyHost] of known) {
+  for (const [hostId, nearbyHost] of known) {
     if (now - nearbyHost.lastSeenAt < NEARBY_HOST_TTL_MS) {
-      merged.set(installationId, nearbyHost)
+      merged.set(hostId, nearbyHost)
     }
   }
   for (const server of scanned) {
-    merged.set(server.installationId, { server, lastSeenAt: now })
+    merged.set(server.hostId, { server, lastSeenAt: now })
   }
   return [...merged.values()].sort(compareNearbyHosts)
 }

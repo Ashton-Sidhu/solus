@@ -15,7 +15,7 @@ export function codebasePickerDestinations(
 ) {
   return hosts.flatMap((host) => {
     const roots = codebase.roots.filter((root) =>
-      root.installationId === host.installationId || root.installationId === host.hostId,
+      root.hostId === host.hostId,
     );
     const first = roots[0];
     if (!first) return [];

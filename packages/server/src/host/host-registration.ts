@@ -19,6 +19,7 @@ import {
   type LinkHostResponse,
 } from '@solus/contracts/uplink'
 import type { FetchLike } from '../admission/access-tokens'
+import { getHostId } from '../admission/auth'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
 import { persistEnrolledLink } from '../transport/uplink/link'
@@ -61,7 +62,7 @@ const cloudMachineSchema = z.object({
 }).strict()
 
 interface MachineFacts {
-  installationId: string
+  hostId: string
   label: string
   os: HostOperatingSystem | undefined
 }
@@ -73,7 +74,6 @@ interface Enrollment {
 }
 
 export interface HostRegistrarDeps {
-  installationId: () => string
   hostLabel: () => string
   os: () => HostOperatingSystem | undefined
   owner: () => HostOwnerIdentity | null
@@ -173,7 +173,7 @@ export class HostRegistrar {
     } else if (isRegistered) {
       return this.status()
     }
-    const facts: MachineFacts = { installationId: this.deps.installationId(), label: this.deps.hostLabel(), os: this.deps.os() }
+    const facts: MachineFacts = { hostId: getHostId(), label: this.deps.hostLabel(), os: this.deps.os() }
     const enrollment = await enroll(request, facts, (await generateHostKey()).privateJwk, this.deps.fetchImpl)
     storeEnrollment(enrollment)
     this.setPersisted({ version: 1, registration: enrollment.registration })
@@ -285,7 +285,7 @@ export class HostRegistrar {
 async function enroll(request: HostRegistrationRequest, machine: MachineFacts, privateJwk: PrivateJwk, fetchImpl: FetchLike = fetch, proxiedPort?: number): Promise<Enrollment> {
   const body: EnrollHostRequest = {
     ticket: request.ticket,
-    installationId: machine.installationId,
+    hostId: machine.hostId,
     label: machine.label,
     os: machine.os,
     publicJwk: publicJwkOf(privateJwk),
@@ -421,7 +421,12 @@ function readPersistedRegistration(): PersistedRegistration | null {
   if (!existsSync(file)) return null
   try {
     const parsed = persistedRegistrationSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')))
-    return parsed.success ? parsed.data : null
+    if (!parsed.success) return null
+    const hostId = getHostId()
+    if (parsed.data.registration.hostId === hostId) return parsed.data
+    log.warn('host_registration_discarded', { registeredHostId: parsed.data.registration.hostId, hostId })
+    writePersistedRegistration(null)
+    return null
   } catch (err) {
     log.warn('host_registration_file_unreadable', { error: err instanceof Error ? err.message : String(err) })
     return null

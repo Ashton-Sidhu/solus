@@ -145,9 +145,9 @@ export class ServerConnections {
     const target = connection?.target ?? this.resolveTarget(resolvedId)
     const known = this.catalog.find(resolvedId)
     return {
-      hostId: resolvedId,
+      serverId: resolvedId,
       label: target?.label ?? resolvedId,
-      installationId: known?.installationId ?? target?.installationId ?? null,
+      hostId: known?.hostId ?? target?.hostId ?? null,
       state: this.readinessFor(resolvedId),
       dialedUrl: connection?.transport.serverUrl ?? target?.url ?? null,
       routes: target?.routes ?? [],
@@ -181,26 +181,26 @@ export class ServerConnections {
   }
 
   async pairAgain(serverId: string): Promise<boolean> {
-    const installationId = this.catalog.find(this.resolveId(serverId))?.installationId ?? serverId
-    return connectThroughMachine(installationId, [...this.connections.values()].flatMap((connection) =>
+    const hostId = this.catalog.find(this.resolveId(serverId))?.hostId ?? serverId
+    return connectThroughMachine(hostId, [...this.connections.values()].flatMap((connection) =>
       connection.link.readiness === 'ready' ? connection.pairings ?? [] : [],
     ))
   }
 
-  pairedUrlFor(installationId: string): string | undefined {
-    installationId = this.catalog.find(this.resolveId(installationId))?.installationId ?? installationId
+  pairedUrlFor(hostId: string): string | undefined {
+    hostId = this.catalog.find(this.resolveId(hostId))?.hostId ?? hostId
     for (const connection of this.connections.values()) {
       if (connection.link.readiness !== 'ready') continue
-      const pairing = connection.pairings?.snapshot()?.hosts.find(({ listing }) => listing.installationId === installationId)
+      const pairing = connection.pairings?.snapshot()?.hosts.find(({ listing }) => listing.hostId === hostId)
       if (pairing) return pairedHostRoute(pairing)?.url
     }
   }
 
-  pairedSourceFor(installationId: string, preferredId?: string): string | undefined {
-    installationId = this.catalog.find(this.resolveId(installationId))?.installationId ?? installationId
+  pairedSourceFor(hostId: string, preferredId?: string): string | undefined {
+    hostId = this.catalog.find(this.resolveId(hostId))?.hostId ?? hostId
     const sources = [...this.connections.values()]
     const isSource = (connection: ManagedConnection) => connection.link.readiness === 'ready' &&
-      connection.pairings?.snapshot()?.hosts.some(({ listing }) => listing.installationId === installationId)
+      connection.pairings?.snapshot()?.hosts.some(({ listing }) => listing.hostId === hostId)
     const preferred = preferredId ? this.connectionFor(preferredId) : undefined
     return preferred && isSource(preferred) ? preferred.serverId : sources.find(isSource)?.serverId
   }
@@ -293,7 +293,7 @@ export class ServerConnections {
 
   resolveId(serverId: string): string {
     if (this.catalog.find(serverId) || this.connections.has(serverId)) return serverId
-    return this.catalog.hosts().find((host) => host.installationId === serverId)?.id ?? serverId
+    return this.catalog.hosts().find((host) => host.hostId === serverId)?.id ?? serverId
   }
 
   ensure(serverId: string): ManagedConnection {
@@ -338,7 +338,7 @@ export class ServerConnections {
       fallbackRoutes: () => target.fallbackRoutes ?? [],
       dialChoices: () => dialChoicesOf(target),
       clientOrigin: globalThis.location?.origin ?? '',
-      localHostId: this.catalog.find(LOCAL_SERVER_ID)?.installationId ?? null,
+      localHostId: this.catalog.find(LOCAL_SERVER_ID)?.hostId ?? null,
       answersAsHost: (url, signal) => this.answersAsHost(target, url, signal),
       cloudUrl: () => target.uplink?.directoryUrl ?? null,
       onConnectionCheck: () => {
@@ -468,8 +468,8 @@ export class ServerConnections {
     }
   }
 
-  async forgetHost(installationId: string, routes: readonly HostRoute[]): Promise<void> {
-    await forgetHostConnections(installationId, routes, await this.ownedHosts())
+  async forgetHost(hostId: string, routes: readonly HostRoute[]): Promise<void> {
+    await forgetHostConnections(hostId, routes, await this.ownedHosts())
   }
 
   private async ownedHosts(): Promise<HostConnectionOwner[]> {
@@ -478,7 +478,7 @@ export class ServerConnections {
       const info = await connection.facts.when('serverInfo').catch(() => null)
       if (info?.principal !== 'local-owner') return null
       const health = await this.probeHealth(connection.serverId)
-      return health ? { installationId: health.installationId, label: health.name, api: asHostApi(connection.api) } : null
+      return health ? { hostId: health.hostId, label: health.name, api: asHostApi(connection.api) } : null
     }))
     return hosts.filter((host): host is HostConnectionOwner => host !== null)
   }

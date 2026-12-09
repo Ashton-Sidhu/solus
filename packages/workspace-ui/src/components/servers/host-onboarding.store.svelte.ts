@@ -76,7 +76,7 @@ export class HostOnboardingStore {
 
   openForDiscovered(server: DiscoveredServer, options: { isEmbedded?: boolean } = {}): void {
     console.warn('[solus:stage] openForDiscovered', server.name, new Error().stack)
-    const known = serversStore.servers.find((item) => item.installationId === server.installationId)
+    const known = serversStore.servers.find((item) => item.hostId === server.hostId)
     if (known && known.readiness !== 'refused' && known.readiness !== 'gone') {
       if (options.isEmbedded) return
       this.open({ id: known.id, label: known.label })
@@ -97,7 +97,7 @@ export class HostOnboardingStore {
     if (!target) return
     const generation = ++this.pairingGeneration
     this.pairingView = 'connecting'
-    const server = await pairWithoutCode({ url: discoveredServerUrl(target), installationId: target.installationId, name: target.name, onTailnet: target.source === 'tailnet' })
+    const server = await pairWithoutCode({ url: discoveredServerUrl(target), hostId: target.hostId, name: target.name, onTailnet: target.source === 'tailnet' })
     console.warn('[solus:stage] pairWithoutCode done', { paired: !!server, stale: generation !== this.pairingGeneration, isOpen: this.isOpen })
     if (generation !== this.pairingGeneration || !this.isOpen) return
     if (server) void this.adoptPairedHost(server, target)

@@ -22,7 +22,7 @@ A person who signed in once on the web, by accident, made their Mac send each tr
 | **Connected to my account** (`connected`) | The host holds the owner's grant, and the cloud features run: the session cloud copy, runner delivery, settings and agent profile pulls, Insights, and cloud connections. |
 | **account connection** | The owner's answer on the host: `unasked`, `not-now`, or `connected` (`HostAccountConnection`). It is kept in the host's `server-settings.json` as `accountConnection`. It is consent, not authorization: the cloud stays the only authority for the grant (`host-account.md` decision 1). |
 | **found host** | A personal host in the person's cloud directory that the person's account has not connected on its clients yet. |
-| **found host answer** | The account's answer to "<host> is available. Connect it?": `connect` or `not-now`. It is the personal setting `foundHostAnswers`, by host installation id. |
+| **found host answer** | The account's answer to "<host> is available. Connect it?": `connect` or `not-now`. It is the personal setting `foundHostAnswers`, by host host id. |
 
 Availability is derived: `connected` when the account connection is `connected`; else `local-only` when `remoteAccess` is `off`; else `reachable`.
 

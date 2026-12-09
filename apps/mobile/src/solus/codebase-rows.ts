@@ -9,7 +9,7 @@ import type {
 
 export type CodebaseFolderRow = ProjectTrackedFolder & {
   readonly state?: WorkspaceFolderState;
-  readonly otherHost?: { readonly installationId: string; readonly label: string | null };
+  readonly otherHost?: { readonly hostId: string; readonly label: string | null };
 };
 
 const FOLDER_NAME_MAX = 128;
@@ -36,7 +36,7 @@ function hostFolderRows(host: CodebaseHostMembers): CodebaseFolderRow[] {
 }
 
 export function codebaseFolderRowKey(row: CodebaseFolderRow): string {
-  return `${row.otherHost?.installationId ?? ""}\n${row.path}`;
+  return `${row.otherHost?.hostId ?? ""}\n${row.path}`;
 }
 
 export function codebaseFolderRows(
@@ -51,7 +51,7 @@ export function codebaseFolderRows(
       .flatMap((host) =>
         hostFolderRows(host).map((row) => ({
           ...row,
-          otherHost: { installationId: host.installationId, label: host.label },
+          otherHost: { hostId: host.hostId, label: host.label },
         })),
       ),
   ];

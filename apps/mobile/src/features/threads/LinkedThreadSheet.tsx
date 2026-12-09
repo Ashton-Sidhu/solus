@@ -240,7 +240,7 @@ export function LinkedThreadView(props: {
     } else {
       const pairing = solus.connections.pairingHolders()
         .flatMap(({ snapshot }) => snapshot?.hosts ?? [])
-        .find(({ listing }) => listing.installationId === target.environmentId);
+        .find(({ listing }) => listing.hostId === target.environmentId);
       const url = pairing ? pairedHostRoute(pairing)?.url : solus.registry.host(target.environmentId)?.routes[0]?.url;
       void connection.connect(target.environmentId, label, url ?? null, async () => {
         await rememberSession(target.environmentId, target.threadId);

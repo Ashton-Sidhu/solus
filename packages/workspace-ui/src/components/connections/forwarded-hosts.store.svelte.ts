@@ -14,8 +14,8 @@ interface Watcher {
 
 class ForwardedHostsStore {
   readonly hostsByServer = new SvelteMap<string, ForwardedHost[]>()
-  busyInstallationId = $state<string | null>(null)
-  readonly errorByInstallation = new SvelteMap<string, string>()
+  busyHostId = $state<string | null>(null)
+  readonly errorByHost = new SvelteMap<string, string>()
   onNeedsAuth: ((serverId: string, host: ForwardedHost) => void) | null = null
   private waitingForAuth = new Set<string>()
   private readonly watchers = new Map<string, Watcher>()
@@ -58,33 +58,33 @@ class ForwardedHostsStore {
     }
   }
 
-  async remove(serverId: string, installationId: string, stopRemote: boolean): Promise<boolean> {
-    return this.run(installationId, async () => {
-      await serverConnections.apiFor(serverId).hostsRemoveForwarded({ installationId, stopRemote })
+  async remove(serverId: string, hostId: string, stopRemote: boolean): Promise<boolean> {
+    return this.run(hostId, async () => {
+      await serverConnections.apiFor(serverId).hostsRemoveForwarded({ hostId, stopRemote })
       await this.load(serverId)
     })
   }
 
-  async unlock(serverId: string, installationId: string, authSecret: string, holderName: string): Promise<boolean> {
-    return this.run(installationId, async () => {
+  async unlock(serverId: string, hostId: string, authSecret: string, holderName: string): Promise<boolean> {
+    return this.run(hostId, async () => {
       if (!serverConnections.hasEncryptedConnection(serverId)) throw new Error(unencryptedPasswordMessage(holderName))
-      await serverConnections.apiFor(serverId).hostsUnlockForwarded({ installationId, authSecret })
+      await serverConnections.apiFor(serverId).hostsUnlockForwarded({ hostId, authSecret })
       await this.load(serverId)
     })
   }
 
-  private async run(installationId: string, action: () => Promise<void>): Promise<boolean> {
-    if (this.busyInstallationId) return false
-    this.busyInstallationId = installationId
-    this.errorByInstallation.delete(installationId)
+  private async run(hostId: string, action: () => Promise<void>): Promise<boolean> {
+    if (this.busyHostId) return false
+    this.busyHostId = hostId
+    this.errorByHost.delete(hostId)
     try {
       await action()
       return true
     } catch (err) {
-      this.errorByInstallation.set(installationId, messageFor(err))
+      this.errorByHost.set(hostId, messageFor(err))
       return false
     } finally {
-      this.busyInstallationId = null
+      this.busyHostId = null
     }
   }
 
@@ -92,7 +92,7 @@ class ForwardedHostsStore {
     this.hostsByServer.set(serverId, forwarded)
     if (serverId !== hosts.device?.id) return
     for (const host of forwardsNewlyWaiting(forwarded, this.waitingForAuth)) this.onNeedsAuth?.(serverId, host)
-    this.waitingForAuth = new Set(forwarded.filter((host) => host.state === 'needs-auth').map((host) => host.installationId))
+    this.waitingForAuth = new Set(forwarded.filter((host) => host.state === 'needs-auth').map((host) => host.hostId))
     hostCatalog.applyForwarded(forwarded)
   }
 }

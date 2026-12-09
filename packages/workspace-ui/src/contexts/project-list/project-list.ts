@@ -47,13 +47,13 @@ function folderNamesOf(repositories: readonly ProjectRepository[], codebase: Cod
 
 export function folderItems(
   folders: readonly LogicalProject[],
-  installationIdOf: (serverId: string) => string | null,
+  hostIdOf: (serverId: string) => string | null,
 ): ProjectItem[] {
   return folders.flatMap((folder): ProjectItem[] => {
     const roots = folder.checkouts.flatMap((checkout): CodebaseRoot[] => {
-      const installationId = installationIdOf(checkout.serverId)
-      if (!installationId) return []
-      const root: CodebaseRoot = { installationId, path: checkout.projectRoot, name: checkout.label }
+      const hostId = hostIdOf(checkout.serverId)
+      if (!hostId) return []
+      const root: CodebaseRoot = { hostId, path: checkout.projectRoot, name: checkout.label }
       if (checkout.repositoryKey) root.repositoryKey = checkout.repositoryKey
       return [root]
     })
@@ -172,15 +172,15 @@ export type FolderLine =
 export function folderLines(
   repositories: readonly ProjectRepository[],
   roots: readonly CodebaseRoot[],
-  installationIdHere: string | null,
-  hostLabelOf: (installationId: string) => string | null,
+  hostIdHere: string | null,
+  hostLabelOf: (hostId: string) => string | null,
   repositoryKeyOfRoot: (root: CodebaseRoot) => string | null = (root) => root.repositoryKey ?? null,
 ): FolderLine[] {
   const lines: FolderLine[] = []
   const used = new Set<CodebaseRoot>()
   for (const repository of repositories) {
     const key = repository.repositoryKey.toLowerCase()
-    const root = roots.find((candidate) => candidate.installationId === installationIdHere && repositoryKeyOfRoot(candidate)?.toLowerCase() === key)
+    const root = roots.find((candidate) => candidate.hostId === hostIdHere && repositoryKeyOfRoot(candidate)?.toLowerCase() === key)
     if (root) {
       used.add(root)
       lines.push({ kind: 'repository', key: `repository:${key}`, name: repository.name, repositoryKey: repository.repositoryKey, branch: repository.defaultBranch, path: root.path })
@@ -191,19 +191,19 @@ export function folderLines(
   for (const root of roots) {
     if (used.has(root)) continue
     const repositoryKey = repositoryKeyOfRoot(root)
-    const isHere = root.installationId === installationIdHere
+    const isHere = root.hostId === hostIdHere
     if (repositoryKey && isHere) {
-      lines.push({ kind: 'repository', key: `root:${root.installationId}:${root.path}`, name: root.name, repositoryKey, branch: null, path: root.path })
+      lines.push({ kind: 'repository', key: `root:${root.hostId}:${root.path}`, name: root.name, repositoryKey, branch: null, path: root.path })
       continue
     }
-    lines.push({ kind: 'folder', key: `root:${root.installationId}:${root.path}`, name: root.name, path: root.path, hostLabel: isHere ? null : hostLabelOf(root.installationId) })
+    lines.push({ kind: 'folder', key: `root:${root.hostId}:${root.path}`, name: root.name, path: root.path, hostLabel: isHere ? null : hostLabelOf(root.hostId) })
   }
   return lines
 }
 
-export function hereStateOf(repositories: readonly ProjectRepository[], roots: readonly CodebaseRoot[], installationIdHere: string | null): ProjectHereState | null {
+export function hereStateOf(repositories: readonly ProjectRepository[], roots: readonly CodebaseRoot[], hostIdHere: string | null): ProjectHereState | null {
   if (repositories.length === 0) return null
-  const keysHere = roots.filter((root) => root.installationId === installationIdHere && root.repositoryKey).map((root) => root.repositoryKey ?? '')
+  const keysHere = roots.filter((root) => root.hostId === hostIdHere && root.repositoryKey).map((root) => root.repositoryKey ?? '')
   return projectHereState(repositories.map((repository) => repository.repositoryKey), keysHere)
 }
 

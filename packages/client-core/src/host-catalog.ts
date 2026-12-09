@@ -445,17 +445,17 @@ export class HostCatalog {
   }
 
   applyForwarded(forwarded: readonly ForwardedHost[]): boolean {
-    const byInstallation = new Map(forwarded.map((host) => [host.installationId, host.route]))
+    const byHostId = new Map(forwarded.map((host) => [host.hostId, host.route]))
     return this.applyRead('ssh', (host) => {
-      const route = byInstallation.get(host.installationId)
+      const route = byHostId.get(host.hostId)
       return route ? [route] : []
     })
   }
 
   applyDiscovered(discovered: readonly DiscoveredServer[]): boolean {
-    const found = new Map(discovered.map((server) => [server.installationId, server]))
+    const found = new Map(discovered.map((server) => [server.hostId, server]))
     return this.applyRead('discovery', (host) => {
-      const nearby = found.get(host.installationId)
+      const nearby = found.get(host.hostId)
       return nearby ? [routeForUrl(`http://${nearby.host}:${nearby.port}`, nearby.source === 'tailnet')] : null
     })
   }
@@ -562,11 +562,11 @@ export class HostCatalog {
   private forgetUnnamed(): void {
     if (this.listStateValue !== 'ready' || this.directoryStateValue !== 'ready' || !this.listings) return
     const named = new Set([...this.listings.keys(), ...this.unconfirmed.keys()])
-    for (const host of this.directory?.hosts ?? []) named.add(host.installationId)
+    for (const host of this.directory?.hosts ?? []) named.add(host.hostId)
     if (this.deviceHostId) named.add(this.deviceHostId)
     for (const id of this.credentials.keys()) {
       if (named.has(id)) continue
-      const host = this.find(id) ?? { id, label: id, sessionToken: '', installationId: id, lastConnected: 0, routes: [] }
+      const host = this.find(id) ?? { id, label: id, sessionToken: '', hostId: id, lastConnected: 0, routes: [] }
       this.dropCredential(host)
     }
   }
@@ -595,9 +595,9 @@ export class HostCatalog {
       foundHostAnswers: this.foundHostAnswers,
     }
     this.joined = joinHosts(answers, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')
-    const localInstallationIds = new Set([...this.pageHosts.values()].filter((host) => host.local).map((host) => host.installationId))
-    this.found = foundHostsOf(answers).filter((host) => !localInstallationIds.has(host.installationId))
-    const known = this.joined.filter((host) => !localInstallationIds.has(host.installationId))
+    const localHostIds = new Set([...this.pageHosts.values()].filter((host) => host.local).map((host) => host.hostId))
+    this.found = foundHostsOf(answers).filter((host) => !localHostIds.has(host.hostId))
+    const known = this.joined.filter((host) => !localHostIds.has(host.hostId))
     const knownIds = new Set(known.map((host) => host.id))
     this.joined = [...[...this.pageHosts.values()].filter((host) => !knownIds.has(host.id)), ...known]
     this.byId = new Map(this.joined.map((host) => [host.id, host]))

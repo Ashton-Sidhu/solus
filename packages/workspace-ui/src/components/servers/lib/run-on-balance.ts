@@ -16,7 +16,7 @@ export interface BalanceCandidate {
 
 interface BalanceServer {
   id: string
-  installationId?: string
+  hostId?: string
   readiness: string
   uplink?: KnownHostUplink
 }

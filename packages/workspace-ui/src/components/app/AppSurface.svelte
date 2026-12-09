@@ -64,7 +64,7 @@
   appShortcutsStore.start();
   accountStore.start();
   const host = $derived(serverId ? serversStore.hostFor(serverId) : null);
-  const linkHost = $derived(host && "url" in host && host.installationId ? host : null);
+  const linkHost = $derived(host && "url" in host && host.hostId ? host : null);
   let isShortcutLinkOpen = $state(false);
   $effect(() => {
     const target = pin;

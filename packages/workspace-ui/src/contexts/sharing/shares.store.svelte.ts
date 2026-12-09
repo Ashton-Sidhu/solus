@@ -288,7 +288,7 @@ export class SharesStore {
     if (account.kind !== 'signed-in') return null
     if (isSolusApiId(serverId)) return appLinkUrl(account.consoleUrl, resource, serverId)
     const host = resource.kind === 'session' ? serversStore.hostFor(serverId) : null
-    return host && 'installationId' in host && host.installationId ? appLinkUrl(account.consoleUrl, resource, host.installationId) : null
+    return host && 'hostId' in host && host.hostId ? appLinkUrl(account.consoleUrl, resource, host.hostId) : null
   }
 
   close(): void {

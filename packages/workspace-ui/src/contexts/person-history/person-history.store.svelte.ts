@@ -34,7 +34,7 @@ class PersonHistoryStore {
   }
 
   machineIdOf(serverId: string): string {
-    return hostCatalog.find(serverId)?.installationId ?? serverId
+    return hostCatalog.find(serverId)?.hostId ?? serverId
   }
 
   appKey(serverId: string, appId: string): string {

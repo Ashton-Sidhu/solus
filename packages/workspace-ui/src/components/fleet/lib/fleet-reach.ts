@@ -54,11 +54,11 @@ export interface ReachSource {
 
 export const reachEdgeId = (left: string, right: string): string => (left < right ? `${left}\n${right}` : `${right}\n${left}`)
 
-export function reachEdges(sources: readonly ReachSource[], serverIdOf: (installationId: string) => string | undefined): ReachEdge[] {
+export function reachEdges(sources: readonly ReachSource[], serverIdOf: (hostId: string) => string | undefined): ReachEdge[] {
   const edges = new Map<string, ReachEdge>()
   for (const source of sources) {
     for (const reached of source.reached) {
-      const target = serverIdOf(reached.installationId)
+      const target = serverIdOf(reached.hostId)
       if (!target || target === source.serverId) continue
       const id = reachEdgeId(source.serverId, target)
       const [a, b] = source.serverId < target ? [source.serverId, target] : [target, source.serverId]
@@ -165,7 +165,7 @@ export function introduceBlock(machine: FleetMachine, isLocalOwner: boolean): st
   if (machine.zone === 'shared') return `${machine.label} is shared with you. Only its owner can introduce it.`
   if (!isLocalOwner) return `This device is not the owner of ${machine.label}, so it cannot introduce it.`
   if (machine.state !== 'running' && machine.state !== 'idle') return `${machine.label} does not answer now.`
-  if (!machine.installationId) return `${machine.label} has not said which host it is yet.`
+  if (!machine.hostId) return `${machine.label} has not said which host it is yet.`
   return null
 }
 

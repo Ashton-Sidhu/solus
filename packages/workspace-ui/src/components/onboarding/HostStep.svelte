@@ -61,7 +61,7 @@
 {#if store.isPageHostConnected && !target}
   {#if store.isAddingComputer && serversStore.nearbyHosts.length > 0}
     <div class="pt-4 text-[12px] leading-4 font-medium text-(--solus-text-tertiary)">Found on your network</div>
-    {#each serversStore.nearbyHosts as host (host.server.installationId)}
+    {#each serversStore.nearbyHosts as host (host.server.hostId)}
       <div class="flex min-h-11 items-center gap-3.5">
         <span class="flex min-w-0 flex-1 flex-col gap-px">
           <span class="truncate text-[14px] leading-5 font-medium text-(--solus-text-primary)">{host.server.name}</span>

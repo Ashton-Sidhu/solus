@@ -12,12 +12,12 @@ export const hostListingSchema = z.object({
   id: z.string().min(1).max(200),
   label: z.string().max(HOST_LABEL_MAX_LENGTH),
   hasUserLabel: z.boolean().optional(),
-  installationId: z.string().min(1).max(200),
+  hostId: z.string().min(1).max(200),
   os: z.enum(['macos', 'windows', 'linux']).optional(),
   routes: z.array(hostRouteSchema).max(32),
   identityKey: hostIdentityKeySchema.optional(),
   lastConnected: z.number().int().nonnegative(),
-}).strict().refine((listing) => listing.id === listing.installationId, { message: 'A host listing is named by its installation id.', path: ['id'] })
+}).strict().refine((listing) => listing.id === listing.hostId, { message: 'A host listing is named by its host id.', path: ['id'] })
 export type HostListing = z.infer<typeof hostListingSchema>
 
 export const hostListWriteModeSchema = z.enum(['rename', 'keep-label'])

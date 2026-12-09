@@ -117,7 +117,7 @@
   async function pairNoCode(url: string) {
     busy = true;
     try {
-      const host = await pairWithoutCode({ url, installationId: lookedUpHost?.installationId, name: lookedUpHost?.name, label: label.trim() });
+      const host = await pairWithoutCode({ url, hostId: lookedUpHost?.hostId, name: lookedUpHost?.name, label: label.trim() });
       if (!host) {
         codeNeededUrl = targetUrl;
         void tick().then(() => codeInput?.focus());

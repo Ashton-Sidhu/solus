@@ -9,7 +9,7 @@ branch, or worktree yourself keeps that choice. Existing sessions stay on
 their machine.
 
 Each execution host checks its own reachability every five minutes, even
-when all clients are closed. A linked host must get its own installation ID
+when all clients are closed. A linked host must get its own host ID
 back from its public health endpoint. An unlinked host counts a check while
 its server is running. Sleep and missed checks leave gaps.
 

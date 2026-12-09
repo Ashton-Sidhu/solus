@@ -13,6 +13,7 @@ import type { HostPairings } from '../../host/host-pairings'
 import type { IntroducedHosts } from './introduced-hosts'
 import type { ForwardedHosts } from '../../remote-machines/forwarded-hosts'
 import type { Principal } from '../../admission/principal'
+import { getHostId } from '../../admission/auth'
 
 const log = createLogger('orchestration', 'remote-hosts.ts')
 
@@ -42,7 +43,6 @@ export type ForwardedHostSource = Pick<ForwardedHosts, 'list' | 'credential'>
 
 export interface HostTarget {
   hostId: string
-  installationId: string
   label: string
   managedState?: DirectoryHost['managedState']
   routes: HostRoute[]
@@ -55,7 +55,6 @@ export interface HostTarget {
 
 export interface ListedRemoteHost {
   id: string
-  installationId: string
   name: string
   source: HostTarget['source']
   status: 'online' | 'unreachable' | 'auth-required' | 'not-ready' | 'not-paired'
@@ -65,7 +64,6 @@ export interface ListedRemoteHost {
 
 export interface RemoteHost {
   hostId: string
-  installationId: string
   label: string
   api: HostApi
   events: HostEventSubscriber
@@ -95,9 +93,7 @@ export class RemoteHosts {
   constructor(
     private readonly accountReach: (actor: ReachActor) => AccountReach | null,
     private readonly introduced: IntroducedHostSource,
-    private readonly selfHostId: () => string | null,
     private readonly discoverNearby: () => Promise<DiscoveredServer[]> = async () => [],
-    private readonly selfInstallationId: () => string | null = () => null,
     private readonly forwarded: ForwardedHostSource = { list: () => [], credential: () => null },
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly pairings: Pick<HostPairings, 'snapshot' | 'credential'> & Partial<Pick<HostPairings, 'renewOnUse' | 'noteUse'>> = { snapshot: () => ({ hosts: [], forgotten: [] }), credential: async () => null },
@@ -106,12 +102,12 @@ export class RemoteHosts {
 
   private answersAsTarget(target: HostTarget, url: string, signal: AbortSignal): Promise<boolean> {
     const route = target.routes.find((candidate) => candidate.url === url) ?? { url }
-    return answersAsSavedHost(this.fetchImpl, route, { installationId: target.installationId, identityKey: target.identityKey }, signal)
+    return answersAsSavedHost(this.fetchImpl, route, { hostId: target.hostId, identityKey: target.identityKey }, signal)
   }
 
   private learn(target: HostTarget, advertised: AdvertisedHost): void {
-    const known = this.learned.get(target.installationId)
-    this.learned.set(target.installationId, {
+    const known = this.learned.get(target.hostId)
+    this.learned.set(target.hostId, {
       routes: mergeRoutes(known?.routes ?? [], advertised.routes, 'host', Date.now()),
       identityKey: known?.identityKey ?? target.identityKey ?? advertised.identityKey,
     })
@@ -119,60 +115,57 @@ export class RemoteHosts {
 
   private pairedTarget(host: HostListing): HostTarget {
     return {
-      hostId: host.installationId, installationId: host.installationId, label: host.label,
+      hostId: host.hostId, label: host.label,
       routes: host.routes, identityKey: host.identityKey, source: 'paired',
-      connectionKey: `paired:${host.installationId}`, credential: () => this.pairings.credential(host.installationId),
+      connectionKey: `paired:${host.hostId}`, credential: () => this.pairings.credential(host.hostId),
     }
   }
 
-  connectPaired(installationId: string): RemoteHost | { error: string } {
-    const pairing = this.pairings.snapshot().hosts.find(({ listing }) => listing.installationId === installationId)
+  connectPaired(hostId: string): RemoteHost | { error: string } {
+    const pairing = this.pairings.snapshot().hosts.find(({ listing }) => listing.hostId === hostId)
     return pairing ? this.connect(this.pairedTarget(pairing.listing)) : { error: 'This host is no longer linked to that machine.' }
   }
 
   async list(request: ReachRequest, includeUnroutable = false): Promise<HostTarget[] | { error: string }> {
     const account = await this.accountTargets(request.account, includeUnroutable)
-    const listed = new Set(account.map((host) => host.installationId))
+    const listed = new Set(account.map((host) => host.hostId))
     const paired = request.isOwner ? this.pairings.snapshot().hosts
-      .filter(({ listing }) => !listed.has(listing.installationId))
+      .filter(({ listing }) => !listed.has(listing.hostId))
       .map(({ listing }) => this.pairedTarget(listing)) : []
-    for (const host of paired) listed.add(host.installationId)
+    for (const host of paired) listed.add(host.hostId)
     const introduced: HostTarget[] = request.isOwner
-      ? this.introduced.list().hosts.filter((host) => !listed.has(host.installationId)).map((host) => ({
-        hostId: host.installationId,
-        installationId: host.installationId,
+      ? this.introduced.list().hosts.filter((host) => !listed.has(host.hostId)).map((host) => ({
+        hostId: host.hostId,
         label: host.label,
         routes: [routeForUrl(host.url)],
         identityKey: host.identityKey,
         source: 'introduced',
-        connectionKey: `introduced:${host.installationId}`,
-        credential: () => this.introduced.credential(host.installationId),
+        connectionKey: `introduced:${host.hostId}`,
+        credential: () => this.introduced.credential(host.hostId),
       }))
       : []
-    const known = new Set([...account, ...paired, ...introduced].map((host) => host.installationId))
+    const known = new Set([...account, ...paired, ...introduced].map((host) => host.hostId))
     const forwarded: HostTarget[] = request.isOwner
-      ? this.forwarded.list().filter((host) => !known.has(host.installationId)).map((host) => ({
-        hostId: host.installationId,
-        installationId: host.installationId,
+      ? this.forwarded.list().filter((host) => !known.has(host.hostId)).map((host) => ({
+        hostId: host.hostId,
         label: host.label,
         routes: [host.route],
         identityKey: host.identityKey,
         source: 'forwarded',
-        connectionKey: `forwarded:${host.installationId}`,
-        credential: async () => this.forwarded.credential(host.installationId),
+        connectionKey: `forwarded:${host.hostId}`,
+        credential: async () => this.forwarded.credential(host.hostId),
       }))
       : []
-    for (const host of forwarded) known.add(host.installationId)
-    const self = this.selfInstallationId()
+    for (const host of forwarded) known.add(host.hostId)
+    const self = getHostId()
     const listedOnly: HostTarget[] = request.isOwner
-      ? this.hostList().filter((host) => !known.has(host.installationId) && host.installationId !== self).map((host) => ({
-        hostId: host.installationId,
-        installationId: host.installationId,
+      ? this.hostList().filter((host) => !known.has(host.hostId) && host.hostId !== self).map((host) => ({
+        hostId: host.hostId,
         label: host.label,
         routes: host.routes,
         identityKey: host.identityKey,
         source: 'listed',
-        connectionKey: `listed:${host.installationId}`,
+        connectionKey: `listed:${host.hostId}`,
         credential: async () => null,
       }))
       : []
@@ -184,7 +177,7 @@ export class RemoteHosts {
     const hosts = await this.list(request, true)
     if ('error' in hosts) return []
     return Promise.all(hosts.map(async (target): Promise<ListedRemoteHost> => ({
-      id: target.hostId, installationId: target.installationId, name: target.label,
+      id: target.hostId, name: target.label,
       source: target.source, routes: target.routes, managedState: target.managedState,
       status: await withTimeout(this.probe(target), () => 'Host status check timed out.', 3_000).catch(() => 'unreachable' as const),
     })))
@@ -193,7 +186,7 @@ export class RemoteHosts {
   private async probe(target: HostTarget): Promise<ListedRemoteHost['status']> {
     if (target.source === 'listed') return 'not-paired'
     if (target.managedState && target.managedState !== 'ready') return 'not-ready'
-    const routes = dialableRoutes(target.routes, '', this.selfInstallationId()).filter(safeHostDialRoute)
+    const routes = dialableRoutes(target.routes, '', getHostId()).filter(safeHostDialRoute)
     const route = await chooseRoute(routes, (url, signal) => this.answersAsTarget(target, url, signal))
     if (!route) return 'unreachable'
     const token = await target.credential()
@@ -215,23 +208,22 @@ export class RemoteHosts {
       log.info('account_reach_unavailable', { userId: actor.userId })
       return []
     }
-    const self = this.selfHostId()
-    const identities = new Map([...this.introduced.list().hosts, ...this.pairings.snapshot().hosts.map(({ listing }) => listing)].map((host) => [host.installationId, host.identityKey]))
+    const self = getHostId()
+    const identities = new Map([...this.introduced.list().hosts, ...this.pairings.snapshot().hosts.map(({ listing }) => listing)].map((host) => [host.hostId, host.identityKey]))
     const scopeKey = actor.organizationId ?? 'personal'
     const now = Date.now()
     return directory.flatMap((host): HostTarget[] => {
-      const found = nearby.find((server) => server.installationId === host.installationId)
+      const found = nearby.find((server) => server.hostId === host.hostId)
       const discovered = found ? [routeForUrl(`http://${found.host}:${found.port}`, found.source === 'tailnet')] : []
-      const learned = this.learned.get(host.installationId)
+      const learned = this.learned.get(host.hostId)
       const routes = routesForMachine(mergeRoutes(mergeRoutes(learned?.routes ?? [], host.routes, 'directory', now), discovered, 'discovery', now), host.kind)
       if (host.hostId === self || (!includeUnroutable && routes.length === 0)) return []
       const target: HostTarget = {
         hostId: host.hostId,
-        installationId: host.installationId,
         label: host.label,
         managedState: host.managedState,
         routes,
-        identityKey: learned?.identityKey ?? identities.get(host.installationId),
+        identityKey: learned?.identityKey ?? identities.get(host.hostId),
         source: 'account',
         connectionKey: `account:${actor.userId}:${scopeKey}:${host.hostId}`,
         credential: () => reach.accessToken(host.hostId),
@@ -245,7 +237,7 @@ export class RemoteHosts {
     const hosts = await this.list(request, true)
     if ('error' in hosts) return hosts
     const wanted = ref.trim().toLowerCase()
-    const matches = hosts.filter((host) => [host.hostId, host.installationId, host.label.trim()].some((name) => name.toLowerCase() === wanted))
+    const matches = hosts.filter((host) => [host.hostId, host.label.trim()].some((name) => name.toLowerCase() === wanted))
     if (matches.length === 1) return matches[0]!
     const names = hosts.map((host) => `${host.label} (${host.hostId})`).join(', ') || '(none)'
     if (matches.length > 1) return { error: `More than one host is named "${ref}". Use its id. Hosts: ${names}.` }
@@ -274,7 +266,7 @@ export class RemoteHosts {
     let hasConnected = false
     const routing = { target: host }
     const routes = () => routing.target.routes.filter(safeHostDialRoute)
-    const [first] = dialableRoutes(routes(), '', this.selfInstallationId())
+    const [first] = dialableRoutes(routes(), '', getHostId())
     if (!first) return { error: `${host.label} has no secure route from this host. Use its Tailscale address or its HTTPS address.` }
     const answersAsTarget = (url: string, signal: AbortSignal) => this.answersAsTarget(routing.target, url, signal)
     const transport: WsTransport = new WsTransport({
@@ -295,12 +287,12 @@ export class RemoteHosts {
       routes,
       answersAsHost: answersAsTarget,
       fetchImpl: this.fetchImpl,
-      localHostId: this.selfInstallationId(),
+      localHostId: getHostId(),
       onReadinessChange: (readiness) => {
         log.info('remote_host_phase', { hostId: host.hostId, readiness })
-        if (host.source === 'paired' && readiness === 'ready') this.pairings.noteUse?.(host.installationId, null)
+        if (host.source === 'paired' && readiness === 'ready') this.pairings.noteUse?.(host.hostId, null)
         if (host.source === 'paired' && readiness === 'refused') {
-          this.pairings.noteUse?.(host.installationId, link.refusedReason === 'auth'
+          this.pairings.noteUse?.(host.hostId, link.refusedReason === 'auth'
             ? 'It refused the credential of this link. Link the machines again.'
             : 'Another machine answered at the address of this link.')
         }
@@ -314,7 +306,6 @@ export class RemoteHosts {
     link.start()
     const remote: RemoteHost = {
       hostId: host.hostId,
-      installationId: host.installationId,
       label: host.label,
       api: link.api,
       events: link.events,
@@ -323,7 +314,7 @@ export class RemoteHosts {
         return () => { reconnected.delete(listener) }
       },
       call: async (what, request) => {
-        if (host.source === 'paired' && this.pairings.renewOnUse && !await this.pairings.renewOnUse(host.installationId)) {
+        if (host.source === 'paired' && this.pairings.renewOnUse && !await this.pairings.renewOnUse(host.hostId)) {
           throw new Error(`Access to ${host.label} ended. Pair it again.`)
         }
         return withTimeout(request(), () => {
@@ -340,9 +331,9 @@ export class RemoteHosts {
     return remote
   }
 
-  disconnect(installationId: string): void {
+  disconnect(hostId: string): void {
     for (const [key, open] of this.connections) {
-      if (open.host.installationId !== installationId) continue
+      if (open.host.hostId !== hostId) continue
       open.link.destroy()
       this.connections.delete(key)
     }

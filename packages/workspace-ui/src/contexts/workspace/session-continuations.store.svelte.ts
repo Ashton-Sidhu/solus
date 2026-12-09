@@ -26,7 +26,7 @@ export interface ContinuationsWorkspace {
 
 export interface ContinuationsDeps {
   resolveId(serverId: string): string
-  serverOfInstallation(installationId: string): string | null
+  serverOfHost(hostId: string): string | null
   isUnreachable(serverId: string): boolean
   clientTargets(sourceServerId: string): SessionContinuationTarget[]
   mayDrive(serverId: string, sessionId: string): boolean
@@ -35,15 +35,15 @@ export interface ContinuationsDeps {
 
 const registryDeps: ContinuationsDeps = {
   resolveId: (serverId) => serverConnections.resolveId(serverId),
-  serverOfInstallation: (installationId) => {
-    const serverId = serverConnections.resolveId(installationId)
+  serverOfHost: (hostId) => {
+    const serverId = serverConnections.resolveId(hostId)
     return serversStore.hostFor(serverId) ? serverId : null
   },
   isUnreachable: (serverId) => serverConnections.presenceOf(serverId) === 'gone' || isHostOffline(serversStore.readinessFor(serverId)),
   clientTargets: (sourceServerId) => serversStore.executionServers
     .filter((server) => server.id !== sourceServerId)
     .map((server) => ({
-      hostId: server.installationId ?? server.id,
+      hostId: server.hostId ?? server.id,
       label: server.label,
       os: server.os ?? null,
       reason: isHostAvailable(serversStore.readinessFor(server.id)) ? null : 'Offline',
@@ -83,7 +83,7 @@ export class SessionContinuations {
   }
 
   reaches(targetHostId: string): boolean {
-    return this.deps.serverOfInstallation(targetHostId) !== null
+    return this.deps.serverOfHost(targetHostId) !== null
   }
 
   blockedReason(tabId: string): string | null {
@@ -116,7 +116,7 @@ export class SessionContinuations {
 
   private follow(sessionId: string, targetHostId: string): void {
     const tabId = this.workspace.tabIdForSession(sessionId)
-    const serverId = this.deps.serverOfInstallation(targetHostId)
+    const serverId = this.deps.serverOfHost(targetHostId)
     if (!tabId || !serverId || this.following.has(sessionId)) return
     this.following.add(sessionId)
     void this.workspace.runHosts.follow(tabId, serverId).finally(() => this.following.delete(sessionId))
@@ -174,7 +174,7 @@ export class SessionContinuations {
     if (!session || this.blockedReason(tabId)) return false
     const sourceServerId = this.deps.resolveId(runHost(session.run))
     if (this.deps.isUnreachable(sourceServerId)) {
-      const serverId = this.deps.serverOfInstallation(targetHostId)
+      const serverId = this.deps.serverOfHost(targetHostId)
       return !!serverId && this.workspace.runHosts.change(tabId, openFolder(session.run.location, { serverId, path: '~' }, { keepProject: true }))
     }
     const revision = this.revisions.get(session.id) ?? 0

@@ -20,7 +20,7 @@ export interface DiscoveryResponse {
   nonce: string
   port: number
   name: string
-  installationId: string
+  hostId: string
   os?: HostOperatingSystem
 }
 
@@ -40,7 +40,7 @@ const discoveryMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('response'),
     nonce: discoveryNonceSchema,
     port: z.number().int().min(1).max(65_535),
-    installationId: z.string().min(1),
+    hostId: z.string().min(1),
     name: z.string().min(1),
     os: z.enum(['macos', 'windows', 'linux']).optional(),
   }).strict(),
@@ -64,7 +64,7 @@ export function discoveryQuery(nonce: string): DiscoveryQuery {
 
 export function discoveryResponse(
   nonce: string,
-  host: { port: number; name: string; installationId: string; os?: HostOperatingSystem },
+  host: { port: number; name: string; hostId: string; os?: HostOperatingSystem },
 ): DiscoveryResponse {
   return { protocol: DISCOVERY_PROTOCOL, version: DISCOVERY_VERSION, type: 'response', nonce, ...host }
 }
@@ -72,18 +72,18 @@ export function discoveryResponse(
 export function discoveredServersFrom(
   packets: ReadonlyArray<{ address: string; text: string }>,
   nonce: string,
-  ownInstallationId?: string,
+  localHostId?: string,
 ): DiscoveredServer[] {
   const found = new Map<string, DiscoveredServer>()
   for (const packet of packets) {
     const message = parseLanDiscoveryMessage(packet.text)
     if (message?.type !== 'response' || message.nonce !== nonce) continue
-    if (message.installationId === ownInstallationId || found.has(message.installationId)) continue
-    found.set(message.installationId, {
+    if (message.hostId === localHostId || found.has(message.hostId)) continue
+    found.set(message.hostId, {
       host: packet.address,
       port: message.port,
       name: message.name,
-      installationId: message.installationId,
+      hostId: message.hostId,
       os: message.os,
       source: 'lan',
     })

@@ -16,14 +16,14 @@ import { organizationIdFor, type UplinkAccountSource } from './uplink-session'
 export interface LocalConnectionInfoLike {
   port: number
   token: string
-  installationId: string
+  hostId: string
 }
 
 export interface SolusServerTarget {
   id: string
   label: string
   url: string
-  installationId?: string
+  hostId?: string
   local: boolean
   routes?: HostRoute[]
   routeOrder?: string[]
@@ -58,7 +58,7 @@ export function localHost(local: LocalConnectionInfoLike): KnownHost {
     id: LOCAL_SERVER_ID,
     label: 'This computer',
     sessionToken: local.token,
-    installationId: local.installationId,
+    hostId: local.hostId,
     lastConnected: 0,
     routes: [routeForUrl(`http://127.0.0.1:${local.port}`)],
     local: true,
@@ -71,7 +71,7 @@ export function catalogHostTarget(catalog: Pick<HostCatalog, 'find'>, host: Know
     id: host.id,
     url: host.local ? host.routes[0]?.url ?? '' : preferredRouteUrl(host, globalThis.location?.origin ?? ''),
     get label() { return current().label },
-    get installationId() { return current().installationId },
+    get hostId() { return current().hostId },
     get local() { return !!current().local },
     get routes() {
       const known = current()
@@ -147,6 +147,6 @@ function routeProof(target: SolusServerTarget, url: string): Promise<boolean> | 
   if (target.local || target.guest) return null
   const route = target.routes?.find((candidate) => candidate.url === url) ?? { url }
   if (!routeNeedsProof(route)) return null
-  const identity: SavedHostIdentity = { installationId: target.installationId ?? '', uplink: target.uplink, identityKey: target.identityKey }
+  const identity: SavedHostIdentity = { hostId: target.hostId ?? '', identityKey: target.identityKey }
   return answersAsSavedHost(fetch, route, identity, AbortSignal.timeout(ROUTE_CHECK_TIMEOUT_MS))
 }

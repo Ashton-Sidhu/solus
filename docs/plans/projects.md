@@ -8,7 +8,7 @@ project dialog.
 ## 1. Problem
 
 An organization cannot share its work setup. A codebase is a set of paths on
-hosts. Its roots name an installation id and an absolute path, so a codebase
+hosts. Its roots name a host id and an absolute path, so a codebase
 that one person makes means nothing on the host of a different person. Nobody
 can find the codebases of their team, and each new member makes the same setup
 again: the same repositories, instructions, setup steps, MCP servers, and task

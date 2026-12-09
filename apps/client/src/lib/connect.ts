@@ -35,7 +35,7 @@ export interface ProbedServer {
   ok: boolean
   name?: string
   requireAuth?: boolean
-  installationId?: string
+  hostId?: string
   os?: HostOperatingSystem
   unreachable?: UnreachableCause
 }
@@ -54,14 +54,14 @@ export async function probeServer(url: string, timeoutMs = 3_000): Promise<Probe
       ok: z.boolean().optional().catch(undefined),
       name: z.string().optional().catch(undefined),
       requireAuth: z.boolean().optional().catch(undefined),
-      installationId: z.string().optional().catch(undefined),
+      hostId: z.string().optional().catch(undefined),
       os: z.enum(['macos', 'windows', 'linux']).optional().catch(undefined),
     }).catch({}).parse(await response.json())
     return {
       ok: body.ok === true,
       name: body.name,
       requireAuth: body.requireAuth,
-      installationId: body.installationId,
+      hostId: body.hostId,
       os: body.os,
     }
   } catch {

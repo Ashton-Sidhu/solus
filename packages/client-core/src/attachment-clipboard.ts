@@ -11,14 +11,14 @@ export interface ClipboardAttachmentRef {
   size?: number
   hostPath: string
   hostServerId: string
-  hostInstallationId?: string
+  hostId?: string
 }
 
 export function clipboardAttachmentRefs(
   attachments: readonly Attachment[],
   hostPathOf: (attachment: Attachment) => string | null,
   serverIdOf: (attachment: Attachment) => string,
-  installationIdOf: (serverId: string) => string | null,
+  hostIdOf: (serverId: string) => string | null,
 ): ClipboardAttachmentRef[] {
   return attachments.flatMap((attachment) => {
     if (attachment.type === 'design-selection') return []
@@ -30,8 +30,8 @@ export function clipboardAttachmentRefs(
       hostPath,
       hostServerId: serverIdOf(attachment),
     }
-    const installationId = installationIdOf(ref.hostServerId)
-    if (installationId) ref.hostInstallationId = installationId
+    const hostId = hostIdOf(ref.hostServerId)
+    if (hostId) ref.hostId = hostId
     if (attachment.mimeType) ref.mimeType = attachment.mimeType
     if (attachment.size !== undefined) ref.size = attachment.size
     return [ref]
@@ -51,7 +51,7 @@ const clipboardRefSchema = z.object({
   size: z.number().optional(),
   hostPath: z.string().min(1),
   hostServerId: z.string().min(1),
-  hostInstallationId: z.string().min(1).optional(),
+  hostId: z.string().min(1).optional(),
 })
 const clipboardRefsSchema = z.array(clipboardRefSchema).min(1)
 
@@ -68,11 +68,11 @@ export function parseAttachmentClipboardHtml(html: string): ClipboardAttachmentR
 
 export interface PasteTargetHost {
   serverId?: string
-  installationId: string | null
+  hostId: string | null
 }
 
 export function refsMatchHost(refs: readonly ClipboardAttachmentRef[], host: PasteTargetHost): boolean {
-  return refs.every((ref) => ref.hostInstallationId && host.installationId
-    ? ref.hostInstallationId === host.installationId
+  return refs.every((ref) => ref.hostId && host.hostId
+    ? ref.hostId === host.hostId
     : host.serverId !== undefined && ref.hostServerId === host.serverId)
 }

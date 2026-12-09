@@ -14,8 +14,8 @@ export interface PersistedTab {
   sessionId: string
   title: string
   titleCustom: boolean
-  serverInstallationId?: string
-  projectInstallationId?: string
+  serverHostId?: string
+  projectHostId?: string
   agentSessionId: string | null
 
   pendingFork?: { messages: Message[]; excludeLatestTurn: boolean; sourceSessionId?: string }

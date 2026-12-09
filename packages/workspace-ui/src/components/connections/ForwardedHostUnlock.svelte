@@ -7,15 +7,15 @@
 
   interface Props {
     serverId: string;
-    installationId: string;
+    hostId: string;
     sshTarget: string;
     holderName: string;
   }
 
-  let { serverId, installationId, sshTarget, holderName }: Props = $props();
+  let { serverId, hostId, sshTarget, holderName }: Props = $props();
 
   let password = $state("");
-  const isBusy = $derived(store.busyInstallationId === installationId);
+  const isBusy = $derived(store.busyHostId === hostId);
   const isEncrypted = $derived(serverConnections.hasEncryptedConnection(serverId));
 
   function submit(event: SubmitEvent) {
@@ -23,7 +23,7 @@
     const authSecret = password;
     if (!authSecret) return;
     password = "";
-    void store.unlock(serverId, installationId, authSecret, holderName);
+    void store.unlock(serverId, hostId, authSecret, holderName);
   }
 </script>
 

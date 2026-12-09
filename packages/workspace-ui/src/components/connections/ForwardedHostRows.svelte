@@ -25,13 +25,13 @@
   let confirmingRemoveId = $state<string | null>(null);
   let stopRemote = $state(true);
 
-  function askRemove(installationId: string) {
-    confirmingRemoveId = installationId;
+  function askRemove(hostId: string) {
+    confirmingRemoveId = hostId;
     stopRemote = true;
   }
 
-  async function confirmRemove(installationId: string, startedBySolus: boolean) {
-    if (await store.remove(serverId, installationId, startedBySolus && stopRemote)) confirmingRemoveId = null;
+  async function confirmRemove(hostId: string, startedBySolus: boolean) {
+    if (await store.remove(serverId, hostId, startedBySolus && stopRemote)) confirmingRemoveId = null;
   }
 </script>
 
@@ -50,11 +50,11 @@
     {/snippet}
   </SettingsRow>
 
-  {#each forwarded as host (host.installationId)}
+  {#each forwarded as host (host.hostId)}
     {@const status = forwardedRowStatus(host)}
     {@const reachNote = forwardedReachNote(viewerHoldsForward, holderName)}
-    {@const isBusy = store.busyInstallationId === host.installationId}
-    {@const actionError = store.errorByInstallation.get(host.installationId)}
+    {@const isBusy = store.busyHostId === host.hostId}
+    {@const actionError = store.errorByHost.get(host.hostId)}
     <div class="flex flex-col gap-2 px-4 py-3">
       <div class="flex items-center gap-3">
         <div class="min-w-0 flex-1">
@@ -72,13 +72,13 @@
             {status.text}
           </p>
         </div>
-        {#if confirmingRemoveId !== host.installationId}
+        {#if confirmingRemoveId !== host.hostId}
           <Button
             variant="destructive"
             size="sm"
             class="shrink-0 pointer-coarse:min-h-11"
-            disabled={!!store.busyInstallationId}
-            onclick={() => askRemove(host.installationId)}
+            disabled={!!store.busyHostId}
+            onclick={() => askRemove(host.hostId)}
           >
             Remove
           </Button>
@@ -86,10 +86,10 @@
       </div>
 
       {#if host.state === "needs-auth"}
-        <ForwardedHostUnlock {serverId} installationId={host.installationId} sshTarget={host.sshTarget} {holderName} />
+        <ForwardedHostUnlock {serverId} hostId={host.hostId} sshTarget={host.sshTarget} {holderName} />
       {/if}
 
-      {#if confirmingRemoveId === host.installationId}
+      {#if confirmingRemoveId === host.hostId}
         <div class="flex flex-wrap items-center justify-end gap-2">
           {#if host.startedBySolus}
             <label class="mr-auto flex items-center gap-2 text-chrome-dense text-(--solus-text-secondary)">
@@ -103,7 +103,7 @@
             size="sm"
             class="pointer-coarse:min-h-11"
             disabled={isBusy}
-            onclick={() => void confirmRemove(host.installationId, host.startedBySolus)}
+            onclick={() => void confirmRemove(host.hostId, host.startedBySolus)}
           >
             {isBusy ? "Removing…" : "Remove"}
           </Button>

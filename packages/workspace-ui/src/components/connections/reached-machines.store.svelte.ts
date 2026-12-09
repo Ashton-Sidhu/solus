@@ -51,7 +51,7 @@ class ReachedMachinesStore {
   async forget(a: ReachHost, b: ReachHost, isOwner: (serverId: string) => boolean): Promise<void> {
     const sides = [[a, b], [b, a]].filter(([here]) => isOwner(here!.serverId))
     try {
-      await Promise.all(sides.map(([here, there]) => serverConnections.apiFor(here!.serverId).hostIntroductionForget({ installationId: there!.installationId })))
+      await Promise.all(sides.map(([here, there]) => serverConnections.apiFor(here!.serverId).hostIntroductionForget({ hostId: there!.hostId })))
     } finally {
       await Promise.all([this.loadIntroductions(a.serverId), this.loadIntroductions(b.serverId)])
     }
@@ -74,12 +74,12 @@ class ReachedMachinesStore {
 
 export interface ReachHost {
   serverId: string
-  installationId: string
+  hostId: string
   label: string
 }
 
 function chosenHost(host: ReachHost): ChosenIntroducerHost {
-  return { installationId: host.installationId, label: host.label, api: serverConnections.apiFor(host.serverId) }
+  return { hostId: host.hostId, label: host.label, api: serverConnections.apiFor(host.serverId) }
 }
 
 export const reachedMachinesStore = new ReachedMachinesStore()

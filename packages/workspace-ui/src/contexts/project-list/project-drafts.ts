@@ -28,8 +28,8 @@ export function scannedRepositoryKey(scan: Pick<CodebaseFolderScan, 'path' | 'st
   return scan.members.find((member) => !member.discovered && member.repositoryKey)?.repositoryKey ?? null
 }
 
-export function scannedRoot(installationId: string, scan: Pick<CodebaseFolderScan, 'path' | 'state' | 'members'>): CodebaseRoot {
-  const root = rootFor(installationId, scan)
+export function scannedRoot(hostId: string, scan: Pick<CodebaseFolderScan, 'path' | 'state' | 'members'>): CodebaseRoot {
+  const root = rootFor(hostId, scan)
   const repositoryKey = scannedRepositoryKey(scan)
   return repositoryKey ? { ...root, repositoryKey } : root
 }

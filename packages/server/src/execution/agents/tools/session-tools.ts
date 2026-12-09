@@ -590,7 +590,7 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const provider = recipient.meta?.provider ?? sessionOrchestration.readExchange?.(sender, sent.exchangeId)?.provider ?? deps.ctx!.agentProvider
   return {
     ok: true,
-    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(reportsBack, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.host?.installationId })}${waitedBlock(sent.waited)}`,
+    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(reportsBack, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.host?.hostId })}${waitedBlock(sent.waited)}`,
   }
 }
 
@@ -708,7 +708,7 @@ async function sendRecipient(sessionId: string, deps: SessionToolDeps): Promise<
 function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   if (recipient.meta) return sessionLink(recipient.meta)
   const { host } = recipient
-  return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.installationId })} on ${host.label}`
+  return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.hostId })} on ${host.label}`
 }
 
 export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {

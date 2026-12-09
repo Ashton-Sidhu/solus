@@ -54,8 +54,8 @@ export function isPlacesLayoutChanged(layout: SidebarPlacesLayout): boolean {
 }
 
 
-export function appPinOf(serverId: string, appId: string, host: { id: string; installationId?: string } | null): SidebarAppPin {
-  return { host: host?.installationId || serverId, appId }
+export function appPinOf(serverId: string, appId: string, host: { id: string; hostId?: string } | null): SidebarAppPin {
+  return { host: host?.hostId || serverId, appId }
 }
 
 export function withAppMoved(pins: readonly SidebarAppPin[], pin: SidebarAppPin, target: SidebarAppPin): SidebarAppPin[] {

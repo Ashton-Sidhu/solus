@@ -81,7 +81,7 @@ const IDLE = { kind: 'idle' } as const
 
 export interface PresumedHost {
   readonly id: string
-  readonly installationId: string
+  readonly hostId: string
   readonly identityKey?: string
 }
 
@@ -180,7 +180,7 @@ export class ThreadDirectory {
     }).then(cached => {
       const currentHost = this.registry.host(hostId) ?? this.presumed.get(hostId)
       if (!cached || this.restores.get(hostId) !== pending || this.denied.has(hostId) ||
-          !currentHost || currentHost.installationId !== host.installationId ||
+          !currentHost || currentHost.hostId !== host.hostId ||
           (host.identityKey && currentHost.identityKey !== host.identityKey)) return
       const current = this.stateOf(hostId)
       if (current.kind === 'loaded' || (current.kind !== 'idle' && current.previous)) return
@@ -202,7 +202,7 @@ export class ThreadDirectory {
     const dropped: string[] = []
     for (const [hostId, presumed] of this.presumed) {
       const host = this.registry.host(hostId)
-      if (host && host.installationId === presumed.installationId &&
+      if (host && host.hostId === presumed.hostId &&
           (!presumed.identityKey || !host.identityKey || host.identityKey === presumed.identityKey)) this.presumed.delete(hostId)
       else if (host || listsAnswered) {
         this.forgetHost(hostId)

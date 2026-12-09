@@ -49,10 +49,10 @@ export class CodebaseRootRefused extends Error {
   }
 }
 
-export type RootPlace = Pick<CodebaseRoot, 'installationId' | 'path'>
+export type RootPlace = Pick<CodebaseRoot, 'hostId' | 'path'>
 
 export function codebaseRootKey(root: RootPlace): string {
-  return hostKey(root.installationId, hostPathKey(root.path))
+  return hostKey(root.hostId, hostPathKey(root.path))
 }
 
 export function isSameRoot(a: RootPlace, b: RootPlace): boolean {
@@ -60,7 +60,7 @@ export function isSameRoot(a: RootPlace, b: RootPlace): boolean {
 }
 
 export function rootsOverlap(a: RootPlace, b: RootPlace): boolean {
-  return a.installationId === b.installationId && (isInsideHostPath(a.path, b.path) || isInsideHostPath(b.path, a.path))
+  return a.hostId === b.hostId && (isInsideHostPath(a.path, b.path) || isInsideHostPath(b.path, a.path))
 }
 
 export function rootRefusal(roots: readonly CodebaseRoot[], root: RootPlace): CodebaseRootRefusal | null {
@@ -99,8 +99,8 @@ export function isLiveCodebase(codebase: Codebase): boolean {
   return codebase.deletedAt === null && hasEnoughFolders(codebase)
 }
 
-export function rootFor(installationId: string, scan: Pick<CodebaseFolderScan, 'path' | 'state' | 'members'>): CodebaseRoot {
-  const root: CodebaseRoot = { installationId, path: scan.path, name: hostPathBaseName(scan.path) || scan.path }
+export function rootFor(hostId: string, scan: Pick<CodebaseFolderScan, 'path' | 'state' | 'members'>): CodebaseRoot {
+  const root: CodebaseRoot = { hostId, path: scan.path, name: hostPathBaseName(scan.path) || scan.path }
   return isContainerScan(scan) ? { ...root, container: true } : root
 }
 
@@ -108,7 +108,7 @@ export function isContainerRoot(codebases: readonly Codebase[], folder: RootPlac
   const key = hostPathKey(folder.path)
   return codebases.some((codebase) =>
     isLiveCodebase(codebase)
-    && codebase.roots.some((root) => root.container === true && root.installationId === folder.installationId && hostPathKey(root.path) === key))
+    && codebase.roots.some((root) => root.container === true && root.hostId === folder.hostId && hostPathKey(root.path) === key))
 }
 
 export function nextUpdatedAt(current: Codebase | undefined, now: number): number {
@@ -121,13 +121,13 @@ export function liveCodebases(copies: Iterable<Codebase>): Codebase[] {
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
-export function rootInstallationIds(codebase: Codebase): string[] {
-  return [...new Set(codebase.roots.map((root) => root.installationId))]
+export function rootHostIds(codebase: Codebase): string[] {
+  return [...new Set(codebase.roots.map((root) => root.hostId))]
 }
 
-export function hostRootsKey(codebase: Codebase, installationId: string): string {
+export function hostRootsKey(codebase: Codebase, hostId: string): string {
   return codebase.roots
-    .filter((root) => root.installationId === installationId)
+    .filter((root) => root.hostId === hostId)
     .map((root) => `${root.container ? 'container ' : ''}${hostPathKey(root.path)}`)
     .join('\n')
 }
@@ -135,7 +135,7 @@ export function hostRootsKey(codebase: Codebase, installationId: string): string
 export function codebasesHolding(codebases: readonly Codebase[], folder: RootPlace): Codebase[] {
   return codebases.filter((codebase) =>
     isLiveCodebase(codebase)
-    && codebase.roots.some((root) => root.installationId === folder.installationId && isInsideHostPath(root.path, folder.path)))
+    && codebase.roots.some((root) => root.hostId === folder.hostId && isInsideHostPath(root.path, folder.path)))
 }
 
 export function fitsWorktreeDefault(otherRepositories: number, workingIsRepository: boolean): boolean {

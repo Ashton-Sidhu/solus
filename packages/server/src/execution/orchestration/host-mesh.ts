@@ -12,7 +12,7 @@ export function hostMesh(deps: {
       const remote = deps.connect(target)
       if ('error' in remote) return []
       return [{
-        installationId: target.installationId,
+        hostId: target.hostId,
         label: target.label,
         api: {
           hostIntroductionsList: () => remote.call('its introductions', () => remote.api.hostIntroductionsList()),

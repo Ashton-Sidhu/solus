@@ -30,8 +30,8 @@ export class StartupTranscriptCoordinator {
       const snapshot = loadPersistedTabs()
       const tab = snapshot?.tabs.find((candidate) => candidate.tabId === snapshot.activeTabId)
       if (!tab?.agentSessionId || !tab.provider || tab.pendingFork || !checkoutPlace(tab)?.path) return
-      const serverId = tab.serverInstallationId
-        ? hostCatalog.hosts().find((server) => server.installationId === tab.serverInstallationId)?.id ?? runHost(tab)
+      const serverId = tab.serverHostId
+        ? hostCatalog.hosts().find((server) => server.hostId === tab.serverHostId)?.id ?? runHost(tab)
         : runHost(tab)
       if (tab.runnerNotHere || serverConnections.presenceOf(serverId) === 'gone') return
       const api = serverConnections.apiFor(serverId)

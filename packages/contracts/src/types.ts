@@ -273,7 +273,7 @@ export interface DiscoveredServer {
   host: string
   port: number
   name: string
-  installationId: string
+  hostId: string
   os?: HostOperatingSystem
   source: 'lan' | 'tailnet'
 }
@@ -2177,7 +2177,7 @@ export interface RemoteSshFallback {
 
 export type WorkspaceTargetLocation =
   | { kind: 'local' }
-  | { kind: 'remote'; installationId: string; os?: HostOperatingSystem; fallbackSshTarget?: RemoteSshFallback }
+  | { kind: 'remote'; hostId: string; os?: HostOperatingSystem; fallbackSshTarget?: RemoteSshFallback }
 
 export type WorkspaceTargetAction =
   | { kind: 'terminal'; cwd: string; sessionId?: string }

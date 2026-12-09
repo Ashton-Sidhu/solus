@@ -4,7 +4,7 @@ import type { ExecutionPreferences } from '@solus/contracts/settings'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
 import type { NormalizedEvent, PermissionMode, SessionCtx, SessionRecordUpsert, WatchSessionResult } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { ANY_ORGANIZATION, organizationForNew } from '../../admission/principal'
 import { codebasesFor, getCodebase } from '../../data/codebases/codebases'
 import { assertPathInScope } from '../../data/sessions/guest-path-scope'
@@ -165,13 +165,13 @@ export class SessionFolders implements SessionFolderGate {
   private async nameFormed(state: SessionFoldersState, codebase: Codebase, plainName: string, actor: Actor): Promise<void> {
     const { sessionId } = state
     try {
-      const installationId = getInstallationId()
+      const hostId = getHostId()
       const [projectRoot] = codebase.roots
       const preferences = state.preferences
       if (await resolveCodebaseNaming(projectRoot.path, preferences?.codebaseNaming) !== 'generated') return
       const folders = codebase.roots.map((root) => ({
         name: root.name || hostPathBaseName(root.path),
-        path: root.installationId === installationId ? root.path : undefined,
+        path: root.hostId === hostId ? root.path : undefined,
       }))
       const generated = await generateCodebaseName(this.rt, folders, projectRoot.path, (provider) => this.rt.seatForTurn(actor, provider), preferences, organizationForNew(actor.principal))
       const renamed = generated ? await renameFormed(codebase.id, plainName, generated, actor) : null
@@ -218,7 +218,7 @@ export class SessionFolders implements SessionFolderGate {
     if (!session.codebaseId || session.noCodebase) return []
     const codebase = await codebasesFor(actor).get(session.codebaseId)
     if (!codebase || codebase.deletedAt !== null) return []
-    const members = await membersOf(codebase, getInstallationId(), { includeGitFacts: false })
+    const members = await membersOf(codebase, getHostId(), { includeGitFacts: false })
     return members.filter((member) => member.state !== 'missing').map((member) => resolve(member.path))
   }
 
@@ -270,8 +270,8 @@ export class SessionFolders implements SessionFolderGate {
     const state = this.sessions.get(sessionId)
     if (!state?.place) return undefined
     const folders = (state.entries ?? []).filter((entry) => entry.folder.granted).map(({ folder }) => ({ name: folder.name, path: folder.path, state: folder.state }))
-    const installationId = getInstallationId()
-    const otherRoots = (state.codebase?.roots ?? []).filter((root) => root.installationId !== installationId)
+    const hostId = getHostId()
+    const otherRoots = (state.codebase?.roots ?? []).filter((root) => root.hostId !== hostId)
     if (folders.length === 0 && otherRoots.length === 0) return undefined
     const hosts = otherRoots.length ? readHostList() : []
     const { workingDirectory } = state.place
@@ -287,7 +287,7 @@ export class SessionFolders implements SessionFolderGate {
       otherHosts: otherRoots.map((root) => ({
         name: root.name || hostPathBaseName(root.path),
         path: root.path,
-        host: hosts.find((host) => host.installationId === root.installationId)?.label || root.installationId,
+        host: hosts.find((host) => host.hostId === root.hostId)?.label || root.hostId,
       })),
     }
   }
@@ -385,8 +385,8 @@ export class SessionFolders implements SessionFolderGate {
       return { addedToCodebase }
     }
     await this.attach(sessionId, folder, 'created', actor)
-    const installationId = getInstallationId()
-    const isRoot = state.codebase?.roots.some((root) => root.installationId === installationId && sameHostPath(root.path, folder)) ?? false
+    const hostId = getHostId()
+    const isRoot = state.codebase?.roots.some((root) => root.hostId === hostId && sameHostPath(root.path, folder)) ?? false
     return { addedToCodebase: addedToCodebase || isRoot }
   }
 
@@ -545,7 +545,7 @@ export class SessionFolders implements SessionFolderGate {
     state.place ??= this.storedPlaceOf(sessionId)
     const codebase = state.codebaseId ? await codebasesFor(actor).get(state.codebaseId) : null
     state.codebase = codebase && codebase.deletedAt === null ? codebase : null
-    const members = state.codebase ? await membersOf(state.codebase, getInstallationId(), { includeGitFacts: false }) : []
+    const members = state.codebase ? await membersOf(state.codebase, getHostId(), { includeGitFacts: false }) : []
 
     const workingDirectory = state.place ? await realPathOf(state.place.workingDirectory) : null
     const repositoryRoot = state.place?.repositoryRoot ? await realPathOf(state.place.repositoryRoot) : null

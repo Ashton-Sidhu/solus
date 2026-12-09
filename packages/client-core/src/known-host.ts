@@ -49,7 +49,7 @@ export interface KnownHost {
   label: string
   hasUserLabel?: boolean
   sessionToken: string
-  installationId: string
+  hostId: string
   os?: HostOperatingSystem
   lastConnected: number
   routes: HostRoute[]
@@ -84,28 +84,17 @@ export function pairedAddress(host: Pick<KnownHost, 'routes'>): string | null {
 
 export function serverFromSshAdd(result: Extract<SshAddResult, { status: 'session' | 'forwarded' }>, discoveredUrl: string | null, now = Date.now()): KnownHost {
   const added = result.status === 'session'
-    ? { installationId: result.installationId, label: result.label, os: result.os, identityKey: result.identityKey, routes: discoveredUrl ? mergeRoutes([], [routeForUrl(discoveredUrl)], 'pairing', now) : [] }
-    : { installationId: result.host.installationId, label: result.host.label, os: result.host.os, identityKey: result.host.identityKey, routes: mergeRoutes([], [result.host.route], 'ssh', now) }
+    ? { hostId: result.hostId, label: result.label, os: result.os, identityKey: result.identityKey, routes: discoveredUrl ? mergeRoutes([], [routeForUrl(discoveredUrl)], 'pairing', now) : [] }
+    : { hostId: result.host.hostId, label: result.host.label, os: result.host.os, identityKey: result.host.identityKey, routes: mergeRoutes([], [result.host.route], 'ssh', now) }
   const host: KnownHost = {
-    id: added.installationId,
+    id: added.hostId,
     label: added.label,
     routes: added.routes,
     sessionToken: result.sessionToken,
-    installationId: added.installationId,
+    hostId: added.hostId,
     identityKey: added.identityKey,
     lastConnected: now,
   }
   if (added.os) host.os = added.os
   return host
-}
-
-export type InstallationIdDecision = 'match' | 'mismatch'
-
-export function installationIdDecision(
-  storedInstallationId: string,
-  reportedInstallationId: string,
-  uplink?: KnownHostUplink,
-): InstallationIdDecision {
-  if (uplink?.kind === 'cloud') return 'match'
-  return storedInstallationId === reportedInstallationId ? 'match' : 'mismatch'
 }

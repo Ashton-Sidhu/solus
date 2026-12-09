@@ -209,7 +209,7 @@
             isWaitingForHost(host.readiness),
           )}
         {/each}
-        {#each nearby as nearbyHost (nearbyHost.server.installationId)}
+        {#each nearby as nearbyHost (nearbyHost.server.hostId)}
           {@render option(
             NearbyIcon,
             null,

@@ -32,16 +32,16 @@ export function NearbyHosts({
   }, []);
   useEffect(() => () => batch.stop(), [batch]);
   if (!solus.canScanNearby) return null;
-  const found = display.rows(state.hosts, (host) => host.installationId).filter(
+  const found = display.rows(state.hosts, (host) => host.hostId).filter(
     (host) =>
       !environments.some(
-        (env) => env.environmentId === host.installationId && env.connectionState === "connected",
+        (env) => env.environmentId === host.hostId && env.connectionState === "connected",
       ),
   );
-  const chosenCount = found.filter((host) => added.selected.has(host.installationId)).length;
-  const selectable = found.filter((host) => added.outcomes.get(host.installationId)?.state !== "added");
+  const chosenCount = found.filter((host) => added.selected.has(host.hostId)).length;
+  const selectable = found.filter((host) => added.outcomes.get(host.hostId)?.state !== "added");
   const isAllChosen =
-    selectable.length > 0 && selectable.every((host) => added.selected.has(host.installationId));
+    selectable.length > 0 && selectable.every((host) => added.selected.has(host.hostId));
   const add = () =>
     void batch.add(found, async (host, checkCode, signal) => {
       await solus.pairByApproval(
@@ -87,14 +87,14 @@ export function NearbyHosts({
       {added.checkCode ? <CheckCodePanel checkCode={added.checkCode} onStop={() => batch.stop()} /> : null}
       {found.map((host) => (
         <FoundHostRow
-          key={host.installationId}
+          key={host.hostId}
           host={host}
-          outcome={added.outcomes.get(host.installationId)}
+          outcome={added.outcomes.get(host.hostId)}
           isSelecting={isSelecting}
-          isChecked={added.selected.has(host.installationId)}
+          isChecked={added.selected.has(host.hostId)}
           isDisabled={disabled || state.scanning || added.isRunning}
-          onToggle={() => batch.toggle(host.installationId)}
-          onConnect={() => onSelect(nearbyUrl(host), host.installationId)}
+          onToggle={() => batch.toggle(host.hostId)}
+          onConnect={() => onSelect(nearbyUrl(host), host.hostId)}
         />
       ))}
       {isSelecting && found.length > 0 ? (

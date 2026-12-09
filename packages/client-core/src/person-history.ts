@@ -12,8 +12,8 @@ export function workHistoryKey(workId: string): string {
   return `work:${workId}`
 }
 
-export function appHistoryKey(installationId: string, appId: string): string {
-  return `app:${installationId}:${appId}`
+export function appHistoryKey(hostId: string, appId: string): string {
+  return `app:${hostId}:${appId}`
 }
 
 export interface PersonHistoryHome {

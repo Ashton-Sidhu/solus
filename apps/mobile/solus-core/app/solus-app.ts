@@ -45,7 +45,7 @@ import { NativeDevices } from '../features/devices/native-devices'
 import { NativeBrowser } from '../features/browser/native-browser'
 import { HostAccess } from '../features/settings/host-access'
 import { PairApprovals } from '../features/settings/pair-approvals'
-import { AppSignIns, hostForInstallation } from '../features/settings/app-sign-in'
+import { AppSignIns } from '../features/settings/app-sign-in'
 import { continuedKey } from '../features/conversation/lib/session-continuation'
 import { LiveActivityPreference } from '../features/live-activity/live-activity-preference'
 import { PersonalSettingsStore } from '../features/settings/personal-settings'
@@ -102,7 +102,7 @@ const LAST_SESSION_LIST_KEY = 'solus.mobile.lastSessionList'
 export const WARM_DELAY_MS = 400
 const lastSessionListSchema = z.object({
   scope: z.string(),
-  hosts: z.array(z.object({ id: z.string().min(1), installationId: z.string().min(1), identityKey: z.string().optional() })),
+  hosts: z.array(z.object({ id: z.string().min(1), hostId: z.string().min(1), identityKey: z.string().optional() })),
 })
 const HOST_READ_WAIT_MS = 4_000
 const draftKey = (hostId: string, conversationKey: string) => `solus.mobile.draft.${hostId}/${conversationKey}`
@@ -307,9 +307,6 @@ export class SolusApp {
     this.threadList = new ThreadListState(
       (hostId) => this.connections.connection(hostId),
       storage,
-      (runnerHostId) => this.hostIdForInstallation(runnerHostId)
-        ?? this.registry.hosts().find((host) => host.uplink?.hostId === runnerHostId)?.id
-        ?? runnerHostId,
       (hostId) => this.connections.state(hostId)?.readiness === 'ready',
     )
     this.connections.changes.subscribe(() => {
@@ -376,10 +373,7 @@ export class SolusApp {
       onChange: (listener) => this.connections.changes.subscribe(listener),
     })
     this.appSignIns = new AppSignIns({
-      hosts: () => this.registry.hosts().map((host) => {
-        const connection = this.connections.state(host.id)?.readiness === 'ready' ? this.connections.connection(host.id) : null
-        return { hostId: host.id, installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId }
-      }),
+      hosts: () => this.registry.hosts().map((host) => host.id),
       hostsSettled: () => this.registry.listState() !== 'loading' && this.registry.directoryState() !== 'loading',
       onHostsChange: (listener) => this.registry.changes.subscribe(listener),
       connectionFor: (hostId) => this.connections.connection(hostId),
@@ -393,7 +387,6 @@ export class SolusApp {
         const connection = state?.readiness === 'ready' && this.connections.may(host.id, 'host.use') ? this.connections.connection(host.id) : null
         return {
           hostId: host.id,
-          installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId,
           label: this.connections.nameOf(host.id) ?? host.id,
           connection,
           generation: state?.sessionGeneration ?? 0,
@@ -526,7 +519,7 @@ export class SolusApp {
     if (!this.accountRead) return
     const value = JSON.stringify({
       scope: this.sessionCache.scope(),
-      hosts: this.registry.hosts().map(({ id, installationId, identityKey }) => ({ id, installationId, ...(identityKey && { identityKey }) })),
+      hosts: this.registry.hosts().map(({ id, hostId, identityKey }) => ({ id, hostId, ...(identityKey && { identityKey }) })),
     })
     if (value === this.lastSessionList) return
     this.lastSessionList = value
@@ -575,7 +568,7 @@ export class SolusApp {
     ])
     const found = mergeDiscovered(own, fromHosts)
     this.registry.applyNearby(found)
-    return found.filter((server) => !this.registry.host(server.installationId)?.sessionToken)
+    return found.filter((server) => !this.registry.host(server.hostId)?.sessionToken)
   }
 
   preview(url: string): Promise<PreviewResult> {
@@ -721,18 +714,15 @@ export class SolusApp {
     return moved
   }
 
-  hostIdForInstallation(installationId: string): string | null {
-    return hostForInstallation(this.registry.hosts().map((host) => {
-      const connection = this.connections.state(host.id)?.readiness === 'ready' ? this.connections.connection(host.id) : null
-      return { hostId: host.id, installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId }
-    }), installationId)
+  knownHostId(hostId: string): string | null {
+    return this.registry.host(hostId) ? hostId : null
   }
 
   followContinuation(store: ConversationStore): ConversationStore | null {
     const { continuation, run } = store.controller
     const key = continuedKey(run.sessionId, continuation)
     if (!key || !continuation || this.followedContinuations.has(key)) return null
-    const hostId = this.hostIdForInstallation(continuation.targetHostId)
+    const hostId = this.knownHostId(continuation.targetHostId)
     const moved = hostId ? this.moveConversation(store, hostId) : null
     if (moved) this.followedContinuations.add(key)
     return moved

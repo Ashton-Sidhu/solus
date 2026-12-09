@@ -41,8 +41,8 @@ export function searchWithoutAppSignIn(search: string): string {
 
 export const UNKNOWN_HOST_TEXT = 'This sign-in is for a host this device is not connected to.'
 
-export function serverIdForAppSignIn(hostId: string, servers: readonly { id: string; installationId?: string }[]): string | null {
-  return servers.find((server) => server.id === hostId || server.installationId === hostId)?.id ?? null
+export function serverIdForAppSignIn(hostId: string, servers: readonly { id: string; hostId?: string }[]): string | null {
+  return servers.find((server) => server.id === hostId || server.hostId === hostId)?.id ?? null
 }
 
 export function appSignInPlaceText(request: Pick<AppSignInRequest, 'redirectPlace' | 'onThisComputer'>): string {

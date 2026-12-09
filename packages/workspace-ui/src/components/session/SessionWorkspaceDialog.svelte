@@ -34,7 +34,7 @@
   const destinations = $derived(workspaceState && !target.recovery && !target.scratch
     ? workspaceDestinations(
       projectListStore.items,
-      codebasesStore.hosts.find((entry) => entry.serverId === target.serverId)?.installationId ?? undefined,
+      codebasesStore.hosts.find((entry) => entry.serverId === target.serverId)?.hostId ?? undefined,
       projectsStore.projectsFor(target.serverId),
       workspaceState.cwd,
     ) : []);

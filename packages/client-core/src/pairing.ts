@@ -11,7 +11,7 @@ const tolerantOs = z.enum(['macos', 'windows', 'linux']).optional().catch(undefi
 const serverErrorSchema = z.object({ error: tolerantString }).catch({})
 const pairResponseSchema = z.object({
   sessionToken: tolerantString,
-  installationId: tolerantString,
+  hostId: tolerantString,
   os: tolerantOs,
   identityKey: hostIdentityKeySchema.optional().catch(undefined),
 }).catch({})
@@ -35,7 +35,7 @@ export interface PairServerInput {
 export interface PairServerResult {
   server: KnownHost
   sessionToken: string
-  installationId: string
+  hostId: string
 }
 
 export async function withPairingTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -143,23 +143,23 @@ export async function pairServer(input: PairServerInput): Promise<PairServerResu
 
 function pairedServer(url: string, body: z.infer<typeof pairResponseSchema>, input: Pick<PairServerInput, 'serverLabel' | 'reportedName' | 'onTailnet'>): PairServerResult {
   if (!body.sessionToken) throw new Error('Pair response did not include a session token')
-  if (!body.installationId) throw new Error('Pair response did not include an installation id')
+  if (!body.hostId) throw new Error('Pair response did not include a host id')
 
   const userLabel = input.serverLabel?.trim() ?? ''
   const server: KnownHost = {
-    id: body.installationId,
+    id: body.hostId,
     label: userLabel || input.reportedName || urlHost(url),
     hasUserLabel: !!userLabel,
     routes: mergeRoutes([], [routeForUrl(url, input.onTailnet)], 'pairing', Date.now()),
     sessionToken: body.sessionToken,
-    installationId: body.installationId,
+    hostId: body.hostId,
     os: body.os,
     identityKey: body.identityKey,
     lastConnected: Date.now(),
   }
   if (url.startsWith('https:')) server.tokenPairedOverHttps = true
 
-  return { server, sessionToken: body.sessionToken, installationId: body.installationId }
+  return { server, sessionToken: body.sessionToken, hostId: body.hostId }
 }
 
 export type RequestPairApprovalResult =

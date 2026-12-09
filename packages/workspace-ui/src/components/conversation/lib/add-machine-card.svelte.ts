@@ -38,7 +38,7 @@ export interface AddMachineCardDeps {
 
 export type AddMachineCardPhase = 'choose' | 'sending' | 'added' | 'closed'
 
-type Added = { installationId: string; label: string; attempt: CardAttempt }
+type Added = { hostId: string; label: string; attempt: CardAttempt }
 
 export interface KeyPermissionsIssue {
   identityFile: string
@@ -250,8 +250,8 @@ export class AddMachineCardState {
       if (!added) return
       this.addedLabel = added.label
       this.phase = 'added'
-      this.deps.noticeAdded(added.label, added.installationId)
-      await this.deps.answer(addMachineOutcomeAnswers({ status: 'added', installationId: added.installationId, way: outcomeWay(added.attempt) }))
+      this.deps.noticeAdded(added.label, added.hostId)
+      await this.deps.answer(addMachineOutcomeAnswers({ status: 'added', hostId: added.hostId, way: outcomeWay(added.attempt) }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const unreachable = build.attempt.way === 'ssh' && selected?.url ? sshUnreachableReason(message) : null
@@ -313,7 +313,7 @@ export class AddMachineCardState {
           return this.#joinWithoutCode({ way: 'network', url: attempt.url })
         }
         const listing = await this.deps.pair({ url: attempt.url, code })
-        return { installationId: listing.installationId, label: listing.label, attempt }
+        return { hostId: listing.hostId, label: listing.label, attempt }
       }
       case 'network':
         return this.#joinWithoutCode(attempt)
@@ -368,7 +368,7 @@ export class AddMachineCardState {
     if (this.#sent) this.#sent.way = outcomeWay(attempt)
     if (checkCode) this.approval = { checkCode, expiresAt: Date.now() + PAIR_APPROVAL_TTL_MS }
     const listing = await this.deps.pair(pairRequest(attempt, checkCode))
-    return { installationId: listing.installationId, label: listing.label, attempt }
+    return { hostId: listing.hostId, label: listing.label, attempt }
   }
 
   async #addOverSsh(attempt: Extract<CardAttempt, { way: 'ssh' }>): Promise<Added | null> {
@@ -395,7 +395,7 @@ export class AddMachineCardState {
       }
       if (outcome.kind === 'failed') throw new Error(outcome.message)
       await this.deps.afterSshAdd(result)
-      return { installationId: outcome.installationId, label: outcome.label, attempt }
+      return { hostId: outcome.hostId, label: outcome.label, attempt }
     } finally {
       stop()
     }

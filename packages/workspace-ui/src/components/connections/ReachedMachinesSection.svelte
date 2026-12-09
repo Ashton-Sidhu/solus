@@ -28,7 +28,7 @@
   {:else if !machines.length}
     <p class="px-4 py-6 text-center text-chrome-dense text-(--solus-text-tertiary)">It reaches no other machine yet. Add a machine, and your machines reach it too.</p>
   {:else}
-    {#each page.rows as machine (machine.installationId)}
+    {#each page.rows as machine (machine.hostId)}
       <div class="flex items-center gap-3 px-4 py-2.5">
         <MonitorIcon size={16} class="shrink-0 text-foreground" />
         <div class="min-w-0 flex-1">

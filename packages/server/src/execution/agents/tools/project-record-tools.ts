@@ -47,7 +47,7 @@ function projectRow(catalog: ProjectCatalog, project: CatalogProject): ProjectRo
     id: project.id,
     name: project.name,
     folders: folderNames(project),
-    onThisHost: hereText(project, catalog.installationId),
+    onThisHost: hereText(project, catalog.hostId),
     ...sharingOf(project, catalog.teams),
     inYourPicker: isOnYourHosts(project) || catalog.pinnedIds.includes(project.id),
   }
@@ -109,10 +109,10 @@ interface FolderView {
 }
 
 async function folderViews(call: PersonCall, catalog: ProjectCatalog, project: CatalogProject): Promise<FolderView[]> {
-  const roots: CodebaseRoot[] = project.folder ? rootsHere(project, catalog.installationId) : project.codebase?.roots ?? []
+  const roots: CodebaseRoot[] = project.folder ? rootsHere(project, catalog.hostId) : project.codebase?.roots ?? []
   return Promise.all(roots.map(async (root) => {
-    const isHere = root.installationId === catalog.installationId
-    const view: FolderView = { path: root.path, host: isHere ? 'this host' : root.installationId, repository: root.repositoryKey ?? null }
+    const isHere = root.hostId === catalog.hostId
+    const view: FolderView = { path: root.path, host: isHere ? 'this host' : root.hostId, repository: root.repositoryKey ?? null }
     if (root.container) view.container = true
     if (isHere) view.settings = await call('projectConfigLoad', root.path).catch(() => null) ?? { version: 1 }
     return view
@@ -130,8 +130,8 @@ export const readProjectAgentTool: AgentTool<typeof readFields> = {
   execute: (input, context) => asPerson('read_project', context, async (call) => {
     const catalog = await readCatalog(call, context)
     const project = await projectNamed(catalog, input.project, context)
-    const rootKeysHere = rootsHere(project, catalog.installationId).flatMap((root) => root.repositoryKey ?? [])
-    const hasRootHere = rootsHere(project, catalog.installationId).length > 0
+    const rootKeysHere = rootsHere(project, catalog.hostId).flatMap((root) => root.repositoryKey ?? [])
+    const hasRootHere = rootsHere(project, catalog.hostId).length > 0
     const members = project.codebase && hasRootHere ? (await call('codebaseMembers', project.codebase.id).catch(() => null))?.members ?? [] : []
     return { ok: true, format: 'json', text: JSON.stringify({
       ...projectRow(catalog, project),

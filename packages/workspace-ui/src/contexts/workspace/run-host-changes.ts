@@ -44,8 +44,8 @@ const registryDeps: RunHostDeps = {
   prepare: (serverId, request) => serverConnections.apiFor(serverId).sessionPrepare(request),
   hostRef: (serverId) => {
     const host = serversStore.hostFor(serverId)
-    return serverConnections.factsFor(serverId).value('serverInfo')?.installationId
-      ?? (host && 'installationId' in host ? host.installationId : undefined)
+    return serverConnections.factsFor(serverId).value('serverInfo')?.hostId
+      ?? (host && 'hostId' in host ? host.hostId : undefined)
       ?? serverId
   },
   repoKeyOf: (location) => {

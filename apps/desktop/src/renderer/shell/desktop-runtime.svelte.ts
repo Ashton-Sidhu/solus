@@ -63,7 +63,7 @@ import {
 } from "@solus/workspace-ui/lib/dictation.svelte";
 
 import {
-  identifyInstallation,
+  identifyHost,
   initAnalytics,
   registerSuperProps,
   setAnalyticsBlockedByPolicy,
@@ -106,10 +106,10 @@ export function installDesktopRuntime(core: DesktopAppCore) {
 
   $effect(() => {
     if (!analyticsStarted) return;
-    const installationId = serversStore.activeTarget?.installationId;
+    const hostId = serversStore.activeTarget?.hostId;
     const appVersion = hosts.get(serversStore.activeServerId)?.capabilityRecord?.version;
-    if (!installationId || !appVersion) return;
-    identifyInstallation(installationId);
+    if (!hostId || !appVersion) return;
+    identifyHost(hostId);
     registerSuperProps({ app_version: appVersion });
   });
 
@@ -254,8 +254,8 @@ export function installDesktopRuntime(core: DesktopAppCore) {
             label: host?.label ?? "this host",
             isPrimary: serverConnections.defaultServerId() === serverId,
           };
-        if (host && "installationId" in host && host.installationId) {
-          display.installationId = host.installationId;
+        if (host && "hostId" in host && host.hostId) {
+          display.hostId = host.hostId;
         }
         return display;
       },

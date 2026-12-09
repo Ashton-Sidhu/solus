@@ -156,7 +156,7 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
 ## 4. Contract
 
 In `packages/contracts/src/session-continuation.ts`. Hosts are named by
-installation id, as `sourceHostId` is now. Workers do not change these shapes
+host id, as `sourceHostId` is now. Workers do not change these shapes
 without the plan.
 
 ```ts
@@ -172,7 +172,7 @@ export type SessionContinuation =
   | { state: 'failed'; targetHostId: string; targetLabel: string; reason: SessionContinuationFailure; message: string }
 
 export interface SessionContinuationTarget {
-  hostId: string                  // installation id
+  hostId: string                  // host id
   label: string
   os: 'macos' | 'windows' | 'linux' | null
   /** Null when the host can take the session; else why not, in words. */

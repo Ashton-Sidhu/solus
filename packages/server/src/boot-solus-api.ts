@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { DEFAULT_SERVER_PORT } from '@solus/contracts/types'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import { type HostRoute } from '@solus/contracts/host-routes'
-import { getInstallationId } from './admission/auth'
+import { getHostId } from './admission/auth'
 import { AccessTokenVerifier } from './admission/access-tokens'
 import { applyApiMode, apiModeConfig } from './host/api-mode'
 import { solusApiSettings } from './host/solus-api-settings'
@@ -79,7 +79,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     gitHelper: () => null,
     now: Date.now,
   }))
-  const settings = solusApiSettings(true, getInstallationId())
+  const settings = solusApiSettings(true, getHostId())
   const tokens = new AccessTokenVerifier({ ...apiModeConfig(), audience: SOLUS_API_AUDIENCE })
   const db = getDatabase({ migrate: !options.existingDatabase })
   try {

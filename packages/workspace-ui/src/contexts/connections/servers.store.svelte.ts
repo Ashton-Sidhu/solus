@@ -62,7 +62,7 @@ export interface ServerItem {
   id: string
   label: string
   url: string
-  installationId?: string
+  hostId?: string
   os?: HostOperatingSystem
   local: boolean
   readiness: HostReadiness
@@ -178,7 +178,7 @@ class ServersStore {
             id: server.id,
             label: hosts.get(server.id).name ?? server.label,
             url: server.routes[0]?.url ?? '',
-            installationId: server.installationId,
+            hostId: server.hostId,
             os: this.localOs,
             local: true,
             readiness: this.readinessFor(server.id).readiness,
@@ -188,7 +188,7 @@ class ServersStore {
             id: server.id,
             label: hosts.get(server.id).name ?? server.label,
             url: preferredRouteUrl(server),
-            installationId: server.installationId,
+            hostId: server.hostId,
             os: server.os,
             local: false,
             readiness: this.readinessFor(server.id).readiness,
@@ -273,11 +273,11 @@ class ServersStore {
   }
 
   get nearbyHosts(): NearbyHost[] {
-    const registeredInstallationIds = new Set(
-      this.servers.flatMap((server) => server.installationId ? [server.installationId] : []),
+    const registeredHostIds = new Set(
+      this.servers.flatMap((server) => server.hostId ? [server.hostId] : []),
     )
     return [...this.nearby.values()]
-      .filter((host) => !registeredInstallationIds.has(host.server.installationId))
+      .filter((host) => !registeredHostIds.has(host.server.hostId))
       .sort(compareNearbyHosts)
   }
 
@@ -524,7 +524,7 @@ class ServersStore {
   }
 
   async savePairedServer(server: KnownHost, fromHostId: string | null = null): Promise<KnownHost> {
-    if (server.installationId) this.nearby.delete(server.installationId)
+    if (server.hostId) this.nearby.delete(server.hostId)
     const { host, listError } = await hostCatalog.pair(server)
     settingsSyncStore.hostAdded(host.id, fromHostId)
     this.justPairedServerId = host.id
@@ -595,18 +595,18 @@ class ServersStore {
       const filtered = filterUnsavedDiscoveredServers({
         discovered,
         knownHosts: this.knownHosts,
-        selfInstallationId: this.local?.installationId
-          ?? this.activeServer?.installationId,
+        selfHostId: this.local?.hostId
+          ?? this.activeServer?.hostId,
       })
       const merged = mergeNearbyHosts(this.nearby, filtered, Date.now())
-      const mergedInstallationIds = new Set<string>()
+      const mergedHostIds = new Set<string>()
       for (const nearbyHost of merged) {
-        const installationId = nearbyHost.server.installationId
-        mergedInstallationIds.add(installationId)
-        this.nearby.set(installationId, nearbyHost)
+        const hostId = nearbyHost.server.hostId
+        mergedHostIds.add(hostId)
+        this.nearby.set(hostId, nearbyHost)
       }
-      for (const installationId of this.nearby.keys()) {
-        if (!mergedInstallationIds.has(installationId)) this.nearby.delete(installationId)
+      for (const hostId of this.nearby.keys()) {
+        if (!mergedHostIds.has(hostId)) this.nearby.delete(hostId)
       }
       this.lastDiscoveryScanAt = Date.now()
       return { newServers: merged.length }
@@ -627,7 +627,7 @@ class ServersStore {
   private async forgetHostConnections(serverId: string): Promise<boolean> {
     const server = this.knownHosts.find((candidate) => candidate.id === serverId)
     try {
-      await serverConnections.forgetHost(server?.installationId ?? serverId, server?.routes ?? [])
+      await serverConnections.forgetHost(server?.hostId ?? serverId, server?.routes ?? [])
       return true
     } catch (error) {
       toasts.error(error instanceof Error ? error.message : String(error))

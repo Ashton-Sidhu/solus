@@ -139,7 +139,7 @@ export interface AttentionNotificationPayload {
   sessionId: string
   kind: AttentionKind
   entryKey: string
-  installationId?: string
+  hostId?: string
 }
 
 export interface ClientNotificationRequest extends AttentionNotificationPayload {
@@ -184,7 +184,7 @@ export function attentionNotificationDedupKey(
 
 export function payloadForAttentionEntry(
   entry: AttentionEntry,
-  options: { installationId?: string; hostLabel?: string } = {},
+  options: { hostId?: string; hostLabel?: string } = {},
 ): AttentionNotificationPayload {
   const summary = entry.summary || 'A Solus session needs attention.'
   const payload: AttentionNotificationPayload = {
@@ -194,7 +194,7 @@ export function payloadForAttentionEntry(
     kind: entry.kind,
     entryKey: attentionEntryKey(entry),
   }
-  if (options.installationId) payload.installationId = options.installationId
+  if (options.hostId) payload.hostId = options.hostId
   return payload
 }
 

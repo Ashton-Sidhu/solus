@@ -212,7 +212,7 @@ export class SessionOrchestrator {
         reasoningEffort: order.reasoningEffort,
         dispatchedAt,
       }
-      if (targetHost) dispatched.serverId = targetHost.installationId
+      if (targetHost) dispatched.serverId = targetHost.hostId
       this.publish(exchange, dispatched)
     }
     return exchange
@@ -247,7 +247,7 @@ export class SessionOrchestrator {
       dispatchedAt, fingerprint, parentExchangeIds,
     })
     const waited = message.waitMs && message.waitMs > 0 ? this.waitOn(exchange, message.waitMs) : undefined
-    this.publish(exchange, promptedUpdate(exchange, meta, message, remoteHost?.installationId))
+    this.publish(exchange, promptedUpdate(exchange, meta, message, remoteHost?.hostId))
     try {
       const result = await this.hostOn(remoteHost).prompt(exchange, message)
       this.ledger.update(exchange, (draft) => { draft.disposition = result.disposition })

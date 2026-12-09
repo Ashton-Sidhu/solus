@@ -149,7 +149,7 @@ Usage:
                      Adds a machine this host reaches over SSH; the key path is on this host
   solus host name [NAME | --reset] [--data-dir PATH]
   solus host list [--json] [--data-dir PATH]
-  solus host remove <installation-id> [--data-dir PATH]
+  solus host remove <host-id> [--data-dir PATH]
   solus host approvals [--json] [--data-dir PATH]
   solus host approve <check-code> [--data-dir PATH]
   solus host deny <check-code> [--data-dir PATH]
@@ -310,8 +310,8 @@ async function pairLines(paths: RuntimePaths, opts: PairOptions): Promise<string
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         const probe = await fetch(`${serveUrl}/health`, { signal: AbortSignal.timeout(2500) })
-        const health = await probe.json() as { installationId?: string }
-        if (probe.ok && health.installationId === body.installationId) { ready = true; break }
+        const health = await probe.json() as { hostId?: string }
+        if (probe.ok && health.hostId === body.hostId) { ready = true; break }
       } catch {  }
       if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 1000))
     }

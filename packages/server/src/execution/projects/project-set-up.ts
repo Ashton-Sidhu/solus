@@ -5,7 +5,7 @@ import { hostPathKey } from '@solus/contracts/host-path'
 import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, ProjectSetUpRow } from '@solus/contracts/shared-projects'
 import { ulid } from '@solus/contracts/ulid'
 import type { Actor } from '../../admission/actor'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { sharedProjectCopy } from '../../data/shared-projects/copies'
 import { assertPathInScope } from '../../data/sessions/guest-path-scope'
@@ -55,9 +55,9 @@ function localRepositories(codebase: Codebase): ProjectRepository[] {
   return [...byKey.values()]
 }
 
-async function withKnownKeys(roots: readonly CodebaseRoot[], installationId: string): Promise<CodebaseRoot[]> {
+async function withKnownKeys(roots: readonly CodebaseRoot[], hostId: string): Promise<CodebaseRoot[]> {
   return Promise.all(roots.map(async (root) => {
-    if (root.repositoryKey || root.container || root.installationId !== installationId) return root
+    if (root.repositoryKey || root.container || root.hostId !== hostId) return root
     const repositoryKey = await repositoryKeyAt(root.path)
     return repositoryKey ? { ...root, repositoryKey } : root
   }))
@@ -114,16 +114,16 @@ export function setUpProject(request: ProjectSetUpRequest, caller: ProjectSetUpC
 class ProjectRoots {
   readonly rows: ProjectSetUpRow[] = []
 
-  constructor(readonly roots: CodebaseRoot[], private readonly installationId: string, private readonly codebases: readonly Codebase[], private readonly codebaseId: string) {}
+  constructor(readonly roots: CodebaseRoot[], private readonly hostId: string, private readonly codebases: readonly Codebase[], private readonly codebaseId: string) {}
 
   heldElsewhere(path: string): string | null {
-    const root = { installationId: this.installationId, path }
+    const root = { hostId: this.hostId, path }
     const holder = rootHeldElsewhere(this.codebases, this.codebaseId, root)
     return holder ? heldElsewhereText(root, holder) : null
   }
 
   here(repositoryKey: string): CodebaseRoot | undefined {
-    return this.roots.find((root) => root.installationId === this.installationId && root.repositoryKey && keyOf(root.repositoryKey) === repositoryKey)
+    return this.roots.find((root) => root.hostId === this.hostId && root.repositoryKey && keyOf(root.repositoryKey) === repositoryKey)
   }
 
   drop(root: CodebaseRoot): void {
@@ -136,12 +136,12 @@ class ProjectRoots {
 
   place(repository: ProjectRepository, path: string, state: 'done' | 'skipped'): void {
     const repositoryKey = keyOf(repository.repositoryKey)
-    const root: CodebaseRoot = { installationId: this.installationId, path, name: repository.name, repositoryKey }
+    const root: CodebaseRoot = { hostId: this.hostId, path, name: repository.name, repositoryKey }
     const refusal = rootRefusal(this.roots, root)
     if (refusal === 'limit') return this.row(repository, 'warning', path, 'The project has too many folders. Remove a folder, then set up again.')
     if (refusal === 'nested') return this.row(repository, 'skipped', path, ON_THIS_COMPUTER)
     if (refusal === 'duplicate') {
-      const index = this.roots.findIndex((existing) => existing.installationId === this.installationId && hostPathKey(existing.path) === hostPathKey(path))
+      const index = this.roots.findIndex((existing) => existing.hostId === this.hostId && hostPathKey(existing.path) === hostPathKey(path))
       this.roots[index] = { ...this.roots[index]!, repositoryKey }
     } else {
       this.roots.push(root)
@@ -191,7 +191,7 @@ async function setUpRepository(repository: ProjectRepository, setUp: RepositoryS
   try {
     const path = resolve(resolveHomePath(await setUp.deps.prepareCheckout(
       { cloneUrl: `https://${repository.repositoryKey}.git` },
-      { principal: caller.actor.principal, deviceId: caller.deviceId ?? getInstallationId() },
+      { principal: caller.actor.principal, deviceId: caller.deviceId ?? getHostId() },
       { signal: setUp.signal, onOutput: () => {} },
       'repository',
     )))
@@ -208,17 +208,17 @@ async function setUpRepository(repository: ProjectRepository, setUp: RepositoryS
 
 async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, deps: ProjectSetUpDeps): Promise<ProjectSetUpResult> {
   const { actor } = caller
-  const installationId = getInstallationId()
+  const hostId = getHostId()
   const codebases = await codebasesFor(actor).list()
   const { stored, base, repositories: sharedRepositories } = await projectToSetUp(request, codebases, actor)
-  const roots = new ProjectRoots(await withKnownKeys(base.roots, installationId), installationId, codebases, base.id)
+  const roots = new ProjectRoots(await withKnownKeys(base.roots, hostId), hostId, codebases, base.id)
   const signal = caller.signal ?? new AbortController().signal
   const finder = new CheckoutFinder(roots, deps.folderList)
   for (const repository of sharedRepositories ?? localRepositories({ ...base, roots: roots.roots })) {
     await setUpRepository(repository, { request, caller, deps, codebaseId: base.id, roots, finder, signal })
   }
   const codebase = await saved({ ...base, roots: roots.roots }, stored, actor)
-  const script = codebase ? await scriptOf(codebase, installationId, signal) : null
+  const script = codebase ? await scriptOf(codebase, hostId, signal) : null
   const { rows } = roots
   const count = (state: ProjectSetUpRow['state']) => rows.filter((row) => row.state === state).length
   log.info('project_set_up', {
@@ -234,14 +234,14 @@ async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, d
   return { codebaseId: base.id, rows, script }
 }
 
-async function scriptOf(codebase: Codebase, installationId: string, signal: AbortSignal): Promise<ProjectSetUpResult['script']> {
+async function scriptOf(codebase: Codebase, hostId: string, signal: AbortSignal): Promise<ProjectSetUpResult['script']> {
   if (!projectSetupScriptOf(codebase)) return null
-  const folder = codebase.roots.find((root) => root.installationId === installationId)?.path
+  const folder = codebase.roots.find((root) => root.hostId === hostId)?.path
   return folder ? runProjectSetupScript(codebase, folder, { signal }) : { state: 'skipped', output: '' }
 }
 
 function sameRoot(a: CodebaseRoot, b: CodebaseRoot | undefined): boolean {
-  return !!b && a.installationId === b.installationId && a.path === b.path && a.name === b.name && a.container === b.container && a.repositoryKey === b.repositoryKey
+  return !!b && a.hostId === b.hostId && a.path === b.path && a.name === b.name && a.container === b.container && a.repositoryKey === b.repositoryKey
 }
 
 async function saved(next: Codebase, stored: Codebase | null, actor: Actor): Promise<Codebase | null> {

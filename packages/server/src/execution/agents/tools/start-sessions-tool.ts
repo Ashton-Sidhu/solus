@@ -311,12 +311,12 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
     if ('error' in outcome) return `${item + 1}.${name} Not started: ${outcome.error}`
     const { provider } = runner
     const session = host
-      ? sessionLink({ provider, sessionId: outcome.sessionId, slug: null, cwd: '', serverId: host.installationId })
+      ? sessionLink({ provider, sessionId: outcome.sessionId, slug: null, cwd: '', serverId: host.hostId })
       : outcome.starting ? outcome.sessionId : sessionLink({ provider, sessionId: outcome.sessionId, slug: null, cwd: resolveHomePath(order.cwd) })
     const runs = `${order.independent ? 'Independent, ' : ''}${host ? `on ${host.label}, ` : ''}${provider}/${runner.modelId} (reasoning: ${runner.reasoningEffort}).${fallbackFrom ? ` ${fallbackNote(runner, fallbackFrom)}` : ''}`
     const startup = !outcome.starting ? ''
       : `${outcome.waited?.type === 'report' ? ' Provider startup ended.' : ' Startup continues in the background.'} read_session_exchange with exchange_id=${outcome.exchangeId} reads the startup state.`
-    const tag = formatExchangeTag({ messageId: outcome.exchangeId, sessionId: outcome.sessionId, provider, serverId: host?.installationId, item })
+    const tag = formatExchangeTag({ messageId: outcome.exchangeId, sessionId: outcome.sessionId, provider, serverId: host?.hostId, item })
     return `${item + 1}. Session ${session}${name}. ${runs}${startup}${outcomeNote(!readsItself && !order.independent, waitMs, outcome.waited)}${clientReadNote(readsItself, outcome.exchangeId, outcome.waited)}\n${tag}`
   })
   const waited = outcomes.map((outcome) => ('error' in outcome ? '' : waitedBlock(outcome.waited))).join('')

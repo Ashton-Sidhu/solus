@@ -34,13 +34,13 @@ import { resolveSshTarget } from '../../../remote-machines/ssh-targets'
 import { checkIdentityFile } from '../../../remote-machines/identity-file'
 import { answerToolQuestionWith } from '../../sessions/input-requests'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
+import { getHostId } from '../../../admission/auth'
 
 
 export interface CloudMachineToolsDeps {
   reads: Pick<AccountReads, 'fetch'>
   people: () => Array<{ userId: string; organizations: Array<{ organizationId: string }> }>
   owner: () => string | null
-  thisHost: () => { hostId: string | null; installationId: string }
   listing?: { timeoutMs: number; pollMs: number }
   ssh: Pick<SshClient, 'run' | 'resolvesToThisMachine'>
   accountOrigin: () => string | null
@@ -85,7 +85,6 @@ export async function cloudPerson(context: AgentToolContext): Promise<CloudPerso
   return personOf(organizationId === LOCAL_ORGANIZATION_ID ? null : organizationId)
 }
 
-export const thisHostId = (): string | null => deps?.thisHost().hostId ?? null
 
 export type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; text: string; body?: unknown }
 
@@ -195,14 +194,10 @@ export async function choiceOnCard(context: AgentToolContext, ask: CloudMachineA
   return answer.choice
 }
 
-export const isThisHost = (host: DirectoryHost): boolean => {
-  const self = deps?.thisHost()
-  return !!self && (host.hostId === self.hostId || host.installationId === self.installationId)
-}
+export const isThisHost = (host: DirectoryHost): boolean => host.hostId === getHostId()
 
 export const machineFacts = (host: DirectoryHost) => ({
   id: host.hostId,
-  installationId: host.installationId,
   name: host.label,
   organizationIds: host.organizationIds,
   madeBySolus: host.hasManagedCompute === true,
@@ -212,10 +207,7 @@ export const machineFacts = (host: DirectoryHost) => ({
 
 export const NOT_THIS_HOST = 'This is the host that runs this session. A host never changes, stops, restarts, updates, or deletes itself: it would end this turn. Do it from another host, or in Settings → Machines.'
 
-export const namesThisHost = (named: string): boolean => {
-  const self = deps?.thisHost()
-  return !!self && (named.trim() === self.hostId || named.trim() === self.installationId)
-}
+export const namesThisHost = (named: string): boolean => named.trim() === getHostId()
 
 async function namedHost(person: CloudPerson, named: string, rules: { kind?: DirectoryHost['kind']; mayBeThisHost: boolean }): Promise<{ host: DirectoryHost; directory: DirectoryResponse } | AgentToolResult> {
   const name = named.trim()
@@ -223,7 +215,7 @@ async function namedHost(person: CloudPerson, named: string, rules: { kind?: Dir
   const directory = await readDirectory(person)
   if (!directory.ok) return failed(directory.text)
   const lower = name.toLowerCase()
-  const matches = directory.value.hosts.filter((host) => (!rules.kind || host.kind === rules.kind) && (host.hostId === name || host.installationId === name || host.label.toLowerCase() === lower))
+  const matches = directory.value.hosts.filter((host) => (!rules.kind || host.kind === rules.kind) && (host.hostId === name || host.label.toLowerCase() === lower))
   const kind = rules.kind === 'cloud' ? 'cloud machine' : rules.kind === 'personal' ? 'personal host' : 'host'
   if (matches.length === 0) return failed(`No ${kind} is named "${name}". Call list_hosts to see the hosts.`)
   if (matches.length > 1) return failed(`Several hosts are named "${name}". Give the id from list_hosts.`)
@@ -244,7 +236,7 @@ export const NOT_MADE_BY_SOLUS = 'Solus Cloud does not run this host, so this do
 
 export const packagesField = z.array(z.string().max(128)).max(64).optional()
 export const setupScriptField = z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH).optional()
-export const hostField = z.string().min(1).max(200).describe('The host: its id, installation id, or exact name from list_hosts.')
+export const hostField = z.string().min(1).max(200).describe('The host: its id or exact name from list_hosts.')
 export const reasonField = z.string().min(1).max(300).describe('Why, in one sentence; a card shows it.')
 
 export function specProblem(packages: string[] | undefined, catalog: ManagedHostCatalog | undefined, size?: string): string | null {

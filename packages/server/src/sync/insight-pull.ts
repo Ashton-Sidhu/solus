@@ -3,6 +3,7 @@ import type { WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceInsightTree 
 import { insightIdentity } from '../data/insights/api-turns'
 import { newestPulledTurnStart, pulledTurnAwaitingTree, writePulledTree, writePulledTurns } from '../data/insights/pulled-turns'
 import { createLogger } from '../logger'
+import { getHostId } from '../admission/auth'
 
 const log = createLogger('main', 'insight-pull')
 
@@ -19,7 +20,6 @@ export interface InsightSource {
 
 export interface InsightPullDeps {
   userId: () => string | null
-  hostId: () => string | null
   organizations: () => string[]
   source: (userId: string, organizationId: string) => Promise<InsightSource>
   onChange?: (state: InsightPullState) => void
@@ -80,7 +80,6 @@ export class InsightPull {
 
   private async pullOrganization(userId: string, organizationId: string): Promise<void> {
     const api = await this.deps.source(userId, organizationId)
-    const ownHostId = this.deps.hostId()
     const until = this.now()
     const newest = newestPulledTurnStart(organizationId)
     const since = Math.max(until - FIRST_PULL_MS + 1, newest === null ? 0 : newest - PULL_OVERLAP_MS)
@@ -88,7 +87,7 @@ export class InsightPull {
     let written = 0
     do {
       const page = await api.listInsights({ limit: PAGE_LIMIT, userId, since: new Date(since).toISOString(), until: new Date(until).toISOString(), cursor })
-      written += writePulledTurns(organizationId, page.items.filter((turn) => turn.hostId !== ownHostId))
+      written += writePulledTurns(organizationId, page.items.filter((turn) => turn.hostId !== getHostId()))
       cursor = page.nextCursor ?? undefined
     } while (cursor)
     if (written > 0) log.info('insight_turns_pulled', { organizationId, written })

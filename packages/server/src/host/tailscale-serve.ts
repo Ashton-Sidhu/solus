@@ -5,7 +5,7 @@ import { findTailscaleBinAsync, readTailscaleStatus, type TailscaleStatus } from
 import type { TailscaleServeStatus } from '@solus/contracts/host-api'
 import type { HostRoute } from '@solus/contracts/host-routes'
 import { getServerSettings } from './settings'
-import { getInstallationId } from '../admission/auth'
+import { getHostId } from '../admission/auth'
 import { setOwnMagicDnsName } from '../transport/web-page-requests'
 
 export type ServeCommand = (args: string[]) => Promise<string>
@@ -217,12 +217,12 @@ export class TailscaleServe {
     this.stopRepair()
   }
 
-  async probe(url: string, installationId: string): Promise<boolean> {
+  async probe(url: string, hostId: string): Promise<boolean> {
     try {
       const response = await this.fetchImpl(`${url}/health`, { signal: AbortSignal.timeout(2500) })
       if (!response.ok) return false
-      const health = z.object({ installationId: z.string() }).safeParse(await response.json())
-      return health.success && health.data.installationId === installationId
+      const health = z.object({ hostId: z.string() }).safeParse(await response.json())
+      return health.success && health.data.hostId === hostId
     } catch { return false }
   }
 
@@ -277,9 +277,9 @@ export async function advertisedServeRoute(localPort: number): Promise<HostRoute
   const serve = new TailscaleServe()
   const status = await serve.status(true, setting.port, localPort)
   if (status.state !== 'active' || !status.url) return null
-  return verifiedServeRoute(status, await serve.probe(status.url, getInstallationId()))
+  return verifiedServeRoute(status, await serve.probe(status.url, getHostId()))
 }
 
-export function verifiedServeRoute(status: TailscaleServeStatus, matchesInstallation: boolean): HostRoute | null {
-  return status.state === 'active' && status.url && matchesInstallation ? { kind: 'tailnet', url: status.url } : null
+export function verifiedServeRoute(status: TailscaleServeStatus, matchesHost: boolean): HostRoute | null {
+  return status.state === 'active' && status.url && matchesHost ? { kind: 'tailnet', url: status.url } : null
 }

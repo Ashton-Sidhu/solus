@@ -3,7 +3,7 @@ import type { HostPairingsSnapshot } from '@solus/contracts/host-pairing'
 import { pairingHealthState, pairingHealthText, type PairingHealthState } from './paired-hosts'
 
 export interface ReachedMachine {
-  installationId: string
+  hostId: string
   label: string
   way: 'paired' | 'introduced'
   health: PairingHealthState | null
@@ -12,11 +12,11 @@ export interface ReachedMachine {
 export function reachedMachines(pairings: HostPairingsSnapshot | null, introductions: IntroducedHostsSummary | null, now: number): ReachedMachine[] {
   const machines = new Map<string, ReachedMachine>()
   for (const pairing of pairings?.hosts ?? []) {
-    const { installationId, label } = pairing.listing
-    machines.set(installationId, { installationId, label, way: 'paired', health: pairingHealthState(pairing.health, now) })
+    const { hostId, label } = pairing.listing
+    machines.set(hostId, { hostId, label, way: 'paired', health: pairingHealthState(pairing.health, now) })
   }
   for (const host of introductions?.hosts ?? []) {
-    if (!machines.has(host.installationId)) machines.set(host.installationId, { installationId: host.installationId, label: host.label, way: 'introduced', health: null })
+    if (!machines.has(host.hostId)) machines.set(host.hostId, { hostId: host.hostId, label: host.label, way: 'introduced', health: null })
   }
   return [...machines.values()].sort((a, b) => a.label.localeCompare(b.label))
 }

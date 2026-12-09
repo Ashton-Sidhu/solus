@@ -26,7 +26,7 @@ export interface RemoteMachinesDeps {
 const discoveredSchema = z.object({
   host: z.string().min(1),
   port: z.number().int().positive(),
-  installationId: z.string().min(1),
+  hostId: z.string().min(1),
   name: z.string(),
   os: z.enum(['macos', 'windows', 'linux']).optional(),
   source: z.enum(['lan', 'tailnet']),
@@ -45,7 +45,7 @@ const addSchema = z.object({
   deviceLabel: z.string().max(64).optional(),
   requestId: z.string().min(1).max(128),
 })
-const unlockSchema = z.object({ installationId: z.string().min(1), authSecret: z.string().min(1).max(1024) })
+const unlockSchema = z.object({ hostId: z.string().min(1), authSecret: z.string().min(1).max(1024) })
 
 export function registerRemoteMachinesHandlers(server: SolusServer, deps: RemoteMachinesDeps): void {
   const progressOf = (requestId: string) => (step: SshAddStep, message: string, percent?: number) => {
@@ -80,10 +80,10 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
     if (outcome.status === 'needs-auth') return { status: 'needs-auth', sshTarget: formatSshTarget(target), message: outcome.message }
     const { host } = outcome
     if (!host.session) throw new Error(`Solus could not make a session on ${host.label}.`)
-    if (request.discovered) return { status: 'session', installationId: host.installationId, label: host.label, os: host.os, ...host.session }
+    if (request.discovered) return { status: 'session', hostId: host.hostId, label: host.label, os: host.os, ...host.session }
     deps.broadcast('host.sshProgress', { requestId: request.requestId, step: 'forward', message: `Opening the SSH forward to ${host.label}` })
     const forwarded = await deps.forwardedHosts.add({
-      installationId: host.installationId,
+      hostId: host.hostId,
       label: host.label,
       target,
       os: host.os,
@@ -100,8 +100,8 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
 
   server.register('hostsUnlockForwarded', async ([input], ctx) => {
     if (!ctx.deviceId) throw new Error('Unlocking an SSH forward requires an authenticated device.')
-    const { installationId, authSecret } = unlockSchema.parse(input)
-    return deps.forwardedHosts.unlock(installationId, authSecret)
+    const { hostId, authSecret } = unlockSchema.parse(input)
+    return deps.forwardedHosts.unlock(hostId, authSecret)
   })
 
   server.register('hostsListWslDistros', () => deps.listWslDistros())
@@ -126,7 +126,7 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
     if (!host.session) throw new Error(`Solus could not make a session in ${request.distro}.`)
     progress('forward', `Opening the forward to ${label}`)
     const forwarded = await deps.forwardedHosts.add({
-      installationId: host.installationId,
+      hostId: host.hostId,
       label,
       target,
       os: host.os,
@@ -139,13 +139,13 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
   })
 
   server.register('hostsRemoveForwarded', async ([input]) => {
-    const { installationId, stopRemote } = z.object({ installationId: z.string().min(1), stopRemote: z.boolean() }).parse(input)
-    const record = deps.forwardedHosts.record(installationId)
+    const { hostId, stopRemote } = z.object({ hostId: z.string().min(1), stopRemote: z.boolean() }).parse(input)
+    const record = deps.forwardedHosts.record(hostId)
     if (record && stopRemote && record.startedBySolus && record.os) {
       await deps.provisioner.uninstallService(record.target, record.os, record.authSecret).catch((error: Error) => {
-        log.warn('forwarded_host_service_not_removed', { installationId, error: error.message })
+        log.warn('forwarded_host_service_not_removed', { hostId, error: error.message })
       })
     }
-    return { removed: deps.forwardedHosts.remove(installationId) }
+    return { removed: deps.forwardedHosts.remove(hostId) }
   })
 }

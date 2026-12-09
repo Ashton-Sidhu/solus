@@ -219,7 +219,7 @@ export function initializeRuntime(
 
   const stopStallToasts = startHostStallToasts()
   const stopAvailabilityPrompts = startHostAvailabilityPrompts({
-    answer: (installationId, answer) => { session.settings.setPersonal('foundHostAnswers', { ...personal.values.foundHostAnswers, [installationId]: answer }) },
+    answer: (hostId, answer) => { session.settings.setPersonal('foundHostAnswers', { ...personal.values.foundHostAnswers, [hostId]: answer }) },
   })
 
   const stopPairApprovals = pairApprovalsStore.start()

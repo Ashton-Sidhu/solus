@@ -124,12 +124,12 @@ function validFallbackTarget(fallback: RemoteSshFallback): SshTarget | null {
 }
 
 export function resolveRemoteSshTarget(
-  installationId: string,
+  hostId: string,
   os: HostOperatingSystem | undefined,
   fallbackSshTarget: RemoteSshFallback | undefined,
   forwardedHosts: ForwardedHostLookup | undefined,
 ): ResolvedRemoteSshTarget | null {
-  const record = forwardedHosts?.record(installationId)
+  const record = forwardedHosts?.record(hostId)
   if (record) {
     if (record.target.destination.startsWith(WSL_TARGET_PREFIX)) return null
     return { target: record.target, isWindows: record.os === 'windows' || os === 'windows' }

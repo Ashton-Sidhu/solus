@@ -170,9 +170,9 @@ export interface AddMachineInput {
 }
 
 export async function attemptAddMachine(deps: AddMachineDeps, step: AddMachineStep, input: AddMachineInput): Promise<AddMachineAttempt> {
-  const added = (installationId: string, label: string): AddMachineAttempt => ({
+  const added = (hostId: string, label: string): AddMachineAttempt => ({
     kind: 'added',
-    outcome: { status: 'added', installationId, way: wayOf(step) },
+    outcome: { status: 'added', hostId, way: wayOf(step) },
     label,
   })
   try {
@@ -183,8 +183,8 @@ export async function attemptAddMachine(deps: AddMachineDeps, step: AddMachineSt
         if (result.status === 'needs-auth') return { kind: 'needs-auth', message: result.message }
         if (result.status === 'key-permissions') return { kind: 'key-permissions', identityFile: result.identityFile, message: result.message }
         if (result.status === 'needs-target') return { kind: 'failed', message: result.message }
-        if (result.status === 'forwarded') return added(result.host.installationId, result.host.label)
-        return added(result.installationId, result.label)
+        if (result.status === 'forwarded') return added(result.host.hostId, result.host.label)
+        return added(result.hostId, result.label)
       }
       case 'mint': {
         const target = deps.target(step.serverId)
@@ -197,16 +197,16 @@ export async function attemptAddMachine(deps: AddMachineDeps, step: AddMachineSt
           return { kind: 'failed', message: `${step.name} did not make a code for this device: ${reason}. Add again to join with no code, or enter its code.`, mintRefused: step.serverId }
         }
         const listing = await deps.session.hostsPair({ url: step.url, code })
-        return added(listing.installationId, listing.label)
+        return added(listing.hostId, listing.label)
       }
       case 'approve': {
         if (!input.checkCode) return { kind: 'failed', message: 'The approval request has no check code.' }
         const listing = await deps.session.hostsPair({ url: step.url, checkCode: input.checkCode })
-        return added(listing.installationId, listing.label)
+        return added(listing.hostId, listing.label)
       }
       case 'code': {
         const listing = await deps.session.hostsPair(input.code ? { url: step.url, code: input.code } : { url: step.url })
-        return added(listing.installationId, listing.label)
+        return added(listing.hostId, listing.label)
       }
     }
   } catch (error) {

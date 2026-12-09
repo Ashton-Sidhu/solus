@@ -29,7 +29,7 @@ import { BackgroundActivityTracker, AttentionNotificationTracker, backgroundSess
 
 export interface NotificationHostDisplay {
   label: string
-  installationId?: string
+  hostId?: string
   isPrimary: boolean
 }
 
@@ -197,9 +197,9 @@ class NotificationsStore {
     deps: NotificationManagerDependencies,
   ): Promise<void> {
     const host = deps.hostDisplay(serverId)
-    const hostId = host.installationId ?? serverId
+    const hostId = host.hostId ?? serverId
     const payloadOptions: NonNullable<Parameters<typeof payloadForAttentionEntry>[1]> = {}
-    if (host.installationId) payloadOptions.installationId = host.installationId
+    if (host.hostId) payloadOptions.hostId = host.hostId
     if (!host.isPrimary) payloadOptions.hostLabel = host.label
     const payload = payloadForAttentionEntry(entry, payloadOptions)
     const route = notificationSessionRoute(entry.sessionId, serverId)

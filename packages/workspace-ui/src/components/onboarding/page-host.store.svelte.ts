@@ -27,7 +27,7 @@ class PageHostStore {
         host: url.hostname,
         port: Number(url.port) || (url.protocol === 'https:' ? 443 : 80),
         name: host.name,
-        installationId: host.installationId ?? '',
+        hostId: host.hostId ?? '',
         source: 'lan',
       }
       if (host.os) target.os = host.os

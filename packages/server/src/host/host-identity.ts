@@ -10,7 +10,7 @@ const log = createLogger('main', 'host-identity')
 
 export interface HostIdentity {
   publicKey(): string
-  proveTo(nonce: string, installationId: string): HealthProof
+  proveTo(nonce: string, hostId: string): HealthProof
 }
 
 const IDENTITY_FILE = 'host-identity.json'
@@ -23,7 +23,7 @@ export function loadHostIdentity(dir: string = solusDir()): HostIdentity {
   const publicKey = publicJwk.x
   return {
     publicKey: () => publicKey,
-    proveTo: (nonce, installationId) => ({ signature: toBase64Url(sign(null, hostProofMessage(nonce, installationId), privateKey)) }),
+    proveTo: (nonce, hostId) => ({ signature: toBase64Url(sign(null, hostProofMessage(nonce, hostId), privateKey)) }),
   }
 }
 

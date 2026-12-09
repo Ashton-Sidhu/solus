@@ -13,24 +13,24 @@ export interface AddMachineAsk {
 export type AddMachineWay = 'ssh' | 'approve' | 'code'
 
 export type AddMachineOutcome =
-  | { status: 'added'; installationId: string; way: AddMachineWay }
+  | { status: 'added'; hostId: string; way: AddMachineWay }
   | { status: 'declined' }
 
 export function addMachineOutcomeAnswers(outcome: AddMachineOutcome): Record<string, string> {
   return outcome.status === 'added'
-    ? { status: 'added', installationId: outcome.installationId, way: outcome.way }
+    ? { status: 'added', hostId: outcome.hostId, way: outcome.way }
     : { status: 'declined' }
 }
 
 export function readAddMachineOutcome(answers: Record<string, string>): AddMachineOutcome | null {
   if (answers.status === 'declined') return { status: 'declined' }
   const way = answers.way
-  if (answers.status !== 'added' || !answers.installationId || (way !== 'ssh' && way !== 'approve' && way !== 'code')) return null
-  return { status: 'added', installationId: answers.installationId, way }
+  if (answers.status !== 'added' || !answers.hostId || (way !== 'ssh' && way !== 'approve' && way !== 'code')) return null
+  return { status: 'added', hostId: answers.hostId, way }
 }
 
 export interface HostProvidersAsk {
-  installationId: string
+  hostId: string
   hostName: string
   provider: SetupAgent
   reason: string
@@ -74,7 +74,7 @@ export type PairApprovalWait =
   | { status: 'pending' }
   | { status: 'denied' }
   | { status: 'expired' }
-  | { status: 'approved'; sessionToken: string; installationId: string; os?: HostOperatingSystem; identityKey?: string }
+  | { status: 'approved'; sessionToken: string; hostId: string; os?: HostOperatingSystem; identityKey?: string }
 
 export const PAIR_APPROVAL_TTL_MS = 5 * 60 * 1000
 export const PAIR_APPROVAL_WAIT_MS = 25 * 1000

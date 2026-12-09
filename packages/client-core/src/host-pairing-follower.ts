@@ -25,7 +25,7 @@ export class HostPairingFollower {
 
   constructor(private readonly options: {
     api: Pick<HostApi, 'hostsListPaired' | 'hostsPairClient'>
-    serverInfo(): Promise<Pick<ConnectionsServerInfo, 'principal' | 'permissions' | 'installationId'>>
+    serverInfo(): Promise<Pick<ConnectionsServerInfo, 'principal' | 'permissions' | 'hostId'>>
     events: Pick<HostEventSubscriber, 'subscribe'>
     hosts(): readonly KnownHost[]
     save(host: KnownHost): Promise<{ listError: Error | null }>
@@ -73,15 +73,15 @@ export class HostPairingFollower {
     return this.running
   }
 
-  async pairAgain(installationId: string): Promise<boolean> {
+  async pairAgain(hostId: string): Promise<boolean> {
     await this.running
     if (this.disposed) return false
     const generation = this.generation
-    const self = await this.ownerInstallationId().catch(() => null)
-    if (!self || self === installationId) return false
+    const self = await this.ownerHostId().catch(() => null)
+    if (!self || self === hostId) return false
     const snapshot = await this.options.api.hostsListPaired().catch(() => null)
-    const pairing = snapshot?.hosts.find(({ listing }) => listing.installationId === installationId)
-      ?? snapshot?.introductions?.find(({ listing }) => listing.installationId === installationId)
+    const pairing = snapshot?.hosts.find(({ listing }) => listing.hostId === hostId)
+      ?? snapshot?.introductions?.find(({ listing }) => listing.hostId === hostId)
     return !!pairing && !this.disposed && generation === this.generation && this.pair(pairing)
   }
 
@@ -90,15 +90,15 @@ export class HostPairingFollower {
   private async read(): Promise<void> {
     this.dirty = false
     const generation = this.generation
-    const self = await this.ownerInstallationId()
+    const self = await this.ownerHostId()
     if (!self) { this.clear(); return }
     const snapshot = await this.options.api.hostsListPaired()
     if (this.disposed || generation !== this.generation) return
     this.current = snapshot
     for (const listener of this.listeners) listener()
-    for (const installationId of snapshot.forgotten) {
-      const saved = this.savedHost(installationId)
-      if (saved && installationId !== self) {
+    for (const hostId of snapshot.forgotten) {
+      const saved = this.savedHost(hostId)
+      if (saved && hostId !== self) {
         try { await this.options.forget(saved.id) }
         catch { this.report(`Could not remove ${saved.label} from your host list. Other hosts can still pair.`) }
       }
@@ -106,30 +106,30 @@ export class HostPairingFollower {
     }
     for (const pairing of [...snapshot.hosts, ...(snapshot.introductions ?? [])]) {
       if (this.disposed || generation !== this.generation) return
-      const id = pairing.listing.installationId
+      const id = pairing.listing.hostId
       if (id !== self && this.canPairAutomatically(pairing)) await this.pair(pairing, true)
     }
   }
 
-  private async ownerInstallationId(): Promise<string | null> {
+  private async ownerHostId(): Promise<string | null> {
     const info = await this.options.serverInfo()
-    return info.principal === 'local-owner' && permissionsAllow(info.permissions, 'host.local.reach') ? info.installationId : null
+    return info.principal === 'local-owner' && permissionsAllow(info.permissions, 'host.local.reach') ? info.hostId : null
   }
 
-  private savedHost(installationId: string): KnownHost | undefined {
-    return this.options.hosts().find((host) => host.id === installationId)
+  private savedHost(hostId: string): KnownHost | undefined {
+    return this.options.hosts().find((host) => host.id === hostId)
   }
 
   private canPairAutomatically(pairing: PairingCandidate): boolean {
-    const id = pairing.listing.installationId
+    const id = pairing.listing.hostId
     if (this.failedPairings.get(id) === pairingVersion(pairing)) return false
     if ('introducedAt' in pairing && this.options.allowsAutomaticIntroduction?.(id) === false) return false
     return this.needsPairing(pairing)
   }
 
   private needsPairing(pairing: PairingCandidate): boolean {
-    const id = pairing.listing.installationId
-    if (this.options.hosts().some((host) => host.local && host.installationId === id)) return false
+    const id = pairing.listing.hostId
+    if (this.options.hosts().some((host) => host.local && host.hostId === id)) return false
     const saved = this.savedHost(id)
     if (!saved?.sessionToken) return true
     return 'pairedAt' in pairing && this.options.isRefused(saved.id) && (saved.ownerPairedAt ?? 0) < pairing.pairedAt
@@ -137,7 +137,7 @@ export class HostPairingFollower {
 
   private async pair(pairing: PairingCandidate, automatic = false): Promise<boolean> {
     const { listing } = pairing
-    const id = listing.installationId
+    const id = listing.hostId
     const inProgress = this.options.pairingInProgress
     if (inProgress?.has(id)) return false
     inProgress?.add(id)
@@ -151,7 +151,7 @@ export class HostPairingFollower {
       if (!paired || !isCurrent()) return false
       const current = await this.options.api.hostsListPaired()
       const candidates = 'pairedAt' in pairing ? current.hosts : current.introductions ?? []
-      if (!canRedeem() || !candidates.some((host) => host.listing.installationId === id && pairingVersion(host) === pairingVersion(pairing))) return false
+      if (!canRedeem() || !candidates.some((host) => host.listing.hostId === id && pairingVersion(host) === pairingVersion(pairing))) return false
       if ('pairedAt' in pairing) paired.ownerPairedAt = pairing.pairedAt
       const { listError } = await this.options.save(paired)
       this.failedPairings.delete(id)
@@ -168,15 +168,15 @@ export class HostPairingFollower {
   }
 
   private async redeemCode(listing: PairingCandidate['listing'], isCurrent: () => boolean): Promise<KnownHost | null> {
-    const credential = await this.options.api.hostsPairClient(listing.installationId)
+    const credential = await this.options.api.hostsPairClient(listing.hostId)
     if (!isCurrent()) return null
     const fetchImpl: typeof fetch = (input, init) => withPairingTimeout((signal) => (this.options.fetchImpl ?? fetch)(input, { ...init, redirect: 'error', signal }))
     const verified = await withPairingTimeout((signal) => answersAsSavedHost(fetchImpl, { url: credential.url }, listing, signal, this.options.healthNonce))
     if (!verified) throw new Error('The remote host did not prove its identity.')
     if (!isCurrent()) return null
-    const replaced = this.savedHost(listing.installationId)?.sessionToken || undefined
+    const replaced = this.savedHost(listing.hostId)?.sessionToken || undefined
     const paired = await pairServer({ url: credential.url, pairToken: credential.code, deviceLabel: this.options.deviceLabel(), serverLabel: listing.hasUserLabel ? listing.label : undefined, reportedName: listing.label, replacesSessionToken: replaced, fetchImpl })
-    if (paired.installationId !== listing.installationId || paired.server.identityKey !== listing.identityKey) throw new Error('A different host answered the client pairing request.')
+    if (paired.hostId !== listing.hostId || paired.server.identityKey !== listing.identityKey) throw new Error('A different host answered the client pairing request.')
     return paired.server
   }
 

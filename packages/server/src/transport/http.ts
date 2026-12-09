@@ -18,7 +18,7 @@ import type { File as FormidableFile } from 'formidable'
 import { resolve as pathResolve, isAbsolute } from 'path'
 import { tmpdir } from 'os'
 import { z } from 'zod'
-import { consumePairToken, generatePairToken, getInstallationId, getServerFingerprint, issueSessionToken, refreshSessionToken, revokeDevice, revokeSessionToken, verifyPairOpenAdminRequest, verifySessionToken } from '../admission/auth'
+import { consumePairToken, generatePairToken, getHostId, getServerFingerprint, issueSessionToken, refreshSessionToken, revokeDevice, revokeSessionToken, verifyPairOpenAdminRequest, verifySessionToken } from '../admission/auth'
 import { createDoors, type Doors } from '../admission/doors'
 import type { PairApprovals } from '../admission/pair-approvals'
 import { normalizeCheckCode, pairApprovalStartRequestSchema, pairApprovalWaitRequestSchema, type PairApprovalStart, type PairApprovalWait } from '@solus/contracts/add-machine'
@@ -209,9 +209,9 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
 
   app.get('/health', async (c) => {
     const nonce = c.req.query('nonce')
-    const installationId = getInstallationId()
-    const proof = nonce && nonce.length <= 64 ? { identityKey: hostIdentity().publicKey(), proof: hostIdentity().proveTo(nonce, installationId) } : {}
-    const health = { ok: true, installationId, requireAuth: await authRequiredFor(c), ...proof }
+    const hostId = getHostId()
+    const proof = nonce && nonce.length <= 64 ? { identityKey: hostIdentity().publicKey(), proof: hostIdentity().proveTo(nonce, hostId) } : {}
+    const health = { ok: true, hostId, requireAuth: await authRequiredFor(c), ...proof }
     if (viaTunnel(c)) return c.json(health)
     return c.json({ ...health, name: currentName(), os: hostOperatingSystem() })
   })
@@ -304,7 +304,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     const { token: sessionToken } = issueSessionToken(deviceLabel)
     const replaced = body?.replacesSessionToken ? revokeSessionToken(body.replacesSessionToken) : false
     log.info('pair_session_issued', { deviceLabel, trusted: !pairToken, replaced })
-    return c.json({ sessionToken, installationId: getInstallationId(), os: hostOperatingSystem(), identityKey: hostIdentity().publicKey() })
+    return c.json({ sessionToken, hostId: getHostId(), os: hostOperatingSystem(), identityKey: hostIdentity().publicKey() })
   })
 
   const pairApprovals = opts.pairApprovals
@@ -328,7 +328,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
       if (!body) return c.json({ error: 'Send the request id and its wait token.' }, 400)
       const outcome = await pairApprovals.wait(body.requestId, body.waitToken, c.req.raw.signal)
       const answer: PairApprovalWait = outcome.status === 'approved'
-        ? { status: 'approved', sessionToken: outcome.granted, installationId: getInstallationId(), os: hostOperatingSystem(), identityKey: hostIdentity().publicKey() }
+        ? { status: 'approved', sessionToken: outcome.granted, hostId: getHostId(), os: hostOperatingSystem(), identityKey: hostIdentity().publicKey() }
         : outcome
       return c.json(answer)
     })
@@ -344,7 +344,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
       code: pairToken.code,
       expiresAt: pairToken.expiresAt,
       fingerprint: getServerFingerprint(),
-      installationId: getInstallationId(),
+      hostId: getHostId(),
       requestOrigin: requestOrigin(c.env.incoming.socket.remoteAddress, c.env.incoming.headers),
       endpoints: await listReachableEndpoints(currentHost(), currentPort()),
     })
@@ -481,7 +481,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   app.post('/auth/refresh', (c) => {
     const refreshed = refreshSessionToken(readBearer(c))
     if (!refreshed) return c.json({ error: 'Unauthorized' }, 401)
-    return c.json({ sessionToken: refreshed, installationId: getInstallationId() })
+    return c.json({ sessionToken: refreshed, hostId: getHostId() })
   })
 
   if (opts.shareLinks) {

@@ -1,7 +1,7 @@
 import type { HostApi } from './host-api'
 
 export interface IntroducerHost {
-  installationId: string
+  hostId: string
   label: string
   api: Pick<HostApi, 'hostIntroductionsList' | 'hostIntroductionIssue' | 'hostIntroductionAccept'>
 }
@@ -34,7 +34,7 @@ export async function introduceHosts(hosts: readonly IntroducerHost[]): Promise<
   const known = await Promise.all(hosts.map(async (host) => {
     try {
       const { hosts: introduced, refused } = await host.api.hostIntroductionsList()
-      return { introduced: new Set(introduced.map((entry) => entry.installationId)), refused: new Set(refused.map((entry) => entry.installationId)) }
+      return { introduced: new Set(introduced.map((entry) => entry.hostId)), refused: new Set(refused.map((entry) => entry.hostId)) }
     } catch {
       return null
     }
@@ -42,10 +42,10 @@ export async function introduceHosts(hosts: readonly IntroducerHost[]): Promise<
   for (let i = 0; i < hosts.length; i += 1) {
     for (let j = i + 1; j < hosts.length; j += 1) {
       const [a, b, knownA, knownB] = [hosts[i]!, hosts[j]!, known[i], known[j]]
-      if (!knownA || !knownB || a.installationId === b.installationId) continue
-      if (knownA.refused.has(b.installationId) || knownB.refused.has(a.installationId)) continue
-      const aKnowsB = knownA.introduced.has(b.installationId)
-      if (aKnowsB && knownB.introduced.has(a.installationId)) continue
+      if (!knownA || !knownB || a.hostId === b.hostId) continue
+      if (knownA.refused.has(b.hostId) || knownB.refused.has(a.hostId)) continue
+      const aKnowsB = knownA.introduced.has(b.hostId)
+      if (aKnowsB && knownB.introduced.has(a.hostId)) continue
       await (aKnowsB ? introduce(b, a) : introduce(a, b)).catch(() => undefined)
     }
   }
@@ -56,20 +56,20 @@ export interface ChosenIntroducerHost extends IntroducerHost {
 }
 
 export async function introducePair(a: ChosenIntroducerHost, b: ChosenIntroducerHost): Promise<void> {
-  if (a.installationId === b.installationId) throw new Error('A host cannot be introduced to itself.')
+  if (a.hostId === b.hostId) throw new Error('A host cannot be introduced to itself.')
   const [knownA, knownB] = await Promise.all([a.api.hostIntroductionsList(), b.api.hostIntroductionsList()])
-  const names = (list: ReadonlyArray<{ installationId: string }>) => new Set(list.map((entry) => entry.installationId))
-  if (names(knownA.refused).has(b.installationId)) await a.api.hostIntroductionAllow({ installationId: b.installationId })
-  if (names(knownB.refused).has(a.installationId)) await b.api.hostIntroductionAllow({ installationId: a.installationId })
-  const aKnowsB = names(knownA.hosts).has(b.installationId)
-  if (aKnowsB && names(knownB.hosts).has(a.installationId)) return
+  const names = (list: ReadonlyArray<{ hostId: string }>) => new Set(list.map((entry) => entry.hostId))
+  if (names(knownA.refused).has(b.hostId)) await a.api.hostIntroductionAllow({ hostId: b.hostId })
+  if (names(knownB.refused).has(a.hostId)) await b.api.hostIntroductionAllow({ hostId: a.hostId })
+  const aKnowsB = names(knownA.hosts).has(b.hostId)
+  if (aKnowsB && names(knownB.hosts).has(a.hostId)) return
   await (aKnowsB ? introduce(b, a) : introduce(a, b))
 }
 
 async function introduce(a: IntroducerHost, b: IntroducerHost): Promise<void> {
   const [fromA, fromB] = await Promise.all([
-    a.api.hostIntroductionIssue({ installationId: b.installationId, label: b.label }),
-    b.api.hostIntroductionIssue({ installationId: a.installationId, label: a.label }),
+    a.api.hostIntroductionIssue({ hostId: b.hostId, label: b.label }),
+    b.api.hostIntroductionIssue({ hostId: a.hostId, label: a.label }),
   ])
   const [first] = await Promise.allSettled([a.api.hostIntroductionAccept({ introduction: fromB, grantedDeviceId: fromA.deviceId })])
   const [second] = await Promise.allSettled([b.api.hostIntroductionAccept({ introduction: fromA, grantedDeviceId: fromB.deviceId })])

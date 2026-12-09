@@ -34,9 +34,9 @@ export interface ProjectGroupSpec {
 }
 
 export interface ProjectRowContext {
-  installationIdHere: string | null
+  hostIdHere: string | null
   hostNameHere: string
-  hostNameOf: (installationId: string) => string | null
+  hostNameOf: (hostId: string) => string | null
   organizationName: string
   teamName: (teamId: string | null) => string | null
   now: number
@@ -65,22 +65,22 @@ interface HereFacts {
   isSetUp: boolean
 }
 
-function elsewhereText(installationIds: readonly string[], hostNameOf: ProjectRowContext['hostNameOf']): string | null {
-  const names = installationIds.flatMap((installationId) => hostNameOf(installationId) ?? [])
+function elsewhereText(hostIds: readonly string[], hostNameOf: ProjectRowContext['hostNameOf']): string | null {
+  const names = hostIds.flatMap((hostId) => hostNameOf(hostId) ?? [])
   if (names.length === 0) {
-    if (installationIds.length === 0) return null
-    return installationIds.length === 1 ? 'On another computer' : `On ${installationIds.length} other computers`
+    if (hostIds.length === 0) return null
+    return hostIds.length === 1 ? 'On another computer' : `On ${hostIds.length} other computers`
   }
-  const others = installationIds.length - 1
+  const others = hostIds.length - 1
   return others === 0 ? `On ${names[0]}` : `On ${names[0]} and ${others} more`
 }
 
-function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'installationIdHere' | 'hostNameHere' | 'hostNameOf'>): HereFacts {
+function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'hostIdHere' | 'hostNameHere' | 'hostNameOf'>): HereFacts {
   const roots = item.roots
-  const state = hereStateOf(item.repositories, roots, context.installationIdHere)
+  const state = hereStateOf(item.repositories, roots, context.hostIdHere)
   if (state) return { text: projectHereText(state, context.hostNameHere), isSetUp: state.kind === 'ready' }
-  if (roots.some((root) => root.installationId === context.installationIdHere)) return { text: `On ${context.hostNameHere}`, isSetUp: true }
-  const elsewhere = [...new Set(roots.map((root) => root.installationId))]
+  if (roots.some((root) => root.hostId === context.hostIdHere)) return { text: `On ${context.hostNameHere}`, isSetUp: true }
+  const elsewhere = [...new Set(roots.map((root) => root.hostId))]
   return { text: elsewhereText(elsewhere, context.hostNameOf), isSetUp: false }
 }
 

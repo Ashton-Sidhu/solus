@@ -15,10 +15,10 @@ export async function probeServingOrigin(origin: string): Promise<ServingOrigin 
   const health = await probeServer(origin)
   if (!health.ok) return null
   const normalizedOrigin = normalizeServerUrl(origin)
-  const known = (health.installationId ? hostCatalog.pairedHost(health.installationId) : null)
+  const known = (health.hostId ? hostCatalog.pairedHost(health.hostId) : null)
     ?? hostCatalog.hosts().find((server) => server.routes.some((route) => normalizeServerUrl(route.url) === normalizedOrigin))
-  const entry: KnownHost | null = health.requireAuth === false && health.installationId
-    ? { id: health.installationId, routes: mergeRoutes([], [routeForUrl(origin)], 'page', Date.now()), sessionToken: '', installationId: health.installationId, label: health.name || 'This computer', os: health.os, lastConnected: Date.now() }
+  const entry: KnownHost | null = health.requireAuth === false && health.hostId
+    ? { id: health.hostId, routes: mergeRoutes([], [routeForUrl(origin)], 'page', Date.now()), sessionToken: '', hostId: health.hostId, label: health.name || 'This computer', os: health.os, lastConnected: Date.now() }
     : null
   return { entry, known: known ?? null }
 }

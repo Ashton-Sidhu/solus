@@ -20,12 +20,12 @@
 
   const codebase = $derived(item.codebase ? codebasesStore.codebaseOf(item.codebase.id) ?? item.codebase : null);
   const roots = $derived(codebase?.roots ?? item.roots);
-  const installationIdHere = $derived(projectListStore.installationIdHere);
+  const hostIdHere = $derived(projectListStore.hostIdHere);
   const repositoryKeyOfRoot = (root: CodebaseRoot) => (codebase ? projectListStore.repositoryKeyOfRoot(codebase.id, root) : root.repositoryKey ?? null);
   const lines = $derived(
-    folderLines(item.repositories, roots, installationIdHere, (installationId) => codebasesStore.hostOf(installationId)?.label ?? null, repositoryKeyOfRoot),
+    folderLines(item.repositories, roots, hostIdHere, (hostId) => codebasesStore.hostOf(hostId)?.label ?? null, repositoryKeyOfRoot),
   );
-  const hereState = $derived(hereStateOf(item.repositories, roots, installationIdHere));
+  const hereState = $derived(hereStateOf(item.repositories, roots, hostIdHere));
   const needsSetUp = $derived(!!hereState && hereState.kind !== "ready");
 
   let watchedCodebaseId: string | null = null;
@@ -69,7 +69,7 @@
 
   function rootOfLine(line: FolderLine): CodebaseRoot | null {
     if (line.kind === "clone") return null;
-    return roots.find((root) => root.path === line.path && (line.kind === "repository" ? root.installationId === installationIdHere : true)) ?? null;
+    return roots.find((root) => root.path === line.path && (line.kind === "repository" ? root.hostId === hostIdHere : true)) ?? null;
   }
 
   function canRemove(line: FolderLine): boolean {

@@ -23,7 +23,7 @@ import {
   newRootHeldElsewhere,
   nextUpdatedAt,
   rootFor,
-  rootInstallationIds,
+  rootHostIds,
   rootRefusal,
   suggestionsByRoot,
 } from '@solus/client-core/codebases'
@@ -47,7 +47,7 @@ export interface CodebaseRootMembers {
 export type CodebaseHostPresence = 'ready' | 'away' | 'unknown'
 
 export interface CodebaseHostMembers {
-  installationId: string
+  hostId: string
   serverId: string | null
   label: string | null
   presence: CodebaseHostPresence
@@ -129,10 +129,10 @@ export class CodebasesStore {
     return this.access.machines().map((machine) => ({ ...machine, status: this.hostStatus.get(machine.serverId) ?? null }))
   }
 
-  hostOf(installationId: string): CodebaseHost | null {
+  hostOf(hostId: string): CodebaseHost | null {
     const hosts = this.hosts
-    const resolvedId = this.access.resolveId(installationId)
-    return hosts.find((host) => host.installationId === installationId)
+    const resolvedId = this.access.resolveId(hostId)
+    return hosts.find((host) => host.hostId === hostId)
       ?? hosts.find((host) => host.serverId === resolvedId)
       ?? null
   }
@@ -152,25 +152,25 @@ export class CodebasesStore {
   }
 
   codebasesOfFolder(folder: Place): Codebase[] {
-    const installationId = this.installationIdOf(folder.serverId)
-    return installationId ? codebasesHolding(this.codebases, { installationId, path: folder.path }) : []
+    const hostId = this.hostIdOf(folder.serverId)
+    return hostId ? codebasesHolding(this.codebases, { hostId, path: folder.path }) : []
   }
 
   isContainerRoot(folder: Place): boolean {
-    const installationId = this.installationIdOf(folder.serverId)
-    return !!installationId && isContainerRoot(this.codebases, { installationId, path: folder.path })
+    const hostId = this.hostIdOf(folder.serverId)
+    return !!hostId && isContainerRoot(this.codebases, { hostId, path: folder.path })
   }
 
   membersOf(codebaseId: string): CodebaseHostMembers[] {
     const codebase = this.codebaseOf(codebaseId)
     if (!codebase) return []
-    return rootInstallationIds(codebase).map((installationId) => {
-      const host = this.hostOf(installationId)
+    return rootHostIds(codebase).map((hostId) => {
+      const host = this.hostOf(hostId)
       const read = host ? this.memberReads.get(memberReadKey(codebaseId, host.serverId)) : undefined
-      const roots = codebase.roots.filter((root) => root.installationId === installationId)
+      const roots = codebase.roots.filter((root) => root.hostId === hostId)
       const rootKeys = new Set(roots.map((root) => hostPathKey(root.path)))
       return {
-        installationId,
+        hostId,
         serverId: host?.serverId ?? null,
         label: host?.label ?? null,
         presence: !host ? 'unknown' : host.isReady ? 'ready' : 'away',
@@ -288,8 +288,8 @@ export class CodebasesStore {
     await Promise.all(this.readyHostsOf(codebase).map((host) => this.readMembers(codebase, host)))
   }
 
-  private installationIdOf(serverId: string): string | null {
-    return this.access.machines().find((machine) => machine.serverId === serverId)?.installationId ?? null
+  private hostIdOf(serverId: string): string | null {
+    return this.access.machines().find((machine) => machine.serverId === serverId)?.hostId ?? null
   }
 
   private requiredCodebase(codebaseId: string): Codebase {
@@ -304,11 +304,11 @@ export class CodebasesStore {
   }
 
   private async scannedRoot(choice: Place): Promise<CodebaseRoot> {
-    const installationId = this.installationIdOf(choice.serverId)
-    if (!installationId) throw new Error('This host is not ready. Wait until it is connected, then try again.')
+    const hostId = this.hostIdOf(choice.serverId)
+    if (!hostId) throw new Error('This host is not ready. Wait until it is connected, then try again.')
     const scan = await this.access.api(choice.serverId).codebaseScanFolder(choice.path)
     if (scan.state === 'missing') throw new CodebaseRootRefused('missing')
-    return rootFor(installationId, scan)
+    return rootFor(hostId, scan)
   }
 
   private async commit(next: Codebase): Promise<Codebase> {
@@ -384,8 +384,8 @@ export class CodebasesStore {
 
   private readyHostsOf(codebase: Codebase): CodebaseHost[] {
     const hosts: CodebaseHost[] = []
-    for (const installationId of rootInstallationIds(codebase)) {
-      const host = this.hostOf(installationId)
+    for (const hostId of rootHostIds(codebase)) {
+      const host = this.hostOf(hostId)
       if (host && this.hostStatus.get(host.serverId) === 'ready') hosts.push(host)
     }
     return hosts
@@ -405,23 +405,23 @@ export class CodebasesStore {
       if (onlyServerId && host.serverId !== onlyServerId) continue
       const read = this.memberReads.get(memberReadKey(codebase.id, host.serverId))
       if (!read && !this.membersWatched.has(codebase.id)) continue
-      const isCurrent = read && !read.isStale && read.state !== 'error' && read.rootsKey === hostRootsKey(codebase, host.installationId ?? '')
+      const isCurrent = read && !read.isStale && read.state !== 'error' && read.rootsKey === hostRootsKey(codebase, host.hostId ?? '')
       if (!isCurrent) void this.readMembers(codebase, host)
     }
     if (onlyServerId) return
     for (const key of this.memberReads.keys()) {
       if (!key.startsWith(`${codebase.id}\n`)) continue
       const serverId = key.slice(codebase.id.length + 1)
-      const isNamed = namedHostIds.has(serverId) || rootInstallationIds(codebase).some((installationId) => this.hostOf(installationId)?.serverId === serverId)
+      const isNamed = namedHostIds.has(serverId) || rootHostIds(codebase).some((hostId) => this.hostOf(hostId)?.serverId === serverId)
       if (!isNamed) this.dropMemberRead(key)
     }
   }
 
   private async readMembers(codebase: Codebase, host: CodebaseHost): Promise<void> {
-    if (!host.installationId) return
+    if (!host.hostId) return
     const key = memberReadKey(codebase.id, host.serverId)
     const previous = this.memberReads.get(key) ?? NOT_READ
-    const rootsKey = hostRootsKey(codebase, host.installationId)
+    const rootsKey = hostRootsKey(codebase, host.hostId)
     const token = ++this.memberReadCount
     this.memberReadTokens.set(key, token)
     const isCurrent = () => this.memberReadTokens.get(key) === token

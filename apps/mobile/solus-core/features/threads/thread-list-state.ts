@@ -92,7 +92,6 @@ export class ThreadListState {
   constructor(
     private readonly connectionFor: (hostId: string) => ThreadListConnection | null,
     private readonly storage: KeyValueStore,
-    private readonly resolveHostId: (runnerHostId: string) => string = (id) => id,
     private readonly isReady: (hostId: string) => boolean = (hostId) => connectionFor(hostId) !== null,
   ) {
     this.expansion = readShelfExpansion(storage.getItem(SHELF_EXPANSION_KEY));
@@ -262,7 +261,7 @@ export class ThreadListState {
           if (!connection) throw new HostUnreachableError(serverId);
           return connection.api;
         },
-        childHome: (serverId, child) => child.runnerHostId ? this.resolveHostId(child.runnerHostId) : serverId,
+        childHome: (serverId, child) => child.runnerHostId ?? serverId,
         settle: async (target) => { await this.setSettled(target.serverId, target.sessionId, true); },
         checkScope,
       });

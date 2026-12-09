@@ -474,7 +474,7 @@ function showAndFocusWorkspaceWindow(): void {
 
 
 interface LocalHostRuntimeModules {
-  getInstallationId: typeof import('@solus/server/admission/auth').getInstallationId
+  getHostId: typeof import('@solus/server/admission/auth').getHostId
   issueSessionToken: typeof import('@solus/server/admission/auth').issueSessionToken
   refreshSessionToken: typeof import('@solus/server/admission/auth').refreshSessionToken
   verifySessionToken: typeof import('@solus/server/admission/auth').verifySessionToken
@@ -518,7 +518,7 @@ ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
   return {
     port: booted.booted.port,
     token: getLocalSessionToken(),
-    installationId: localHostModules.getInstallationId(),
+    hostId: localHostModules.getHostId(),
   }
 })
 
@@ -810,7 +810,7 @@ async function bootLocalHost(
     import('@solus/server/files/file-finder'),
   ])
   localHostModules = {
-    getInstallationId: authModule.getInstallationId,
+    getHostId: authModule.getHostId,
     issueSessionToken: authModule.issueSessionToken,
     refreshSessionToken: authModule.refreshSessionToken,
     verifySessionToken: authModule.verifySessionToken,

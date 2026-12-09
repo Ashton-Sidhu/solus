@@ -25,8 +25,8 @@ export function useLinkedSession(target: LinkedThreadTarget, active: boolean, pa
   const scope = useAtomValue(hostQueryScopeAtom(environmentId));
   const sourceScope = useAtomValue(hostQueryScopeAtom(target.viaEnvironmentId));
   const via = useAtomValue(mobileHost(target.viaEnvironmentId));
-  const isLinked = usePairingHolders().some(({ info, snapshot }) => info.installationId === target.viaEnvironmentId &&
-    snapshot?.hosts.some(({ listing }) => listing.installationId === environmentId));
+  const isLinked = usePairingHolders().some(({ info, snapshot }) => info.hostId === target.viaEnvironmentId &&
+    snapshot?.hosts.some(({ listing }) => listing.hostId === environmentId));
   const host = useAtomValue(mobileHost(environmentId));
   const record = useEnvironmentQuery(
     host && active ? linkedSessionRecord({ environmentId, input: threadId }) : null,

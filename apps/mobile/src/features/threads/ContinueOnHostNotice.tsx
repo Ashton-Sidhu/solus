@@ -38,7 +38,7 @@ function ThreadContinuation({ threadRef }: { readonly threadRef: ScopedThreadRef
   }, [continuedAt, focused]);
   if (!store || !continuation) return null;
   const targetHostId =
-    continuation.state === "continued" ? solus.hostIdForInstallation(continuation.targetHostId) : null;
+    continuation.state === "continued" ? solus.knownHostId(continuation.targetHostId) : null;
   const open = targetHostId
     ? () => {
         solus.followContinuation(store);

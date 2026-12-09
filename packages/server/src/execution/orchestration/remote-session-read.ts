@@ -57,7 +57,7 @@ async function sessionOnHost(host: RemoteHost, sessionId: string): Promise<Remot
     if (!meta) return null
     return {
       source: host.label,
-      meta: { ...meta, serverId: host.installationId },
+      meta: { ...meta, serverId: host.hostId },
       load: (limit) => host.call('the session transcript', () => host.api.loadSession(meta.sessionId, meta.projectPath || undefined, undefined, meta.provider, limit)),
     }
   } catch (error) {

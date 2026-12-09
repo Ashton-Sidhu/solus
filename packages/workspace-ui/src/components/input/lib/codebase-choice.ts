@@ -47,12 +47,12 @@ interface ChipRun {
 export function codebaseChipOptions(
   codebases: readonly Codebase[],
   run: ChipRun,
-  hostOf: (installationId: string) => CodebaseChipHost | null,
+  hostOf: (hostId: string) => CodebaseChipHost | null,
 ): CodebaseChipOption[] {
   return codebases.map((codebase): CodebaseChipOption => {
     const byHost = new Map<string, CodebaseChipHostRoots>()
     for (const root of codebase.roots) {
-      const host = hostOf(root.installationId)
+      const host = hostOf(root.hostId)
       if (!host) continue
       const name = root.name || hostPathBaseName(root.path) || root.path
       const chipRoot: CodebaseChipRoot = { serverId: host.serverId, path: root.path, name, container: root.container === true }

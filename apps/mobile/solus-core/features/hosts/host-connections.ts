@@ -230,7 +230,7 @@ export class HostConnections {
       save: async (host) => {
         const url = host.routes[0]?.url
         if (!url) throw new Error('The paired host has no address.')
-        return this.deps.registry.savePaired({ id: host.installationId, label: host.label, hasUserLabel: host.hasUserLabel, os: host.os, identityKey: host.identityKey, url, ownerPairedAt: host.ownerPairedAt }, host.sessionToken)
+        return this.deps.registry.savePaired({ id: host.hostId, label: host.label, hasUserLabel: host.hasUserLabel, os: host.os, identityKey: host.identityKey, url, ownerPairedAt: host.ownerPairedAt }, host.sessionToken)
       },
       forget: (hostId) => this.deps.registry.forget(hostId), deviceLabel: () => 'Solus mobile',
       isRefused: (hostId) => this.readiness(hostId).refusedReason === 'auth',
@@ -355,10 +355,10 @@ export class HostConnections {
     })
   }
 
-  async pairThroughKnownMachine(installationId: string): Promise<boolean> {
+  async pairThroughKnownMachine(hostId: string): Promise<boolean> {
     const sources = this.readyConnections().flatMap((connection) => connection.pairings ?? [])
-    const paired = await connectThroughMachine(installationId, sources)
-    if (paired) this.retry(installationId)
+    const paired = await connectThroughMachine(hostId, sources)
+    if (paired) this.retry(hostId)
     return paired
   }
 
@@ -368,8 +368,8 @@ export class HostConnections {
     this.pairingsChanged.notify()
   }
 
-  async forgetHost(installationId: string, routes: readonly HostRoute[]): Promise<void> {
-    await forgetHostConnections(installationId, routes, await this.ownedHosts())
+  async forgetHost(hostId: string, routes: readonly HostRoute[]): Promise<void> {
+    await forgetHostConnections(hostId, routes, await this.ownedHosts())
   }
 
   private async ownedHosts(): Promise<HostConnectionOwner[]> {
@@ -377,7 +377,7 @@ export class HostConnections {
     const hosts = await Promise.all(connected.map(async (connection): Promise<HostConnectionOwner | null> => {
       const info = await connection.facts.when('serverInfo').catch(() => null)
       const host = this.deps.registry.host(connection.hostId)
-      return info?.principal === 'local-owner' && host ? { installationId: host.id, label: host.label, api: connection.api } : null
+      return info?.principal === 'local-owner' && host ? { hostId: host.id, label: host.label, api: connection.api } : null
     }))
     return hosts.filter((host): host is HostConnectionOwner => host !== null)
   }
@@ -411,9 +411,9 @@ export class HostConnections {
     const host = this.deps.registry.host(hostId)
     const connection = this.connections.get(hostId)
     const next: HostDiagnostics = {
-      hostId: host?.uplink?.hostId ?? hostId,
+      serverId: hostId,
       label: this.nameOf(hostId) ?? 'This host',
-      installationId: host?.uplink ? host.id : null,
+      hostId: host?.hostId ?? null,
       state: this.readiness(hostId),
       dialedUrl: connection?.transport.serverUrl ?? null,
       routes: host?.routes ?? NO_ROUTES,
@@ -532,7 +532,7 @@ export class HostConnections {
     if (!host || host.uplink?.kind === 'cloud') return true
     const health = await readHostHealth(this.deps.fetch, url, AbortSignal.timeout(HEALTH_TIMEOUT_MS))
     if (!health) return true
-    if (!isSavedHost({ installationId: host.id, uplink: host.uplink }, health)) return false
+    if (!isSavedHost({ hostId: host.id }, health)) return false
     this.deps.registry.touch(host.id, health.os)
     return true
   }
@@ -563,5 +563,5 @@ export function serverInfoAllows(fact: HostFact<Pick<ConnectionsServerInfo, 'per
 }
 
 function savedIdentity(host: KnownHost): SavedHostIdentity {
-  return { installationId: host.id, uplink: host.uplink, identityKey: host.identityKey }
+  return { hostId: host.id, identityKey: host.identityKey }
 }

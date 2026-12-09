@@ -43,7 +43,7 @@ import { recordScopeOf, type Principal } from '../../admission/principal'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { membersOf } from '../../files/codebase-members'
-import { getInstallationId } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 
 const log = createLogger('main', 'worktree-handlers')
 
@@ -195,9 +195,9 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
   }
 
   server.register('managedWorktreesList', async (_args, handlerCtx) => {
-    const installationId = getInstallationId()
+    const hostId = getHostId()
     const codebases = await codebasesFor(handlerCtx.actor).list()
-    const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, installationId)))).flat()
+    const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, hostId)))).flat()
       .filter((member) => member.state === 'git' && !member.submodule)
     const repositories = projectsVisibleTo(handlerCtx.principal, [...await listProjects(), ...members])
     return listManagedWorktrees(repositories.map((repository) => repository.path), managedWorktreeHost(handlerCtx))
