@@ -1301,11 +1301,15 @@ RPCs and retains any unsent comment and its audience for retry or discard.
 
 The draft and sent attachment screens use T3's shared preview classifier.
 Linux MIME labels for shell scripts, TSX, MDX, CommonJS TypeScript, Perl, awk,
-and csh now open the source or Markdown preview
+csh, PowerShell, and batch files now open the source or Markdown preview
 ([#45684](https://github.com/pingdotgg/t3code/pull/45684),
 [#46563](https://github.com/pingdotgg/t3code/pull/46563),
-[#46619](https://github.com/pingdotgg/t3code/pull/46619)). The preview still
+[#46619](https://github.com/pingdotgg/t3code/pull/46619),
+[#51387](https://github.com/pingdotgg/t3code/pull/51387)). The preview still
 checks the bytes before it displays text.
+
+The shared extension map gives `.cu` and `.cuh` files the bundled CUDA lexer in
+Files and diffs ([#51146](https://github.com/pingdotgg/t3code/pull/51146)).
 
 ## Organization Insights link
 
