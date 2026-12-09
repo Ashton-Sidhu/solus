@@ -11,6 +11,8 @@ for (const extension of ["asm", "ASM", "s", "S", "nasm", "NASM"]) {
 setCustomExtension("luau", "lua");
 setCustomExtension("xsl", "xml");
 setCustomExtension("xslt", "xml");
+setCustomExtension("cu", "cuda");
+setCustomExtension("cuh", "cuda");
 
 const knownExtensions = { ...EXTENSION_TO_FILE_FORMAT, ...getCustomExtensionsMap() };
 for (const [extension, language] of Object.entries(knownExtensions)) {

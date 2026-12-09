@@ -5,10 +5,18 @@ import {
   type WorkerPoolOptions,
   type WorkerStats,
 } from '@pierre/diffs/worker'
-import { canUseWASM } from '@pierre/diffs'
+import { canUseWASM, registerCustomLanguage, resolveLanguage } from '@pierre/diffs'
 
 
 const HAS_WASM = canUseWASM()
+
+registerCustomLanguage('cuda', async () => {
+  const { data } = await resolveLanguage('cpp')
+  const cudaGrammars = data
+    .filter((grammar) => grammar.name === 'cpp')
+    .map((grammar) => ({ ...grammar, name: 'cuda', scopeName: 'source.cuda', aliases: [] }))
+  return { default: [...data, ...cudaGrammars] }
+}, ['cu', 'cuh', 'CU', 'CUH'])
 
 
 const POOL_OPTIONS: WorkerPoolOptions = {
