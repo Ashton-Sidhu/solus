@@ -39,7 +39,7 @@ interface ImageReference {
 }
 
 function imageReferences(markdown: string): ImageReference[] {
-  if (!markdown.includes('![') && !/\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)\b/i.test(markdown)) return []
+  if (!markdown.includes('![') && !/\.(?:png|jpe?g|jfif|gif|webp|avif|bmp|ico|svg)\b/i.test(markdown)) return []
   const root = parser.parse(markdown)
   const definitions = new Map<string, string>()
   const visit = (node: Root | RootContent, fn: (node: Root | RootContent) => void) => {

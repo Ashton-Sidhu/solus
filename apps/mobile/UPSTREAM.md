@@ -1307,6 +1307,9 @@ and csh now open the source or Markdown preview
 [#46619](https://github.com/pingdotgg/t3code/pull/46619)). The preview still
 checks the bytes before it displays text.
 
+JFIF photos open as JPEG images in Files and in image previews
+([#51756](https://github.com/pingdotgg/t3code/pull/51756)).
+
 ## Organization Insights link
 
 Approved Solus difference (maintainer, 2026-12-01). Upstream T3 has no Insights screen. Signed in, Settings → Solus account & sync (`SolusAccount` in `src/solus/SettingsPages.tsx`, a Solus page) has an Insights section with one row for each organization of the account, from the account session's directory read. A row opens the web Insights page in that organization's scope (`organizationInsightsPagePath`, `/insights/org/<id>` on the account origin) in the system browser. Solus Cloud shows each member the turns they may see (`docs/insights-visibility.md`). The phone adds no loader: the organizations are the ones the account page already reads.
