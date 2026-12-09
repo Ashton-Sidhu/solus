@@ -43,7 +43,6 @@
   import ProjectPanelItemsMenu from "./ProjectPanelItemsMenu.svelte";
   import {
     allPanelItemsHidden,
-    isPanelItemShown,
     isSectionShown,
     pointAnchor,
     type PanelMenuAnchor,
@@ -59,7 +58,7 @@
   import {
     codebaseMembersOn,
     gitCardRepositories,
-    showsRepositoryRows,
+    gitCardView,
   } from "./lib/git-repositories";
   import { useDraftRepositoryReads, useTaskFolderRead } from "./lib/git-repository-reads.svelte";
   import { isUnconfiguredCwd } from "./lib/project-cwd";
@@ -197,7 +196,6 @@
     serverConnections.serverIdForApi(session.apiFor(sourceId)),
   );
   const gitShown = $derived(isSectionShown(hiddenItems, "git"));
-  const gitSetupShown = $derived(isPanelItemShown(hiddenItems, "git.setup"));
   const goalShown = $derived(isSectionShown(hiddenItems, "goal"));
   const webhooksShown = $derived(isSectionShown(hiddenItems, "webhooks"));
 
@@ -276,6 +274,15 @@
           taskFolder: taskFolder.current,
         })
       : [],
+  );
+  const gitCard = $derived(
+    gitCardView({
+      hiddenItems,
+      rows: gitRepositories,
+      hasCheckout: !!gitCtx,
+      hasStarted,
+      canSetUp: !isUnconfiguredCwd(gitCwd),
+    }),
   );
 
   const focused = $derived(
@@ -532,11 +539,12 @@
         </span>
       </div>
     {/if}
-    {#if gitShown && (gitCtx || showsRepositoryRows(gitRepositories) || (gitSetupShown && !isUnconfiguredCwd(gitCwd)))}
+    {#if gitCard.isShown}
       <PanelSection
         title="Git"
         collapsed={collapsedSections.git}
         onToggle={() => toggleSection("git")}
+        headerDetail={gitCard.hiddenRepositoryName ?? undefined}
         headerExtra={gitHeaderExtra}
         onResizePointerDown={startResize}
       >
@@ -545,6 +553,7 @@
           active={active && open}
           {hiddenItems}
           rows={gitRepositories}
+          card={gitCard}
         />
       </PanelSection>
     {/if}

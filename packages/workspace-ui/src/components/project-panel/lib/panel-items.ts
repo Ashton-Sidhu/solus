@@ -17,6 +17,7 @@ export const PROJECT_PANEL_SECTIONS = [
     id: "git",
     label: "Git",
     rows: [
+      { id: "git.repositories", label: "Repositories" },
       { id: "git.branch", label: "Branch" },
       { id: "git.commit", label: "Commit and push" },
       { id: "git.changes", label: "Changes" },
@@ -103,6 +104,10 @@ export function isSectionShown(hidden: readonly string[], id: PanelSectionId): b
   const section = PROJECT_PANEL_SECTIONS.find((candidate) => candidate.id === id)
   const rows: readonly { id: string }[] = section?.rows ?? []
   return rows.length === 0 || rows.some((row) => !hidden.includes(row.id))
+}
+
+export function hasGitRowsBesideRepositories(hidden: readonly string[]): boolean {
+  return isSectionShown([...hidden, "git.repositories"], "git")
 }
 
 export function allPanelItemsHidden(hidden: readonly string[], showDesktopSections: boolean): boolean {

@@ -180,7 +180,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "project-panel-items",
     ...settingsDefinitions["appearance.project-panel-items"],
-    keywords: ["rail", "hide", "environment", "git", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
+    keywords: ["rail", "hide", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
   },
   {
     id: "reply-opacity",
