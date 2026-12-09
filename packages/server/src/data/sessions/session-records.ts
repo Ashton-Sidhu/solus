@@ -15,7 +15,9 @@ import { getDatabase, type Db } from '../../db/database'
 import { getDb, withTx } from '../../db'
 import { isApiMode } from '../../host/api-mode'
 import { removeAttachmentFolder } from '../assets/attachment-store'
-import { ANY_ORGANIZATION, isAnyOrganization, LOCAL_ORGANIZATION_ID, type RecordScope } from '../../admission/principal'
+import { ANY_ORGANIZATION, isAnyOrganization, LOCAL_ORGANIZATION_ID, recordScopeOf, type RecordScope } from '../../admission/principal'
+import { visibleTo } from '../../admission/access'
+import type { Actor } from '../../admission/actor'
 import { scopeClause } from '../scope'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
 import { parseStoredStarter } from '@solus/contracts/session-starter'
@@ -214,6 +216,19 @@ async function readRecord(db: Db, scope: RecordScope, sessionId: string): Promis
 
 export async function getSessionRecord(scope: RecordScope, sessionId: string): Promise<SessionRecord | null> {
   return readRecord(getDatabase(), scope, sessionId)
+}
+
+export const SESSION_RECORD_ACCESS_COLUMNS = { id: sql`session_records.session_id`, organization: sql`session_records.organization_id`, owner: sql`session_records.created_by` }
+
+export async function readVisibleSessionRecord(actor: Actor, sessionId: string): Promise<SessionRecord | null> {
+  const row = recordRowSchema.nullish().parse(await getDatabase().get(sql`
+    SELECT ${RECORD_COLUMNS} FROM ${session}
+    WHERE ${scopeClause(recordScopeOf(actor.principal))} AND session_id = ${sessionId} AND ${STARTED}
+      AND ${visibleTo(actor, 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')}
+  `))
+  const record = row ? recordFromRow(row) : null
+  remember(record)
+  return record
 }
 
 export function isOrganizationWork<T extends Pick<SessionRecord, 'organizationId' | 'publication'>>(record: T | null | undefined): record is T {

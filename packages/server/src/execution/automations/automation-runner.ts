@@ -37,6 +37,11 @@ export function setAutomationBackgroundSessionDispatcher(dispatcher: AutomationB
 }
 
 export type AutomationWorktreeCreator = (prompt: string, cwd: string, signal: AbortSignal, preferences: ExecutionPreferences, organizationId: string) => Promise<GitCheckout>
+let freshStanding: (() => Promise<void>) | null = null
+export function setAutomationStandingReader(read: () => Promise<void>): void {
+  freshStanding = read
+}
+
 let worktreeCreator: AutomationWorktreeCreator | null = null
 export function setAutomationWorktreeCreator(creator: AutomationWorktreeCreator): void {
   worktreeCreator = creator
@@ -146,6 +151,7 @@ async function automationActor(automation: Automation): Promise<Actor> {
 async function executeRun(automation: Automation, run: AutomationRun, entry: ActiveRun, context: string | undefined): Promise<void> {
   let actor: Actor
   try {
+    if (automation.organizationId && automation.organizationId !== LOCAL_ORGANIZATION_ID) await freshStanding?.()
     actor = await automationActor(automation)
   } catch (err) {
     await finishRun(automation.id, run.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) })

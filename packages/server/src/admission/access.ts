@@ -107,7 +107,7 @@ function namingClause(actor: Actor, kind: ResourceKind, id: SQL, now: number): S
   return clauses.length ? sql`(${sql.join(clauses, sql` OR `)})` : sql`1 = 0`
 }
 
-export function visibleTo(actor: Actor, kind: ResourceKind, columns: ResourceColumns, now = Date.now()): SQL {
+export function visibleTo(actor: Actor, kind: ResourceKind, columns: ResourceColumns, now = Date.now(), action?: SessionActionLeaf): SQL {
   const principal = actor.principal
   if (principal.kind === 'system') return sql`1 = 1`
   if (principal.kind === 'runner') return sql`1 = 0`
@@ -119,6 +119,7 @@ export function visibleTo(actor: Actor, kind: ResourceKind, columns: ResourceCol
   if (!isShareable(kind)) return sql`(${inScope(scope, columns.organization)} AND ${owned})`
   const named = sql`EXISTS (SELECT 1 FROM ${aclEntry} AS acl
     WHERE acl.resource_kind = ${kind} AND acl.resource_id = ${columns.id}
-      AND ${inScope(scope, sql`acl.organization_id`)} AND ${namingClause(actor, kind, columns.id, now)})`
+      AND ${inScope(scope, sql`acl.organization_id`)} AND ${namingClause(actor, kind, columns.id, now)}
+      AND ${action ? sql`(acl.role <> 'custom' OR acl.actions LIKE ${`%"${action}"%`})` : sql`1 = 1`})`
   return sql`(${inScope(scope, columns.organization)} AND (${owned} OR ${named}))`
 }

@@ -651,7 +651,7 @@ export const MACHINE_ADDRESS_ENV = 'SOLUS_MACHINE_ADDRESS'
 export const HOST_ID_ENV = 'SOLUS_HOST_ID'
 
 
-export const DELEGATION_TOKEN_TTL_SECONDS = 60 * 60
+export const DELEGATION_TOKEN_TTL_SECONDS = 8 * 60 * 60
 
 export const hostDelegationTokenRequestSchema = z.object({
   userId: z.string().min(1),

@@ -19,6 +19,7 @@ export type TokenRejection =
   | 'too-long-lived'
   | 'jwks-unavailable'
   | 'not-linked'
+  | 'revoked'
 
 export type TokenVerdict =
   | { ok: true; claims: AccessTokenClaims }

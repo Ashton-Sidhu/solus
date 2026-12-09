@@ -23,10 +23,12 @@ export class SolusServer {
 
   private handlers = new Map<RpcMethod, Handler>()
   private resources: ResourceAccess | undefined
+  private decidedInQuery: ReadonlySet<RpcMethod> = new Set()
   private roles: ReadonlySet<SolusRole> = ALL_ROLES
 
-  useResourceAccess(resources: ResourceAccess): void {
+  useResourceAccess(resources: ResourceAccess, decidedInQuery: ReadonlySet<RpcMethod> = new Set()): void {
     this.resources = resources
+    this.decidedInQuery = decidedInQuery
   }
 
   useRoles(roles: ReadonlySet<SolusRole>): void {
@@ -49,7 +51,7 @@ export class SolusServer {
     if (!caller?.principal) throw new Error(`SolusServer: "${method}" was called without a principal`)
     const ctx: HandlerCtx = { ...caller, actor: actorFor(caller.principal) }
     if (ctx.principal.kind !== 'system') assertPlaneServed(method, this.roles)
-    await assertRpcAccess(method, ctx.principal, args, this.resources)
+    if (!this.decidedInQuery.has(method)) await assertRpcAccess(method, ctx.principal, args, this.resources)
     if (this.updateTrial && method !== 'hostUpdateStatus') throw new Error('Solus is verifying an update. Try again after it restarts.')
     if (isDebugEnabled() && method !== 'activityLease') {
       if (method === 'solusApiRequest') {

@@ -63,7 +63,7 @@ function memberAdmission(claims: AccessTokenClaims, standing: MemberStanding | u
   const hostKind: HostKind | null = place === 'api' ? 'api' : machineKind() === 'cloud' ? 'cloud' : null
   if (!hostKind) return { ok: false, reason: 'personal-host' }
   if (!standing || (hostKind === 'cloud' && standing.id !== cloudOrganizationId())) return { ok: false, reason: 'organization-not-listed' }
-  if (!actingHostId) return { ok: true, principal: member(claims, standing, claims.grant_id, hostKind) }
+  if (!actingHostId) return { ok: true, principal: { ...member(claims, standing, claims.grant_id, hostKind), grantId: claims.grant_id } }
   return { ok: true, principal: member(claims, standing, actingHostId, hostKind), actingHostId }
 }
 
@@ -146,7 +146,7 @@ function grantOwner(userId: string, deviceId: string, expiresAt: number, display
   return owner
 }
 
-function member(claims: AccessTokenClaims, standing: MemberStanding, deviceId: string, hostKind: HostKind): Principal {
+function member(claims: AccessTokenClaims, standing: MemberStanding, deviceId: string, hostKind: HostKind): Extract<Principal, { kind: 'org-member' }> {
   const principal: Extract<Principal, { kind: 'org-member' }> = {
     kind: 'org-member',
     userId: claims.sub,

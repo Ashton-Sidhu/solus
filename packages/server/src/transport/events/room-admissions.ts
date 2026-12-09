@@ -21,6 +21,16 @@ export class RoomAdmissions {
     members.add(clientId)
   }
 
+  leave(room: string, clientId: ClientId): void {
+    const members = this.admitted.get(room)
+    members?.delete(clientId)
+    if (members?.size === 0) this.admitted.delete(room)
+  }
+
+  members(room: string): ClientId[] {
+    return [...this.admitted.get(room) ?? []]
+  }
+
   forgetAll(): void {
     this.admitted.clear()
   }

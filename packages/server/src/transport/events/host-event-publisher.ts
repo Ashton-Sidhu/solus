@@ -38,6 +38,10 @@ export class HostEventPublisher {
     return this.publishToRecipients(recipientClientIds, type, payload, 'publish')
   }
 
+  publishDecided<K extends HostEventName>(recipientClientIds: readonly ClientId[], type: K, payload: HostEventMap[K]): Promise<number> {
+    return this.publishToRecipients(recipientClientIds, type, payload, 'publish', { kind: 'decided' })
+  }
+
   broadcast<K extends HostEventName>(type: K, payload: HostEventMap[K]): Promise<number> {
     return this.publishToRecipients(this.clients.routableClientIds(), type, payload, 'broadcast')
   }

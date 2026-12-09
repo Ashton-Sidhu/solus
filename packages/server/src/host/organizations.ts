@@ -36,8 +36,7 @@ export interface HostOrganizationsDeps {
   credential: () => Pick<HostCredential, 'hostAccessToken'> | null
   onRegistrationRefused?: () => void
   fetchImpl?: FetchLike
-  setTimeoutFn?: typeof setTimeout
-  clearTimeoutFn?: typeof clearTimeout
+  now?: () => number
   cachePath?: string
 }
 
@@ -46,14 +45,14 @@ function refusedAsNull(error: Error): null {
   throw error
 }
 
-const REFRESH_MS = 5 * 60_000
+const FRESH_MS = 5 * 60_000
 const RETRY_MS = 30_000
 const REQUEST_TIMEOUT_MS = 15_000
 
 export class HostOrganizations {
   private standing: HostStanding | null = null
   private etag: string | null = null
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private nextReadAt = 0
   private inFlight: Promise<void> | null = null
   private stopped = false
   private readonly listeners = new Set<(standing: HostStanding | null) => void>()
@@ -104,12 +103,16 @@ export class HostOrganizations {
 
   stop(): void {
     this.stopped = true
-    this.clearTimer()
   }
 
   registrationChanged(hostId: string | null): void {
     if (this.standing?.hostId !== hostId) this.forget()
     if (!this.stopped) void this.refresh()
+  }
+
+  fresh(): Promise<void> {
+    if (this.stopped || this.now() < this.nextReadAt) return this.inFlight ?? Promise.resolve()
+    return this.refresh()
   }
 
   refresh(): Promise<void> {
@@ -119,7 +122,7 @@ export class HostOrganizations {
   }
 
   private async refreshNow(): Promise<void> {
-    this.clearTimer()
+    this.nextReadAt = this.now() + RETRY_MS
     const registration = this.deps.registration()
     const credential = registration ? this.deps.credential() : null
     if (!registration || !credential) {
@@ -157,25 +160,13 @@ export class HostOrganizations {
     if (answer) {
       this.setStanding({ ...answer, refreshedAt: Date.now() })
       this.saveCache()
+      this.nextReadAt = this.now() + FRESH_MS
       for (const listener of this.refreshedListeners) listener()
-      this.schedule(REFRESH_MS)
-    } else {
-      this.schedule(RETRY_MS)
     }
   }
 
-  private schedule(delayMs: number): void {
-    if (this.stopped) return
-    const setTimeoutFn = this.deps.setTimeoutFn ?? setTimeout
-    this.timer = setTimeoutFn(() => { this.timer = null; void this.refresh() }, delayMs)
-    this.timer.unref?.()
-  }
-
-  private clearTimer(): void {
-    if (!this.timer) return
-    const clearTimeoutFn = this.deps.clearTimeoutFn ?? clearTimeout
-    clearTimeoutFn(this.timer)
-    this.timer = null
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
   }
 
   private requestStanding(registration: HostRegistration, token: string): Promise<Response> {
@@ -190,8 +181,8 @@ export class HostOrganizations {
   private keepUnchanged(): boolean {
     if (!this.standing) return false
     this.standing.refreshedAt = Date.now()
+    this.nextReadAt = this.now() + FRESH_MS
     for (const listener of this.refreshedListeners) listener()
-    this.schedule(REFRESH_MS)
     return true
   }
 

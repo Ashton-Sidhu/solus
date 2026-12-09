@@ -10,6 +10,7 @@ import {
 } from '@solus/contracts/webhooks'
 import type { HostAddressSource } from '@solus/contracts/host-addresses'
 import { createLogger } from '../../logger'
+import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import type { FetchLike } from '../../admission/access-tokens'
 import { afterDatabaseCommit, getDatabase } from '../../db/database'
 import { claimWebhookKey } from '../../data/receipts/operation-receipts'
@@ -50,6 +51,7 @@ export interface WebhookReceiverDeps {
   forwarderSecret(): Buffer | null
   isPausedByAdmin(webhookId: string): boolean
   organizationRefusal(organizationId: string, work: { unverified: boolean }): string | null
+  freshStanding?(): Promise<void>
   runDelivery(delivery: AcceptedDelivery): Promise<void>
   now?: () => number
   fetchImpl?: FetchLike
@@ -132,6 +134,7 @@ export function createWebhookReceiver(deps: WebhookReceiverDeps) {
       return answer(401, 'unverified', { error: 'Verification failed.' })
     }
 
+    if (webhook.organizationId !== LOCAL_ORGANIZATION_ID) await deps.freshStanding?.()
     const refusal = deps.organizationRefusal(webhook.organizationId, { unverified: webhook.verification.scheme === 'none' })
     if (refusal) {
       await logRefused(webhook, proven, arrivedAt, data, 'not_allowed', refusal)

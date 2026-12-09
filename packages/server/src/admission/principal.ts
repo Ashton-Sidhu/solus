@@ -27,6 +27,7 @@ export type Principal =
       avatarUrl?: string
       email?: string
       deviceId: string
+      grantId?: string
       expiresAt: number
       deviceLabel: string
     }
@@ -78,6 +79,7 @@ export const principalSchema: z.ZodType<Principal> = z.union([
     avatarUrl: z.string().optional(),
     email: z.string().optional(),
     deviceId: z.string(),
+    grantId: z.string().optional(),
     expiresAt: z.number(),
     deviceLabel: z.string(),
   }),

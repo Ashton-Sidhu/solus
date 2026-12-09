@@ -29,7 +29,7 @@ import { readSessionIssues } from '../tasks/task-sessions'
 import { getSessionRecord, readSessionListPage, readSessionMetadataPage, sessionRecordsIndexing, upsertSessionRecord, type SessionPageReader } from './session-records'
 import { earlierSessionProviders } from './session-lineage'
 import { readApiTranscript } from './api-transcript'
-import { personOfMirrorScope, readerMirrorScope } from './mirror-scope'
+import { readerMirrorScope } from './mirror-scope'
 import { readTurnDiff } from './turn-diffs'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
@@ -379,12 +379,9 @@ export class SessionApiOperations {
 
   async turnDiff(context: WorkspaceRequestContext, sessionId: string, turnIndex: number): Promise<SessionTurnDiff> {
     requireScope(context, 'sessions:read')
-    const scope = await readerMirrorScope(context.principal, sessionId)
-    const isPersonal = !isAnyOrganization(scope) && personOfMirrorScope(scope) !== null
-    const mayReadOrganization = context.principal.kind === 'org-member'
-      && await authorize(context.principal, 'read.transcript', { kind: 'session', id: sessionId }, { name: 'sessionTurnDiff', resources: this.shares }) === null
-    if (!isPersonal && !mayReadOrganization) return { status: 'not-available' }
-    return readTurnDiff(scope, sessionId, turnIndex)
+    if (context.principal.kind !== 'org-member') return { status: 'not-available' }
+    const scope = await readerMirrorScope(actorFor(context.principal), sessionId)
+    return scope === null ? { status: 'not-available' } : readTurnDiff(scope, sessionId, turnIndex)
   }
 
   async messages(context: WorkspaceRequestContext, sessionId: string, query: WorkspacePageQuery): Promise<WorkspaceTranscriptPage> {

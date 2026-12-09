@@ -44,11 +44,7 @@ export function registerOrganizationHandlers(server: SolusServer, deps: Organiza
 
   server.register('hostPolicy', () => deps.policyStore.current().summary().set)
 
-  server.register('hostOrganizations', async () => {
-    const standing = deps.hostOrganizations.current()
-    if (!standing || Date.now() - standing.refreshedAt > 30_000) await deps.hostOrganizations.refresh()
-    return status()
-  })
+  server.register('hostOrganizations', async () => status())
 
   server.register('hostSetInsightsOptIn', (args) => {
     const [organizationId, enabled] = args

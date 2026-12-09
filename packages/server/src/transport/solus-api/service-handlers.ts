@@ -1,8 +1,10 @@
 import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
-import { permissionsFor } from '../../admission/access-policy'
+import { permissionsFor, RpcAccessError } from '../../admission/access-policy'
+import type { RpcMethod } from '@solus/contracts/rpc'
 import { wirePrincipalKind } from '../../admission/principal'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
-import type { SolusServer } from '../server'
+import type { HandlerCtx, SolusServer } from '../server'
+import type { SessionRooms } from './session-rooms'
 import type { ShareManager } from '../../sharing/share-manager'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import { registerSharingHandlers } from '../handlers/sharing-handlers'
@@ -14,8 +16,8 @@ import { registerNotificationHubHandlers } from '../handlers/notification-hub-ha
 import { registerWorkLiveHandlers } from '../handlers/work-live-handlers'
 import type { WorkLiveManager } from '../../work-live/work-live-manager'
 import { registerCapabilityHandlers } from '../handlers/capability-handlers'
-import { recordScopeOf, type RecordScope } from '../../admission/principal'
-import { getSessionRecord } from '../../data/sessions/session-records'
+import type { RecordScope } from '../../admission/principal'
+import { readVisibleSessionRecord } from '../../data/sessions/session-records'
 import { findTranscriptHistory, readTranscript, readTranscriptPage } from '../../data/sessions/transcript-reads'
 import { personMirrorScope, readerMirrorScope } from '../../data/sessions/mirror-scope'
 import { turnDiffsEndedIn, turnDiffsOfPage } from '../../data/sessions/turn-diffs'
@@ -33,8 +35,20 @@ import { getProvider } from '../../providers/registry'
 import { registerAuthHandlers } from '../handlers/auth-handlers'
 import { registerPersonHistoryHandlers } from '../handlers/person-history-handlers'
 
+export const SESSION_READS_DECIDED_IN_QUERY: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
+  'getSessionInfo', 'getSessionInfos', 'describeSession', 'watchSession',
+  'loadSession', 'loadSessionPage', 'loadSessionPreview', 'loadSessionToolInputs',
+])
+
+async function readableScope(method: RpcMethod, ctx: HandlerCtx, sessionId: string): Promise<RecordScope> {
+  const scope = await readerMirrorScope(ctx.actor, sessionId)
+  if (scope === null) throw new RpcAccessError(method, ctx.principal.kind, 'This session is not shared with you')
+  return scope
+}
+
 export function registerSolusApiHandlers(server: SolusServer, deps: {
   presence: { watch(clientId: string, sessionId: string): void; unwatch(clientId: string, sessionId: string): void }
+  sessionRooms: Pick<SessionRooms, 'enter'>
   shares: ShareManager; events: HostEventPublisher; workLive: WorkLiveManager; serviceId: string; host: string; port(): number
 }): void {
   registerSharingHandlers(server, { shares: deps.shares })
@@ -73,24 +87,25 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
       : upsertSessionRecord(organizationId, record)
   })
   server.register('getSessionInfo', async ([sessionId], ctx) => {
-    const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
+    const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return record ? sessionMetaFromRecord(record) : null
   })
   server.register('getSessionInfos', ([sessionIds], ctx) => Promise.all(sessionIds.map(async sessionId => {
-    const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
+    const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return record ? sessionMetaFromRecord(record) : null
   })))
   server.register('describeSession', async ([sessionId], ctx) => {
-    const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
+    const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return { lineage: null, meta: record ? sessionMetaFromRecord(record) : null }
   })
   server.register('loadSessionPreview', async ([sessionId], ctx) => {
-    const messages = await readTranscript(await readerMirrorScope(ctx.principal, sessionId), sessionId)
+    const messages = await readTranscript(await readableScope('loadSessionPreview', ctx, sessionId), sessionId)
     return { head: messages.slice(0, 5), tail: messages.slice(5).slice(-5), totalMessages: messages.length }
   })
   const sessionActivity = (scope: RecordScope, sessionId: string, window: ActivityWindow) => activityFor(scope, { kind: 'session', id: sessionId }, { window })
   server.register('loadSession', async ([sessionId, _path, _context, _provider, limit, options], ctx) => {
-    const scope = await readerMirrorScope(ctx.principal, sessionId)
+    const scope = await readableScope('loadSession', ctx, sessionId)
+    deps.sessionRooms.enter(sessionId, ctx.clientId)
     const history = await readTranscript(scope, sessionId, limit)
     const messages = mergeWindowActivity(history, await sessionActivity(scope, sessionId, historyWindow(history, !!limit)), !!limit)
     return options?.deferToolInputs ? deferSessionToolInputs(messages) : messages
@@ -99,7 +114,8 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   server.register('loadSessionPage', async ([input], ctx) => {
     const request = sessionHistoryPageRequestBaseSchema.parse(input)
     const cursor = readActivityPageCursor(request.before)
-    const scope = await readerMirrorScope(ctx.principal, request.sessionId)
+    const scope = await readableScope('loadSessionPage', ctx, request.sessionId)
+    deps.sessionRooms.enter(request.sessionId, ctx.clientId)
     const find = request.find && await findTranscriptHistory(scope, request.sessionId, request.find, cursor.before)
     if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
     if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
@@ -124,10 +140,10 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   })
   server.register('loadSessionToolInputs', async ([request], ctx) => {
     if (request.keys.length > MAX_SESSION_TOOL_INPUTS || request.keys.some(key => !/^[a-f0-9]{64}$/.test(key))) throw new Error('Invalid session tool input keys')
-    return selectSessionToolInputs(await readTranscript(await readerMirrorScope(ctx.principal, request.sessionId), request.sessionId), request.keys)
+    return selectSessionToolInputs(await readTranscript(await readableScope('loadSessionToolInputs', ctx, request.sessionId), request.sessionId), request.keys)
   })
   server.register('watchSession', async ([{ sessionId, afterEvent }], ctx) => {
-    const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
+    const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     if (!record) throw new Error('Session not found')
     if (afterEvent !== undefined) return { resumed: false }
     deps.presence.watch(ctx.clientId, record.sessionId)

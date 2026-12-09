@@ -31,6 +31,7 @@ type AdmittedRecord = NonNullable<WorkspaceSessionAdmissionRequest['record']>
 
 export interface TurnOrganizationDeps {
   delegations?: DelegationPort
+  freshStanding?: () => Promise<void>
   adoptSession?: (sessionId: string, organizationId: string, ownerKey: string, options: { shareWithOrganization: boolean }) => Promise<void>
 }
 
@@ -43,6 +44,8 @@ export async function admitTurnOrganization(ctx: TurnAdmissionContext, actor: Ac
   const principal = actor.principal
   const forkSource = ctx.session.forked && ctx.session.agentSessionId ? sessionIdOfThread(ctx.session.agentSessionId) : null
   const record = await getSessionRecord(ANY_ORGANIZATION, forkSource ?? ctx.parentSessionId ?? ctx.session.sessionId)
+  const selected = ctx.session.organizationId
+  if (machineKind() === 'cloud' || isOrganizationWork(record) || (selected && selected !== LOCAL_ORGANIZATION_ID)) await deps.freshStanding?.()
   const admitted = machineKind() === 'cloud'
     ? await admitOnCloudMachine(ctx, principal, deps, record)
     : await admitOnPersonalMachine(ctx, principal, deps, record)

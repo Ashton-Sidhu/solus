@@ -15,7 +15,7 @@ import { closeDatabase, getDatabase } from './db/database'
 import { closeDb } from './db'
 import { ShareManager } from './sharing/share-manager'
 import { ShareLinkResolver } from './sharing/share-link-resolver'
-import { eventVisibleTo } from './sharing/event-audience'
+import { eventResource, eventVisibleTo } from './sharing/event-audience'
 import { onTasksChanged } from './data/tasks/task-store'
 import { onWorkDeleted, onWorksChanged } from './data/works/work-events'
 import { onWorkReviewsChanged } from './data/works/work-reviews'
@@ -24,11 +24,13 @@ import { WorkLiveManager } from './work-live/work-live-manager'
 import { installWorkLiveBridge } from './data/works/work-live-bridge'
 import { startWorkStorage } from './sync/works/work-storage-runtime'
 import { sessionRemoteProvider } from './sync/sessions/session-remote-provider'
-import { personMirrorScope, personOfMirrorScope } from './data/sessions/mirror-scope'
-import { hasTranscript } from './data/sessions/transcript-reads'
+import { personOfMirrorScope } from './data/sessions/mirror-scope'
+import { readVisibleSessionRecord } from './data/sessions/session-records'
 import { userKey } from '@solus/contracts/user'
-import { readSessionRepository } from './data/sessions/session-repositories'
-import { formatSessionCloudScope } from '@solus/contracts/session-repositories'
+import type { AccessRevocation } from '@solus/contracts/access-revocation'
+import { Revocations, revocationNames } from './admission/revocations'
+import { actorFor } from './admission/actor'
+import { SessionRooms } from './transport/solus-api/session-rooms'
 import { createWorkspaceOperations } from './data/workspace/service'
 import { applyRunnerDelivery } from './sync/runner-intake'
 import { SolusServer } from './transport/server'
@@ -38,7 +40,7 @@ import { answerSocketRequest } from './transport/solus-api/router'
 import { attachWebSocketTransport } from './transport/websocket'
 import { ClientEventRegistry } from './transport/events/client-event-registry'
 import { HostEventPublisher } from './transport/events/host-event-publisher'
-import { registerSolusApiHandlers } from './transport/solus-api/service-handlers'
+import { registerSolusApiHandlers, SESSION_READS_DECIDED_IN_QUERY } from './transport/solus-api/service-handlers'
 import { onSessionStateChanged } from './data/sessions/session-states'
 import { publishSessionViewChanges } from './transport/events/session-view-events'
 import { publishPersonHistoryChanges } from './transport/events/person-history-events'
@@ -53,6 +55,7 @@ export interface SolusApiService {
   readonly routes: readonly { method: string; path: string }[]
   attachLiveTransport(http: HttpServer): void
   closeLiveTransport(): void
+  revokeAccess(revocation: AccessRevocation): void
   close(): Promise<void>
 }
 
@@ -81,6 +84,8 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   }))
   const settings = solusApiSettings(true, getHostId())
   const tokens = new AccessTokenVerifier({ ...apiModeConfig(), audience: SOLUS_API_AUDIENCE })
+  const revocations = new Revocations()
+  const verifyAccessToken = async (token: string) => revocations.admit(await tokens.verify(token))
   const db = getDatabase({ migrate: !options.existingDatabase })
   try {
     await db.get(sql`SELECT 1 AS ready`)
@@ -90,21 +95,15 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   const shares = new ShareManager({ db })
   const server = new SolusServer()
   server.useRoles(new Set(['collaboration']))
-  server.useResourceAccess(shares)
+  server.useResourceAccess(shares, SESSION_READS_DECIDED_IN_QUERY)
   let socket: ReturnType<typeof attachWebSocketTransport> | undefined
+  const sessionRooms = new SessionRooms(clientId => socket?.principalOf(clientId), async (principal, sessionId) => !!await readVisibleSessionRecord(actorFor(principal), sessionId))
   const clients = new ClientEventRegistry(async (clientId, event) => {
     const principal = socket?.principalOf(clientId)
     if (!principal) return false
-    if (event.type === 'session.headChanged') {
-      if (principal.kind !== 'org-member' && (principal.kind !== 'owner' || principal.via !== 'grant')) return false
-      if (await readSessionRepository(db, formatSessionCloudScope('person', principal.userId), event.payload.sessionId)) return true
-      if (principal.kind !== 'org-member') return false
-      const organization = await readSessionRepository(db, formatSessionCloudScope('organization', principal.organizationId), event.payload.sessionId)
-      return !!organization && await shares.roleFor(principal, { kind: 'session', id: event.payload.sessionId }) !== 'none'
-    }
-    if (await eventVisibleTo(principal, event, shares)) return true
-    return event.type === 'session.transcriptChanged' && principal.kind === 'org-member'
-      && hasTranscript(personMirrorScope(principal.userId), event.payload.sessionId)
+    const resource = eventResource(event)
+    if (resource?.kind === 'session' && event.type !== 'share.changed') return sessionRooms.admits(resource.id, clientId)
+    return eventVisibleTo(principal, event, shares)
   })
   const events = new HostEventPublisher(clients)
   const workLive = new WorkLiveManager({ publish: (clientIds, type, payload) => { void events.publishToRoom({ kind: 'work', id: payload.workId }, clientIds, type, payload) } })
@@ -118,24 +117,23 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     await closeDatabase(); closeDb(); throw error
   }
   const uninstallWorkLive = installWorkLiveBridge(workLive.bridge())
-  server.useResourceAccess({ standingFor: async (principal, resource) => {
-    if (resource.kind === 'session' && principal.kind === 'org-member' && await hasTranscript(personMirrorScope(principal.userId), resource.id)) return { role: 'owner' }
-    return shares.standingFor(principal, resource)
-  } })
   const presence = workspacePresence(server, events)
   if (options.webhookAdmin) registerWebhookAdminHandlers(server, options.webhookAdmin)
-  registerSolusApiHandlers(server, { shares, presence, events, workLive, serviceId: settings.serviceId, host: options.host, port: options.port })
+  registerSolusApiHandlers(server, { shares, presence, events, workLive, sessionRooms, serviceId: settings.serviceId, host: options.host, port: options.port })
+  const recheckSessionRoom = async (sessionId: string) => {
+    for (const clientId of await sessionRooms.recheck(sessionId)) presence.unwatch(clientId, sessionId)
+  }
   const people = new PersonConnections(() => clients.routableClientIds(), clientId => socket?.principalOf(clientId))
   const { requestListener, routes, solusApiRouter, doors } = buildHttpServer({
     host: options.host, port: options.port(), getPort: options.port, staticDir: options.staticDir, pairingDisabled: () => true, isApiMode: true, requireAuth: () => true,
     solusApi: { ...settings, operations: createWorkspaceOperations(shares) },
-    verifyAccessToken: (token) => tokens.verify(token),
+    verifyAccessToken,
     resolveShareSecret: secret => shares.resolveLinkSecret(secret),
     shareLinks: new ShareLinkResolver({ shares, hostRoutes: options.hostRoutes }),
     runner: {
       deliver: (runner, request) => applyRunnerDelivery(runner, request, { shares, webhookAdmin: options.webhookAdmin, onTranscriptChanged: (sessionId, mirrorScope) => {
         const accountId = personOfMirrorScope(mirrorScope)
-        if (accountId) void events.publish(people.of(userKey({ kind: 'account', accountId })), 'session.transcriptChanged', { sessionId })
+        if (accountId) void events.publishDecided(people.of(userKey({ kind: 'account', accountId })), 'session.transcriptChanged', { sessionId })
         else void events.broadcast('session.transcriptChanged', { sessionId })
       } }),
     },
@@ -143,16 +141,8 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
       database: db, storage: sessionStorage?.repositories ?? null, code: sessionStorage?.code ?? null, shares,
       async changed(scope, sessionId, facts) {
         const payload = { sessionId, ...facts }
-        if (scope.startsWith('person:')) {
-          await events.publish(people.of(userKey({ kind: 'account', accountId: scope.slice(7) })), 'session.headChanged', payload)
-        } else {
-          const organizationId = scope.slice(13)
-          const recipients = clients.routableClientIds().filter(clientId => {
-            const principal = socket?.principalOf(clientId)
-            return principal?.kind === 'org-member' && principal.organizationId === organizationId
-          })
-          await events.publish(recipients, 'session.headChanged', payload)
-        }
+        if (scope.startsWith('person:')) await events.publishDecided(people.of(userKey({ kind: 'account', accountId: scope.slice(7) })), 'session.headChanged', payload)
+        else await events.publishDecided(sessionRooms.members(sessionId), 'session.headChanged', payload)
       },
     },
   })
@@ -177,6 +167,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   const unsubscribeLiveDeletes = onWorkDeleted(async change => async () => { workLive.forget(change.workId); return 0 })
   const unsubscribeShares = shares.onChanged(change => {
     events.forgetRoomAdmissions()
+    if (change.resource.kind === 'session') void recheckSessionRoom(change.resource.id)
     void workLive.revalidate((principal, resource) => shares.roleFor(principal, resource))
     const { organizationSharedBy: _sharedBy, ...payload } = change
     void events.broadcast('share.changed', payload)
@@ -194,16 +185,20 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     server, requestListener, routes,
     attachLiveTransport(http) {
       if (socket || liveClosed) throw new Error('The live transport is already attached or closed.')
-      socket = attachWebSocketTransport(http, server, { clientEvents: clients, requireAuth: true, verifyAccessToken: (token) => tokens.verify(token), doors,
+      socket = attachWebSocketTransport(http, server, { clientEvents: clients, requireAuth: true, verifyAccessToken, doors,
         onClientConnected: ({ clientId }) => {
           const principal = socket?.principalOf(clientId)
           if (principal) presence.connected(clientId, principal)
         },
-        onClientDisconnected: ({ clientId }) => { presence.disconnected(clientId); workLive.disconnected(clientId) },
+        onClientDisconnected: ({ clientId }) => { sessionRooms.forgetClient(clientId); presence.disconnected(clientId); workLive.disconnected(clientId) },
         onClientExpired: ({ clientId }) => presence.expired(clientId),
       })
     },
     closeLiveTransport,
+    revokeAccess(revocation) {
+      revocations.add(revocation)
+      socket?.disconnectWhere(principal => revocationNames(revocation, principal), 'Access revoked')
+    },
     close() {
       return closing ??= (async () => {
         prSync?.stop(); useAccountCredentialSource(null)

@@ -21,7 +21,6 @@ import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serversStore } from '../connections/servers.store.svelte'
 import { hosts } from '../hosts/hosts.svelte'
 import { copyText } from '../../lib/toasts'
-import { organizationsStore } from '../../components/connections/organizations.store.svelte'
 import type { WebhookRow } from '../../components/webhooks/lib/webhooks-view'
 
 
@@ -139,10 +138,7 @@ class WebhooksStore {
       const [list, answeredSettings] = await Promise.all([api.webhookList(), readsSettings ? api.hostWebhookSettingsRead() : null])
       const settings = answeredSettings ?? (list.length > 0 ? await api.hostWebhookSettingsRead() : null)
       if (serverConnections.readinessFor(serverId).readiness !== 'ready') return
-      if (settings) {
-        this.hostSettings.set(serverId, settings)
-        if (settings.linked && !organizationsStore.statusFor(serverId)) void organizationsStore.refresh(serverId)
-      }
+      if (settings) this.hostSettings.set(serverId, settings)
       const liveKeys = new Set<string>()
       for (const webhook of list) {
         const key = webhookKey(serverId, webhook.id)

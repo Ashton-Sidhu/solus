@@ -24,11 +24,15 @@ person, with that person's own tokens:
   tokens (token exchange, RFC 8693). The host keeps the refresh token. Only that
   host can use it.
 - A prompt carries no token and causes no call to app.solus.sh.
-- The host refreshes about every 5 minutes, only while it has work for that person.
-  The refresh is the one live check: is the person still a member, and is the host
-  still attached to the organization.
-- The Solus API and every host check access tokens offline against the JWKS of
-  app.solus.sh. The API issues no tokens of its own for accounts.
+- A token says who calls. The Solus API and every host check it in memory against
+  the JWKS of app.solus.sh: the signature and the expiry. The API issues no tokens of
+  its own for accounts.
+- The query of each operation decides what the caller may do. The access condition is
+  part of the query that does the work; no row means no access. The token endpoint
+  checks the membership and the delegation when it makes a token. Events tell the
+  Solus API about what a query cannot see: a member removal, a user deletion, and a
+  device sign-out. Nothing polls. (Changed by plan 038, 2026-12-09. Before, the
+  refresh was "the one live check".)
 
 Credentials we designed ourselves go: the host grant, the workspace grant, the
 runner grant, the run authority, and the account branch of the API credential.
@@ -43,11 +47,15 @@ runner grant, the run authority, and the account branch of the API credential.
 3. Removal ends everything. When a refresh is refused, the host stops that person's
    runs and automations for that organization and deletes their output that is still
    waiting to be sent.
-4. The access token is a JWT of about 5 minutes. The first-party token that a client
-   dials a host or the Solus API with lives 8 hours: a host closes a socket when its
-   token ends, and a short life dropped every connection every 5 minutes. A token
-   cannot be revoked; its life is the limit. The refresh token rotates and has no fixed expiry; revocation and the live
-   check at refresh end it.
+4. The access token is a JWT. A client access token for the account and for the Solus
+   API lives 1 hour. A client token for a host lives 8 hours. A delegated token lives
+   8 hours, and the host keeps one for each person until it ends. A socket renews its
+   token in place (`authRenew`), so a short life does not close the connection. A token
+   cannot be revoked. The Solus API refuses a token that a revocation event names (a
+   membership that ended, a deleted user, a device that signed out) until the token
+   ends. The refresh token rotates and has no fixed expiry; revocation ends it. The
+   grant is only the sign-in of a device; no request checks it. (Changed by plan 038,
+   2026-12-09.)
 5. Delegation is token exchange (RFC 8693), not a sign-in redirect on each host. The
    client connects to many hosts from one app, so a per-host redirect is worse UX
    (a popup on the web, a system sheet on mobile).
@@ -73,8 +81,8 @@ runner grant, the run authority, and the account branch of the API credential.
 | Token | Standard | Issued by | Held by | Life | Audience |
 |---|---|---|---|---|---|
 | Account session | Better Auth session | app.solus.sh | browser, desktop main process | until sign-out | app.solus.sh |
-| Access token (person) | JWT access token (RFC 9068) | app.solus.sh | client | 5 min | one host, or the Solus API (RFC 8707 `resource`) |
-| Delegated access token | JWT, with `act: { sub: <host client id> }` | app.solus.sh | host | 5 min | the Solus API, connections |
+| Access token (person) | JWT access token (RFC 9068) | app.solus.sh | client | 1 hour; 8 hours for a host | one host, or the Solus API (RFC 8707 `resource`) |
+| Delegated access token | JWT, with `act: { sub: <host client id> }` | app.solus.sh | host | 8 hours | the Solus API, connections |
 | Refresh token (person or delegated) | OAuth 2.1, rotated, bound to the client | app.solus.sh | client, or host | until revoked or refused | — |
 | Host client key | `private_key_jwt` | the host (public key registered at link) | host | until unlink | — |
 

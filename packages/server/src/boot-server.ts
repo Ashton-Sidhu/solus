@@ -257,7 +257,7 @@ import { publishGuideStatus } from './review/guide-events'
 import { localGuideSource, prGuideSource } from './review/guide-sources'
 import { registerAutomationHandlers } from './transport/handlers/automation-handlers'
 import { startAutomationScheduler, stopAutomationScheduler } from './execution/automations/automation-scheduler'
-import { hasAutomationWork, setAutomationUpdatesPaused, setAutomationBackgroundSessionDispatcher, setAutomationWorktreeCreator } from './execution/automations/automation-runner'
+import { hasAutomationWork, setAutomationUpdatesPaused, setAutomationBackgroundSessionDispatcher, setAutomationStandingReader, setAutomationWorktreeCreator } from './execution/automations/automation-runner'
 import { listRuns, nextAutomationDueAt, onAutomationsChanged, pauseAutomationsOf } from './data/automations/automations-store'
 import { connectRemoteHost, setRemoteHosts, setSessionController, setSessionOrchestration, type ReachCaller } from './execution/agents/tools/session-tools'
 import { RemoteHosts, reachOfPrincipal } from './execution/orchestration/remote-hosts'
@@ -466,6 +466,7 @@ function workspaceTokenVerifier(apiMode: boolean): AccessTokenVerifier | null {
 function startRunnerCloud(deps: {
   registrar: HostRegistrar
   delegations: Delegations
+  hostOrganizations: HostOrganizations
   owner: () => string | null
   transcriptMirror: TranscriptMirror
   interruptSweep: Promise<string[] | void>
@@ -474,6 +475,11 @@ function startRunnerCloud(deps: {
     registration: () => deps.registrar.current(),
     delegations: deps.delegations,
     owner: deps.owner,
+    freshStanding: () => deps.hostOrganizations.fresh(),
+    onRefused: (userId) => {
+      deps.delegations.release(userId, [])
+      void deps.hostOrganizations.refresh()
+    },
   })
   void deps.interruptSweep.then(ownPublishedSessionIds).then((sessionIds) => delivery.reportStoredSessions(sessionIds)).catch((error) => {
     log.warn('session_records_boot_report_failed', { error: String(error) })
@@ -808,6 +814,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   const orchestrator = orchestrateSessions(opts.sessionRuntime)
   const turnAdmission: TurnOrganizationDeps = {
+    freshStanding: () => hostOrganizations.fresh(),
     adoptSession: (sessionId, organizationId, ownerKey, options) => shares.adoptForOrganization({ kind: 'session', id: sessionId }, organizationId, ownerKey, options),
   }
   opts.sessionRuntime.dispatch.admission = turnAdmission
@@ -1237,6 +1244,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerReviewHandlers(server, opts.sessionRuntime, events, guides)
   registerAutomationHandlers(server)
   setAutomationBackgroundSessionDispatcher(({ automationId, automationName, runId, ...o }) => opts.sessionRuntime.dispatch.startUnattendedSession({ ...o, startedBy: { kind: 'automation', automationId, runId }, automationName }))
+  setAutomationStandingReader(() => hostOrganizations.fresh())
   setAutomationWorktreeCreator((prompt, cwd, abortSignal, preferences, organizationId) => (
     opts.sessionRuntime.checkouts.createNamed(cwd, prompt, opts.sessionRuntime, abortSignal, preferences, organizationId)
   ))
@@ -1979,6 +1987,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runnerDelivery = startRunnerCloud({
       registrar,
       delegations: hostDelegations,
+      hostOrganizations,
       owner: () => account.accountId(),
       transcriptMirror,
       interruptSweep,
@@ -1998,7 +2007,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       void profiles.pullQuietly({ kind: 'owner' })
     }))
     void hostDelegations.refresh()
-    domainEventUnsubscribes.push(hostOrganizations.onRefreshed(() => { void hostDelegations.refresh() }))
     domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
       broadcastUplinkStatus()
       localClient.standingChanged(standing?.owner?.userId ?? null)
@@ -2030,6 +2038,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     forwarderSecret: () => uplinkManager?.forwarderSecret() ?? null,
     isPausedByAdmin: (webhookId: string) => hostOrganizations.isWebhookPausedByAdmin(webhookId),
     organizationRefusal: (organizationId: string, work: { unverified: boolean }) => unattendedOrganizationRefusal(hostPolicies().forWork(organizationId), work.unverified)?.message ?? null,
+    freshStanding: () => hostOrganizations.fresh(),
   }
   const webhooks = createWebhookServices(opts.sessionRuntime, webhookFacts, async ({ appId, operation, data, webhookId }) => {
     await apps.callOperation(appId, operation, webhookInput(data), { kind: 'webhook', webhookId }, null)

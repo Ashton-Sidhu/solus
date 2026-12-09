@@ -17,7 +17,7 @@ import { createWebhookActionRunner, type WebhookActionDeps, type WebhookActionRu
 import { createWebhookReceiver, type WebhookReceiver, type WebhookReceiverDeps } from './receiver'
 
 
-export type WebhookHostFacts = Pick<WebhookReceiverDeps, 'hostId' | 'forwarderSecret' | 'isPausedByAdmin' | 'organizationRefusal'>
+export type WebhookHostFacts = Pick<WebhookReceiverDeps, 'hostId' | 'forwarderSecret' | 'isPausedByAdmin' | 'organizationRefusal' | 'freshStanding'>
 
 export function webhookActor(webhook: WebhookRecord): Actor {
   if (!webhook.ownerKey) return HOST_ACTOR

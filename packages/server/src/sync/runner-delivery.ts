@@ -34,6 +34,8 @@ export interface RunnerDeliveryDeps {
   registration: () => HostRegistration | null
   delegations: DeliveryDelegations
   owner: () => string | null
+  freshStanding?: () => Promise<void>
+  onRefused?: (userId: string) => void
   fetchImpl?: FetchLike
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
@@ -189,8 +191,9 @@ export class RunnerDelivery {
     }
     const now = this.deps.now?.() ?? Date.now()
     let failed = false
-    for (const destination of deliveryDestinations()) {
-      if (destination.organizationId === LOCAL_ORGANIZATION_ID) continue
+    const destinations = deliveryDestinations().filter((destination) => destination.organizationId !== LOCAL_ORGANIZATION_ID)
+    if (destinations.length) await this.deps.freshStanding?.()
+    for (const destination of destinations) {
       const waiting = this.waiting.get(keyOf(destination))
       if (waiting && waiting.until > now) continue
       const token = await this.tokenFor(destination)
@@ -239,6 +242,10 @@ export class RunnerDelivery {
         if (!newer.length) return 'failed'
         for (const kind of newer) markKindUnsupported(destination.organizationId, kind)
         continue
+      }
+      if (answered.kind === 'unauthorized' || (answered.kind === 'refused' && answered.status === 403)) {
+        const actor = destination.actorUserId || this.deps.owner()
+        if (actor) this.deps.onRefused?.(actor)
       }
       if (answered.kind !== 'ok') return 'failed'
       const parsed = runnerDeliverResponseSchema.safeParse(answered.body)

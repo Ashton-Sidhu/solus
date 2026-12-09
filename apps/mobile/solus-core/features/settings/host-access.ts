@@ -1,4 +1,5 @@
 import type { HostApi } from '@solus/client-core/host-api'
+import type { HostFact } from '@solus/client-core/host-facts'
 import type { AppAccess, AppAddress, ConnectionsServerInfo, PairedDevice } from '@solus/contracts/host-api'
 import type { HostOrganizationsStatus } from '@solus/contracts/organization-scope'
 import { Listeners } from '../../lib/listeners'
@@ -43,7 +44,7 @@ export type HostAccessState =
 type HeldAccessState =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | ({ kind: 'loaded' } & Omit<HostAccessSnapshot, 'info'>)
+  | ({ kind: 'loaded' } & Omit<HostAccessSnapshot, 'info' | 'organizations' | 'organizationsError'>)
   | { kind: 'error'; message: string }
 
 const IDLE = { kind: 'idle' } as const
@@ -51,7 +52,7 @@ const IDLE = { kind: 'idle' } as const
 export class HostAccess {
   readonly changes = new Listeners()
   private readonly states = new Map<string, HeldAccessState>()
-  private readonly views = new Map<string, { held: HeldAccessState; info: ConnectionsServerInfo | undefined; state: HostAccessState }>()
+  private readonly views = new Map<string, { held: HeldAccessState; info: ConnectionsServerInfo | undefined; organizations: HostFact<HostOrganizationsStatus> | undefined; state: HostAccessState }>()
   private readonly addressTests = new Map<string, AppAddressTestState>()
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void }>()
 
@@ -60,11 +61,18 @@ export class HostAccess {
   stateOf = (hostId: string): HostAccessState => {
     const held = this.heldOf(hostId)
     if (held.kind !== 'loaded') return held
-    const info = this.connectionFor(hostId)?.facts.value('serverInfo')
+    const facts = this.connectionFor(hostId)?.facts
+    const info = facts?.value('serverInfo')
+    const organizations = facts?.get('organizations')
     const view = this.views.get(hostId)
-    if (view?.held === held && view.info === info) return view.state
-    const state: HostAccessState = info ? { ...held, info } : { kind: 'loading' }
-    this.views.set(hostId, { held, info, state })
+    if (view?.held === held && view.info === info && view.organizations === organizations) return view.state
+    const state: HostAccessState = info ? {
+      ...held,
+      info,
+      organizations: organizations?.state === 'ready' ? organizations.value : null,
+      organizationsError: organizations?.state === 'error' ? organizations.message : null,
+    } : { kind: 'loading' }
+    this.views.set(hostId, { held, info, organizations, state })
     return state
   }
 
@@ -123,13 +131,13 @@ export class HostAccess {
     this.watch(hostId, connection)
     const current = this.heldOf(hostId)
     if (current.kind !== 'loaded') this.set(hostId, { kind: 'loading' })
+    connection.facts.ensure('organizations')
     try {
-      const [, endpoints, devices, paired, organizations, appEndpoint] = await Promise.all([
+      const [, endpoints, devices, paired, appEndpoint] = await Promise.all([
         connection.facts.refresh('serverInfo').then(() => connection.facts.when('serverInfo')),
         connection.api.connectionsListEndpoints(),
         connection.api.connectionsListSessions(),
         readPairedDevices(connection.api),
-        readOrganizations(connection.api),
         readAppEndpoint(connection.api),
       ])
       if (this.connectionFor(hostId) !== connection) return
@@ -141,8 +149,6 @@ export class HostAccess {
         devices,
         pairedDevices: paired.devices,
         pairedDevicesError: paired.error,
-        organizations: organizations.status,
-        organizationsError: organizations.error,
         appEndpoint: appEndpoint.endpoint,
         appEndpointError: appEndpoint.error,
         pair: latest.kind === 'loaded' ? latest.pair : null,
@@ -206,9 +212,11 @@ export class HostAccess {
   }
 
   async setInsightsOptIn(hostId: string, organizationId: string, enabled: boolean): Promise<void> {
-    await this.change(hostId, `insights:${organizationId}`, async (api) => ({
-      organizations: await api.hostSetInsightsOptIn(organizationId, enabled),
-    }))
+    await this.change(hostId, `insights:${organizationId}`, async (api) => {
+      const organizations = await api.hostSetInsightsOptIn(organizationId, enabled)
+      this.connectionFor(hostId)?.facts.set('organizations', organizations)
+      return {}
+    })
   }
 
   forgetHost(hostId: string): void {
@@ -223,7 +231,7 @@ export class HostAccess {
   private async change(
     hostId: string,
     action: HostAccessAction,
-    run: (api: HostApi, snapshot: HostAccessSnapshot) => Promise<Partial<HostAccessSnapshot>>,
+    run: (api: HostApi, snapshot: HostAccessSnapshot) => Promise<Partial<Omit<HostAccessSnapshot, 'organizations' | 'organizationsError'>>>,
   ): Promise<void> {
     const connection = this.connectionFor(hostId)
     const current = this.stateOf(hostId)
@@ -247,18 +255,14 @@ export class HostAccess {
     const existing = this.watches.get(hostId)
     if (existing?.connection === connection) return
     existing?.stop()
-    const stopOrganizations = connection.events.subscribe('host.organizationsChanged', (status) => {
-      const current = this.heldOf(hostId)
-      if (current.kind === 'loaded') this.set(hostId, { ...current, organizations: status, organizationsError: null })
-    })
     const stopServe = connection.events.subscribe('host.tailscaleServeChanged', (status) => {
       const info = connection.facts.value('serverInfo')
       if (info) connection.facts.set('serverInfo', { ...info, tailscaleServe: status })
       void this.load(hostId)
     })
     const stopConfig = connection.events.subscribe('config.changed', () => void this.refreshAppEndpoint(hostId))
-    const stopInfo = connection.facts.subscribe((key) => { if (key === 'serverInfo') this.changes.notify() })
-    this.watches.set(hostId, { connection, stop: () => { stopOrganizations(); stopServe(); stopConfig(); stopInfo() } })
+    const stopFacts = connection.facts.subscribe((key) => { if (key === 'serverInfo' || key === 'organizations') this.changes.notify() })
+    this.watches.set(hostId, { connection, stop: () => { stopServe(); stopConfig(); stopFacts() } })
   }
 
   private dropFinishedAddressTest(hostId: string): void {
@@ -289,14 +293,6 @@ async function readAppEndpoint(api: HostApi): Promise<{ endpoint: HostAppEndpoin
     return { endpoint: await api.connectionsAppEndpoint(), error: null }
   } catch (error) {
     return { endpoint: null, error: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-async function readOrganizations(api: HostApi): Promise<{ status: HostOrganizationsStatus | null; error: string | null }> {
-  try {
-    return { status: await api.hostOrganizations(), error: null }
-  } catch (error) {
-    return { status: null, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
