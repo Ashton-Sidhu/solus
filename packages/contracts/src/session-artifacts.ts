@@ -79,7 +79,7 @@ export function allSessionArtifacts(artifacts: SessionArtifacts): SessionArtifac
   return [...artifacts.own, ...artifacts.children.flatMap((group) => group.items)]
 }
 
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'heic'])
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'svg', 'bmp', 'avif', 'heic'])
 
 export function isImagePath(path: string): boolean {
   const dot = path.lastIndexOf('.')

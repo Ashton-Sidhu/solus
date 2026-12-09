@@ -13,6 +13,7 @@ const MEDIA_TYPE_BY_EXTENSION = new Map<string, MediaType>([
   ['png', { kind: 'image', mime: 'image/png' }],
   ['jpg', { kind: 'image', mime: 'image/jpeg' }],
   ['jpeg', { kind: 'image', mime: 'image/jpeg' }],
+  ['jfif', { kind: 'image', mime: 'image/jpeg' }],
   ['gif', { kind: 'image', mime: 'image/gif' }],
   ['webp', { kind: 'image', mime: 'image/webp' }],
   ['avif', { kind: 'image', mime: 'image/avif' }],
