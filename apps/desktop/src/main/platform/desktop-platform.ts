@@ -16,6 +16,7 @@ export interface DesktopPlatform {
   singleInstance: boolean
   quitsWhenWindowsClose: boolean
   windowOptions: Partial<BrowserWindowConstructorOptions>
+  opensApplicationMenuWithAlt: boolean
 
   bringToFront(app: App, window: BrowserWindow): void
   hideApp(app: App): void
