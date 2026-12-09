@@ -32,6 +32,7 @@ export const darwinPlatform: DesktopPlatform = {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 13 },
   },
+  opensApplicationMenuWithAlt: false,
 
   bringToFront(app) {
     app.focus({ steal: true })

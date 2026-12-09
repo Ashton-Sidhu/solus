@@ -4,6 +4,7 @@ import { ServerForwards, serverForwardRequestSchema } from './server-forwards'
 import { registerFileDrag } from './file-drag'
 import { registerLocalFileCopy } from './local-file-copy'
 import { attachContextMenu, contextMenuItemsSchema } from './context-menu'
+import { openApplicationMenuOnAltTap } from './application-menu'
 import { initialWindowBounds } from './window-platform'
 import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
@@ -368,6 +369,8 @@ function createMainWindow(): BrowserWindow {
       sendNativeEvent('solus:guest-shortcut', shortcut)
     })
   })
+
+  if (desktopPlatform.opensApplicationMenuWithAlt) openApplicationMenuOnAltTap(mainWindow)
 
   mainWindow.on('close', (e) => {
     if (!forceQuit) {

@@ -28,6 +28,7 @@ export const linuxPlatform: DesktopPlatform = {
   singleInstance: true,
   quitsWhenWindowsClose: true,
   windowOptions: {},
+  opensApplicationMenuWithAlt: true,
 
   bringToFront() {},
   hideApp() {},

@@ -32,6 +32,7 @@ export const win32Platform: DesktopPlatform = {
   singleInstance: true,
   quitsWhenWindowsClose: true,
   windowOptions: {},
+  opensApplicationMenuWithAlt: true,
 
   bringToFront(app, window) {
     app.focus()
