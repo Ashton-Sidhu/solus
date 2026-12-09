@@ -145,7 +145,7 @@
   function handleCardFocusOut(event: FocusEvent & { currentTarget: HTMLDivElement }) {
     const next = event.relatedTarget;
     if (next instanceof Node && event.currentTarget.contains(next)) return;
-    if (next === null && !document.hasFocus()) return;
+    if (next === null && !event.currentTarget.ownerDocument.hasFocus()) return;
     focused = false;
   }
 

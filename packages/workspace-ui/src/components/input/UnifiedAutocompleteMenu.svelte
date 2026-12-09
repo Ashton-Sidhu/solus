@@ -2,6 +2,7 @@
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import { getPopoverLayer } from "../popoverLayer.svelte";
   import { portal } from "../portal";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { GLYPH } from "../editor/unified-autocomplete/kinds";
   import UserAvatar from "../users/UserAvatar.svelte";
   import PrAvatar from "../prs/PrAvatar.svelte";
@@ -48,16 +49,18 @@
     onDismiss,
   }: Props = $props();
 
+  const ownerWindow = getOwnerWindow();
+
   function dismissOnPressOutside(menu: HTMLElement) {
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node && menu.contains(event.target)))
         onDismiss();
     };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("blur", onDismiss);
+    ownerWindow.document.addEventListener("pointerdown", onPointerDown, true);
+    ownerWindow.addEventListener("blur", onDismiss);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("blur", onDismiss);
+      ownerWindow.document.removeEventListener("pointerdown", onPointerDown, true);
+      ownerWindow.removeEventListener("blur", onDismiss);
     };
   }
 
@@ -74,7 +77,7 @@
       MIN_WIDTH,
       Math.min(MAX_WIDTH, Math.round(anchorRect?.width ?? MIN_WIDTH)),
     );
-    return Math.min(preferred, window.innerWidth - 16);
+    return Math.min(preferred, ownerWindow.innerWidth - 16);
   });
 
   const indexed = $derived.by(() => {
@@ -101,7 +104,7 @@
 
   const left = $derived(
     anchorRect
-      ? Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
+      ? Math.max(8, Math.min(anchorRect.left, ownerWindow.innerWidth - width - 8))
       : 0,
   );
 </script>
@@ -114,7 +117,7 @@
     style="pointer-events:auto;left:{left}px;width:{width}px;{placement ===
     'down'
       ? `top:${anchorRect.bottom + 4}px`
-      : `bottom:${window.innerHeight - anchorRect.top + 4}px`}"
+      : `bottom:${ownerWindow.innerHeight - anchorRect.top + 4}px`}"
   >
     <div
       class="unified-menu text-xs rounded-2xl bg-(--solus-popover-bg) p-1.5"

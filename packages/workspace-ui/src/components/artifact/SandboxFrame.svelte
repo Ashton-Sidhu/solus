@@ -10,6 +10,7 @@
   import { getSurfaceContext, hasSurfaceContext } from "../../contexts/app/surface-context.svelte";
   import { runtime } from "../../contexts/app/runtime.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { APP_DATA_CHANGED_MESSAGE, answerAppCall, appCallMessageSchema, appResultMessage, type AppFrameDesktop } from "@solus/client-core/app-calls";
   import { browserAppClient } from "./lib/app-client";
@@ -77,6 +78,7 @@
     dataVersion = 0,
     storedSizes,
   }: Props = $props();
+  const ownerWindow = getOwnerWindow();
 
   const isApp = $derived(app !== undefined && !isolated);
   const appNetwork = $derived(isApp ? (app?.network ?? []) : null);
@@ -176,8 +178,8 @@
       if (key !== undefined) rememberReportedHeight(key, contentHeight);
       if (!expanded && !isWide && frameWidth > 0) storedSizes?.report?.(frameWidth, contentHeight);
     }
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    ownerWindow.addEventListener("message", onMessage);
+    return () => ownerWindow.removeEventListener("message", onMessage);
   });
 
   $effect(() => {
@@ -193,8 +195,8 @@
       const answer = answerAppCall(callHost, message.data.name, message.data.args, client);
       void appResultMessage(message.data.id, answer).then((result) => frame.contentWindow?.postMessage(result, "*"));
     }
-    window.addEventListener("message", onCall);
-    return () => window.removeEventListener("message", onCall);
+    ownerWindow.addEventListener("message", onCall);
+    return () => ownerWindow.removeEventListener("message", onCall);
   });
 
   $effect(() => appDesktop?.subscribe(({ event, detail }) => {
@@ -212,7 +214,7 @@
     function onInput(e: MessageEvent) {
       const frame = iframeEl;
       if (!frame || e.source !== frame.contentWindow) return;
-      if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
+      if (ownerWindow.document.activeElement !== frame || ownerWindow.navigator.userActivation?.isActive === false) return;
       const link = isolated ? null : artifactLinkMessageSchema.safeParse(e.data);
       if (link?.success) return openRenderLink(link.data.url, workspace);
       const key = artifactKeyMessageSchema.safeParse(e.data);
@@ -222,8 +224,8 @@
         code, key: keyName, metaKey, ctrlKey, altKey, shiftKey, repeat, bubbles: true, cancelable: true,
       }));
     }
-    window.addEventListener("message", onInput);
-    return () => window.removeEventListener("message", onInput);
+    ownerWindow.addEventListener("message", onInput);
+    return () => ownerWindow.removeEventListener("message", onInput);
   });
 
   const handsOffOnTouch = $derived(!!onExpandOnTouch && runtime.isTouchDevice);
@@ -269,8 +271,8 @@
         requestInputFocus();
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    ownerWindow.addEventListener("keydown", onKey);
+    return () => ownerWindow.removeEventListener("keydown", onKey);
   });
 
   const colorScheme = $derived(dark ? "dark" : "light");

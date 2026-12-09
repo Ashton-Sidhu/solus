@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, FolderInput, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
+import { AppWindow, Archive, ArchiveRestore, Check, FolderInput, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
 import type { SessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { canDriveSession } from '../../../contexts/sharing/resource-roles'
@@ -50,6 +50,8 @@ export function currentSessionCommands(
     hint: comboHint('conversation.find'), keywords: ['search current session', 'find messages'],
     run: findInConversation,
   }]
+  const sessionWindow = sessionWindowCommand(workspace, tabId, session.id)
+  if (sessionWindow) commands.push(sessionWindow)
   const lifecycle = tabSessionLifecycleActions(workspace, sidebar, tabId)
   if (lifecycle?.onUnarchive) return [...commands, {
     id: 'restore-current-session', label: 'Restore session', group, icon: ArchiveRestore,
@@ -98,6 +100,17 @@ export function currentSessionCommands(
     })
   }
   return commands
+}
+
+function sessionWindowCommand(workspace: WorkspaceContext, tabId: string, sessionId: string): Command | null {
+  if (!workspace.sessionWindows.isSupported) return null
+  return {
+    id: 'toggle-session-window',
+    label: workspace.sessionWindows.isOpen(sessionId) ? 'Return session to main window' : 'Open session in own window',
+    group, icon: AppWindow, hint: comboHint('global.toggle-session-window'),
+    keywords: ['pop out', 'detach', 'new window', 'separate window'],
+    run: () => workspace.toggleSessionWindow(tabId),
+  }
 }
 
 function moveSessionCommand(workspace: WorkspaceContext, tabId: string, session: { id: string; agentSessionId?: string | null; handoffPending?: boolean }): Command | null {

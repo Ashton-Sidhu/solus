@@ -11,6 +11,7 @@
   import { portal } from '../portal'
   import { useKeybinding, useScope } from '../../lib/keybindings/use-keybinding.svelte'
   import { fileDrag } from '../../lib/file-drag'
+  import { getOwnerWindow } from '../../lib/owner-window'
   import { attachmentDownloadName } from '../conversation/lib/attachment-download'
   import { hostImageSources } from '../conversation/lib/host-image-src.svelte'
   import { serverConnections } from '@solus/client-core/server-connections'
@@ -43,6 +44,7 @@
   }
 
   let { attachments, tabId, onRemove, onRemoveMark, onOpen, onEditImage, onCloseImage, localImagePaths = false, showImagePreview = true, host }: Props = $props()
+  const ownerWindow = getOwnerWindow()
 
   let previewImageId = $state<string | null>(null)
   const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
@@ -255,7 +257,7 @@
   {#if previewVideo}
     <div
       data-solus-ui
-      use:portal={document.body}
+      use:portal={ownerWindow.document.body}
       onclick={closePreview}
       onkeydown={(e) => { if (e.key === 'Escape') closePreview(); }}
       role="dialog"

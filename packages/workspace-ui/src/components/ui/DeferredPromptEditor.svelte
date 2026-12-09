@@ -81,7 +81,7 @@
   }
 
   $effect.pre(() => {
-    if (LoadedEditor && editorReady && standIn && document.activeElement === standIn) standInHadFocus = true;
+    if (LoadedEditor && editorReady && standIn && standIn.ownerDocument.activeElement === standIn) standInHadFocus = true;
   });
 
   $effect(() => {

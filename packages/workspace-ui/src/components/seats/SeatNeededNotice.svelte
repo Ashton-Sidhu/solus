@@ -2,6 +2,7 @@
   import type { AgentId } from "@solus/contracts/types";
   import { seatProviderOf, seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { providerMark } from "../insights/lib/provider";
 
@@ -11,6 +12,7 @@
   }
 
   let { serverId, provider }: Props = $props();
+  const ownerDocument = getOwnerWindow().document;
 
   const seatProvider = $derived(seatProviderOf(provider));
   const needed = $derived(!!seatProvider && seatsStore.needsSeat(serverId, seatProvider));
@@ -23,7 +25,7 @@
   let wasNeeded = false;
   $effect(() => {
     const now = needed;
-    if (wasNeeded && !now && (!document.activeElement || document.activeElement === document.body)) {
+    if (wasNeeded && !now && (!ownerDocument.activeElement || ownerDocument.activeElement === ownerDocument.body)) {
       requestInputFocus();
     }
     wasNeeded = now;

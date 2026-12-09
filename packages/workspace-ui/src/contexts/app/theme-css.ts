@@ -64,6 +64,17 @@ export function stripFileLoads(parent: ThemeRuleParent): void {
 
 let themeSheet: CSSStyleSheet | null = null
 let appliedCss = ''
+const followers = new Set<(css: string) => void>()
+
+function safeThemeCss(): string {
+  return Array.from(themeSheet?.cssRules ?? [], (rule) => rule.cssText).join('\n')
+}
+
+export function followThemeCss(onCss: (css: string) => void): () => void {
+  followers.add(onCss)
+  onCss(safeThemeCss())
+  return () => followers.delete(onCss)
+}
 
 export function applyThemeCss(css: string): void {
   if (css === appliedCss) return
@@ -74,4 +85,5 @@ export function applyThemeCss(css: string): void {
   }
   themeSheet.replaceSync(css)
   stripFileLoads(themeSheet)
+  for (const follower of followers) follower(safeThemeCss())
 }

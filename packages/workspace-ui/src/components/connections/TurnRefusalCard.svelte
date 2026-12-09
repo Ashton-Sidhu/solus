@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { Building2 as OrganizationIcon, X as XIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from "../../contexts";
   import { workPolicy } from "../../contexts/policy/work-policy.svelte";
@@ -54,9 +56,10 @@
     event.preventDefault();
     dismiss();
   }
-</script>
 
-<svelte:window onkeydown={handleKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleKeydown));
+</script>
 
 {#if refused && copy}
   <div bind:this={cardEl}>

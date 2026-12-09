@@ -1,3 +1,5 @@
+import { onEveryDocument } from "./owner-window";
+
 const IDLE_MS = 900;
 
 const idleTimers = new WeakMap<Element, number>();
@@ -17,14 +19,11 @@ function markScrolling(element: Element): void {
 }
 
 export function startScrollReveal(): void {
-  document.addEventListener(
-    "scroll",
-    (event) => {
-      const target = event.target;
-      markScrolling(
-        target instanceof Element ? target : document.documentElement,
-      );
-    },
-    { capture: true, passive: true },
-  );
+  onEveryDocument((ownerDocument) => {
+    const reveal = ({ target }: Event) => {
+      markScrolling(target instanceof Element ? target : ownerDocument.documentElement);
+    };
+    ownerDocument.addEventListener("scroll", reveal, { capture: true, passive: true });
+    return () => ownerDocument.removeEventListener("scroll", reveal, { capture: true });
+  });
 }

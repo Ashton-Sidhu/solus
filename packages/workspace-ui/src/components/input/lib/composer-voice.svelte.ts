@@ -8,6 +8,7 @@ import { requestInputFocus } from "../../../lib/inputFocus";
 import { toasts } from "../../../lib/toasts";
 import { dictationInsertion } from "./dictation-text";
 import { VoiceRetryTracker } from "./voice-retry.svelte";
+import { getOwnerWindow } from "../../../lib/owner-window";
 
 interface ComposerVoiceOptions {
   ownerId: () => string;
@@ -26,6 +27,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   const theme = getSettingsContext();
   const session = getWorkspaceContext();
   const clientShell = getClientShellContext();
+  const ownerWindow = getOwnerWindow();
   const voiceHost = $derived(hosts.transcription);
   const voiceModeEnabled = $derived(theme.voiceModeEnabled);
   const voice = dictation;
@@ -222,7 +224,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
         (!!voice.messageOwner?.startsWith("composer:") && voice.isMessageInFlight(voice.messageOwner))) &&
       !options.isReadOnly() &&
       voiceHost?.transcribes === true &&
-      !isDictationTarget(document.activeElement),
+      !isDictationTarget(ownerWindow.document.activeElement),
   });
 
   return {

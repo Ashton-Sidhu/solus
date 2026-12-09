@@ -14,7 +14,7 @@ import { type RepoRef } from '@solus/contracts/providers'
 import { type ReviewGuideTarget } from '@solus/contracts/review'
 import type { SolusEventMap, Via } from '@solus/contracts/analytics-events'
 import type { SurfaceContext } from '../app/surface-context.svelte'
-import { findOpenTabForSession, hasSessionStarted } from '../../lib/sessionUtils'
+import { findOpenTabForSession, hasSessionStarted, sessionTitle } from '../../lib/sessionUtils'
 import { uuid } from '@solus/contracts/uuid'
 import { resolveArtifactTitle, workPreview } from '@solus/contracts/work-preview'
 import { notificationsStore } from '../notifications/notifications.store.svelte'
@@ -89,6 +89,7 @@ import { SessionContinuations } from './session-continuations.store.svelte'
 import { hostKey } from '@solus/client-core/host-key'
 import { workPolicy } from '../policy/work-policy.svelte'
 import { isPristineSplitTab } from '../../lib/split-chat'
+import { SessionWindows, sessionWindowPaneId } from './session-windows/session-windows.svelte'
 import { GoalSync } from './goal-sync'
 import { taskRepositoryKey } from '../../lib/task-project'
 import { workTitleForMarkdownFile } from '../../components/files/lib/markdown-file'
@@ -204,6 +205,7 @@ export class WorkspaceContext implements SurfaceContext {
   config: SessionConfigController
   onTurnSettled?: (sessionId: string, cwd: string | null) => void
   onTabClosing?: (tabId: string) => void
+  readonly sessionWindows = new SessionWindows()
 
   settings: SettingsContext
   private shell: ClientShellContext
@@ -415,11 +417,25 @@ export class WorkspaceContext implements SurfaceContext {
     return this.tabIdForSession(sessionId) ?? null
   }
 
+  private get focusedSessionWindowTabId(): string | null {
+    const sessionId = this.sessionWindows.focusedSessionId
+    return sessionId ? this.tabIdForSession(sessionId) ?? null : null
+  }
+
   get focusedChatTabId(): string | null {
-    return this.chatTabIn(this.router.focusedPaneId)
+    return this.focusedSessionWindowTabId ?? this.chatTabIn(this.router.focusedPaneId)
+  }
+
+  get focusedComposerPaneId(): string {
+    const tabId = this.focusedChatTabId
+    const sessionId = tabId ? this.tabs[tabId]?.sessionId : undefined
+    return sessionId && this.sessionWindows.isOpen(sessionId)
+      ? sessionWindowPaneId(sessionId)
+      : this.router.focusedPaneId
   }
 
   get focusedSourceId(): string | null {
+    if (this.focusedSessionWindowTabId) return this.focusedSessionWindowTabId
     const ref = activeSurface(this.router.focused)
     if (ref?.name === 'draft') return ref.params.draftId
     return this.focusedChatTabId
@@ -555,6 +571,34 @@ export class WorkspaceContext implements SurfaceContext {
     if (this.showsConversation && this.activeTabId) this.bootstrap.prioritizeTabHydration(this.activeTabId)
     const surfaceTabId = this.chatSurfaceTabId
     if (surfaceTabId) this.bootstrap.prioritizeTabHydration(surfaceTabId)
+    for (const { sessionId } of this.sessionWindows.all) {
+      const tabId = this.tabIdForSession(sessionId)
+      if (tabId) this.bootstrap.prioritizeTabHydration(tabId)
+    }
+  }
+
+  async openSessionWindow(tabId: string): Promise<void> {
+    const session = this.sessionFor(tabId)
+    if (!session) return
+    this.bootstrap.prioritizeTabHydration(tabId)
+    if (!await this.sessionWindows.open(session.id, sessionTitle(session))) {
+      toasts.error("Couldn't open the session window")
+    }
+  }
+
+  async returnSessionToMainWindow(sessionId: string): Promise<void> {
+    await this.sessionWindows.close(sessionId)
+    this.sessionWindows.revealMain()
+    const tabId = this.tabIdForSession(sessionId)
+    if (!tabId) return
+    this.selectTab(tabId)
+    requestInputFocus({ tabId })
+  }
+
+  toggleSessionWindow(tabId: string): void {
+    const sessionId = this.tabs[tabId]?.sessionId
+    if (sessionId && this.sessionWindows.isOpen(sessionId)) void this.returnSessionToMainWindow(sessionId)
+    else void this.openSessionWindow(tabId)
   }
 
   setActiveTab(tabId: string): void {
@@ -585,6 +629,7 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   private isSessionVisible(sessionId: string): boolean {
+    if (this.sessionWindows.isOpen(sessionId)) return this.sessionWindows.isVisible(sessionId)
     if (!this.shell.visible) return false
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
@@ -596,7 +641,8 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   isSessionVisibleOnHost(serverId: string, sessionId: string): boolean {
-    if (!this.shell.visible) return false
+    const isInOwnWindow = this.sessionWindows.isOpen(sessionId)
+    if (!this.shell.visible && !isInOwnWindow) return false
     const tabId = findOpenTabForSession(
       sessionId,
       this.tabs,
@@ -606,6 +652,7 @@ export class WorkspaceContext implements SurfaceContext {
       serverId,
     )
     if (!tabId) return false
+    if (isInOwnWindow) return this.sessionWindows.isVisible(sessionId)
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
     const surface = this.router.companionSurface
@@ -1214,6 +1261,7 @@ export class WorkspaceContext implements SurfaceContext {
     disposeGitActions(tabId)
 
     if (sessionId && this.tabIdsForSession(sessionId).length === 0) {
+      void this.sessionWindows.close(sessionId)
       this.router.closeSurfacesWhere((ref) => ref.name === 'chat' && ref.params.sessionId === sessionId)
       void this.apiFor(tabId).unwatchSession(sessionId).catch(() => {})
       this.lifecycle.disposeSession(sessionId)

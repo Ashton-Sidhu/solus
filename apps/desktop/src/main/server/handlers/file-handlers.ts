@@ -1,5 +1,6 @@
 import { voiceStreamIdSchema, voiceStreamFeedSchema, voiceWarmRequestSchema } from '@solus/contracts/voice-stream'
 import { dialog, shell } from 'electron'
+import { holdBackgroundThrottlingOff } from '../../background-throttling'
 import { takeDesktopScreenshot } from '../../capture/screenshot'
 import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import { z } from 'zod'
@@ -75,8 +76,9 @@ const workspaceTargetRequestSchema = z.object({
 
 export interface FileDeps {
   getWorkspaceWindow(): BrowserWindow | null
+  getDialogWindow(): BrowserWindow | null
   hideAppWindow(): void
-  showAndFocusWorkspaceWindow(): void
+  showAndFocusWindow(window: BrowserWindow): void
   bumpScreenshotCounter(): number
   bumpPasteCounter(): number
   ensureScreenCaptureAccess(): Promise<boolean>
@@ -116,7 +118,7 @@ function writeDataUrlToTmp(dataUrl: string, namePrefix: string): { mimeType: str
 export function registerFileHandlers(server: SolusServer, deps: FileDeps): void {
   server.register('saveFileDialog', async (args) => {
     const [defaultName, content] = args
-    const win = deps.getWorkspaceWindow()
+    const win = deps.getDialogWindow()
     if (!win) return null
     const result = await dialog.showSaveDialog(win, { defaultPath: defaultName })
     if (result.canceled || !result.filePath) return null
@@ -148,7 +150,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   })
 
   server.register('attachFiles', async () => {
-    const win = deps.getWorkspaceWindow()
+    const win = deps.getDialogWindow()
     if (!win) return null
     const options: OpenDialogOptions = {
       properties: ['openFile', 'multiSelections'],
@@ -167,7 +169,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   })
 
   server.register('pickAttachmentFolder', async ([initialDirectory]) => {
-    const win = deps.getWorkspaceWindow()
+    const win = deps.getDialogWindow()
     if (!win) return null
     const request = z.string().safeParse(initialDirectory)
     const directory = request.success ? resolveHomePath(request.data) : ''
@@ -189,7 +191,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   let takingScreenshot = false
   server.register('takeScreenshot', async () => {
     if (takingScreenshot) throw new Error('A screenshot request is already open.')
-    const win = deps.getWorkspaceWindow()
+    const win = deps.getDialogWindow()
     if (!win) return null
     if (!(await deps.ensureScreenCaptureAccess())) return null
 
@@ -205,7 +207,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     } finally {
       takingScreenshot = false
       win.removeListener('closed', abort)
-      deps.showAndFocusWorkspaceWindow()
+      deps.showAndFocusWindow(win)
     }
   })
 
@@ -243,9 +245,9 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   server.register('voiceStreamStart', async ([request], ctx) => {
     const contents = deps.getWorkspaceWindow()?.webContents
     const streamId = await startVoiceStream(ctx.clientId, () => {
-      if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(true)
+      if (contents) holdBackgroundThrottlingOff(contents, 'voice-stream', false)
     }, voiceTranscriptionOptionsSchema.optional().parse(request))
-    if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(false)
+    if (contents) holdBackgroundThrottlingOff(contents, 'voice-stream', true)
     return { streamId }
   })
   server.register('voiceStreamFeed', async ([request], ctx) => {

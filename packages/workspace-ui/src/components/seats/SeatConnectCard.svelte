@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { X as XIcon } from "@lucide/svelte";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -38,9 +40,10 @@
     event.preventDefault();
     dismiss();
   }
-</script>
 
-<svelte:window onkeydown={handleKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleKeydown));
+</script>
 
 {#if request}
   {@const label = seatLabel(request.provider)}

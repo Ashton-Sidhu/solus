@@ -33,6 +33,7 @@
   import { getPopoverLayer } from "../popoverLayer.svelte";
   import { portal } from "../portal";
   import { blurActiveTextInputOnMobile } from "../../lib/inputFocus";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { eventMatches, formatComboText } from "../../lib/keybindings/match";
   import { copyText, toasts } from "../../lib/toasts";
   import { abbreviateHome } from "../../lib/paths";
@@ -83,6 +84,7 @@
     serverId,
     chooses = undefined,
   }: Props = $props();
+  const ownerDocument = getOwnerWindow().document;
 
   const layer = getPopoverLayer();
 
@@ -379,7 +381,7 @@
   }
 
   function openMenuFromKeyboard() {
-    const rect = document.getElementById(`directory-option-${highlightedIndex}`)?.getBoundingClientRect();
+    const rect = ownerDocument.getElementById(`directory-option-${highlightedIndex}`)?.getBoundingClientRect();
     const anchor = rect ?? pathInputEl?.getBoundingClientRect();
     if (!anchor) return;
     contextMenu = { x: anchor.left + 24, y: anchor.bottom, entry: highlightedRow };
@@ -405,7 +407,7 @@
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = ownerDocument.activeElement instanceof HTMLElement ? ownerDocument.activeElement : null;
     if (e.shiftKey && active === first) {
       e.preventDefault();
       last.focus();

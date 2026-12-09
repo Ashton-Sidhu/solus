@@ -10,6 +10,7 @@ export const KEYBINDINGS = {
   'global.new-session-in-task': { combo: null,                                             scope: 'global',             label: 'New session in current issue', group: 'Sessions' },
   'global.new-task':          { combo: null,                                             scope: 'global',             label: 'New issue',                group: 'Issues' },
   'global.new-split-chat':    { combo: { alt: true, shift: true, code: 'Slash' },          scope: 'global',             label: 'Toggle split chat',        group: 'Tabs' },
+  'global.toggle-session-window': { combo: { alt: true, shift: true, code: 'Digit0' },     scope: 'global',             label: 'Open session in own window or return it (desktop)', group: 'Tabs' },
   'global.fork-tab':          { combo: { alt: true, code: 'KeyF' },                       scope: 'global',             label: 'Fork session',             group: 'Tabs' },
   'global.next-tab':          { combo: { ctrl: true, code: 'Tab' }, web: { alt: true, shift: true, code: 'ArrowRight' }, scope: 'global', label: 'Next branch / tab',     group: 'Tabs' },
   'global.prev-tab':          { combo: { ctrl: true, shift: true, code: 'Tab' }, web: { alt: true, shift: true, code: 'ArrowLeft' }, scope: 'global', label: 'Previous branch / tab', group: 'Tabs' },

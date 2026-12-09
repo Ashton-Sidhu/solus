@@ -4,6 +4,7 @@
   import EditorInputCard from "../input/EditorInputCard.svelte";
   import AsidePaneShell from "../layout/AsidePaneShell.svelte";
   import LazyConversationView from "./LazyConversationView.svelte";
+  import SessionWindowPlaceholder from "../session-window/SessionWindowPlaceholder.svelte";
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";
 
   let {
@@ -51,29 +52,33 @@
     closeLabel="Close conversation pane"
   >
     {#snippet body()}
-      <div class="contents" data-composer-column>
-      <div class="flex min-h-0 flex-1 flex-col">
-        <LazyConversationView
-          tabId={conversationTabId}
-          forceVisible
-          {surfaceVisible}
-          {paneId}
-        />
-      </div>
+      {#if session.sessionWindows.isOpen(session.tabs[conversationTabId]?.sessionId)}
+        <SessionWindowPlaceholder sessionId={session.tabs[conversationTabId].sessionId} />
+      {:else}
+        <div class="contents" data-composer-column>
+          <div class="flex min-h-0 flex-1 flex-col">
+            <LazyConversationView
+              tabId={conversationTabId}
+              forceVisible
+              {surfaceVisible}
+              {paneId}
+            />
+          </div>
 
-      <div class="split-input-dock shrink-0 px-4 pt-1.5 pb-2.5" data-composer-dock>
-        <EditorInputCard
-          active={surfaceVisible}
-          class="mx-auto max-w-(--solus-reading-max)"
-          tabId={conversationTabId}
-          {paneId}
-          onAttachFile={() => attachFile(conversationTabId)}
-          onScreenshot={onScreenshot
-            ? () => onScreenshot(conversationTabId)
-            : null}
-        />
-      </div>
-      </div>
+          <div class="split-input-dock shrink-0 px-4 pt-1.5 pb-2.5" data-composer-dock>
+            <EditorInputCard
+              active={surfaceVisible}
+              class="mx-auto max-w-(--solus-reading-max)"
+              tabId={conversationTabId}
+              {paneId}
+              onAttachFile={() => attachFile(conversationTabId)}
+              onScreenshot={onScreenshot
+                ? () => onScreenshot(conversationTabId)
+                : null}
+            />
+          </div>
+        </div>
+      {/if}
     {/snippet}
   </AsidePaneShell>
 {/if}

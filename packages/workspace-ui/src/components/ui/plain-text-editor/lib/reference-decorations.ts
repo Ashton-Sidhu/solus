@@ -187,6 +187,7 @@ function selectFromChip(
     view.focus();
     return;
   }
+  const { ownerDocument } = element;
   let isDragging = false;
   const move = (event: MouseEvent) => {
     if (!isDragging && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < CHIP_DRAG_DISTANCE) return;
@@ -199,13 +200,13 @@ function selectFromChip(
     });
   };
   const release = (event: MouseEvent) => {
-    document.removeEventListener("mousemove", move);
+    ownerDocument.removeEventListener("mousemove", move);
     if (isDragging || opensOnClick) return;
     const box = element.getBoundingClientRect();
     view.dispatch({ selection: { anchor: event.clientX < box.left + box.width / 2 ? from : to } });
   };
-  document.addEventListener("mousemove", move);
-  document.addEventListener("mouseup", release, { once: true });
+  ownerDocument.addEventListener("mousemove", move);
+  ownerDocument.addEventListener("mouseup", release, { once: true });
   view.focus();
 }
 

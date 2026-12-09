@@ -9,6 +9,7 @@
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
@@ -26,6 +27,7 @@
     answer?: (questionId: string, values: (SecretAnswerValue | null)[]) => Promise<boolean>;
   }
   let { tabId, request, answer }: Props = $props();
+  const ownerDocument = getOwnerWindow().document;
 
   const session = getWorkspaceContext();
   const sess = $derived(session.sessionFor(tabId));
@@ -99,7 +101,7 @@
   }
 
   async function toggleRevealed(index: number, inputId: string) {
-    const input = document.getElementById(inputId);
+    const input = ownerDocument.getElementById(inputId);
     if (!(input instanceof HTMLInputElement)) return;
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? start;

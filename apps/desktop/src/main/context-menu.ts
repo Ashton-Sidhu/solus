@@ -1,4 +1,4 @@
-import { Menu, nativeImage, shell, clipboard, type BrowserWindow } from 'electron'
+import { Menu, nativeImage, shell, clipboard, type BrowserWindow, type WebContents } from 'electron'
 import { z } from 'zod'
 import type { NativeContextMenuItem } from '@solus/contracts/host-api'
 import { conversationLinkAction, defaultBrowserUrl } from './conversation-link-action'
@@ -48,6 +48,7 @@ export function attachContextMenu(
   win: BrowserWindow,
   getQuoteTabId: () => string | null,
   takeElementItems: () => NativeContextMenuItem[],
+  workspaceContents: WebContents = win.webContents,
 ): void {
   win.webContents.on('context-menu', (_event, params) => {
     const quoteContextTabId = getQuoteTabId()
@@ -56,7 +57,7 @@ export function attachContextMenu(
     const elementItems = takeElementItems()
     if (elementItems.length) {
       for (const item of elementItems) {
-        menuItems.push(nativeContextMenuItem(item, (id) => win.webContents.send('solus:context-menu-item', id)))
+        menuItems.push(nativeContextMenuItem(item, (id) => workspaceContents.send('solus:context-menu-item', id)))
       }
       menuItems.push({ type: 'separator' })
     }
@@ -67,7 +68,7 @@ export function attachContextMenu(
       params.selectionText,
       quoteContextTabId,
       params.isEditable,
-      (url, sourceTabId) => win.webContents.send('solus:open-selected-link', url, sourceTabId),
+      (url, sourceTabId) => workspaceContents.send('solus:open-selected-link', url, sourceTabId),
     )
     if (openLink) menuItems.push(openLink)
     const browserUrl = defaultBrowserUrl(linkUrl, params.selectionText, params.isEditable)
@@ -117,11 +118,11 @@ export function attachContextMenu(
       menuItems.push({
         label: 'Cite',
         icon: citeIcon,
-        click: () => win.webContents.send('solus:quote-selection', params.selectionText, sourceTabId),
+        click: () => workspaceContents.send('solus:quote-selection', params.selectionText, sourceTabId),
       })
       menuItems.push({
         label: 'Ask in New Session',
-        click: () => win.webContents.send(
+        click: () => workspaceContents.send(
           'solus:ask-selection-in-new-session',
           params.selectionText,
           sourceTabId,

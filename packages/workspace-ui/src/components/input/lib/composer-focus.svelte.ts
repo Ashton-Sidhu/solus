@@ -12,6 +12,7 @@ import { citationSelection } from "../../conversation/lib/citation-selection";
 import { isEditableTarget } from "../../../lib/keybindings/dispatcher.svelte";
 import { IS_WEB } from "../../../lib/keybindings/match";
 import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
+import { getOwnerWindow } from "../../../lib/owner-window";
 
 interface ComposerFocusOptions {
   active: () => boolean;
@@ -31,6 +32,7 @@ interface ComposerFocusOptions {
 
 export function useComposerFocus(options: ComposerFocusOptions) {
   const session = getWorkspaceContext();
+  const ownerWindow = getOwnerWindow();
   let previousVoiceStateForFocus = untrack(() => options.voiceState());
   $effect(() => {
     const previousState = previousVoiceStateForFocus;
@@ -91,8 +93,8 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     return () => { cancelled = true; };
   });
   function isTextInputFocused(): boolean {
-    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!focused || focused === document.body) return false;
+    const focused = ownerWindow.document.activeElement instanceof HTMLElement ? ownerWindow.document.activeElement : null;
+    if (!focused || focused === ownerWindow.document.body) return false;
     return focused.tagName === "INPUT" || focused.tagName === "TEXTAREA" || focused.isContentEditable;
   }
 
@@ -132,8 +134,8 @@ export function useComposerFocus(options: ComposerFocusOptions) {
   }
 
   function selectedCitation() {
-    if (!options.active() || options.isReadOnly() || isEditableTarget(document.activeElement)) return null;
-    const selection = citationSelection(window.getSelection(), IS_WEB);
+    if (!options.active() || options.isReadOnly() || isEditableTarget(ownerWindow.document.activeElement)) return null;
+    const selection = citationSelection(ownerWindow.getSelection(), IS_WEB);
     return selection && selection.tabId === options.tabId() ? selection : null;
   }
 

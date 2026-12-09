@@ -1,3 +1,4 @@
+import { onEveryDocument } from "./owner-window";
 
 export type ChipSide = -1 | 0 | 1;
 
@@ -48,28 +49,33 @@ let isInstalled = false;
 export function installChipSelection(): void {
   if (isInstalled || !("document" in globalThis)) return;
   isInstalled = true;
+  onEveryDocument(installOnDocument);
+}
 
+function installOnDocument(ownerDocument: Document): () => void {
+  const listening = new AbortController();
+  const { signal } = listening;
   let pressedChip: Element | null = null;
   let isPointerDown = false;
   let previousFocus: SelectionPoint | null = null;
 
-  document.addEventListener("pointerdown", (event) => {
+  ownerDocument.addEventListener("pointerdown", (event) => {
     isPointerDown = true;
     pressedChip = event.target instanceof Node ? chipAt(event.target) : null;
-  }, true);
+  }, { capture: true, signal });
   const release = () => {
     isPointerDown = false;
     pressedChip = null;
   };
-  document.addEventListener("pointerup", release, true);
-  document.addEventListener("pointercancel", release, true);
-  document.addEventListener("dblclick", (event) => {
+  ownerDocument.addEventListener("pointerup", release, { capture: true, signal });
+  ownerDocument.addEventListener("pointercancel", release, { capture: true, signal });
+  ownerDocument.addEventListener("dblclick", (event) => {
     const chip = event.target instanceof Node ? chipAt(event.target) : null;
     if (!chip) return;
     const start = edgePoint(chip, "before");
     const end = edgePoint(chip, "after");
-    document.getSelection()?.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
-  });
+    ownerDocument.getSelection()?.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+  }, { signal });
 
   const markedChips = new Set<Element>();
 
@@ -126,12 +132,14 @@ export function installChipSelection(): void {
     return true;
   }
 
-  document.addEventListener("selectionchange", () => {
-    const selection = document.getSelection();
+  ownerDocument.addEventListener("selectionchange", () => {
+    const selection = ownerDocument.getSelection();
     if (!selection) return;
     const lastFocus = previousFocus;
     previousFocus = selection.focusNode ? { node: selection.focusNode, offset: selection.focusOffset } : null;
     if (snapToChips(selection, lastFocus)) return;
     markSelectedChips(selection);
-  });
+  }, { signal });
+
+  return () => listening.abort();
 }

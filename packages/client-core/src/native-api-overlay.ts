@@ -32,6 +32,8 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'onWindowShown',
   'onWindowHidden',
   'setZoomFactor',
+  'allowSessionWindow',
+  'revealSessionWindow',
   'rendererReady',
   'rendererMounted',
   'accountState',

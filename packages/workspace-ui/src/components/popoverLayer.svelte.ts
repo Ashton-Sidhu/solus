@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte'
+import { getOwnerWindow } from '../lib/owner-window'
 
 const KEY = Symbol('popover-layer')
 
@@ -15,6 +16,7 @@ export function useClickOutside(
   refs: () => Array<HTMLElement | null>,
   onOutside: () => void,
 ): void {
+  const ownerDocument = getOwnerWindow().document
   $effect(() => {
     if (!isOpen()) return
     const handler = (e: MouseEvent) => {
@@ -26,11 +28,11 @@ export function useClickOutside(
       onOutside()
     }
     const timer = window.setTimeout(() => {
-      document.addEventListener('mousedown', handler)
+      ownerDocument.addEventListener('mousedown', handler)
     }, 0)
     return () => {
       window.clearTimeout(timer)
-      document.removeEventListener('mousedown', handler)
+      ownerDocument.removeEventListener('mousedown', handler)
     }
   })
 }

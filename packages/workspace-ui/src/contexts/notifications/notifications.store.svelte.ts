@@ -23,6 +23,7 @@ import SessionStatusGlyph from '../../components/session/SessionStatusGlyph.svel
 import { attentionStateForKind } from '../../lib/sessionUtils'
 import { toasts } from '../../lib/toasts'
 import { requestInputFocus } from '../../lib/inputFocus'
+import { focusedOwnerWindow } from '../../lib/owner-window'
 import { createActivityBadge } from './activity-badge'
 import { sessionListStore } from '../workspace/session-list.store.svelte'
 import { BackgroundActivityTracker, AttentionNotificationTracker, backgroundSessionAnnouncement } from './notifications-core'
@@ -44,7 +45,7 @@ const notificationAudio = new Audio(notificationSrc)
 notificationAudio.volume = 1.0
 
 function isSolusInFront(): boolean {
-  return document.visibilityState === 'visible' && document.hasFocus()
+  return focusedOwnerWindow()?.document.visibilityState === 'visible'
 }
 
 class NotificationsStore {

@@ -64,6 +64,7 @@
   import { dictation } from "../../lib/dictation.svelte";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { sessionTitle } from "../../lib/sessionUtils";
   import { otherSearchFoldersOfRun } from "../../lib/search-folders";
   import { useComposerVoice } from "./lib/composer-voice.svelte";
@@ -134,6 +135,7 @@
 
 
   const theme = getSettingsContext();
+  const ownerWindow = getOwnerWindow();
   const sky = useSkyScene(() => theme.skySceneChoice);
   const sendSky = $derived(theme.showsSidebarSky ? sky.current : undefined);
   const agent = getAgentContext();
@@ -150,7 +152,7 @@
     sessionId ? session.tabIdForSession(sessionId, tabId) : undefined,
   );
   const isFocusedPaneComposer = $derived(
-    router.focusedPaneId === (paneId ?? router.leadingPane.id),
+    session.focusedComposerPaneId === (paneId ?? router.leadingPane.id),
   );
   const receivesFocusedInput = $derived(
     isFocusedPaneComposer || (isPrimary && session.focusedChatTabId === null),
@@ -540,7 +542,7 @@
   });
   useKeybinding("global.prompt-stash", stash.shortcut, {
     enabled: () => ownsStashShortcuts &&
-      (!isEditableTarget(document.activeElement) || !!composerRootEl?.contains(document.activeElement)),
+      (!isEditableTarget(ownerWindow.document.activeElement) || !!composerRootEl?.contains(ownerWindow.document.activeElement)),
   });
   useKeybinding(
     "global.run-picker",

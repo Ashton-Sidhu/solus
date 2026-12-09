@@ -41,6 +41,7 @@
   import { localApi } from "@solus/client-core/local-api";
 
   import BrowserWebviewLayer from "./shell/BrowserWebviewLayer.svelte";
+  import SessionWindowHost from "@solus/workspace-ui/components/session-window/SessionWindowHost.svelte";
   import HistorySwipeIndicator from "@solus/workspace-ui/components/layout/HistorySwipeIndicator.svelte";
 
   import { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
@@ -451,6 +452,11 @@
     {/if}
 
     <BrowserWebviewLayer />
+    <SessionWindowHost
+      opensMainDialog={!!sessionRename || !!sharesStore.dialog || session.ui.unifiedPickerOpen || !!session.ui.sessionWorkspace || !!session.ui.linkPrompt}
+      onAttachFile={handleAttachFile}
+      onScreenshot={desktopHandlersAvailable && captureSupport.screenshot ? handleScreenshot : null}
+    />
 
     {#if window.solusNative?.onTrackpadScroll}
       <HistorySwipeIndicator onTrackpadScroll={window.solusNative.onTrackpadScroll} />

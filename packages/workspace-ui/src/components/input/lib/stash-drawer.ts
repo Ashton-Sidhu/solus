@@ -1,3 +1,5 @@
+import { ownerWindowOf } from '../../../lib/owner-window'
+
 export function stashDrawerVerticalPosition(
   edgeTop: number,
   viewportTop: number,
@@ -13,7 +15,8 @@ export function stashDrawerVerticalPosition(
 export function attachStashDrawer(drawer: HTMLElement, anchor: HTMLElement) {
   const card = anchor.closest<HTMLElement>('[data-slot="composer"]') ?? anchor
   card.parentElement?.insertBefore(drawer, card)
-  const viewport = window.visualViewport
+  const ownerWindow = ownerWindowOf(anchor)
+  const viewport = ownerWindow.visualViewport
   let frame = 0
 
   function position() {
@@ -27,7 +30,7 @@ export function attachStashDrawer(drawer: HTMLElement, anchor: HTMLElement) {
     const { bottom, maxHeight } = stashDrawerVerticalPosition(
       bounds.top + 1,
       viewport?.offsetTop ?? 0,
-      viewport?.height ?? window.innerHeight,
+      viewport?.height ?? ownerWindow.innerHeight,
     )
     drawer.style.left = `${bounds.left - box.left - container.clientLeft + inset}px`
     drawer.style.width = `${bounds.width - inset * 2}px`
@@ -43,14 +46,14 @@ export function attachStashDrawer(drawer: HTMLElement, anchor: HTMLElement) {
   const observer = new ResizeObserver(schedule)
   observer.observe(card)
   if (drawer.offsetParent) observer.observe(drawer.offsetParent)
-  window.addEventListener('resize', schedule)
+  ownerWindow.addEventListener('resize', schedule)
   viewport?.addEventListener('resize', schedule)
 
   return {
     destroy() {
       if (frame) cancelAnimationFrame(frame)
       observer.disconnect()
-      window.removeEventListener('resize', schedule)
+      ownerWindow.removeEventListener('resize', schedule)
       viewport?.removeEventListener('resize', schedule)
       drawer.remove()
     },

@@ -1,3 +1,4 @@
+import { onEveryDocument } from "../../../lib/owner-window";
 import { foldConversationFindText, type ConversationFindMatch } from "./find";
 
 const ALL_HIGHLIGHT = "solus-conversation-find";
@@ -12,6 +13,7 @@ const isSupported =
 let allHighlight: Highlight | null = null;
 let activeHighlight: Highlight | null = null;
 let highlightStyle: HTMLStyleElement | null = null;
+let unregister: (() => void) | null = null;
 const highlighters = new Set<ConversationFindHighlighter>();
 
 function ensureRegistered() {
@@ -28,18 +30,27 @@ function ensureRegistered() {
     }
   `;
   document.head.append(highlightStyle);
-  allHighlight = new Highlight();
-  activeHighlight = new Highlight();
-  CSS.highlights.set(ALL_HIGHLIGHT, allHighlight);
-  CSS.highlights.set(ACTIVE_HIGHLIGHT, activeHighlight);
+  const all = new Highlight();
+  const active = new Highlight();
+  allHighlight = all;
+  activeHighlight = active;
+  unregister = onEveryDocument(({ defaultView }) => {
+    const highlights = (defaultView ?? window).CSS.highlights;
+    highlights.set(ALL_HIGHLIGHT, all);
+    highlights.set(ACTIVE_HIGHLIGHT, active);
+    return () => {
+      highlights.delete(ALL_HIGHLIGHT);
+      highlights.delete(ACTIVE_HIGHLIGHT);
+    };
+  });
 }
 
 function releaseIfUnused() {
   if (!isSupported || highlighters.size > 0) return;
   allHighlight?.clear();
   activeHighlight?.clear();
-  CSS.highlights.delete(ALL_HIGHLIGHT);
-  CSS.highlights.delete(ACTIVE_HIGHLIGHT);
+  unregister?.();
+  unregister = null;
   highlightStyle?.remove();
   highlightStyle = null;
   allHighlight = null;

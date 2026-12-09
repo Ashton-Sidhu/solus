@@ -16,6 +16,7 @@ import { atlassianStore } from "@solus/workspace-ui/contexts/atlassian/atlassian
 import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
+import { focusedOwnerWindow, onEveryDocument } from "@solus/workspace-ui/lib/owner-window";
 
 
 import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
@@ -260,8 +261,9 @@ export function installDesktopRuntime(core: DesktopAppCore) {
         return display;
       },
       isSessionFocused: (serverId, sessionId) =>
-        document.visibilityState === "visible" &&
-        document.hasFocus() &&
+        (session.sessionWindows.isOpen(sessionId)
+          ? session.sessionWindows.hasFocus(sessionId)
+          : document.visibilityState === "visible" && document.hasFocus()) &&
         session.isSessionVisibleOnHost(serverId, sessionId),
       openRoute: (serialized) => {
         const route = parseRoute(serialized);
@@ -376,8 +378,8 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     const conversationTabIdOf = (el: Element | null | undefined) =>
       el?.closest<HTMLElement>(".conversation-selectable")?.dataset
         .conversationTabId ?? null;
-    const onSelectionChange = () => {
-      const sel = window.getSelection();
+    const pushSelectedTab = (ownerDocument: Document) => {
+      const sel = ownerDocument.getSelection();
       let sourceTabId: string | null = null;
       if (
         sel &&
@@ -397,11 +399,17 @@ export function installDesktopRuntime(core: DesktopAppCore) {
         event.target instanceof Element ? conversationTabIdOf(event.target) : null,
       );
     };
-    document.addEventListener("selectionchange", onSelectionChange);
-    document.addEventListener("contextmenu", onContextMenu, true);
+    const stopFollowing = onEveryDocument((ownerDocument) => {
+      const onSelectionChange = () => pushSelectedTab(ownerDocument);
+      ownerDocument.addEventListener("selectionchange", onSelectionChange);
+      ownerDocument.addEventListener("contextmenu", onContextMenu, true);
+      return () => {
+        ownerDocument.removeEventListener("selectionchange", onSelectionChange);
+        ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
+      };
+    });
     return () => {
-      document.removeEventListener("selectionchange", onSelectionChange);
-      document.removeEventListener("contextmenu", onContextMenu, true);
+      stopFollowing();
       localApi.setQuoteContext(null);
     };
   });
@@ -433,12 +441,14 @@ export function installDesktopRuntime(core: DesktopAppCore) {
         defaultCombo(KEYBINDINGS["voice.toggle-recorder"]);
       if (e.repeat || !eventMatches(e, combo)) return;
       e.preventDefault();
-      if (dictation.toggleFocusedRecorder(document.activeElement)) {
+      if (dictation.toggleFocusedRecorder(focusedOwnerWindow()?.document.activeElement ?? null)) {
         e.stopImmediatePropagation();
       }
     };
-    document.addEventListener("keydown", handleVoiceKey, true);
-    return () => document.removeEventListener("keydown", handleVoiceKey, true);
+    return onEveryDocument((ownerDocument) => {
+      ownerDocument.addEventListener("keydown", handleVoiceKey, true);
+      return () => ownerDocument.removeEventListener("keydown", handleVoiceKey, true);
+    });
   });
 
   $effect(() => {
@@ -450,12 +460,14 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       const target = event.target instanceof Element ? event.target : null;
       if (isDictationTarget(target)) dictation.focusLost(target);
     };
-    document.addEventListener("focusin", handleFocusIn);
-    document.addEventListener("focusout", handleFocusOut);
-    return () => {
-      document.removeEventListener("focusin", handleFocusIn);
-      document.removeEventListener("focusout", handleFocusOut);
-    };
+    return onEveryDocument((ownerDocument) => {
+      ownerDocument.addEventListener("focusin", handleFocusIn);
+      ownerDocument.addEventListener("focusout", handleFocusOut);
+      return () => {
+        ownerDocument.removeEventListener("focusin", handleFocusIn);
+        ownerDocument.removeEventListener("focusout", handleFocusOut);
+      };
+    });
   });
 
   $effect(() => {

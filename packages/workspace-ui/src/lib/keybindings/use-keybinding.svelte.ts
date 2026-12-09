@@ -1,4 +1,5 @@
 import { getKeybindingsContext, type KeybindingsContext } from './dispatcher.svelte'
+import { getOwnerWindow } from '../owner-window'
 import type { BindingId } from './manifest'
 import type { BindingOverrides } from './editing'
 import type { Handler, RegisterOptions, Scope } from './types'
@@ -37,13 +38,14 @@ export function installGlobalDispatcher(
   getOverrides: () => BindingOverrides,
   baseScopes: readonly Scope[] = ['global', 'conversation'],
 ): void {
+  const ownerDocument = getOwnerWindow().document
   for (const scope of baseScopes) useScope(scope)
   $effect(() => {
     ctx.setOverrides(getOverrides())
   })
   $effect(() => {
     const dispatch = (e: KeyboardEvent) => ctx.dispatch(e)
-    document.addEventListener('keydown', dispatch)
-    return () => document.removeEventListener('keydown', dispatch)
+    ownerDocument.addEventListener('keydown', dispatch)
+    return () => ownerDocument.removeEventListener('keydown', dispatch)
   })
 }

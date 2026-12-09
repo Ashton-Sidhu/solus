@@ -5,8 +5,8 @@ import { McpAppViews } from './mcp-app-views.svelte'
 import { TranscriptDisclosure } from './transcript-disclosure.svelte'
 import { TranscriptVirtualizer, type TranscriptPosition } from './transcript-virtualizer.svelte'
 
-function pictureInPictureVideoTurnKey(): string | null {
-  const video = document.pictureInPictureElement
+function pictureInPictureVideoTurnKey(ownerDocument: Document): string | null {
+  const video = ownerDocument.pictureInPictureElement
   return video?.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId ?? null
 }
 
@@ -22,7 +22,7 @@ export class ConversationViewState {
   claudeAndGptQuotaExpanded = $state(false)
   readonly virtualizer = new TranscriptVirtualizer(
     () => this.position === null,
-    () => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey()].filter((key) => key !== null),
+    (ownerDocument) => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey(ownerDocument)].filter((key) => key !== null),
   )
 }
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { localApi } from "@solus/client-core/local-api";
   import { fly } from "svelte/transition";
   import { Check as CheckIcon, Paperclip, PenLine as WriteIcon, X } from "@lucide/svelte";
@@ -317,9 +319,10 @@
       }
     }
   }
-</script>
 
-<svelte:window onkeydown={handleKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleKeydown));
+</script>
 
 {#snippet answerRow(isInList: boolean)}
   <div class:is-in-list={isInList} class="answer-row flex items-start gap-3 py-2.5 pr-3 pl-3 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">

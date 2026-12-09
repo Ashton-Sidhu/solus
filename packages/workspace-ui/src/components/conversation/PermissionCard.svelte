@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import { Folder as FolderIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from '../../contexts'
@@ -125,9 +127,10 @@
       handleOption(actions.escape.optionId)
     }
   }
-</script>
 
-<svelte:window onkeydown={handleKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleKeydown));
+</script>
 
 {#snippet loadingDiff()}
   <ContentSkeleton label="Loading preview" />

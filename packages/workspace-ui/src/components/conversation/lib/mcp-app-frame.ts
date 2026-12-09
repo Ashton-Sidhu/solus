@@ -2,6 +2,7 @@ import { localApi } from '@solus/client-core/local-api'
 import { mcpAppAvailableDisplayModes, mcpAppContainerDimensions, mcpAppHostContext, type McpAppDisplayMode, type McpAppHostContext } from '@solus/client-core/mcp-app-context'
 import { createMcpAppHost, type McpAppHostOptions } from '@solus/client-core/mcp-app-host'
 import { MCP_APP_PERMISSIONS, type McpAppPermission } from '@solus/contracts/mcp-apps'
+import { ownerWindowOf } from '../../../lib/owner-window'
 
 export interface McpAppFrameView {
   onNavigated(): void
@@ -34,7 +35,8 @@ export function connectMcpAppFrame(
     }
   }
   frame.addEventListener('load', loaded)
-  window.addEventListener('message', receive)
+  const ownerWindow = ownerWindowOf(frame)
+  ownerWindow.addEventListener('message', receive)
   let sentDimensions = ''
   const resizes = new ResizeObserver(() => {
     if (!frame.clientWidth) return
@@ -55,7 +57,7 @@ export function connectMcpAppFrame(
       resizes.disconnect()
       conversationResizes.disconnect()
       frame.removeEventListener('load', loaded)
-      window.removeEventListener('message', receive)
+      ownerWindow.removeEventListener('message', receive)
       host.dispose()
     },
   }

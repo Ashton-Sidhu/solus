@@ -201,6 +201,9 @@ export function installDesktopKeybindings(
     if (session.closeFocusedSurface()) return;
     if (activeTabId) core.sessionSidebarStore.closeTabs([activeTabId], "keybinding");
   });
+  useKeybinding("global.toggle-session-window", () => session.toggleSessionWindow(keyboardTabId), {
+    enabled: () => session.sessionWindows.isSupported && !!session.focusedChatTabId,
+  });
   useKeybinding("global.group-tabs", () => {
     session.config.toggleTabGroupMode();
   });

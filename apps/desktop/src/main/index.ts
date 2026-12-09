@@ -4,6 +4,7 @@ import { ServerForwards, serverForwardRequestSchema } from './server-forwards'
 import { registerFileDrag } from './file-drag'
 import { registerLocalFileCopy } from './local-file-copy'
 import { attachContextMenu, contextMenuItemsSchema } from './context-menu'
+import { SessionWindows, sessionWindowNameSchema } from './session-windows'
 import { initialWindowBounds } from './window-platform'
 import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
@@ -111,6 +112,12 @@ let forceQuit = false
 
 let mainWindow: BrowserWindow | null = null
 let mainWindowHtmlFullscreen = new HtmlFullscreen()
+const windowBackgroundColor = () => nativeTheme.shouldUseDarkColors ? '#21201d' : '#fbfaf6'
+const sessionWindows = new SessionWindows({
+  windowOptions: { ...desktopPlatform.windowOptions, icon: join(app.getAppPath(), 'resources/icon.png') },
+  backgroundColor: windowBackgroundColor,
+  bringToFront: (window) => desktopPlatform.bringToFront(app, window),
+})
 let powerSaveBlockerId: number | null = null
 
 
@@ -287,7 +294,7 @@ function workspaceWindow(): BrowserWindow | null {
 }
 
 function isAppVisible(): boolean {
-  return isLive(mainWindow) && mainWindow.isVisible()
+  return (isLive(mainWindow) && mainWindow.isVisible()) || sessionWindows.isAnyVisible
 }
 
 function focusMainWindow(): void {
@@ -315,7 +322,7 @@ function createMainWindow(): BrowserWindow {
     ...initialWindowBounds(screen),
     minWidth: 640,
     minHeight: 480,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#21201d' : '#fbfaf6',
+    backgroundColor: windowBackgroundColor(),
     show: false,
     icon: join(app.getAppPath(), 'resources/icon.png'),
     webPreferences: {
@@ -382,10 +389,15 @@ function createMainWindow(): BrowserWindow {
   mainWindowHtmlFullscreen = htmlFullscreen
   mainWindow.on('leave-full-screen', () => htmlFullscreen.windowLeftFullScreen())
 
-  attachContextMenu(mainWindow, () => quoteContextTabId, () => {
+  const takeContextMenuItems = () => {
     const items = contextMenuItems
     contextMenuItems = []
     return items
+  }
+  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems)
+  sessionWindows.attach(mainWindow, (sessionWindow) => {
+    preserveApplicationReloadShortcut(sessionWindow.webContents, reloadMain)
+    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents)
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -464,8 +476,12 @@ function hideUntilTrayShow(): void {
   hideMainWindow()
 }
 
-function showAndFocusWorkspaceWindow(): void {
+function showAndFocusWindow(window: BrowserWindow): void {
   if (isTestMode) return
+  if (isLive(window) && sessionWindows.has(window)) {
+    sessionWindows.reveal(window)
+    return
+  }
   if (!isLive(mainWindow)) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
@@ -569,7 +585,7 @@ const activityBadgeSchema = z.array(z.string().max(1024)).max(100000)
 ipcMain.handle('solus:set-activity-badge', (event, input) => {
   const parsed = activityBadgeSchema.safeParse(input)
   if (!parsed.success) return
-  if (parsed.data.length > 0 && isLive(mainWindow) && mainWindow.isFocused()) {
+  if (parsed.data.length > 0 && isLive(mainWindow) && (mainWindow.isFocused() || sessionWindows.focused)) {
     event.sender.send('solus:activity-acknowledged')
     return
   }
@@ -626,8 +642,22 @@ ipcMain.on('solus:log-share-dialog', (_event, row) => {
 
 const isWorkspaceMainFrame: Parameters<typeof registerFileDrag>[0] = (event) =>
   isLive(mainWindow) && mainWindow.webContents === event.sender && event.senderFrame === event.sender.mainFrame
-registerFileDrag(isWorkspaceMainFrame)
+registerFileDrag(isWorkspaceMainFrame, () => sessionWindows.focused?.webContents ?? null)
 registerLocalFileCopy(isWorkspaceMainFrame)
+
+ipcMain.handle('solus:allow-session-window', (event, rawName) => {
+  const name = sessionWindowNameSchema.safeParse(rawName)
+  if (!isWorkspaceMainFrame(event) || !name.success) return false
+  sessionWindows.allow(name.data)
+  return true
+})
+
+ipcMain.handle('solus:reveal-session-window', (event, rawName) => {
+  const name = sessionWindowNameSchema.nullable().safeParse(rawName)
+  if (!isWorkspaceMainFrame(event) || !name.success) return
+  const window = name.data === null ? mainWindow : sessionWindows.named(name.data)
+  if (window) showAndFocusWindow(window)
+})
 
 ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) => {
   const request = attachmentReadSchema.safeParse([rawPath, rawMime])
@@ -709,7 +739,9 @@ ipcMain.on('solus:set-guest-shortcuts', (_event, rawShortcuts) => {
 ipcMain.on('solus:set-zoom-factor', (event, rawFactor) => {
   const factor = z.number().safeParse(rawFactor)
   if (!factor.success) return
-  event.sender.setZoomFactor(clampZoomFactor(factor.data))
+  const zoomFactor = clampZoomFactor(factor.data)
+  event.sender.setZoomFactor(zoomFactor)
+  if (isLive(mainWindow) && mainWindow.webContents === event.sender) sessionWindows.setZoomFactor(zoomFactor)
 })
 
 
@@ -895,8 +927,9 @@ app.whenReady().then(async () => {
 
     const fileDeps: FileDeps | undefined = isHeadless ? undefined : {
       getWorkspaceWindow: workspaceWindow,
+      getDialogWindow: () => sessionWindows.focused ?? workspaceWindow(),
       hideAppWindow,
-      showAndFocusWorkspaceWindow,
+      showAndFocusWindow,
       bumpScreenshotCounter: () => ++screenshotCounter,
       bumpPasteCounter: () => ++pasteCounter,
       ensureScreenCaptureAccess: isTestMode ? async () => true : ensureScreenCaptureAccess,
@@ -932,7 +965,7 @@ app.whenReady().then(async () => {
       })
 
       app.on('browser-window-focus', (_e, win) => {
-        if (!isLive(mainWindow) || win !== mainWindow) return
+        if (!isLive(mainWindow) || (win !== mainWindow && !sessionWindows.has(win))) return
         activityBadges.acknowledge()
         setActivityBadge(0)
         sendNativeEvent('solus:activity-acknowledged')

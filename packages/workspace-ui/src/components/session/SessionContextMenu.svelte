@@ -5,6 +5,7 @@
   import {
     Archive as ArchiveIcon,
     AtSign as AtSignIcon,
+    AppWindow as WindowIcon,
     ArchiveRestore as ArchiveRestoreIcon,
     Activity as ActivityIcon,
     Check as CheckIcon,
@@ -115,6 +116,8 @@
   const diskHostId = $derived(runHost(sess?.run) ?? serverId);
   const splitTabId = $derived(session.chatSurfaceTabId);
   const isSplit = $derived(!!tabId && tabId === splitTabId);
+  const canOpenWindow = $derived(!!tabId && !!sess && session.sessionWindows.isSupported);
+  const isInOwnWindow = $derived(session.sessionWindows.isOpen(sess?.id));
   const canSplit = $derived(showSplit && (!!tabId || !!onOpenInSplit));
   const isContinuingWorktree = $derived(
     !!tabId && session.ui.isContinuingInWorktree(tabId),
@@ -243,6 +246,12 @@
     onClose();
     if (openTargetInSplit) openTargetInSplit();
     else if (targetTabId) session.openTabAsSurface(targetTabId);
+  }
+
+  function toggleSessionWindow() {
+    const targetTabId = tabId;
+    onClose();
+    if (targetTabId) session.toggleSessionWindow(targetTabId);
   }
 
   function openInInsights() {
@@ -612,6 +621,13 @@
           Open in Split
         </ContextMenu.Item>
       {/if}
+    {/if}
+    {#if canOpenWindow}
+      <ContextMenu.Item onSelect={toggleSessionWindow}>
+        <WindowIcon />
+        {isInOwnWindow ? "Return to Main Window" : "Open in Own Window"}
+        <ContextMenu.Shortcut>{comboHint("global.toggle-session-window")}</ContextMenu.Shortcut>
+      </ContextMenu.Item>
     {/if}
     {#if tabId}
       <ContextMenu.Item

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { getWorkspaceContext } from "../../contexts";
   import LazyConversationView from "./LazyConversationView.svelte";
+  import SessionWindowPlaceholder from "../session-window/SessionWindowPlaceholder.svelte";
   import { conversationViewStates } from "./lib/conversation-view-state.svelte";
   import { mountedConversationTabIds } from "./lib/conversation-pool";
 
@@ -59,6 +60,7 @@
       for (const tabId of previous) {
         if (next.includes(tabId) || !session.tabs[tabId]) continue;
         if (splitSession && session.sessionFor(tabId) === splitSession) continue;
+        if (session.sessionWindows.isOpen(session.tabs[tabId]?.sessionId)) continue;
         session.lifecycle.releaseOlderHistory(tabId);
       }
     });
@@ -76,15 +78,21 @@
         class:opacity-0={isPreparing}
         inert={!isActiveTab || isPreparing}
       >
-        <LazyConversationView
-          {tabId}
-          surfaceVisible={surfaceVisible && isActiveTab}
-          {showActions}
-          {bandAbove}
-          keepTranscriptVisible={tabId === presentedTabId}
-          onReady={() => present(tabId)}
-          viewState={viewStates.forTab(tabId)}
-        />
+        {#if session.sessionWindows.isOpen(session.tabs[tabId]?.sessionId)}
+          <div class="contents" {@attach isActiveTab ? () => present(tabId) : undefined}>
+            <SessionWindowPlaceholder sessionId={session.tabs[tabId].sessionId} />
+          </div>
+        {:else}
+          <LazyConversationView
+            {tabId}
+            surfaceVisible={surfaceVisible && isActiveTab}
+            {showActions}
+            {bandAbove}
+            keepTranscriptVisible={tabId === presentedTabId}
+            onReady={() => present(tabId)}
+            viewState={viewStates.forTab(tabId)}
+          />
+        {/if}
       </div>
     {/if}
   {/each}

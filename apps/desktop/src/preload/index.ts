@@ -88,6 +88,8 @@ const nativeApi: NativeSolusAPI = {
     ipcRenderer.invoke('solus:read-attachment-bytes', path, mime),
   setZoomFactor: (factor: number) =>
     ipcRenderer.send('solus:set-zoom-factor', factor),
+  allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),
+  revealSessionWindow: (name: string | null) => ipcRenderer.invoke('solus:reveal-session-window', name),
   setQuoteContext: (tabId: string | null) =>
     ipcRenderer.send('solus:set-quote-context', tabId),
   onQuoteSelection: subscribeQuoteSelection,

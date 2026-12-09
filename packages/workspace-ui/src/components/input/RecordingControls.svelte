@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import {
     Check as CheckIcon,
     Mic as MicrophoneIcon,
@@ -50,9 +52,10 @@
     event.stopImmediatePropagation()
     onCancel()
   }
-</script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleWindowKeydown));
+</script>
 
 {#if variant === 'bar'}
   {#if state === 'recording'}

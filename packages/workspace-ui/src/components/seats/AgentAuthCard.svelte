@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { on } from "svelte/events";
+  import { getOwnerWindow } from "../../lib/owner-window";
   import { KeyRound as KeyIcon, X as XIcon } from "@lucide/svelte";
   import { agentAuthStore } from "../../contexts/seats/agent-auth.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -22,9 +24,10 @@
     event.preventDefault();
     close();
   }
-</script>
 
-<svelte:window onkeydown={handleKeydown} />
+  const ownerWindow = getOwnerWindow();
+  $effect(() => on(ownerWindow, "keydown", handleKeydown));
+</script>
 
 {#if flow}
   <div bind:this={cardEl}>

@@ -83,12 +83,14 @@
       {onScreenshot}
     >
       {#snippet inputRow()}
-        <EditorInputCard
-          active
-          class="mx-auto max-w-(--solus-reading-max)"
-          onAttachFile={() => onAttachFile()}
-          onScreenshot={onScreenshot ? () => onScreenshot() : null}
-        />
+        {#if !session.sessionWindows.isOpen(session.tabs[session.activeTabId]?.sessionId)}
+          <EditorInputCard
+            active
+            class="mx-auto max-w-(--solus-reading-max)"
+            onAttachFile={() => onAttachFile()}
+            onScreenshot={onScreenshot ? () => onScreenshot() : null}
+          />
+        {/if}
       {/snippet}
     </WorkspaceBody>
   </div>

@@ -17,16 +17,16 @@ export function stepVideoFrame(video: HTMLVideoElement, direction: 1 | -1): void
 }
 
 export async function toggleVideoFullscreen(player: HTMLElement): Promise<void> {
-  if (document.fullscreenElement === player) await document.exitFullscreen()
+  if (player.ownerDocument.fullscreenElement === player) await player.ownerDocument.exitFullscreen()
   else await player.requestFullscreen()
 }
 
 export function canUsePictureInPicture(video: HTMLVideoElement): boolean {
-  return document.pictureInPictureEnabled === true && !video.disablePictureInPicture
+  return video.ownerDocument.pictureInPictureEnabled === true && !video.disablePictureInPicture
 }
 
 export async function toggleVideoPictureInPicture(video: HTMLVideoElement): Promise<void> {
-  if (document.pictureInPictureElement === video) await document.exitPictureInPicture()
+  if (video.ownerDocument.pictureInPictureElement === video) await video.ownerDocument.exitPictureInPicture()
   else await video.requestPictureInPicture()
 }
 

@@ -32,7 +32,7 @@ export class TranscriptVirtualizer {
 
   constructor(
     private readonly opensAtEnd: () => boolean = () => false,
-    private readonly keptRows: () => readonly string[] = () => [],
+    private readonly keptRows: (ownerDocument: Document) => readonly string[] = () => [],
   ) {}
 
   connect(scroll: HTMLElement, content: HTMLElement, followingEnd: () => boolean = () => false): () => void {
@@ -82,13 +82,13 @@ export class TranscriptVirtualizer {
     this.observer.observe(scroll)
     scroll.addEventListener('scroll', this.scrolled, { passive: true })
     for (const event of READER_SCROLL_EVENTS) scroll.addEventListener(event, this.readerScrolled, { passive: true })
-    document.addEventListener('selectionchange', this.schedule)
+    content.ownerDocument.addEventListener('selectionchange', this.schedule)
     content.addEventListener('focusout', this.schedule)
     if (this.geometry.keys.length && !(this.isOpeningAtEnd && this.nodes.size > 0)) this.refresh()
     return () => {
       scroll.removeEventListener('scroll', this.scrolled)
       for (const event of READER_SCROLL_EVENTS) scroll.removeEventListener(event, this.readerScrolled)
-      document.removeEventListener('selectionchange', this.schedule)
+      content.ownerDocument.removeEventListener('selectionchange', this.schedule)
       content.removeEventListener('focusout', this.schedule)
       this.observer?.disconnect()
       this.observer = null
@@ -272,12 +272,12 @@ export class TranscriptVirtualizer {
       const element = node instanceof HTMLElement ? node : node?.parentElement
       return element?.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId
     }
-    const pins = new Set<string>(this.keptRows().filter((key) => this.geometry.top(key) !== undefined))
-    if (this.content.contains(document.activeElement)) {
-      const key = keyFor(document.activeElement)
+    const pins = new Set<string>(this.keptRows(this.content.ownerDocument).filter((key) => this.geometry.top(key) !== undefined))
+    if (this.content.contains(this.content.ownerDocument.activeElement)) {
+      const key = keyFor(this.content.ownerDocument.activeElement)
       if (key) pins.add(key)
     }
-    const selection = document.getSelection()
+    const selection = this.content.ownerDocument.getSelection()
     if (selection && !selection.isCollapsed &&
       (this.content.contains(selection.anchorNode) || this.content.contains(selection.focusNode))) {
       const anchor = keyFor(selection.anchorNode)

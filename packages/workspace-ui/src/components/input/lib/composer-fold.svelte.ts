@@ -14,6 +14,7 @@ import {
   composerSurfaceOf, measureFold, tweenComposerFold,
   type ComposerFoldTween, type FoldGeometry,
 } from "./composer-fold";
+import { getOwnerWindow } from "../../../lib/owner-window";
 
 interface ComposerFoldOptions {
   root: () => HTMLElement | null;
@@ -26,6 +27,7 @@ interface ComposerFoldOptions {
 
 export function useComposerFold(options: ComposerFoldOptions) {
   const theme = getSettingsContext();
+  const ownerDocument = getOwnerWindow().document;
   let keyboardHeld = $state(false);
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let outsidePointerInFlight = false;
@@ -35,7 +37,7 @@ export function useComposerFold(options: ComposerFoldOptions) {
   function transcriptEl(): Element | null {
     const tabId = options.tabId();
     return tabId
-      ? document.querySelector(
+      ? ownerDocument.querySelector(
           `[data-conversation-tab-id="${CSS.escape(tabId)}"]`,
         )
       : null;
@@ -59,12 +61,12 @@ export function useComposerFold(options: ComposerFoldOptions) {
     if (
       keyboardHoldsComposerOpen({
         root,
-        activeElement: document.activeElement,
-        documentHasFocus: document.hasFocus(),
+        activeElement: ownerDocument.activeElement,
+        documentHasFocus: ownerDocument.hasFocus(),
       })
     )
       return;
-    if (selectionHoldsComposerOpen(document.getSelection(), transcriptEl())) {
+    if (selectionHoldsComposerOpen(ownerDocument.getSelection(), transcriptEl())) {
       heldBySelection = true;
       return;
     }
@@ -75,12 +77,12 @@ export function useComposerFold(options: ComposerFoldOptions) {
   $effect(() => {
     if (!heldBySelection) return;
     const release = () => {
-      if (selectionHoldsComposerOpen(document.getSelection(), transcriptEl())) return;
+      if (selectionHoldsComposerOpen(ownerDocument.getSelection(), transcriptEl())) return;
       heldBySelection = false;
       scheduleSettle();
     };
-    document.addEventListener("selectionchange", release);
-    return () => document.removeEventListener("selectionchange", release);
+    ownerDocument.addEventListener("selectionchange", release);
+    return () => ownerDocument.removeEventListener("selectionchange", release);
   });
 
   $effect(() => {
@@ -106,19 +108,19 @@ export function useComposerFold(options: ComposerFoldOptions) {
       outsidePointerReleaseTimer = setTimeout(releaseOutsidePointer, 1500);
     };
     const handleFocusRequest = () => scheduleSettle(COMPOSER_REFOCUS_GRACE_MS);
-    document.addEventListener("focusin", handleFocusChange, true);
-    document.addEventListener("focusout", handleFocusChange, true);
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("pointerup", releaseOutsidePointer, true);
-    document.addEventListener("pointercancel", releaseOutsidePointer, true);
+    ownerDocument.addEventListener("focusin", handleFocusChange, true);
+    ownerDocument.addEventListener("focusout", handleFocusChange, true);
+    ownerDocument.addEventListener("pointerdown", handlePointerDown, true);
+    ownerDocument.addEventListener("pointerup", releaseOutsidePointer, true);
+    ownerDocument.addEventListener("pointercancel", releaseOutsidePointer, true);
     window.addEventListener(FOCUS_INPUT_EVENT, handleFocusRequest);
     return () => {
       window.removeEventListener(FOCUS_INPUT_EVENT, handleFocusRequest);
-      document.removeEventListener("focusin", handleFocusChange, true);
-      document.removeEventListener("focusout", handleFocusChange, true);
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("pointerup", releaseOutsidePointer, true);
-      document.removeEventListener("pointercancel", releaseOutsidePointer, true);
+      ownerDocument.removeEventListener("focusin", handleFocusChange, true);
+      ownerDocument.removeEventListener("focusout", handleFocusChange, true);
+      ownerDocument.removeEventListener("pointerdown", handlePointerDown, true);
+      ownerDocument.removeEventListener("pointerup", releaseOutsidePointer, true);
+      ownerDocument.removeEventListener("pointercancel", releaseOutsidePointer, true);
       cancelSettle();
       if (outsidePointerReleaseTimer !== null) clearTimeout(outsidePointerReleaseTimer);
       outsidePointerReleaseTimer = null;

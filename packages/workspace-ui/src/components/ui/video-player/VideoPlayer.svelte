@@ -17,6 +17,7 @@
   import { Button } from "../button";
   import { cn } from "../../../lib/tw";
   import { requestInputFocus } from "../../../lib/inputFocus";
+  import { getOwnerWindow } from "../../../lib/owner-window";
   import VideoControlButton from "./VideoControlButton.svelte";
   import VideoScrubber from "./VideoScrubber.svelte";
   import {
@@ -66,6 +67,7 @@
     onRetry,
     class: className,
   }: Props = $props();
+  const ownerDocument = getOwnerWindow().document;
 
   let playerEl = $state<HTMLSpanElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
@@ -133,27 +135,27 @@
       { rootMargin: VIDEO_PRELOAD_ROOT_MARGIN },
     );
     observer.observe(el);
-    document.addEventListener("scroll", settle, { capture: true, passive: true });
+    ownerDocument.addEventListener("scroll", settle, { capture: true, passive: true });
     return () => {
       observer.disconnect();
       clearTimeout(settleTimer);
-      document.removeEventListener("scroll", settle, { capture: true });
+      ownerDocument.removeEventListener("scroll", settle, { capture: true });
     };
   });
 
   function isShownElsewhere(el: HTMLVideoElement): boolean {
-    return !!document.fullscreenElement?.contains(el) || document.pictureInPictureElement === el;
+    return !!ownerDocument.fullscreenElement?.contains(el) || ownerDocument.pictureInPictureElement === el;
   }
 
   $effect(() => {
     const el = videoEl;
     if (!el) return;
     const pauseWhenHidden = () => {
-      if (shouldPauseWhenHidden(document.hidden, isShownElsewhere(el))) el.pause();
+      if (shouldPauseWhenHidden(ownerDocument.hidden, isShownElsewhere(el))) el.pause();
     };
-    document.addEventListener("visibilitychange", pauseWhenHidden);
+    ownerDocument.addEventListener("visibilitychange", pauseWhenHidden);
     return () => {
-      document.removeEventListener("visibilitychange", pauseWhenHidden);
+      ownerDocument.removeEventListener("visibilitychange", pauseWhenHidden);
       el.pause();
     };
   });
@@ -173,7 +175,7 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    const syncPictureInPicture = () => (isPictureInPicture = document.pictureInPictureElement === el);
+    const syncPictureInPicture = () => (isPictureInPicture = ownerDocument.pictureInPictureElement === el);
     el.addEventListener("enterpictureinpicture", syncPictureInPicture);
     el.addEventListener("leavepictureinpicture", syncPictureInPicture);
     return () => {
@@ -185,9 +187,9 @@
   $effect(() => {
     const player = playerEl;
     if (!player) return;
-    const syncFullscreen = () => (isFullscreen = document.fullscreenElement === player);
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+    const syncFullscreen = () => (isFullscreen = ownerDocument.fullscreenElement === player);
+    ownerDocument.addEventListener("fullscreenchange", syncFullscreen);
+    return () => ownerDocument.removeEventListener("fullscreenchange", syncFullscreen);
   });
 
   $effect(() => () => {

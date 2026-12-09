@@ -2,6 +2,7 @@ import { localApi } from '@solus/client-core/local-api'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
+import { ownerWindowOf } from './owner-window'
 import { toasts } from './toasts'
 import { assetSignerFor } from './host-asset-signer'
 import { IMAGE_FILE_EXTENSIONS, mimeTypeFor } from '@solus/contracts/media-types'
@@ -56,7 +57,7 @@ export function fileDrag(node: HTMLElement, sourceFor: (target: HTMLElement) => 
     gesture = new AbortController()
     const current = gesture
     for (const end of ['pointerup', 'pointercancel', 'blur']) {
-      window.addEventListener(end, () => current.abort(), { once: true, signal: current.signal })
+      ownerWindowOf(node).addEventListener(end, () => current.abort(), { once: true, signal: current.signal })
     }
   }, options)
   node.addEventListener('dragstart', (event) => {

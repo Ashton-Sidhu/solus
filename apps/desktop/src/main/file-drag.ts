@@ -1,4 +1,4 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,10 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 const dragFile = z.tuple([z.string().min(1).max(1024), z.instanceof(ArrayBuffer)])
 const KEEP_MS = 10 * 60_000
 
-export function registerFileDrag(isMainFrame: (event: IpcMainInvokeEvent) => boolean): void {
+export function registerFileDrag(
+  isMainFrame: (event: IpcMainInvokeEvent) => boolean,
+  focusedSessionContents: () => WebContents | null,
+): void {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return
   const files = new Map<string, { path: string; owner: number; icon: Awaited<ReturnType<typeof app.getFileIcon>> }>()
   let preparing = 0
@@ -49,7 +52,8 @@ export function registerFileDrag(isMainFrame: (event: IpcMainInvokeEvent) => boo
   ipcMain.handle('solus:start-file-drag', (event, token: string) => {
     const file = files.get(token)
     if (!file || !isMainFrame(event) || file.owner !== event.sender.id) return false
-    event.sender.startDrag({ file: file.path, icon: file.icon })
+    const contents = focusedSessionContents() ?? event.sender
+    contents.startDrag({ file: file.path, icon: file.icon })
     return true
   })
 }

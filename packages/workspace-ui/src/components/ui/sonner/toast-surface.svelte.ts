@@ -1,10 +1,16 @@
+import { untrack } from 'svelte'
+
 class ToastSurface {
-  target = $state<HTMLElement | null>(null)
+  private targets = $state.raw<readonly HTMLElement[]>([])
+
+  get target(): HTMLElement | null {
+    return this.targets.at(-1) ?? null
+  }
 
   attach(target: HTMLElement): () => void {
-    this.target = target
+    this.targets = [...untrack(() => this.targets), target]
     return () => {
-      if (this.target === target) this.target = null
+      this.targets = this.targets.filter((attached) => attached !== target)
     }
   }
 }

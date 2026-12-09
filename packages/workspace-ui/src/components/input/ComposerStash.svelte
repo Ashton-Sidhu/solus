@@ -1,8 +1,10 @@
 <script lang="ts">
   import { Bookmark, ChevronDown, FileText, Paperclip, X } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { on } from 'svelte/events'
   import { getSettingsContext } from '../../contexts'
   import { effectiveCombo } from '../../lib/keybindings/editing'
+  import { getOwnerWindow } from '../../lib/owner-window'
   import { formatComboText } from '../../lib/keybindings/match'
   import { relativeTime } from '../../lib/relative-time'
   import { stashPreview } from './lib/prompt-stash'
@@ -16,6 +18,7 @@
   } = $props()
 
   const settings = getSettingsContext()
+  const ownerWindow = getOwnerWindow()
   const combo = $derived(effectiveCombo('global.prompt-stash', settings.keybindings))
   let menu = $state<HTMLElement | null>(null)
   let highlightedId = $state<string | null>(null)
@@ -26,7 +29,7 @@
     refocus()
   }
 
-  function selectRow(index: number, moveFocus = !!menu?.contains(document.activeElement)) {
+  function selectRow(index: number, moveFocus = !!menu?.contains(ownerWindow.document.activeElement)) {
     const row = menu?.querySelectorAll<HTMLButtonElement>('[data-stash-restore]')[index]
     highlightedId = stash.entries[index]?.id ?? null
     if (moveFocus) {
@@ -39,7 +42,7 @@
   function erase(index: number) {
     const entry = stash.entries[index]
     if (!entry) return
-    const moveFocus = !!menu?.contains(document.activeElement)
+    const moveFocus = !!menu?.contains(ownerWindow.document.activeElement)
     stash.remove(entry)
     if (!stash.entries.length) {
       close()
@@ -100,16 +103,19 @@
   }
 
   $effect(() => {
-    if (!anchor.contains(document.activeElement)) refocus()
+    if (!anchor.contains(ownerWindow.document.activeElement)) refocus()
+  })
+
+  $effect(() => {
+    const stops = [
+      on(ownerWindow, 'keydown', move, { capture: true }),
+      on(ownerWindow, 'input', (event) => { if (isComposerEditor(event.target)) stash.close() }, { capture: true }),
+      on(ownerWindow, 'blur', () => stash.close()),
+      on(ownerWindow.document, 'pointerdown', dismissOutside, { capture: true }),
+    ]
+    return () => { for (const stop of stops) stop() }
   })
 </script>
-
-<svelte:window
-  onkeydowncapture={move}
-  oninputcapture={(event) => { if (isComposerEditor(event.target)) stash.close() }}
-  onblur={stash.close}
-/>
-<svelte:document onpointerdowncapture={dismissOutside} />
 
 <div
   bind:this={menu}
