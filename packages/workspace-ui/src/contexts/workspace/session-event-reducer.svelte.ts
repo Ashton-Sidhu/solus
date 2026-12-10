@@ -638,7 +638,7 @@ export class SessionEventReducer {
         if (event.outcome === 'completed' || event.outcome === 'failed') {
           this.markUnread(sessionId)
         }
-        if (event.outcome === 'completed' && session.status === 'completed') {
+        if (event.outcome === 'completed' && session.status === 'completed' && !session.parentSessionId) {
           this.deps.playNotificationIfHidden(sessionId, 'turn_settled')
         }
         break

@@ -38,6 +38,7 @@ const attentionFileSchema = z.object({
     since: z.number(),
     summary: z.string(),
     projectKey: z.string().optional(),
+    silent: z.literal(true).optional(),
   })),
 })
 
@@ -72,12 +73,8 @@ export function attentionActionForStatus(
   }
 }
 
-interface AttentionInput {
+interface AttentionInput extends Omit<AttentionEntry, 'since'> {
   since?: number
-  sessionId: string
-  kind: AttentionKind
-  summary: string
-  projectKey?: string
 }
 
 export type AttentionChangeListener = (entries: AttentionEntry[]) => void
@@ -112,7 +109,8 @@ export class AttentionService {
       existing &&
       existing.kind === input.kind &&
       existing.summary === input.summary &&
-      existing.projectKey === input.projectKey
+      existing.projectKey === input.projectKey &&
+      existing.silent === input.silent
     ) {
       return
     }
@@ -123,6 +121,7 @@ export class AttentionService {
       summary: input.summary,
     }
     if (input.projectKey) entry.projectKey = input.projectKey
+    if (input.silent) entry.silent = true
     this.entries.set(input.sessionId, entry)
     this._evictOverflow()
     this._persist()

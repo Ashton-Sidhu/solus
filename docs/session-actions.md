@@ -35,6 +35,8 @@ you reset its session.
 
 Open a subagent card to see its commands and replies while it runs. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.
 
+Child sessions finish without a notification sound.
+
 ## Let an agent answer a question
 
 Tell your agent which question to answer in another session on the same host.

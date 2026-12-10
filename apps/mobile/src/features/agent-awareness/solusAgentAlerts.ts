@@ -72,7 +72,9 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
       if (foreground && isAgentThreadOnScreen(deepLink)) continue;
       const thread = app.threads.thread(hostId, entry.sessionId);
       const sound =
-        !foreground && shouldDeliverNotification(preferences, "sound", event);
+        !foreground &&
+        !entry.silent &&
+        shouldDeliverNotification(preferences, "sound", event);
       void Notifications.scheduleNotificationAsync({
         identifier,
         content: {

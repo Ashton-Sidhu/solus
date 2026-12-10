@@ -5,6 +5,7 @@ import { finishedSummary } from '../../attention/finished-summary'
 import type { AttentionKind } from '@solus/contracts/attention-types'
 import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import { ANY_ORGANIZATION } from '../../admission/principal'
+import { indexedParentSessionId } from '../../data/sessions/session-delegations'
 import { setSessionRecordStatus } from '../../data/sessions/session-records'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { getIndexedSession } from '../../db/session-indexer'
@@ -228,6 +229,7 @@ export class SessionStatuses {
         sessionId: agentSessionId,
         summary: finishedSummary(getIndexedSession(agentSessionId), projectKey),
         projectKey,
+        silent: indexedParentSessionId(agentSessionId) ? true : undefined,
       })
       return
     }
