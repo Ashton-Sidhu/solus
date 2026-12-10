@@ -38,7 +38,7 @@ jobs:
           path: ${{ matrix.bundle == 'web' && 'dist/client/' || 'dist/' }}
           if-no-files-found: error
           compression-level: 1
-          retention-days: 1
+          retention-days: ${{ matrix.bundle == 'web' && 7 || 1 }}
 
   package:
     name: package (${{ matrix.platform }})
