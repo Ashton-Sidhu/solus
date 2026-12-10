@@ -114,14 +114,21 @@ jobs:
             esac
             sleep 2
           done
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-desktop
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-web
-          path: dist/client
+      - name: Download the bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          fetch_bundle() {
+            for _ in {1..30}; do
+              if gh run download "$GITHUB_RUN_ID" --name "$1" --dir "$2"; then return; fi
+              sleep 2
+            done
+            echo "::error::The $1 artifact is not available"
+            return 1
+          }
+          fetch_bundle bundle-desktop dist
+          fetch_bundle bundle-web dist/client
       - name: Package and probe native runtime
         env:
           SOLUS_VOICE_CACHE_HIT: 'true'

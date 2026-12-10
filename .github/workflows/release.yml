@@ -125,6 +125,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop-mac)
+      DESKTOP_BUNDLE: bundle-desktop-mac
       SUFFICIENT_STEP: Save the bundle
     steps:
       - name: Checkout
@@ -220,17 +221,23 @@ jobs:
             esac
             sleep 2
           done
-      - name: Download the macOS bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: bundle-desktop-mac
-          path: dist
-      - &download-web
-        name: Download shared web bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: bundle-web
-          path: dist/client
+      - &download-bundles
+        name: Download the bundles
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          fetch_bundle() {
+            for _ in {1..30}; do
+              if gh run download "$GITHUB_RUN_ID" --name "$1" --dir "$2"; then return; fi
+              sleep 2
+            done
+            echo "::error::The $1 artifact is not available"
+            return 1
+          }
+          fetch_bundle "$DESKTOP_BUNDLE" dist
+          fetch_bundle bundle-web dist/client
 
       - name: Configure the macOS web bundle
         env:
@@ -353,6 +360,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
+      DESKTOP_BUNDLE: bundle-desktop
       SUFFICIENT_STEP: Save the bundle
     steps:
       - uses: actions/checkout@v4
@@ -374,13 +382,7 @@ jobs:
       - *monitor-cache
       - *native-helpers
       - *wait-jobs
-      - &download-desktop
-        name: Download the desktop bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: bundle-desktop
-          path: dist
-      - *download-web
+      - *download-bundles
       - name: Package desktop
         env:
           NODE_OPTIONS: --max-old-space-size=4096
@@ -462,6 +464,7 @@ jobs:
       id-token: write
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
+      DESKTOP_BUNDLE: bundle-desktop
       SUFFICIENT_STEP: Save the bundle
       SIGN_WINDOWS: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || inputs.sign_windows)) }}
       WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
@@ -507,8 +510,7 @@ jobs:
       - *monitor-cache
       - *native-helpers
       - *wait-jobs
-      - *download-desktop
-      - *download-web
+      - *download-bundles
       - name: Sign in to Azure
         if: env.SIGN_WINDOWS == 'true'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
