@@ -105,7 +105,7 @@ jobs:
                 else "waiting" end' || echo waiting)
             case "$state" in
               ready) break ;;
-              stopped) echo "::error::A job this package needs did not finish: $WAIT_FOR"; exit 1 ;;
+              stopped) echo "::error::A bundle job did not finish: $WAIT_FOR"; exit 1 ;;
             esac
             sleep 2
           done

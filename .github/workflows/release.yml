@@ -193,9 +193,9 @@ jobs:
         run: |
           if [[ "$VOICE_CACHE_HIT" != 'true' ]]; then bun scripts/build-transcription.ts; fi
           if [[ "$MONITOR_CACHE_HIT" != 'true' ]]; then bun scripts/build-resource-monitor.ts; fi
-      - &wait-bundles
-        name: Wait for the bundles
-        timeout-minutes: 10
+      - &wait-jobs
+        name: Wait for the jobs this one needs
+        timeout-minutes: 30
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -203,14 +203,14 @@ jobs:
         run: |
           while true; do
             state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
-              (env.WAIT_FOR | split("|")) as $names
+              (env.WAIT_FOR | split("|") | map(select(. != ""))) as $names
               | [.jobs[] | select(.name as $name | $names | index($name)) | .conclusion]
               | if any(. == "failure" or . == "cancelled") then "stopped"
                 elif length == ($names | length) and all(. == "success") then "ready"
                 else "waiting" end' || echo waiting)
             case "$state" in
               ready) break ;;
-              stopped) echo "::error::A job this package needs did not finish: $WAIT_FOR"; exit 1 ;;
+              stopped) echo "::error::A job this one needs did not finish: $WAIT_FOR"; exit 1 ;;
             esac
             sleep 2
           done
@@ -366,7 +366,7 @@ jobs:
           cache: true
       - *monitor-cache
       - *native-helpers
-      - *wait-bundles
+      - *wait-jobs
       - &download-desktop
         name: Download the desktop bundle
         uses: actions/download-artifact@v4
@@ -402,15 +402,18 @@ jobs:
             release/*.blockmap
 
   publish-linux:
-    needs: [build-mac, build-linux]
-    if: ${{ !cancelled() && needs.build-linux.result == 'success' && (inputs.release_tag || github.ref_type == 'tag' && needs.build-mac.result == 'success') }}
+    needs: build-linux
+    if: inputs.release_tag || github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     environment: CD
+    env:
+      WAIT_FOR: ${{ github.ref_type == 'tag' && 'build-mac' || '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: linux-release
           path: release
+      - *wait-jobs
       - name: Upload Linux feed and packages
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -446,6 +449,7 @@ jobs:
     timeout-minutes: 60
     environment: CD
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -486,7 +490,7 @@ jobs:
       - *vulkan-sdk
       - *monitor-cache
       - *native-helpers
-      - *wait-bundles
+      - *wait-jobs
       - *download-desktop
       - *download-web
       - name: Sign in to Azure
@@ -544,15 +548,18 @@ jobs:
             release/*.exe.blockmap
 
   publish-windows:
-    needs: [build-mac, build-windows]
-    if: ${{ !cancelled() && needs.build-windows.result == 'success' && (inputs.release_tag || github.ref_type == 'tag' && needs.build-mac.result == 'success') }}
+    needs: build-windows
+    if: inputs.release_tag || github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     environment: CD
+    env:
+      WAIT_FOR: ${{ github.ref_type == 'tag' && 'build-mac' || '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: windows-release
           path: release
+      - *wait-jobs
       - name: Upload Windows feed and installer
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
