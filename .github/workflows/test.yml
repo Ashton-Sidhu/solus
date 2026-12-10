@@ -32,7 +32,8 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
         run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop' }}
-      - uses: actions/upload-artifact@v4
+      - name: Save the bundle
+        uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ matrix.bundle }}
           path: ${{ matrix.bundle == 'web' && 'dist/client/' || 'dist/' }}
@@ -102,7 +103,8 @@ jobs:
           while true; do
             state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
               (env.WAIT_FOR | split("|")) as $names
-              | [.jobs[] | select(.name as $name | $names | index($name)) | .conclusion]
+              | [.jobs[] | select(.name as $name | $names | index($name))
+                  | if any(.steps[]; .name == "Save the bundle" and .conclusion == "success") then "success" else .conclusion end]
               | if any(. == "failure" or . == "cancelled") then "stopped"
                 elif length == ($names | length) and all(. == "success") then "ready"
                 else "waiting" end' || echo waiting)

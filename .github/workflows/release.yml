@@ -109,7 +109,8 @@ jobs:
           SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
           SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}
         run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop --mode production' }}
-      - uses: actions/upload-artifact@v4
+      - name: Save the bundle
+        uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ matrix.bundle }}
           path: ${{ matrix.bundle == 'web' && 'dist/client/' || 'dist/' }}
@@ -124,6 +125,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop-mac)
+      SUFFICIENT_STEP: Save the bundle
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -207,7 +209,8 @@ jobs:
           while true; do
             state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
               (env.WAIT_FOR | split("|") | map(select(. != ""))) as $names
-              | [.jobs[] | select(.name as $name | $names | index($name)) | .conclusion]
+              | [.jobs[] | select(.name as $name | $names | index($name))
+                  | if any(.steps[]; .name == env.SUFFICIENT_STEP and .conclusion == "success") then "success" else .conclusion end]
               | if any(. == "failure" or . == "cancelled") then "stopped"
                 elif length == ($names | length) and all(. == "success") then "ready"
                 else "waiting" end' || echo waiting)
@@ -350,6 +353,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
+      SUFFICIENT_STEP: Save the bundle
     steps:
       - uses: actions/checkout@v4
         with:
@@ -411,6 +415,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: ${{ github.ref_type == 'tag' && 'build-mac' || '' }}
+      SUFFICIENT_STEP: Create GitHub Release
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -457,6 +462,7 @@ jobs:
       id-token: write
     env:
       WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
+      SUFFICIENT_STEP: Save the bundle
       SIGN_WINDOWS: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || inputs.sign_windows)) }}
       WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
       WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
@@ -557,6 +563,7 @@ jobs:
     environment: CD
     env:
       WAIT_FOR: ${{ github.ref_type == 'tag' && 'build-mac' || '' }}
+      SUFFICIENT_STEP: Create GitHub Release
     steps:
       - uses: actions/download-artifact@v4
         with:
