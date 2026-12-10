@@ -21,7 +21,7 @@ jobs:
     name: bundle (${{ matrix.bundle }})
     strategy:
       matrix:
-        bundle: [web, node, renderer]
+        bundle: [web, node, node-test, renderer]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -31,7 +31,8 @@ jobs:
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
-          SOLUS_DESKTOP_BUNDLE: ${{ matrix.bundle }}
+          SOLUS_DESKTOP_BUNDLE: ${{ matrix.bundle == 'node-test' && 'node' || matrix.bundle }}
+          BUILD_TARGET: ${{ matrix.bundle == 'node-test' && 'test' || '' }}
         run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop' }}
       - name: Save the bundle
         uses: actions/upload-artifact@v4
@@ -56,6 +57,9 @@ jobs:
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    env:
+      WAIT_FOR: bundle (web)|bundle (node)|bundle (renderer)
+      DESKTOP_BUNDLES: bundle-node bundle-renderer
     defaults:
       run:
         shell: bash
@@ -67,7 +71,8 @@ jobs:
           echo 'BUN_INSTALL_CACHE_DIR=D:\bun-cache' >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Install desktop libraries
+      - &desktop-libraries
+        name: Install desktop libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
       - run: bun install --frozen-lockfile
@@ -104,12 +109,13 @@ jobs:
             build/transcription/bin/solus-transcription --probe
           fi
           if [[ "$MONITOR_CACHE_HIT" != 'true' ]]; then bun scripts/build-resource-monitor.ts; fi
-      - name: Wait for the bundles
+      - &wait-bundles
+        name: Wait for the bundles
         timeout-minutes: 10
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WAIT_FOR: bundle (web)|bundle (node)|bundle (renderer)
         run: |
           while true; do
             state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
@@ -125,7 +131,9 @@ jobs:
             esac
             sleep 2
           done
-      - name: Download the bundles
+      - &download-bundles
+        name: Download the bundles
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -138,8 +146,7 @@ jobs:
             echo "::error::The $1 artifact is not available"
             return 1
           }
-          fetch_bundle bundle-node dist
-          fetch_bundle bundle-renderer dist
+          for bundle in $DESKTOP_BUNDLES; do fetch_bundle "$bundle" dist; done
           fetch_bundle bundle-web dist/client
       - name: Package and probe native runtime
         env:
@@ -158,6 +165,32 @@ jobs:
         with:
           name: ${{ matrix.platform }}-desktop-verification
           path: .solus-local/desktop-verification/
+
+  playwright:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      WAIT_FOR: bundle (web)|bundle (node-test)|bundle (renderer)
+      DESKTOP_BUNDLES: bundle-node-test bundle-renderer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - *desktop-libraries
+      - run: bun install --frozen-lockfile
+      - name: Make the folders that the folder picker tests open
+        run: mkdir -p ~/projects/alpha/first/second ~/projects/beta/first
+      - *wait-bundles
+      - *download-bundles
+      - run: xvfb-run -a bunx playwright test --grep @ci
+      - name: Save the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   types:
     name: types (contracts, document model)
