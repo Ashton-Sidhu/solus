@@ -7,11 +7,12 @@ import { createServer } from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
 
 const backend = process.argv[2] || 'x11'
-if (!['x11', 'wayland'].includes(backend)) throw new Error('Choose x11 or wayland.')
+if (!['x11', 'wayland', 'windows'].includes(backend)) throw new Error('Choose x11, wayland, or windows.')
+const onWindows = backend === 'windows'
 const executable = process.argv[3] && resolve(process.argv[3])
 const appImage = executable?.endsWith('.AppImage')
-const scratch = await mkdtemp(join(tmpdir(), 'solus-linux-verify-'))
-const evidence = resolve('.solus-local/linux-verification', executable ? (appImage ? 'appimage-' : 'packaged-') + backend : backend)
+const scratch = await mkdtemp(join(tmpdir(), 'solus-desktop-verify-'))
+const evidence = resolve('.solus-local/desktop-verification', executable ? (appImage ? 'appimage-' : 'packaged-') + backend : backend)
 await mkdir(evidence, { recursive: true })
 await Promise.all(['result.json', 'failure.png', 'failure.txt'].map(name => rm(join(evidence, name), { force: true })))
 async function unusedPort() {
@@ -21,11 +22,11 @@ async function unusedPort() {
   await new Promise(done => probe.close(done))
   return port
 }
-const runtimeDir = process.env.XDG_RUNTIME_DIR || (existsSync(`/run/user/${process.getuid()}`) ? `/run/user/${process.getuid()}` : join(scratch, 'runtime'))
+const runtimeDir = process.env.XDG_RUNTIME_DIR || (!onWindows && existsSync(`/run/user/${process.getuid()}`) ? `/run/user/${process.getuid()}` : join(scratch, 'runtime'))
 await mkdir(runtimeDir, { recursive: true, mode: 0o700 })
 const sessionBus = process.env.DBUS_SESSION_BUS_ADDRESS || (existsSync(join(runtimeDir, 'bus')) ? `unix:path=${join(runtimeDir, 'bus')}` : undefined)
 const env = {
-  PATH: process.env.PATH, HOME: process.env.HOME, USER: process.env.USER, LANG: 'en_US.UTF-8',
+  ...(onWindows ? process.env : { PATH: process.env.PATH, HOME: process.env.HOME, USER: process.env.USER }), LANG: 'en_US.UTF-8',
   DISPLAY: process.env.DISPLAY || ':0', WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || 'wayland-1',
   XDG_RUNTIME_DIR: runtimeDir,
   XDG_SESSION_TYPE: backend === 'wayland' ? 'wayland' : 'x11',
@@ -53,7 +54,7 @@ function belongsToApp(pid) {
   return false
 }
 try {
-  const args = ['--ozone-platform=' + backend, '--user-data-dir=' + join(scratch, 'user-data')]
+  const args = [...(onWindows ? [] : ['--ozone-platform=' + backend]), '--user-data-dir=' + join(scratch, 'user-data')]
   {
     const port = await unusedPort()
     owned = spawn(executable || resolve('node_modules/electron/dist/electron'), [...args, '--remote-debugging-port=' + port, ...(executable ? [] : [resolve('.')])], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -71,13 +72,13 @@ try {
   const input = page.getByTestId('message-input').locator('.cm-content').first()
   await input.waitFor({ state: 'visible', timeout: 60000 })
   await input.click()
-  await page.keyboard.type('Linux desktop verification')
-  await expect(input).toContainText('Linux desktop verification')
+  await page.keyboard.type('Desktop verification')
+  await expect(input).toContainText('Desktop verification')
   checks.push('launch', 'renderer ready', 'composer typing')
   await page.screenshot({ animations: 'disabled', path: join(evidence, 'workspace.png') })
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Backspace')
-  await expect(input).not.toContainText('Linux desktop verification')
+  await expect(input).not.toContainText('Desktop verification')
   await page.getByRole('button', { name: 'Add', exact: true }).first().click()
   await expect(page.getByRole('menuitem', { name: /screenshot/i })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /Design mode/i })).toHaveCount(0)

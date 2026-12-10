@@ -397,9 +397,9 @@ jobs:
         run: |
           if [[ -n "$RELEASE_TAG" ]]; then
             git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-            git show "$GITHUB_SHA:scripts/verify-linux-desktop.mjs" > scripts/verify-linux-desktop.mjs
+            git show "$GITHUB_SHA:scripts/verify-desktop.mjs" > scripts/verify-desktop.mjs
           fi
-          xvfb-run -a node scripts/verify-linux-desktop.mjs x11 release/linux-unpacked/solus
+          xvfb-run -a node scripts/verify-desktop.mjs x11 release/linux-unpacked/solus
       - name: Save Linux packages
         uses: actions/upload-artifact@v4
         with:

@@ -138,13 +138,13 @@ jobs:
         run: bun run electron-builder --${{ matrix.platform }} --dir --publish never ${{ matrix.platform == 'mac' && '--config.mac.identity=null' || '' }}
       - name: Verify packaged desktop
         if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/verify-linux-desktop.mjs x11 release/linux-unpacked/solus
+        run: xvfb-run -a node scripts/verify-desktop.mjs x11 release/linux-unpacked/solus
       - name: Save screenshots and logs
         if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: linux-desktop-verification
-          path: .solus-local/linux-verification/
+          path: .solus-local/desktop-verification/
 
   mobile-dependencies:
     runs-on: ubuntu-latest
