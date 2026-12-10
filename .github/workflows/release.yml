@@ -183,6 +183,16 @@ jobs:
             -f tag_name="${{ github.ref_name }}" \
             --jq '.body' > build/release-notes.md || : > build/release-notes.md
 
+      - &native-helpers
+        name: Build the native helpers that are not cached
+        if: steps.voice-cache.outputs.cache-hit != 'true' || steps.monitor-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
+          MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+        run: |
+          if [[ "$VOICE_CACHE_HIT" != 'true' ]]; then bun scripts/build-transcription.ts; fi
+          if [[ "$MONITOR_CACHE_HIT" != 'true' ]]; then bun scripts/build-resource-monitor.ts; fi
       - &wait-bundles
         name: Wait for the bundles
         timeout-minutes: 10
@@ -234,8 +244,8 @@ jobs:
       - name: Package Electron app
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-          SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
-          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+          SOLUS_VOICE_CACHE_HIT: 'true'
+          SOLUS_MONITOR_CACHE_HIT: 'true'
           DEBUG: electron-osx-sign*,electron-notarize*
           APPLE_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
@@ -355,6 +365,7 @@ jobs:
           version: ${{ env.VULKAN_SDK_VERSION }}
           cache: true
       - *monitor-cache
+      - *native-helpers
       - *wait-bundles
       - &download-desktop
         name: Download the desktop bundle
@@ -366,8 +377,8 @@ jobs:
       - name: Package desktop
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-          SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
-          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+          SOLUS_VOICE_CACHE_HIT: 'true'
+          SOLUS_MONITOR_CACHE_HIT: 'true'
           XZ_DEFAULTS: --threads=0
         run: bun run electron-builder --linux --x64 --publish never
       - name: Verify packaged desktop
@@ -474,6 +485,7 @@ jobs:
       - *voice-cache
       - *vulkan-sdk
       - *monitor-cache
+      - *native-helpers
       - *wait-bundles
       - *download-desktop
       - *download-web
@@ -488,8 +500,8 @@ jobs:
       - name: Package Windows desktop
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-          SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
-          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+          SOLUS_VOICE_CACHE_HIT: 'true'
+          SOLUS_MONITOR_CACHE_HIT: 'true'
         run: |
           signing_options=()
           if [[ "$SIGN_WINDOWS" == 'true' ]]; then
