@@ -493,7 +493,14 @@ jobs:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - name: Install dependencies and the signing module
+        run: |
+          if [[ "$SIGN_WINDOWS" == 'true' ]]; then
+            pwsh -NoProfile -NonInteractive -Command 'Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser' &
+            signing_module=$!
+          fi
+          bun install --frozen-lockfile
+          if [[ "$SIGN_WINDOWS" == 'true' ]]; then wait "$signing_module"; fi
       - *voice-image
       - *voice-cache
       - *vulkan-sdk
