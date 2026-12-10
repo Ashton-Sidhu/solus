@@ -24,6 +24,7 @@ export const test = base.extend<Fixtures>({
         env: {
           ...process.env,
           SOLUS_TEST_MODE: '1',
+          SOLUS_SKIP_ONBOARDING: '1',
           SOLUS_DATA_DIR: join(userDataDir, 'solus-data'),
           SOLUS_DEV_LOG: join(userDataDir, 'dev.log'),
           SOLUS_DB: 'sqlite',
