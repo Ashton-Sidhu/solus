@@ -165,6 +165,7 @@
     },
     "dmg": {
       "sign": false,
+      "format": "ULFO",
       "writeUpdateInfo": false
     },
     "publish": {

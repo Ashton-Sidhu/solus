@@ -87,7 +87,10 @@ jobs:
           VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
           MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
         run: |
-          if [[ "$VOICE_CACHE_HIT" != 'true' ]]; then bun scripts/build-transcription.ts; fi
+          if [[ "$VOICE_CACHE_HIT" != 'true' ]]; then
+            bun scripts/build-transcription.ts
+            build/transcription/bin/solus-transcription --probe
+          fi
           if [[ "$MONITOR_CACHE_HIT" != 'true' ]]; then bun scripts/build-resource-monitor.ts; fi
       - name: Wait for the bundles
         timeout-minutes: 10

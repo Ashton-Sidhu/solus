@@ -8,6 +8,7 @@ const path = require('path')
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64', 'universal']
 
 const PROBE_TIMEOUT_MS = 30_000
+const VOICE_PROBE_TIMEOUT_MS = 120_000
 const MAX_MAC_ARM64_APP_BYTES = 600_000_000
 
 const RUNTIME_PROBE_SOURCE = `
@@ -59,7 +60,8 @@ function probePackagedRuntime(context) {
   const fffEntry = path.join(resourcesDir, 'app.asar', 'node_modules', '@ff-labs', 'fff-node', 'dist', 'index.js')
   const claudeEntry = path.join(resourcesDir, 'app.asar', 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'sdk.mjs')
   const voiceBinary = path.join(resourcesDir, 'transcription', process.platform === 'win32' ? 'solus-transcription.exe' : 'solus-transcription')
-  const voiceVersion = execFileSync(voiceBinary, ['--probe'], { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS })
+  const voiceEnv = process.env.SOLUS_VOICE_CACHE_HIT === 'true' ? { ...process.env, GGML_METAL_DEVICES: '0' } : process.env
+  const voiceVersion = execFileSync(voiceBinary, ['--probe'], { encoding: 'utf8', env: voiceEnv, timeout: VOICE_PROBE_TIMEOUT_MS })
   if (!voiceVersion.startsWith('solus-transcription/2 transcribe.cpp/'))
     throw new Error('[afterPack] Packaged voice runtime failed its protocol check')
   const monitorBinary = path.join(resourcesDir, 'resource-monitor', process.platform === 'win32' ? 'solus-resource-monitor.exe' : 'solus-resource-monitor')
