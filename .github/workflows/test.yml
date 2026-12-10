@@ -5,70 +5,131 @@ on:
     branches: [main]
   pull_request:
 
-
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  actions: read
+  contents: read
+
+env:
+  VULKAN_SDK_VERSION: '1.4.304.1'
+
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 20
+  bundle:
+    name: bundle (${{ matrix.bundle }})
+    strategy:
+      matrix:
+        bundle: [web, desktop]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Cache dependency downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            deps-${{ runner.os }}-${{ runner.arch }}-
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26.13.1
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install mobile dependencies
-        run: bun run mobile:install
-
-      - name: Build app
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: bun run build
+          NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
+        run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.bundle }}
+          path: ${{ matrix.bundle == 'web' && 'dist/client/' || 'dist/' }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
 
-  linux-desktop:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+  package:
+    name: package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-22.04
+          - platform: mac
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - name: Install desktop libraries
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
       - run: bun install --frozen-lockfile
-      - name: Build desktop and web in sequence
+      - name: Read the runner image family
+        id: voice-image
+        run: echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+      - name: Cache native voice helper
+        id: voice-cache
+        uses: actions/cache@v4
+        with:
+          path: build/transcription/bin
+          key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
+      - name: Install Vulkan SDK for the voice helper
+        if: runner.os == 'Linux' && steps.voice-cache.outputs.cache-hit != 'true'
+        uses: humbletim/install-vulkan-sdk@e7d6e7b937bde4503c7ba5c9584c9dc68f44c4b8
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          cache: true
+      - name: Cache resource monitor
+        id: monitor-cache
+        uses: actions/cache@v4
+        with:
+          path: build/resource-monitor/bin
+          key: resource-monitor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/resource-monitor/**', 'scripts/build-resource-monitor.ts') }}
+      - name: Wait for the bundles
+        timeout-minutes: 10
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WAIT_FOR: bundle (web)|bundle (desktop)
         run: |
-          bun run build:desktop
-          bun run build:client
+          while true; do
+            state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
+              (env.WAIT_FOR | split("|")) as $names
+              | [.jobs[] | select(.name as $name | $names | index($name)) | .conclusion]
+              | if any(. == "failure" or . == "cancelled") then "stopped"
+                elif length == ($names | length) and all(. == "success") then "ready"
+                else "waiting" end' || echo waiting)
+            case "$state" in
+              ready) break ;;
+              stopped) echo "::error::A job this package needs did not finish: $WAIT_FOR"; exit 1 ;;
+            esac
+            sleep 2
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-desktop
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-web
+          path: dist/client
       - name: Package and probe native runtime
-        run: bun run electron-builder --linux --x64 --dir --publish never
+        env:
+          SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
+          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+        run: bun run electron-builder --${{ matrix.platform }} --dir --publish never ${{ matrix.platform == 'mac' && '--config.mac.identity=null' || '' }}
       - name: Verify packaged desktop
+        if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/verify-linux-desktop.mjs x11 release/linux-unpacked/solus
       - name: Save screenshots and logs
-        if: always()
+        if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: linux-desktop-verification
           path: .solus-local/linux-verification/
+
+  mobile-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: bun run mobile:install

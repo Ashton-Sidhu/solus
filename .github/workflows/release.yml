@@ -7,8 +7,9 @@ on:
       - 'v*'
     paths:
       - '.github/workflows/release.yml'
-      - 'native/transcription/**'
+      - 'native/**'
       - 'scripts/beforePack.js'
+      - 'scripts/build-resource-monitor.ts'
       - 'scripts/build-transcription.ts'
   workflow_dispatch:
     inputs:
@@ -30,6 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: write
 
 env:
@@ -77,10 +79,14 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: bun scripts/publish-voice-model.ts
 
-  build-web:
-    needs: prepare-release
+  bundle:
+    name: bundle (${{ matrix.bundle }})
+    strategy:
+      matrix:
+        bundle: [web, desktop, desktop-mac]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
+    environment: CD
     permissions:
       contents: read
     steps:
@@ -89,24 +95,35 @@ jobs:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Build shared web bundle
+      - name: Configure macOS analytics
+        if: matrix.bundle == 'desktop-mac' && github.ref_type == 'tag'
+        run: echo "VITE_POSTHOG_KEY=${{ secrets.VITE_POSTHOG_KEY }}" > .env.production
+      - name: Build
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: |
-          /usr/bin/time -f 'Web bundle: %e seconds, %M KiB peak RSS' bun run build:client
-          test -s dist/client/index.html
+          NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
+          SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
+          SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET || '' }}
+          SOLUS_GITHUB_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GITHUB_CLIENT_ID || '' }}
+          SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
+          SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}
+        run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop --mode production' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-web
-          path: dist/client/
+          name: bundle-${{ matrix.bundle }}
+          path: ${{ matrix.bundle == 'web' && 'dist/client/' || 'dist/' }}
           if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
 
   build-mac:
     if: github.event_name == 'push' || inputs.verify_only
-    needs: build-web
     runs-on: macos-latest
     timeout-minutes: 60
     environment: CD
+    env:
+      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop-mac)
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -114,33 +131,14 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Cache dependency downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            deps-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Setup Rust for the resource monitor
-        uses: dtolnay/rust-toolchain@stable
 
       - &voice-image
         name: Read the runner image family
         id: voice-image
         shell: bash
-        run: |
-          if [[ "$RUNNER_OS" != 'macOS' && -z "$VULKAN_SDK" ]]; then
-            echo 'The release voice helper requires the Vulkan SDK.' >&2
-            exit 1
-          fi
-          echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+        run: echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
       - &voice-cache
         name: Cache native voice helper
         id: voice-cache
@@ -148,12 +146,13 @@ jobs:
         with:
           path: build/transcription/bin
           key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
-      - &download-web
-        name: Download shared web bundle
-        uses: actions/download-artifact@v4
+      - &monitor-cache
+        name: Cache resource monitor
+        id: monitor-cache
+        uses: actions/cache@v4
         with:
-          name: desktop-web
-          path: dist/client
+          path: build/resource-monitor/bin
+          key: resource-monitor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/resource-monitor/**', 'scripts/build-resource-monitor.ts') }}
 
       - name: Import code signing certificate
         if: github.ref_type == 'tag'
@@ -174,18 +173,6 @@ jobs:
           security list-keychains -d user -s $KEYCHAIN_PATH login.keychain
           rm certificate.p12
 
-      - name: Write .env.production
-        if: github.ref_type == 'tag'
-        run: |
-          echo "VITE_POSTHOG_KEY=${{ secrets.VITE_POSTHOG_KEY }}" > .env.production
-          echo "SOLUS_GOOGLE_CLIENT_ID=${{ secrets.SOLUS_GOOGLE_CLIENT_ID }}" >> .env.production
-          echo "SOLUS_GOOGLE_CLIENT_SECRET=${{ secrets.SOLUS_GOOGLE_CLIENT_SECRET }}" >> .env.production
-          echo "SOLUS_GOOGLE_WORKSPACE_CLIENT_ID=${{ secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID }}" >> .env.production
-          echo "SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET=${{ secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET }}" >> .env.production
-          echo "SOLUS_GITHUB_CLIENT_ID=${{ secrets.SOLUS_GITHUB_CLIENT_ID }}" >> .env.production
-          echo "SOLUS_ATLASSIAN_CLIENT_ID=${{ secrets.SOLUS_ATLASSIAN_CLIENT_ID }}" >> .env.production
-          echo "SOLUS_ATLASSIAN_CLIENT_SECRET=${{ secrets.SOLUS_ATLASSIAN_CLIENT_SECRET }}" >> .env.production
-
       - name: Write release notes for the update feed
         if: github.ref_type == 'tag'
         env:
@@ -195,6 +182,39 @@ jobs:
           gh api "repos/${{ github.repository }}/releases/generate-notes" \
             -f tag_name="${{ github.ref_name }}" \
             --jq '.body' > build/release-notes.md || : > build/release-notes.md
+
+      - &wait-bundles
+        name: Wait for the bundles
+        timeout-minutes: 10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while true; do
+            state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
+              (env.WAIT_FOR | split("|")) as $names
+              | [.jobs[] | select(.name as $name | $names | index($name)) | .conclusion]
+              | if any(. == "failure" or . == "cancelled") then "stopped"
+                elif length == ($names | length) and all(. == "success") then "ready"
+                else "waiting" end' || echo waiting)
+            case "$state" in
+              ready) break ;;
+              stopped) echo "::error::A job this package needs did not finish: $WAIT_FOR"; exit 1 ;;
+            esac
+            sleep 2
+          done
+      - name: Download the macOS bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-desktop-mac
+          path: dist
+      - &download-web
+        name: Download shared web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-web
+          path: dist/client
 
       - name: Configure the macOS web bundle
         env:
@@ -211,10 +231,11 @@ jobs:
           fs.writeFileSync(path, html.replace('<head>', () => `<head>\n<meta name="solus-analytics-key" content="${escaped}">`))
           JS
 
-      - name: Build Electron app
+      - name: Package Electron app
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
+          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
           DEBUG: electron-osx-sign*,electron-notarize*
           APPLE_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
@@ -222,7 +243,6 @@ jobs:
           CSC_KEYCHAIN: ${{ github.ref_type == 'tag' && format('{0}/build.keychain', runner.temp) || '' }}
           IS_TAG_RELEASE: ${{ github.ref_type == 'tag' }}
         run: |
-          /usr/bin/time -l bun run electron-vite build --logLevel warn --mode production
           if [[ "$IS_TAG_RELEASE" == 'true' ]]; then
             bun run electron-builder --mac --publish never
           else
@@ -249,19 +269,20 @@ jobs:
 
           R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 
-          for f in release/*.dmg release/*.zip release/*.yml release/*.blockmap; do
-            [ -f "$f" ] || continue
-            echo "Uploading $(basename $f)..."
-            aws s3 cp "$f" "s3://solus-releases/$(basename $f)" \
-              --endpoint-url "$R2_ENDPOINT"
+          shopt -s nullglob
+          DMG=$(ls release/*-arm64.dmg)
+          uploads=()
+          for f in release/*.dmg release/*.zip release/*.blockmap; do
+            aws s3 cp --no-progress "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "$R2_ENDPOINT" &
+            uploads+=($!)
           done
+          aws s3 cp --no-progress "$DMG" "s3://solus-releases/Solus-latest-arm64.dmg" --endpoint-url "$R2_ENDPOINT" &
+          uploads+=($!)
+          for upload in "${uploads[@]}"; do wait "$upload"; done
 
-          DMG=$(ls release/*-arm64.dmg 2>/dev/null | head -1)
-          if [ -n "$DMG" ]; then
-            echo "Uploading stable download link..."
-            aws s3 cp "$DMG" "s3://solus-releases/Solus-latest-arm64.dmg" \
-              --endpoint-url "$R2_ENDPOINT"
-          fi
+          for f in release/*.yml; do
+            aws s3 cp "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "$R2_ENDPOINT"
+          done
 
       - name: Checkout tap repo
         if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
@@ -311,10 +332,11 @@ jobs:
         run: security delete-keychain $RUNNER_TEMP/build.keychain 2>/dev/null || true
 
   build-linux:
-    needs: build-web
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     environment: CD
+    env:
+      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -322,31 +344,32 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install desktop libraries
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
-      - name: Install Vulkan SDK for the voice helper
+      - run: bun install --frozen-lockfile
+      - *voice-image
+      - *voice-cache
+      - &vulkan-sdk
+        name: Install Vulkan SDK for the voice helper
+        if: steps.voice-cache.outputs.cache-hit != 'true'
         uses: humbletim/install-vulkan-sdk@e7d6e7b937bde4503c7ba5c9584c9dc68f44c4b8
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
           cache: true
-      - run: bun install --frozen-lockfile
-      - name: Setup Rust for the resource monitor
-        uses: dtolnay/rust-toolchain@stable
-      - *voice-image
-      - *voice-cache
+      - *monitor-cache
+      - *wait-bundles
+      - &download-desktop
+        name: Download the desktop bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-desktop
+          path: dist
       - *download-web
-      - name: Build and package desktop
+      - name: Package desktop
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
-          SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
-          SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
-          SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
-          SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET || '' }}
-          SOLUS_GITHUB_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GITHUB_CLIENT_ID || '' }}
-          SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
-          SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}
-        run: |
-          /usr/bin/time -f 'Desktop bundle: %e seconds, %M KiB peak RSS' bun run build:desktop --mode production
-          /usr/bin/time -f 'Linux packaging: %e seconds, %M KiB peak RSS' bun run electron-builder --linux --x64 --publish never
+          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
+          XZ_DEFAULTS: --threads=0
+        run: bun run electron-builder --linux --x64 --publish never
       - name: Verify packaged desktop
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -384,13 +407,20 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
         run: |
-          for f in release/*.AppImage release/*.deb release/*-linux.yml release/*.blockmap; do
-            [ -f "$f" ] || continue
-            aws s3 cp "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          shopt -s nullglob
+          R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          uploads=()
+          for f in release/*.AppImage release/*.deb release/*.blockmap; do
+            aws s3 cp --no-progress "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "$R2_ENDPOINT" &
+            uploads+=($!)
           done
           for f in release/*-x86_64.AppImage; do
-            [ -f "$f" ] || continue
-            aws s3 cp "$f" "s3://solus-releases/Solus-latest-x86_64.AppImage" --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+            aws s3 cp --no-progress "$f" "s3://solus-releases/Solus-latest-x86_64.AppImage" --endpoint-url "$R2_ENDPOINT" &
+            uploads+=($!)
+          done
+          for upload in "${uploads[@]}"; do wait "$upload"; done
+          for f in release/*-linux.yml; do
+            aws s3 cp "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "$R2_ENDPOINT"
           done
       - uses: softprops/action-gh-release@v2
         with:
@@ -401,7 +431,6 @@ jobs:
 
   build-windows:
     if: ${{ !inputs.release_tag || !inputs.linux_only }}
-    needs: build-web
     runs-on: windows-latest
     timeout-minutes: 60
     environment: CD
@@ -409,6 +438,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
       SIGN_WINDOWS: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || inputs.sign_windows)) }}
       WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
       WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
@@ -430,37 +460,23 @@ jobs:
               exit 1
             fi
           done
-      - run: git config --global core.autocrlf false
+      - name: Keep LF line endings and the Bun cache on the checkout drive
+        run: |
+          git config --global core.autocrlf false
+          echo 'BUN_INSTALL_CACHE_DIR=D:\bun-cache' >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-      - name: Install Vulkan SDK for the voice helper
-        uses: humbletim/install-vulkan-sdk@e7d6e7b937bde4503c7ba5c9584c9dc68f44c4b8
-        with:
-          version: ${{ env.VULKAN_SDK_VERSION }}
-          cache: true
       - run: bun install --frozen-lockfile
-      - name: Setup Rust for the resource monitor
-        uses: dtolnay/rust-toolchain@stable
       - *voice-image
       - *voice-cache
+      - *vulkan-sdk
+      - *monitor-cache
+      - *wait-bundles
+      - *download-desktop
       - *download-web
-      - name: Build Windows desktop
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
-          SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
-          SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
-          SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET || '' }}
-          SOLUS_GITHUB_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GITHUB_CLIENT_ID || '' }}
-          SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
-          SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}
-        run: |
-          TIMEFORMAT='Desktop bundle: %R seconds'
-          time bun run build:desktop --mode production
-
       - name: Sign in to Azure
         if: env.SIGN_WINDOWS == 'true'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
@@ -473,6 +489,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
+          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
         run: |
           signing_options=()
           if [[ "$SIGN_WINDOWS" == 'true' ]]; then
@@ -531,14 +548,19 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
         run: |
-          for f in release/*.exe release/latest.yml release/*.exe.blockmap; do
-            [ -f "$f" ] || continue
-            aws s3 cp "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          shopt -s nullglob
+          R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          uploads=()
+          for f in release/*.exe release/*.exe.blockmap; do
+            aws s3 cp --no-progress "$f" "s3://solus-releases/$(basename "$f")" --endpoint-url "$R2_ENDPOINT" &
+            uploads+=($!)
           done
           for f in release/Solus-*-x64.exe; do
-            [ -f "$f" ] || continue
-            aws s3 cp "$f" "s3://solus-releases/Solus-latest-x64.exe" --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+            aws s3 cp --no-progress "$f" "s3://solus-releases/Solus-latest-x64.exe" --endpoint-url "$R2_ENDPOINT" &
+            uploads+=($!)
           done
+          for upload in "${uploads[@]}"; do wait "$upload"; done
+          aws s3 cp release/latest.yml s3://solus-releases/latest.yml --endpoint-url "$R2_ENDPOINT"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}

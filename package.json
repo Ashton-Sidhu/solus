@@ -139,6 +139,9 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "sign": "scripts/sign-macos.js",
+      "signIgnore": [
+        "\\.pak$"
+      ],
       "entitlements": "resources/entitlements.mac.plist",
       "entitlementsInherit": "resources/entitlements.mac.plist",
       "notarize": true,
@@ -185,14 +188,6 @@
         }
       ],
       "extraResources": [
-        {
-          "from": "build/transcription/bin",
-          "to": "transcription"
-        },
-        {
-          "from": "build/resource-monitor/bin",
-          "to": "resource-monitor"
-        },
         {
           "from": "packaging/windows/path-entry.ps1",
           "to": "path-entry.ps1"

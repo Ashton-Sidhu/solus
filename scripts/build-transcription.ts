@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,5 +24,5 @@ run([
   `-DTRANSCRIBE_VULKAN=${process.env.VULKAN_SDK ? 'ON' : 'OFF'}`,
   ...(process.platform === 'darwin' ? [`-DCMAKE_OSX_ARCHITECTURES=${targetArch}`, `-DTRANSCRIBE_METAL=${targetArch === 'arm64' ? 'ON' : 'OFF'}`, '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0'] : []),
 ])
-run(['--build', build, '--config', 'Release', '--target', 'solus-transcription', '--parallel', '2'])
+run(['--build', build, '--config', 'Release', '--target', 'solus-transcription', '--parallel', String(availableParallelism())])
 run(['--install', build, '--config', 'Release', '--component', 'solus-voice'])
