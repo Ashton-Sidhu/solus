@@ -368,7 +368,7 @@ The server is grouped by responsibility (plans/007-solus-api-organization-refact
 
 ### Other top-level regions
 
-- `tests/e2e/` — integrated Playwright setup and tests.
+- `tests/e2e/` — integrated Playwright setup and tests. CI runs only the tests with the `@ci` tag; add the tag to a test when it passes there.
 - `scripts/` — build, packaging, generation, and development utilities.
 - `packaging/` and `resources/` — distribution metadata and app assets.
 - `docs/plans/` — feature plans and canonical vocabulary.
