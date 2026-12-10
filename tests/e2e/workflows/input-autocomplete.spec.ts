@@ -14,7 +14,7 @@ async function replaceInput(page: import('@playwright/test').Page, text: string)
 }
 
 test.describe('Input autocomplete menus', () => {
-  test('/ opens the command menu', async ({ page }) => {
+  test('/ opens the command menu', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await replaceInput(page, '/')

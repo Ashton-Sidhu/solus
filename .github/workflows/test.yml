@@ -159,6 +159,17 @@ jobs:
           name: ${{ matrix.platform }}-desktop-verification
           path: .solus-local/desktop-verification/
 
+  types:
+    name: types (contracts, document model)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run --cwd packages/contracts check
+      - run: bun run --cwd packages/document-model check
+
   mobile-dependencies:
     runs-on: ubuntu-latest
     timeout-minutes: 10

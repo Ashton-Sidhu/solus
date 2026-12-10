@@ -15,7 +15,7 @@ async function clearInput(page: import("@playwright/test").Page) {
 }
 
 test.describe("Source-first markdown input", () => {
-  test("Shift+Enter continues a bullet list", async ({ page }) => {
+  test("Shift+Enter continues a bullet list", { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page);
     await app.waitForAppReady();
     const input = await clearInput(page);
@@ -29,7 +29,7 @@ test.describe("Source-first markdown input", () => {
     );
   });
 
-  test("backspace removes one code-fence character, not a rich code block", async ({
+  test("backspace removes one code-fence character, not a rich code block", { tag: '@ci' }, async ({
     page,
   }) => {
     const app = new AppPage(page);
@@ -42,7 +42,7 @@ test.describe("Source-first markdown input", () => {
     await expect(input).toHaveText("```j");
   });
 
-  test("renders a file token as a chip and reveals its source on Backspace", async ({
+  test("renders a file token as a chip and reveals its source on Backspace", { tag: '@ci' }, async ({
     page,
   }) => {
     const app = new AppPage(page);

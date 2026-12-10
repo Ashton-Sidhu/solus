@@ -16,7 +16,7 @@ async function expectMessageInputFocused(page: import('@playwright/test').Page) 
 }
 
 test.describe('Input focus behavior', () => {
-  test('caret height stays stable when typing and clearing a draft', async ({ page }) => {
+  test('caret height stays stable when typing and clearing a draft', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -38,7 +38,7 @@ test.describe('Input focus behavior', () => {
     await expect.poll(() => cursor.evaluate((element) => element.getBoundingClientRect().height)).toBe(height)
   })
 
-  test('message input is reachable by accessible name', async ({ page }) => {
+  test('message input is reachable by accessible name', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -46,7 +46,7 @@ test.describe('Input focus behavior', () => {
     await expect(messageInput.getByRole('textbox', { name: /message/i })).toBeVisible()
   })
 
-  test('focus request places the caret at the end of an existing draft', async ({ page }) => {
+  test('focus request places the caret at the end of an existing draft', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 

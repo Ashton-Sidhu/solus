@@ -18,7 +18,7 @@ async function sendAsTaskLead(page: Page, conversation: ConversationPage, prompt
 
 
 test.describe('Context usage meter', () => {
-  test('a loose session shows no meter', async ({ page }) => {
+  test('a loose session shows no meter', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

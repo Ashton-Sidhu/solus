@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures/electron-app'
 import { AppPage } from '../helpers/app.page'
 
 test.describe('Test-mode isolation', () => {
-  test('window stays hidden and no global shortcuts are registered', async ({ electronApp, page }) => {
+  test('window stays hidden and no global shortcuts are registered', { tag: '@ci' }, async ({ electronApp, page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 

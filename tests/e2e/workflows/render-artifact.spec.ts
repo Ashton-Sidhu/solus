@@ -40,7 +40,7 @@ test.describe('render_artifact workflow', () => {
     await expect(page.locator(`${ACTIVE_TAB} [data-testid="artifact-download-image"]`)).toHaveCount(0)
   })
 
-  test('expand toggles fullscreen without reloading the iframe (state persists)', async ({ page }) => {
+  test('expand toggles fullscreen without reloading the iframe (state persists)', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

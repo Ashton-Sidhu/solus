@@ -85,7 +85,7 @@ test.describe('Open project flow', () => {
     await expect(page.locator(DIALOG)).toBeHidden()
   })
 
-  test('the clone folder comes from the picker, and Escape keeps the URL', async ({ page }) => {
+  test('the clone folder comes from the picker, and Escape keeps the URL', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await openFlow(page)

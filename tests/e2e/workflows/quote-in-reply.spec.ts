@@ -39,7 +39,7 @@ async function selectContents(page: import('@playwright/test').Page, selector: s
 }
 
 test.describe('Quote in reply', () => {
-  test('selection is marked quotable only inside the conversation view', async ({ page, electronApp }) => {
+  test('selection is marked quotable only inside the conversation view', { tag: '@ci' }, async ({ page, electronApp }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

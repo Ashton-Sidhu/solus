@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures/electron-app'
 import { AppPage } from '../helpers/app.page'
 
 test.describe('Keybindings editor', () => {
-  test('Settings search and shortcut search keep separate input values', async ({ page }) => {
+  test('Settings search and shortcut search keep separate input values', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await app.waitForWorkspace()
