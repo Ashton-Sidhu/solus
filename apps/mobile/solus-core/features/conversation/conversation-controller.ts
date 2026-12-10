@@ -17,7 +17,7 @@ import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
 import type { ModelOptions } from '@solus/contracts/settings'
 import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
-import { isTaskFolderPath, type CodebaseMember, type SessionFolder } from '@solus/contracts/codebases'
+import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { isPermissionModeAbove, isPolicyRefusalCode, type PolicyRefusalCode } from '@solus/contracts/policy'
@@ -75,7 +75,7 @@ export type ConversationPhase =
 
 export interface ConversationTarget {
   hostId: string
-  record?: Pick<SessionRecord, 'sessionId' | 'provider' | 'projectPath' | 'cwd' | 'model' | 'reasoningEffort' | 'title' | 'customTitle' | 'role' | 'execution'> & Partial<Pick<SessionRecord, 'organizationId' | 'projectRoot' | 'codebaseId' | 'size'>>
+  record?: Pick<SessionRecord, 'sessionId' | 'provider' | 'projectPath' | 'cwd' | 'model' | 'reasoningEffort' | 'title' | 'customTitle' | 'role' | 'execution'> & Partial<Pick<SessionRecord, 'organizationId' | 'projectRoot' | 'projectId' | 'size'>>
   newSession?: { sessionId: string; provider: AgentId; workingDirectory: string; attachments?: readonly UploadedAttachment[] }
   movedFrom?: string
   carriedTranscript?: TranscriptModel
@@ -100,7 +100,7 @@ export interface ConversationDeps {
   onChange(changes: { items: string[]; order: boolean; meta: boolean }): void
 }
 
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_project', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
 
 export function conversationOutboxKey(hostId: string, sessionId: string): string {
   return `${hostId}/${sessionId}`
@@ -385,28 +385,28 @@ export class ConversationController {
     return runProjectRoot(this.run)
   }
 
-  isCodebasePicked = false
+  isProjectPicked = false
 
-  chooseCodebase(codebaseId: string | null): void {
+  chooseProject(projectId: string | null): void {
     if (!this.isDraftSession) return
-    this.isCodebasePicked = true
-    this.run.noCodebase = codebaseId === null
-    this.startWithCodebase(codebaseId)
+    this.isProjectPicked = true
+    this.run.noProject = projectId === null
+    this.startWithProject(projectId)
     this.flush(true)
   }
 
-  followFolderCodebase(codebaseId: string | null, isPickRemoved = false): void {
+  followFolderProject(projectId: string | null, isPickRemoved = false): void {
     if (!this.isDraftSession) return
-    if (this.isCodebasePicked && !isPickRemoved) return
-    if (!this.isCodebasePicked && (this.run.codebaseId ?? null) === codebaseId) return
-    this.isCodebasePicked = false
-    this.startWithCodebase(codebaseId)
+    if (this.isProjectPicked && !isPickRemoved) return
+    if (!this.isProjectPicked && (this.run.projectId ?? null) === projectId) return
+    this.isProjectPicked = false
+    this.startWithProject(projectId)
     this.flush(true)
   }
 
-  private startWithCodebase(codebaseId: string | null): void {
-    if ((this.run.codebaseId ?? null) === codebaseId) return
-    this.run.codebaseId = codebaseId
+  private startWithProject(projectId: string | null): void {
+    if ((this.run.projectId ?? null) === projectId) return
+    this.run.projectId = projectId
     this.run.worktreeRepositories = null
   }
 
@@ -1680,7 +1680,7 @@ export class ConversationController {
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
     if (event.type === 'session_workspace') this.followWorkspaceMove(event)
-    this.followSessionCodebase(event)
+    this.followSessionProject(event)
     if (event.type === 'session_continuation') this.continuation = event.continuation
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
@@ -1708,18 +1708,18 @@ export class ConversationController {
     this.run.projectRoot = workspace.projectRoot
     this.run.worktreeBaseBranch = null
     this.run.worktreeRepositories = null
-    this.run.codebaseId = null
-    this.run.noCodebase = false
+    this.run.projectId = null
+    this.run.noProject = false
     this.projectPath = ''
     this.checkoutBranch = null
     this.projectBranch = null
     this.model.apply({ type: 'session_folders', folders: [] })
   }
 
-  private followSessionCodebase(event: WireNormalizedEvent): void {
-    if (event.type !== 'session_codebase') return
-    this.run.codebaseId = event.codebaseId
-    this.run.noCodebase = false
+  private followSessionProject(event: WireNormalizedEvent): void {
+    if (event.type !== 'session_project') return
+    this.run.projectId = event.projectId
+    this.run.noProject = false
   }
 
   private followStatusCard(card: StatusCardState): void {
@@ -1785,7 +1785,7 @@ export class ConversationController {
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
-    if (watched.codebase) this.followSessionCodebase({ type: 'session_codebase', ...watched.codebase })
+    if (watched.project) this.followSessionProject({ type: 'session_project', ...watched.project })
     this.continuation = watched.continuation ?? null
     for (const question of watched.pendingQuestions ?? []) {
       this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }), ...(question.continueHost && { continueHost: question.continueHost }) })
@@ -1967,7 +1967,7 @@ export class ConversationController {
     await this.changeSessionFolders((api, sessionId) => api.sessionAddRepositoryWorktree(sessionId, repositoryPath))
   }
 
-  worktreeCandidates(): Promise<CodebaseMember[]> {
+  worktreeCandidates(): Promise<ProjectMemberFolder[]> {
     return this.deps.connection.api.sessionWorktreeCandidates(this.run.sessionId)
   }
 
@@ -2025,7 +2025,7 @@ function initialRun(target: ConversationTarget, organizationId: string | null, u
       ...savedSessionModel(record.provider, record.model, record.reasoningEffort),
       title: record.customTitle ?? record.title,
       projectRoot: record.projectRoot ?? null,
-      codebaseId: record.codebaseId ?? null,
+      projectId: record.projectId ?? null,
     }
   }
   return {

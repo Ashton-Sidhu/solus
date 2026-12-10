@@ -1,9 +1,9 @@
 import type { GitCheckout, IpcContext, PrReviewContext, RunConfig, Session, SessionCtx, StatusBarCtx } from '@solus/contracts/types'
 import { worktreeProjectRoot } from '@solus/contracts/types'
-import { isTaskFolderPath } from '@solus/contracts/codebases'
+import { isTaskFolderPath } from '@solus/contracts/projects'
 import { sameHostPath } from '@solus/contracts/host-path'
 import type { StatusBarContext } from '../app/status-bar.context.svelte'
-import { checkoutGit, codebaseOf, runDirectoryName, isDispatch, pendingClone, projectHome, refusesCodebase, workingPlace, worktreeBaseBranch, worktreeRepositories } from './run-location'
+import { checkoutGit, projectIdOf, runDirectoryName, isDispatch, pendingClone, projectHome, refusesProject, workingPlace, worktreeBaseBranch, worktreeRepositories } from './run-location'
 import { dispatchRepository } from '../../components/servers/run-on'
 
 export interface IpcContextBuilderDeps {
@@ -67,7 +67,7 @@ export class IpcContextBuilder {
         handoffFrom: undefined,
         workingDirectory: '',
         projectPath: '',
-        codebaseId: null,
+        projectId: null,
         gitContext: null,
         worktreeRepositories: null,
       },
@@ -102,7 +102,7 @@ export class IpcContextBuilder {
       status: session ? session.status : 'idle',
       workingDirectory,
       projectPath: projectPathOf(run, workingDirectory, gitContext),
-      ...codebaseFieldsOf(run),
+      ...projectFieldsOf(run),
       preferredModel: modelConfig.modelId,
       reasoningEffort: modelConfig.reasoningEffort,
       contextWindow: modelConfig.contextWindow,
@@ -129,8 +129,8 @@ export class IpcContextBuilder {
 }
 
 
-function codebaseFieldsOf(run: RunConfig): Pick<SessionCtx, 'codebaseId' | 'noCodebase'> {
-  return refusesCodebase(run) ? { codebaseId: null, noCodebase: true } : { codebaseId: codebaseOf(run) }
+function projectFieldsOf(run: RunConfig): Pick<SessionCtx, 'projectId' | 'noProject'> {
+  return refusesProject(run) ? { projectId: null, noProject: true } : { projectId: projectIdOf(run) }
 }
 
 function projectPathOf(run: RunConfig, workingDirectory: string, gitContext: GitCheckout | null): string {

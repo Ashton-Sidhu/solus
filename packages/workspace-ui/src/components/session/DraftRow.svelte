@@ -88,7 +88,7 @@
         {@render pencil()}
         <ProjectFavicon
           projectKey={row.groupKey}
-          codebaseId={row.codebaseId}
+          projectId={row.projectId}
           class="size-4 pointer-fine:[&_.lucide-icon]:size-[82%]"
         />
         <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"

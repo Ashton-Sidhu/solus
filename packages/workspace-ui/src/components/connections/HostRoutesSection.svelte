@@ -41,7 +41,7 @@
   description={isLocal
     ? "Addresses this host shares with other devices. Network settings are in Access."
     : canChange
-    ? "Solus uses the first route that answers as this host, and moves back to an earlier route when it answers again. This list is for this device."
+    ? "Solus uses the first route that answers. This list is for this device."
     : "These routes are set by the host or its connection."}
 >
   {#each rows as row, index (row.url)}

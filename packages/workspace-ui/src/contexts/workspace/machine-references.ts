@@ -15,6 +15,12 @@ export const LOCAL_HOST_OFF_READ_ONLY_REASON = 'The local host is off. Turn it o
 
 export const RUNNER_NOT_HERE_READ_ONLY_REASON = 'Read only: the machine that ran this session is not on this device.'
 
+export const CLOUD_COPY_READ_ONLY_REASON = 'Cloud copy. Connect a machine to continue this session.'
+
+export function readsOnlyFromCloud(session: Pick<Session, 'readOnlyReason'>): boolean {
+  return session.readOnlyReason === RUNNER_NOT_HERE_READ_ONLY_REASON || session.readOnlyReason === CLOUD_COPY_READ_ONLY_REASON
+}
+
 export function recordHomeOf(session: Pick<Session, 'organizationId'>): string | null {
   const organizationId = session.organizationId
   return organizationId && organizationId !== LOCAL_ORGANIZATION_ID ? solusApiId(organizationId) : null

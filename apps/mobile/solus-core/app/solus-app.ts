@@ -40,7 +40,7 @@ import { HostSettings } from '../features/settings/host-settings'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
 import { canReadPairings } from '@solus/client-core/paired-hosts'
-import { Codebases } from '../features/codebases/codebases'
+import { Projects } from '../features/projects/projects'
 import { NativeDevices } from '../features/devices/native-devices'
 import { NativeBrowser } from '../features/browser/native-browser'
 import { HostAccess } from '../features/settings/host-access'
@@ -120,7 +120,7 @@ const lastRouteSchema = z.object({
     title: z.string().nullable(),
     customTitle: z.string().nullable(),
     projectRoot: z.string().nullable().optional(),
-    codebaseId: z.string().nullable().optional(),
+    projectId: z.string().nullable().optional(),
     size: z.number().nonnegative().optional(),
   }).optional(),
 })
@@ -129,11 +129,11 @@ export class SolusApp {
   private directoryOpens = new WeakMap<HostConnection, {
     scope: string
     generation: number
-    reader: 'sessions' | 'codebases'
+    reader: 'sessions' | 'projects'
     page: Promise<SessionDirectoryPage | null>
   }>()
 
-  openingDirectory(hostId: string, reader: 'sessions' | 'codebases'): Promise<SessionDirectoryPage | null> | undefined {
+  openingDirectory(hostId: string, reader: 'sessions' | 'projects'): Promise<SessionDirectoryPage | null> | undefined {
     const connection = this.connections.connection(hostId)
     if (!connection || !this.connections.may(hostId, 'host.use')) return
     const scope = this.sessionCache.scope()
@@ -198,7 +198,7 @@ export class SolusApp {
   readonly hostReach: HostReach
   readonly pairApprovals: PairApprovals
   readonly appSignIns: AppSignIns
-  readonly codebases: Codebases
+  readonly projects: Projects
   readonly devices: NativeDevices
   readonly browser: NativeBrowser
   readonly offlineCache: OfflineCache
@@ -285,7 +285,7 @@ export class SolusApp {
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.codebases.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
         const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
@@ -379,8 +379,8 @@ export class SolusApp {
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
     this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId))
-    this.codebases = new Codebases({
-      opening: hostId => this.openingDirectory(hostId, 'codebases')?.then(page => page?.codebases ?? null, () => null),
+    this.projects = new Projects({
+      opening: hostId => this.openingDirectory(hostId, 'projects')?.then(page => page?.projects ?? null, () => null),
       scope: () => this.sessionCache.scope(),
       machines: () => this.registry.hosts().map((host) => {
         const state = this.connections.state(host.id)
@@ -392,13 +392,14 @@ export class SolusApp {
           generation: state?.sessionGeneration ?? 0,
         }
       }),
+      knowsAllHosts: () => this.registry.listState() === 'ready' && this.registry.directoryState() === 'ready',
       onChange: (listener) => {
         const stops = [this.registry.changes.subscribe(listener), this.connections.changes.subscribe(listener), this.account.changes.subscribe(listener)]
         return () => { for (const stop of stops) stop() }
       },
       uuid: platform.uuid,
     })
-    this.codebases.changes.subscribe(() => this.threads.followContainerRoots())
+    this.projects.changes.subscribe(() => this.threads.followContainerRoots())
     const connectionFor = (hostId: string) => this.connections.connection(hostId)
     const organizationId = () => this.account.organizationId
     this.pullRequests = new PullRequestDirectory(connectionFor, organizationId, this.offlineCache)
@@ -898,7 +899,7 @@ export class SolusApp {
     this.hostSettings.forgetHost(hostId)
     this.settingsSync.forgetHost(hostId)
     this.forwardedHosts.forgetHost(hostId)
-    this.codebases.forgetHost(hostId)
+    this.projects.forgetHost(hostId)
     this.hostAccess.forgetHost(hostId)
     this.hostReach.forgetHost(hostId)
     this.devices.forgetHost(hostId)

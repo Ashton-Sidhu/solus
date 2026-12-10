@@ -1,36 +1,36 @@
-import { codebaseMark, type CodebaseMark } from '@solus/contracts/codebase-badge'
-import type { Codebase } from '@solus/contracts/codebases'
+import type { ProjectIconSource } from '@solus/client-core/project-icon'
+import type { Project } from '@solus/contracts/projects'
 import { matchesSearch } from '../../../lib/search-match'
-import type { ProjectItem } from '../../../contexts/project-list/project-list'
+import type { ProjectItem } from '../../../contexts/projects/project-items'
 import type { LogicalProject } from '../../../contexts/projects/project-catalog'
-import type { CodebaseChipOption } from './codebase-choice'
-import type { ProjectChipOption } from './project-chip-options'
+import type { ProjectChipOption } from './project-choice'
+import type { FolderChipOption } from './folder-chip-options'
 
 export type PickerRow =
-  | { kind: 'codebase'; key: string; option: CodebaseChipOption }
-  | { kind: 'folder'; key: string; option: ProjectChipOption }
-  | { kind: 'not-here'; key: string; projectId: string; name: string; mark: CodebaseMark }
+  | { kind: 'project'; key: string; option: ProjectChipOption }
+  | { kind: 'folder'; key: string; option: FolderChipOption }
+  | { kind: 'not-here'; key: string; projectId: string; name: string; icon: ProjectIconSource }
 
 export interface PickerRowSources {
-  codebaseOption(codebase: Codebase): CodebaseChipOption | null
-  folderOption(folder: LogicalProject): ProjectChipOption | null
+  projectOption(project: Project): ProjectChipOption | null
+  folderOption(folder: LogicalProject): FolderChipOption | null
   lastUsedAt(item: ProjectItem): number
 }
 
 function rowOf(item: ProjectItem, sources: PickerRowSources): PickerRow | null {
-  if (item.codebase) {
-    const option = sources.codebaseOption(item.codebase)
-    return option ? { kind: 'codebase', key: item.id, option: { ...option, name: item.name, mark: codebaseMark(item) } } : null
+  if (item.saved) {
+    const option = sources.projectOption(item.saved)
+    return option ? { kind: 'project', key: item.id, option: { ...option, name: item.name, icon: item } } : null
   }
   if (item.folder) {
     const option = sources.folderOption(item.folder)
     return option ? { kind: 'folder', key: item.id, option } : null
   }
-  return { kind: 'not-here', key: item.id, projectId: item.id, name: item.name, mark: codebaseMark(item) }
+  return { kind: 'not-here', key: item.id, projectId: item.id, name: item.name, icon: item }
 }
 
 function rowName(row: PickerRow): string {
-  if (row.kind === 'codebase') return row.option.name
+  if (row.kind === 'project') return row.option.name
   if (row.kind === 'folder') return `${row.option.label} ${row.option.key}`
   return row.name
 }
@@ -39,7 +39,7 @@ export function pickerRows(
   yours: readonly ProjectItem[],
   pinnedIds: readonly string[],
   sources: PickerRowSources,
-  currentFolder: ProjectChipOption | null,
+  currentFolder: FolderChipOption | null,
   query: string,
 ): PickerRow[] {
   const byId = new Map(yours.map((item) => [item.id, item]))
@@ -54,7 +54,7 @@ export function pickerRows(
   return rows.filter((row) => matchesSearch(rowName(row), query))
 }
 
-export function folderPickerRows(options: readonly ProjectChipOption[], query: string): PickerRow[] {
+export function folderPickerRows(options: readonly FolderChipOption[], query: string): PickerRow[] {
   return options
     .map((option): PickerRow => ({ kind: 'folder', key: option.key, option }))
     .filter((row) => matchesSearch(rowName(row), query))

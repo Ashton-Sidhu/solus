@@ -6,8 +6,8 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
-import { CodebaseBadge } from "../../components/ProjectFavicon";
-import type { CodebaseMark } from "@solus/contracts/codebase-badge";
+import { ProjectBadge } from "../../components/ProjectFavicon";
+import type { ProjectIconSource } from "@solus/client-core/project-icon";
 
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 
@@ -52,26 +52,26 @@ export function DraftEnvironmentControl(props: DraftEnvironmentControlProps) {
 
 export function DraftContextControls(props: DraftEnvironmentControlProps & {
   readonly projectLabel: string;
-  readonly codebaseBadge?: CodebaseMark | undefined;
+  readonly projectBadge?: ProjectIconSource | undefined;
   readonly onChooseProject: () => void;
 }) {
   const gt = useGT();
   const connected = props.connectionState === "connected";
-  const { codebaseBadge } = props;
+  const { projectBadge } = props;
   return (
     <View className="flex-row items-center gap-1 px-2">
       <View className="min-w-0 shrink">
         <ComposerInlineControl
           accessibilityHint={gt("Opens the project picker")}
           accessibilityLabel={
-            codebaseBadge
-              ? gt("Codebase: {codebase}", { codebase: props.projectLabel })
+            projectBadge
+              ? gt("Project: {project}", { project: props.projectLabel })
               : gt("Project: {project}", { project: props.projectLabel })
           }
           chevronDirection="right"
           disabled={props.disabled}
-          {...(codebaseBadge
-            ? { renderIcon: (size: number) => <CodebaseBadge mark={codebaseBadge} size={size} /> }
+          {...(projectBadge
+            ? { renderIcon: (size: number) => <ProjectBadge source={projectBadge} size={size} /> }
             : { icon: "folder" as const })}
           label={props.projectLabel}
           maxWidth="100%"

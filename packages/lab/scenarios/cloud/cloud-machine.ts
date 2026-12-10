@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { decodeJwtClaims } from '@solus/client-core/oauth-session'
-import { ACCESS_TOKEN_TTL_SECONDS, ACCESS_TOKEN_TYPE, LINK_CODE_ENV, hostAudience, hostRegistrationSchema, isOrganizationTicket, parseLinkCode, TOKEN_EXCHANGE_GRANT_TYPE, uplinkStatusSchema } from '@solus/contracts/uplink'
+import { ACCESS_TOKEN_TTL_SECONDS, ACCESS_TOKEN_TYPE, HOST_ID_ENV, LINK_CODE_ENV, hostAudience, hostRegistrationSchema, isOrganizationTicket, parseLinkCode, TOKEN_EXCHANGE_GRANT_TYPE, uplinkStatusSchema } from '@solus/contracts/uplink'
 import { cloudModeScenario } from '../../src/cloud-mode'
 import { accountApi, directory, hostKeyOf, type DirectoryEntry } from '../../src/cloud-fixtures'
 import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
@@ -67,7 +67,7 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
   if (!code) return
   const parsed = code.includes('@') ? parseLinkCode(code, ctx.stack.origin) : null
   ctx.check('the code is an organization ticket and names this Solus cloud', parsed !== null && isOrganizationTicket(parsed.ticket) && parsed.directoryUrl === new URL(ctx.stack.origin).origin, JSON.stringify(parsed && { ticket: parsed.ticket.slice(0, 4), directoryUrl: parsed.directoryUrl }))
-  const machine = await ctx.bootHost({ flavor: 'cloud', environment: { [LINK_CODE_ENV]: code } })
+  const machine = await ctx.bootHost({ flavor: 'cloud', environment: { [LINK_CODE_ENV]: code, [HOST_ID_ENV]: hostId } })
   const enrolled = await ctx.until(() => machine.log().some((entry) => entry.msg === 'host_enrolled_at_boot' && entry.hostId === hostId), (yes) => yes, 15_000)
   ctx.check('the machine enrolled at boot with the ticket and its own key', enrolled)
   ctx.check('it keeps the key for its client', hostKeyOf(machine)?.clientId === `host_${hostId}`, hostKeyOf(machine)?.clientId)

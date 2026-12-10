@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'http'
 import type { Duplex } from 'stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
-import type { CallerCtx, RpcInvocationArgs, RpcInvocationResult, SolusServer } from './server'
+import { logClientRequest, type CallerCtx, type RpcInvocationArgs, type RpcInvocationResult, type SolusServer } from './server'
 import type { ClientEventRegistry } from './events/client-event-registry'
 import type { HostEvent } from '@solus/contracts/host-events'
 import type { BrowserFrameChannel } from '../browser/browser-frame-channel'
@@ -566,6 +566,7 @@ function getCachedResponse(
       if (!server.hasHandler(request.method)) {
         return { error: { message: `Unknown method "${request.method}"` } }
       }
+      logClientRequest(request.method, request.args ?? [], ctx.clientId)
       return { result: await server.handle(request.method, request.args ?? [], ctx) }
     } catch (err) {
       if (err instanceof RpcAccessError) {

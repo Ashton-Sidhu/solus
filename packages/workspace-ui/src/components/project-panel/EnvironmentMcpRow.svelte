@@ -55,8 +55,8 @@
   function manage() {
     if (!scope) return;
     const params =
-      scope.kind === "codebase"
-        ? { tab: "mcp" as const, codebase: scope.codebaseId }
+      scope.kind === "project"
+        ? { tab: "mcp" as const, project: scope.projectId }
         : { tab: "mcp" as const, projectCwd: scope.path };
     session.showPage({ name: "settings", params }, "click", "settings");
   }
@@ -128,8 +128,8 @@
             ? attention
             : isOwnInScope(integration, scope)
               ? ownLabel(scope)
-              : scope.kind === "codebase" && integration.projectName
-                ? integration.projectName
+              : scope.kind === "project" && integration.folderName
+                ? integration.folderName
                 : null}
         <DropdownMenu.CheckboxItem
           closeOnSelect={false}

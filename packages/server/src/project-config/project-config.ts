@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { ProjectConfig } from '@solus/contracts/types'
 import { worktreeBranchNamingSchema } from '@solus/contracts/worktree-branch-naming'
 import { MAX_DEVICE_RUN_PROFILES, deviceRunProfileSchema } from '@solus/contracts/device-types'
-import { codebaseNamingSchema, isTaskFolderPath } from '@solus/contracts/codebases'
+import { projectNamingSchema, isTaskFolderPath } from '@solus/contracts/projects'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { git, gitOutputPath } from '../git/exec'
 
@@ -24,7 +24,7 @@ const projectConfigInputSchema = z.object({
   }, 'Use a local HTTP or HTTPS URL without credentials.')).max(16).optional(),
   taskDoneOnMerge: z.boolean().optional(),
   worktreeBranchNaming: worktreeBranchNamingSchema.optional().catch(undefined),
-  codebaseNaming: codebaseNamingSchema.optional().catch(undefined),
+  codebaseNaming: projectNamingSchema.optional().catch(undefined),
   deviceRuns: z.array(deviceRunProfileSchema).max(MAX_DEVICE_RUN_PROFILES).optional().catch(undefined),
   ignoreRepositories: z.array(z.string().min(1).max(4096)).max(512).optional().catch(undefined),
   worktreeLayout: z.object({

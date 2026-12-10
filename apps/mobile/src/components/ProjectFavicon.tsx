@@ -2,8 +2,8 @@ import { useGT } from "gt-react-native";
 import { SymbolView } from "./ui/AppSymbol";
 import { AppText } from "./ui/AppText";
 import { Image } from "expo-image";
-import { memo, useLayoutEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import { memo, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { View, type ViewStyle } from "react-native";
 import type { EnvironmentId, ProjectIconOverride } from "@t3tools/contracts";
 import {
   getProjectFaviconCacheKey,
@@ -11,19 +11,31 @@ import {
   isProjectFaviconFallbackUrl,
 } from "@t3tools/shared/projectFavicon";
 import { useAtomValue } from "@effect/atom-react";
-import type { CodebaseMark } from "@solus/contracts/codebase-badge";
-import { Atom } from "effect/reactivity";
-import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { projectFaviconUrlAtom } from "../state/assets";
 import {
-  countGlyphs,
+  hasManyFolders,
+  PROJECT_ICON_LETTERS_MIN_SIZE,
+  type ProjectIconCell,
+  type ProjectIconSource,
+} from "@solus/client-core/project-icon";
+import { projectFolders, withRepositoryKeys } from "@solus/client-core/project-folders";
+import { hostPathKey } from "@solus/contracts/host-path";
+import { useListened } from "@solus-mobile/app/app-context";
+import { projectMark, PROJECT_TILE_COLORS } from "@solus/contracts/project-badge";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
+import { solus } from "../solus/runtime";
+import { projectFaviconUrlAtom } from "../state/assets";
+import { projectIconCellsAtom, projectFaviconColorAtom } from "../state/project-favicons";
+import {
   projectAutoMonogram,
-  projectIconColorClassNames,
+  projectIconTintClassName,
+  projectTileLetters,
   resolveProjectIconGlyph,
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
 import { resolveProjectFaviconColorScheme } from "../lib/projectFaviconColorScheme";
+import { projectFaviconFillsTile } from "../lib/projectFaviconFit";
 
 import {
   beginProjectFaviconRequest,
@@ -43,13 +55,13 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   readonly workspaceRoot?: string | null;
   readonly faviconPath?: string | null;
   readonly projectIcon?: ProjectIconOverride | null;
-  readonly codebase?: { readonly mark: CodebaseMark };
+  readonly project?: ProjectIconSource;
 }) {
   const size = props.size ?? 42;
   const symbol = resolveProjectIconSymbol(props.projectIcon);
   const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
   const faviconUrl = useAtomValue(
-    props.codebase || props.workspaceRoot == null || glyph !== null
+    props.project || props.workspaceRoot == null || glyph !== null
       ? EMPTY_FAVICON_URL
       : projectFaviconUrlAtom({
           environmentId: props.environmentId,
@@ -57,8 +69,8 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
           faviconPath: props.faviconPath,
         }),
   );
-  if (props.codebase) {
-    return <CodebaseBadge mark={props.codebase.mark} size={size} />;
+  if (props.project) {
+    return <ProjectBadge source={props.project} size={size} />;
   }
   const renderableFaviconUrl = isProjectFaviconFallbackUrl(faviconUrl) ? null : faviconUrl;
   const cacheKey =
@@ -73,7 +85,7 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
       <SymbolView
         name={symbol.name}
         size={size}
-        tintColorClassName={projectIconColorClassNames(symbol.color).tint}
+        tintColorClassName={projectIconTintClassName(symbol.color)}
         type="monochrome"
       />
     );
@@ -95,79 +107,251 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   );
 });
 
-export function CodebaseBadge(props: { readonly mark: CodebaseMark; readonly size: number }) {
-  const { mark } = props;
+const NO_CELLS = Atom.make<ProjectIconCell<string>[]>([]);
+
+export function ProjectBadge(props: { readonly source: ProjectIconSource; readonly size: number }) {
+  const { source, size } = props;
+  const mark = projectMark(source);
+  const hostFolders = useListened(solus.threads.changes, solus.threads.folders);
+  const folders = useMemo(
+    () =>
+      projectFolders({
+        repositories: source.repositories,
+        roots: withRepositoryKeys(source.roots, (root) =>
+          hostFolders.find(
+            ({ hostId, folder }) => hostId === root.hostId && hostPathKey(folder.path) === hostPathKey(root.path),
+          )?.folder.repositoryKey,
+        ),
+      }),
+    [hostFolders, source.repositories, source.roots],
+  );
+  const isShelf = hasManyFolders(folders);
+  const cells = useAtomValue(isShelf || !source.badge ? projectIconCellsAtom(folders) : NO_CELLS);
   if (!mark.emoji && !mark.letters) {
-    return <SymbolView name="folder" size={props.size} tintColorClassName="accent-icon-subtle" type="monochrome" />;
+    return <SymbolView name="folder" size={size} tintColorClassName="accent-icon-subtle" type="monochrome" />;
   }
-  const card = props.size * 0.8;
-  const colors = projectIconColorClassNames(mark.color);
+  const glyph: ProjectIconGlyph = mark.emoji
+    ? { kind: "emoji", emoji: mark.emoji }
+    : { kind: "monogram", text: mark.letters, color: mark.color };
+  const colors = PROJECT_TILE_COLORS[mark.color];
+  if (isShelf) return <ShelfTile glyph={glyph} color={colors.background} cells={cells} size={size} />;
+  const tile = { width: size, height: size, borderRadius: size * 0.25 };
+  const letters = (
+    <View style={{ ...tile, overflow: "hidden", backgroundColor: colors.background }}>
+      <ProjectIconGlyphView glyph={glyph} size={size} />
+    </View>
+  );
+  return <FaviconCell uri={cells[0]?.favicon} style={tile} fallback={letters} />;
+}
+
+function ShelfTile(props: {
+  readonly glyph: ProjectIconGlyph;
+  readonly color: string;
+  readonly cells: readonly ProjectIconCell<string>[];
+  readonly size: number;
+}) {
+  const { glyph, color, cells, size } = props;
+  const showsContent = size >= PROJECT_ICON_LETTERS_MIN_SIZE;
+  const outer = size * 0.22;
+  const inner = size * 0.11;
+  const nameWidth = size * 0.53125;
+  const cell = { width: size * 0.40625, height: size * 0.484, borderRadius: inner };
   return (
-    <View style={{ width: props.size, height: props.size }}>
+    <View style={{ width: size, height: size, flexDirection: "row", justifyContent: "space-between" }}>
       <View
-        className={colors.background}
-        style={{ position: "absolute", top: 0, right: 0, width: card, height: card, borderRadius: card * 0.25 }}
-      />
-      <View
-        className={mark.emoji ? colors.background : undefined}
-        style={{ position: "absolute", bottom: 0, left: 0, borderRadius: card * 0.25 }}
+        style={{
+          width: nameWidth,
+          height: size,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: color,
+          borderTopLeftRadius: outer,
+          borderBottomLeftRadius: outer,
+          borderTopRightRadius: inner,
+          borderBottomRightRadius: inner,
+        }}
       >
-        <ProjectIconGlyphView
-          glyph={mark.emoji ? { kind: "emoji", emoji: mark.emoji } : { kind: "monogram", text: mark.letters, color: mark.color }}
-          size={card}
-        />
+        <TileText glyph={glyph} size={size} width={nameWidth} />
       </View>
+      <View style={{ height: size, justifyContent: "space-between" }}>
+        <ShelfCell cell={cells[0]} style={{ ...cell, borderTopRightRadius: outer }} color={color} tintOpacity={0.65} showsContent={showsContent} />
+        <ShelfCell cell={cells[1]} style={{ ...cell, borderBottomRightRadius: outer }} color={color} tintOpacity={0.4} showsContent={showsContent} />
+      </View>
+    </View>
+  );
+}
+
+type CellStyle = ViewStyle & { readonly width: number; readonly height: number };
+
+function ShelfCell(props: {
+  readonly cell: ProjectIconCell<string> | undefined;
+  readonly style: CellStyle;
+  readonly color: string;
+  readonly tintOpacity: number;
+  readonly showsContent: boolean;
+}) {
+  const { cell, style, showsContent } = props;
+  if (!cell) return <View style={{ ...style, backgroundColor: props.color, opacity: props.tintOpacity }} />;
+  const mark = projectMark({ name: cell.name });
+  const colors = PROJECT_TILE_COLORS[mark.color];
+  const letter = (
+    <View style={{ ...style, alignItems: "center", justifyContent: "center", backgroundColor: colors.background }}>
+      {showsContent ? (
+        <AppText
+          allowFontScaling={false}
+          className="font-t3-bold"
+          style={{
+            color: colors.letter,
+            fontSize: style.width * 0.8,
+            lineHeight: style.height,
+            textAlign: "center",
+            includeFontPadding: false,
+          }}
+        >
+          {Array.from(mark.letters)[0]}
+        </AppText>
+      ) : null}
+    </View>
+  );
+  if (!cell.favicon) return letter;
+  return (
+    <ShelfFaviconCell
+      uri={cell.favicon}
+      style={style}
+      folderColor={colors.background}
+      showsContent={showsContent}
+      fallback={letter}
+    />
+  );
+}
+
+function ShelfFaviconCell(props: {
+  readonly uri: string;
+  readonly style: CellStyle;
+  readonly folderColor: string;
+  readonly showsContent: boolean;
+  readonly fallback: ReactNode;
+}) {
+  const { uri, style, showsContent } = props;
+  const { themeAppearance } = useAppearancePreferences();
+  const color = AsyncResult.getOrElse(
+    useAtomValue(projectFaviconColorAtom(resolveProjectFaviconColorScheme(uri, themeAppearance))),
+    () => null,
+  );
+  return (
+    <View style={style}>
+      <View
+        style={{
+          ...style,
+          position: "absolute",
+          backgroundColor: color ?? props.folderColor,
+          opacity: showsContent ? 0.2 : 1,
+        }}
+      />
+      {showsContent ? <FaviconCell uri={uri} style={style} isInset fallback={props.fallback} /> : null}
+    </View>
+  );
+}
+
+function FaviconCell(props: {
+  readonly uri: string | null | undefined;
+  readonly style: CellStyle;
+  readonly isInset?: boolean;
+  readonly fallback: ReactNode;
+}) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const { themeAppearance } = useAppearancePreferences();
+  const uri = useMemo(
+    () => (props.uri ? resolveProjectFaviconColorScheme(props.uri, themeAppearance) : null),
+    [props.uri, themeAppearance],
+  );
+  if (!uri || failedUri === uri) return props.fallback;
+  const fills = projectFaviconFillsTile(uri);
+  const imageSize = props.isInset && !fills ? "92%" : "100%";
+  return (
+    <FaviconTile style={props.style} fills={fills}>
+      <Image
+        source={{ uri }}
+        cachePolicy="memory"
+        contentFit={fills ? "cover" : "contain"}
+        style={{ width: imageSize, height: imageSize }}
+        onError={() => setFailedUri(uri)}
+      />
+    </FaviconTile>
+  );
+}
+
+function FaviconTile(props: {
+  readonly style: ViewStyle;
+  readonly fills: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View
+      style={{
+        ...props.style,
+        overflow: props.fills ? "hidden" : "visible",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {props.children}
     </View>
   );
 }
 
 function ProjectIconGlyphView(props: { readonly glyph: ProjectIconGlyph; readonly size: number }) {
   const { glyph, size } = props;
-  if (glyph.kind === "emoji") {
-    return (
-      <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-        <AppText
-          allowFontScaling={false}
-          style={{
-            fontSize: size * 0.8,
-            lineHeight: size,
-            textAlign: "center",
-            includeFontPadding: false,
-          }}
-        >
-          {glyph.emoji}
-        </AppText>
-      </View>
-    );
-  }
-
-  const colors = projectIconColorClassNames(glyph.color);
   return (
     <View
-      className={colors.background}
       style={{
         width: size,
         height: size,
         borderRadius: size * 0.25,
         alignItems: "center",
         justifyContent: "center",
+        backgroundColor: glyph.kind === "monogram" ? PROJECT_TILE_COLORS[glyph.color].background : undefined,
       }}
     >
+      <TileText glyph={glyph} size={size} width={size} />
+    </View>
+  );
+}
+
+function TileText(props: {
+  readonly glyph: ProjectIconGlyph;
+  readonly size: number;
+  readonly width: number;
+}) {
+  const { glyph, size, width } = props;
+  const isNarrow = width < size;
+  if (glyph.kind === "emoji") {
+    return (
       <AppText
         allowFontScaling={false}
-        numberOfLines={1}
-        className={`font-mono ${colors.text}`}
-        style={{
-          fontWeight: "700",
-          fontSize: size * (countGlyphs(glyph.text) === 1 ? 0.6 : 0.515625),
-          lineHeight: size,
-          textAlign: "center",
-          includeFontPadding: false,
-        }}
+        style={{ fontSize: width * 0.72, lineHeight: size, textAlign: "center", includeFontPadding: false }}
       >
-        {glyph.text}
+        {glyph.emoji}
       </AppText>
-    </View>
+    );
+  }
+  const letters = projectTileLetters(glyph.text, size);
+  const scale = Array.from(letters).length === 1 ? (isNarrow ? 1 : 0.64) : isNarrow ? 0.54 : 0.5;
+  return (
+    <AppText
+      allowFontScaling={false}
+      numberOfLines={1}
+      className="font-t3-bold"
+      style={{
+        color: PROJECT_TILE_COLORS[glyph.color].letter,
+        fontSize: width * scale,
+        lineHeight: size,
+        textAlign: "center",
+        includeFontPadding: false,
+      }}
+    >
+      {letters}
+    </AppText>
   );
 }
 
@@ -203,16 +387,13 @@ function ProjectFaviconImage(props: {
   );
 
   const showImage = faviconRequest !== null && status === "loaded";
+  const fills = inlineFaviconUrl !== null && projectFaviconFillsTile(inlineFaviconUrl);
   const fallbackGlyph = showImage ? null : projectAutoMonogram(props.projectTitle);
 
   return (
-    <View
-      style={{
-        width: props.size,
-        height: props.size,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
+    <FaviconTile
+      style={{ width: props.size, height: props.size, borderRadius: props.size * 0.25 }}
+      fills={fills}
     >
       {showImage ? null : fallbackGlyph ? (
         <ProjectIconGlyphView glyph={fallbackGlyph} size={props.size} />
@@ -239,10 +420,9 @@ function ProjectFaviconImage(props: {
           style={{
             width: props.size,
             height: props.size,
-            borderRadius: props.size * 0.16,
             ...(showImage ? {} : { position: "absolute" as const, opacity: 0 }),
           }}
-          contentFit="contain"
+          contentFit={fills ? "cover" : "contain"}
           onLoad={() => {
             if (!markProjectFaviconLoaded(faviconRequest)) return;
             setStatus("loaded");
@@ -253,6 +433,6 @@ function ProjectFaviconImage(props: {
           }}
         />
       ) : null}
-    </View>
+    </FaviconTile>
   );
 }

@@ -396,12 +396,8 @@
     );
   }
 
-  function checksFor({ pr, ctx }: CardPullRequest) {
-    return checksPresentation(
-      pullRequests.checks.summaryFor(prServerId, ctx, pr.number),
-      pr.headSha,
-      pullRequests.checks.loadFailedFor(prServerId, ctx),
-    );
+  function checksFor({ pr }: CardPullRequest) {
+    return checksPresentation(pr.checks, pr.headSha, pr.checksLoadFailed);
   }
 
   $effect(() => {
@@ -444,7 +440,7 @@
     const reads = checksReads(cardPrs);
     untrack(() => {
       for (const { ctx, numbers } of reads)
-        void pullRequests.checks.load(api, serverId, ctx, numbers).catch(() => {});
+        void pullRequests.projects.get(api, serverId, ctx).loadChecks(numbers).catch(() => {});
     });
   });
 

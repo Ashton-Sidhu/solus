@@ -1,7 +1,7 @@
-import { isTaskFolderPath, type CodebaseMember, type SessionFolder, type TaskFolder } from '@solus/contracts/codebases'
+import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder, type TaskFolder } from '@solus/contracts/projects'
 import { hostPathBaseName, hostPathKey, sameHostPath } from '@solus/contracts/host-path'
 import { isSolusWorktreePath, type GitState } from '@solus/contracts/types'
-import type { CodebaseHostMembers } from '../../../contexts/codebases/codebases.store.svelte'
+import type { ProjectHostFolders } from '../../../contexts/projects/project-copies.svelte'
 import type { SessionFolderPlace } from '../../../contexts/git/session-environment.store.svelte'
 import { changesRow } from './changes-row'
 import { hasGitRowsBesideRepositories, isPanelItemShown, isSectionShown } from './panel-items'
@@ -82,13 +82,13 @@ export function gitRepositoryRows(input: GitRepositoriesInput): GitRepositoryRow
   return rows
 }
 
-export function codebaseMembersOn(groups: readonly CodebaseHostMembers[], serverId: string): CodebaseMember[] {
+export function memberFoldersOn(groups: readonly ProjectHostFolders[], serverId: string): ProjectMemberFolder[] {
   return groups
     .filter((group) => group.serverId === serverId)
     .flatMap((group) => group.roots.flatMap((root) => [...(root.member ? [root.member] : []), ...root.found]))
 }
 
-function memberRepositoryFolders(members: readonly CodebaseMember[]): GitRepositoriesInput['folders'] {
+function memberRepositoryFolders(members: readonly ProjectMemberFolder[]): GitRepositoriesInput['folders'] {
   return members
     .filter((member) => member.state === 'git')
     .map((member) => ({ path: member.path, repositoryPath: member.path, name: member.name, state: 'git' as const, granted: true }))
@@ -97,7 +97,7 @@ function memberRepositoryFolders(members: readonly CodebaseMember[]): GitReposit
 export function gitCardRepositories(input: {
   working: GitRepositoriesInput['working']
   sessionFolders: GitRepositoriesInput['folders'] | null
-  members: readonly CodebaseMember[]
+  members: readonly ProjectMemberFolder[]
   taskFolder?: GitRepositoriesInput['taskFolder']
 }): GitRepositoryRow[] {
   const folders = input.sessionFolders ?? memberRepositoryFolders(input.members)
@@ -211,7 +211,7 @@ export function addRepositoryTooltip(place: AddRepositoryPlace): string {
   return SINGLE_WORKTREE_NOTE
 }
 
-export function candidateRows(candidates: readonly CodebaseMember[]): { path: string; name: string }[] {
+export function candidateRows(candidates: readonly ProjectMemberFolder[]): { path: string; name: string }[] {
   return candidates
     .map((member) => ({ path: member.path, name: member.name }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))

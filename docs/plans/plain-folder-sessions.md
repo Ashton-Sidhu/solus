@@ -2,7 +2,7 @@
 
 Status: proposed. Not built.
 
-Related: `docs/plans/continue-on-another-host.md`, `docs/plans/run-on-codebases.md`,
+Related: `docs/plans/continue-on-another-host.md`, `docs/plans/run-on-projects.md`,
 `docs/plans/session-storage.md`.
 
 Solus has no users yet. This plan changes the session manifest and removes its
@@ -18,7 +18,7 @@ with no Git has no place for them. So today:
 |---|---|
 | A session in a plain folder, or a chat | No turn snapshot (`git/turn-checkpoints.ts` skips a folder with no repository). No session diff and no restore of a turn. |
 | Run on a host that does not have the folder, for a project with no remote | The host is not in the Run on list (`listRunOnHosts`). |
-| A codebase member with no Git, on Run on or on a continuation | Warning row: "No remote to copy from. It stays on its host." |
+| A project member with no Git, on Run on or on a continuation | Warning row: "No remote to copy from. It stays on its host." |
 | Continue on another host, working repository with no remote | The sync fails with `no-project-checkout` (`checkoutOf`, `execution/sessions/session-sync.ts`). |
 | Continue on another host, working folder with no Git, or a chat | The manifest has no working repository. The session continues in an empty chat folder on the target. Its files stay on the source. I read this from `session-sync.ts`; I did not run it. |
 
@@ -171,7 +171,7 @@ Facts that follow:
 | `sync/sessions/session-manifest.ts`, `session-archive-writer.ts` | Manifest version 4, `kind`, capture of a plain folder and a chat folder. |
 | `git/session-code-restore.ts`, `execution/sessions/session-sync.ts` | Decisions 10 and 11. |
 | `execution/sessions/session-continuations.ts` | Decisions 14 and 16. |
-| `execution/sessions/dispatch-codebase.ts` | Decision 13. |
+| `execution/sessions/dispatch-project.ts` | Decision 13. |
 
 ## 6. Clients
 

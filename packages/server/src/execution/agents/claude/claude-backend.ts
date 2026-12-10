@@ -347,7 +347,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
               workingDirectory: request.cwd,
               delegationInstructions: request.delegationInstructions,
               hasDefaultWorkerModel: request.hasDefaultWorkerModel,
-              codebase: request.codebase,
+              project: request.project,
               projectInstructions: request.projectInstructions,
             },
             request.tools,

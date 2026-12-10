@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ProjectScope } from "../../contexts/project-list";
+  import type { ProjectScope } from "../../contexts/projects/project-items";
 
   interface Props {
     scopes: { id: ProjectScope; label: string; count: number }[];

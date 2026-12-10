@@ -35,7 +35,7 @@ import { summarizeChangedFiles } from "@t3tools/shared/changedFileKind";
 import type { CheckItem } from "@solus/contracts/checks-types";
 import type { IssueComment as SolusIssueComment, IssueSummary } from "@solus/contracts/task-types";
 import { providerDataFromMetadata, type TaskProviderData, type TaskProviderEvent, type TaskProviderPullRequest } from "@solus/contracts/task-data";
-import type { ProjectEntry } from "@solus/contracts/types";
+import type { FolderEntry } from "@solus/contracts/types";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import { repositoryKeyOf } from "@solus/contracts/repository-key";
 import { issueSourceKey, supportsAssigneeSearch } from "@solus/contracts/task-sources";
@@ -74,7 +74,7 @@ async function prProjects(
   api: ReturnType<typeof sourceControlApi>,
   input: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
 ) {
-  const projects = await api.listProjects();
+  const projects = await api.listFolders();
   const byPath = new Map(projects.map((project) => [project.path, project]));
   const candidates = input.projectIds
     ? await Promise.all([...new Set(input.projectIds)].map(async (path) => {
@@ -199,7 +199,7 @@ const issueCapabilities = {
   search: false,
 };
 
-function issueRow(task: IssueSummary, projects: readonly ProjectEntry[]): IssueListEntry | null {
+function issueRow(task: IssueSummary, projects: readonly FolderEntry[]): IssueListEntry | null {
   const url = task.url && URL.canParse(task.url) ? new URL(task.url) : null;
   const repo = url?.pathname.match(/^\/([^/]+\/[^/]+)\/issues\//)?.[1];
   const project = projects.find(
@@ -253,7 +253,7 @@ const issueSnapshot = hostQuery(
         ),
       );
     };
-    const [tasks, projects] = await Promise.all([readTasks(), api.listProjects()]);
+    const [tasks, projects] = await Promise.all([readTasks(), api.listFolders()]);
     const configuredKeys = new Set(sources.map(issueSourceKey));
     const scopes = new Map<string, IssueScopeRef>();
     const rows = tasks.flatMap((task) => {
@@ -524,8 +524,8 @@ export const solusPrDetail = hostQuery(
       ? await api.prPendingWorkflowRuns(ref).catch(() => null)
       : null;
     const project = solus.threads
-      .projects()
-      .find((p) => p.hostId === id && p.project.path === input.projectId)?.project;
+      .folders()
+      .find((p) => p.hostId === id && p.folder.path === input.projectId)?.folder;
     const row = githubPullRequestRow(
       { path: input.projectId, title: project?.folderName ?? input.repository },
       pr,
@@ -757,8 +757,8 @@ export const solusIssueCandidates = hostQuery(
       input.host
     ) {
       const project = solus.threads
-        .projects()
-        .find((p) => p.hostId === id && p.project.path === input.projectId)?.project;
+        .folders()
+        .find((p) => p.hostId === id && p.folder.path === input.projectId)?.folder;
       if (
         project?.repositoryKey?.toLowerCase() === (input.host + "/" + input.scope).toLowerCase()
       ) {
@@ -865,9 +865,9 @@ export async function readIssueRecord(
   const row = issueRow(
     detail.task,
     solus.threads
-      .projects()
+      .folders()
       .filter((p) => p.hostId === id)
-      .map((p) => p.project),
+      .map((p) => p.folder),
   );
   if (!issueMatches(input, row)) throw new Error("The task reference has changed.");
   if (!row) throw new Error("The task is unavailable.");

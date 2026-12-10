@@ -150,7 +150,7 @@ export function foundDeleteQuestion(name: string, place: FoundPlace): string {
   return `Delete ${name} from ${place.path}? ${placeTool(place)} no longer loads it.`
 }
 
-export const FOUND_FOOTER_TEXT = 'Each agent loads only the servers in its own config file. Add a server to give it to Claude and Codex.'
+export const FOUND_FOOTER_TEXT = 'Found in agent config files. Add one to give it to Claude and Codex.'
 
 export const NO_FOUND_SERVERS_TEXT = 'No MCP servers were found in the config files of this host or running on it.'
 

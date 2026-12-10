@@ -6,7 +6,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { repositoryOfContext } from '../../prs/project-prs.svelte'
 
-const MCP_CODEBASE_SCOPE = 'codebase:'
+const MCP_PROJECT_SCOPE = 'project:'
 
 
 export type SettingsTab =
@@ -102,7 +102,7 @@ export interface RouteParams {
   prs: { projectPath?: string }
   insights: { traceId?: string; spanId?: string; sessionId?: string; organizationId?: string; hostId?: string }
   reviewMode: Record<string, never>
-  settings: { tab?: SettingsTab; projectCwd?: string; webhooks?: string; codebase?: string; host?: string }
+  settings: { tab?: SettingsTab; projectCwd?: string; webhooks?: string; project?: string; host?: string }
   folio: { tab?: 'apps' }
   automations: { automationId?: string }
   projects: { projectId?: string }
@@ -288,7 +288,7 @@ export const ROUTES: RouteTable = {
       }
       const rest = optional(cwd.join('/'))
       if (settingsTab === 'webhooks') return rest ? { tab: settingsTab, webhooks: rest } : { tab: settingsTab }
-      if (settingsTab === 'mcp' && rest?.startsWith(MCP_CODEBASE_SCOPE)) return { tab: settingsTab, codebase: rest.slice(MCP_CODEBASE_SCOPE.length) }
+      if (settingsTab === 'mcp' && rest?.startsWith(MCP_PROJECT_SCOPE)) return { tab: settingsTab, project: rest.slice(MCP_PROJECT_SCOPE.length) }
       if (settingsTab === 'sharing' || settingsTab === 'cloud') return rest ? { tab: settingsTab, host: rest } : { tab: settingsTab }
       return {
         tab: settingsTab,
@@ -297,7 +297,7 @@ export const ROUTES: RouteTable = {
     },
     serialize: (p) => {
       if (p.tab === 'webhooks') return p.webhooks ? `webhooks/${p.webhooks}` : 'webhooks'
-      if (p.tab === 'mcp' && p.codebase) return `mcp/${MCP_CODEBASE_SCOPE}${p.codebase}`
+      if (p.tab === 'mcp' && p.project) return `mcp/${MCP_PROJECT_SCOPE}${p.project}`
       if (p.tab === 'sharing' || p.tab === 'cloud') return p.host ? `${p.tab}/${p.host}` : p.tab
       return p.projectCwd ? `${p.tab === 'projects' ? 'providers' : p.tab ?? 'providers'}/${p.projectCwd}` : p.tab === 'projects' ? 'providers' : p.tab ?? ''
     },

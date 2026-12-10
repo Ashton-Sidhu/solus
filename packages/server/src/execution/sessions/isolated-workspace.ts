@@ -1,10 +1,10 @@
 import { resolve } from 'node:path'
-import { isContainer } from '../../files/codebase-members'
+import { isContainer } from '../../files/project-members'
 import { runAsync } from '../../git/exec'
 import { resolveRepoRoot } from '../../git/git-helpers'
 import { getHeadCommit } from '../../git/worktree-manager'
 import { resolveHomePath } from '../../platform/paths'
-import { holdsTooMuch } from './session-codebase-formation'
+import { holdsTooMuch } from './session-project-formation'
 
 export interface IsolatedWorkspace {
   cwd: string

@@ -19,7 +19,7 @@ export const settingsDefinitions = {
   },
   "chat.hide-server-background-work": {
     label: "Hide background row for servers",
-    description: "When only servers the agent started still run, show them in Running servers only.",
+    description: "Show servers the agent left running in Running servers only.",
   },
   "chat.auto-open-artifacts": {
     label: "Open artifacts automatically",
@@ -27,7 +27,7 @@ export const settingsDefinitions = {
   },
   "chat.artifact-chip-size": {
     label: "Artifact chip size",
-    description: "The size of the chips under a reply that open what the turn made.",
+    description: "Size of the chips under a reply.",
   },
   "chat.show-tool-calls": {
     label: "Show tool calls",
@@ -64,11 +64,11 @@ export const settingsDefinitions = {
   },
   "general.app-shortcuts": {
     label: "App shortcuts",
-    description: "The apps that open from where this computer lists its apps.",
+    description: "Apps that open from this computer's app list.",
   },
   "general.section-app-permissions": {
     label: "App permissions",
-    description: "What each app may do in its own window on this computer. A new app asks first.",
+    description: "What each app may do in its own window.",
   },
   "general.section-about-solus": {
     label: "About Solus",
@@ -88,7 +88,7 @@ export const settingsDefinitions = {
   },
   "sessions.agent-model": {
     label: "Default provider",
-    description: "Provider for new sessions. Set each provider's model in Providers.",
+    description: "For new sessions. Set models in Providers.",
   },
   "sessions.default-permission": {
     label: "Default permission mode",
@@ -102,11 +102,11 @@ export const settingsDefinitions = {
   },
   "sessions.worker-model": {
     label: "Default worker model",
-    description: "Used when a parent starts a child session without a provider or model.",
+    description: "For child sessions started without a provider or model.",
   },
   "sessions.fallback-model": {
     label: "Fallback model",
-    description: "New sessions that an agent starts with no model use it while the default provider is out of usage.",
+    description: "Replaces the default for agent-started sessions when its provider is out of usage.",
   },
   "sessions.delegation-instructions": {
     label: "Delegation instructions",
@@ -114,11 +114,11 @@ export const settingsDefinitions = {
   },
   "sessions.completed-retention": {
     label: "Completed sessions",
-    description: "Days that settled sessions stay on the Completed shelf of the sidebar.",
+    description: "Days to keep settled sessions on the Completed shelf.",
   },
   "sessions.rate-limit-behavior": {
     label: "Rate limit behavior",
-    description: "What your runs do when they hit a provider rate limit, on every host.",
+    description: "What runs do at a provider rate limit, on every host.",
   },
   "appearance.section-theme": {
     label: "Theme",
@@ -131,11 +131,11 @@ export const settingsDefinitions = {
   },
   "appearance.custom-css": {
     label: "Custom CSS",
-    description: "CSS that restyles Solus on desktop and web. Ask an agent to write it, or paste your own. It cannot load files.",
+    description: "Restyles Solus on desktop and web. Cannot load files.",
   },
   "appearance.conversation-width": {
     label: "Conversation width",
-    description: "How wide messages run in the conversation pane. Narrow panes always fill their width.",
+    description: "Maximum width of messages.",
   },
   "appearance.sidebar-view": {
     label: "Sidebar view",
@@ -143,34 +143,34 @@ export const settingsDefinitions = {
   },
   "appearance.sidebar-places": {
     label: "Sidebar places",
-    description: "Choose the places, pinned apps, and order in your sidebar. Use Hide on this device to hide or restore places on this device.",
+    description: "Choose and order the places and pinned apps.",
   },
   "appearance.sidebar-rows": {
     label: "Session rows",
-    description: "How many lines each session row in the sidebar has, the items it shows, on which line and in which order, whether the title wraps, the hover actions, and the lines of the tooltip. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
+    description: "Lines, items, hover actions, and tooltip of sidebar sessions.",
   },
   "appearance.sidebar-motion": {
     label: "Sidebar animation",
-    description: "Sidebar animation length. 0 turns it off.",
+    description: "Length in milliseconds. 0 turns it off.",
   },
   "appearance.project-panel-items": {
     label: "Project panel",
-    description: "The sections the project panel shows, and the rows in each. Right-click the panel to change them there.",
+    description: "Sections and rows to show in the panel.",
   },
   "appearance.section-sky": {
     label: "Sky",
   },
   "appearance.sky-scene": {
     label: "Scene",
-    description: "Time of day changes the scene at 05:00, 09:00, 17:00, and 21:00 on this device's clock. Or keep one scene.",
+    description: "Follow the time of day, or keep one scene.",
   },
   "appearance.sidebar-sky": {
     label: "Sky in the sidebar",
-    description: "The picture behind the title bar of the session sidebar.",
+    description: "The picture behind the sidebar title bar.",
   },
   "appearance.draft-mark": {
     label: "Mark on the new-tab home",
-    description: "The Solus mark in dots behind the input bar of a new session, in the colours of the scene.",
+    description: "The dotted Solus mark behind a new session's input bar.",
   },
   "appearance.section-typography": {
     label: "Typography",
@@ -193,7 +193,7 @@ export const settingsDefinitions = {
   },
   "appearance.reply-opacity": {
     label: "Reply text opacity",
-    description: "How strong the agent's reply text reads. Headings stay at full strength.",
+    description: "Strength of reply text, except headings.",
   },
   "appearance.font-smoothing": {
     label: "Font smoothing",
@@ -201,7 +201,7 @@ export const settingsDefinitions = {
   },
   "appearance.section-installed-fonts": {
     label: "Installed fonts",
-    description: "A font installed on this device stays here. Other devices keep your synced choice.",
+    description: "These fonts apply to this device only.",
   },
   "review.section-automation": {
     label: "Automation",
@@ -241,7 +241,7 @@ export const settingsDefinitions = {
   },
   "review.review-lenses": {
     label: "Saved lenses",
-    description: "Prompts for the Lens tab. Choose one for an HTML view of the change, or tick up to four for one lens with a tab for each.",
+    description: "Prompts for the Lens tab. Combine up to four in one lens.",
   },
   "tools.section-code-intelligence": {
     label: "Code intelligence",
@@ -281,7 +281,7 @@ export const settingsDefinitions = {
   },
   "source-control.section-project-worktrees": {
     label: "Project worktrees",
-    description: "Project branch names override your personal default. Copied files belong to this project.",
+    description: "These settings apply to this project only.",
   },
   "source-control.section-source-control-providers": {
     label: "Source control providers",
@@ -309,51 +309,51 @@ export const settingsDefinitions = {
   },
   "source-control.managed-worktrees": {
     label: "Solus worktrees",
-    description: "Each session that works in its own worktree keeps a copy of its project on this host. Delete one to free its space. Solus tells you first if you lose work.",
+    description: "Project copies that sessions work in. Delete one to free space.",
   },
   "source-control.override-branch-names": {
     label: "Override branch names",
-    description: "Use a different naming for this project. Saved in .solus/config.json, so you can commit it.",
+    description: "Saved in .solus/config.json, so you can commit it.",
   },
   "source-control.project-branch-names": {
     label: "Project branch names",
   },
-  "source-control.override-codebase-names": {
-    label: "Codebase names for this project",
-    description: "How Solus names a codebase that it forms from this project and a second one. Saved in .solus/config.json, so you can commit it.",
+  "source-control.override-project-names": {
+    label: "Project names for this folder",
+    description: "For projects formed from this folder. Saved in .solus/config.json.",
   },
-  "codebases.codebase-names": {
-    label: "Codebase names",
+  "projects.project-names": {
+    label: "Project names",
   },
   "source-control.files-copied-to-other-hosts": {
     label: "Files copied to other hosts",
-    description: "Run on copies the ignored files that .worktreeinclude names, like .env, into a clone on another host.",
+    description: "Run on copies the ignored files in .worktreeinclude, like .env.",
   },
   "account.section-account": {
     label: "Account",
   },
   "account.not-signed-in": {
     label: "Not signed in",
-    description: "Your settings and your agent profile are kept on your host. Sign in to Solus to keep them in your account and use them on every host and device.",
+    description: "Your settings are kept on your host. Sign in to use them on every host and device.",
   },
   "account.cloud-address": {
     label: "Solus Cloud address",
-    description: "The Solus Cloud that this device signs in to. Change it only when your organization hosts its own.",
+    description: "Change this only if your organization hosts its own.",
   },
   "account.section-hosts": {
     label: "Your hosts",
-    description: "Each host syncs to your Solus Cloud account only when you connect it. Reachable hosts stay off your account.",
+    description: "A host syncs to your account only when you connect it.",
   },
   "account.section-sync": {
     label: "Sync",
-    description: "Your settings and your agent profile sync through your account. Device settings, host settings, and credentials never sync.",
+    description: "Device settings, host settings, and credentials never sync.",
   },
   "account.settings-and-agent-profile": {
     label: "Settings and agent profile",
   },
   "account.section-reset-sync": {
     label: "Reset sync",
-    description: "Clearing deletes the copy in your account and starts it again from this device. Do this only when the synced copy is wrong.",
+    description: "Replaces the copy in your account. Use only when that copy is wrong.",
   },
   "account.synced-settings": {
     label: "Synced settings",
@@ -381,11 +381,11 @@ export const settingsDefinitions = {
   },
   "organization.section-hosts": {
     label: "Hosts",
-    description: "Where members run this organization's work, and what a new cloud host starts with. An existing host keeps its own setup.",
+    description: "Where members run this organization's work.",
   },
   "organization.allow-cloud-hosts": {
     label: "Allow cloud hosts",
-    description: "Members can create cloud hosts, add the organization's own machines, and run work on them.",
+    description: "Members can create cloud hosts, add organization machines, and run work on them.",
   },
   "organization.default-packages": {
     label: "Default packages",
@@ -412,7 +412,7 @@ export const settingsDefinitions = {
   },
   "voice.auto-send-transcripts": {
     label: "Auto-send transcripts",
-    description: "Send voice messages when transcribed, not just fill the composer.",
+    description: "Send voice messages as soon as they are transcribed.",
   },
   "voice.silence-threshold": {
     label: "Silence threshold",
@@ -426,7 +426,7 @@ export const settingsDefinitions = {
   },
   "voice.section-custom-dictionary": {
     label: "Custom dictionary",
-    description: "Fix how dictation spells a word. Under Heard as, add what it writes instead.",
+    description: "Correct a word's spelling. In Heard as, add what dictation writes.",
   },
   "integrations.section-connections": {
     label: "Connections",
@@ -456,38 +456,38 @@ export const settingsDefinitions = {
   },
   "providers.binary-path": {
     label: "Binary path",
-    description: "Executable name or absolute path on this host. Leave empty to use the installed CLI.",
+    description: "Name or absolute path on this host. Empty uses the installed CLI.",
   },
   "providers.shadow-home-path": {
     label: "Shadow home path",
-    description: "Separate auth.json while sharing configuration, sessions, and skills from CODEX_HOME.",
+    description: "Its own auth.json, with config, sessions, and skills from CODEX_HOME.",
   },
   "providers.idle-compaction": {
     label: "Idle compaction",
-    description: "Ask before compacting an old session when you return, or keep the full history.",
+    description: "Ask to compact an old session when you return to it.",
   },
   "providers.auto-compact-after": {
     label: "Auto-compact after",
-    description: "Compact after 100,000 to 1,000,000 tokens. Leave empty for Claude's default.",
+    description: "100,000 to 1,000,000 tokens. Empty uses Claude's default.",
   },
   "providers.auto-memory": {
     label: "Auto memory",
-    description: "Turn off the notes Claude saves and reads across sessions, for all projects on this host. CLAUDE.md files still load.",
+    description: "Claude's notes across sessions on this host. CLAUDE.md files always load.",
   },
   "providers.launch-arguments": {
     label: "Launch arguments",
-    description: "One literal CLI argument per row. Arguments are passed directly, without a shell.",
+    description: "One literal argument per row, passed without a shell.",
   },
   "providers.section-environment": {
     label: "Environment",
   },
   "providers.variables": {
     label: "Variables",
-    description: "Private CLI settings, API keys, and base URLs. Saved sensitive values are never returned to clients.",
+    description: "CLI settings, API keys, and base URLs. Saved secrets are never shown.",
   },
   "providers.section-models": {
     label: "Models",
-    description: "Choose the models in the model picker, their order, and which ones sit under Legacy models. Add a custom model ID for a gateway, proxy, or cloud model that is not in the list.",
+    description: "Choose and order the models in the picker, or add a custom model ID.",
   },
   "providers.section-status-and-account": {
     label: "Status and account",
@@ -497,11 +497,11 @@ export const settingsDefinitions = {
   },
   "providers.account": {
     label: "Account",
-    description: "The provider CLI saves its login in this instance's home on the host.",
+    description: "The CLI saves its login in this instance's home.",
   },
   "providers.saved-model-unavailable": {
     label: "Saved model unavailable",
-    description: "Your choice stays saved. New sessions use the built-in default until you choose an available model.",
+    description: "New sessions use the built-in default until you choose another model.",
   },
   "providers.reasoning": {
     label: "Reasoning",
@@ -513,7 +513,7 @@ export const settingsDefinitions = {
   },
   "providers.fast-mode": {
     label: "Fast mode",
-    description: "Use the provider's fast service for this model. Provider charges can be higher.",
+    description: "Faster service for this model. It can cost more.",
   },
   "providers.model-instructions": {
     label: "Model instructions",
@@ -528,11 +528,11 @@ export const settingsDefinitions = {
   },
   "providers.status-check-interval": {
     label: "Status check interval",
-    description: "Seconds between status checks while a provider detail page is open. Set 0 to disable repeated checks.",
+    description: "Seconds between checks while a provider page is open. 0 turns them off.",
   },
   "providers.default-idle-compaction": {
     label: "Default idle compaction",
-    description: "Claude can ask to compact an old session when you return. Each Claude instance can override this choice.",
+    description: "Ask to compact an old session when you return. Instances can override this.",
   },
   "providers.model-list": {
     label: "Model list",
@@ -555,6 +555,6 @@ export const settingsDefinitions = {
   },
   "host.delete-unfiled-recordings-after": {
     label: "Delete unfiled recordings after",
-    description: "Days to keep a browser recording that is not filed on an issue or pull request, or sent to an agent.",
+    description: "Days to keep browser recordings that are not filed or sent to an agent.",
   },
 } satisfies Record<string, SettingCopy>

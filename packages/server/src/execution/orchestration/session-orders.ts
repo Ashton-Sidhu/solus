@@ -1,7 +1,7 @@
 
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
 import type { ExchangeOutcome, OrchestrationItem, PlanDecision } from '@solus/contracts/session-exchange'
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import type { AgentId, GitCheckout, NormalizedEvent, PermissionMode, PromptDelivery, PromptImageRef, ReasoningEffort, SessionMeta } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import type { TurnEnding } from './exchange-reports'
@@ -41,7 +41,7 @@ export interface CreateSessionOrder {
   cwd: string
   worktreeBaseBranch?: string | null
   worktreeSiblingBaseBranch?: string | null
-  codebaseId: string | null
+  projectId: string | null
   exchangeIds?: string[]
   delegation?: { parentSessionId: string; messageId: string; createdAt: number }
   place?: SessionChildColumns
@@ -106,7 +106,7 @@ export interface OrchestratedRuntime {
   cancelQueuedPrompt(sessionId: string, queueId: string): boolean
   turnEnding(provider: AgentId, sessionId: string, projectScope: string | undefined): Promise<TurnEnding>
   turnOrganization(sessionId: string): Promise<string | undefined>
-  codebase(codebaseId: string, senderSessionId: string | undefined): Promise<Codebase | null>
+  project(projectId: string, senderSessionId: string | undefined): Promise<Project | null>
   taskIdFor(sessionId: string): Promise<string | undefined>
   emit(sessionId: string, event: NormalizedEvent): void
   invalidatePlanCaches(sessionId: string): void

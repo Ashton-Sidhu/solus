@@ -32,7 +32,7 @@ import {
   type PrChoice,
 } from '../../components/session/lib/sidebar-rows'
 import { draftTitle, sessionDraftTitle, type DraftRow } from '../../components/session/lib/draft-list'
-import { CHATS_GROUP_KEY, groupKeyFor } from '../projects/projects.store.svelte'
+import { CHATS_GROUP_KEY, groupKeyFor } from '../projects/folders.store.svelte'
 import { CHAT_LABEL } from '../../lib/paths'
 import { isChat } from '@solus/contracts/chat'
 import type { ListProjectOption } from '../../components/ui/list-page/list-page'
@@ -55,12 +55,11 @@ import {
   type AttentionState,
   type LiveMarkFacts,
 } from '../../lib/sessionUtils'
-import { environmentBranchKey, environmentProjectKey } from '../git/session-environment.store.svelte'
+import { environmentBranchKey, environmentProjectKey, type SessionEnvironment } from '../git/session-environment.store.svelte'
 import type { PlanStore } from '../plans/plan.store.svelte'
 import type { SettingsContext } from '../app/settings.context.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import type { PrsStore } from '../prs/prs.store.svelte'
-import type { PrChecksStore } from '../prs/pr-checks.store.svelte'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { checksPresentation } from '../../components/prs/lib/checks'
 import type { Via } from '@solus/contracts/analytics-events'
@@ -82,8 +81,8 @@ import { clearCachedPinnedSessions, loadCachedPinnedSessions, saveCachedPinnedSe
 import { SessionUnavailableError } from './session-errors'
 import { isUnopenedShare } from './shared-sessions'
 import { canDriveSession } from '../sharing/resource-roles'
-import { codebaseOf, homeHost, runDirectoryName, runHost, workingPlace } from './run-location'
-import { codebaseOnClient } from '../codebases/codebase-rules'
+import { projectIdOf, homeHost, runDirectoryName, runHost, workingPlace } from './run-location'
+import { projectOnClient } from '../projects/project-rules'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { hostPathBaseName } from '@solus/contracts/host-path'
@@ -120,7 +119,7 @@ export type SidebarSessionChild = {
   tabId?: string
   sessionId?: string
   projectKey?: string
-  codebaseId?: string
+  projectId?: string
   branchName: string | null
   worktreePath?: string | null
   label: string
@@ -136,17 +135,17 @@ export type SidebarSessionChild = {
   runnerOffline?: boolean
 }
 
-function placeLabel(projectKey: string, codebaseId: string | null | undefined): string {
-  const codebase = codebaseId ? codebaseOnClient(codebaseId) : undefined
-  return codebase?.name ?? projectLabel(projectKey)
+function placeLabel(projectKey: string, projectId: string | null | undefined): string {
+  const project = projectId ? projectOnClient(projectId) : undefined
+  return project?.name ?? projectLabel(projectKey)
 }
 
-function codebaseIdOf(session: Session | undefined): string | undefined {
-  return session ? (codebaseOf(session.run) ?? undefined) : undefined
+function sessionProjectId(session: Session | undefined): string | undefined {
+  return session ? (projectIdOf(session.run) ?? undefined) : undefined
 }
 
-function listedCodebaseId(sessionId: string): string | undefined {
-  return sessionListStore.listed(sessionId)?.codebaseId
+function listedProjectId(sessionId: string): string | undefined {
+  return sessionListStore.listed(sessionId)?.projectId
 }
 
 function projectLabel(projectKey: string): string {
@@ -156,6 +155,17 @@ function projectLabel(projectKey: string): string {
 
 export function runGroupKey(run: Pick<RunConfig, 'location'>, projectKey: string): string {
   return groupKeyFor(homeHost(run), projectKey)
+}
+
+function listedRowProject(listed: ListedSession) {
+  const projectKey = worktreeProjectRoot(listed.projectPath ?? '~')
+  return { projectKey, groupKey: groupKeyFor(listed.serverId, projectKey, listed.repositoryKey) }
+}
+
+function tabRowProject(listed: ListedSession | undefined, environment: SessionEnvironment, run: RunConfig) {
+  if (listed?.cloudOnly) return listedRowProject(listed)
+  const projectKey = environmentProjectKey(environment, run)
+  return { projectKey, groupKey: runGroupKey(run, projectKey) }
 }
 
 export function mountedSidebarTabIds(
@@ -236,7 +246,9 @@ export class SessionSidebarStore {
   ): SidebarSession {
     const share = linkedTask ? undefined : sessionListStore.shareFacts(session.id)?.share
     const environment = this.session.environment.environmentFor(this.session.sessionFor(tabId)?.run)
-    const projectKey = environmentProjectKey(environment, session.run)
+    const listed = sessionListStore.listed(session.id)
+    const isCloudCopy = !!listed?.cloudOnly
+    const { projectKey, groupKey } = tabRowProject(listed, environment, session.run)
     const execution = this.session.sessions.executionSinceTurnStart(runHost(session.run), session.id, session.currentTurnStartedAt)
     const attention = getAttentionState(session, tab, this.planStore.plans, execution)
     const state = sessionListStore.stateFor(session.id)
@@ -245,7 +257,7 @@ export class SessionSidebarStore {
     const serverId = runHost(session.run) ?? null
     const automationId = session.startedBy?.kind === 'automation'
       ? session.startedBy.automationId
-      : sessionListStore.listed(session.id)?.automationId
+      : listed?.automationId
     const row: SidebarSession = {
       id: tabId,
       key,
@@ -253,10 +265,10 @@ export class SessionSidebarStore {
       automationId,
       automationName: this.automationName(automationId, serverId),
       projectKey,
-      projectLabel: placeLabel(projectKey, codebaseOf(session.run)),
-      groupKey: runGroupKey(session.run, projectKey),
-      codebaseId: codebaseOf(session.run) ?? undefined,
-      branchName: tabRowBranchName(environment, sessionListStore.listed(session.id)?.branch),
+      projectLabel: placeLabel(projectKey, projectIdOf(session.run)),
+      groupKey,
+      projectId: projectIdOf(session.run) ?? undefined,
+      branchName: tabRowBranchName(environment, listed?.branch),
       worktreePath: environment.worktreePath,
       serverId,
       status: sidebarStatusFor(attention, isSettled),
@@ -274,12 +286,13 @@ export class SessionSidebarStore {
       tabIds: [tabId],
       linkedTask,
       share,
+      isCloudCopy,
     }
     return row
   }
 
   private buildListedSessionRow(listed: ListedSession): SidebarSession {
-    const projectKey = worktreeProjectRoot(listed.projectPath ?? '~')
+    const { projectKey, groupKey } = listedRowProject(listed)
     const state = sessionListStore.stateFor(listed.sessionId)
     const execution = this.session.sessions.executionFor(listed.serverId, listed.sessionId)
     const attention = executionAttention(execution)
@@ -295,9 +308,9 @@ export class SessionSidebarStore {
       automationId: listed.automationId,
       automationName: this.automationName(listed.automationId, listed.serverId),
       projectKey,
-      projectLabel: placeLabel(projectKey, listed.codebaseId),
-      groupKey: groupKeyFor(listed.serverId, projectKey, listed.repositoryKey),
-      codebaseId: listed.codebaseId,
+      projectLabel: placeLabel(projectKey, listed.projectId),
+      groupKey,
+      projectId: listed.projectId,
       branchName: listed.branch,
       serverId: listed.serverId,
       provider: listed.opensWith.provider,
@@ -315,6 +328,7 @@ export class SessionSidebarStore {
       tabIds: [],
       linkedTask,
       share,
+      isCloudCopy: !!listed.cloudOnly,
     }
     return row
   }
@@ -502,6 +516,15 @@ export class SessionSidebarStore {
 
   workingRows: SidebarSession[] = $derived(this.openRows.filter((row) => this.sectionOf(row) === 'working'))
 
+  cloudRows: SidebarSession[] = $derived.by(() => {
+    const lastActivityAtOf = (row: SidebarSession) => {
+      const sessionId = this.sessionIdOfRow(row)
+      return (sessionId ? sessionListStore.listed(sessionId)?.lastActivityAt : undefined) ?? row.createdAt
+    }
+    return this.openRows.filter((row) => this.sectionOf(row) === 'cloud')
+      .toSorted((a, b) => lastActivityAtOf(b) - lastActivityAtOf(a) || a.key.localeCompare(b.key))
+  })
+
   sharedRows: SidebarSession[] = $derived.by(() => {
     const parked = this.parkedSessionTabIds
     return sortSharedRows(this.inFilter(this.withoutNested(this.catalogRows).filter((row) =>
@@ -625,9 +648,9 @@ export class SessionSidebarStore {
         draftId: draft.id,
         title: draftTitle(draft.prompt),
         projectKey,
-        projectLabel: placeLabel(projectKey, codebaseOf(draft.run)),
+        projectLabel: placeLabel(projectKey, projectIdOf(draft.run)),
         groupKey,
-        codebaseId: codebaseOf(draft.run) ?? undefined,
+        projectId: projectIdOf(draft.run) ?? undefined,
         serverId: runHost(draft.run),
         hasAttachments: draft.prompt.attachments.length > 0,
       })
@@ -643,9 +666,9 @@ export class SessionSidebarStore {
         tabId,
         title: sessionDraftTitle(session),
         projectKey,
-        projectLabel: placeLabel(projectKey, codebaseOf(session.run)),
+        projectLabel: placeLabel(projectKey, projectIdOf(session.run)),
         groupKey,
-        codebaseId: codebaseOf(session.run) ?? undefined,
+        projectId: projectIdOf(session.run) ?? undefined,
         serverId: runHost(session.run),
         hasAttachments: session.prompt.attachments.length > 0,
       })
@@ -712,7 +735,7 @@ export class SessionSidebarStore {
   private requiredChecksFail(serverId: string, choice: PrChoice): boolean {
     const pullRequest = choice.pullRequest
     if (!pullRequest) return false
-    const summary = this.pullRequestChecks.summaryIn(serverId, repositoryKeyOf(pullRequest.baseRepo), choice.number)
+    const summary = this.pullRequestProjects.checksIn(serverId, repositoryKeyOf(pullRequest.baseRepo), choice.number)
     if (!summary) return false
     const headSha = 'headSha' in pullRequest ? pullRequest.headSha : null
     return checksPresentation(summary, headSha, false).state === 'failing'
@@ -769,7 +792,6 @@ export class SessionSidebarStore {
     private session: WorkspaceContext,
     private planStore: PlanStore,
     private pullRequestProjects: PrsStore,
-    private pullRequestChecks: PrChecksStore,
     private readonly sessionHomes: SessionHomeHosts = registrySessionHomes(),
     private readonly activeOrganizationId: () => string | null = () => null,
     private readonly hostReadiness: (serverId: string) => HostReadiness = (serverId) => serverConnections.readinessFor(serverId).readiness,
@@ -958,7 +980,7 @@ export class SessionSidebarStore {
       serverId: runHost(sess?.run) ?? null,
       provider: sess?.threadProvider ?? (sess && sessionListStore.listed(sess.id)?.opensWith.provider) ?? sess?.run.provider ?? null,
       modelId: sess ? (sess.sessionModel ?? sess.run.modelConfig.modelId) : null,
-      codebaseId: codebaseIdOf(sess),
+      projectId: sessionProjectId(sess),
       branchName: tabRowBranchName(environment, sess ? sessionListStore.listed(sess.id)?.branch : null),
       worktreePath: environment.worktreePath,
       runStartedAt: sess && attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(sess) : 0,
@@ -1004,7 +1026,7 @@ export class SessionSidebarStore {
 
   canShelve(row: SidebarSession): boolean {
     const target = this.sessionOfRow(row)
-    return target !== null && canDriveSession(target.serverId, target.sessionId)
+    return target !== null && sessionListStore.hasHome(target.sessionId) && canDriveSession(target.serverId, target.sessionId)
   }
 
   canArchive(row: SidebarSession): boolean {
@@ -1174,7 +1196,7 @@ export class SessionSidebarStore {
     return {
       sessionId: link.sessionId,
       projectKey,
-      codebaseId: listedCodebaseId(link.sessionId),
+      projectId: listedProjectId(link.sessionId),
       branchName: checkout ? checkout.checkout?.branch ?? null : link.branch ?? null,
       worktreePath: checkout?.checkout?.worktreePath,
       label: sessionDisplayName({ link, taskTitle: record.title }),
@@ -1203,7 +1225,7 @@ export class SessionSidebarStore {
 
   displayedRows?: () => readonly SidebarSession[]
 
-  private navigationRows = $derived([...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows])
+  private navigationRows = $derived([...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows, ...this.cloudRows])
 
   afterAcceptedReply(tabId: string): () => void {
     const source = this.session.sessionFor(tabId)
@@ -1248,7 +1270,7 @@ export class SessionSidebarStore {
   closeTabs(tabIds: string[], via: Via = 'click'): void {
     const activeTabId = this.session.activeTabId
     const closesLeadingConversation = this.session.showsConversation && tabIds.includes(activeTabId)
-    const openRows = [...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows]
+    const openRows = [...this.pinnedRows, ...this.sessionRows, ...this.sharedRows, ...this.workingRows, ...this.cloudRows]
     const sidebarTasks = [
       ...openRows,
       ...this.snoozedRows,
@@ -1257,7 +1279,7 @@ export class SessionSidebarStore {
     const sidebarTabIds = sidebarTasks.flatMap((task) =>
       this.sessionsFor(task).flatMap((child) => child.tabId ? [child.tabId] : []),
     )
-    const openTabIds = [...this.sessionRows, ...this.sharedRows, ...this.workingRows].flatMap((task) =>
+    const openTabIds = [...this.sessionRows, ...this.sharedRows, ...this.workingRows, ...this.cloudRows].flatMap((task) =>
       this.sessionsFor(task).flatMap((child) => child.tabId ? [child.tabId] : []),
     )
     const nextTabId = closesLeadingConversation

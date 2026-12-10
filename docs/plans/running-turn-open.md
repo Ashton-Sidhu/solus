@@ -56,6 +56,9 @@ prompt until the turn ended.
    turn log holds the prompt from the moment it is published, before the run is
    in `activeRunRequests`.
 3. **A watch replays the running turn.** `attachRuntime` replays the whole log.
+   Each thought is replayed one time, at the place of its first update and with
+   the text of its last one (`turnReplay`): each update holds the full text so
+   far, so the earlier ones add only traffic. The log itself keeps every event.
    A run that is still starting (setup or launch, before the provider session
    exists) replays the latest setup card and the turn from its prompt on. The
    result names the replayed turn in `runningTurnStartedAt`. The replay goes
@@ -73,9 +76,9 @@ prompt until the turn ended.
    running turn, and a client can hold and drop those events (rule 4). So the
    state of a session that a client must know when it opens it goes in the
    watch reply, never as replayed events: the open questions
-   (`pendingQuestions`), the folders (`sessionFolders`), and the codebase
-   (`codebase`; a deleted one is left out). A change after the watch comes as
-   an event (`session_folders`, `session_codebase`). Desktop and web apply a
+   (`pendingQuestions`), the folders (`sessionFolders`), and the project
+   (`project`; a deleted one is left out). A change after the watch comes as
+   an event (`session_folders`, `session_project`). Desktop and web apply a
    reply with `applyWatchReply` on each path that opens a session (bootstrap,
    open, and fit); mobile with `applyWatch`. The folders were once replayed as
    an event of a client's first watch only, and a tab that opened a running

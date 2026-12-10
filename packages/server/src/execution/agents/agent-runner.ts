@@ -4,7 +4,7 @@ import type { ProviderRuntime } from '../seats/provider-runtime'
 import { ROOT_CONTEXT, type Span } from '@opentelemetry/api'
 import type { AgentBackend, RunHandle } from './agent-backend'
 import type { AgentTool } from './tools/agent-tool'
-import type { CodebaseBlock } from './runtime-instructions'
+import type { ProjectBlock } from './runtime-instructions'
 import type { PromptFileAttachment } from './prompt-file-refs'
 import type { IntegrationInstruction } from '../../integrations/integration-tools'
 import type { RunCliSkip } from '../../integrations/cli-skips'
@@ -56,7 +56,7 @@ export interface AgentRunRequest {
   conversation?: ProviderConversation
   operation?: 'compact'
   additionalDirectories?: string[]
-  codebase?: CodebaseBlock
+  project?: ProjectBlock
   projectInstructions?: string
   imageAttachments?: PromptOptions['imageAttachments']
   fileAttachments?: PromptFileAttachment[]

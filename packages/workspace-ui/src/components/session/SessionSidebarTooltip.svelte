@@ -4,6 +4,7 @@
     AlarmClock as SnoozedIcon,
     CalendarClock as CreatedIcon,
     CircleCheck as DoneIcon,
+    Cloud as CloudIcon,
     FolderOpen as PathIcon,
     GitBranch as GitBranchIcon,
     GitPullRequest as PullRequestIcon,
@@ -16,7 +17,7 @@
   import { attentionLabel } from "../../lib/sessionUtils";
   import { sessionLifecycleLabel } from "./lib/session-lifecycle";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
-  import { codebasesStore, getSettingsContext } from "../../contexts";
+  import { projectsStore, getSettingsContext } from "../../contexts";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import * as TooltipUI from "../ui/tooltip";
   import { MiddleTruncate } from "../ui/middle-truncate";
@@ -33,12 +34,13 @@
     title: string;
     projectKey?: string;
     groupKey?: string;
-    codebaseId?: string;
+    projectId?: string;
     projectLabel?: string;
     taskTitle?: string;
     taskOthers?: number;
     branchName?: string | null;
     serverId?: string | null;
+    isCloudCopy?: boolean;
     provider?: AgentId | null;
     modelId?: string | null;
     attention?: AttentionState;
@@ -57,12 +59,13 @@
     title,
     projectKey,
     groupKey,
-    codebaseId,
+    projectId,
     projectLabel,
     taskTitle,
     taskOthers = 0,
     branchName,
     serverId,
+    isCloudCopy = false,
     provider,
     modelId,
     attention,
@@ -84,10 +87,10 @@
   const isRemote = $derived(sampleHost ? !!sampleHost.os || sampleHost.cloud : !!host && !host.local);
   const remoteOs = $derived(sampleHost ? sampleHost.os : host && "os" in host ? host.os : undefined);
   const isCloudHost = $derived(sampleHost ? sampleHost.cloud : hostIsCloud(host));
-  const hostLabel = $derived(sampleHost?.label ?? (isRemote ? host?.label : "Local"));
-  const codebaseName = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined);
+  const hostLabel = $derived(sampleHost?.label ?? (isCloudCopy ? "Cloud copy" : isRemote ? host?.label : "Local"));
+  const projectName = $derived(projectId ? projectsStore.projectOf(projectId)?.name : undefined);
   const resolvedProjectLabel = $derived(
-    codebaseName ?? projectLabel ?? (projectKey ? hostPathBaseName(projectKey) : undefined),
+    projectName ?? projectLabel ?? (projectKey ? hostPathBaseName(projectKey) : undefined),
   );
   const resolvedBranchLabel = $derived(branchName ? worktreeDisplayName(branchName) : "");
   const mark = $derived(providerMark(provider));
@@ -115,7 +118,7 @@
         {#if line === "project" && resolvedProjectLabel}
           <div class="flex min-w-0 items-center gap-2">
             {#if groupKey && projectKey && isAbsoluteHostPath(projectKey)}
-              <ProjectFavicon projectKey={groupKey} {codebaseId} class="size-3.5 shrink-0" />
+              <ProjectFavicon projectKey={groupKey} {projectId} class="size-3.5 shrink-0" />
             {:else}
               <LaptopIcon class="size-3.5 shrink-0" />
             {/if}
@@ -138,7 +141,9 @@
           </div>
         {:else if line === "host" && !isGuest}
           <div class="flex min-w-0 items-center gap-2">
-            {#if isRemote}
+            {#if isCloudCopy}
+              <CloudIcon class="size-3.5 shrink-0" />
+            {:else if isRemote}
               <HostOperatingSystemIcon os={remoteOs} cloud={isCloudHost} class="size-3.5 shrink-0" />
             {:else}
               <LaptopIcon class="size-3.5 shrink-0" />

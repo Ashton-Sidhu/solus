@@ -9,7 +9,7 @@ With an empty composer, press the same shortcut to restore a single stash or
 open the stash tray, which sits on the top edge of the composer.
 When the stash has saved prompts, a bookmark shows their count beside its
 corner and opens the tray. In a session, the bookmark is in the Session actions
-row. In a new session draft, it is in the composer's toolbar, before the
+row, which shows after the agent starts the session. In a new session draft, it is in the composer's toolbar, before the
 microphone.
 Select a prompt to restore it or use its delete button to remove it. When
 you restore into a composer with text, Solus adds it below your draft.

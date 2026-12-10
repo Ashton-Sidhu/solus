@@ -196,7 +196,7 @@ export interface SidebarSession {
   projectKey: string
   projectLabel: string
   groupKey: string
-  codebaseId?: string
+  projectId?: string
   branchName: string | null
   worktreePath?: string | null
   serverId: string | null
@@ -216,6 +216,7 @@ export interface SidebarSession {
   tabIds: string[]
   linkedTask?: SidebarLinkedIssue
   share?: SessionShare
+  isCloudCopy?: boolean
 }
 
 export interface SidebarLinkedIssue {
@@ -380,13 +381,14 @@ export function isInWorkingSection(row: Pick<SidebarSession, 'status' | 'share'>
 }
 
 export function sidebarSectionOf(
-  row: Pick<SidebarSession, 'status' | 'share' | 'lifecycle'>,
+  row: Pick<SidebarSession, 'status' | 'share' | 'lifecycle' | 'isCloudCopy'>,
   isPinned: boolean,
 ): SidebarSection {
   if (isPinned) return 'pinned'
   if (row.share) return 'shared'
   if (row.lifecycle === 'snoozed') return 'snoozed'
   if (row.lifecycle === 'completed') return 'completed'
+  if (row.isCloudCopy) return 'cloud'
   return isInWorkingSection(row) ? 'working' : 'sessions'
 }
 

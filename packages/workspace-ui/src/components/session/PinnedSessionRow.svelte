@@ -11,7 +11,7 @@
 
   interface Props {
     pin: PinnedSession;
-    codebaseId?: string;
+    projectId?: string;
     isAutomation: boolean;
     isGuest?: boolean;
     isTooltipQuiet?: boolean;
@@ -21,7 +21,7 @@
     onUnpin: () => void;
     onMore: (event: MouseEvent) => void;
   }
-  let { pin, codebaseId, isAutomation, isGuest = false, isTooltipQuiet = false, automationName, isCurrentSession, onOpen, onUnpin, onMore }: Props = $props();
+  let { pin, projectId, isAutomation, isGuest = false, isTooltipQuiet = false, automationName, isCurrentSession, onOpen, onUnpin, onMore }: Props = $props();
 
   const groupKey = $derived(groupKeyFor(pin.serverId ?? "", pin.cwd));
   let isTooltipOpen = $state(false);
@@ -55,7 +55,7 @@
       >
         <SessionPinButton isPinned onToggle={onUnpin} />
         <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-          <ProjectFavicon projectKey={groupKey} {codebaseId} class="size-4 pointer-fine:[&_.lucide-icon]:size-[82%]" />
+          <ProjectFavicon projectKey={groupKey} {projectId} class="size-4 pointer-fine:[&_.lucide-icon]:size-[82%]" />
         </span>
         {#if isAutomation}
           <AutomationIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -73,7 +73,7 @@
     projectKey={pin.cwd}
     path={pin.cwd}
     {groupKey}
-    {codebaseId}
+    {projectId}
     serverId={pin.serverId}
     provider={pin.provider}
     modelId={pin.model}

@@ -81,7 +81,9 @@
   );
   const sessionServerId = $derived(runHost(sess?.run));
   const openState = $derived(workspaceOpenState(sessionServerId, { readTools: false }));
-  const canOpenSessionTerminal = $derived(openState.canOpenTerminal || openState.canCopySshCommand);
+  const canOpenSessionTerminal = $derived(
+    !!sess?.agentSessionId && !sess.forked && (openState.canOpenTerminal || openState.canCopySshCommand),
+  );
   const terminalLabel = $derived.by(() => {
     if (openState.canCopySshCommand) return "Copy SSH command to resume session";
     const base = toolsStore.resolvedTerminal
@@ -89,10 +91,9 @@
       : "Open session in terminal";
     return openState.isLocal ? base : `${base} (SSH)`;
   });
-  const hasAgentSession = $derived(!!sess?.agentSessionId);
-  const canPin = $derived(hasAgentSession && sidebarStore.canPinSession(sess?.id));
+  const canPin = $derived(sidebarStore.canPinSession(sess?.id));
   const showContinueWorktree = $derived(
-    hasAgentSession && !isRunning && !isCreatingWorktree && !checkoutGit(sess?.run)?.worktreePath,
+    !isRunning && !isCreatingWorktree && !checkoutGit(sess?.run)?.worktreePath,
   );
   const isPinned = $derived(
     sidebarStore.isPinned(sess?.id, runHost(sess?.run)),
@@ -231,15 +232,13 @@
         run: handleOpenTerminal,
       });
     }
-    if (hasAgentSession) {
-      actions.push({
-        id: "fork",
-        label: "Fork session into a new tab",
-        icon: GitForkIcon,
-        shortcut: comboHint("global.fork-tab"),
-        run: handleFork,
-      });
-    }
+    actions.push({
+      id: "fork",
+      label: "Fork session into a new tab",
+      icon: GitForkIcon,
+      shortcut: comboHint("global.fork-tab"),
+      run: handleFork,
+    });
     if (showContinueWorktree) {
       actions.push({
         id: "worktree",
@@ -259,15 +258,13 @@
         run: () => session.continuations.openPicker(tabId),
       });
     }
-    if (hasAgentSession) {
-      actions.push({
-        id: "insights",
-        label: "Open session in insights",
-        icon: ActivityIcon,
-        shortcut: "",
-        run: openSessionInsights,
-      });
-    }
+    actions.push({
+      id: "insights",
+      label: "Open session in insights",
+      icon: ActivityIcon,
+      shortcut: "",
+      run: openSessionInsights,
+    });
     const stashCount = stashedPromptCount(sess?.organizationId ?? serversStore.activeOrganizationId);
     if (sess && stashCount > 0 &&
         !sess.readOnlyReason && !hosts.get(runHost(sess.run)).me.isGuest &&
@@ -303,9 +300,7 @@
 
   useKeybinding(
     "global.fork-tab",
-    () => {
-      if (hasAgentSession) handleFork();
-    },
+    () => handleFork(),
     { enabled: () => tabId === session.focusedChatTabId && isVisibleRow() },
   );
   useKeybinding("global.continue-worktree", () => handleContinueWorktree("keybinding"), {

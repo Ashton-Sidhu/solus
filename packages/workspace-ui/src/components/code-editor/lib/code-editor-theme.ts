@@ -173,14 +173,20 @@ const consoleTheme = EditorView.theme({
 const fieldTheme = EditorView.theme({
   '&': { fontSize: '12.5px' },
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.375rem', maxHeight: '18rem', overflow: 'auto' },
-  '.cm-content': { padding: '0.625rem 0 0.75rem', minHeight: '5.5rem', caretColor: 'var(--foreground)' },
+  '.cm-content': { padding: '0.75rem 0 2.25rem', minHeight: '5.625rem', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 1rem 0 0' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '2.75rem', padding: '0 0.875rem 0 0', fontSize: '11px', textAlign: 'right' },
   '.cm-placeholder': { color: 'var(--solus-text-muted)' },
 })
 
-const SIZE_THEMES = { document: documentTheme, console: consoleTheme, field: fieldTheme }
+export const FIELD_CONTROLS_HEIGHT = 36
+
+const SIZE_THEMES = {
+  document: documentTheme,
+  console: consoleTheme,
+  field: [fieldTheme, EditorView.scrollMargins.of(() => ({ bottom: FIELD_CONTROLS_HEIGHT }))],
+}
 
 export function codeEditorTheme(size: CodeEditorSize) {
   return [sharedTheme, SIZE_THEMES[size]]

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { projectsStore } from "../../contexts";
+  import { foldersStore } from "../../contexts";
   import SettingsSelect from "../settings/SettingsSelect.svelte";
   import { settingsProjectChoices } from "../settings/lib/settings-scope";
 
@@ -21,10 +21,10 @@
 
   $effect(() => {
     const hostId = serverId;
-    untrack(() => void projectsStore.loadProjectsFor(hostId, serverConnections.apiFor(hostId)).catch(() => {}));
+    untrack(() => void foldersStore.loadProjectsFor(hostId, serverConnections.apiFor(hostId)).catch(() => {}));
   });
-  const choices = $derived(settingsProjectChoices(projectsStore.projectsFor(serverId), value || null, emptyLabel));
-  const isLoading = $derived(projectsStore.projectsLoadingFor(serverId) && choices.length === 1);
+  const choices = $derived(settingsProjectChoices(foldersStore.projectsFor(serverId), value || null, emptyLabel));
+  const isLoading = $derived(foldersStore.projectsLoadingFor(serverId) && choices.length === 1);
 </script>
 
 <SettingsSelect

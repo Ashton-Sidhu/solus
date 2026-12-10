@@ -8,13 +8,21 @@
   import SettingsRow from "./SettingsRow.svelte";
   import PolicyLockNote from "./policy/PolicyLockNote.svelte";
   import { solusToolsPolicyLock } from "./policy/managed-setting.svelte";
-  import { solusToolsStore as store } from "./solus-tools.store.svelte";
+  import { serversStore } from "../../contexts";
+  import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { matchingToolGroups, groupEnabled, groupPatch, groupSummary, toolLabel } from "./lib/solus-tool-groups";
 
   let { serverId, searchQuery = "" }: { serverId: string; searchQuery?: string } = $props();
-  const state = $derived(store.states.get(serverId));
+  const config = $derived(hostSettingsStore.configFor(serverId));
+  const preferences = $derived(config?.solusTools);
+  const isConnected = $derived(serversStore.readinessFor(serverId).readiness === "ready");
+  const error = $derived.by(() => {
+    if (config && !isConnected) return "Host disconnected.";
+    if (config && !preferences) return "Update or restart this host to configure Solus tools.";
+    return hostSettingsStore.errorFor(serverId, "solusTools");
+  });
   const groups = $derived(matchingToolGroups(searchQuery));
-  const locked = $derived(!state?.preferences || state.saving || !!state.error);
+  const locked = $derived(!preferences || !isConnected || hostSettingsStore.isSaving(serverId, "solusTools"));
   const policyLock = $derived(solusToolsPolicyLock(serverId));
   const isToolLocked = (name: string) => policyLock?.lockedTools.has(name) === true;
   const expanded = new SvelteSet<string>();
@@ -35,12 +43,12 @@
   visible={groups.length > 0}
 >
   {#snippet action()}
-    {#if state?.error}
+    {#if error}
       <div class="flex items-center gap-2 text-workspace-chrome" role="alert">
-        <span class="text-destructive">{state.error}</span>
-        <button type="button" class="underline" onclick={() => store.load(serverId)}>Retry</button>
+        <span class="text-destructive">{error}</span>
+        <button type="button" class="underline" onclick={() => hostSettingsStore.load(serverId)}>Retry</button>
       </div>
-    {:else if !state?.preferences}
+    {:else if !preferences}
       <span class="text-workspace-chrome text-muted-foreground" role="status">Loading…</span>
     {/if}
   {/snippet}
@@ -49,14 +57,14 @@
   {/if}
   {#each groups as group (group.id)}
     {@const open = isExpanded(group)}
-    <SettingsRow label={group.label} description={groupSummary(group.tools, state?.preferences)} bodyVisible={open}>
+    <SettingsRow label={group.label} description={groupSummary(group.tools, preferences)} bodyVisible={open}>
       {#snippet control()}
         <div class="flex items-center gap-1.5">
           <Switch
             aria-label={`Enable all ${group.label.toLowerCase()} tools`}
-            checked={!!state?.preferences && groupEnabled(group.tools, state.preferences)}
+            checked={!!preferences && groupEnabled(group.tools, preferences)}
             disabled={locked || group.tools.some(isToolLocked)}
-            onCheckedChange={(enabled) => void store.save(serverId, groupPatch(group.tools, enabled))}
+            onCheckedChange={(enabled) => void hostSettingsStore.update(serverId, { solusTools: groupPatch(group.tools, enabled) })}
           />
           <Button
             variant="ghost"
@@ -81,9 +89,9 @@
               </div>
               <Switch
                 aria-label={toolLabel(name)}
-                checked={!!state?.preferences && isSolusToolEnabled(name, state.preferences)}
+                checked={!!preferences && isSolusToolEnabled(name, preferences)}
                 disabled={locked || isToolLocked(name)}
-                onCheckedChange={(enabled) => void store.save(serverId, { [name]: enabled })}
+                onCheckedChange={(enabled) => void hostSettingsStore.update(serverId, { solusTools: { [name]: enabled } })}
               />
             </li>
           {/each}

@@ -1,7 +1,7 @@
-import type { CodebaseMemberState, SessionFolder } from '@solus/contracts/codebases'
+import type { MemberFolderState, SessionFolder } from '@solus/contracts/projects'
 import { hostPathKey, isInsideHostPath, sameHostPath } from '@solus/contracts/host-path'
 import type { GitState } from '@solus/contracts/types'
-import type { CodebaseHostMembers, CodebaseHostPresence } from '../../../contexts/codebases/codebases.store.svelte'
+import type { ProjectHostFolders, ProjectHostPresence } from '../../../contexts/projects/project-copies.svelte'
 import { changesRow } from './changes-row'
 import { repositoriesInFolder } from './git-setup'
 import type { TreeAgentRow } from './rail-agents'
@@ -14,7 +14,7 @@ export type EnvironmentFolderAction =
   | 'open-terminal'
   | 'attach'
   | 'detach'
-  | 'add-to-codebase'
+  | 'add-to-project'
   | 'track-with-git'
 
 export const ADD_FOLDER_LABEL = 'Add folder…'
@@ -62,11 +62,11 @@ export interface EnvironmentMenuInput {
     state: 'git' | 'plain' | null
   }
   folders: readonly SessionFolder[]
-  draftMembers?: readonly { path: string; state: CodebaseMemberState }[]
+  draftMembers?: readonly { path: string; state: MemberFolderState }[]
   otherHosts: readonly OtherHostFolders[]
   host: { label: string | undefined; isLocal: boolean }
-  codebaseName: string | null
-  isInCodebase?(repositoryPath: string): boolean
+  projectName: string | null
+  isInProject?(repositoryPath: string): boolean
   fileManagerName: string | null
   editorName?: string | null
   canOpenTerminal: boolean
@@ -79,15 +79,15 @@ const ACTION_LABEL = {
   attach: 'Attach to this session',
   detach: 'Detach from this session',
   'track-with-git': 'Track with Git',
-} satisfies Record<Exclude<EnvironmentFolderAction, 'open-in-file-manager' | 'open-in-editor' | 'add-to-codebase'>, string>
+} satisfies Record<Exclude<EnvironmentFolderAction, 'open-in-file-manager' | 'open-in-editor' | 'add-to-project'>, string>
 
-function actionItems(folderKey: string, actions: readonly EnvironmentFolderAction[], input: Pick<EnvironmentMenuInput, 'fileManagerName' | 'editorName' | 'codebaseName'>): EnvironmentMenuItem[] {
+function actionItems(folderKey: string, actions: readonly EnvironmentFolderAction[], input: Pick<EnvironmentMenuInput, 'fileManagerName' | 'editorName' | 'projectName'>): EnvironmentMenuItem[] {
   const items: EnvironmentMenuItem[] = []
   for (const action of actions) {
     const label =
       action === 'open-in-file-manager' ? (input.fileManagerName ? `Open in ${input.fileManagerName}` : null)
       : action === 'open-in-editor' ? (input.editorName ? `Open in ${input.editorName}` : null)
-      : action === 'add-to-codebase' ? (input.codebaseName ? `Add to ${input.codebaseName}` : null)
+      : action === 'add-to-project' ? (input.projectName ? `Add to ${input.projectName}` : null)
       : ACTION_LABEL[action]
     if (label) items.push({ kind: 'action', key: `${action}:${folderKey}`, action, label })
   }
@@ -99,7 +99,7 @@ function sessionFolderActions(folder: SessionFolder, input: EnvironmentMenuInput
   if (input.canOpenTerminal) actions.push('open-terminal')
   if (!folder.granted) actions.push('attach')
   if (folder.granted && (folder.source === 'attached' || folder.source === 'created')) actions.push('detach')
-  if (folder.source !== 'codebase' && !input.isInCodebase?.(folder.repositoryPath)) actions.push('add-to-codebase')
+  if (folder.source !== 'codebase' && !input.isInProject?.(folder.repositoryPath)) actions.push('add-to-project')
   if (folder.state === 'plain') actions.push('track-with-git')
   return actions
 }
@@ -146,7 +146,7 @@ function sessionFolderSection(folder: SessionFolder, input: EnvironmentMenuInput
   }
 }
 
-const MEMBER_STATE_NOTE = { git: null, plain: 'No repository', missing: 'Missing' } satisfies Record<CodebaseMemberState, string | null>
+const MEMBER_STATE_NOTE = { git: null, plain: 'No repository', missing: 'Missing' } satisfies Record<MemberFolderState, string | null>
 
 function otherHostSections(host: OtherHostFolders): EnvironmentMenuSection[] {
   return host.roots.map((root, index): EnvironmentMenuSection => {
@@ -180,7 +180,7 @@ export function environmentMenu(input: EnvironmentMenuInput): EnvironmentMenu {
 export interface OtherHostRoot {
   path: string
   name: string
-  state: CodebaseMemberState | null
+  state: MemberFolderState | null
 }
 
 export interface OtherHostFolders {
@@ -188,16 +188,16 @@ export interface OtherHostFolders {
   serverId: string | null
   label: string
   isLocal: boolean
-  presence: CodebaseHostPresence
+  presence: ProjectHostPresence
   presenceNote: string | null
   roots: OtherHostRoot[]
   sessions: ChildSessionRow[]
 }
 
-const PRESENCE_NOTE = { ready: null, away: 'Offline', unknown: 'Not connected' } satisfies Record<CodebaseHostPresence, string | null>
+const PRESENCE_NOTE = { ready: null, away: 'Offline', unknown: 'Not connected' } satisfies Record<ProjectHostPresence, string | null>
 
 export function otherHostFolders(
-  groups: readonly CodebaseHostMembers[],
+  groups: readonly ProjectHostFolders[],
   runServerId: string,
   childRows: readonly TreeAgentRow[],
   runnerOf: (hostId: string) => string,

@@ -30,6 +30,15 @@ export async function searchSkills(query: string): Promise<RemoteSkill[]> {
   return MOCK_SKILLS.filter((s) => s.name.includes(q) || s.repo.includes(q))
 }
 
+export async function popularSkills(): Promise<RemoteSkill[]> {
+  return MOCK_SKILLS
+}
+
+export async function previewSkill(id: string): Promise<import('@solus/contracts/skill-types').SkillPreviewResult> {
+  const name = id.slice(id.lastIndexOf('@') + 1)
+  return { ok: true, preview: { markdown: `# ${name}\n\nThe ${name} skill.`, compatibility: null, baseUrl: 'https://github.com/mock-org/agent-skills/blob/HEAD/' } }
+}
+
 const installedIds = new Set<string>()
 
 export async function installSkill(id: string, agents: AgentId[]): Promise<SkillInstallResult> {
@@ -45,6 +54,11 @@ export async function listInstalledSkills(): Promise<import('@solus/contracts/sk
   return { ok: true, skills: MOCK_SKILLS.filter((skill) => installedIds.has(skill.id)).map((skill) => ({
     name: skill.name, path: `/test/skills/${skill.name}`, source: skill.repo, agents: ['Claude Code', 'Codex'],
   })) }
+}
+
+export async function readInstalledSkill(path: string): Promise<import('@solus/contracts/skill-types').SkillPreviewResult> {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  return { ok: true, preview: { markdown: `# ${name}\n\nThe ${name} skill.`, compatibility: null, baseUrl: null } }
 }
 
 export async function removeSkill(name: string): Promise<import('@solus/contracts/skill-types').SkillRemoveResult> {

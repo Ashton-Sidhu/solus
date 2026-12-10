@@ -1,6 +1,6 @@
-# Pull requests in a codebase
+# Pull requests in a project
 
-In **Pull requests**, open **Filters → Project** and select a codebase.
+In **Pull requests**, open **Filters → Project** and select a project.
 The list uses the repositories in its member folders, including repositories
 inside a container. It lists a repository once when more than one connected
 host or folder has a checkout. Repositories on different Git servers remain
@@ -30,6 +30,29 @@ format or ask Solus to leave the description empty. When the repository has
 a template on the base branch and **Follow pull-request templates** is on,
 Solus uses the template. If the writer cannot submit a draft, Solus uses the
 template or a summary of changed files.
+
+## View images and videos
+
+In pull requests and issues, select an image in a description or comment to
+open it in a viewer. Use the Left and Right arrow keys to see the other images
+in the same description or comment. Select the image to see its actual size.
+The controls are in a bar below the image. To close the viewer, press Escape or
+click beside the image. With the keyboard, move focus to the image and press
+Enter. An image inside a link opens the link. On mobile, tap the image.
+
+Select a video to play it in the viewer. Solus shows a video for a `<video>` tag
+and for a link to a video file or a GitHub upload that is alone on its line, in
+a table cell, or in a list item. Audio files, PDFs, and links to video sites
+such as YouTube stay links, as on GitHub.
+
+On desktop and web, text that you can edit, such as an issue description, opens
+in the document editor. One click there selects the image. To open the viewer,
+double-click the image, or use the **Expand image** button on it. To play a
+video from its link, select the link, then select **Play video**.
+
+When you edit text with images, Solus keeps each image in its place, such as a
+table cell or a line of text, with its size and link. Other HTML around an
+image, such as `<p align="center">`, is not kept.
 
 ## Merge, comment, and start an agent
 

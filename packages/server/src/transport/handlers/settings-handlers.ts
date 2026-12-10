@@ -49,9 +49,12 @@ export function registerSettingsHandlers(
       throw new Error('Enter the https address of your own proxy or tunnel. A name of this machine, such as localhost or an IP address, is not one.')
     }
     const snapshot = Object.keys(patch).length ? setHostConfig(patch) : getHostConfig()
-    deps.onHostConfigChanged(snapshot)
-    if (patch.otel) await configureOtel(snapshot.config.otel, hostPolicies().hostSetting('otel') !== null)
-    return snapshot
+    try {
+      if (patch.otel) await configureOtel(snapshot.config.otel, hostPolicies().hostSetting('otel') !== null)
+    } finally {
+      deps.onHostConfigChanged(getHostConfig())
+    }
+    return getHostConfig()
   })
 
   const textGenerationSnapshot = async (): Promise<TextGenerationSettingsSnapshot> => {

@@ -37,7 +37,7 @@
 </script>
 
 {#if sourceId}
-  <Button variant="ghost" size="sm" class="text-workspace-chrome aria-disabled:opacity-50"
+  <Button variant="ghost" size="lg" class="text-workspace-chrome aria-disabled:opacity-50"
     aria-label="Add to chat" aria-disabled={!src || pending !== null} aria-busy={pending !== null} onclick={attach}>
     <Paperclip />
     <span class="@max-[40rem]:hidden">{pending ? "Adding…" : "Add to chat"}</span>

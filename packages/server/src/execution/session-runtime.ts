@@ -47,7 +47,7 @@ import { SessionStatuses } from './sessions/session-statuses'
 import { ProviderEvents } from './sessions/provider-events'
 import { InputRequests } from './sessions/input-requests'
 import { RunLauncher } from './sessions/run-launcher'
-import type { CodebaseCopyRun, RepositoryRun } from './sessions/dispatch-repository'
+import type { ProjectCopyRun, RepositoryRun } from './sessions/dispatch-repository'
 import { SessionWatchers } from './sessions/session-watchers'
 import { SessionHistory } from './sessions/session-history'
 import { ProviderHandoffs } from './sessions/provider-handoffs'
@@ -109,7 +109,7 @@ export interface SessionRunRequest {
   actor?: Actor
   repository?: RepositoryRun
   deviceId?: string
-  codebaseCopy?: CodebaseCopyRun
+  projectCopy?: ProjectCopyRun
 }
 
 interface SessionRuntimeOptions {

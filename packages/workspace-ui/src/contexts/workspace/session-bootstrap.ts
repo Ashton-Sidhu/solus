@@ -15,7 +15,9 @@ import type { WorkspaceContext } from './workspace.context.svelte'
 import { readSessionMeta } from '@solus/client-core/session-meta'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../hosts/hosts.svelte'
-import { GONE_MACHINE_READ_ONLY_REASON, LOCAL_HOST_OFF_READ_ONLY_REASON, RUNNER_NOT_HERE_READ_ONLY_REASON, knownHostsAreAuthoritative } from './machine-references'
+import { sessionListStore } from './session-list.store.svelte'
+import { isSolusApiId } from '@solus/contracts/uplink'
+import { CLOUD_COPY_READ_ONLY_REASON, GONE_MACHINE_READ_ONLY_REASON, LOCAL_HOST_OFF_READ_ONLY_REASON, RUNNER_NOT_HERE_READ_ONLY_REASON, knownHostsAreAuthoritative } from './machine-references'
 import { z } from 'zod'
 import { checkoutGit, checkoutPlace, folderLocation, homeHost, runDirectoryName, isNewChat, remapHosts, runHost, savedLocation } from './run-location'
 
@@ -339,9 +341,9 @@ function startRestoredMetadataReads(
 
 export function hydrateTabOnGoneMachine(session: Session): boolean {
   const isTurnedOff = serverConnections.isLocalHostOff(runHost(session.run))
+  session.loadingHistory = false
   if (!isTurnedOff && !knownHostsAreAuthoritative()) return false
   session.readOnlyReason = isTurnedOff ? LOCAL_HOST_OFF_READ_ONLY_REASON : GONE_MACHINE_READ_ONLY_REASON
-  session.loadingHistory = false
   return true
 }
 
@@ -356,8 +358,14 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   if (!tab || !session || session.forked || snapTab.pendingFork) return true
   if (serverConnections.presenceOf(runHost(session.run)) === 'gone') return hydrateTabOnGoneMachine(session)
   if (snapTab.runnerNotHere) {
-    session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
     session.loadingHistory = false
+    if (!isSolusApiId(runHost(session.run))) {
+      session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
+      return true
+    }
+    session.readOnlyReason = CLOUD_COPY_READ_ONLY_REASON
+    const machineId = sessionListStore.cloud.machineFor(session.id)
+    if (machineId && serverConnections.readinessFor(machineId).readiness === 'ready') ctx.runHosts.continueCloudCopy(snapTab.tabId, machineId)
     return true
   }
 

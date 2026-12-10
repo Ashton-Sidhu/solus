@@ -104,14 +104,14 @@ export function SolusSessionSettings() {
           setting="workerModel"
           title="Default worker model"
           offLabel="Caller's model"
-          footer="Used when a parent starts a child session without a provider or model."
+          footer="For child sessions started without a provider or model."
           current={settings.workerModel}
         />
         <WorkerModelSetting
           setting="fallbackModel"
           title="Fallback model"
           offLabel="No fallback"
-          footer="New sessions that an agent starts with no model use it while the default provider is out of usage."
+          footer="Replaces the default for agent-started sessions when its provider is out of usage."
           current={settings.fallbackModel}
         />
         <InstructionSettings />

@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { LoaderCircle, Plus } from "@lucide/svelte";
-  import { SearchField } from "../ui/search-field";
+  import { tick, untrack } from "svelte";
+  import { Plus, RefreshCw } from "@lucide/svelte";
   import { getWorkspaceContext, hosts } from "../../contexts";
   import { Button } from "../ui/button";
-  import SettingsSection from "./SettingsSection.svelte";
-  import SettingsRow from "./SettingsRow.svelte";
+  import InstalledSkills from "./installed-skills/InstalledSkills.svelte";
   import SettingsHostUnsupported from "./SettingsHostUnsupported.svelte";
-  import ShowMoreRow from "./ShowMoreRow.svelte";
   import SkillAddFlow from "./skill-add/SkillAddFlow.svelte";
   import { skillAddFlowForHost } from "./skill-add/skill-add-flow.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -15,7 +12,7 @@
   import type { RemoteSkill } from "@solus/contracts/types";
   import { supportsSettingsSurface } from "@solus/client-core/host-capabilities";
   import { skillsForHost } from "./skills.store.svelte";
-  import { LIST_PAGE_SIZE, pageOf } from "./lib/list-page";
+  import { skillsPageRequest } from "./lib/skills-page-request.svelte";
   import { toasts } from "../../lib/toasts";
   import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
 
@@ -29,24 +26,15 @@
   const canInstall = $derived(capabilities?.skillsInstall === true);
   const canManage = $derived(capabilities?.skillsManage === true);
   const canReadSources = $derived(capabilities?.skillsFromSource === true);
+  const canPreview = $derived(capabilities?.skillsPreview === true);
   // svelte-ignore state_referenced_locally
   let isAdding = $state(skillAddFlowForHost(serverId).installing);
   let addFlowEl = $state<{ focus(): void } | null>(null);
-  let filter = $state("");
-  let showAllInstalledSkills = $state(false);
-  let filterEl = $state<HTMLInputElement | null>(null);
-  let confirmRemove = $state<string | null>(null);
-  const matchingSkills = $derived(inventory.matching(filter));
-  const installedExpanded = $derived(showAllInstalledSkills && matchingSkills.length > LIST_PAGE_SIZE);
-  const installedPage = $derived(pageOf(matchingSkills, installedExpanded));
   const audience = $derived(inventory.scope === "member" ? `your agents on ${hostLabel}` : `every agent and project on ${hostLabel}`);
-  const installedLabel = $derived(inventory.loaded && inventory.skills.length > 0 ? `Installed skills · ${inventory.skills.length}` : "Installed skills");
 
   $effect(() => {
     const targetApi = api;
     const targetInventory = inventory;
-    confirmRemove = null;
-    setFilter("");
     if (canManage) void targetInventory.load(targetApi);
   });
   $effect(() => {
@@ -58,12 +46,13 @@
       if (changedServerId === targetServerId && readiness === "ready") void targetInventory.load(targetApi);
     });
   });
-  onMount(() => { filterEl?.focus(); });
-
-  function setFilter(value: string) {
-    filter = value;
-    showAllInstalledSkills = false;
-  }
+  $effect(() => {
+    if (!skillsPageRequest.isAddAsked || capabilities === undefined) return;
+    untrack(() => {
+      skillsPageRequest.isAddAsked = false;
+      if (canInstall) void openAdd();
+    });
+  });
 
   async function openAdd() {
     isAdding = true;
@@ -71,11 +60,9 @@
     addFlowEl?.focus();
   }
 
-  async function closeAdd() {
+  function closeAdd() {
     isAdding = false;
     if (!flow.installing) flow.reset();
-    await tick();
-    filterEl?.focus();
   }
 
   function refreshCommands(targetServerId: string) {
@@ -94,16 +81,14 @@
     return error;
   }
 
-  async function remove(name: string) {
+  async function remove(name: string): Promise<boolean> {
     const targetServerId = serverId;
-    if (await inventory.remove(api, name)) {
-      toasts.success(`${name} removed globally`);
-      refreshCommands(targetServerId);
-      if (targetServerId === serverId) { confirmRemove = null; filterEl?.focus(); }
-    }
+    if (!await inventory.remove(api, name)) return false;
+    toasts.success(`${name} removed globally`);
+    refreshCommands(targetServerId);
+    return true;
   }
 </script>
-
 
 {#if capabilities === undefined}
   <p class="py-8 text-center text-workspace-chrome text-muted-foreground" role="status">Checking skill support…</p>
@@ -112,70 +97,33 @@
 {:else}
 
   {#if isAdding}
-    <SkillAddFlow bind:this={addFlowEl} {flow} {serverId} {api} {canReadSources} verb="Install" audience={hostLabel}
+    <SkillAddFlow bind:this={addFlowEl} {flow} {serverId} {api} {hostLabel} {canReadSources} {canPreview} verb="Install" audience={hostLabel}
       description="From skills.sh, a GitHub repository, or a website. Installs for {audience}."
       tokenAllowed isPresent={(skill) => inventory.isInstalled(skill)} present={inventory.skills} installOne={installOne}
       installProgress={inventory.installProgress} doneNote="New sessions on {hostLabel} can use them now."
       oninstalled={() => refreshCommands(serverId)} onclose={closeAdd} />
   {:else}
-    <SettingsSection label={installedLabel} description="Available to {audience}.">
-      {#snippet action()}
-        <div class="flex items-center gap-1">
-          {#if canManage}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => inventory.load(api)} disabled={inventory.loading || inventory.busy !== null}>Refresh</Button>{/if}
-          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={openAdd} disabled={!canInstall}><Plus size={14} />Add skill</Button>
+    <section class="flex flex-col gap-3" aria-labelledby="installed-skills-label-{serverId}">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="installed-skills-label-{serverId}" class="flex items-baseline gap-2 text-workspace-chrome font-medium text-foreground">
+          Installed
+          {#if inventory.skills.length > 0}<span class="font-normal text-muted-foreground tabular-nums">{inventory.skills.length}</span>{/if}
+        </h2>
+        <div class="flex shrink-0 items-center gap-1">
+          {#if canManage}
+            <Button variant="ghost" size="icon" class="text-muted-foreground pointer-coarse:tap-area" onclick={() => inventory.load(api)}
+              disabled={inventory.loading || inventory.busy !== null} aria-label="Refresh installed skills" title="Refresh">
+              <RefreshCw size={14} class={inventory.loading ? "animate-spin motion-reduce:animate-none" : ""} />
+            </Button>
+          {/if}
+          <Button variant="outline" class="pointer-coarse:min-h-11" onclick={openAdd} disabled={!canInstall}><Plus size={14} />Add skill</Button>
         </div>
-      {/snippet}
-      {#if !canManage}
-        <p class="p-4 text-workspace-chrome text-muted-foreground">Update Solus on {hostLabel} to manage installed skills.</p>
+      </div>
+      {#if canManage}
+        <InstalledSkills {inventory} {api} {hostLabel} canRead={canPreview} onremove={remove} />
       {:else}
-        {#if inventory.skills.length > 0}
-          <div class="flex items-center">
-            <SearchField bind:ref={filterEl} bind:value={() => filter, setFilter} placeholder="Filter installed skills…"
-              class="min-h-11 rounded-none border-0 px-4 py-2.5 text-workspace-chrome focus-within:border-0 [&_input]:text-workspace-chrome" />
-          </div>
-        {/if}
-        {#if inventory.error}
-          <div class="flex flex-wrap items-center justify-between gap-3 p-4">
-            <p role="alert" class="text-workspace-chrome text-(--solus-status-error)">{inventory.error}</p>
-            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => inventory.load(api)} disabled={inventory.loading}>Retry</Button>
-          </div>
-        {/if}
-        {#if inventory.loading && !inventory.loaded}
-          <p role="status" class="flex items-center justify-center gap-2 p-8 text-workspace-chrome text-muted-foreground"><LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />Loading installed skills…</p>
-        {/if}
-        {#if inventory.loaded && !inventory.error && matchingSkills.length === 0}
-          <p class="p-8 text-center text-workspace-chrome text-muted-foreground">{filter.trim() ? `No installed skills match “${filter.trim()}”.` : "No skills installed yet. Use Add skill to install one from skills.sh, GitHub, or a website."}</p>
-        {/if}
-        {#each installedPage.rows as skill (skill.path)}
-          <SettingsRow label={skill.name} description={skill.source ?? "Local"} testId="global-skill-row" bodyVisible={confirmRemove === skill.path || inventory.errors.has(skill.name)}>
-            {#snippet control()}
-              <div class="flex items-center gap-3">
-                <div class="flex items-center gap-1 @max-[36rem]/pane:hidden" aria-label="Agents: {skill.agents.join(', ')}">
-                  {#each skill.agents as agent (agent)}
-                    <span class="whitespace-nowrap rounded-md border border-border px-1.5 py-px text-[0.8em] leading-[1.6] text-muted-foreground">{agent}</span>
-                  {/each}
-                </div>
-                <Button variant="ghost" size="sm" class="text-muted-foreground hover:text-destructive pointer-coarse:min-h-11" onclick={() => { confirmRemove = skill.path; }} disabled={inventory.busy !== null || !!inventory.error || inventory.loading} aria-label="Remove {skill.name}">Remove</Button>
-              </div>
-            {/snippet}
-            {#snippet body()}
-              <div class="flex flex-col gap-3">
-                <p class="break-all text-[0.875em] text-muted-foreground">{skill.path}</p>
-                {#if confirmRemove === skill.path}
-                  <p class="text-pretty text-workspace-chrome">Remove {skill.name} from all agents and projects on {hostLabel}? Local skill files may be deleted.</p>
-                  <div class="flex flex-wrap gap-2">
-                    <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={() => { confirmRemove = null; }} disabled={inventory.busy !== null}>Cancel</Button>
-                    <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" onclick={() => remove(skill.name)} disabled={inventory.busy !== null}>{inventory.busy === skill.name ? "Removing…" : "Remove skill"}</Button>
-                  </div>
-                {/if}
-                {#if inventory.errors.get(skill.name)}<p role="alert" class="break-words text-workspace-chrome text-(--solus-status-error)">{inventory.errors.get(skill.name)}</p>{/if}
-              </div>
-            {/snippet}
-          </SettingsRow>
-        {/each}
-        <ShowMoreRow hiddenCount={installedPage.hiddenCount} expanded={installedExpanded} noun="skills"
-          onToggle={() => { showAllInstalledSkills = !installedExpanded; }} />
+        <p class="text-workspace-chrome text-muted-foreground">Update Solus on {hostLabel} to manage installed skills.</p>
       {/if}
-    </SettingsSection>
+    </section>
   {/if}
 {/if}

@@ -4,7 +4,7 @@ import { HOST_ACTOR, type AgentVia } from '../../admission/actor'
 import { getIndexedSession } from '../../db/session-indexer'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { toolCallActor } from '../../admission/workspace-tool-authority'
-import { codebasesFor } from '../../data/codebases/codebases'
+import { projectsFor } from '../../data/projects/projects'
 import { workingTaskOfSession } from '../../data/tasks/task-sessions'
 import { codeHostFor, pullRequestForHead, pushHeadFor } from '../../prs/code-host'
 import { lastTurnEnding } from './exchange-reports'
@@ -36,9 +36,9 @@ export function orchestrateSessions(sessionRuntime: SessionRuntime): SessionOrch
     cancelQueuedPrompt: (sessionId, queueId) => sessionRuntime.scheduler.cancelQueued(sessionId, queueId),
     turnEnding: (provider, sessionId, projectScope) => lastTurnEnding((limit) => sessionRuntime.history.loadSession(provider, sessionId, projectScope, limit)),
     turnOrganization: (sessionId) => sessionRuntime.turnOrganization(sessionId),
-    codebase: (codebaseId, senderSessionId) => {
+    project: (projectId, senderSessionId) => {
       const actor = (senderSessionId ? sessionRuntime.actorOfSession(senderSessionId) : undefined) ?? HOST_ACTOR
-      return codebasesFor(actor).get(codebaseId)
+      return projectsFor(actor).get(projectId)
     },
     taskIdFor: async (sessionId) => (await workingTaskOfSession(ANY_ORGANIZATION, sessionId))?.issueId,
     emit: (sessionId, event) => {

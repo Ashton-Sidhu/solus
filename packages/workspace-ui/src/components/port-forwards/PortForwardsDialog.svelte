@@ -25,7 +25,7 @@
   const remoteHosts = $derived(serversStore.servers.filter((host) => !host.local));
   const eligibleHosts = $derived(remoteHosts.filter((host) =>
     host.readiness === 'ready' && hosts.get(host.id).me.may('host.admin') &&
-    hostSettingsStore.states.get(host.id)?.previewTunnelEnabled !== false
+    hostSettingsStore.configFor(host.id)?.previewTunnelEnabled !== false
   ));
   const selectedHostId = $derived(hostId || eligibleHosts.find((host) => host.id === preferredHostId)?.id || eligibleHosts[0]?.id || '');
   const canStart = $derived(eligibleHosts.some((host) => host.id === selectedHostId));

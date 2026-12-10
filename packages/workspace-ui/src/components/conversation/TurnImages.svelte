@@ -3,7 +3,7 @@
   import type { Message } from "@solus/contracts/types";
   import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
   import * as Carousel from "../ui/carousel";
-  import MarkdownImage from "./MarkdownImage.svelte";
+  import Media from "../media/Media.svelte";
   import { getMarkdownImageContext } from "./lib/markdown-image";
   import { messageImages } from "./lib/turn-images";
   import { requestFilePreview } from "../../lib/filePreview";
@@ -36,7 +36,7 @@
     onclick={() => open(tile.href)}
   >
     <div class="h-14 overflow-hidden rounded-sm [&_img]:h-full [&_img]:w-full [&_img]:object-contain">
-      <MarkdownImage href={tile.href} text={tile.label} />
+      <Media href={tile.href} text={tile.label} />
     </div>
     <span class="mt-1.5 block truncate text-chrome-dense" title={tile.label}>{tile.label}</span>
     <span class="block text-chrome-dense text-muted-foreground">{tile.format}</span>

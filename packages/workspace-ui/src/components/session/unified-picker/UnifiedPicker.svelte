@@ -16,12 +16,12 @@
     getWorkspaceContext,
     hosts,
     CHATS_GROUP_KEY,
-    projectsStore,
+    foldersStore,
     runtime,
     serversStore,
   } from "../../../contexts";
   import type { SidebarSessionChild } from "../../../contexts/workspace/session-sidebar.store.svelte";
-  import { groupKeyFor } from "../../../contexts/projects/projects.store.svelte";
+  import { groupKeyFor } from "../../../contexts/projects/folders.store.svelte";
   import { blurActiveTextInputOnMobile, requestInputFocus } from "../../../lib/inputFocus";
   import { comboHint } from "../../../lib/keybindings/manifest";
   import { useKeybinding, useScope } from "../../../lib/keybindings/use-keybinding.svelte";
@@ -168,7 +168,7 @@
           {
             keyOf: (work) => {
               const serverId = session.worksStore.hostFor(work.id);
-              return serverId && work.cwd ? projectsStore.projectKeyFor(serverId, work.cwd) : work.cwd;
+              return serverId && work.cwd ? foldersStore.projectKeyFor(serverId, work.cwd) : work.cwd;
             },
             optionsFor: (projectKeys) => session.projectOptionsFor(projectKeys),
           },
@@ -188,7 +188,7 @@
             automationProjectKey(
               automation.action.cwd,
               session.automationsStore.hostFor(automation.id),
-              (serverId, path) => projectsStore.projectKeyFor(serverId, path),
+              (serverId, path) => foldersStore.projectKeyFor(serverId, path),
             ),
           scopeProjectKey,
         ),

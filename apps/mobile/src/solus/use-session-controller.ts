@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
-import type { SessionFolder } from "@solus/contracts/codebases";
+import type { SessionFolder } from "@solus/contracts/projects";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus } from "./runtime";
 import { composerOtherFolders } from "./composer-folders";
@@ -46,13 +46,13 @@ export function useSearchFolders(params: {
       : noSessionDetail,
   );
   const meta = useSyncExternalStore(store?.meta.subscribe ?? noStore, () => store?.metaSnapshotOf() ?? null);
-  return useListened(solus.codebases.changes, () => {
+  return useListened(solus.projects.changes, () => {
     if (!meta) return "";
-    const codebaseId = params.isDraft ? meta.run.codebaseId : null;
+    const solusProjectId = params.isDraft ? meta.run.projectId : null;
     return composerOtherFolders({
       isDraft: params.isDraft,
       sessionFolders: meta.sessionFolders,
-      draftCodebase: codebaseId ? solus.codebases.membersOf(codebaseId) : [],
+      draftProject: solusProjectId ? solus.projects.membersOf(solusProjectId) : [],
       hostId: params.environmentId,
     }).join("\0");
   });

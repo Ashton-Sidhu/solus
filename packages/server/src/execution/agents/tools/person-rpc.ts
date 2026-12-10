@@ -4,8 +4,8 @@ import type { AgentToolContext, AgentToolResult } from './agent-tool'
 import { projectToolHost, type ProjectToolCaller } from './project-tools'
 
 export type PersonRpcMethod =
-  | 'listProjects' | 'projectConfigLoad' | 'projectConfigSave' | 'untrackProject'
-  | 'codebaseList' | 'codebaseSave' | 'codebaseMembers' | 'codebaseScanFolder'
+  | 'listFolders' | 'projectConfigLoad' | 'projectConfigSave' | 'untrackProject'
+  | 'projectList' | 'projectSave' | 'projectMemberFolders' | 'projectScanFolder'
   | 'sharedProjectDirectory' | 'sharedProjectCreate' | 'sharedProjectUpdate' | 'sharedProjectDelete' | 'projectSetUp'
   | 'personalSettingsGet'
   | 'shareGet' | 'shareSet' | 'shareSetLink' | 'shareLinkOrigin'

@@ -2,7 +2,7 @@
   import { Check as CheckIcon, Plus as PlusIcon, X as XIcon } from "@lucide/svelte";
   import { untrack, type Snippet } from "svelte";
   import { issueSourceProvider } from "@solus/contracts/task-sources";
-  import { getSettingsContext, projectsStore, serversStore, taskHostId, issueSourcesStore } from "../../../contexts";
+  import { getSettingsContext, foldersStore, serversStore, taskHostId, issueSourcesStore } from "../../../contexts";
   import { Button } from "../../ui/button";
   import { SourceLogo } from "../../ui/list-page";
   import TaskSourceAdd from "./TaskSourceAdd.svelte";
@@ -29,7 +29,7 @@
   const projectRows = $derived.by(() => {
     if (!hostId) return [];
     const identities = serversStore.projectIdentitiesFor(hostId);
-    const projects = projectsStore.projectsFor(hostId).map((project) => ({
+    const projects = foldersStore.projectsFor(hostId).map((project) => ({
       repositoryKey: project.repositoryKey,
       lastUsedAt: project.lastUsedAt,
       originKey: identities.find((identity) => identity.path === project.path)?.repoKey ?? null,
@@ -38,7 +38,7 @@
   });
   const notAddedProjects = $derived(projectRows.filter((row) => !row.isAdded));
   const isReadingProjects = $derived(
-    !!hostId && !projectsStore.projectsLoadedFor(hostId) && projectsStore.projectsFor(hostId).length === 0,
+    !!hostId && !foldersStore.projectsLoadedFor(hostId) && foldersStore.projectsFor(hostId).length === 0,
   );
   const otherAdded = $derived(
     sourceStripRows(config, issueSourcesStore.sources).filter(

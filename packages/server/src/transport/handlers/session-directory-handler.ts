@@ -13,13 +13,17 @@ export function sessionApiClient(server: SolusServer, caller: CallerCtx): SolusA
   })
 }
 
-export async function readSessionRowFacts(server: SolusServer, caller: CallerCtx) {
-  const [pins, attention, automations] = await Promise.all([
+export async function readSessionMarks(server: SolusServer, caller: CallerCtx) {
+  const [pins, attention] = await Promise.all([
     server.handle('pinnedSessionsList', [], caller),
     server.handle('listAttention', [], caller).catch(() => []),
-    server.handle('automationList', [], caller).then(rows => rows.map(({ id, name }) => ({ id, name }))).catch(() => []),
   ])
-  return { pins, attention, automations }
+  return { pins, attention }
+}
+
+export async function readAutomationNames(server: SolusServer, caller: CallerCtx) {
+  const automations = await server.handle('automationList', [], caller).catch(() => [])
+  return automations.map(({ id, name }) => ({ id, name }))
 }
 
 export async function listSessionRows(client: SolusApiClient, query: Omit<Partial<WorkspaceSessionQuery>, 'includeProviderHistory'>, onEntityTag?: (tag: string) => void) {
@@ -51,11 +55,12 @@ export function registerSessionDirectoryHandler(server: SolusServer, prewarm: Pi
     const client = sessionApiClient(server, caller)
     try {
       let revision: string | undefined
-      const [page, projects, codebases, { pins, attention, automations }] = await Promise.all([
+      const [page, folders, projects, { pins, attention }, automations] = await Promise.all([
         listSessionRows(client, { includeWorktrees: 'true', order: 'activity', limit: 32 }, tag => { revision = tag }),
-        server.handle('listProjects', [], caller),
-        server.handle('codebaseList', [{ includeDeleted: true }], caller).catch(() => null),
-        readSessionRowFacts(server, caller),
+        server.handle('listFolders', [], caller),
+        server.handle('projectList', [{ includeDeleted: true }], caller).catch(() => null),
+        readSessionMarks(server, caller),
+        readAutomationNames(server, caller),
       ])
       const records = page.items.map(sessionRecord)
       void prewarm.warm(selectPrewarmSessionIds(records.map(row => ({
@@ -66,7 +71,7 @@ export function registerSessionDirectoryHandler(server: SolusServer, prewarm: Pi
       return {
         records, pinnedRecords, nextCursor: page.nextCursor, indexing: page.indexing,
         revision: page.nextCursor === null ? revision : undefined,
-        projects, codebases, pins, attention, automations,
+        folders, projects, pins, attention, automations,
       }
     } catch (error) {
       if (!(error instanceof WorkspaceRequestError)) throw error

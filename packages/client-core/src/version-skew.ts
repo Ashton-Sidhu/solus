@@ -24,6 +24,7 @@ const FEATURE_WORDING = {
   skillsInstall: 'skills',
   skillsSearch: 'skills',
   skillsFromSource: 'skills from GitHub and websites',
+  skillsPreview: 'reading skills',
   skillsManage: 'global skill management',
   voiceModel: 'voice',
   hostLoad: 'machine load warnings',

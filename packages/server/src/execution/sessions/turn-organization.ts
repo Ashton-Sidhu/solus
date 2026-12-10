@@ -38,6 +38,7 @@ export interface TurnOrganizationDeps {
 export interface TurnAdmissionContext {
   session: Pick<SessionCtx, 'sessionId' | 'agentSessionId' | 'forked' | 'organizationId' | 'workingDirectory'> & { provider?: AgentId | null }
   parentSessionId?: string
+  isContinued?: boolean
 }
 
 export async function admitTurnOrganization(ctx: TurnAdmissionContext, actor: Actor, deps: TurnOrganizationDeps): Promise<string> {
@@ -84,7 +85,7 @@ async function admitOnCloudMachine(ctx: TurnAdmissionContext, principal: Princip
   if (admitted?.admittedAt !== null && admitted?.admittedAt !== undefined) return { organizationId: admitted.organizationId, decided: false }
   const organizationId = forked && record ? record.organizationId : await sessionOrganization(ctx, principal, deps)
   if (!organizationId || organizationId !== cloudOrganizationId()) throw cloudMachineRefusal(ctx, principal)
-  const isPrivate = isChat(ctx.session.workingDirectory)
+  const isPrivate = ctx.isContinued === true || isChat(ctx.session.workingDirectory)
   const provider = ctx.session.provider
   const firstFacts: AdmittedRecord | undefined = provider
     ? { provider, projectPath: encodePathAsFolder(ctx.session.workingDirectory), cwd: ctx.session.workingDirectory || null, privateToOwner: isPrivate }

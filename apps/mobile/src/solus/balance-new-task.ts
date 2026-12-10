@@ -12,12 +12,12 @@ export function newTaskCheckouts(environmentId: string, projectId: string) {
         .map(host => ({ environmentId: host.id, projectId })),
     ];
   }
-  const entries = solus.threads.projects();
-  const home = entries.find(entry => entry.hostId === environmentId && entry.project.path === projectId);
-  const repositoryKey = home?.project.repositoryKey;
+  const entries = solus.threads.folders();
+  const home = entries.find(entry => entry.hostId === environmentId && entry.folder.path === projectId);
+  const repositoryKey = home?.folder.repositoryKey;
   const matches = repositoryKey ? entries.filter(entry =>
-    entry.project.repositoryKey === repositoryKey && entry.hostId !== environmentId,
-  ).map(entry => ({ environmentId: entry.hostId, projectId: entry.project.path })) : [];
+    entry.folder.repositoryKey === repositoryKey && entry.hostId !== environmentId,
+  ).map(entry => ({ environmentId: entry.hostId, projectId: entry.folder.path })) : [];
   return [{ environmentId, projectId }, ...matches];
 }
 

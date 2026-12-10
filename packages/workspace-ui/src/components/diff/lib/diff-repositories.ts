@@ -1,4 +1,4 @@
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
 import type { DiffComment, DiffScope, RunConfig, TurnSnapshot } from '@solus/contracts/types'
 import { checkoutGit, workingPlace } from '../../../contexts/workspace/run-location'

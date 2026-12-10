@@ -28,7 +28,7 @@
   } = $props();
   const workspace = getWorkspaceContext();
   const host = $derived(hosts.get(hostId));
-  const forwardingEnabled = $derived(hostSettingsStore.states.get(host.id)?.previewTunnelEnabled !== false);
+  const forwardingEnabled = $derived(hostSettingsStore.configFor(host.id)?.previewTunnelEnabled !== false);
   let busy = $state<string | null>(null);
   let pendingAction = $state<string | null>(null);
   let copiedAction = $state<string | null>(null);

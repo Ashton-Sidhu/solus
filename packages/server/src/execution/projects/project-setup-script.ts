@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import type { ProjectSetUpResult } from '@solus/contracts/shared-projects'
 import { launchedProcess } from '../../cli-env'
-import { projectSetupOf } from '../../data/codebases/project-setup'
+import { projectSetupOf } from '../../data/projects/project-setup'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import { currentIdentity } from '../../connection-credentials/acting-scope'
@@ -22,12 +22,12 @@ export interface ProjectSetupScriptOptions {
   onOutput?: (text: string) => void
 }
 
-export function projectSetupScriptOf(codebase: Codebase | null | undefined): string {
-  return codebase ? projectSetupOf(codebase)?.setupScript.trim() ?? '' : ''
+export function projectSetupScriptOf(project: Project | null | undefined): string {
+  return project ? projectSetupOf(project)?.setupScript.trim() ?? '' : ''
 }
 
-export async function runProjectSetupScript(codebase: Codebase, folder: string, options: ProjectSetupScriptOptions = {}): Promise<ProjectSetupScriptResult> {
-  const script = projectSetupScriptOf(codebase)
+export async function runProjectSetupScript(project: Project, folder: string, options: ProjectSetupScriptOptions = {}): Promise<ProjectSetupScriptResult> {
+  const script = projectSetupScriptOf(project)
   if (!script) return { state: 'skipped', output: '' }
   const startedAt = Date.now()
   const cwd = resolve(resolveHomePath(folder))
@@ -37,7 +37,7 @@ export async function runProjectSetupScript(codebase: Codebase, folder: string, 
     options.onOutput?.(text)
   }
   const finish = (state: 'done' | 'warning', facts: { exitCode?: number | null; reason?: string }): ProjectSetupScriptResult => {
-    log.info('project_setup_script_finished', { codebaseId: codebase.id, cwd, state, ...facts, ms: Date.now() - startedAt })
+    log.info('project_setup_script_finished', { projectId: project.id, cwd, state, ...facts, ms: Date.now() - startedAt })
     return { state, output }
   }
   try {
@@ -45,7 +45,7 @@ export async function runProjectSetupScript(codebase: Codebase, folder: string, 
     const run = process.platform === 'win32'
       ? launchedProcess(launch, 'cmd.exe', ['/d', '/s', '/c', script])
       : launchedProcess(launch, launch.env.SHELL || '/bin/sh', ['-c', script])
-    log.info('project_setup_script_started', { codebaseId: codebase.id, cwd })
+    log.info('project_setup_script_started', { projectId: project.id, cwd })
     const ended = await new Promise<{ exitCode: number | null; reason?: string }>((settle) => {
       const child = spawn(run.file, run.args, { cwd, env: run.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
       let reason: string | undefined

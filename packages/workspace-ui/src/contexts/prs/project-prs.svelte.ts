@@ -318,6 +318,12 @@ export class ProjectPrs {
     for (const item of result.items.toReversed()) this.absorb(item)
   }
 
+  async loadChecks(numbers: readonly number[]): Promise<void> {
+    const snapshot = await this.api.prChecks(await this.repository(), [...numbers])
+    for (const { number, summary } of snapshot.checks) this.get(number).absorbChecks(summary)
+    for (const number of numbers) this.get(number).checksLoadFailed = snapshot.loadFailed
+  }
+
   async loadViewer(): Promise<Contracts.ProviderViewer> {
     const ctx = detached(this.ctx)
     return this.mirrors.viewer.read('viewer', false, () => this.api.providerViewer(ctx))

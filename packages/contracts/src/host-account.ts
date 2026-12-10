@@ -13,3 +13,14 @@ export type HostAccountState =
 export function hostAccountConnectionOf(state: HostAccountState): HostAccountConnection {
   return state.connection ?? (state.kind === 'signed-in' ? 'connected' : 'unasked')
 }
+
+export const HOST_ADDRESS_SHARING_ANSWERS = ['unasked', 'not-now', 'shared'] as const
+export type HostAddressSharingAnswer = typeof HOST_ADDRESS_SHARING_ANSWERS[number]
+
+export interface HostAddressSharing {
+  answer: HostAddressSharingAnswer
+  address: string | null
+  reach: 'internet' | 'tailnet' | null
+  isRegistered: boolean
+  error: string | null
+}

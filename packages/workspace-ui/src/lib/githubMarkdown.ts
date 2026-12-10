@@ -1,18 +1,18 @@
 import { videoMimeType } from "@solus/contracts/media-types";
 
-export interface MarkdownMediaLink {
-  href: string;
-  provider: string;
-}
-
 const GITHUB_MEDIA_HOSTS = new Set([
   "github.com",
   "githubusercontent.com",
   "objects.githubusercontent.com",
 ]);
 
-function mediaProvider(url: URL): string {
-  const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+function webUrl(href: string): URL | null {
+  const url = URL.parse(href);
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url : null;
+}
+
+export function mediaProvider(href: string): string {
+  const hostname = webUrl(href)?.hostname.toLowerCase().replace(/^www\./, "") ?? "";
   if (
     GITHUB_MEDIA_HOSTS.has(hostname) ||
     hostname.endsWith(".githubusercontent.com") ||
@@ -24,31 +24,17 @@ function mediaProvider(url: URL): string {
   return hostname;
 }
 
-function standaloneMediaHref(raw: string): string | null {
-  const paragraph = raw.trim();
-  if (/^https?:\/\/\S+$/i.test(paragraph)) return paragraph;
-
-  const image = paragraph.match(
-    /^!\[[^\]\r\n]*\]\(\s*(https?:\/\/\S+?)\s*\)$/i,
-  );
-  return image?.[1] ?? null;
+export function isVideoFileLink(href: string): boolean {
+  const url = webUrl(href);
+  return url !== null && videoMimeType({ name: url.pathname }) !== null;
 }
 
-export function standaloneMarkdownMediaLink(raw: string): MarkdownMediaLink | null {
-  const href = standaloneMediaHref(raw);
-  if (!href) return null;
-
-  try {
-    const url = new URL(href);
-    const isDirectVideo = videoMimeType({ name: url.pathname }) !== null;
-    const isGithubAttachment =
-      url.hostname.toLowerCase().replace(/^www\./, "") === "github.com" &&
-      url.pathname.startsWith("/user-attachments/assets/");
-    if (!isDirectVideo && !isGithubAttachment) return null;
-    return { href: url.href, provider: mediaProvider(url) };
-  } catch {
-    return null;
-  }
+export function isGithubAttachment(href: string): boolean {
+  const url = webUrl(href);
+  return (
+    url?.hostname.toLowerCase().replace(/^www\./, "") === "github.com" &&
+    url.pathname.startsWith("/user-attachments/assets/")
+  );
 }
 
 export function standaloneLocalVideoHref(raw: string): string | null {

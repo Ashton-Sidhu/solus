@@ -75,7 +75,7 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 export interface SessionController {
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
-  codebaseIdFor?(sessionId: string): Promise<string | null>
+  projectIdFor?(sessionId: string): Promise<string | null>
   reachRequestFor?(caller: ReachCaller): ReachRequest | null
   organizationApisFor?(caller: ReachCaller): OrganizationApi[]
   getSessionInfo(sessionId: string): Promise<SessionMeta | null>
@@ -433,7 +433,7 @@ export async function remoteAgentTargets(remote: RemoteHost): Promise<AgentTarge
 
 async function remoteProjects(remote: RemoteHost): Promise<{ name: string; path: string }[] | null> {
   try {
-    const projects = await remote.call('the project list', () => remote.api.listProjects())
+    const projects = await remote.call('the project list', () => remote.api.listFolders())
     return projects.map((project) => ({ name: project.folderName, path: project.path }))
   } catch (error) {
     log.warn('remote_projects_unavailable', { host: remote.label, error: error instanceof Error ? error.message : String(error) })

@@ -5,7 +5,7 @@ branches of §9 step 2 are merged on `solus/continue-sessions-across-hosts-3` (l
 `f0d79b2d5`); see "Integration notes" for what the merge changed and what is not
 verified yet.
 
-Related: `docs/plans/run-on-codebases.md`, `docs/plans/running-turn-open.md`,
+Related: `docs/plans/run-on-projects.md`, `docs/plans/running-turn-open.md`,
 `docs/plans/antigravity-provider.md`, `docs/plans/session-storage.md`,
 `docs/user/saving-sessions.md`. The portable sessions plans that the code cites
 were deleted in `9c9b9b632`; read them with
@@ -30,7 +30,7 @@ A started session can run its next turn on another host. Today:
    the source host.
 6. The target host must dial the source host. Hosts that reach each other in one
    direction only cannot continue.
-7. Only the working repository travels. The other members of a codebase stay.
+7. Only the working repository travels. The other members of a project stay.
 8. Antigravity sessions cannot continue at all.
 
 ## 2. Vocabulary
@@ -116,11 +116,11 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
     shows no note.
 11. **The code state of a session is a set of repositories.** The manifest names
     each repository of the session: the working repository and each member of
-    its codebase that the session uses, with its name, `repositoryKey`, base,
+    its project that the session uses, with its name, `repositoryKey`, base,
     snapshots, head, and code bundle. The archive writer captures each of them at
     turn end and at a checkpoint. The target restores each one. A member that the
     target does not have is cloned from its remote first, as a Run on send does
-    (`DispatchCodebaseCopy`). A member with no remote travels as a bundle with its
+    (`DispatchProjectCopy`). A member with no remote travels as a bundle with its
     whole history, up to the bundle limit. The manifest goes to
     `schemaVersion: 3`. Version 1 and 2 readers are removed.
 12. **Antigravity resumes natively when it can.** The ACP backend exports agy's own
@@ -274,7 +274,7 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
 - Sync setup: the prompt survives a restart during the sync; a failed sync leaves
   a failed turn that Retry runs; Stop ends the sync.
 - Checkpoint: an edit after the last turn, and a new untracked file, arrive.
-- Manifest v3: a codebase session with two members restores both; a member with
+- Manifest v3: a project session with two members restores both; a member with
   no remote travels as a bundle.
 - Antigravity: an import of agy files, and the fall back to handoff when agy
   refuses them.
@@ -303,7 +303,7 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
 
 What the host side of §5 rows 3 to 7 does, where the plan left a choice:
 
-- **Which members travel.** Every `git` member of the session's codebase. One
+- **Which members travel.** Every `git` member of the session's project. One
   with a snapshot base of the session (the working repository, and each member
   a turn changed) travels whole: snapshots and bundles. The target copies a light member from its remote (or fetches the checkout it
   has) into a worktree at that sha. A sha the remote lacks gives the branch tip
@@ -413,7 +413,7 @@ Not verified yet. These need real hosts, a browser, and a device:
   follow on `continued`, and the `sync` setup step with Retry.
 - The mobile UI on iOS and Android: the header, palette, and long-press
   entries, the Environment screen in its continue mode, the card, the notice, and the follow on `continued`.
-- A manifest v3 session with two codebase members, one of them with no remote,
+- A manifest v3 session with two project members, one of them with no remote,
   between two real hosts.
 - Antigravity: one turn after the copy that asks for a word from before it
   (Phase 0 left this open).

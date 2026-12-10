@@ -39,7 +39,7 @@ import { createLogger } from '../logger'
 import { captureServerEvent } from '../analytics'
 import { isInsideRoot } from '../paths'
 import { ATLASSIAN_CALLBACK_PATH, answerOAuthCallback as answerAtlassianOAuthCallback } from '../atlassian/oauth'
-import { listProjects } from '../project-config/projects-manifest'
+import { listFolders } from '../project-config/projects-manifest'
 import { readWav } from '../transcription/wav'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { HOST_SOCKET_PROTOCOL_VERSION } from '@solus/contracts/host-socket'
@@ -572,7 +572,7 @@ async function resolveKnownProjectFile(rawPath: string): Promise<string | null> 
     return null
   }
 
-  const projects = await listProjects().catch((err) => {
+  const projects = await listFolders().catch((err) => {
     log.warn('artifact_project_lookup_failed', { error: err instanceof Error ? err.message : String(err) })
     return []
   })

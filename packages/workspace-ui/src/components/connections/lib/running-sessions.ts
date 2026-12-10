@@ -1,10 +1,10 @@
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import { isSessionBusyStatus, modelLabelFor, REASONING_EFFORT_LABELS } from '@solus/contracts/types'
-import { codebasesStore, presenceStore } from '../../../contexts'
+import { projectsStore, presenceStore } from '../../../contexts'
 import { runGroupKey, type SessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import { existingTaskId } from '../../../contexts/workspace/session-draft.svelte'
 import { turnStartedAt } from '../../../contexts/workspace/session-activity'
-import { codebaseOf, projectRoot, runHost } from '../../../contexts/workspace/run-location'
+import { projectIdOf, projectRoot, runHost } from '../../../contexts/workspace/run-location'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
 import { worktreeDisplayName } from '../../../lib/git-context'
 import { attentionLabel, sessionTitle } from '../../../lib/sessionUtils'
@@ -19,8 +19,8 @@ export function runningSessionRows(workspace: WorkspaceContext, sidebarStore: Se
       const attention = sidebarStore.sessionAttention(hostId, session.id)
       const live = sidebarStore.liveFactsOf({ sessionId: session.id, serverId: hostId }, attention)
       const environment = workspace.environment.environmentFor(session.run)
-      const project = projectRoot(session.run)
-      const codebaseId = codebaseOf(session.run)
+      const folder = projectRoot(session.run)
+      const projectId = projectIdOf(session.run)
       const provider = session.run.provider
       const taskId = existingTaskId(session.task)
       const tabId = workspace.tabIdForHostSession(session.id, hostId) ?? null
@@ -37,10 +37,10 @@ export function runningSessionRows(workspace: WorkspaceContext, sidebarStore: Se
         effort: REASONING_EFFORT_LABELS[session.run.modelConfig.reasoningEffort],
         branch: environment.branch ? worktreeDisplayName(environment.branch) : null,
         isWorktree: !!environment.worktreePath,
-        project: project ? hostPathBaseName(project) : null,
-        groupKey: project ? runGroupKey(session.run, project) : null,
-        codebaseId,
-        codebase: codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name ?? null : null,
+        folder: folder ? hostPathBaseName(folder) : null,
+        groupKey: folder ? runGroupKey(session.run, folder) : null,
+        projectId,
+        project: projectId ? projectsStore.projectOf(projectId)?.name ?? null : null,
         task: taskId ? workspace.issuesStore.get(taskId).title || null : null,
         pullRequest,
         runStartedAt: workspace.sessions.executionFor(hostId, session.id)?.current?.startedAt ?? turnStartedAt(session),

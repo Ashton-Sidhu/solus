@@ -16,7 +16,7 @@
   import CodeBlock from "../ui/CodeBlock.svelte";
   import CodeSpan from "../ui/CodeSpan.svelte";
   import { Skeleton } from "../ui/skeleton";
-  import MarkdownImage from "../conversation/MarkdownImage.svelte";
+  import Media from "../media/Media.svelte";
   import MarkdownLink from "../conversation/MarkdownLink.svelte";
   import { assistantMarkdownOptions } from "../conversation/lib/assistant-markdown";
   import SessionStatusGlyph from "./SessionStatusGlyph.svelte";
@@ -24,7 +24,7 @@
   const markdownRenderers = {
     code: CodeBlock,
     codespan: CodeSpan,
-    image: MarkdownImage,
+    image: Media,
     link: MarkdownLink,
   };
 

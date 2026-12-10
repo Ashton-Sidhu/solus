@@ -6,7 +6,7 @@ import { getDatabase } from '../../db/database'
 import { resolveRepoRef } from '../../git/git-helpers'
 import { createLogger } from '../../logger'
 import { loadProjectConfig } from '../../project-config/project-config'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import { resourceLinks } from '../links/schema'
 import { isDeliveringPullRequestMergeWake, isPullRequestWatchedBySessions } from '../sessions/pull-request-watches'
 import { scopeClause } from '../scope'
@@ -84,7 +84,7 @@ export async function completeTasksForMergedPullRequest(
 }
 
 async function projectTurnedRuleOff(repository: string, checkoutPaths: readonly string[]): Promise<boolean> {
-  const listed = (await listProjects()).map((project) => project.path)
+  const listed = (await listFolders()).map((project) => project.path)
   for (const root of new Set([...checkoutPaths.map(worktreeProjectRoot), ...listed])) {
     if ((await loadProjectConfig(root))?.taskDoneOnMerge !== false) continue
     const origin = await resolveRepoRef(root).catch(() => null)

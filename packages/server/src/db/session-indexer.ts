@@ -7,7 +7,7 @@ import { searchText } from '@solus/contracts/search-query'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { AgentId, ReasoningEffort, SessionMeta, SessionRecordUpsert, SessionStarter } from '@solus/contracts/types'
 import { placeOfFolder } from '@solus/contracts/chat'
-import { TASK_FOLDER_ROOT_NAME } from '@solus/contracts/codebases'
+import { TASK_FOLDER_ROOT_NAME } from '@solus/contracts/projects'
 import {
   AGENT_IDS,
   agentIdSchema,
@@ -638,7 +638,7 @@ export function persistIndexedSessionStart(
   child?: SessionChildStart,
   startedBy?: SessionStarter,
   onRecorded?: () => void,
-  folders: Pick<SessionRecordUpsert, 'codebaseId' | 'attachedFolders'> = {},
+  folders: Pick<SessionRecordUpsert, 'projectId' | 'attachedFolders'> = {},
 ): void {
   const parent = childRowValues(child)
   const place = placeOfFolder(cwd)

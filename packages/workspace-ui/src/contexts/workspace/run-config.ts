@@ -4,7 +4,7 @@ import type { ModelOptionsByProvider } from '@solus/contracts/settings'
 import { isChat } from '@solus/contracts/chat'
 import { restoredModelConfig } from './model-options'
 import type { ProjectLocation } from '../app/settings.context.svelte'
-import { checkoutPlace, codebaseOf, fileTasksOn, folderLocation, inheritedLocation, newChatLocation, projectHome, projectRoot, runHost } from './run-location'
+import { checkoutPlace, projectIdOf, fileTasksOn, folderLocation, inheritedLocation, newChatLocation, projectHome, projectRoot, runHost } from './run-location'
 
 
 export function inheritRunConfig(
@@ -130,8 +130,8 @@ export function startProjectOf(run: RunConfig): ProjectLocation | null {
   const home = projectHome(run)
   if (!directory || !home || isChat(directory)) return null
   const { serverId } = home
-  const codebaseId = codebaseOf(run)
-  return codebaseId ? { serverId, directory, codebaseId } : { serverId, directory, noCodebase: true }
+  const projectId = projectIdOf(run)
+  return projectId ? { serverId, directory, projectId } : { serverId, directory, noProject: true }
 }
 
 export function defaultStartProject(

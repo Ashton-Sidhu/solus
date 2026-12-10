@@ -42,6 +42,7 @@ function personalEventVisibleTo(principal: Principal, event: HostEvent): boolean
   if (event.type === 'apps.changed' || event.type === 'apps.dataChanged' || event.type === 'apps.activity' || event.type === 'apps.signalOccurred') return principal.kind === 'system' || isHostOwner(principal)
   // The vault is the machine owner's (docs/plans/password-vault.md decision 1).
   if (event.type === 'vault.changed') return principal.kind === 'system' || isHostOwner(principal)
+  if (event.type === 'host.addressSharingChanged') return principal.kind === 'system' || isHostOwner(principal)
   return null
 }
 
@@ -58,9 +59,9 @@ const GUEST_ONLY_HIDDEN = new Set<HostEvent['type']>([
   'attention.snapshotChanged',
   'issues.invalidated',
   'issues.sourcesChanged',
-  'codebases.changed',
-  'sharedProjects.changed',
   'projects.changed',
+  'sharedProjects.changed',
+  'folders.changed',
   'outbox.changed',
   'config.changed',
   'usage.limitsChanged',
@@ -92,6 +93,7 @@ export function eventResource(event: HostEvent): ShareResource | null {
     case 'session.readStateChanged':
     case 'session.suggestionsChanged':
     case 'session.transcriptChanged':
+    case 'session.cloudCopyChanged':
     case 'session.executionChanged':
     case 'exchange.updated':
     case 'session.statusChanged':

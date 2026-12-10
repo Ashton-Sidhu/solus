@@ -4,7 +4,7 @@ import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { setupActivityLabel } from '@solus/contracts/setup-card'
 import type { SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import type { SessionContinuation } from '@solus/contracts/session-continuation'
 import { Listeners } from '../../lib/listeners'
 import { ConversationController, type ConversationDeps, type ConversationPhase, type ConversationTarget } from './conversation-controller'
@@ -53,7 +53,7 @@ export interface ConversationMeta {
   showsHostConversation: boolean
   hostHasNoCopy: boolean
   sessionFolders: readonly SessionFolder[]
-  run: { workingDirectory: string; title: ConversationController['run']['title']; provider: AgentId; model: string | null; reasoningEffort: ReasoningEffort; fastMode: boolean; permissionMode: PermissionMode; worktreeBaseBranch: string | null; checkoutBranch: string | null; checkoutWorktree: string | null; projectRoot: string; projectDirectory: string; codebaseId: string | null; isCodebasePicked: boolean; worktreeRepositories: readonly string[] | null }
+  run: { workingDirectory: string; title: ConversationController['run']['title']; provider: AgentId; model: string | null; reasoningEffort: ReasoningEffort; fastMode: boolean; permissionMode: PermissionMode; worktreeBaseBranch: string | null; checkoutBranch: string | null; checkoutWorktree: string | null; projectRoot: string; projectDirectory: string; projectId: string | null; isProjectPicked: boolean; worktreeRepositories: readonly string[] | null }
   runOptions: {
     canChooseStart: boolean
     capabilities: AgentCapabilities
@@ -246,8 +246,8 @@ export class ConversationStore {
         checkoutWorktree: this.controller.checkoutWorktree,
         projectRoot: this.controller.projectRoot,
         projectDirectory: this.controller.projectDirectory,
-        codebaseId: this.controller.run.codebaseId ?? null,
-        isCodebasePicked: this.controller.isCodebasePicked,
+        projectId: this.controller.run.projectId ?? null,
+        isProjectPicked: this.controller.isProjectPicked,
         worktreeRepositories: this.controller.run.worktreeRepositories ?? null,
       },
       runOptions: {

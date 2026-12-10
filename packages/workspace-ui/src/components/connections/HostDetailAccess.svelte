@@ -79,7 +79,7 @@
   <SettingsSection label="Network" description={networkDescription}>
     <SettingsRow
       label="Remote access"
-      description="Choose which devices can reach this host. Remote devices must pair before connecting."
+      description="Which devices can reach this host. Remote devices must pair first."
       visible={info?.remoteAccess !== 'off'}
       managed={remoteAccessLock}
     >
@@ -124,6 +124,17 @@
           {#if info?.tailscaleServe?.enabled}
             <p class="text-chrome-dense text-(--solus-text-secondary)">Tailscale HTTPS: {tailscaleServeStateText(info.tailscaleServe.state)}.</p>
           {/if}
+          {#if info?.tailscaleServe?.funnel}
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="funnel-public-note">
+              <p class="min-w-48 flex-1 text-chrome-dense text-pretty text-(--solus-text-secondary)"><span class="font-medium text-(--solus-text-primary)">Public on the internet.</span> Tailscale Funnel is on, so anyone can reach this address. They must sign in or pair. Cloud apps that use this address stop when you turn it off.</p>
+              <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={!canChangeNetwork || connections.appTailscaleBusyServerId !== null} onclick={() => void connections.setAppTailscaleFunnel(serverId, false)}>
+                {connections.appTailscaleBusyServerId === serverId ? "Turning off…" : "Turn off Funnel"}
+              </Button>
+            </div>
+            {#if connections.appTailscaleErrorFor(serverId)}
+              <p role="alert" class="text-chrome-dense text-(--solus-status-error)">{connections.appTailscaleErrorFor(serverId)}</p>
+            {/if}
+          {/if}
           {#if info?.tailscaleServe?.error || connections.tailscaleServeError}
             <p role="alert" class="text-chrome-dense text-(--solus-status-error)">{connections.tailscaleServeError ?? info?.tailscaleServe?.error}</p>
           {/if}
@@ -133,7 +144,7 @@
 
     <SettingsRow
       label="Trust my local network"
-      description="Devices on your local network connect without a pairing code. Only enable on a network you control."
+      description="Devices on your network connect without a pairing code. Use only on a network you control."
       visible={info?.remoteAccess !== 'off'}
       managed={trustLocalNetworkLock}
     >
@@ -174,7 +185,7 @@
 
 <SettingsSection
   label="Machines over SSH"
-  description="Machines this host reaches over SSH or in WSL. Your other machines then reach them too."
+  description="Machines this host reaches over SSH or in WSL. Your other machines can use them too."
   visible={!!forwarded}
 >
   {#key serverId}

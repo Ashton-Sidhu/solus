@@ -9,19 +9,20 @@
   import { Switch } from '../ui/switch';
 
   let { serverId }: { serverId: string } = $props();
-  const settings = $derived(hostSettingsStore.states.get(serverId));
+  const config = $derived(hostSettingsStore.configFor(serverId));
+  const error = $derived(hostSettingsStore.errorFor(serverId, 'agentAutoUpdates'));
   const status = $derived(hostUpdatesStore.hostUpdateFor(serverId));
   const managed = $derived(updatesLock(serverId));
   const mayEdit = $derived(hosts.get(serverId).me.may('host.admin'));
 </script>
 
-{#if settings && status?.install !== 'cloud' && status?.providers.some((provider) => provider.installation)}
+{#if config && status?.install !== 'cloud' && status?.providers.some((provider) => provider.installation)}
   <SettingsSection label="Agent updates">
     <SettingsRow label={AGENT_AUTO_UPDATES_LABEL} description="Active turns keep their version." {managed} disabled={!mayEdit}>
       {#snippet control()}
-        <Switch checked={settings.agentAutoUpdates} disabled={settings.saving || !mayEdit} aria-label={AGENT_AUTO_UPDATES_LABEL} onCheckedChange={(enabled) => void hostSettingsStore.setAgentAutoUpdates(serverId, enabled)} />
+        <Switch checked={config.agentAutoUpdates ?? false} disabled={hostSettingsStore.isSaving(serverId, 'agentAutoUpdates') || !mayEdit} aria-label={AGENT_AUTO_UPDATES_LABEL} onCheckedChange={(enabled) => void hostSettingsStore.update(serverId, { agentAutoUpdates: enabled })} />
       {/snippet}
     </SettingsRow>
-    {#if settings.error}<p class="px-4 pb-3 text-workspace-chrome text-destructive" role="alert">{settings.error}</p>{/if}
+    {#if error}<p class="px-4 pb-3 text-workspace-chrome text-destructive" role="alert">{error}</p>{/if}
   </SettingsSection>
 {/if}

@@ -15,8 +15,10 @@
   let { serverId, onDone }: Props = $props();
 
   let fieldEl = $state<HTMLInputElement | null>(null);
-  const settings = $derived(hostSettingsStore.states.get(serverId));
-  const saved = $derived(settings?.publicAddress ?? "");
+  const config = $derived(hostSettingsStore.configFor(serverId));
+  const saved = $derived(config?.publicAddress ?? "");
+  const isSaving = $derived(hostSettingsStore.isSaving(serverId, "publicAddress"));
+  const saveError = $derived(hostSettingsStore.errorFor(serverId, "publicAddress"));
   const localOrigin = $derived.by(() => {
     const localUrl = connectionsStore.appEndpointFor(serverId)?.localUrl;
     return localUrl && URL.canParse(localUrl) ? new URL(localUrl).origin : null;
@@ -27,12 +29,12 @@
   const value = $derived(draft ?? saved);
   const problem = $derived(draft === null ? null : publicAddressProblem(draft));
   const canSave = $derived(draft !== null && draft.trim() !== "" && draft.trim() !== saved && !problem);
-  const isBusy = $derived(!!settings?.saving || test?.kind === "running");
+  const isBusy = $derived(isSaving || test?.kind === "running");
 
   onMount(() => fieldEl?.focus());
 
   async function save() {
-    if (!canSave || draft === null || !settings || isBusy) return;
+    if (!canSave || draft === null || !config || isBusy) return;
     if (await outsideApps.saveAndTestPublicAddress(serverId, draft)) onDone();
   }
 
@@ -64,14 +66,14 @@
       class="h-7 min-w-0 flex-1 basis-56 bg-(--solus-tx-card-bg) text-workspace-chrome"
     />
     <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" disabled={isBusy} onclick={cancel}>Cancel</Button>
-    <Button type="submit" size="sm" class="pointer-coarse:min-h-11" disabled={!canSave || !settings || isBusy}>
-      {#if settings?.saving}Saving…{:else if test?.kind === "running"}Testing…{:else}Save and test{/if}
+    <Button type="submit" size="sm" class="pointer-coarse:min-h-11" disabled={!canSave || !config || isBusy}>
+      {#if isSaving}Saving…{:else if test?.kind === "running"}Testing…{:else}Save and test{/if}
     </Button>
   </div>
   {#if problem}
     <p role="alert" class="text-chrome-dense text-(--solus-status-error)">{problem}</p>
-  {:else if settings?.error}
-    <p role="alert" class="text-chrome-dense text-(--solus-status-error)">{settings.error}</p>
+  {:else if saveError}
+    <p role="alert" class="text-chrome-dense text-(--solus-status-error)">{saveError}</p>
   {/if}
   <p class="text-chrome-dense text-(--solus-text-tertiary)">
     Point it at {localOrigin ?? "this host's port"} and pass the Host header, or forward it as X-Forwarded-Host.

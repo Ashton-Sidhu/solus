@@ -25,7 +25,7 @@ import {
   type TaskSession,
 } from './picker-session-listings'
 import { hostPathBaseName } from '@solus/contracts/host-path'
-import { codebaseOnClient } from '../../../../contexts/codebases/codebase-rules'
+import { projectOnClient } from '../../../../contexts/projects/project-rules'
 
 const NO_QUERY = new SearchQuery('')
 
@@ -579,17 +579,17 @@ export function pickerSessionTaskTitle(row: PickerSessionEntry): string | null {
 }
 
 export function pickerSessionProject(row: PickerSessionEntry): string {
-  const codebaseId = pickerSessionCodebaseId(row)
-  const codebase = codebaseId ? codebaseOnClient(codebaseId) : undefined
-  if (codebase) return codebase.name
+  const projectId = pickerSessionProjectId(row)
+  const project = projectId ? projectOnClient(projectId) : undefined
+  if (project) return project.name
   if (row.kind !== 'session') return conversationProjectLabel(row.meta)
   const projectKey = row.session.projectKey
   if (isChat(projectKey)) return CHAT_LABEL
   return (projectKey && hostPathBaseName(projectKey)) || '~'
 }
 
-export function pickerSessionCodebaseId(row: PickerSessionEntry): string | undefined {
-  return row.kind === 'session' ? row.session.codebaseId : row.meta.codebaseId
+export function pickerSessionProjectId(row: PickerSessionEntry): string | undefined {
+  return row.kind === 'session' ? row.session.projectId : row.meta.projectId
 }
 
 export function pickerSessionFolder(row: PickerSessionEntry): string {

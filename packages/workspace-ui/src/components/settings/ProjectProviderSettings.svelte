@@ -26,7 +26,7 @@
   {#if view.snapshot && view.snapshot.configurationVersion !== 2}<p role="status" class="px-4 text-sm text-muted-foreground">Update this host to use project provider overrides. Existing host settings still apply.</p>{/if}
   {#if view.snapshot?.configurationVersion === 2}
     {#each PROVIDERS as provider (provider.id)}
-      <SettingsRow label="{provider.label} instance" description="Instance for new sessions. Existing sessions keep their instance.">
+      <SettingsRow label="{provider.label} instance" description="For new sessions only.">
         {#snippet control()}<SettingsSelect disabled={view.saving} options={[{ value: "", label: "Inherit host choice" }, ...view.snapshot!.instances.filter((instance) => instance.provider === provider.id).map((instance) => ({ value: instance.id, label: instance.displayName }))]} value={override?.selected[provider.id] ?? ""} onSelect={(value) => save({ kind: "selected", provider: provider.id, instanceId: value || null })} ariaLabel="Project {provider.label} instance" />{/snippet}
       </SettingsRow>
     {/each}
@@ -38,7 +38,7 @@
     <SettingsRow label="Claude auto memory" description="Claude's notes across sessions in this project. CLAUDE.md files still load.">
       {#snippet control()}<SettingsSelect disabled={view.saving} options={[{ value: "inherit", label: "Inherit host setting" }, { value: "default", label: "Use Claude's setting" }, { value: "off", label: "Off for this project" }]} value={override?.claudeAutoMemory ?? "inherit"} onSelect={(value) => save({ kind: "claudeAutoMemory", autoMemory: value === "inherit" ? null : value })} ariaLabel="Project Claude auto memory" />{/snippet}
     </SettingsRow>
-    <SettingsRow label="Reset provider overrides" description="Use your host's instance choices, enablement, and auto memory for this project.">
+    <SettingsRow label="Reset provider overrides" description="Use the host's provider settings for this project.">
       {#snippet control()}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!override || view.saving} onclick={() => save({ kind: "reset" })}>Reset to host settings</Button>{/snippet}
     </SettingsRow>
   {/if}

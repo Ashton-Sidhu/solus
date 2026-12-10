@@ -3,7 +3,7 @@
   import { cloudAccount } from "@solus/client-core/cloud-account";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { getSettingsContext, getWorkspaceContext, projectsStore, serversStore } from "../../contexts";
+  import { getSettingsContext, getWorkspaceContext, foldersStore, serversStore } from "../../contexts";
   import { openChatDraft } from "../../contexts/workspace/new-chat";
   import { openFolder } from "../../contexts/workspace/run-location";
   import { getKeybindingsContext } from "../../lib/keybindings/dispatcher.svelte";
@@ -98,7 +98,7 @@
     const path = store.landingProjectPath;
     const serverId = store.serverId;
     if (path && serverId) {
-      projectsStore.addProject(serverId, serverConnections.apiFor(serverId), path);
+      foldersStore.addProject(serverId, serverConnections.apiFor(serverId), path);
       const draft = workspace.drafts.openSessionDraft({ freshTask: true, target: "leading" }, path);
       draft.moveTo(openFolder(draft.run.location, { serverId, path }));
     } else {

@@ -1,9 +1,9 @@
 <script lang="ts">
-import Icon from "@iconify/svelte";
   import { slide } from "svelte/transition";
   import {
     Copy as CopyIcon,
     GitBranch as GitBranchIcon,
+    KeyRound as GithubSignInIcon,
     Sparkles as SparkleIcon,
     User as UserIcon,
     CircleAlert as WarningCircleIcon,
@@ -41,7 +41,6 @@ import Icon from "@iconify/svelte";
 
   const showGithub = $derived(
     githubMissing &&
-      store.source === "clone" &&
       /(^|@|\/\/)github\.com[/:]/i.test(store.cloneUrl ?? ""),
   );
 
@@ -94,7 +93,7 @@ import Icon from "@iconify/svelte";
       {@render note("git", `git isn’t installed on ${store.hostLabel || "this host"}`, GitBranchIcon, true)}
     {/if}
     {#if showGithub}
-      {@render note("github", "This host isn’t signed in to GitHub", GithubLogoIcon, false)}
+      {@render note("github", "This host isn’t signed in to GitHub", GithubSignInIcon, false)}
     {/if}
     {#if agentMissing}
       {@render note("agent", "No agent CLI here — sessions can’t run yet", SparkleIcon, false)}

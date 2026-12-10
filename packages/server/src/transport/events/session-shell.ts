@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentActivity } from '@solus/contracts/agent-activity'
 import type { AttentionEntry } from '@solus/contracts/attention-types'
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import type { HostEvent } from '@solus/contracts/host-events'
 import type { SessionShellChange, SessionShellChanges, SessionShellCursor, SessionShellOpenResult, SessionShellRow, SessionShellSnapshot } from '@solus/contracts/session-shell'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
-import type { ProjectEntry } from '@solus/contracts/types'
+import type { FolderEntry } from '@solus/contracts/types'
 import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { isAnyOrganization, recordScopeOf, type Principal } from '../../admission/principal'
@@ -22,21 +22,21 @@ export const SESSION_SHELL_RETRY_MS = 1_000
 export interface SessionShellReads {
   snapshot(caller: CallerCtx): Promise<Omit<SessionShellSnapshot, 'cursor'>>
   sessions(caller: CallerCtx, sessionIds: readonly string[]): Promise<Map<string, SessionShellRow>>
-  projects(caller: CallerCtx): Promise<ProjectEntry[]>
-  codebases(caller: CallerCtx): Promise<Codebase[] | null>
+  folders(caller: CallerCtx): Promise<FolderEntry[]>
+  projects(caller: CallerCtx): Promise<Project[] | null>
   indexing(): boolean
 }
 
 export interface SessionShellDeps {
   reads: SessionShellReads
   publish(clientId: string, changes: SessionShellChanges): void
-  hostProjects(): Promise<readonly Pick<ProjectEntry, 'path'>[]>
+  hostFolders(): Promise<readonly Pick<FolderEntry, 'path'>[]>
   sessionsStartedBy(automationId: string): Promise<string[]>
   sessionsLastActiveBetween(from: number, to: number): Promise<string[]>
   now?: () => number
 }
 
-type ShellKey = `session:${string}` | `activity:${string}` | `project:${string}` | 'codebases' | 'indexing'
+type ShellKey = `session:${string}` | `activity:${string}` | `folder:${string}` | 'projects' | 'indexing'
 
 interface Subscriber {
   caller: CallerCtx
@@ -68,7 +68,7 @@ export class SessionShell {
   private readonly rowsHeldBy = new Map<string, Set<string>>()
   private readonly activity = new Map<string, AgentActivity>()
   private attention = new Map<string, string>()
-  private projects: Promise<Map<string, string> | null>
+  private folders: Promise<Map<string, string> | null>
   private readonly automationNames = new Map<string, string>()
   private indexing: boolean
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -80,7 +80,7 @@ export class SessionShell {
     this.now = deps.now ?? Date.now
     this.idleCheckedThrough = this.now() - SESSION_LIST_IDLE_MS
     this.indexing = deps.reads.indexing()
-    this.projects = this.readHostProjects()
+    this.folders = this.readHostFolders()
   }
 
   async open(caller: CallerCtx, after: SessionShellCursor | undefined): Promise<SessionShellOpenResult> {
@@ -105,7 +105,7 @@ export class SessionShell {
       held.add(row.record.sessionId)
       row.agentActivity = this.activity.get(row.record.sessionId) ?? null
     }
-    for (const project of read.projects) sent.add(`project:${project.path}`)
+    for (const folder of read.folders) sent.add(`folder:${folder.path}`)
     this.follow(caller.clientId, subscriber)
     return { kind: 'snapshot', snapshot: { cursor, ...read } }
   }
@@ -141,10 +141,10 @@ export class SessionShell {
       case 'share.changed':
         if (event.payload.resource.kind === 'session') this.sessionChanged(event.payload.resource.id)
         break
-      case 'codebases.changed':
-        this.record('codebases')
-        break
       case 'projects.changed':
+        this.record('projects')
+        break
+      case 'folders.changed':
         this.projectsChanged()
         break
       case 'automation.changed':
@@ -205,10 +205,10 @@ export class SessionShell {
     this.record('indexing')
   }
 
-  private async readHostProjects(): Promise<Map<string, string> | null> {
+  private async readHostFolders(): Promise<Map<string, string> | null> {
     try {
-      const projects = await this.deps.hostProjects()
-      return new Map(projects.map(project => [project.path, JSON.stringify(project)]))
+      const folders = await this.deps.hostFolders()
+      return new Map(folders.map(folder => [folder.path, JSON.stringify(folder)]))
     } catch (error) {
       log.warn('session_shell_projects_read_failed', { error: error instanceof Error ? error.message : String(error) })
       return null
@@ -216,11 +216,11 @@ export class SessionShell {
   }
 
   private projectsChanged(): void {
-    this.projects = this.projects.then(async (previous) => {
-      const next = await this.readHostProjects()
+    this.folders = this.folders.then(async (previous) => {
+      const next = await this.readHostFolders()
       if (!next) return previous
-      for (const [path, project] of next) if (previous?.get(path) !== project) this.record(`project:${path}`)
-      for (const path of previous?.keys() ?? []) if (!next.has(path)) this.record(`project:${path}`)
+      for (const [path, folder] of next) if (previous?.get(path) !== folder) this.record(`folder:${path}`)
+      for (const path of previous?.keys() ?? []) if (!next.has(path)) this.record(`folder:${path}`)
       return next
     })
   }
@@ -264,19 +264,19 @@ export class SessionShell {
     const { caller, scopeKey } = subscriber
     const sessionIds = keys.flatMap(key => key.startsWith('session:') ? [key.slice('session:'.length)] : [])
     const readsRow = new Set(sessionIds)
-    const hasProjects = keys.some(key => key.startsWith('project:'))
-    const [rows, projects, codebases] = await Promise.all([
+    const hasFolders = keys.some(key => key.startsWith('folder:'))
+    const [rows, folders, projects] = await Promise.all([
       sessionIds.length ? this.deps.reads.sessions(caller, sessionIds) : null,
-      hasProjects ? this.deps.reads.projects(caller) : null,
-      keys.includes('codebases') ? this.deps.reads.codebases(caller) : null,
+      hasFolders ? this.deps.reads.folders(caller) : null,
+      keys.includes('projects') ? this.deps.reads.projects(caller) : null,
     ])
-    const projectByPath = new Map(projects?.map(project => [project.path, project]))
+    const folderByPath = new Map(folders?.map(folder => [folder.path, folder]))
     const sent = this.sentKeys(scopeKey)
     const held = this.rowsHeld(scopeKey)
     const changes: SessionShellChange[] = []
     for (const key of keys) {
-      if (key === 'codebases') {
-        if (codebases) changes.push({ kind: 'codebases.updated', codebases })
+      if (key === 'projects') {
+        if (projects) changes.push({ kind: 'projects.updated', projects })
       } else if (key === 'indexing') {
         changes.push({ kind: 'indexing.changed', indexing: this.deps.reads.indexing() })
       } else if (key.startsWith('activity:')) {
@@ -296,13 +296,13 @@ export class SessionShell {
           if (sent.has(key)) changes.push({ kind: 'row.removed', sessionId })
         }
       } else {
-        const path = key.slice('project:'.length)
-        const project = projectByPath.get(path)
-        if (project) {
+        const path = key.slice('folder:'.length)
+        const folder = folderByPath.get(path)
+        if (folder) {
           sent.add(key)
-          changes.push({ kind: 'project.updated', project })
+          changes.push({ kind: 'folder.updated', folder })
         } else if (sent.has(key)) {
-          changes.push({ kind: 'project.removed', path })
+          changes.push({ kind: 'folder.removed', path })
         }
       }
     }

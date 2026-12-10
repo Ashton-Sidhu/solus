@@ -3,11 +3,13 @@ import type { IpcContext } from '@solus/contracts/types'
 import { untrack } from 'svelte'
 import { assetUrlCache } from '../components/artifact/lib/asset-url'
 import { assetSignerFor } from './host-asset-signer'
+import { githubMediaUrls, type GithubMedia } from './github-media-urls'
 
 export interface HostMediaRequest {
   serverId: string
   path?: string
   assetId?: string
+  github?: GithubMedia
   name?: string
   download?: boolean
   ctx?: IpcContext
@@ -15,6 +17,7 @@ export interface HostMediaRequest {
 }
 
 export async function resolveHostMediaUrl(request: HostMediaRequest): Promise<string> {
+  if (request.github) return githubMediaUrls.resolve(request.serverId, request.github, request.refresh)
   const capabilities = await serverConnections.capabilitiesFor(request.serverId)
   if (capabilities.assetUrls !== true) throw new Error('Update the host to show media from it.')
   return assetUrlCache.resolve({
@@ -41,7 +44,8 @@ export class HostMediaUrl {
     const current = $derived(request())
     const sourceKey = $derived.by(() => {
       if (!current) return null
-      const { serverId, assetId, name, path, download, ctx } = current
+      const { serverId, assetId, github, name, path, download, ctx } = current
+      if (github) return JSON.stringify([serverId, 'github', github.url, github.repository])
       if (assetId) return JSON.stringify([serverId, 'asset', assetId, name])
       if (!path) return null
       const session = ctx?.session
@@ -60,11 +64,15 @@ export class HostMediaUrl {
     if (this.hasFailed) throw new Error('The host cannot serve this file.')
   }
 
+  async reload(): Promise<void> {
+    await this.load(this.request(), false)
+  }
+
   private async load(request: HostMediaRequest | null, refresh: boolean): Promise<void> {
     const generation = ++this.generation
     this.url = null
     this.hasFailed = false
-    if (!request || (!request.path && !request.assetId)) {
+    if (!request || (!request.path && !request.assetId && !request.github)) {
       return
     }
     try {

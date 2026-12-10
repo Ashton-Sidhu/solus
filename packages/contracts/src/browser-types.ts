@@ -302,11 +302,17 @@ export interface BrowserPage {
   basicAuthChallenge?: BrowserBasicAuthChallenge | null
   fileChooser?: BrowserFileChooser | null
   openerPageId?: string
+  linkSource?: BrowserLinkSource
   selectMenuId?: string
   downloads?: BrowserDownload[]
   automaticLabel?: boolean
   label: string
   createdAt: number
+}
+
+export interface BrowserLinkSource {
+  browserPageId: string
+  isBackground: boolean
 }
 
 export interface BrowserPageDialog {

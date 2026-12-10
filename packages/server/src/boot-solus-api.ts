@@ -25,6 +25,7 @@ import { installWorkLiveBridge } from './data/works/work-live-bridge'
 import { startWorkStorage } from './sync/works/work-storage-runtime'
 import { sessionRemoteProvider } from './sync/sessions/session-remote-provider'
 import { personOfMirrorScope } from './data/sessions/mirror-scope'
+import { onPersonalSessionMoved } from './data/sessions/session-move'
 import { readVisibleSessionRecord } from './data/sessions/session-records'
 import { userKey } from '@solus/contracts/user'
 import type { AccessRevocation } from '@solus/contracts/access-revocation'
@@ -135,6 +136,8 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
         const accountId = personOfMirrorScope(mirrorScope)
         if (accountId) void events.publishDecided(people.of(userKey({ kind: 'account', accountId })), 'session.transcriptChanged', { sessionId })
         else void events.broadcast('session.transcriptChanged', { sessionId })
+      }, onCloudCopyChanged: (sessionId, accountId) => {
+        void events.publishDecided(people.of(userKey({ kind: 'account', accountId })), 'session.cloudCopyChanged', { sessionId })
       } }),
     },
     sessionRepositories: {
@@ -147,6 +150,9 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     },
   })
   if (solusApiRouter) server.register('solusApiRequest', ([request], ctx) => answerSocketRequest(solusApiRouter, request, ctx.principal))
+  const unsubscribeSessionMoves = onPersonalSessionMoved((sessionId, accountId) => {
+    void events.publishDecided(people.of(userKey({ kind: 'account', accountId })), 'session.cloudCopyChanged', { sessionId })
+  })
   const unsubscribeSessionStates = onSessionStateChanged((sessionId, state) => { void events.broadcast('session.stateChanged', { sessionId, state }) })
   const unsubscribeSessionViews = publishSessionViewChanges(events, people)
   const unsubscribePersonHistory = publishPersonHistoryChanges(events, people)
@@ -202,7 +208,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     close() {
       return closing ??= (async () => {
         prSync?.stop(); useAccountCredentialSource(null)
-        unsubscribeSessionStates(); unsubscribeSessionViews(); unsubscribePersonHistory(); unsubscribeTasks(); unsubscribeWorks(); unsubscribeWorkDeletes(); unsubscribeWorkReviews(); unsubscribeNotifications(); unsubscribeLiveDeletes(); uninstallWorkLive(); unsubscribeShares()
+        unsubscribeSessionMoves(); unsubscribeSessionStates(); unsubscribeSessionViews(); unsubscribePersonHistory(); unsubscribeTasks(); unsubscribeWorks(); unsubscribeWorkDeletes(); unsubscribeWorkReviews(); unsubscribeNotifications(); unsubscribeLiveDeletes(); uninstallWorkLive(); unsubscribeShares()
         closeLiveTransport()
         await workLive.flushAll()
         await workStorageRuntime?.stop()

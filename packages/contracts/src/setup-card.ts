@@ -10,7 +10,7 @@ export const WORKTREE_SETUP_STEPS = [
   { id: 'submodules', label: 'Init submodules' },
 ] as const satisfies ReadonlyArray<Pick<StatusCardStep, 'id' | 'label'>>
 
-export const CODEBASE_COPY_STEP_LABEL = 'Copying codebase'
+export const PROJECT_COPY_STEP_LABEL = 'Copying project'
 
 export const SESSION_SYNC_SETUP_STEP = { id: 'sync', label: 'Syncing session' } as const satisfies Pick<StatusCardStep, 'id' | 'label'>
 
@@ -105,7 +105,7 @@ export function setupActivityLabel(card: StatusCardState | null | undefined): st
   if (card?.status !== 'active') return null
   const step = card.steps.findLast((candidate) => candidate.status === 'active')
   if (!step) return null
-  const running = step.label === CODEBASE_COPY_STEP_LABEL ? step.label : RUNNING_STEP_PHRASES[step.id] ?? step.label
+  const running = step.label === PROJECT_COPY_STEP_LABEL ? step.label : RUNNING_STEP_PHRASES[step.id] ?? step.label
   const phrase = `${running}…`
   const percent = step.percent ?? step.substeps?.findLast((substep) => substep.status === 'active')?.percent
   return percent === undefined ? phrase : `${phrase} ${percent}%`

@@ -62,6 +62,10 @@ const streamingTextEventSchema = z.object({
   type: z.literal('stream_event'),
   event: z.object({ type: z.literal('content_block_delta') }),
 })
+const thinkingTokensEventSchema = z.object({
+  type: z.literal('system'),
+  subtype: z.literal('thinking_tokens'),
+})
 const requestingStatusSchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('status'),
@@ -96,7 +100,7 @@ async function readContextUsage(
 }
 
 function logRawClaudeEvent<T>(sessionId: string | null, msg: T): void {
-  if (isNormalStreamingTextEvent(msg)) return
+  if (isNormalStreamingTextEvent(msg) || thinkingTokensEventSchema.safeParse(msg).success) return
 
   log.debug('raw_provider_event', {
     provider: 'claude-code',

@@ -52,8 +52,8 @@ const projectPanelCollapsedSchema = z.object({
 const projectLocationSchema = z.object({
   serverId: z.string().min(1),
   directory: z.string().min(1),
-  codebaseId: z.string().min(1).optional(),
-  noCodebase: z.literal(true).optional(),
+  projectId: z.string().min(1).optional(),
+  noProject: z.literal(true).optional(),
 })
 
 export type ProjectLocation = z.infer<typeof projectLocationSchema>

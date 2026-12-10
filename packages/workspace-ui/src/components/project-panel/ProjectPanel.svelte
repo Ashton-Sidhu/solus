@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
   import {
-    codebasesStore,
+    projectsStore,
     getWorkspaceContext,
     getPullRequestsContext,
     getSettingsContext,
@@ -49,14 +49,14 @@
   } from "./lib/panel-items";
   import { webhooksStore } from "../../contexts/webhooks/webhooks.store.svelte";
   import {
-    codebaseOf,
+    projectIdOf,
     isDispatch,
     projectHome,
     projectRoot,
   } from "../../contexts/workspace/run-location";
   import { hasSessionStarted } from "../../lib/sessionUtils";
   import {
-    codebaseMembersOn,
+    memberFoldersOn,
     gitCardRepositories,
     gitCardView,
   } from "./lib/git-repositories";
@@ -229,17 +229,17 @@
   $effect(() => {
     if (canShowServers) return serverStore.retainCheckouts(serverCheckoutPaths);
   });
-  const draftCodebaseId = $derived(
-    !hasStarted ? codebaseOf(panelRun) : null,
+  const draftProjectId = $derived(
+    !hasStarted ? projectIdOf(panelRun) : null,
   );
   useDraftRepositoryReads({
     get active() {
       return active && open && gitShown;
     },
-    get codebaseId() {
-      return draftCodebaseId;
+    get projectId() {
+      return draftProjectId;
     },
-    codebases: codebasesStore,
+    projects: projectsStore,
   });
   const taskFolder = useTaskFolderRead({
     get active() {
@@ -265,9 +265,9 @@
           },
           sessionFolders:
             hasStarted && panelSession ? panelSession.sessionFolders : null,
-          members: draftCodebaseId
-            ? codebaseMembersOn(
-                codebasesStore.membersOf(draftCodebaseId),
+          members: draftProjectId
+            ? memberFoldersOn(
+                projectsStore.membersOf(draftProjectId),
                 serverHostId,
               )
             : [],

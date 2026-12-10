@@ -1,18 +1,18 @@
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import { isInsideHostPath, sameHostPath } from '@solus/contracts/host-path'
 import type { RunConfig, Session } from '@solus/contracts/types'
-import type { CodebaseHostMembers } from '../contexts/codebases/codebases.store.svelte'
-import { codebaseOf, checkoutHost } from '../contexts/workspace/run-location'
+import type { ProjectHostFolders } from '../contexts/projects/project-copies.svelte'
+import { projectIdOf, checkoutHost } from '../contexts/workspace/run-location'
 import { hasSessionStarted } from './sessionUtils'
 
 export function otherSearchFolders(
   sessionFolders: readonly SessionFolder[],
   hasStarted: boolean,
-  draftCodebase: readonly CodebaseHostMembers[],
+  draftProject: readonly ProjectHostFolders[],
   serverId: string | undefined,
 ): string[] {
   if (hasStarted) return sessionFolders.filter((folder) => folder.granted).map((folder) => folder.path)
-  const group = serverId ? draftCodebase.find((each) => each.serverId === serverId) : undefined
+  const group = serverId ? draftProject.find((each) => each.serverId === serverId) : undefined
   if (!group) return []
   return group.roots.flatMap(({ root, found }) => [root.path, ...found.map((member) => member.path)])
 }
@@ -20,13 +20,13 @@ export function otherSearchFolders(
 export function otherSearchFoldersOfRun(
   run: Pick<RunConfig, 'location'> | null | undefined,
   session: Session | undefined,
-  codebases: { membersOf(codebaseId: string): CodebaseHostMembers[] },
+  projects: { membersOf(projectId: string): ProjectHostFolders[] },
 ): string[] {
-  const codebaseId = codebaseOf(run)
+  const projectId = projectIdOf(run)
   return otherSearchFolders(
     session?.sessionFolders ?? [],
     hasSessionStarted(session),
-    codebaseId ? codebases.membersOf(codebaseId) : [],
+    projectId ? projects.membersOf(projectId) : [],
     run ? checkoutHost(run) : undefined,
   )
 }
@@ -44,6 +44,6 @@ export function folderOfPath(folders: readonly string[], path: string): string |
   return folders.find((folder) => isInsideHostPath(folder, path))
 }
 
-export function searchScopeName(folderName: string, folderCount: number, codebaseName: string | undefined): string {
-  return folderCount > 1 ? (codebaseName ?? `${folderCount} folders`) : folderName
+export function searchScopeName(folderName: string, folderCount: number, projectName: string | undefined): string {
+  return folderCount > 1 ? (projectName ?? `${folderCount} folders`) : folderName
 }

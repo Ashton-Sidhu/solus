@@ -23,6 +23,7 @@ export interface WorkspaceOperations {
   searchSessions(context: WorkspaceRequestContext, query: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchResult>
   admitSession(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission>
   getSession(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory?: boolean, includePullRequestDismissals?: boolean): Promise<WorkspaceSession>
+  moveSession(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSession>
   admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
   updateSession(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSessionChanged>
   listSessionLinks(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSessionLinkList>

@@ -54,13 +54,13 @@
   </SettingsRow>
 </SettingsSection>
 <ProviderInstanceModels bind:instance={draft} {offered} />
-<ProviderModelSettings modelProfiles={instanceModelCatalog(instance, false, offered).modelProfiles} provider={draft.provider} label="Default model options" description="Options for your default model in new sessions, across projects and hosts. Choose the default model in the list above. Changes save at once." />
+<ProviderModelSettings modelProfiles={instanceModelCatalog(instance, false, offered).modelProfiles} provider={draft.provider} label="Default model options" description="For your default model in new sessions, on every host. Changes save at once." />
 <SettingsSection {...settingsDefinitions["providers.section-runtime"]}>
   <SettingsRow {...settingsDefinitions["providers.binary-path"]} managed={launch.binaryPath}>
     {#snippet control()}<Input aria-label="Provider binary path" bind:value={draft.binaryPath} placeholder={defaultBinary} title={draft.binaryPath || defaultBinary} />{/snippet}
   </SettingsRow>
   {#if !isAntigravity}
-  <SettingsRow label={draft.provider === "codex" ? "CODEX_HOME path" : "CLAUDE_CONFIG_DIR path"} description="Custom provider home and config directory on this host. Leave empty to use your seat." managed={launch.homePaths}>
+  <SettingsRow label={draft.provider === "codex" ? "CODEX_HOME path" : "CLAUDE_CONFIG_DIR path"} description="Provider home on this host. Empty uses your seat." managed={launch.homePaths}>
     {#snippet control()}<Input aria-label="Provider home path" bind:value={draft.homePath} placeholder={draft.provider === "codex" ? "~/.codex" : "~/.claude"} />{/snippet}
   </SettingsRow>
   {#if draft.provider === "codex"}

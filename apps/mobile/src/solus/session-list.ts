@@ -12,14 +12,14 @@ import { hostPathBaseName } from "@solus/contracts/host-path";
 import { sameItems } from "@solus/client-core/keep-equal";
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
-import type { Codebase } from "@solus/contracts/codebases";
-import { codebaseMark, type CodebaseMark } from "@solus/contracts/codebase-badge";
+import type { Project } from "@solus/contracts/projects";
+import { projectIconSourceOf, type ProjectIconSource } from "@solus/client-core/project-icon";
 import { toThreadShell, type SessionRow } from "./session";
 
 export type SessionListThread = EnvironmentThreadShell & {
   automationName?: string | null;
   fallbackProject?: { title: string; workspaceRoot: string };
-  codebase?: { mark: CodebaseMark };
+  project?: ProjectIconSource;
   agentActivity?: AgentActivity;
   starting?: true;
   hostAway?: true;
@@ -60,7 +60,7 @@ function sessionPullRequestLinks(links: readonly SessionPullRequestLink[]): Thre
 }
 
 export function createSessionListProjection(
-  codebaseOf: (codebaseId: string, hostId: string) => Codebase | undefined = () => undefined,
+  projectOf: (solusProjectId: string, hostId: string) => Project | undefined = () => undefined,
   openingAutomation?: (hostId: string, automationId: string) => string | undefined,
 ) {
   const cache = new WeakMap<
@@ -78,7 +78,7 @@ export function createSessionListProjection(
       since: number | undefined;
       viewedAt: number | null;
       projectPath: string;
-      codebase: Codebase | null | undefined;
+      project: Project | null | undefined;
       hostLinks: readonly SessionPullRequestLink[] | undefined;
       shell: SessionListThread;
     }
@@ -87,7 +87,7 @@ export function createSessionListProjection(
   return (
     rows: ReadonlyArray<
       Pick<SolusThreadShell, "hostId" | "key"> & {
-        record: SessionRow & { startedBy?: SessionStarter | null; place?: SessionPlace | null; codebaseId?: string | null };
+        record: SessionRow & { startedBy?: SessionStarter | null; place?: SessionPlace | null; projectId?: string | null };
       }
     >,
     facts: Pick<ThreadListV2Facts, "views" | "states" | "pins"> &
@@ -144,7 +144,7 @@ export function createSessionListProjection(
       const readEvent = facts.viewedAt?.get(key);
       const viewedAt = readEvent === undefined ? (view?.viewedAt ?? null) : readEvent;
       const hostLinks = facts.pullRequests?.get(key)?.items ?? record.pullRequests;
-      const codebase = record.codebaseId ? (codebaseOf(record.codebaseId, hostId) ?? null) : undefined;
+      const project = record.projectId ? (projectOf(record.projectId, hostId) ?? null) : undefined;
       const held = cache.get(record);
       if (
         held &&
@@ -161,7 +161,7 @@ export function createSessionListProjection(
         held.pendingQuestion === pendingQuestion &&
         held.hostLinks === hostLinks &&
         held.projectPath === projectPath &&
-        held.codebase === codebase
+        held.project === project
       )
         return held.shell;
       const shell: SessionListThread = toThreadShell(
@@ -186,7 +186,7 @@ export function createSessionListProjection(
       if (faviconRoot) {
         shell.fallbackProject = { title: hostPathBaseName(faviconRoot) || faviconRoot, workspaceRoot: faviconRoot };
       }
-      if (codebase) shell.codebase = { mark: codebaseMark(codebase) };
+      if (project) shell.project = projectIconSourceOf(project);
       if (automationName !== undefined) shell.automationName = automationName;
       if (agentActivity) shell.agentActivity = agentActivity;
       if (liveStatus === "connecting") shell.starting = true;
@@ -205,7 +205,7 @@ export function createSessionListProjection(
         pendingQuestion,
         viewedAt,
         projectPath,
-        codebase,
+        project,
         shell,
       });
       return shell;

@@ -19,7 +19,7 @@
     personHistoryStore,
     runtime,
     presenceStore,
-    projectsStore,
+    foldersStore,
     serversStore,
     sharesStore,
   } from "../../contexts";
@@ -76,7 +76,7 @@
     buildWorkspaceItems(worksList, {
       keyOf: (work) => {
         const serverId = session.worksStore.hostFor(work.id);
-        return serverId && work.cwd ? projectsStore.projectKeyFor(serverId, work.cwd) : work.cwd;
+        return serverId && work.cwd ? foldersStore.projectKeyFor(serverId, work.cwd) : work.cwd;
       },
       optionsFor: (projectKeys) => session.projectOptionsFor(projectKeys),
     }, {
@@ -88,7 +88,7 @@
   const appItems: WorkspaceAppItem[] = $derived(
     buildWorkspaceAppItems(appsStore.rows, {
       hostLabel: (serverId) => hostLabelFor(serverId) ?? serverId,
-      projectKeyOf: (serverId, folder) => projectsStore.projectKeyFor(serverId, folder),
+      projectKeyOf: (serverId, folder) => foldersStore.projectKeyFor(serverId, folder),
       optionsFor: (projectKeys) => session.projectOptionsFor(projectKeys),
     }),
   );
@@ -117,7 +117,7 @@
   function refreshRecentProjects() {
     if (!workspace) return;
     for (const host of serversStore.servers) {
-      void projectsStore.loadRecentProjects(host.id);
+      void foldersStore.loadRecentProjects(host.id);
     }
   }
 
@@ -164,7 +164,7 @@
   $effect(() =>
     serverConnections.onReadinessChange((serverId, readiness) => {
       if (readiness !== "ready" || !open) return;
-      if (workspace) void projectsStore.loadRecentProjects(serverId);
+      if (workspace) void foldersStore.loadRecentProjects(serverId);
       void session.worksStore.loadAll();
     }),
   );

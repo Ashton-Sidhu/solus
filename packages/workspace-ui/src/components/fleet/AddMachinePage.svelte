@@ -53,7 +53,7 @@
     </p>
   </div>
 
-  <SettingsSection label="Nearby" description="Machines this device can see. Connect one, or select several and add them together.">
+  <SettingsSection label="Nearby" description="Machines this device can see. Connect one or more.">
     {#snippet action()}
       <Button variant="ghost" size="sm" disabled={discoverStore.isScanning} onclick={() => void discoverStore.scan()}>
         <RefreshCw size={13} class={discoverStore.isScanning ? "animate-spin motion-reduce:animate-none" : ""} />

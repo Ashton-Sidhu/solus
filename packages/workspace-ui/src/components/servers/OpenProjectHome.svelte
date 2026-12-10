@@ -1,157 +1,159 @@
 <script lang="ts">
   import Icon from "@iconify/svelte";
-  import {
-    LoaderCircle as CircleNotchIcon,
-    Download as DownloadSimpleIcon,
-    Folder as FolderIcon,
-    FolderPlus as FolderPlusIcon,
-    Link2 as LinkSimpleIcon,
-    Search as MagnifyingGlassIcon,
-  } from "@lucide/svelte";
-  import { Input } from "../ui/input";
-  import { MiddleTruncate } from "../ui/middle-truncate";
+  import { Check as CheckIcon, CornerDownLeft as ReturnIcon, Folder as FolderIcon, FolderPlus as FolderPlusIcon, Link2 as LinkIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
+  import { repositoryFromUrl } from "../../contexts/projects/project-drafts";
   import { abbreviateHome } from "../../lib/paths";
+  import { relativeTime } from "../../lib/relative-time";
+  import type { NewProjectState } from "../projects/lib/new-project.svelte";
+  import { Button } from "../ui/button";
+  import { MiddleTruncate } from "../ui/middle-truncate";
+  import type { HomeRow } from "./lib/open-project-home";
   import type { OpenProjectStore } from "./open-project.store.svelte";
-  import type { HomeAction, HomeRow } from "./lib/open-project-home";
-  import { formatComboText } from "../../lib/keybindings/match";
-
-  const browseKey = formatComboText({ mod: true, code: "KeyO" });
 
   interface Props {
     store: OpenProjectStore;
-    rows: HomeRow[];
-    highlightedIndex: number;
-    onHighlight: (index: number) => void;
-    onActivate: (index: number) => void;
-    inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
+    onSubmit: () => void;
+    project?: NewProjectState | null;
   }
 
-  let {
-    store,
-    rows,
-    highlightedIndex,
-    onHighlight,
-    onActivate,
-    inputEl = $bindable(null),
-  }: Props = $props();
+  let { store, onSubmit, project = null }: Props = $props();
 
-  const recentRows = $derived(rows.filter((row) => row.kind === "recent"));
-  const firstActionIndex = $derived(rows.findIndex((row) => row.kind === "action"));
+  const query = $derived(store.homeQuery.trim());
+  const isLoading = $derived(store.isReadingPath || (store.rows.length === 0 && (store.foldersLoading || store.reposLoading)));
 
-  const ACTION_LABELS = {
-    new: "Start a new project…",
-    browse: "Open an existing folder…",
-    github: "Get a project from GitHub…",
-    "clone-url": "Clone from a URL…",
-  } satisfies Record<HomeAction, string>;
+  interface RowChoice {
+    isChosen: boolean;
+    isReading: boolean;
+    holder: string | null;
+  }
+
+  const OPEN_ROW: RowChoice = { isChosen: false, isReading: false, holder: null };
+
+  function choiceOf(row: HomeRow): RowChoice {
+    const serverId = store.serverId;
+    if (!project || !serverId || row.kind === "connect-github" || row.kind === "new-folder") return OPEN_ROW;
+    const path = row.kind === "folder" ? row.folder.path : row.repository.folderPath;
+    if (path) {
+      const place = { serverId, path };
+      const isChosen = project.hasFolder(place);
+      return { isChosen, isReading: project.isReading(place), holder: isChosen ? null : project.holderOf(place) };
+    }
+    const repository = row.kind === "repository" ? repositoryFromUrl(row.repository.cloneUrl) : null;
+    return repository ? { ...OPEN_ROW, isChosen: project.hasClone(repository.repositoryKey) } : OPEN_ROW;
+  }
+
+  $effect(() => {
+    document.getElementById(`open-project-option-${store.selectedIndex}`)?.scrollIntoView({ block: "nearest" });
+  });
+
+  function headingOf(row: HomeRow, index: number): string | null {
+    const previous = store.rows[index - 1];
+    if (row.kind === "new-folder") return null;
+    if (row.kind === "folder") {
+      if (previous?.kind === "folder" && previous.group === row.group) return null;
+      if (row.group === "recent") return project ? `Recent on ${store.hostName}` : "Recent";
+      return row.group === "match" ? `On ${store.hostName}` : `In ${abbreviateHome(store.projectsRoot)}`;
+    }
+    if (row.kind === "repository" && row.origin === "url") return null;
+    return previous?.kind === "repository" && previous.origin === "github" ? null : "GitHub";
+  }
+
+  function choose(row: HomeRow, index: number) {
+    store.select(index);
+    if (project || row.kind !== "repository") onSubmit();
+  }
 </script>
 
-{#snippet shell(index: number, height: string, children: import("svelte").Snippet)}
-  {@const selected = index === highlightedIndex}
-  <button
-    type="button"
-    role="option"
-    aria-selected={selected}
-    tabindex={-1}
-    class="text-xs flex w-full items-center gap-3 rounded-lg px-2.5 text-left {height}
-      [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
-      {selected ? 'bg-muted' : 'hover:bg-muted'}"
-    onmousemove={() => !selected && onHighlight(index)}
-    onclick={() => onActivate(index)}
-  >
-    {@render children()}
-  </button>
-{/snippet}
-
-<div class="text-xs px-3 pb-3">
-  <label
-    class="mb-1 flex h-[2.125rem] items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--solus-container-border)_60%,transparent)] bg-transparent px-2.5 transition-[border-color] duration-100 ease-in-out focus-within:border-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
-  >
-    <MagnifyingGlassIcon size={13} class="shrink-0 text-(--solus-text-tertiary)" />
-    <Input
-      bind:ref={inputEl}
-      bind:value={store.homeQuery}
-      bare
-      class="min-w-0 flex-1 text-sm text-foreground"
-      placeholder="Search projects or paste a repository URL"
-      spellcheck={false}
-      autocomplete="off"
-      autocapitalize="off"
-      dictation={false}
-      role="combobox"
-      aria-label="Search projects"
-      aria-expanded={rows.length > 0}
-      aria-controls="open-project-list"
-    />
-  </label>
-
-  <div id="open-project-list" role="listbox" aria-label="Projects and actions">
-    {#each rows as row, index (row.key)}
-      {#if row.kind === "clone"}
-        {#snippet cloneRow()}
-          <DownloadSimpleIcon size={13} class="shrink-0 text-muted-foreground" />
-          <span class="min-w-0 flex-1 truncate text-sm">Clone {row.repoName}</span>
-          <span class="shrink-0  text-muted-foreground">
-            onto {store.hostLabel || "this machine"}
-          </span>
-        {/snippet}
-        {@render shell(index, "h-10", cloneRow)}
-      {:else if row.kind === "recent"}
-        {#if index === 0 || rows[index - 1].kind !== "recent"}
-          <div class="px-2.5 pb-1 pt-2  font-medium text-muted-foreground">Recent</div>
+<div id="open-project-list" role="listbox" aria-label="Folders and repositories" aria-multiselectable={project ? true : undefined} class="{project ? '' : 'max-h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain'} p-2">
+  {#each store.rows as row, index (row.key)}
+    {@const selected = index === store.selectedIndex}
+    {@const heading = headingOf(row, index)}
+    {@const choice = choiceOf(row)}
+    {#if heading}
+      <div class="flex h-[1.875rem] items-center px-3 text-xs text-muted-foreground select-none {index === 0 ? '' : 'mt-1'}" role="presentation">{heading}</div>
+    {/if}
+    <button
+      type="button"
+      id="open-project-option-{index}"
+      role="option"
+      aria-selected={project ? choice.isChosen : selected}
+      aria-disabled={choice.holder !== null}
+      tabindex={-1}
+      class="flex h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-left text-[0.8125rem] pointer-coarse:h-11
+        [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
+        {selected ? 'bg-[var(--wash-3)]' : 'hover:bg-[var(--wash-1)]'} {choice.holder ? 'text-muted-foreground' : ''}"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={() => choose(row, index)}
+      ondblclick={() => !project && row.kind === "repository" && onSubmit()}
+    >
+      {#if row.kind === "folder"}
+        <FolderIcon size={16} class="shrink-0 {row.folder.isRepo ? 'fill-primary/20 text-primary' : 'fill-muted-foreground/15 text-muted-foreground'}" />
+        <span class="min-w-0 flex-1 truncate">{row.folder.name}</span>
+        {#if choice.holder}
+          <span class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">In {choice.holder}</span>
+        {:else if row.group !== "projects-folder"}
+          <MiddleTruncate value={abbreviateHome(row.folder.path)} showTitle={false} title={row.folder.path} class="max-w-[55%] shrink-0 text-xs text-muted-foreground" />
         {/if}
-        {#snippet recentRow()}
-          <FolderIcon size={13} class="shrink-0 text-muted-foreground opacity-80" />
-          <span class="min-w-0 flex-1 truncate text-sm">{row.project.folderName}</span>
-          <MiddleTruncate
-            value={abbreviateHome(row.project.path)}
-            showTitle={false}
-            title={row.project.path}
-            class="max-w-[16.25rem] shrink-0 font-mono text-muted-foreground"
-          />
-        {/snippet}
-        {@render shell(index, "h-10", recentRow)}
+      {:else if row.kind === "repository"}
+        {@const repository = row.repository}
+        {#if row.origin === "url"}
+          <LinkIcon size={16} class="shrink-0 text-primary" />
+          <span class="min-w-0 flex-1 truncate">{repository.name}</span>
+        {:else}
+          <Icon icon="simple-icons:github" width={16} class="shrink-0 text-muted-foreground" />
+          <span class="min-w-0 flex-1 truncate"><span class="text-muted-foreground">{repository.owner}/</span>{repository.name}</span>
+        {/if}
+        <span class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">
+          {#if choice.holder}
+            In {choice.holder}
+          {:else if choice.isChosen && !repository.folderPath}
+            Clones to {abbreviateHome(store.inProjectsRoot(repository.name))}
+          {:else if repository.folderPath}
+            {abbreviateHome(repository.folderPath)}
+          {:else if row.origin === "url"}
+            {repository.owner}
+          {:else if repository.updatedAt}
+            {relativeTime(Date.parse(repository.updatedAt))}
+          {/if}
+        </span>
+      {:else if row.kind === "new-folder"}
+        <FolderPlusIcon size={16} class="shrink-0 text-primary" />
+        <span class="min-w-0 flex-1 truncate">New folder “{row.name}”</span>
+        <span class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{abbreviateHome(store.inProjectsRoot(row.name))}</span>
       {:else}
-        {#if index === firstActionIndex}
-          {#if store.recentsLoading && recentRows.length === 0}
-            <div class="flex items-center gap-2 px-2.5 pb-5 pt-6  text-muted-foreground">
-              <CircleNotchIcon size={13} class="animate-spin" />
-              Looking for projects on {store.hostLabel || "this machine"}…
-            </div>
-          {:else if recentRows.length === 0}
-            <div class="flex flex-col items-center gap-1 px-6 pb-[1.375rem] pt-[1.625rem] text-center">
-              {#if store.homeQuery.trim()}
-                <div class="text-sm font-medium">Nothing matches “{store.homeQuery.trim()}”</div>
-                <div class="text-muted-foreground">
-                  Browse the filesystem or clone the repository instead.
-                </div>
-              {:else}
-                <div class="text-sm font-medium">No projects on {store.hostLabel || "this machine"} yet</div>
-                <div class="text-muted-foreground">Start a new project, or open one you already have.</div>
-              {/if}
-            </div>
-          {/if}
-          <div class="mt-2 border-t border-border pt-2"></div>
-        {/if}
-        {#snippet actionRow()}
-          {#if row.action === "github"}
-            <Icon icon="logos:github-icon" width={13} class="shrink-0 text-muted-foreground" />
-          {:else}
-            {@const ActionIcon =
-              row.action === "new" ? FolderPlusIcon : row.action === "browse" ? FolderIcon : LinkSimpleIcon}
-            <ActionIcon size={13} class="shrink-0 text-muted-foreground" />
-          {/if}
-          <span class="min-w-0 flex-1 truncate text-sm">{ACTION_LABELS[row.action]}</span>
-          {#if row.action === "browse"}
-            <span class="shrink-0  text-muted-foreground">{browseKey}</span>
-          {:else if row.action === "github" && store.readiness?.github?.solusLogin}
-            <span class="shrink-0 truncate  text-muted-foreground">
-              {store.readiness?.github?.solusLogin}
-            </span>
-          {/if}
-        {/snippet}
-        {@render shell(index, "h-[2.375rem]", actionRow)}
+        <Icon icon="simple-icons:github" width={16} class="shrink-0 text-muted-foreground" />
+        <span class="min-w-0 flex-1 truncate">Connect GitHub to see your repositories…</span>
       {/if}
-    {/each}
-  </div>
+      {#if project}
+        <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+          {#if choice.isReading}
+            <LoaderIcon size={14} class="animate-spin text-muted-foreground motion-reduce:animate-none" />
+          {:else if choice.isChosen}
+            <CheckIcon size={16} strokeWidth={2.5} class="text-primary" />
+          {:else if selected && !choice.holder}
+            <ReturnIcon size={14} class="text-muted-foreground" />
+          {/if}
+        </span>
+      {/if}
+    </button>
+  {/each}
+
+  {#if isLoading}
+    <div class="flex h-9 items-center gap-3 px-3 text-xs text-muted-foreground" role="status">
+      <LoaderIcon size={16} class="shrink-0 animate-spin motion-reduce:animate-none" />
+      Reading {store.hostName}…
+    </div>
+  {:else if store.rows.length === 0}
+    <div class="flex flex-col items-center gap-1 px-6 py-6 text-center">
+      <div class="text-sm font-medium">{query ? `Nothing matches “${query}”` : `No folders on ${store.hostName} yet`}</div>
+      <div class="text-pretty text-xs text-muted-foreground">Paste a Git URL, type owner/name for GitHub, or browse the folders.</div>
+    </div>
+  {/if}
+
+  {#if store.reposError}
+    <div class="mt-1 flex items-center gap-2 px-3 text-xs text-muted-foreground">
+      <span class="min-w-0 flex-1 truncate" title={store.reposError}>Couldn’t read your GitHub repositories.</span>
+      <Button variant="ghost" size="sm" class="shrink-0 text-xs" onclick={() => void store.loadRepos()}>Try again</Button>
+    </div>
+  {/if}
 </div>

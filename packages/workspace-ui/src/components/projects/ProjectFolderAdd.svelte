@@ -1,119 +1,77 @@
 <script lang="ts">
-  import { Plus as PlusIcon } from "@lucide/svelte";
-  import { serverConnections } from "@solus/client-core/server-connections";
-  import type { CodebaseFolderScan, CodebaseRoot } from "@solus/contracts/codebases";
+  import { LoaderCircle as BusyIcon, Plus as PlusIcon } from "@lucide/svelte";
+  import type { ProjectFolderScan, ProjectRoot } from "@solus/contracts/projects";
   import type { ProjectRepository } from "@solus/contracts/shared-projects";
-  import { repositoryFromUrl } from "../../contexts/project-list";
-  import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
-  import { RootPickerState } from "../codebases/lib/root-picker.svelte";
+  import { RootPickerState } from "../projects/lib/root-picker.svelte";
+  import { requestOpenProject } from "../servers/lib/open-project-flow";
   import { Button } from "../ui/button";
-  import { Input } from "../ui/input";
 
   interface Props {
+    target: string;
     hostId: string | null;
-    existingRoots: () => readonly CodebaseRoot[];
-    codebaseId?: string | null;
-    disabled?: boolean;
-    onAddFolder: (serverId: string, scan: CodebaseFolderScan) => Promise<void> | void;
+    existingRoots: () => readonly ProjectRoot[];
+    projectId?: string | null;
+    onAddFolder: (serverId: string, scan: ProjectFolderScan) => Promise<void> | void;
     onAddRepository: (repository: ProjectRepository) => Promise<void> | void;
+    onProblem: (problem: string | null) => void;
   }
-  let { hostId, existingRoots, codebaseId = null, disabled = false, onAddFolder, onAddRepository }: Props = $props();
+  let { target, hostId, existingRoots, projectId = null, onAddFolder, onAddRepository, onProblem }: Props = $props();
 
-  const picker = new RootPickerState(() => existingRoots(), () => codebaseId);
-  let isBrowsing = $state(false);
-  let isPasting = $state(false);
-  let url = $state("");
-  let problem = $state<string | null>(null);
+  const picker = new RootPickerState(() => existingRoots(), () => projectId);
   let addButton = $state<HTMLElement | null>(null);
-  const host = $derived(picker.host);
 
-  function browse() {
-    problem = null;
-    if (hostId) picker.chooseHost(hostId);
+  function chooseFolder() {
+    onProblem(null);
     picker.clear();
-    isBrowsing = true;
+    requestOpenProject({
+      serverId: hostId ?? picker.host?.serverId,
+      folder: {
+        target,
+        onFolder: (path, serverId) => void addFolder(path, serverId),
+        onRepository: picker.host ? undefined : (repository) => void addRepository(repository),
+        onDismissed: () => addButton?.focus(),
+      },
+    });
   }
 
-  async function choose(path: string) {
-    isBrowsing = false;
-    await picker.scanFolder(path);
-    const scan = picker.scan;
-    const chosenHost = picker.host;
-    if (!scan || !chosenHost || picker.problemText) {
-      problem = picker.problemText;
+  async function addFolder(path: string, serverId: string) {
+    picker.chooseHost(serverId);
+    if (picker.host?.serverId !== serverId) {
+      onProblem("Solus cannot read this machine now. Try again when it is connected.");
       addButton?.focus();
       return;
     }
-    await onAddFolder(chosenHost.serverId, scan);
+    await picker.scanFolder(path);
+    const scan = picker.scan;
+    if (!scan || picker.problemText) {
+      onProblem(picker.problemText);
+      addButton?.focus();
+      return;
+    }
+    await onAddFolder(serverId, scan);
     picker.clear();
     addButton?.focus();
   }
 
-  async function addUrl() {
-    const repository = repositoryFromUrl(url);
-    if (!repository) {
-      problem = "This is not a Git URL. Paste a URL such as https://github.com/acme/api.";
-      return;
-    }
-    problem = null;
-    url = "";
-    isPasting = false;
+  async function addRepository(repository: ProjectRepository) {
     await onAddRepository(repository);
-  }
-
-  function leaveUrl(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    isPasting = false;
-    url = "";
-    problem = null;
+    addButton?.focus();
   }
 </script>
 
-<div class="flex flex-col gap-2">
-  <div class="-ml-2.5 flex flex-wrap items-center gap-1">
-    <Button bind:ref={addButton} variant="ghost" size="sm" class="text-[length:calc(var(--text-workspace-chrome)-1px)] text-primary hover:text-primary pointer-coarse:min-h-11" disabled={disabled || !host} onclick={browse}>
-      <PlusIcon size={14} aria-hidden="true" />
-      Add a folder
-    </Button>
-    <Button variant="ghost" size="sm" class="text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground pointer-coarse:min-h-11" {disabled} onclick={() => { isPasting = true; problem = null; }}>
-      Paste a Git URL
-    </Button>
-    {#if picker.isScanning}
-      <span class="text-chrome-dense text-muted-foreground" role="status">Reading the folder…</span>
-    {/if}
-  </div>
-  {#if isPasting}
-    <Input
-      bind:value={url}
-      autofocus
-      class="h-8 text-workspace-chrome"
-      placeholder="https://github.com/acme/api"
-      aria-label="Git URL"
-      submitOn="enter"
-      onSubmit={() => void addUrl()}
-      onkeydown={leaveUrl}
-    />
+<Button
+  bind:ref={addButton}
+  variant="ghost"
+  size="icon-sm"
+  class="-mr-2 text-muted-foreground hover:text-foreground pointer-coarse:tap-area"
+  aria-label="Add a folder"
+  title="Add a folder from disk, GitHub, or a Git URL"
+  aria-busy={picker.isScanning}
+  onclick={chooseFolder}
+>
+  {#if picker.isScanning}
+    <BusyIcon size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+  {:else}
+    <PlusIcon size={16} aria-hidden="true" />
   {/if}
-  {#if problem}
-    <p class="m-0 text-chrome-dense text-destructive" role="alert">{problem}</p>
-  {:else if !host}
-    <p class="m-0 text-chrome-dense text-muted-foreground">Connect this computer to add a folder from it.</p>
-  {/if}
-</div>
-
-{#if host}
-  {#key host.serverId}
-    <DirectoryPicker
-      bind:open={isBrowsing}
-      onClose={() => { isBrowsing = false; addButton?.focus(); }}
-      onSelect={(path) => void choose(path)}
-      title="Choose a folder for the project"
-      actionLabel="Use this folder"
-      api={serverConnections.apiFor(host.serverId)}
-      serverId={host.serverId}
-      hostLabel={host.label}
-    />
-  {/key}
-{/if}
+</Button>

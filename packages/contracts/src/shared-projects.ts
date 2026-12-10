@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { codebaseBadgeSchema } from './codebase-badge'
+import { projectBadgeSchema } from './project-badge'
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from './task-sources'
 
 export const PROJECT_DESCRIPTION_MAX = 2_000
@@ -51,13 +51,13 @@ export const projectRepositorySchema = z.object({
 }).strict()
 export type ProjectRepository = z.infer<typeof projectRepositorySchema>
 
-export const codebaseProjectSchema = z.object({
-  projectId: projectIdSchema.optional(),
+export const projectDetailsSchema = z.object({
+  sharedProjectId: projectIdSchema.optional(),
   repositories: z.array(projectRepositorySchema).max(PROJECT_REPOSITORIES_MAX).optional(),
   description: z.string().max(PROJECT_DESCRIPTION_MAX).optional(),
   setup: projectSetupSchema.optional(),
 }).strict()
-export type CodebaseProject = z.infer<typeof codebaseProjectSchema>
+export type ProjectDetails = z.infer<typeof projectDetailsSchema>
 
 export const PROJECT_VISIBILITIES = ['private', 'team', 'organization'] as const
 export const projectVisibilitySchema = z.enum(PROJECT_VISIBILITIES)
@@ -68,7 +68,7 @@ export const sharedProjectDraftSchema = z.object({
   description: z.string().max(PROJECT_DESCRIPTION_MAX),
   visibility: projectVisibilitySchema,
   teamId: z.string().min(1).max(200).nullable(),
-  badge: codebaseBadgeSchema.optional(),
+  badge: projectBadgeSchema.optional(),
   repositories: z.array(projectRepositorySchema).max(PROJECT_REPOSITORIES_MAX),
   setup: projectSetupSchema,
 }).strict().refine((draft) => (draft.visibility === 'team') === (draft.teamId !== null), { message: 'A project shared with a team names that team, and only then.' })
@@ -83,7 +83,7 @@ export const sharedProjectSchema = z.object({
   teamId: z.string().min(1).max(200).nullable(),
   createdBy: z.string().min(1).max(200),
   createdByName: z.string().max(200).nullable(),
-  badge: codebaseBadgeSchema.optional(),
+  badge: projectBadgeSchema.optional(),
   repositories: z.array(projectRepositorySchema).max(PROJECT_REPOSITORIES_MAX),
   setup: projectSetupSchema,
   revision: z.number().int().nonnegative(),
@@ -113,10 +113,10 @@ export type SharedProjectSaveResult =
 export const SHARED_PROJECT_CONFLICT_TEXT = 'A different person changed this project first. Your change was not saved.'
 
 export const projectSetUpRequestSchema = z.object({
-  codebaseId: z.string().min(1).max(200).optional(),
+  projectId: z.string().min(1).max(200).optional(),
   sharedProjectId: projectIdSchema.optional(),
   folders: z.array(z.object({ repositoryKey: z.string().min(1).max(512), path: z.string().min(1).max(4096) }).strict()).max(PROJECT_REPOSITORIES_MAX).optional(),
-}).strict().refine((request) => (request.codebaseId === undefined) !== (request.sharedProjectId === undefined), { message: 'Name one codebase or one shared project.' })
+}).strict().refine((request) => (request.projectId === undefined) !== (request.sharedProjectId === undefined), { message: 'Name one project or one shared project.' })
 export type ProjectSetUpRequest = z.infer<typeof projectSetUpRequestSchema>
 
 export type ProjectSetUpRowState = 'done' | 'skipped' | 'warning' | 'error'
@@ -130,7 +130,7 @@ export interface ProjectSetUpRow {
 }
 
 export interface ProjectSetUpResult {
-  codebaseId: string
+  projectId: string
   rows: ProjectSetUpRow[]
   script: { state: 'done' | 'warning' | 'skipped'; output: string } | null
 }

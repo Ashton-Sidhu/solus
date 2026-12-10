@@ -4,11 +4,10 @@
   import { Check, Folder, FolderInput, FolderOpen, FolderPlus, Search } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
-  import { codebasesStore, hosts, getWorkspaceContext, projectsStore, runtime } from "../../contexts";
+  import { projectsStore, hosts, getWorkspaceContext, foldersStore, runtime } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
-  import { projectListStore } from "../../contexts/project-list";
   import { projectDestinationSearch } from "@solus/client-core/project-destination-search";
   import { workspaceDestinations } from "./lib/workspace-destinations";
   import { Input } from "../ui/input";
@@ -33,9 +32,9 @@
   let selectedPath = $state<string | null>(null);
   const destinations = $derived(workspaceState && !target.recovery && !target.scratch
     ? workspaceDestinations(
-      projectListStore.items,
-      codebasesStore.hosts.find((entry) => entry.serverId === target.serverId)?.hostId ?? undefined,
-      projectsStore.projectsFor(target.serverId),
+      projectsStore.items,
+      projectsStore.hosts.find((entry) => entry.serverId === target.serverId)?.hostId ?? undefined,
+      foldersStore.projectsFor(target.serverId),
       workspaceState.cwd,
     ) : []);
   const matches = $derived(projectDestinationSearch(query));
@@ -92,8 +91,8 @@
   onMount(() => {
     void check();
     if (!target.scratch && !target.recovery) {
-      void projectsStore.loadProjectsFor(target.serverId, api);
-      return projectListStore.watch();
+      void foldersStore.loadProjectsFor(target.serverId, api);
+      return projectsStore.watch();
     }
   });
 </script>
@@ -151,7 +150,7 @@
                       </label>
                     {:else}
                       <p class="px-3 py-3 text-xs text-(--solus-text-tertiary)" role="status">
-                        {projectsStore.projectsLoadingFor(target.serverId) || projectListStore.isLoading ? "Loading projects…" : query ? "No matching projects" : "No other projects on this host"}
+                        {foldersStore.projectsLoadingFor(target.serverId) || projectsStore.isLoading ? "Loading projects…" : query ? "No matching projects" : "No other projects on this host"}
                       </p>
                     {/each}
                   </div>

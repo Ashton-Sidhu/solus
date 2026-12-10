@@ -27,12 +27,19 @@
       </span>
       <div class="min-w-0 flex-1">
         <p class="truncate text-workspace-chrome font-medium text-(--solus-text-primary)">{host.label}</p>
-        <p class="mt-0.5 truncate text-chrome-dense text-(--solus-text-tertiary)">{host.answer === "not-now" ? "Not connected" : "Available"}</p>
+        <p class="mt-0.5 truncate text-chrome-dense text-(--solus-text-tertiary)">{host.isReachable ? (host.answer === "not-now" ? "Not connected" : "Available") : "Its address is not shared with your account"}</p>
+        {#if !host.isReachable}
+          <p class="mt-1 text-chrome-dense text-pretty text-(--solus-text-tertiary)">On that computer, open Settings → Sharing & access and turn on Share this computer's address.</p>
+        {/if}
       </div>
-      {#if host.answer === "unasked"}
-        <Button variant="ghost" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Not now for ${host.label}`} onclick={() => answer(host.hostId, "not-now")}>Not now</Button>
+      {#if !host.isReachable}
+        <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Check ${host.label} again`} onclick={() => void hostAvailabilityStore.checkFoundHosts()}>Check again</Button>
+      {:else}
+        {#if host.answer === "unasked"}
+          <Button variant="ghost" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Not now for ${host.label}`} onclick={() => answer(host.hostId, "not-now")}>Not now</Button>
+        {/if}
+        <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Connect ${host.label}`} onclick={() => answer(host.hostId, "connect")}>Connect</Button>
       {/if}
-      <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label={`Connect ${host.label}`} onclick={() => answer(host.hostId, "connect")}>Connect</Button>
     </div>
   {/each}
 </SettingsSection>

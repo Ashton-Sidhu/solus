@@ -1,7 +1,7 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import { isChat } from '@solus/contracts/chat'
 import { isAbsoluteHostPath, sameHostPath } from '@solus/contracts/host-path'
-import type { ProjectEntry, RunConfig, Session } from '@solus/contracts/types'
+import type { FolderEntry, RunConfig, Session } from '@solus/contracts/types'
 import { checkoutGit, checkoutPlace, checkoutRoot, projectHome, runHost } from '../../contexts/workspace/run-location'
 
 interface AutocompleteWorkspace {
@@ -53,7 +53,7 @@ export function projectReferenceScope(run: Pick<RunConfig, 'location'>) {
   return { serverId, excludedPaths: [...excludedPaths] }
 }
 
-export function otherProjects(projects: readonly ProjectEntry[], excludedPaths: readonly string[]): ProjectEntry[] {
+export function otherProjects(projects: readonly FolderEntry[], excludedPaths: readonly string[]): FolderEntry[] {
   return projects.filter(({ path }) =>
     isAbsoluteHostPath(path) && !isChat(path) &&
     !excludedPaths.some((excluded) => sameHostPath(excluded, path)),

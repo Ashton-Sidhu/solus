@@ -11,6 +11,7 @@ export interface MarkdownImageContext {
   serverId: () => string | undefined;
   ctx: () => IpcContext | undefined;
   api: () => HostApi | undefined;
+  repository?: () => string | undefined;
 }
 
 export function setMarkdownImageContext(context: MarkdownImageContext): void {

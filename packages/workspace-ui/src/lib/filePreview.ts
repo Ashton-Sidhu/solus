@@ -14,7 +14,7 @@ export interface FilePreviewRequest {
   gallery?: readonly string[];
   imageNames?: ReadonlyMap<string, string>;
   snapshots?: readonly BrowserSnapshotRef[];
-  source?: { serverId?: string; cwd?: string; ctx?: IpcContext };
+  source?: { serverId?: string; cwd?: string; ctx?: IpcContext; repository?: string };
 }
 
 export function filePreviewMediaKind(path: string): "image" | "video" | null {

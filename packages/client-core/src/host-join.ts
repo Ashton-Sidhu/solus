@@ -38,7 +38,8 @@ export interface FoundHost {
   hostId: string
   label: string
   os?: HostOperatingSystem
-  answer: 'unasked' | 'not-now'
+  answer: 'unasked' | FoundHostAnswer
+  isReachable: boolean
 }
 
 function isFoundHost(listed: DirectoryHost, answers: CatalogAnswers): boolean {
@@ -48,12 +49,16 @@ function isFoundHost(listed: DirectoryHost, answers: CatalogAnswers): boolean {
     && answers.foundHostAnswers?.[listed.hostId] !== 'connect'
 }
 
-export function foundHostsOf(answers: CatalogAnswers): FoundHost[] {
-  const listedIds = new Set(answers.listings.keys())
+export function foundHostsOf(answers: CatalogAnswers, joinedIds: ReadonlySet<string>, clientOrigin: string): FoundHost[] {
   return (answers.directory?.hosts ?? [])
-    .filter((listed) => !listedIds.has(listed.hostId) && isFoundHost(listed, answers))
+    .filter((listed) => listed.kind === 'personal' && listed.hostId !== answers.deviceHostId && !joinedIds.has(listed.hostId))
     .map((listed) => {
-      const found: FoundHost = { hostId: listed.hostId, label: listed.label, answer: answers.foundHostAnswers?.[listed.hostId] === 'not-now' ? 'not-now' : 'unasked' }
+      const found: FoundHost = {
+        hostId: listed.hostId,
+        label: listed.label,
+        answer: answers.foundHostAnswers?.[listed.hostId] ?? 'unasked',
+        isReachable: dialableRoutes(listed.routes, clientOrigin).length > 0,
+      }
       if (listed.os) found.os = listed.os
       return found
     })

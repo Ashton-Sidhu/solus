@@ -1348,7 +1348,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           workspaceRoot: rowProject.workspaceRoot,
           faviconPath: props.project?.faviconPath,
           projectIcon: props.project?.projectIcon,
-          codebase: thread.codebase,
+          project: thread.project,
         }
       : null,
     branch: thread.branch,
@@ -1495,7 +1495,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 environmentId={thread.environmentId}
                 faviconPath={props.project?.faviconPath}
                 projectIcon={props.project?.projectIcon}
-                codebase={thread.codebase}
+                project={thread.project}
                 size={projectIconSize}
                 projectTitle={rowProject.title}
                 workspaceRoot={rowProject.workspaceRoot}
@@ -1740,7 +1740,7 @@ export interface ThreadRowItemContent {
   readonly project:
     | (Pick<
         ComponentProps<typeof ProjectFavicon>,
-        "faviconPath" | "projectIcon" | "workspaceRoot" | "codebase"
+        "faviconPath" | "projectIcon" | "workspaceRoot" | "project"
       > & {
         readonly title: string;
       })
@@ -1792,7 +1792,7 @@ export function threadRowItemNode(
             environmentId={content.environmentId}
             faviconPath={project.faviconPath}
             projectIcon={project.projectIcon}
-            codebase={project.codebase}
+            project={project.project}
             size={metrics.projectIconSize}
             projectTitle={project.title}
             workspaceRoot={project.workspaceRoot}

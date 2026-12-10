@@ -14,8 +14,8 @@
 
   interface Props {
     allProjects: boolean;
-    isCodebase: boolean;
-    codebaseUnavailable: boolean;
+    isProject: boolean;
+    projectUnavailable: boolean;
     hasScope: boolean;
     scopeError: PrSurfaceError | null;
     scopeLabel: string | null;
@@ -30,8 +30,8 @@
   }
   let {
     allProjects,
-    isCodebase,
-    codebaseUnavailable,
+    isProject,
+    projectUnavailable,
     hasScope,
     scopeError,
     scopeLabel,
@@ -63,8 +63,8 @@
   </PageEmpty>
 {:else if loading && !hasItems}
   <PrListLoading />
-{:else if codebaseUnavailable}
-  <PageEmpty icon={GitPullRequestIcon} title={scopeLabel ? "No codebase hosts are connected." : "This codebase is unavailable."} actions={showAll} />
+{:else if projectUnavailable}
+  <PageEmpty icon={GitPullRequestIcon} title={scopeLabel ? "No project hosts are connected." : "This project is unavailable."} actions={showAll} />
 {:else if !allProjects && scopeError?.kind === "github-auth"}
   <PageEmpty icon={GitPullRequestIcon} tone="muted" title="Connect GitHub to load pull requests.">
     {#if serverId}
@@ -100,8 +100,8 @@
   <PageEmpty icon={GitPullRequestIcon} title="No pull requests yet.">
     {allProjects
       ? "Open pull requests from any of your projects' remotes will show up here."
-      : isCodebase
-        ? "Open pull requests from this codebase's repositories will show up here."
+      : isProject
+        ? "Open pull requests from this project's repositories will show up here."
         : "Open pull requests from this project's remote will show up here."}
     {#snippet actions()}
       <Button

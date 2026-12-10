@@ -21,7 +21,7 @@
     PanelLeft as SidebarSimpleIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import { codebasesStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts } from "../../contexts";
+  import { projectsStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts } from "../../contexts";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { comboHint } from "../../lib/keybindings/manifest";
@@ -38,7 +38,7 @@
     type SessionDraft,
   } from "../../contexts/workspace/session-draft.svelte";
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
-  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
+  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
   import * as Breadcrumb from "../ui/breadcrumb";
   import * as Command from "../ui/command";
   import { MenuSearch } from "../ui/menu";
@@ -63,7 +63,7 @@
     type BreadcrumbDraftMode,
     type CompletedSectionOverride,
   } from "./lib/session-breadcrumb";
-  import { checkoutGit, checkoutPlace, codebaseOf, openFolder, projectHome, runHost, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, projectIdOf, openFolder, projectHome, runHost, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     tabId: string;
@@ -116,14 +116,14 @@
   const projectGroupKey = $derived(
     draft ? groupKeyFor(runHost(draft.run), projectKey) : (task?.groupKey ?? "~"),
   );
-  const codebaseId = $derived(draft ? codebaseOf(draft.run) : (task?.codebaseId ?? null));
+  const projectId = $derived(draft ? projectIdOf(draft.run) : (task?.projectId ?? null));
   const projectOption = $derived(
     sidebarStore.projectSummaries.find((summary) => summary.project.key === projectGroupKey)?.project ?? null,
   );
   const projectLabel = $derived(
     projectOption?.label ?? (draft ? projectDirLabel(projectKey) : (task?.projectLabel ?? "~")),
   );
-  const crumbLabel = $derived((codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined) ?? projectLabel);
+  const crumbLabel = $derived((projectId ? projectsStore.projectOf(projectId)?.name : undefined) ?? projectLabel);
   const tasksInProject = $derived(sidebarStore.rowsForProject(projectGroupKey));
   const filteredTasksInProject = $derived(
     tasksInProject.filter((item) =>
@@ -281,7 +281,7 @@
   function pickProject(leadTaskKey: string, nextGroupKey: string) {
     menu = null;
     const host = draft ? checkoutHost(draft.run) : null;
-    const nextPath = draft && host ? projectsStore.checkoutPathOn(host, nextGroupKey) : null;
+    const nextPath = draft && host ? foldersStore.checkoutPathOn(host, nextGroupKey) : null;
     if (draft && host && nextPath) {
       draft.moveTo(openFolder(draft.run.location, { serverId: host, path: nextPath }));
       void session.environment.refresh(host, nextPath);
@@ -400,7 +400,7 @@
                 aria-expanded={menu === "project"}
                 onclick={() => toggleMenu("project")}
               >
-                <ProjectFavicon projectKey={projectGroupKey} {codebaseId} class="size-4" />
+                <ProjectFavicon projectKey={projectGroupKey} {projectId} class="size-4" />
                 <span class="whitespace-nowrap text-muted-foreground"
                   >{crumbLabel}</span
                 >

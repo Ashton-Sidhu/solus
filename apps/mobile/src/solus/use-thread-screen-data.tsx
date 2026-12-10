@@ -32,7 +32,7 @@ import type { ComposerEditorHandle } from "../components/ComposerEditor";
 import { useThreadComposerInput } from "../state/use-thread-composer-input";
 import type { QueueAttachment } from "@solus/contracts/session-queue";
 import { isChat } from "@solus/contracts/chat";
-import { codebaseMark } from "@solus/contracts/codebase-badge";
+import { projectIconSourceOf } from "@solus/client-core/project-icon";
 import { questionTakesAttachments } from "@solus/contracts/question-answer";
 import { useRememberThreadProject } from "../features/threads/useRememberThreadProject";
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
@@ -254,7 +254,7 @@ export function useThreadScreenData({
       createNewTaskDraft({
         environmentId: shell.environmentId,
         projectId: shell.projectId,
-        codebaseId: meta.run.isCodebasePicked ? meta.run.codebaseId : undefined,
+        solusProjectId: meta.run.isProjectPicked ? meta.run.projectId : undefined,
       });
     if (!draftKey) {
       const draft = getComposerDraftSnapshot(inputKey);
@@ -266,25 +266,25 @@ export function useThreadScreenData({
         draftId: saved,
         environmentId: hostId,
         source,
-        codebaseId: meta.run.codebaseId ?? null,
+        solusProjectId: meta.run.projectId ?? null,
       });
     else navigation.navigate("NewTaskProject", {
       draftId: saved,
       source,
-      currentCodebase: { hostId, path: meta.run.projectDirectory, codebaseId: meta.run.codebaseId },
+      currentProject: { hostId, path: meta.run.projectDirectory, solusProjectId: meta.run.projectId },
     });
   };
   const project = directory.projects.find(
     (p) => p.environmentId === hostId && p.id === shell.projectId,
   );
   useRememberThreadProject(project ?? null);
-  const activeCodebase = useListened(solus.codebases.changes, () => {
-    if (meta.run.codebaseId) return solus.codebases.codebaseOf(meta.run.codebaseId);
-    if (!project && !meta.run.isCodebasePicked)
-      return solus.codebases.containerCodebaseAt(hostId, shell.projectId);
+  const activeProject = useListened(solus.projects.changes, () => {
+    if (meta.run.projectId) return solus.projects.projectOf(meta.run.projectId);
+    if (!project && !meta.run.isProjectPicked)
+      return solus.projects.containerProjectAt(hostId, shell.projectId);
     return undefined;
   });
-  const placeName = activeCodebase?.name ?? project?.title;
+  const placeName = activeProject?.name ?? project?.title;
   const draftTitle =
     placeName ?? (isChat(meta.run.workingDirectory) ? "No project" : meta.run.workingDirectory);
   const {
@@ -971,7 +971,7 @@ export function useThreadScreenData({
     controller,
     draftKey: headerDraftKey,
     cwd: meta.run.workingDirectory,
-    codebaseId: meta.run.codebaseId,
+    solusProjectId: meta.run.projectId,
     projectRoot: headerProjectRoot,
     projectName: draftTitle,
     title: headerTitle,
@@ -981,7 +981,7 @@ export function useThreadScreenData({
     controller,
     headerDraftKey,
     meta.run.workingDirectory,
-    meta.run.codebaseId,
+    meta.run.projectId,
     headerProjectRoot,
     draftTitle,
     headerTitle,
@@ -997,7 +997,7 @@ export function useThreadScreenData({
           disabled: !controller.mayDrive,
           scratch: isChat(meta.run.workingDirectory),
           title: draftTitle,
-          codebaseBadge: activeCodebase ? codebaseMark(activeCodebase) : undefined,
+          projectBadge: activeProject ? projectIconSourceOf(activeProject) : undefined,
           chooseProject: () => chooseDraftContext(false),
           chooseEnvironment: () => chooseDraftContext(true),
           environmentLabel: env?.environmentLabel ?? hostId,

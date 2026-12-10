@@ -1,9 +1,10 @@
-import { Building2, Cloud, FileSearch, Gauge, KeyRound, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
+import { Building2, Cloud, FileSearch, Gauge, KeyRound, Share2, ShieldCheck, Sparkles, SquareTerminal, Webhook } from '@lucide/svelte'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
 import { EMPTY_WEBHOOKS_VIEW, serializeWebhooksView } from '../../webhooks/lib/webhooks-view'
 import { mcpPageRequest } from './mcp-page-request.svelte'
+import { skillsPageRequest } from './skills-page-request.svelte'
 
 export function settingsOwnerCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
@@ -74,6 +75,27 @@ export function vaultCommands(shell: { showSettings(tab: SettingsTab, via: Via):
     icon: KeyRound,
     keywords: ['vault', 'secret', 'credential', 'password', 'token', 'api key', '1password', 'import'],
     run: () => shell.showSettings('vault', 'palette'),
+  }]
+}
+
+export function skillCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
+  return [{
+    id: 'open-skills',
+    label: 'Open skills',
+    group: 'General',
+    icon: Sparkles,
+    keywords: ['skill', 'installed', 'remove', 'global', 'SKILL.md'],
+    run: () => shell.showSettings('skills', 'palette'),
+  }, {
+    id: 'add-skills',
+    label: 'Add skills',
+    group: 'General',
+    icon: Sparkles,
+    keywords: ['skill', 'install', 'find', 'popular', 'skills.sh', 'npx', 'github', 'repository'],
+    run: () => {
+      skillsPageRequest.isAddAsked = true
+      shell.showSettings('skills', 'palette')
+    },
   }]
 }
 

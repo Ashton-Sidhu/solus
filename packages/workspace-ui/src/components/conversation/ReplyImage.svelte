@@ -1,7 +1,7 @@
 <script lang="ts">
-  import MarkdownImage from "./MarkdownImage.svelte";
+  import Media from "../media/Media.svelte";
 
   let { href = "", title = undefined, text = "" }: { href?: string; title?: string; text?: string } = $props();
 </script>
 
-<MarkdownImage {href} {title} {text} expandable />
+<Media {href} {title} {text} variant="reply" />

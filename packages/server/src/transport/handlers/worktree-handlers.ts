@@ -36,13 +36,13 @@ import type { PrSync } from '../../prs/pr-sync'
 import { readDiskSpace } from '../../host/host-resources'
 import { listManagedWorktrees, managedWorktreeSizes, removeManagedWorktree, type ManagedWorktreeHost } from '../../git/managed-worktrees'
 import { findTaskFolderContaining, listTaskFolders } from '../../git/task-folder-store'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import { projectsVisibleTo } from './setup-handlers'
 import { getSessionRecords } from '../../data/sessions/session-records'
 import { recordScopeOf, type Principal } from '../../admission/principal'
 import { worktreeProjectRoot } from '@solus/contracts/types'
-import { codebasesFor } from '../../data/codebases/codebases'
-import { membersOf } from '../../files/codebase-members'
+import { projectsFor } from '../../data/projects/projects'
+import { membersOf } from '../../files/project-members'
 import { getHostId } from '../../admission/auth'
 
 const log = createLogger('main', 'worktree-handlers')
@@ -182,7 +182,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     },
     taskFolders: () => listTaskFolders()
       .filter((record) => projectsVisibleTo(handlerCtx.principal, [{ path: record.primaryRepositoryPath }]).length > 0),
-    codebaseName: async (codebaseId) => (await codebasesFor(handlerCtx.actor).get(codebaseId))?.name ?? null,
+    projectName: async (projectId) => (await projectsFor(handlerCtx.actor).get(projectId))?.name ?? null,
   })
 
   const assertManagedFolderInScope = (method: 'managedWorktreeRemove' | 'managedWorktreeSizes', folder: string, handlerCtx: HandlerCtx): void => {
@@ -196,10 +196,10 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('managedWorktreesList', async (_args, handlerCtx) => {
     const hostId = getHostId()
-    const codebases = await codebasesFor(handlerCtx.actor).list()
-    const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, hostId)))).flat()
+    const projects = await projectsFor(handlerCtx.actor).list()
+    const members = (await Promise.all(projects.map((project) => membersOf(project, hostId)))).flat()
       .filter((member) => member.state === 'git' && !member.submodule)
-    const repositories = projectsVisibleTo(handlerCtx.principal, [...await listProjects(), ...members])
+    const repositories = projectsVisibleTo(handlerCtx.principal, [...await listFolders(), ...members])
     return listManagedWorktrees(repositories.map((repository) => repository.path), managedWorktreeHost(handlerCtx))
   })
 

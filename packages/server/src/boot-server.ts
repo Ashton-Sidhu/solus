@@ -201,8 +201,9 @@ import { resolveRoles, type SolusRole } from './host/roles'
 import { hostOperatingSystem } from './platform/host-operating-system'
 import { watchEnvironmentName } from './host/environment-name'
 import { hostDisplayName, machineDisplayName } from './platform/host-display-name'
-import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setAccountConnection, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
+import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setAccountConnection, setAddressSharing, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
 import { TailscaleServe } from './host/tailscale-serve'
+import { AddressSharing, shareableAddressOf } from './host/address-sharing'
 import { capabilityDeniedMessage } from '@solus/contracts/policy'
 import type { HostStanding } from './host/organizations'
 import { isLoopbackHost, resolveEffectiveServerOptions } from './transport/bind-policy'
@@ -332,13 +333,14 @@ import { SessionShell } from './transport/events/session-shell'
 import { onPinnedSessionChanged } from './data/sessions/pinned-sessions'
 import { HistoryPrewarm } from './execution/sessions/history-prewarm'
 import { registerProjectConfigHandlers } from './transport/handlers/project-config-handlers'
-import { registerCodebaseHandlers } from './transport/handlers/codebase-handlers'
+import { registerProjectHandlers } from './transport/handlers/project-handlers'
 import { registerProjectSetupHandlers } from './transport/handlers/project-setup-handlers'
-import { codebasesFor, onCodebasesChanged } from './data/codebases/codebases'
+import { ProjectCheckouts } from './execution/projects/project-checkouts'
+import { projectsFor, onProjectsChanged } from './data/projects/projects'
 import { onSharedProjectsChanged } from './data/shared-projects/copies'
 import { SharedProjects } from './sync/shared-projects/shared-projects'
 import { registerSharedProjectHandlers } from './transport/handlers/shared-project-handlers'
-import { listProjects, onProjectsChanged } from './project-config/projects-manifest'
+import { listFolders, onFoldersChanged } from './project-config/projects-manifest'
 import { registerTasksHandlers } from './transport/handlers/tasks-handlers'
 import { setVoiceModelStatusListener } from './model-downloader'
 import { createLogger, isDebugEnabled } from './logger'
@@ -483,6 +485,9 @@ function startRunnerCloud(deps: {
   })
   void deps.interruptSweep.then(ownPublishedSessionIds).then((sessionIds) => delivery.reportStoredSessions(sessionIds)).catch((error) => {
     log.warn('session_records_boot_report_failed', { error: String(error) })
+  })
+  void deps.interruptSweep.then(() => delivery.reportCloudCopies()).catch((error) => {
+    log.warn('personal_sessions_boot_report_failed', { error: String(error) })
   })
   void deps.interruptSweep.then(listOwnInterruptedSessions).then((sessions) => {
     for (const session of sessions) deps.transcriptMirror.touch(session.sessionId, session)
@@ -781,10 +786,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
     onSessionArtifactsChanged((sessionId) => events.broadcast('session.artifactsChanged', { sessionId })),
     onSessionDigestChanged((sessionId) => events.broadcast('session.digestChanged', { sessionId })),
-    onCodebasesChanged(() => events.broadcast('codebases.changed', {})),
+    onProjectsChanged(() => events.broadcast('projects.changed', {})),
     onSharedProjectsChanged(() => events.broadcast('sharedProjects.changed', {})),
     onProjectServersChanged(() => events.broadcast('integration.changed', { change: 'list' })),
-    onProjectsChanged(() => events.broadcast('projects.changed', {})),
+    onFoldersChanged(() => events.broadcast('folders.changed', {})),
     onTurnRowWritten((change) => events.broadcast('metrics.turnsChanged', change)),
     onOutboxChanged(() => events.broadcast('outbox.changed', {})),
   ]
@@ -861,9 +866,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     continueSession: async (sessionId, prompt) => { await opts.sessionRuntime.dispatch.promptSession(sessionId, prompt, 'queue', { sender: { kind: 'agent', sessionId } }) },
     recordActivity: (subject, actor, kind) => opts.sessionRuntime.recordActivity(subject, actor, kind),
     nameWorktreeBranch: (...args) => sessionCheckouts.nameWorktreeBranch(...args),
-    sessionCodebase: async (sessionId, actor) => {
-      const codebaseId = await opts.sessionRuntime.sessionFolders.codebaseIdOf(sessionId)
-      return codebaseId ? codebasesFor(actor).get(codebaseId) : null
+    sessionProject: async (sessionId, actor) => {
+      const projectId = await opts.sessionRuntime.sessionFolders.projectIdOf(sessionId)
+      return projectId ? projectsFor(actor).get(projectId) : null
     },
     taskFolders: opts.sessionRuntime.taskFolders,
     workspaceFolder: async (folder) => (await replacementFolder(folder)).cwd,
@@ -1381,7 +1386,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       actorOf: (sessionId) => opts.sessionRuntime.actorOfSession(sessionId),
     },
     permissionModeFor: (sessionId) => opts.sessionRuntime.activeSessions.get(sessionId)?.runInput?.permissionMode ?? opts.sessionRuntime.sessionPermissionModes.get(sessionId),
-    codebaseIdFor: (sessionId) => opts.sessionRuntime.sessionFolders.codebaseIdOf(sessionId),
+    projectIdFor: (sessionId) => opts.sessionRuntime.sessionFolders.projectIdOf(sessionId),
     reachRequestFor: (caller): ReachRequest | null => {
       const principal = reachingPrincipal(caller)
       return principal ? reachOf(principal) : ownerReach()
@@ -1459,7 +1464,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sessionShell = new SessionShell({
     reads: sessionShellReads(server),
     publish: (clientId, changes) => { void events.publish(clientId, 'sessionShell.changed', changes) },
-    hostProjects: listProjects,
+    hostFolders: listFolders,
     sessionsStartedBy: async (automationId) => (await listRuns(automationId)).flatMap(run => run.sessionId ? [run.sessionId] : []),
     sessionsLastActiveBetween: sessionIdsLastActiveBetween,
   })
@@ -1479,7 +1484,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.on('session-status', (event: HostEventMap['session.statusChanged']) => {
     if (event.status === 'completed' || event.status === 'failed' || event.status === 'interrupted') historyPrewarm.afterTurn(event.sessionId)
   })
-  registerCodebaseHandlers(server, opts.sessionRuntime.sessionFolders, opts.sessionRuntime.taskFolders)
+  registerProjectHandlers(server, opts.sessionRuntime.sessionFolders, opts.sessionRuntime.taskFolders)
   registerTasksHandlers(server)
   registerOutboxHandlers(server)
   registerTaskOutboxApplier()
@@ -1541,11 +1546,15 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const serverTunnels = registerRunningServerHandlers(server, serverRegistry, (port) => port === actualPort || port === tunnelPort)
   let previewTunnelEnabled = getHostConfig().config.previewTunnelEnabled
   let worktreeCleanupUnavailable = getHostConfig().worktreeCleanupUnavailable
+  let publicAddress = getHostConfig().config.publicAddress
   function publishHostConfig(snapshot: ReturnType<typeof getHostConfig>): void {
     previewTunnelEnabled = snapshot.config.previewTunnelEnabled
     worktreeCleanupUnavailable = snapshot.worktreeCleanupUnavailable
     serverTunnels.applyPolicy()
     events.broadcast('config.changed', snapshot)
+    if (snapshot.config.publicAddress === publicAddress) return
+    publicAddress = snapshot.config.publicAddress
+    followHostAddress()
   }
   localMcpServers.follow(serverRegistry)
   const resourceTelemetry = new ResourceTelemetry({
@@ -1665,18 +1674,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   setProjectToolHost({
     create: (request, caller) => server.handle('setupCreateProject', [request], caller),
-    adopt: (sessionId, path, addToCodebase) => {
-      return opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, addToCodebase, opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR)
+    adopt: (sessionId, path, addToProject) => {
+      return opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, addToProject, opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR)
     },
     rpc: {
-      listProjects: (args, caller) => server.handle('listProjects', args, caller),
+      listFolders: (args, caller) => server.handle('listFolders', args, caller),
       projectConfigLoad: (args, caller) => server.handle('projectConfigLoad', args, caller),
       projectConfigSave: (args, caller) => server.handle('projectConfigSave', args, caller),
       untrackProject: (args, caller) => server.handle('untrackProject', args, caller),
-      codebaseList: (args, caller) => server.handle('codebaseList', args, caller),
-      codebaseSave: (args, caller) => server.handle('codebaseSave', args, caller),
-      codebaseMembers: (args, caller) => server.handle('codebaseMembers', args, caller),
-      codebaseScanFolder: (args, caller) => server.handle('codebaseScanFolder', args, caller),
+      projectList: (args, caller) => server.handle('projectList', args, caller),
+      projectSave: (args, caller) => server.handle('projectSave', args, caller),
+      projectMemberFolders: (args, caller) => server.handle('projectMemberFolders', args, caller),
+      projectScanFolder: (args, caller) => server.handle('projectScanFolder', args, caller),
       sharedProjectDirectory: (args, caller) => server.handle('sharedProjectDirectory', args, caller),
       sharedProjectCreate: (args, caller) => server.handle('sharedProjectCreate', args, caller),
       sharedProjectUpdate: (args, caller) => server.handle('sharedProjectUpdate', args, caller),
@@ -1694,6 +1703,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   opts.sessionRuntime.launcher.prepareDispatchCheckout = setup.prepareDispatchCheckout
   registerProjectSetupHandlers(server, setup.prepareDispatchCheckout)
+  const projectCheckouts = new ProjectCheckouts()
+  const settleCheckouts = () => {
+    projectCheckouts.settle().catch((error) => log.warn('project_checkouts_settle_failed', { error: String(error) }))
+  }
+  domainEventUnsubscribes.push(onProjectsChanged(settleCheckouts), onFoldersChanged(settleCheckouts))
+  projectCheckouts.start().catch((error) => log.warn('project_checkouts_start_failed', { error: String(error) }))
   opts.sessionRuntime.useSessionSync(new SessionSync(opts.sessionRuntime, {
     repositories: sessionRepositories,
     providerInstalled: async (provider) => {
@@ -1746,7 +1761,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       await remote.call('session newer copy', () => remote.api.sessionNewerCopy({ sessionId, hostId: getHostId() }))
     },
     prepareCheckout: setup.prepareDispatchCheckout,
-    claimSession: (sessionId, principal, isProject) => shares.claimSession(sessionId, principal, { shareWithOrganization: isProject }),
+    claimSession: async (sessionId, principal, { isFromCloud, sharesWithOrganization }) => {
+      await shares.claimSession(sessionId, principal, { shareWithOrganization: false })
+      if (sharesWithOrganization) await shares.shareWithOrganization({ kind: 'session', id: sessionId }, principal)
+      const organizationId = cloudOrganizationId()
+      if (isFromCloud && organizationId) await assignSessionOrganization(sessionId, organizationId, { published: true, admittedAt: Date.now() })
+    },
     adoptFolder: async (sessionId, path, actor) => { await opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, true, actor) },
     receivedBundle: (transferId, sessionId) => sessionBundleReceipts.receivedBundlePath(transferId, sessionId),
   }))
@@ -1865,7 +1885,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (apiMode) return
     tokenVerifier = tokenVerifierFor(registration)
     adoptRegistration(registration)
-    if (registrationKey(registration) !== registeredKey) delegations?.clear()
+    if (registrationKey(registration) !== registeredKey) {
+      delegations?.clear()
+      addressSharing.registrationChanged(registration)
+    }
     registeredKey = registrationKey(registration)
     runnerDelivery?.registrationChanged()
     hostOrganizations.registrationChanged(registration?.hostId ?? null)
@@ -1887,6 +1910,19 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return hasSessionRecords()
     },
   })
+  const addressSharing = new AddressSharing({
+    answer: () => getServerSettings().addressSharing,
+    saveAnswer: setAddressSharing,
+    readAddress: async () => effectiveRemoteAccess() === 'off' || machineKind() !== 'personal'
+      ? { state: 'none' }
+      : shareableAddressOf(await hostAddresses.list(), getServerSettings().tailscaleServe.enabled),
+    registration: () => registrar.current(),
+    controlToken: () => registrar.controlToken(),
+    onChanged: (state) => void events.broadcast('host.addressSharingChanged', state),
+  })
+  const followHostAddress = (): void => {
+    if (!apiMode && machineKind() === 'personal') addressSharing.follow()
+  }
   const uplinkConnector = new CloudflaredConnector({
     resolveBinary: resolveCloudflaredBinary,
     onObservation: (observation) => uplinkManager.handleConnectorObservation(observation),
@@ -1930,6 +1966,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       connected: () => machineKind() === 'cloud' || account.connectionAnswer() === 'connected',
       onJoined: () => {
         sessionPusher?.established()
+        runnerDelivery?.reportCloudCopies()
         runnerDelivery?.retryWaiting()
         void hostOrganizations.refresh()
       },
@@ -1954,6 +1991,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionRemoteAccess = new DelegatedSessionRemoteAccess(() => registrar.current(), hostDelegations)
     sessionPusher = new SessionPusher({ repositories: sessionRepositories,
       access: sessionRemoteAccess,
+      onReported: (sessionId) => runnerDelivery?.reportPersonalSession(sessionId),
       hostId: () => registrar.current()?.hostId ?? null })
     opts.sessionRuntime.dispatch.refusedHead = sessionId => sessionPusher?.refusedHead(sessionId) ?? null
     sessionPusher.resume()
@@ -2003,6 +2041,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       }
       if (previous?.kind === 'signed-in' && previous.accountId === state.accountId) return
       sessionPusher?.established()
+      runnerDelivery?.reportCloudCopies()
       runnerDelivery?.retryWaiting()
       void integrationConnections.recheckCloud(state.accountId)
       void profiles.pullQuietly({ kind: 'owner' })
@@ -2103,6 +2142,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const serveChanged = (status: TailscaleServeStatus): void => {
     hostAddresses.invalidate()
     void events.broadcast('host.tailscaleServeChanged', status)
+    followHostAddress()
   }
 
   async function enableServe(port: number) {
@@ -2376,6 +2416,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       else tailscaleServe.startRepair(serveSetting.port, actualPort, serveChanged, wantsFunnel)
     })
       .catch((error) => log.warn('tailscale_serve_start_failed', { error: error instanceof Error ? error.message : String(error) }))
+      .finally(() => {
+        hostAddresses.invalidate()
+        followHostAddress()
+      })
+  } else {
+    followHostAddress()
   }
 
   if (actualPort !== port) {
@@ -2554,6 +2600,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     setRemoteAccess: async (remoteAccess) => {
       const next = setRemoteAccess(remoteAccess)
       await rebind(next.remoteAccess)
+      if (remoteAccess === 'off' && getServerSettings().addressSharing === 'shared') void addressSharing.set(false).catch((error) => log.warn('address_withdraw_failed', { error: error instanceof Error ? error.message : String(error) }))
+      else followHostAddress()
       return { ...next, host, port: actualPort, allowLan: !isLoopbackHost(host), requireAuth: isCredentialRequired() }
     },
     getTailscaleServe: () => {
@@ -2602,6 +2650,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if (ownerId) await delegations?.disconnect(ownerId)
       return account.current()
     },
+    addressSharing,
     registrar,
     manager: uplinkManager,
     prepareRoute: prepareCloudRoute,
@@ -2717,6 +2766,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await shutdownStep('execution_recorder', () => executionRecorder.settled())
         await shutdownStep('runner_delivery', () => runnerDelivery?.stop())
         registrar.stopResuming()
+        addressSharing.stop()
         await shutdownStep('uplink', () => uplinkConnector.stop())
         prSync.dropClients()
         try { ws.close({ isRestarting }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }

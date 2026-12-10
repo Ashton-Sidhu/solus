@@ -312,7 +312,7 @@
           </span>
         </span>
         {#if !(isCommand && isOpen)}
-          <span title={addressLine} class="truncate group-focus-visible/server:whitespace-normal group-focus-visible/server:break-all text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{!scope && (integration.projectKey || integration.codebaseId) ? scopeLabel + " · " : ""}{addressLine}</span>
+          <span title={addressLine} class="truncate group-focus-visible/server:whitespace-normal group-focus-visible/server:break-all text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{!scope && (integration.folderKey || integration.projectId) ? scopeLabel + " · " : ""}{addressLine}</span>
         {/if}
       </span>
     </button>

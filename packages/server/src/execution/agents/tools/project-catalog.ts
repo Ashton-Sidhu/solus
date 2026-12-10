@@ -1,17 +1,17 @@
-import type { Codebase, CodebaseRoot } from '@solus/contracts/codebases'
-import { isInsideHostPath } from '@solus/contracts/host-path'
+import type { Project, ProjectRoot } from '@solus/contracts/projects'
+import { hostPathKey, isInsideHostPath } from '@solus/contracts/host-path'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
 import {
   EMPTY_PROJECT_SETUP,
-  projectHereState,
   type ProjectRepository,
   type ProjectSetup,
   type ProjectTeam,
   type SharedProject,
   type SharedProjectDirectory,
 } from '@solus/contracts/shared-projects'
-import type { ProjectEntry } from '@solus/contracts/types'
-import { codebasesHolding, isContainerRoot } from '@solus/client-core/codebases'
+import type { FolderEntry } from '@solus/contracts/types'
+import { projectsHolding, isContainerRoot } from '@solus/client-core/projects'
+import { projectFolders, projectFoldersHere, withRepositoryKeys, type ProjectFolder } from '@solus/client-core/project-folders'
 import { getHostId } from '../../../admission/auth'
 import { recordScopeOf } from '../../../admission/principal'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
@@ -26,9 +26,9 @@ export interface CatalogProject {
   id: string
   name: string
   description: string
-  codebase: Codebase | null
+  saved: Project | null
   shared: SharedProject | null
-  folder: ProjectEntry | null
+  folder: FolderEntry | null
   isShared: boolean
   repositories: ProjectRepository[]
   setup: ProjectSetup
@@ -38,7 +38,7 @@ export interface ProjectCatalog {
   organizationId: string | null
   hostId: string
   projects: CatalogProject[]
-  codebases: Codebase[]
+  savedProjects: Project[]
   teams: ProjectTeam[]
   pinnedIds: string[]
   sharedProblem: string | null
@@ -46,25 +46,25 @@ export interface ProjectCatalog {
 
 const FOLDER_ID_PREFIX = 'folder:'
 
-async function visibleFolders(call: PersonCall, codebases: readonly Codebase[]): Promise<ProjectEntry[]> {
+async function visibleFolders(call: PersonCall, savedProjects: readonly Project[]): Promise<FolderEntry[]> {
   const hostId = getHostId()
-  return (await call('listProjects')).filter((folder) => !isContainerRoot(codebases, { hostId, path: folder.path }))
+  return (await call('listFolders')).filter((folder) => !isContainerRoot(savedProjects, { hostId, path: folder.path }))
 }
 
-function folderHolding(folders: readonly ProjectEntry[], path: string): ProjectEntry | null {
+function folderHolding(folders: readonly FolderEntry[], path: string): FolderEntry | null {
   return folders
     .filter((folder) => isInsideHostPath(folder.path, path))
     .sort((a, b) => b.path.length - a.path.length)[0] ?? null
 }
 
-export async function personFolderHolding(toolName: string, path: string, context: AgentToolContext): Promise<ProjectEntry | null> {
+export async function personFolderHolding(toolName: string, path: string, context: AgentToolContext): Promise<FolderEntry | null> {
   return folderHolding(await personFolders(toolName, context), path)
 }
 
-export async function personFolders(toolName: string, context: AgentToolContext): Promise<ProjectEntry[]> {
-  let found: ProjectEntry[] = []
+export async function personFolders(toolName: string, context: AgentToolContext): Promise<FolderEntry[]> {
+  let found: FolderEntry[] = []
   const result = await asPerson(toolName, context, async (call) => {
-    found = await visibleFolders(call, await call('codebaseList').catch(() => []))
+    found = await visibleFolders(call, await call('projectList').catch(() => []))
     return { ok: true, text: '' }
   })
   if (!result.ok) throw new Error(result.text)
@@ -78,10 +78,10 @@ export async function folderOf(path: string | undefined, context: AgentToolConte
   return resolveHomePath(projectPath || context.cwd)
 }
 
-export async function codebaseOfSession(sessionId: string | undefined): Promise<string | null> {
+export async function projectIdOfSession(sessionId: string | undefined): Promise<string | null> {
   const principal = workspaceToolAuthority()
   if (!sessionId || !principal) return null
-  return (await getSessionRecord(recordScopeOf(principal), sessionId))?.codebaseId ?? null
+  return (await getSessionRecord(recordScopeOf(principal), sessionId))?.projectId ?? null
 }
 
 export function repositoryKeyOf(named: string): string | null {
@@ -93,16 +93,12 @@ export function repositoryNamed(named: string): ProjectRepository | null {
   return repositoryKey ? { repositoryKey, name: repositoryKey.split('/').at(-1) ?? repositoryKey, defaultBranch: null } : null
 }
 
-export function sameRepository(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase()
-}
-
-function sharedEntry(project: SharedProject, codebase: Codebase | null): CatalogProject {
+function sharedEntry(project: SharedProject, saved: Project | null): CatalogProject {
   return {
     id: project.id,
     name: project.name,
     description: project.description,
-    codebase,
+    saved,
     shared: project,
     folder: null,
     isShared: true,
@@ -111,26 +107,26 @@ function sharedEntry(project: SharedProject, codebase: Codebase | null): Catalog
   }
 }
 
-function codebaseEntry(codebase: Codebase): CatalogProject {
+function savedEntry(saved: Project): CatalogProject {
   return {
-    id: codebase.project?.projectId ?? codebase.id,
-    name: codebase.name,
-    description: codebase.project?.description ?? '',
-    codebase,
+    id: saved.details?.sharedProjectId ?? saved.id,
+    name: saved.name,
+    description: saved.details?.description ?? '',
+    saved,
     shared: null,
     folder: null,
-    isShared: !!codebase.project?.projectId,
-    repositories: codebase.project?.repositories ?? [],
-    setup: codebase.project?.setup ?? EMPTY_PROJECT_SETUP,
+    isShared: !!saved.details?.sharedProjectId,
+    repositories: saved.details?.repositories ?? [],
+    setup: saved.details?.setup ?? EMPTY_PROJECT_SETUP,
   }
 }
 
-function folderEntry(folder: ProjectEntry): CatalogProject {
+function folderEntry(folder: FolderEntry): CatalogProject {
   return {
     id: `${FOLDER_ID_PREFIX}${folder.path}`,
     name: folder.folderName,
     description: '',
-    codebase: null,
+    saved: null,
     shared: null,
     folder,
     isShared: false,
@@ -139,17 +135,17 @@ function folderEntry(folder: ProjectEntry): CatalogProject {
   }
 }
 
-function catalogProjects(codebases: readonly Codebase[], sharedProjects: readonly SharedProject[], folders: readonly ProjectEntry[], hostId: string): CatalogProject[] {
-  const linked = new Map<string, Codebase>()
-  for (const codebase of codebases) {
-    const projectId = codebase.project?.projectId
-    if (projectId && !linked.has(projectId)) linked.set(projectId, codebase)
+function catalogProjects(savedProjects: readonly Project[], sharedProjects: readonly SharedProject[], folders: readonly FolderEntry[], hostId: string): CatalogProject[] {
+  const linked = new Map<string, Project>()
+  for (const saved of savedProjects) {
+    const projectId = saved.details?.sharedProjectId
+    if (projectId && !linked.has(projectId)) linked.set(projectId, saved)
   }
   const sharedIds = new Set(sharedProjects.map((project) => project.id))
   const projects = [
     ...sharedProjects.map((project) => sharedEntry(project, linked.get(project.id) ?? null)),
-    ...codebases.filter((codebase) => !codebase.project?.projectId || !sharedIds.has(codebase.project.projectId)).map(codebaseEntry),
-    ...folders.filter((folder) => codebasesHolding(codebases, { hostId, path: folder.path }).length === 0).map(folderEntry),
+    ...savedProjects.filter((saved) => !saved.details?.sharedProjectId || !sharedIds.has(saved.details.sharedProjectId)).map(savedEntry),
+    ...folders.filter((folder) => projectsHolding(savedProjects, { hostId, path: folder.path }).length === 0).map(folderEntry),
   ]
   return projects.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
@@ -172,17 +168,22 @@ async function organizationOfTurn(context: AgentToolContext): Promise<string | n
 export async function readCatalog(call: PersonCall, context: AgentToolContext): Promise<ProjectCatalog> {
   const hostId = getHostId()
   const organizationId = await organizationOfTurn(context)
-  const codebases = await call('codebaseList')
+  const saved = await call('projectList')
   const [folders, directory, settings] = await Promise.all([
-    visibleFolders(call, codebases),
+    visibleFolders(call, saved),
     sharedDirectory(call, organizationId),
     call('personalSettingsGet').catch(() => null),
   ])
+  const listedKeys = new Map(folders.map((folder) => [hostPathKey(folder.path), folder.repositoryKey]))
+  const savedProjects = saved.map((saved) => ({
+    ...saved,
+    roots: withRepositoryKeys(saved.roots, (root) => (root.hostId === hostId ? listedKeys.get(hostPathKey(root.path)) : null)),
+  }))
   return {
     organizationId,
     hostId,
-    projects: catalogProjects(codebases, directory?.projects ?? [], folders, hostId),
-    codebases,
+    projects: catalogProjects(savedProjects, directory?.projects ?? [], folders, hostId),
+    savedProjects,
     teams: directory?.teams ?? [],
     pinnedIds: settings?.settings.pinnedProjectIds ?? [],
     sharedProblem: organizationId ? directory?.error ?? null : 'This session is in no organization, so the list has no shared projects.',
@@ -190,26 +191,29 @@ export async function readCatalog(call: PersonCall, context: AgentToolContext): 
 }
 
 export function isOnYourHosts(project: CatalogProject): boolean {
-  return !!project.codebase || !!project.folder
+  return !!project.saved || !!project.folder
 }
 
 export function canEdit(project: CatalogProject): boolean {
   return project.shared ? project.shared.canEdit : !project.isShared
 }
 
-export function rootsHere(project: CatalogProject, hostId: string): CodebaseRoot[] {
+export function rootsHere(project: CatalogProject, hostId: string): ProjectRoot[] {
   if (project.folder) {
-    const root: CodebaseRoot = { hostId, path: project.folder.path, name: project.folder.folderName }
+    const root: ProjectRoot = { hostId, path: project.folder.path, name: project.folder.folderName }
     if (project.folder.repositoryKey) root.repositoryKey = project.folder.repositoryKey
     return [root]
   }
-  return (project.codebase?.roots ?? []).filter((root) => root.hostId === hostId)
+  return (project.saved?.roots ?? []).filter((root) => root.hostId === hostId)
+}
+
+export function foldersOf(project: CatalogProject, hostId: string): ProjectFolder[] {
+  return projectFolders({ repositories: project.repositories, roots: project.folder ? rootsHere(project, hostId) : project.saved?.roots ?? [] })
 }
 
 export function hereText(project: CatalogProject, hostId: string): string {
-  if (project.repositories.length === 0) return project.codebase || project.folder ? 'ready' : 'not set up'
-  const keysHere = rootsHere(project, hostId).flatMap((root) => root.repositoryKey ?? [])
-  const state = projectHereState(project.repositories.map((repository) => repository.repositoryKey), keysHere)
+  const state = projectFoldersHere(foldersOf(project, hostId), hostId)
+  if (!state) return project.saved || project.folder ? 'ready' : 'not set up'
   if (state.kind === 'ready') return 'ready'
   if (state.kind === 'not-set-up') return 'not set up'
   return `${state.here} of ${state.total} repositories here`
@@ -232,12 +236,12 @@ export function sharingOf(project: CatalogProject, teams: readonly ProjectTeam[]
 }
 
 export async function projectOfSession(catalog: ProjectCatalog, context: AgentToolContext): Promise<CatalogProject | null> {
-  const codebaseId = await codebaseOfSession(context.sessionId())
-  const byCodebase = codebaseId ? catalog.projects.find((project) => project.codebase?.id === codebaseId) : undefined
-  if (byCodebase) return byCodebase
+  const savedId = await projectIdOfSession(context.sessionId())
+  const ofRecord = savedId ? catalog.projects.find((project) => project.saved?.id === savedId) : undefined
+  if (ofRecord) return ofRecord
   const folder = await folderOf(undefined, context)
-  const holder = codebasesHolding(catalog.codebases, { hostId: catalog.hostId, path: folder })[0]
-  if (holder) return catalog.projects.find((project) => project.codebase?.id === holder.id) ?? null
+  const holder = projectsHolding(catalog.savedProjects, { hostId: catalog.hostId, path: folder })[0]
+  if (holder) return catalog.projects.find((project) => project.saved?.id === holder.id) ?? null
   return catalog.projects
     .filter((project) => project.folder && isInsideHostPath(project.folder.path, folder))
     .sort((a, b) => (b.folder?.path.length ?? 0) - (a.folder?.path.length ?? 0))[0] ?? null
@@ -249,7 +253,7 @@ export async function projectNamed(catalog: ProjectCatalog, named: string | unde
     if (!ofSession) throw new Error('This session is in no project. Give `project`, from solus_project_list.')
     return ofSession
   }
-  const byId = catalog.projects.find((project) => project.id === named || project.codebase?.id === named)
+  const byId = catalog.projects.find((project) => project.id === named || project.saved?.id === named)
   if (byId) return byId
   const byName = catalog.projects.filter((project) => project.name.toLowerCase() === named.trim().toLowerCase())
   if (byName.length > 1) throw new Error(`More than one project is named "${named}". Give its id, from solus_project_list.`)

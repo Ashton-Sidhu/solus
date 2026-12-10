@@ -5,18 +5,19 @@ import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { FrontMatter } from './front-matter'
-import { DocumentImage } from './image'
+import { DocumentImage, InlineImage } from './image'
 import { DocumentTable } from './table'
 import { ArtifactEmbed, HtmlBlock, MermaidBlock } from './blocks'
 import { PersonReference } from './person-reference'
 import { Callout } from './callout'
 
-export const DOCUMENT_SCHEMA_VERSION = 3
+export const DOCUMENT_SCHEMA_VERSION = 4
 
 export interface MarkdownNodeViews {
   frontMatter?: Node
   codeBlock?: Node
   image?: Node
+  inlineImage?: Node
   table?: Node
   callout?: Node
 }
@@ -51,6 +52,7 @@ export function markdownExtensions(views: MarkdownNodeViews = {}): AnyExtension[
     TaskList,
     TaskItem.configure({ nested: true }),
     viewOr(DocumentImage, views.image).configure({ allowBase64: true }),
+    viewOr(InlineImage, views.inlineImage).configure({ allowBase64: true }),
     viewOr(DocumentTable, views.table),
     TableRow,
     TableHeader,

@@ -1,6 +1,6 @@
 import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
 import { findDraftHostCheckout } from "../features/threads/new-task-project-selection";
-import { codebasePickerDestinations } from "./codebase-picker";
+import { projectPickerDestinations } from "./project-picker";
 import { solus } from "./runtime";
 
 export interface DraftAttachmentSource {
@@ -8,17 +8,17 @@ export interface DraftAttachmentSource {
   sessionId: string;
 }
 
-export function draftPathOnHost(path: string, sourceHostId: string, targetHostId: string, codebaseId?: string | null): string | undefined {
+export function draftPathOnHost(path: string, sourceHostId: string, targetHostId: string, solusProjectId?: string | null): string | undefined {
   if (isChat(path)) return NEW_CHAT_DIRECTORY;
-  const container = codebaseId ? solus.codebases.containerCodebaseAt(sourceHostId, path) : undefined;
-  if (container && container.id === codebaseId) {
-    return codebasePickerDestinations(container, solus.codebases.hosts())
+  const container = solusProjectId ? solus.projects.containerProjectAt(sourceHostId, path) : undefined;
+  if (container && container.id === solusProjectId) {
+    return projectPickerDestinations(container, solus.projects.hosts())
       .find((host) => host.hostId === targetHostId && host.isReady)?.roots
       .find((root) => root.container)?.path;
   }
   return findDraftHostCheckout(
-    solus.threads.projects(), { hostId: sourceHostId, path }, targetHostId,
-    (checkout) => !codebaseId || solus.codebases.codebasesOfFolder(targetHostId, checkout).some(({ id }) => id === codebaseId),
+    solus.threads.folders(), { hostId: sourceHostId, path }, targetHostId,
+    (checkout) => !solusProjectId || solus.projects.projectsOfFolder(targetHostId, checkout).some(({ id }) => id === solusProjectId),
   );
 }
 

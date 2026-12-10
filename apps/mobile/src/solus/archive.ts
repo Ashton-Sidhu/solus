@@ -30,9 +30,9 @@ const readArchive = hostQuery(
     const projects = new Map<string, OrchestrationProjectShell>();
     const knownProjects = new Map(
       solus.threads
-        .projects()
+        .folders()
         .filter((row) => row.hostId === hostId)
-        .map(({ project }) => [project.path, project]),
+        .map(({ folder }) => [folder.path, folder]),
     );
     for (const thread of threads) {
       if (projects.has(thread.projectId)) continue;

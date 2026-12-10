@@ -20,3 +20,14 @@ export function guessTaskProject(
   if (repositoryKey && hasConnectedCheckout(repositoryKey)) return repositoryKey
   return inputBarProjectKey
 }
+
+export interface SourceProjectCandidate {
+  isCurrent: boolean
+  holdsProject: boolean
+  lastUsedAt: number
+}
+
+export function chooseSourceProject<T extends SourceProjectCandidate>(candidates: readonly T[]): T | null {
+  const rank = (candidate: T) => (candidate.isCurrent ? 2 : candidate.holdsProject ? 1 : 0)
+  return [...candidates].sort((a, b) => rank(b) - rank(a) || b.lastUsedAt - a.lastUsedAt)[0] ?? null
+}

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { FolderPlus as FolderPlusIcon, Pen as PencilSimpleIcon, Trash2 as TrashIcon } from "@lucide/svelte";
-  import { Input } from "../ui/input";
+  import { Trash2 as TrashIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import type { DirectoryEdits } from "./lib/directory-edits.svelte";
 
@@ -11,17 +10,11 @@
 
   let { edits, onSettled }: Props = $props();
 
-  const edit = $derived(edits.edit);
-  let nameInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  const removal = $derived(edits.edit?.kind === "trash" || edits.edit?.kind === "delete" ? edits.edit : null);
   let confirmEl: HTMLButtonElement | null = $state(null);
 
   $effect(() => {
-    if (!edit) return;
-    if (edit.kind === "create" || edit.kind === "rename") {
-      requestAnimationFrame(() => nameInputEl?.select());
-    } else {
-      requestAnimationFrame(() => confirmEl?.focus());
-    }
+    if (removal) requestAnimationFrame(() => confirmEl?.focus());
   });
 
   function cancel() {
@@ -47,64 +40,39 @@
   }
 </script>
 
-{#if edit}
-  {@const message = edits.error ?? edits.nameProblem}
+{#if removal}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
-    class="mb-3 flex flex-col gap-1.5 rounded-lg bg-[var(--wash-2)] px-2.5 py-2"
+    class="mx-4 mt-2 flex shrink-0 flex-col gap-1.5 rounded-lg py-1.5 pl-3 pr-1.5 shadow-[inset_0_0_0_0.5px_var(--hairline-strongest)]"
     role="group"
-    aria-label={edit.kind === "create" ? "New folder" : edit.kind === "rename" ? "Rename folder" : "Remove folder"}
+    aria-label="Remove folder"
     onkeydown={handleKeyDown}
   >
     <div class="flex min-w-0 items-center gap-2">
-      {#if edit.kind === "create" || edit.kind === "rename"}
-        {#if edit.kind === "create"}
-          <FolderPlusIcon size={14} class="shrink-0 text-primary" />
+      <TrashIcon size={14} class="shrink-0 text-destructive" />
+      <span class="min-w-0 flex-1 text-pretty text-[0.8125rem]">
+        {#if removal.kind === "trash"}
+          Move “{removal.entry.name}” to the Trash?
         {:else}
-          <PencilSimpleIcon size={14} class="shrink-0 text-muted-foreground" />
+          This host has no Trash. Delete “{removal.entry.name}” and everything in it permanently?
         {/if}
-        <Input
-          bind:ref={nameInputEl}
-          value={edit.name}
-          type="text"
-          class="h-7 min-w-0 flex-1 text-[0.8125rem]"
-          spellcheck={false}
-          autocomplete="off"
-          autocapitalize="off"
-          dictation={false}
-          aria-label={edit.kind === "create" ? "New folder name" : "New name"}
-          aria-invalid={!!message}
-          oninput={(e) => edits.setName(e.currentTarget.value)}
-        />
-      {:else}
-        <TrashIcon size={14} class="shrink-0 text-destructive" />
-        <span class="min-w-0 flex-1 text-pretty text-xs">
-          {#if edit.kind === "trash"}
-            Move “{edit.entry.name}” to the Trash?
-          {:else}
-            This host has no Trash. Delete “{edit.entry.name}” and everything in it permanently?
-          {/if}
-        </span>
-      {/if}
+      </span>
       <div class="flex shrink-0 items-center gap-1.5">
         <Button variant="ghost" size="sm" class="text-[0.8125rem]" onclick={cancel}>Cancel</Button>
         <Button
           bind:ref={confirmEl}
-          variant={edit.kind === "trash" || edit.kind === "delete" ? "destructive" : "default"}
+          variant="destructive"
           size="sm"
           class="text-[0.8125rem]"
-          disabled={edits.isBusy || !!edits.nameProblem}
+          disabled={edits.isBusy}
           onclick={() => void commit()}
         >
-          {#if edit.kind === "create"}Create
-          {:else if edit.kind === "rename"}Rename
-          {:else if edit.kind === "trash"}Move to Trash
-          {:else}Delete permanently{/if}
+          {removal.kind === "trash" ? "Move to Trash" : "Delete permanently"}
         </Button>
       </div>
     </div>
-    {#if message}
-      <span class="text-pretty text-xs text-(--solus-status-error)" role="alert">{message}</span>
+    {#if edits.error}
+      <span class="pb-1 text-pretty text-xs text-(--solus-status-error)" role="alert">{edits.error}</span>
     {/if}
   </div>
 {/if}

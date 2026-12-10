@@ -2,7 +2,7 @@ import type { Session } from '@solus/contracts/types'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { existingTaskId } from './session-draft.svelte'
 import { firstActivityAt } from './session-activity'
-import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
+import { readsOnlyFromCloud } from './machine-references'
 import type { PersistedTab } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { homeHost, runHost } from './run-location'
@@ -53,7 +53,7 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
         startedAt: restoredSession ? knownStartedAt(restoredSession) : null,
         lastSentAt: restoredSession?.lastSentAt ?? null,
       }
-      if (restoredSession?.readOnlyReason === RUNNER_NOT_HERE_READ_ONLY_REASON) saved.runnerNotHere = true
+      if (restoredSession && readsOnlyFromCloud(restoredSession)) saved.runnerNotHere = true
       return saved
     })
 }

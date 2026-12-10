@@ -8,7 +8,7 @@ import { sessionFolderActions, sessionFolderMark } from "../../../solus/session-
 import { useHostSettingsRead } from "../../../solus/use-host-settings-read";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
 import type { HostApi } from "@solus/client-core/host-api";
-import { isTaskFolderPath, type SessionFolder } from "@solus/contracts/codebases";
+import { isTaskFolderPath, type SessionFolder } from "@solus/contracts/projects";
 import * as Dialog from "../../../components/ui/Dialog";
 import {
   type GitActionRequestInput,

@@ -11,7 +11,7 @@ import { agentIdSchema, type AgentId, type ExchangeProgress, type IpcContext, ty
 import { loadAnnotations, saveAnnotations, toggleBookmarkAnnotations } from '../../plans/annotations'
 import { listRecentProjects, trackRecentProject } from '../../recent-projects'
 import { addMemberProject } from '../../project-config/projects-manifest'
-import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
+import { formContainerProjects } from '../../execution/sessions/session-project-formation'
 import { createLogger, isDebugEnabled } from '../../logger'
 import { recordOtelDuration } from '../../otel'
 import type { HandlerCtx, SolusServer } from '../server'
@@ -161,7 +161,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const { principal } = ctx
       if (principal?.kind === 'org-member' && projectsVisibleTo(principal, [{ path }]).length === 0) addMemberProject(principal.userId, path)
       await trackRecentProject(path)
-      if (path && path !== '~') await formContainerCodebases(path, ctx.actor)
+      if (path && path !== '~') await formContainerProjects(path, ctx.actor)
     } catch (err) {
       log.error('track_recent_project_failed', { error: String(err), path })
     }

@@ -13,7 +13,7 @@
   import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import PrActionConfirm from "./PrActionConfirm.svelte";
+  import ActionConfirm from "../ui/ActionConfirm.svelte";
   import PrStackLayerItems from "./PrStackLayerItems.svelte";
   import { prActionAllowed } from "./lib/merge-readiness";
   import { MERGE_METHOD_OPTIONS } from "./lib/merge-method";
@@ -171,7 +171,7 @@
 {#if confirmedPlan}
   {@const plan = confirmedPlan.plan}
   {@const mergeMethodLabel = (MERGE_METHOD_OPTIONS.find((option) => option.value === plan.method)?.label ?? "Merge commit").toLowerCase()}
-  <PrActionConfirm
+  <ActionConfirm
     bind:open={mergeConfirmOpen}
     title="{autoMerge ? 'Auto-merge' : 'Merge'} {plan.layers.length} pull request{plan.layers.length === 1 ? '' : 's'}?"
     description={autoMerge
@@ -190,5 +190,5 @@
         {/each}
       </ol>
     {/snippet}
-  </PrActionConfirm>
+  </ActionConfirm>
 {/if}

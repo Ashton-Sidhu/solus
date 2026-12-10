@@ -28,7 +28,6 @@ import {
   TextGenerationSettingsStore,
   setTextGenerationSettingsStore,
 } from '../projects/text-generation-settings.store.svelte'
-import { OtelSettingsStore, setOtelSettingsStore } from '../projects/otel-settings.store.svelte'
 import { AgentContext, setAgentContext } from './agent.context.svelte'
 import { SessionSidebarStore, setSessionSidebarStore } from '../workspace/session-sidebar.store.svelte'
 import { sessionListStore } from '../workspace/session-list.store.svelte'
@@ -83,7 +82,6 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   const sessionEnvironmentStore = new SessionEnvironmentStore(checkoutStore)
   const projectConfigStore = new ProjectConfigStore()
   const textGenerationSettingsStore = new TextGenerationSettingsStore()
-  const otelSettingsStore = new OtelSettingsStore()
   const agent = new AgentContext(settings)
   const pullRequests = new PullRequestsContext()
   const sessions = new SessionRecords()
@@ -99,7 +97,7 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   )
   shell.attachWorkspace(session)
   sharesStore.publication.works = session.worksStore
-  const sessionSidebarStore = new SessionSidebarStore(settings, session, planStore, pullRequests.projects, pullRequests.checks, {
+  const sessionSidebarStore = new SessionSidebarStore(settings, session, planStore, pullRequests.projects, {
     isSolusApi: isSolusApiId,
     isConnected: (serverId) => !!serverId && serversStore.readinessFor(serverId).readiness === 'ready',
   }, () => serversStore.activeOrganizationId, (serverId) => serversStore.readinessFor(serverId).readiness)
@@ -185,7 +183,6 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   setSessionEnvironmentStore(sessionEnvironmentStore)
   setProjectConfigStore(projectConfigStore)
   setTextGenerationSettingsStore(textGenerationSettingsStore)
-  setOtelSettingsStore(otelSettingsStore)
   setSessionSidebarStore(sessionSidebarStore)
   setPullRequestsContext(pullRequests)
   setAgentContext(agent)

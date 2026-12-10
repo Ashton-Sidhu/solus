@@ -36,7 +36,7 @@
       class="no-drag pointer-events-none! fixed inset-0 z-[10000] outline-none duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none"
     >
 
-      <div class="@container/pane pointer-events-auto fixed top-1/2 left-1/2 flex h-[min(76rem,88dvh)] w-[min(93rem,88%)] min-w-0 -translate-1/2 overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl dark:shadow-none [--solus-page-top-inset:0px]" style={resizable.style}>
+      <div class="@container/pane pointer-events-auto fixed top-1/2 left-1/2 flex h-[min(87.5rem,94dvh)] w-[min(114rem,96%)] min-w-0 -translate-1/2 overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl dark:shadow-none [--solus-page-top-inset:0px]" style={resizable.style}>
         <Dialog.Title class="sr-only">Settings</Dialog.Title>
         <Dialog.Description class="sr-only">Change Solus settings. Close to return to your workspace.</Dialog.Description>
         {#await page}

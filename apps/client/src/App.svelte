@@ -45,7 +45,6 @@
   import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
   import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
-  import type { ProjectRef } from "@solus/workspace-ui/contexts/projects/project-catalog";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { cloudOnboardingStore } from "@solus/workspace-ui/components/onboarding/cloud-onboarding.store.svelte";
   import { pageHostStore } from "@solus/workspace-ui/components/onboarding/page-host.store.svelte";
@@ -71,7 +70,7 @@
     import("@solus/workspace-ui/components/command-palette/CommandPalette.svelte"),
     import("./lib/palette-commands"),
   ]));
-  import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, projectsStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
+  import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, foldersStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
   import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
   import { createWebAttachments } from "./components/input/lib/attachments";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
@@ -180,7 +179,7 @@
     const flush = () => {
       flushDrafts();
       flushPersistedSessionDrafts();
-      projectsStore.flush();
+      foldersStore.flush();
     };
     window.addEventListener("pagehide", flush);
     return () => {
@@ -364,31 +363,10 @@
   installGlobalDispatcher(keybindings, () => settings.keybindings);
 
   useKeybinding("global.select-project", () => {
-    projectPicker.startOpenProject({ sourceId: composerSourceId });
+    projectPicker.startOpenProject({ tabId: composerSourceId });
   });
   useKeybinding("global.open-host-project", () => {
-    const pageServerId =
-      session.projectPageScope.kind === "project"
-        ? session.projectPageScope.checkout?.serverId
-        : serversStore.activeServer?.id;
-    window.dispatchEvent(
-      new CustomEvent("solus:open-directory-picker", {
-        detail: session.hasProjectPageOpen
-          ? {
-              intent: "add-project",
-              serverId: pageServerId,
-              onProjectAdded: (project: ProjectRef) => {
-                session.scopeOpenProjectPage(project);
-              },
-            }
-          : {
-              requesterId: composerSourceId,
-              serverId:
-                session.runFor(composerSourceId ?? "")?.serverId ??
-                serversStore.activeServer?.id,
-            },
-      }),
-    );
+    projectPicker.startOpenProject({ tabId: composerSourceId, source: "local" });
   });
   useKeybinding("global.new-session", () => {
     session.drafts.openSessionDraft({ freshTask: true, via: "keybinding" });
@@ -601,31 +579,18 @@
   {/await}
 {/if}
 
-{#if projectPicker.directoryPickerApi}
-  {@const directoryPickerApi = projectPicker.directoryPickerApi}
-  <LazyDialog
-    open={projectPicker.directoryPickerOpen}
-    load={() => import("@solus/workspace-ui/components/pickers/DirectoryPicker.svelte")}
-    placeholder="Filter folders"
-    centered
-    class="h-[clamp(28rem,65vh,43rem)] max-h-none w-[clamp(42rem,72vw,64rem)]"
-    onclose={projectPicker.handleDirectoryPickerClose}
-  >
-    {#snippet children(DirectoryPicker)}
-      <DirectoryPicker
-        bind:open={projectPicker.directoryPickerOpen}
-        onClose={projectPicker.handleDirectoryPickerClose}
-        onSelect={projectPicker.handleDirectorySelected}
-        initialPath={projectPicker.directoryPickerInitialPath}
-        title={projectPicker.directoryPickerTitle}
-        actionLabel={projectPicker.directoryPickerAction}
-        api={directoryPickerApi}
-        hostLabel={projectPicker.directoryPickerHostLabel}
-        serverId={projectPicker.directoryPickerServerId}
-      />
-    {/snippet}
-  </LazyDialog>
-{/if}
+<LazyDialog
+  open={openProjectStore.isBrowsing}
+  load={() => import("@solus/workspace-ui/components/servers/ProjectDirectoryPicker.svelte")}
+  placeholder="Filter folders"
+  centered
+  class="h-[clamp(28rem,65vh,43rem)] max-h-none w-[clamp(42rem,72vw,64rem)]"
+  onclose={() => openProjectStore.dismiss()}
+>
+  {#snippet children(ProjectDirectoryPicker)}
+    <ProjectDirectoryPicker localIdentity={localGitIdentity} />
+  {/snippet}
+</LazyDialog>
 
 <LazyDialog
   open={serversStore.addServerOpen}
@@ -663,20 +628,14 @@
 {/if}
 
 <LazyDialog
-  open={openProjectStore.isOpen}
+  open={openProjectStore.isOpen && openProjectStore.step !== "browse"}
   load={() => import("@solus/workspace-ui/components/servers/OpenProjectDialog.svelte")}
   title="Open project"
   class="w-[42rem]"
-  onclose={() => openProjectStore.close()}
+  onclose={() => openProjectStore.dismiss()}
 >
   {#snippet children(OpenProjectDialog)}
-    <OpenProjectDialog
-      onOpenProject={(path) =>
-        void projectPicker.openProjectAtPath(path, openProjectStore.source)}
-      onBrowse={projectPicker.browseForOpenProject}
-      onBackgroundCloneFailure={(failure) => toasts.error(failure.title)}
-      localIdentity={localGitIdentity}
-    />
+    <OpenProjectDialog localIdentity={localGitIdentity} />
   {/snippet}
 </LazyDialog>
 

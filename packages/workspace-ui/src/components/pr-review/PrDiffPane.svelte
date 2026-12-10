@@ -11,8 +11,9 @@
   import { existingPrReviewState } from "./lib/pr-review.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import ReviewLoadingSurface from "../review/ReviewLoadingSurface.svelte";
+  import { serverConnections } from "@solus/client-core/server-connections";
   import { githubMediaRepository } from "@solus/contracts/github-media";
-  import { setGithubMediaLocation } from "../github-markdown/lib/github-media.svelte";
+  import { setMarkdownImageContext } from "../conversation/lib/markdown-image";
 
   let { params, paneId }: RouteSurfaceProps<"prDiff"> = $props();
 
@@ -32,7 +33,13 @@
   const detail = $derived(
     reviewServerId ? pullRequests.projects.at(reviewServerId, params.cwd ?? "")?.prFor(params.number) : null,
   );
-  setGithubMediaLocation(() => ({ serverId: reviewServerId, repository: pr ? githubMediaRepository(pr) : undefined }));
+  setMarkdownImageContext({
+    cwd: () => undefined,
+    serverId: () => reviewServerId ?? undefined,
+    ctx: () => review?.ctx,
+    api: () => (reviewServerId ? serverConnections.apiFor(reviewServerId) : undefined),
+    repository: () => (pr ? githubMediaRepository(pr) : undefined),
+  });
   const checkout = $derived(review?.checkout ?? null);
 
   const reviewTabId = $derived(`pr-diff-${params.number}`);

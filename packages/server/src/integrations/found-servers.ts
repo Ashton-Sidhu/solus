@@ -330,18 +330,18 @@ export class FoundServers {
   }
 
   private foundServers(entries: ConfigEntry[], caller: FoundServersCaller): Array<{ server: FoundServer; merged: MergedEntry }> {
-    const projectKey = caller.projectRoot ? resolveProjectKey(caller.projectRoot) : null
+    const folderKey = caller.projectRoot ? resolveProjectKey(caller.projectRoot) : null
     return mergeByAddress(entries)
-      .map((merged) => ({ merged, server: this.foundServer(merged, caller, projectKey) }))
+      .map((merged) => ({ merged, server: this.foundServer(merged, caller, folderKey) }))
       .sort((a, b) => listOrder(a.server, b.server))
   }
 
-  private foundServer(merged: MergedEntry, caller: FoundServersCaller, projectKey: string | null): FoundServer {
+  private foundServer(merged: MergedEntry, caller: FoundServersCaller, folderKey: string | null): FoundServer {
     const { integrations, projectRoot } = caller
     const projectOnly = merged.places.every((place) => place.scope === 'project')
     const transport = merged.transport
     const server: FoundServer = {
-      foundId: hash(JSON.stringify([merged.key, projectOnly ? projectKey : null])),
+      foundId: hash(JSON.stringify([merged.key, projectOnly ? folderKey : null])),
       fingerprint: hash(JSON.stringify([merged.transport, projectOnly, merged.expands, [...merged.hostReferences]])),
       name: merged.first.place.name,
       foundIn: merged.places.map((place) => caller.isHostAdmin ? { ...place, canTurnOff: canChange(place, 'turn-off', projectRoot), canDelete: canChange(place, 'delete', projectRoot) } : place),
@@ -357,18 +357,18 @@ export class FoundServers {
     const added = integrations.find((integration) => transport.kind === 'stdio'
       ? integration.url === merged.key
       : integration.kind === 'mcp' && sameServerAddress({ kind: 'url', url: integration.url }, { kind: 'url', url: transport.url }))
-    const scopeKey = projectOnly ? projectKey ?? undefined : undefined
+    const scopeKey = projectOnly ? folderKey ?? undefined : undefined
     if (added) return { ...server, state: this.credentialImportState(added, scopeKey, merged), integrationId: added.id }
     if (transport.kind === 'stdio') {
       if (!caller.isHostAdmin) return { ...server, state: 'unsupported', unsupported: 'not-allowed' }
       if (!findsProgram(transport.command, transport.cwd ?? (projectOnly && projectRoot ? projectRoot : '~'))) server.commandMissing = true
     }
-    const changed = integrations.find((integration) => integration.name === server.name && integration.kind === (transport.kind === 'stdio' ? 'stdio' : 'mcp') && integration.projectKey === scopeKey)
+    const changed = integrations.find((integration) => integration.name === server.name && integration.kind === (transport.kind === 'stdio' ? 'stdio' : 'mcp') && integration.folderKey === scopeKey)
     return changed ? { ...server, state: 'changed', integrationId: changed.id } : server
   }
 
   private credentialImportState(integration: Integration, scopeKey: string | undefined, merged: MergedEntry): 'added' | 'changed' {
-    if (integration.projectKey !== scopeKey) return 'added'
+    if (integration.folderKey !== scopeKey) return 'added'
     const saved = this.deps.store.hostCredentialReferences(integration.id, integration.organizationId)
     return JSON.stringify([...merged.hostReferences]) === JSON.stringify(saved) ? 'added' : 'changed'
   }

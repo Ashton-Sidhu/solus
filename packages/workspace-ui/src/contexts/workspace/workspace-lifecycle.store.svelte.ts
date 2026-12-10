@@ -15,7 +15,7 @@ import type { SessionRecords } from './session-records.svelte'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hosts } from '../hosts/hosts.svelte'
-import { checkoutGit, checkoutPlace, codebaseOf, runDirectoryName, projectHome, checkoutRoot } from './run-location'
+import { checkoutGit, checkoutPlace, projectIdOf, runDirectoryName, projectHome, checkoutRoot } from './run-location'
 
 
 type ChangedFilesScan = typeof import('../../lib/changedFiles')
@@ -221,7 +221,7 @@ export class WorkspaceLifecycleStore {
   private pluginCommandSource(tabId: string, provider: AgentId, workingDirectory: string | null): string {
     const session = this.deps.registry.sessionFor(tabId)
     const folders = session?.sessionFolders.map((folder) => folder.path) ?? []
-    return [this.deps.serverIdFor(tabId), provider, workingDirectory, codebaseOf(session?.run), ...folders].join('\0')
+    return [this.deps.serverIdFor(tabId), provider, workingDirectory, projectIdOf(session?.run), ...folders].join('\0')
   }
 
   private isOldPluginCommandRead(source: string, maxAgeMs: number | undefined): boolean {

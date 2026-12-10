@@ -8,7 +8,8 @@ import { visit } from 'unist-util-visit'
 import { find, html } from 'property-information'
 import type { PhrasingContent, Root as MarkdownRoot } from 'mdast'
 import type { Element, Root, RootContent } from 'hast'
-import { standaloneLocalVideoHref, standaloneMarkdownMediaLink } from '../../../lib/githubMarkdown'
+import { isGithubAttachment, isVideoFileLink, standaloneLocalVideoHref } from '../../../lib/githubMarkdown'
+import type { MediaGalleryImage } from '../../media/lib/media-gallery'
 import { isInlineTaskImageUrl } from '../../tasks/task-page/lib/task-image'
 import { parsePersonMentionHref, type PersonMention } from '@solus/contracts/mentions'
 
@@ -66,8 +67,11 @@ function processor(policy: MarkdownPolicy, lineBreaks: boolean) {
     .use(rehypeSanitize, {
       ...defaultSchema,
       protocols,
+      tagNames: [...(defaultSchema.tagNames ?? []), 'video'],
       attributes: {
         ...defaultSchema.attributes,
+        video: ['src'],
+        source: [...(defaultSchema.attributes?.source ?? []), 'src'],
         blockquote: [...(defaultSchema.attributes?.blockquote ?? []), ['dataAlert', 'note', 'tip', 'important', 'warning', 'caution']],
       },
     })
@@ -78,17 +82,124 @@ const processors = {
   local: { joined: processor('local', false), broken: processor('local', true) },
 }
 
-export function parseGithubMarkdown(source: string, policy: MarkdownPolicy = 'remote', lineBreaks = false): Root {
+export function parseGithubMarkdown(source: string, policy: MarkdownPolicy = 'remote', lineBreaks = false, baseUrl?: string): Root {
   const parser = processors[policy][lineBreaks ? 'broken' : 'joined']
   const tree = parser.runSync(parser.parse(source))
   visit(tree, 'element', (node) => {
+    if (baseUrl && node.properties.href) node.properties.href = URL.parse(String(node.properties.href), baseUrl)?.href
     const src = node.properties.src
-    if (typeof src === 'string' && /^\s*data:/i.test(src) && !isInlineTaskImageUrl(src)) {
-      delete node.properties.src
-    }
+    if (typeof src !== 'string') return
+    if (/^\s*data:/i.test(src) && !isInlineTaskImageUrl(src)) delete node.properties.src
+    else if (policy === 'remote') node.properties.src = URL.parse(src, baseUrl?.replace('/blob/HEAD/', '/raw/HEAD/') ?? 'https://github.com/')?.href
   })
+  markVideos(tree, policy)
   if (policy === 'remote') markMentions(tree)
   return tree
+}
+
+const VIDEO_OPAQUE = new Set(['code', 'pre', 'a'])
+
+function videoElement(src: string): Element {
+  return { type: 'element', tagName: 'video', properties: { src }, children: [] }
+}
+
+function videoTagSource(video: Element, policy: MarkdownPolicy): string {
+  const sources = [video, ...video.children.filter((child) => child.type === 'element' && child.tagName === 'source')]
+  for (const source of sources) {
+    const src = source.type === 'element' ? String(source.properties.src ?? '') : ''
+    if (policy === 'local' ? src : /^https?:\/\//i.test(src)) return src
+  }
+  return ''
+}
+
+function startsLine(previous: RootContent[]): boolean {
+  for (const node of previous.toReversed()) {
+    if (node.type !== 'text') return node.type === 'element' && (node.tagName === 'br' || node.tagName === 'video')
+    if (/[\r\n]\s*$/.test(node.value)) return true
+    if (node.value.trim()) return false
+  }
+  return true
+}
+
+function endsLine(next: RootContent[]): boolean {
+  for (const node of next) {
+    if (node.type !== 'text') return node.type === 'element' && (node.tagName === 'br' || node.tagName === 'video')
+    if (/^\s*[\r\n]/.test(node.value)) return true
+    if (node.value.trim()) return false
+  }
+  return true
+}
+
+function videoSourceOf(node: Element, siblings: RootContent[], index: number, policy: MarkdownPolicy): string {
+  if (node.tagName === 'video') return videoTagSource(node, policy)
+  if (node.tagName === 'img') {
+    const src = String(node.properties.src ?? '')
+    return isVideoFileLink(src) ? src : ''
+  }
+  if (node.tagName !== 'a') return ''
+  const href = String(node.properties.href ?? '')
+  const isBareLink = nodeText(node) === href && (isVideoFileLink(href) || isGithubAttachment(href))
+  return isBareLink && startsLine(siblings.slice(0, index)) && endsLine(siblings.slice(index + 1)) ? href : ''
+}
+
+function splitAroundVideos(paragraph: Element): Element[] {
+  const blocks: Element[] = []
+  let line: Element['children'] = []
+  const isGap = (node: RootContent) =>
+    node.type === 'text' ? !node.value.trim() : node.type === 'element' && node.tagName === 'br'
+  const endLine = () => {
+    const first = line.findIndex((node) => !isGap(node))
+    const last = line.findLastIndex((node) => !isGap(node))
+    if (first !== -1) blocks.push({ ...paragraph, children: line.slice(first, last + 1) })
+    line = []
+  }
+  for (const child of paragraph.children) {
+    if (child.type === 'element' && child.tagName === 'video') {
+      endLine()
+      blocks.push(child)
+    } else line.push(child)
+  }
+  endLine()
+  return blocks
+}
+
+function linkedVideoText(value: string): Element['children'] | null {
+  const match = /^[ \t]*(https?:\/\/\S+)[ \t]*$/m.exec(value)
+  if (!match || !(isVideoFileLink(match[1]) || isGithubAttachment(match[1]))) return null
+  const start = match.index + match[0].indexOf(match[1])
+  return [
+    { type: 'text', value: value.slice(0, start) },
+    { type: 'element', tagName: 'a', properties: { href: match[1] }, children: [{ type: 'text', value: match[1] }] },
+    { type: 'text', value: value.slice(start + match[1].length) },
+  ]
+}
+
+function markVideos(parent: Root | Element, policy: MarkdownPolicy): void {
+  for (let index = 0; index < parent.children.length; index++) {
+    const child = parent.children[index]
+    if (child.type === 'text') {
+      const linked = linkedVideoText(child.value)
+      if (linked) parent.children.splice(index, 1, ...linked)
+      continue
+    }
+    if (child.type !== 'element') continue
+    const src = videoSourceOf(child, parent.children, index, policy)
+    if (src) {
+      parent.children[index] = videoElement(src)
+      continue
+    }
+    if (child.tagName === 'video') {
+      parent.children.splice(index, 1, ...child.children)
+      index--
+      continue
+    }
+    if (VIDEO_OPAQUE.has(child.tagName)) continue
+    markVideos(child, policy)
+    if (child.tagName !== 'p' || !child.children.some((node) => node.type === 'element' && node.tagName === 'video')) continue
+    const blocks = splitAroundVideos(child)
+    parent.children.splice(index, 1, ...blocks)
+    index += blocks.length - 1
+  }
 }
 
 const MENTION = /(^|[^\w@/`])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[\w.-]+)?)(?![\w@])/g
@@ -150,16 +261,6 @@ export function personMentionOf(node: Element): PersonMention | null {
     : null
 }
 
-export function paragraphMediaSource(node: Element): string {
-  if (node.tagName !== 'p' || node.children.length !== 1) return ''
-  const child = node.children[0]
-  const href = child.type === 'element' && child.tagName === 'img'
-    ? child.properties.src
-    : child.type === 'element' && child.tagName === 'a' && nodeText(child) === child.properties.href
-      ? child.properties.href : null
-  return typeof href === 'string' && standaloneMarkdownMediaLink(href) ? href : ''
-}
-
 export function paragraphLocalVideoSource(node: Element): string {
   if (node.tagName !== 'p' || node.children.length !== 1) return ''
   const child = node.children[0]
@@ -188,3 +289,12 @@ export function taskCheckbox(node: Element): Element | undefined {
 }
 
 export const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
+
+export function galleryImages(parent: Root | Element): MediaGalleryImage[] {
+  return parent.children.flatMap((node) => {
+    if (node.type !== 'element' || node.tagName === 'a') return []
+    if (node.tagName !== 'img') return galleryImages(node)
+    const href = String(node.properties.src ?? '')
+    return href ? [{ href, name: String(node.properties.alt ?? '') }] : []
+  })
+}

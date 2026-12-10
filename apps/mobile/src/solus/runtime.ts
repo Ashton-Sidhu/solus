@@ -48,7 +48,7 @@ export function useSolusShellCachesRead(hostId?: string) {
 let loadError: string | null = null;
 const automationNames = new Map<string, ReadonlyMap<string, string>>();
 let automationRevision = 0;
-let codebaseRevision = 0;
+let projectRevision = 0;
 const rowActions = new Map<string, number>();
 export function noteSessionListAction(hostId: string) {
   rowActions.set(hostId, (rowActions.get(hostId) ?? 0) + 1);
@@ -308,7 +308,7 @@ export function startSolus() {
           for (const sessionId of sessionIds) pendingRecords.add(sessionId);
           scheduleRecords();
         }),
-        connection.events.subscribe("projects.changed", () => { if (!followsShell) void solus.threads.load(host.id); }),
+        connection.events.subscribe("folders.changed", () => { if (!followsShell) void solus.threads.load(host.id); }),
         connection.events.subscribe("automation.changed", ({ kind }) => {
           if (automationRequest > 0 && (kind === "saved" || kind === "deleted")) refreshAutomationNames();
         }),
@@ -341,9 +341,9 @@ export function startSolus() {
     solus.threads.changes.subscribe(changed),
     solus.threadList.changes.subscribe(changed),
     solus.shells.changes.subscribe(changed),
-    solus.codebases.watch(),
-    solus.codebases.changes.subscribe(() => {
-      codebaseRevision++;
+    solus.projects.watch(),
+    solus.projects.changes.subscribe(() => {
+      projectRevision++;
       changed();
     }),
     watchAppLifecycle(solus.connections, refresh),
@@ -388,8 +388,8 @@ export function startSolus() {
 }
 
 const projectThreads = createSessionListProjection(
-  (codebaseId, hostId) => solus.codebases.codebaseOf(codebaseId) ??
-    (solus.codebases.isDeleted(codebaseId) ? undefined : solus.threads.openingCodebase(hostId, codebaseId)),
+  (solusProjectId, hostId) => solus.projects.projectOf(solusProjectId) ??
+    (solus.projects.isDeleted(solusProjectId) ? undefined : solus.threads.openingProject(hostId, solusProjectId)),
   (hostId, automationId) => solus.threads.openingAutomation(hostId, automationId),
 );
 
@@ -425,16 +425,16 @@ function readHosts() {
 }
 
 function readProjects(environments: WorkspaceEnvironment[]) {
-  const projects = solus.threads.projects().map(({ hostId, project }) => ({
+  const projects = solus.threads.folders().map(({ hostId, folder }) => ({
     environmentId: EnvironmentId.make(hostId),
-    id: ProjectId.make(project.path),
-    title: project.folderName,
-    workspaceRoot: project.path,
+    id: ProjectId.make(folder.path),
+    title: folder.folderName,
+    workspaceRoot: folder.path,
     repositoryIdentity: null,
     scripts: [],
     defaultModelSelection: null,
-    createdAt: project.addedAt,
-    updatedAt: project.lastUsedAt,
+    createdAt: folder.addedAt,
+    updatedAt: folder.lastUsedAt,
   }));
   for (const environment of environments) {
     if (
@@ -467,7 +467,7 @@ function readProjects(environments: WorkspaceEnvironment[]) {
 let seenHostsRevision = -1;
 let hosts: ReturnType<typeof readHosts>;
 let projects: ReturnType<typeof readProjects>;
-let projectSource: ReturnType<typeof solus.threads.projects>;
+let projectSource: ReturnType<typeof solus.threads.folders>;
 let workspace: ReturnType<typeof readHosts> & ReturnType<typeof readProjects> & {state: ReturnType<typeof solusWorkspaceState>};
 let workspaceRevision = -1;
 
@@ -480,7 +480,7 @@ function getSolusWorkspace() {
     if (hostChange) hosts = next;
     seenHostsRevision = hostsRevision;
   }
-  const source = solus.threads.projects();
+  const source = solus.threads.folders();
   if (hostChange || source !== projectSource) {
     projectSource = source;
     projects = readProjects(hosts.environments);
@@ -503,7 +503,7 @@ let projected: {
   facts: ReturnType<typeof solus.threadList.facts>;
   projects: ReturnType<typeof readProjects>["projectPaths"];
   automationRevision: number;
-  codebaseRevision: number;
+  projectRevision: number;
   awayHosts: string;
 } | undefined;
 
@@ -514,10 +514,10 @@ function readDirectory() {
   const away = solus.registry.hosts().filter((host) => solus.connections.readiness(host.id).away).map((host) => host.id);
   const awayKey = away.join(",");
   const keys = projected && solus.threadList.changedKeys(projected.facts);
-  const changes = projected && keys && projected.projects === workspace.projectPaths && projected.automationRevision === automationRevision && projected.codebaseRevision === codebaseRevision && projected.awayHosts === awayKey
+  const changes = projected && keys && projected.projects === workspace.projectPaths && projected.automationRevision === automationRevision && projected.projectRevision === projectRevision && projected.awayHosts === awayKey
     ? solus.threads.changedPositions(projected.rows, keys) : undefined;
   const threads = projectThreads(rows, facts, automationNames, workspace.projectPaths, changes, new Set(away));
-  projected = { rows, facts, projects: workspace.projectPaths, automationRevision, codebaseRevision, awayHosts: awayKey };
+  projected = { rows, facts, projects: workspace.projectPaths, automationRevision, projectRevision, awayHosts: awayKey };
   if (directoryWorkspace === workspace && snapshot.threads === threads && snapshot.unread === facts.unread) return snapshot;
   directoryWorkspace = workspace;
   return { ...workspace, threads, unread: facts.unread };

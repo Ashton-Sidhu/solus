@@ -36,7 +36,7 @@
 <SettingsSection label="Token plumbing">
   <SettingsRow
     label="Git credential helper"
-    description="Hands the GitHub token to git, so pushes from this host stop asking for a password."
+    description="Gives git the GitHub token, so pushes need no password."
   >
     {#snippet control()}
       {#if readiness?.git?.credentialHelper}

@@ -7,19 +7,6 @@ export interface EditorFieldStatus {
   text: string
 }
 
-const LANGUAGE_LABELS: { [Language in EditorFieldLanguage]: string } = {
-  css: 'CSS',
-  shell: 'Shell',
-  json: 'JSON',
-  typescript: 'TypeScript',
-  markdown: 'Markdown',
-  text: 'Text',
-}
-
-export function languageLabel(language: EditorFieldLanguage): string {
-  return LANGUAGE_LABELS[language]
-}
-
 export function lengthStatus(length: number, maxLength: number | undefined): EditorFieldStatus | null {
   if (!maxLength || length < maxLength * 0.9) return null
   return {
@@ -28,7 +15,7 @@ export function lengthStatus(length: number, maxLength: number | undefined): Edi
   }
 }
 
-export function headerStatus(owner: EditorFieldStatus | null, length: EditorFieldStatus | null): EditorFieldStatus | null {
+export function shownFieldStatus(owner: EditorFieldStatus | null, length: EditorFieldStatus | null): EditorFieldStatus | null {
   if (owner?.tone === 'problem') return owner
   if (length?.tone === 'problem') return length
   return owner ?? length

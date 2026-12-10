@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    codebasesStore,
+    projectsStore,
     getSettingsContext,
     getWorkspaceContext,
     runtime,
@@ -23,7 +23,7 @@
   import { useSkyScene } from "../../lib/sky-scene.svelte";
   import GetStartedList from "../onboarding/GetStartedList.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
-  import { codebaseOf, projectHome, runHost } from "../../contexts/workspace/run-location";
+  import { projectIdOf, projectHome, runHost } from "../../contexts/workspace/run-location";
   import AgentAuthCard from "../seats/AgentAuthCard.svelte";
 
   let {
@@ -93,9 +93,9 @@
 
   const project = $derived(draft ? projectHome(draft.run) : undefined);
   const projectRoot = $derived(project?.path ?? "~");
-  const codebaseId = $derived(codebaseOf(draft?.run));
-  const codebaseName = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined);
-  const projectName = $derived(codebaseName ?? projectDirLabel(projectRoot));
+  const projectId = $derived(projectIdOf(draft?.run));
+  const savedName = $derived(projectId ? projectsStore.projectOf(projectId)?.name : undefined);
+  const projectName = $derived(savedName ?? projectDirLabel(projectRoot));
   const inChat = $derived(isChat(projectRoot));
   const hasProject = $derived(!inChat && projectName !== "~");
   let projectPickerOpen = $state(false);
@@ -149,7 +149,7 @@
         class="group inline-flex max-w-64 items-baseline align-baseline whitespace-nowrap focus-visible:outline-none"
         ><ProjectFavicon
           projectKey={groupKeyFor(project?.serverId ?? "", projectRoot)}
-          {codebaseId}
+          {projectId}
           class="mr-[0.28em] ml-[0.05em] size-[1cap] translate-y-[0.08em] self-center"
         /><span
           class="min-w-0 overflow-x-clip text-ellipsis underline decoration-dotted decoration-[color:var(--solus-text-tertiary)] underline-offset-[0.16em] transition-[text-decoration-color] duration-[var(--duration-quick)] ease-(--ease-premium) group-hover:decoration-[color:var(--solus-text-secondary)] group-focus-visible:decoration-[color:var(--solus-accent)]"

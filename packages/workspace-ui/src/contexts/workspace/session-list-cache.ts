@@ -26,12 +26,7 @@ const cachedRecordSchema = z.looseObject({
 const cachedCloudRowSchema = z.object({
   sessionId: z.string(),
   apiServerId: z.string(),
-  title: z.string().nullable(),
-  provider: z.string(),
-  model: z.string().nullable(),
-  repositoryKey: z.string().nullable(),
-  branch: z.string().nullable(),
-  lastActivityAt: z.number(),
+  record: cachedRecordSchema,
 })
 
 const cachedHostSchema = z.object({
@@ -42,7 +37,7 @@ const cachedHostSchema = z.object({
   ),
   cloudRows: z.custom<CloudSessionRow[]>(
     (value) => Array.isArray(value) && (value.length === 0 || cachedCloudRowSchema.safeParse(value[0]).success),
-  ).optional(),
+  ).optional().catch(undefined),
 })
 
 const sessionListCacheSchema = z.object({

@@ -1,11 +1,11 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
-import { COPIED_FILES_MAX_TOTAL_BYTES, isSessionBusyStatus, type CloneCheckout, type CopiedProjectFile, type DispatchCodebaseMember, type DispatchRepository, type GithubDelegatedCredential, type IpcContext, type ProjectIdentity, type RunConfig, type RunLocation, type Session } from '@solus/contracts/types'
+import { COPIED_FILES_MAX_TOTAL_BYTES, isSessionBusyStatus, type CloneCheckout, type CopiedProjectFile, type DispatchMemberFolder, type DispatchRepository, type GithubDelegatedCredential, type IpcContext, type ProjectIdentity, type RunConfig, type RunLocation, type Session } from '@solus/contracts/types'
 import type { SolusAPI } from '@solus/contracts/host-api'
-import type { CodebaseMember } from '@solus/contracts/codebases'
+import type { ProjectMemberFolder } from '@solus/contracts/projects'
 import { sameHostPath } from '@solus/contracts/host-path'
 import { hasSessionStarted } from '../../lib/sessionUtils'
-import { codebaseOf, pendingClone, projectHome, refusesCodebase, runHost, startsWorktree, workingPlace } from '../../contexts/workspace/run-location'
+import { projectIdOf, pendingClone, projectHome, refusesProject, runHost, startsWorktree, workingPlace } from '../../contexts/workspace/run-location'
 
 export interface RunOnWorkspace {
   tabOrder: string[]
@@ -142,8 +142,8 @@ export async function delegatedGithubCredential(
   }
 }
 
-export function copiesCodebase(run: Pick<RunConfig, 'location'>): boolean {
-  return !!pendingClone(run) && !!codebaseOf(run) && !refusesCodebase(run)
+export function copiesProject(run: Pick<RunConfig, 'location'>): boolean {
+  return !!pendingClone(run) && !!projectIdOf(run) && !refusesProject(run)
 }
 
 const COPIED_FILES_MAX_BASE64 = Math.ceil(COPIED_FILES_MAX_TOTAL_BYTES / 3) * 4
@@ -157,30 +157,30 @@ export function fitCopiedFiles(groups: readonly CopiedProjectFile[][]): CopiedPr
   }))
 }
 
-export interface DispatchCodebase {
+export interface DispatchProject {
   workingFiles: CopiedProjectFile[]
-  members: DispatchCodebaseMember[]
+  members: DispatchMemberFolder[]
 }
 
-export async function dispatchCodebase(
+export async function dispatchProject(
   run: Pick<RunConfig, 'location'>,
-  codebaseId: string | null,
+  projectId: string | null,
   workingFiles: CopiedProjectFile[],
-  apiFor: (serverId: string) => Pick<SolusAPI, 'codebaseMembers' | 'readWorktreeIncludedFiles'> = (serverId) => serverConnections.apiFor(serverId),
-): Promise<DispatchCodebase> {
+  apiFor: (serverId: string) => Pick<SolusAPI, 'projectMemberFolders' | 'readWorktreeIncludedFiles'> = (serverId) => serverConnections.apiFor(serverId),
+): Promise<DispatchProject> {
   const home = projectHome(run)
-  if (!codebaseId || !home || home.path === '~') return { workingFiles, members: [] }
+  if (!projectId || !home || home.path === '~') return { workingFiles, members: [] }
   const api = apiFor(home.serverId)
-  let members: CodebaseMember[]
+  let members: ProjectMemberFolder[]
   try {
-    members = (await api.codebaseMembers(codebaseId)).members
+    members = (await api.projectMemberFolders(projectId)).members
   } catch (error) {
-    console.warn('[Solus] Reading the codebase members failed; the clone copies only its own repository.', error)
+    console.warn('[Solus] Reading the project members failed; the clone copies only its own repository.', error)
     return { workingFiles, members: [] }
   }
   const working = members.find((member) => sameHostPath(member.path, home.path))
   const copied = new Set(working?.repositoryKey ? [working.repositoryKey] : [])
-  const chosen: { member: CodebaseMember; cloneUrl: string | null }[] = []
+  const chosen: { member: ProjectMemberFolder; cloneUrl: string | null }[] = []
   for (const member of members) {
     if (member === working || member.submodule || member.state === 'missing') continue
     const key = member.state === 'git' ? member.repositoryKey : null
@@ -196,14 +196,14 @@ export async function dispatchCodebase(
     try {
       return await api.readWorktreeIncludedFiles(member.path)
     } catch (error) {
-      console.warn('[Solus] Reading the .worktreeinclude files of a codebase member failed; its clone gets none.', error)
+      console.warn('[Solus] Reading the .worktreeinclude files of a project member failed; its clone gets none.', error)
       return []
     }
   }))
   const [fittedWorking = [], ...fittedMembers] = fitCopiedFiles([workingFiles, ...memberFiles])
   return {
     workingFiles: fittedWorking,
-    members: chosen.map(({ member, cloneUrl }, index): DispatchCodebaseMember => {
+    members: chosen.map(({ member, cloneUrl }, index): DispatchMemberFolder => {
       if (!cloneUrl) return { name: member.name, repository: null }
       const files = fittedMembers[index] ?? []
       return { name: member.name, repository: files.length > 0 ? { cloneUrl, files } : { cloneUrl } }

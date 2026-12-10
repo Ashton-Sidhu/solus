@@ -1,5 +1,5 @@
-import { fitsWorktreeDefault } from '@solus/client-core/codebases'
-import { CODEBASE_WORKTREE_DEFAULT_MAX, type CodebaseMember } from '@solus/contracts/codebases'
+import { fitsWorktreeDefault } from '@solus/client-core/projects'
+import { PROJECT_WORKTREE_DEFAULT_MAX, type ProjectMemberFolder } from '@solus/contracts/projects'
 import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/host-path'
 
 
@@ -32,7 +32,7 @@ function driveOf(path: string): string {
   return isWindowsHostPath(path) ? hostPathKey(path).slice(0, 2) : ''
 }
 
-function refusalOf(member: CodebaseMember, workingPath: string): WorktreeRefusal | null {
+function refusalOf(member: ProjectMemberFolder, workingPath: string): WorktreeRefusal | null {
   if (member.submodule) return SUBMODULE
   if (!member.hasCommit) return NO_COMMIT
   if (driveOf(member.path) !== driveOf(workingPath)) return OTHER_DRIVE
@@ -40,7 +40,7 @@ function refusalOf(member: CodebaseMember, workingPath: string): WorktreeRefusal
 }
 
 export function worktreeRepositoryChoice(
-  members: readonly CodebaseMember[],
+  members: readonly ProjectMemberFolder[],
   workingPath: string,
   chosen: readonly string[] | null,
 ): WorktreeRepositoryChoice | null {
@@ -64,7 +64,7 @@ export function worktreeRepositoryChoice(
     })),
     isDefault: chosen === null,
     note: chosen === null && !fitsDefault
-      ? `This work has more than ${CODEBASE_WORKTREE_DEFAULT_MAX} repositories, so none gets a worktree unless you choose it.`
+      ? `This work has more than ${PROJECT_WORKTREE_DEFAULT_MAX} repositories, so none gets a worktree unless you choose it.`
       : null,
   }
 }

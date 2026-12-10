@@ -28,11 +28,11 @@
   import { projectScopeOf } from "@solus/contracts/types";
   import { isChat } from "@solus/contracts/chat";
   import {
-    codebasesStore,
+    projectsStore,
     getSettingsContext,
     getWorkspaceContext,
     hosts,
-    projectsStore,
+    foldersStore,
   } from "../../contexts";
   import {
     isReplacedInScope,
@@ -104,7 +104,7 @@
       : null,
   );
   const scopeProjects = untrack(() =>
-    scope?.kind === "codebase"
+    scope?.kind === "project"
       ? scope.members
       : scope
         ? [{ path: scope.path, name: scope.name }]
@@ -134,7 +134,7 @@
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
   const hostServers = $derived(runningServers.forHost(serverId));
   const allInstalled = $derived(hostState?.integrations ?? []);
-  const hostProjects = $derived(projectsStore.projectsFor(serverId));
+  const hostProjects = $derived(foldersStore.projectsFor(serverId));
   const installed = $derived(mcpServersInScope(allInstalled, scope));
   const installedByUrl = $derived(
     new Map(installed.map((integration) => [integration.url, integration])),
@@ -659,7 +659,7 @@
             choices={mcpPlaceChoices(
               integration,
               hostProjects,
-              codebasesStore.codebases,
+              projectsStore.projects,
             )}
             isReplacedHere={scope
               ? isReplacedInScope(integration, allInstalled, scope)

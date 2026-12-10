@@ -24,7 +24,7 @@ const WELL_KNOWN_INDEXES = ['/.well-known/agent-skills/index.json', '/.well-know
 
 export type SkillProgress = (event: Omit<SkillProgressEvent, 'operationId'>) => void
 
-const NO_ACCESS = /Authentication failed|could not read Username|terminal prompts disabled|Repository not found|returned error: 40[134]|Permission denied/i
+export const NO_ACCESS = /Authentication failed|could not read Username|terminal prompts disabled|Repository not found|returned error: 40[134]|Permission denied/i
 
 export async function listSourceSkills(input: string, onProgress: SkillProgress = () => {}, githubToken?: string): Promise<SourceSkillsResult> {
   const source = parseSkillSource(input)
@@ -58,12 +58,21 @@ export async function listSourceSkills(input: string, onProgress: SkillProgress 
   }
 }
 
-async function repositorySkills(repo: string, onProgress: SkillProgress, tokenEnv: NodeJS.ProcessEnv | null): Promise<RemoteSkill[]> {
+export async function withCloneDirectory<T>(run: (parent: string, clone: string) => Promise<T>): Promise<T> {
   const parent = await mkdtemp(join(tmpdir(), 'solus-source-skills-'))
   const isolated = memberUsers() !== null
   if (isolated) await chmod(parent, 0o777)
   const clone = join(parent, 'repo')
   try {
+    return await run(parent, clone)
+  } finally {
+    if (isolated) await runAsync('rm', ['-rf', clone], parent).catch(() => {})
+    await rm(parent, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+function repositorySkills(repo: string, onProgress: SkillProgress, tokenEnv: NodeJS.ProcessEnv | null): Promise<RemoteSkill[]> {
+  return withCloneDirectory(async (parent, clone) => {
     onProgress({ phase: 'cloning' })
     const mayPublish = progressThrottle(150)
     await runStreamed(['clone', '--depth', '1', '--no-tags', '--single-branch', '--progress', `https://github.com/${repo}.git`, clone], parent, {
@@ -77,10 +86,7 @@ async function repositorySkills(repo: string, onProgress: SkillProgress, tokenEn
     })
     onProgress({ phase: 'reading' })
     return await findSkills(clone, repo)
-  } finally {
-    if (isolated) await runAsync('rm', ['-rf', clone], parent).catch(() => {})
-    await rm(parent, { recursive: true, force: true }).catch(() => {})
-  }
+  })
 }
 
 const wellKnownIndexSchema = z.object({
@@ -159,11 +165,12 @@ async function skillAt(root: string, relative: string, repo: string): Promise<Re
 export interface SkillFrontmatter {
   name: string | null
   description: string | null
+  compatibility: string | null
 }
 
 export function frontmatterOf(text: string): SkillFrontmatter {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
-  if (!match) return { name: null, description: null }
+  if (!match) return { name: null, description: null, compatibility: null }
   const lines = match[1]!.split(/\r?\n/)
   const field = (key: string): string | null => {
     const index = lines.findIndex((line) => line.startsWith(`${key}:`))
@@ -180,5 +187,5 @@ export function frontmatterOf(text: string): SkillFrontmatter {
     value = value.replace(/^(['"])(.*)\1$/, '$2').trim()
     return value || null
   }
-  return { name: field('name'), description: field('description') }
+  return { name: field('name'), description: field('description'), compatibility: field('compatibility') }
 }

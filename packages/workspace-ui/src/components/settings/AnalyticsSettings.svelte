@@ -13,9 +13,9 @@
 
   let { scopedHosts, searchQuery = "" }: { scopedHosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
   const settings = getSettingsContext();
-  const hostStates = $derived(scopedHosts.map((host) => hostSettingsStore.states.get(host.serverId)));
-  const hostAnalytics = $derived(scopedValue(hostStates.map((state) => state?.analyticsEnabled)));
-  const hostError = $derived(hostStates.find((state) => state?.error)?.error ?? "");
+  const hostAnalytics = $derived(scopedValue(scopedHosts.map((host) => hostSettingsStore.configFor(host.serverId)?.analyticsEnabled)));
+  const isHostAnalyticsBusy = $derived(scopedHosts.some((host) => !hostSettingsStore.configFor(host.serverId) || hostSettingsStore.isSaving(host.serverId, "analyticsEnabled")));
+  const hostError = $derived(scopedHosts.map((host) => hostSettingsStore.errorFor(host.serverId, "analyticsEnabled")).find(Boolean) ?? "");
   const hostName = $derived(scopedHosts.length === 1 ? scopedHosts[0].label : "all servers");
   const deviceLock = $derived(hosts.device ? hostLock(hosts.device.id, "analyticsEnabled") : undefined);
   const hostAnalyticsLock = $derived(firstLock(scopedHosts.map((host) => hostLock(host.serverId, "analyticsEnabled"))));
@@ -43,7 +43,7 @@
     <SettingsRow
       label="Share anonymous analytics from {hostName}"
       bodyVisible={!!hostError}
-      description="Anonymous usage data from the Solus server on {scopedHosts.length === 1 ? 'this host' : 'each server'}. Applies to everyone who uses it."
+      description="Applies to everyone who uses {scopedHosts.length === 1 ? 'this host' : 'these hosts'}."
       managed={hostAnalyticsLock}
     >
       {#snippet labelExtra()}
@@ -52,8 +52,8 @@
       {#snippet control()}
         <Switch
           checked={hostAnalytics.isMixed ? false : hostAnalytics.value === true}
-          disabled={hostStates.some((state) => !state || state.saving)}
-          onCheckedChange={(next) => { for (const host of scopedHosts) void hostSettingsStore.setHostAnalyticsEnabled(host.serverId, next); }}
+          disabled={isHostAnalyticsBusy}
+          onCheckedChange={(next) => { for (const host of scopedHosts) void hostSettingsStore.update(host.serverId, { analyticsEnabled: next }); }}
           size="default"
           aria-label="Share anonymous analytics from {hostName}"
         />

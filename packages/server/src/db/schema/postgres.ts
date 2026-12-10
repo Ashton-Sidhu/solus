@@ -1,6 +1,6 @@
 
 import * as activitySchema from '../../data/activity/schema'
-import * as codebasesSchema from '../../data/codebases/schema'
+import * as projectRecordsSchema from '../../data/projects/schema'
 import * as personalDocumentsSchema from '../../data/personal-documents/schema'
 import * as commentsSchema from '../../data/comments/schema'
 import * as folioSchema from '../../data/works/schema'
@@ -47,7 +47,8 @@ export const session_turn_diffs = transcriptSchema.sessionTurnDiffs.pg
 export const insight_spans = insightSchema.insightSpans.pg
 export const insight_span_texts = insightSchema.insightSpanTexts.pg
 export const insight_log_events = insightSchema.insightLogEvents.pg
-export const codebases = codebasesSchema.codebases.pg
+export const projectRecords = projectRecordsSchema.projectRecords.pg
+export const projectCheckouts = projectRecordsSchema.projectCheckouts.pg
 export const personal_documents = personalDocumentsSchema.personalDocuments.pg
 export const activity = activitySchema.activity.pg
 export const notifications = notificationsSchema.notifications.pg

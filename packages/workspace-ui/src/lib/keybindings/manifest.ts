@@ -170,8 +170,6 @@ export const KEYBINDINGS = {
   'artifact.dismiss':             { combo: { code: 'Escape' },                              scope: 'artifact',           label: 'Close thread / disarm',    group: 'Artifact' },
   'artifact.send-comments':       { combo: { alt: true, code: 'Enter' },                    scope: 'artifact',           label: 'Send comments to agent',   group: 'Artifact' },
 
-  'attachment.close-preview':     { combo: { code: 'Escape' },                             scope: 'attachment-preview', label: 'Close preview',            group: 'General' },
-
   'command-palette.close':        { combo: { code: 'Escape' },                             scope: 'command-palette',    label: 'Close',                    group: 'Palette' },
 
   'task-picker.choose-project':   { combo: { alt: true, code: 'KeyA' },                    scope: 'task-picker',        label: 'Choose project scope',     group: 'Palette' },

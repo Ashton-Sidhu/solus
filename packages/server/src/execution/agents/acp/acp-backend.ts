@@ -20,7 +20,7 @@ import { bindRunTools, type RunToolAccess } from '../tools/agent-tool-endpoint'
 import { listedToolNamesKey } from '../tools/deferred-tool-proxy'
 import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '../agent-runner'
-import { codebaseBlock, integrationInstructionBlock, projectInstructionsBlock } from '../runtime-instructions'
+import { projectBlock, integrationInstructionBlock, projectInstructionsBlock } from '../runtime-instructions'
 import type { SessionFolderGate } from '../session-folder-gate'
 import { KeptHistory, TurnHistory } from '../kept-history'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
@@ -422,7 +422,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
 
   private promptWithContext(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, hasTools: boolean): string {
     if (request.prompt.trimStart().startsWith('/')) return request.prompt
-    const codebase = codebaseBlock(request.codebase, {
+    const project = projectBlock(request.project, {
       attachFolder: hasTools && request.tools.some(({ name }) => name === 'attach_folder'),
       startSessions: hasTools && request.tools.some(({ name }) => name === 'solus_session_start'),
     })
@@ -431,7 +431,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const backgroundWait = hasTools && live.acceptsTools && turn.toolsByName.has('background_wait')
       ? 'For an Antigravity command you intend to leave running, find Solus background_wait and call it with waiting=false. Use the ACP tool call ID. If your task ID is unmatched, retry with the ACP ID from the running command list in the result.'
       : null
-    return [codebase, projectInstructionsBlock(request.projectInstructions), backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
+    return [project, projectInstructionsBlock(request.projectInstructions), backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
   }
 
   private newTurn(handle: RunHandle, request: AgentRunRequest, live: LiveSession): ActiveTurn {

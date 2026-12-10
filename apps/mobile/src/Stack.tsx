@@ -11,6 +11,8 @@ import type { VaultSettings } from "./solus/VaultSettings";
 import type { SolusThreadSettings } from "./solus/ThreadSettings";
 import type { NotificationSettingsScreen } from "./solus/NotificationSettings";
 import type { AgentProfileSettings } from "./solus/AgentProfileSettings";
+import type { AddSkillScreen } from "./solus/AddSkillScreen";
+import type { SkillScreen } from "./solus/SkillScreen";
 import type { SolusAccount, SolusProviders, SolusVoice, SolusHostDetail } from "./solus/SettingsPages";
 import type { SharingAccessSettings } from "./solus/SharingAccessSettings";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
@@ -197,6 +199,12 @@ const LazyMaintenanceSettings = lazyScreen<ComponentProps<typeof MaintenanceSett
 );
 const LazyAgentProfileSettings = lazyScreen<ComponentProps<typeof AgentProfileSettings>>(
   () => require("./solus/AgentProfileSettings").AgentProfileSettings,
+);
+const LazyAddSkillScreen = lazyScreen<ComponentProps<typeof AddSkillScreen>>(
+  () => require("./solus/AddSkillScreen").AddSkillScreen,
+);
+const LazySkillScreen = lazyScreen<ComponentProps<typeof SkillScreen>>(
+  () => require("./solus/SkillScreen").SkillScreen,
 );
 const LazySolusAccount = lazyScreen<ComponentProps<typeof SolusAccount>>(
   () => require("./solus/SettingsPages").SolusAccount,
@@ -458,6 +466,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsAgentProfile: msg("Agent profile"),
+  SettingsAddSkill: msg("Add a skill"),
+  SettingsSkill: msg("Skill"),
   SettingsSolusAccount: msg("Solus Cloud"),
   SettingsSharingAccess: msg("Sharing & access"),
   SettingsNotifications: msg("Notifications"),
@@ -578,6 +588,14 @@ const SETTINGS_SCREENS = {
     options: settingsPage(),
   }),
   SettingsAgentProfile: createNativeStackScreen({ screen: LazyAgentProfileSettings, linking:"settings/agent-profile", options:settingsPage() }),
+  SettingsAddSkill: createNativeStackScreen({
+    screen: LazyAddSkillScreen,
+    options: settingsPage(),
+  }),
+  SettingsSkill: createNativeStackScreen({
+    screen: LazySkillScreen,
+    options: settingsPage(),
+  }),
   SettingsSolusAccount: createNativeStackScreen({screen: LazySolusAccount, linking:"settings/solus-account",options:settingsPage()}),
   SettingsSharingAccess: createNativeStackScreen({
     screen: LazySharingAccessSettings,

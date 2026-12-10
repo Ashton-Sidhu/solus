@@ -293,7 +293,7 @@ export const sourceControlSettings: SettingItem[] = [
   { id: "branch-names", ...settingsDefinitions["source-control.branch-names"], keywords: ["worktree", "branch naming"] },
   { id: "managed-worktrees", ...settingsDefinitions["source-control.managed-worktrees"], keywords: ["worktree", "delete", "clean up", "automatic cleanup", "disk space"] },
   { id: "project-branch-names", ...settingsDefinitions["source-control.override-branch-names"], keywords: ["worktree"] },
-  { id: "project-codebase-names", ...settingsDefinitions["source-control.override-codebase-names"], keywords: ["codebase", "naming"] },
+  { id: "project-project-names", ...settingsDefinitions["source-control.override-project-names"], keywords: ["project", "naming"] },
   { id: "copied-files", ...settingsDefinitions["source-control.files-copied-to-other-hosts"], keywords: [] },
 ];
 

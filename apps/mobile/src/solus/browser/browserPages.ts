@@ -15,7 +15,7 @@ export function latestBrowserPage(
   );
 }
 
-export function followBrowserPopup(
+export function followOpenedPage(
   pages: ReadonlyArray<BrowserPage>,
   knownPageIds: ReadonlySet<string>,
   shown: BrowserPage | null,
@@ -23,12 +23,18 @@ export function followBrowserPopup(
   if (!shown) return null;
   const isOpen = (browserPageId: string) => pages.some((page) => page.browserPageId === browserPageId);
   if (!isOpen(shown.browserPageId)) {
-    return shown.openerPageId && isOpen(shown.openerPageId) ? shown.openerPageId : null;
+    const sourcePageId = shown.openerPageId ?? shown.linkSource?.browserPageId;
+    return sourcePageId && isOpen(sourcePageId) ? sourcePageId : null;
   }
-  const popup = pages.find(
-    (page) => page.openerPageId === shown.browserPageId && !knownPageIds.has(page.browserPageId),
+  const opensFromShown = (page: BrowserPage) =>
+    page.openerPageId === shown.browserPageId ||
+    (page.linkSource?.browserPageId === shown.browserPageId &&
+      !page.linkSource.isBackground &&
+      knownPageIds.has(shown.browserPageId));
+  const opened = pages.find(
+    (page) => !knownPageIds.has(page.browserPageId) && opensFromShown(page),
   );
-  return popup?.browserPageId ?? null;
+  return opened?.browserPageId ?? null;
 }
 
 function browserTab(page: BrowserPage) {

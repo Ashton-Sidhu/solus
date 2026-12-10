@@ -40,8 +40,6 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
   let loadState: BrowserLoadState = 'loading'
   let failure: string | undefined
 
-  if (!node.hasAttribute('allowpopups')) node.setAttribute('allowpopups', 'true')
-
   const report = (failedUrl?: string): void => {
     const url = failedUrl || safe(() => node.getURL(), '')
     if (!url || url === BROWSER_BLANK_URL) return

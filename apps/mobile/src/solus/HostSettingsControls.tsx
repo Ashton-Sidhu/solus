@@ -13,7 +13,7 @@ import {
 import { serverUpdateProgress, serverUpdateStepLine, settledHostUpdate } from "@solus/client-core/server-update-steps";
 import { isProviderUpdateActive, type ProviderUpdateStatus } from "@solus/contracts/host-update-types";
 import type { ProjectConfig } from "@solus/contracts/types";
-import { CODEBASE_NAMING_MODES } from "@solus/contracts/codebases";
+import { PROJECT_NAMING_MODES } from "@solus/contracts/projects";
 import { WORKTREE_BRANCH_NAMING_MODES } from "@solus/contracts/worktree-branch-naming";
 import { useListened } from "@solus-mobile/app/app-context";
 import { updatesLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
@@ -31,7 +31,7 @@ import { Toast } from "../components/ui/Toast";
 import { useSettingsEnvironmentMenu } from "../features/settings/components/SettingsEnvironmentFilterHeader";
 import { useSolusSettingsFilter } from "../features/settings/settings-environment-filter";
 import { SettingsPage, TextSetting, useHostSettingsPolicies } from "./SettingsPages";
-import { ProjectCodebases } from "./ProjectCodebases";
+import { FolderProjects } from "./FolderProjects";
 import { solus } from "./runtime";
 import { useHostSettingsRead } from "./use-host-settings-read";
 
@@ -290,8 +290,8 @@ export function WorktreeSettings() {
           save={(template) => change({ template })}
         />
       )}
-      <SettingsSection title="Codebase naming">
-        {CODEBASE_NAMING_MODES.map((mode) => (
+      <SettingsSection title="Project naming">
+        {PROJECT_NAMING_MODES.map((mode) => (
           <ListChoiceRow
             key={mode}
             label={{ generated: "Generated name", folders: "From the folder names" }[mode]}
@@ -394,7 +394,7 @@ export function ProjectSettings() {
           label={p.title}
         />
       ))}
-      <ProjectCodebases projects={selectedProjects} />
+      <FolderProjects projects={selectedProjects} />
     </SettingsPage>
   );
 }

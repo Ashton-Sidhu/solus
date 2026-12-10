@@ -10,7 +10,7 @@ const OPTION = `${DIALOG} [role="option"]`
 
 async function openPicker(page: import('@playwright/test').Page) {
   await page.evaluate(() =>
-    window.dispatchEvent(new CustomEvent('solus:open-directory-picker')),
+    window.dispatchEvent(new CustomEvent('solus:open-project', { detail: { source: 'local' } })),
   )
   await page.locator(DIALOG).waitFor({ state: 'visible', timeout: 5000 })
   await page.locator(OPTION).first().waitFor({ state: 'visible', timeout: 5000 })
@@ -137,7 +137,7 @@ test.describe('Directory picker typed-path UX', () => {
     const places = page.locator(`${DIALOG} nav[aria-label="Places"]`)
     await places.getByRole('button', { name: 'Home', exact: true }).click()
     await expect(page.locator(CRUMB).last()).toHaveAttribute('title', '~/')
-    await expect(page.locator(DIALOG)).toContainText(/\d+ folders/)
+    await expect(page.locator(DIALOG)).toContainText(/(Repositories|Folders)\s*\d+/)
 
     await page.keyboard.press('Backspace')
     await expect(page.locator(CRUMB).last()).not.toHaveAttribute('title', '~/')

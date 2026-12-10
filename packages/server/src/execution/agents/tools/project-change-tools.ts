@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { codebaseNamingSchema, hasEnoughFolders, type Codebase, type CodebaseRoot } from '@solus/contracts/codebases'
+import { projectNamingSchema, hasEnoughFolders, type Project, type ProjectRoot } from '@solus/contracts/projects'
 import { hostPathKey } from '@solus/contracts/host-path'
 import {
   EMPTY_PROJECT_SETUP,
@@ -19,12 +19,13 @@ import {
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from '@solus/contracts/task-sources'
 import type { ProjectConfig } from '@solus/contracts/types'
 import { worktreeBranchNamingSchema } from '@solus/contracts/worktree-branch-naming'
-import { heldElsewhereText, isSameRoot, nextUpdatedAt, rootFor, rootHeldElsewhere, rootRefusal, rootRefusalText } from '@solus/client-core/codebases'
+import { heldElsewhereText, isSameRoot, nextUpdatedAt, rootFor, rootHeldElsewhere, rootRefusal, rootRefusalText } from '@solus/client-core/projects'
+import { projectFolders, sameRepository, withoutFolder, withoutRepository, withRepository, withRootRepositories, type ProjectFolder } from '@solus/client-core/project-folders'
 import { startsAtHome } from '../../../files/host-path'
 import { resolveHomePath } from '../../../platform/paths'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 import { asPerson, type PersonCall } from './person-rpc'
-import { canEdit, projectNamed, readCatalog, repositoryNamed, rootsHere, sameRepository, type CatalogProject, type ProjectCatalog } from './project-catalog'
+import { canEdit, projectNamed, readCatalog, repositoryNamed, rootsHere, type CatalogProject, type ProjectCatalog } from './project-catalog'
 import { projectField } from './project-record-tools'
 import { addToSession, createFolder } from './project-tools'
 
@@ -47,33 +48,19 @@ interface Audience {
   teamId: string | null
 }
 
-function withRepository(repositories: readonly ProjectRepository[], repository: ProjectRepository): ProjectRepository[] {
-  return repositories.some((held) => sameRepository(held.repositoryKey, repository.repositoryKey)) ? [...repositories] : [...repositories, repository]
-}
-
-function withoutRepository(repositories: readonly ProjectRepository[], repositoryKey: string): ProjectRepository[] {
-  return repositories.filter((held) => !sameRepository(held.repositoryKey, repositoryKey))
-}
-
-function repositoryOfRoot(root: CodebaseRoot): ProjectRepository | null {
-  return root.repositoryKey ? { repositoryKey: root.repositoryKey, name: root.name, defaultBranch: null } : null
-}
-
 function requiredRepository(named: string): ProjectRepository {
   const repository = repositoryNamed(named)
   if (!repository) throw new Error(`${named} is not a Git URL or a repository key such as github.com/acme/api.`)
   return repository
 }
 
-async function addRoot(call: PersonCall, catalog: ProjectCatalog, roots: CodebaseRoot[], codebaseId: string | null, path: string): Promise<CodebaseRoot> {
-  const scan = await call('codebaseScanFolder', resolveHomePath(path))
+async function addRoot(call: PersonCall, catalog: ProjectCatalog, roots: ProjectRoot[], projectId: string | null, path: string): Promise<ProjectRoot> {
+  const scan = await call('projectScanFolder', resolveHomePath(path))
   if (scan.state === 'missing') throw new Error(`${path}: ${rootRefusalText('missing')}`)
   const root = rootFor(catalog.hostId, scan)
-  const repositoryKey = scan.state === 'git' ? scan.members.find((member) => !member.discovered && member.repositoryKey)?.repositoryKey : undefined
-  if (repositoryKey) root.repositoryKey = repositoryKey
   const refusal = rootRefusal(roots, root)
   if (refusal) throw new Error(`${path}: ${rootRefusalText(refusal)}`)
-  const holder = rootHeldElsewhere(catalog.codebases, codebaseId, root)
+  const holder = rootHeldElsewhere(catalog.savedProjects, projectId, root)
   if (holder) throw new Error(heldElsewhereText(root, holder))
   roots.push(root)
   return root
@@ -97,12 +84,12 @@ function organizationOf(catalog: ProjectCatalog): string {
   return catalog.organizationId
 }
 
-function newCodebase(name: string, roots: CodebaseRoot[], project: Codebase['project']): Codebase {
-  return { id: crypto.randomUUID(), name, roots, updatedAt: Date.now(), deletedAt: null, project }
+function newProjectRecord(name: string, roots: ProjectRoot[], details: Project['details']): Project {
+  return { id: crypto.randomUUID(), name, roots, updatedAt: Date.now(), deletedAt: null, details }
 }
 
-async function saveCodebase(call: PersonCall, next: Codebase): Promise<Codebase> {
-  const kept = await call('codebaseSave', next)
+async function writeProject(call: PersonCall, next: Project): Promise<Project> {
+  const kept = await call('projectSave', next)
   if (kept.updatedAt !== next.updatedAt) throw new Error(READ_AGAIN)
   return kept
 }
@@ -111,7 +98,7 @@ function clonedPaths(result: ProjectSetUpResult | null): string[] {
   return (result?.rows ?? []).flatMap((row) => row.state === 'done' && row.path ? [row.path] : [])
 }
 
-function isHeldByRoot(repository: ProjectRepository, roots: readonly CodebaseRoot[]): boolean {
+function isHeldByRoot(repository: ProjectRepository, roots: readonly ProjectRoot[]): boolean {
   return roots.some((root) => !!root.repositoryKey && sameRepository(root.repositoryKey, repository.repositoryKey))
 }
 
@@ -129,7 +116,7 @@ const createFields = {
 type CreateInput = z.output<z.ZodObject<typeof createFields>>
 
 interface NewProject {
-  roots: CodebaseRoot[]
+  roots: ProjectRoot[]
   repositories: ProjectRepository[]
   audience: Audience
 }
@@ -140,9 +127,9 @@ interface SavedNewProject {
 }
 
 async function newProjectOf(call: PersonCall, catalog: ProjectCatalog, input: CreateInput): Promise<NewProject> {
-  const roots: CodebaseRoot[] = []
+  const roots: ProjectRoot[] = []
   for (const path of input.folders ?? []) await addRoot(call, catalog, roots, null, path)
-  let repositories = roots.flatMap((root) => repositoryOfRoot(root) ?? []).reduce<ProjectRepository[]>(withRepository, [])
+  let repositories = withRootRepositories([], roots)
   for (const named of input.repositories ?? []) repositories = withRepository(repositories, requiredRepository(named))
   const audience = audienceOf(catalog, input.share ?? 'only_me', input.team)
   if (roots.length === 0 && repositories.length === 0 && !input.new_folder) throw new Error('Give at least one folder, one repository, or new_folder: true.')
@@ -152,12 +139,12 @@ async function newProjectOf(call: PersonCall, catalog: ProjectCatalog, input: Cr
 async function saveNewProject(call: PersonCall, catalog: ProjectCatalog, input: CreateInput, project: NewProject): Promise<SavedNewProject> {
   const needsSetUp = project.repositories.some((repository) => !isHeldByRoot(repository, project.roots))
   if (project.audience.visibility === 'private') {
-    const codebase = await saveCodebase(call, newCodebase(input.name, project.roots, { description: input.description ?? '', repositories: project.repositories }))
-    return { id: codebase.id, setUp: needsSetUp ? await call('projectSetUp', { codebaseId: codebase.id }) : null }
+    const created = await writeProject(call, newProjectRecord(input.name, project.roots, { description: input.description ?? '', repositories: project.repositories }))
+    return { id: created.id, setUp: needsSetUp ? await call('projectSetUp', { projectId: created.id }) : null }
   }
   const draft: SharedProjectDraft = { name: input.name, description: input.description ?? '', ...project.audience, repositories: project.repositories, setup: EMPTY_PROJECT_SETUP }
   const shared = await call('sharedProjectCreate', organizationOf(catalog), draft)
-  if (project.roots.length > 0) await saveCodebase(call, newCodebase(shared.name, project.roots, { projectId: shared.id }))
+  if (project.roots.length > 0) await writeProject(call, newProjectRecord(shared.name, project.roots, { sharedProjectId: shared.id }))
   return { id: shared.id, setUp: needsSetUp ? await call('projectSetUp', { sharedProjectId: shared.id }) : null }
 }
 
@@ -190,7 +177,7 @@ const folderSettingsField = z.object({
   path: hostPath.optional().describe('A folder of the project on this host. Required when the project has more than one there.'),
   task_done_on_merge: z.boolean().nullable().optional().describe(`Move a task to done when its linked pull request merges. ${clears}`),
   worktree_branch_naming: worktreeBranchNamingSchema.nullable().optional().describe(`Overrides the host's worktree branch naming. ${clears}`),
-  codebase_naming: codebaseNamingSchema.nullable().optional().describe(`How Solus names a project that it makes from this folder and a second one. ${clears}`),
+  project_naming: projectNamingSchema.nullable().optional().describe(`How Solus names a project that it makes from this folder and a second one. ${clears}`),
   server_urls: z.array(z.string()).nullable().optional().describe(`Local preview addresses (http://localhost:...). Replaces the list. ${clears}`),
   ignore_repositories: z.array(z.string().min(1)).nullable().optional().describe(`Repositories inside this folder that the project does not cover, relative to the folder. Replaces the list. ${clears}`),
   worktree_layout: z.object({ create: z.string().trim().min(1), remove: z.string().trim().min(1).optional() }).nullable().optional()
@@ -203,7 +190,7 @@ const updateFields = {
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(PROJECT_DESCRIPTION_MAX).optional(),
   add_folders: foldersField.optional().describe('Folders on this host to add. A reader of a shared project can add a checkout of its repositories.'),
-  remove_folders: foldersField.optional().describe('Folders to take out of the project. They stay on disk.'),
+  remove_folders: foldersField.optional().describe('Folders to take out of the project. A checkout of the same repository on a different host goes out of the project with it. They stay on disk.'),
   add_repositories: repositoriesField.optional().describe('Repositories to add by Git URL or key. Set up on the Projects page clones them.'),
   remove_repositories: repositoriesField.optional().describe('Repository keys to take out of the project.'),
   instructions: z.string().max(PROJECT_INSTRUCTIONS_MAX).optional().describe('Markdown that each session of the project gets as agent instructions. Replaces the text.'),
@@ -219,11 +206,12 @@ type UpdateInput = z.output<z.ZodObject<typeof updateFields>>
 const SHARED_KEYS = ['name', 'description', 'add_repositories', 'remove_repositories', 'instructions', 'setup_script', 'mcp_servers', 'task_sources', 'share'] as const
 const PROJECT_KEYS = [...SHARED_KEYS, 'add_folders', 'remove_folders'] as const
 
-function rootNamed(roots: readonly CodebaseRoot[], path: string, hostId: string): CodebaseRoot {
-  const matches = roots.filter((root) => hostPathKey(root.path) === hostPathKey(path))
-  const here = matches.find((root) => root.hostId === hostId)
+function folderNamed(next: Pick<NextProject, 'repositories' | 'roots'>, path: string, hostId: string): ProjectFolder {
+  const isNamed = (root: ProjectRoot) => hostPathKey(root.path) === hostPathKey(path)
+  const matches = projectFolders(next).filter((folder) => folder.roots.some(isNamed))
+  const here = matches.find((folder) => folder.roots.some((root) => root.hostId === hostId && isNamed(root)))
   if (here) return here
-  if (matches.length > 1) throw new Error(`${path} is a folder of this project on more than one host. Remove it on the project page, in Projects.`)
+  if (matches.length > 1) throw new Error(`${path} is a different folder of this project on more than one host. Remove it on the project page, in Projects.`)
   if (!matches[0]) throw new Error(`${path} is not a folder of this project.`)
   return matches[0]
 }
@@ -232,25 +220,31 @@ interface NextProject {
   name: string
   description: string
   repositories: ProjectRepository[]
-  roots: CodebaseRoot[]
+  roots: ProjectRoot[]
+  removedFolders: ProjectFolder[]
   setup: ProjectSetup
 }
 
 interface SavedProject {
   id: string
-  rootsHere: CodebaseRoot[]
+  rootsHere: ProjectRoot[]
+}
+
+function removeFolder(next: NextProject, folder: ProjectFolder): void {
+  next.roots = next.roots.filter((held) => !folder.roots.some((root) => isSameRoot(root, held)))
+  next.removedFolders.push(folder)
 }
 
 async function changeFolders(call: PersonCall, catalog: ProjectCatalog, project: CatalogProject, input: UpdateInput, next: NextProject): Promise<void> {
   const editor = canEdit(project)
   for (const path of input.add_folders ?? []) {
-    const repository = repositoryOfRoot(await addRoot(call, catalog, next.roots, project.codebase?.id ?? null, path))
-    if (repository && editor) next.repositories = withRepository(next.repositories, repository)
+    const root = await addRoot(call, catalog, next.roots, project.saved?.id ?? null, path)
+    if (editor) next.repositories = withRootRepositories(next.repositories, [root])
   }
   for (const path of input.remove_folders ?? []) {
-    const root = rootNamed(next.roots, resolveHomePath(path), catalog.hostId)
-    next.roots.splice(next.roots.findIndex((held) => isSameRoot(held, root)), 1)
-    if (root.repositoryKey && editor) next.repositories = withoutRepository(next.repositories, root.repositoryKey)
+    const folder = folderNamed(next, resolveHomePath(path), catalog.hostId)
+    removeFolder(next, folder)
+    if (folder.repositoryKey && editor) next.repositories = withoutRepository(next.repositories, folder.repositoryKey)
   }
 }
 
@@ -258,7 +252,9 @@ function changeRepositories(input: UpdateInput, next: NextProject): void {
   for (const named of input.add_repositories ?? []) next.repositories = withRepository(next.repositories, requiredRepository(named))
   for (const named of input.remove_repositories ?? []) {
     const key = repositoryNamed(named)?.repositoryKey ?? named
-    if (!next.repositories.some((held) => sameRepository(held.repositoryKey, key))) throw new Error(`${named} is not a repository of this project.`)
+    const folder = projectFolders(next).find((each) => each.repository && sameRepository(each.repository.repositoryKey, key))
+    if (!folder) throw new Error(`${named} is not a repository of this project.`)
+    removeFolder(next, folder)
     next.repositories = withoutRepository(next.repositories, key)
   }
 }
@@ -269,7 +265,8 @@ async function nextProjectOf(call: PersonCall, catalog: ProjectCatalog, project:
     name: input.name ?? project.name,
     description: input.description ?? project.description,
     repositories: [...project.repositories],
-    roots: project.folder ? rootsHere(project, catalog.hostId) : [...project.codebase?.roots ?? []],
+    roots: project.folder ? rootsHere(project, catalog.hostId) : [...project.saved?.roots ?? []],
+    removedFolders: [],
     setup: {
       instructions: input.instructions ?? setup.instructions,
       setupScript: input.setup_script ?? setup.setupScript,
@@ -279,7 +276,7 @@ async function nextProjectOf(call: PersonCall, catalog: ProjectCatalog, project:
   }
   await changeFolders(call, catalog, project, input, next)
   changeRepositories(input, next)
-  if (!project.isShared && !hasEnoughFolders({ roots: next.roots, project: { repositories: next.repositories } })) {
+  if (!project.isShared && !hasEnoughFolders({ roots: next.roots, details: { repositories: next.repositories } })) {
     throw new Error('A project keeps at least one folder or repository. To remove it, use solus_project_delete.')
   }
   return next
@@ -287,21 +284,22 @@ async function nextProjectOf(call: PersonCall, catalog: ProjectCatalog, project:
 
 async function saveLocal(call: PersonCall, project: CatalogProject, next: NextProject): Promise<string> {
   const fields = { description: next.description, repositories: next.repositories, setup: next.setup }
-  const current = project.codebase
-  if (!current) return (await saveCodebase(call, newCodebase(next.name, next.roots, fields))).id
-  await saveCodebase(call, { ...current, name: next.name, roots: next.roots, updatedAt: nextUpdatedAt(current, Date.now()), project: { ...current.project, ...fields } })
+  const current = project.saved
+  if (!current) return (await writeProject(call, newProjectRecord(next.name, next.roots, fields))).id
+  await writeProject(call, { ...current, name: next.name, roots: next.roots, updatedAt: nextUpdatedAt(current, Date.now()), details: { ...current.details, ...fields } })
   return current.id
 }
 
 async function saveRootsOfShared(call: PersonCall, project: CatalogProject, projectId: string, next: NextProject): Promise<void> {
-  const current = project.codebase
+  const current = project.saved
   if (!current) {
-    if (next.roots.length > 0) await saveCodebase(call, newCodebase(next.name, next.roots, { projectId }))
+    if (next.roots.length > 0) await writeProject(call, newProjectRecord(next.name, next.roots, { sharedProjectId: projectId }))
     return
   }
   const updatedAt = nextUpdatedAt(current, Date.now())
-  if (next.roots.length === 0) await saveCodebase(call, { ...current, updatedAt, deletedAt: updatedAt })
-  else await saveCodebase(call, { ...current, name: next.name, roots: next.roots, updatedAt, project: { ...current.project, projectId } })
+  const kept = next.removedFolders.reduce(withoutFolder, current)
+  const saved: Project = { ...kept, name: next.name, roots: next.roots, updatedAt, details: { ...kept.details, sharedProjectId: projectId } }
+  await writeProject(call, hasEnoughFolders(saved) ? saved : { ...current, updatedAt, deletedAt: updatedAt })
 }
 
 function audienceOfShared(catalog: ProjectCatalog, project: CatalogProject, input: UpdateInput): Audience {
@@ -325,12 +323,12 @@ function changesSharedRecord(project: CatalogProject, next: NextProject, input: 
 
 async function saveShared(call: PersonCall, catalog: ProjectCatalog, project: CatalogProject, next: NextProject, input: UpdateInput): Promise<string> {
   if (project.isShared && !changesSharedRecord(project, next, input)) {
-    const projectId = project.shared?.id ?? project.codebase?.project?.projectId ?? project.id
+    const projectId = project.shared?.id ?? project.saved?.details?.sharedProjectId ?? project.id
     await saveRootsOfShared(call, project, projectId, next)
     return projectId
   }
   const draft: SharedProjectDraft = { name: next.name, description: next.description, ...audienceOfShared(catalog, project, input), repositories: next.repositories, setup: next.setup }
-  const badge = project.shared?.badge ?? project.codebase?.badge
+  const badge = project.shared?.badge ?? project.saved?.badge
   if (badge) draft.badge = badge
   const saved = await saveSharedDraft(call, organizationOf(catalog), project.shared, draft)
   await saveRootsOfShared(call, project, saved.id, next)
@@ -344,7 +342,7 @@ function applySetting<K extends Exclude<keyof ProjectConfig, 'version'>>(config:
   return true
 }
 
-function folderOfSettings(roots: readonly CodebaseRoot[], settings: FolderSettingsInput): string {
+function folderOfSettings(roots: readonly ProjectRoot[], settings: FolderSettingsInput): string {
   const path = settings.path ? resolveHomePath(settings.path) : roots[0]?.path
   if (!path) throw new Error('This project has no folder on this host.')
   if (!settings.path && roots.length > 1) throw new Error('The project has more than one folder on this host. Give folder_settings.path.')
@@ -352,13 +350,13 @@ function folderOfSettings(roots: readonly CodebaseRoot[], settings: FolderSettin
   return path
 }
 
-async function saveFolderSettings(call: PersonCall, roots: readonly CodebaseRoot[], settings: FolderSettingsInput) {
+async function saveFolderSettings(call: PersonCall, roots: readonly ProjectRoot[], settings: FolderSettingsInput) {
   const path = folderOfSettings(roots, settings)
   const next: ProjectConfig = { ...await call('projectConfigLoad', path) ?? { version: 1 } }
   const named = [
     applySetting(next, 'taskDoneOnMerge', settings.task_done_on_merge),
     applySetting(next, 'worktreeBranchNaming', settings.worktree_branch_naming),
-    applySetting(next, 'codebaseNaming', settings.codebase_naming),
+    applySetting(next, 'codebaseNaming', settings.project_naming),
     applySetting(next, 'serverUrls', settings.server_urls),
     applySetting(next, 'ignoreRepositories', settings.ignore_repositories),
     applySetting(next, 'worktreeLayout', settings.worktree_layout),

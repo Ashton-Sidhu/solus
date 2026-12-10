@@ -3,7 +3,7 @@ import type { PersonalDocumentKind } from './settings'
 import type { SessionHeadChanged } from './session-repositories'
 import type { RunningServer } from './running-servers'
 import type { PolicySet } from './policy'
-import type { HostAccountState } from './host-account'
+import type { HostAccountState, HostAddressSharing } from './host-account'
 import type { WebhookChangedEvent, WebhookDeliverySummary } from './webhooks'
 import type { AppActivityEvent, AppSignalOccurredEvent, AppsChangedEvent } from './apps'
 import type { VaultChangedEvent } from './vault-items'
@@ -77,6 +77,7 @@ export interface HostEventMap {
   'session.viewChanged': { sessionId: string; view: SessionView }
   'sessionShell.changed': import('./session-shell').SessionShellChanges
   'session.transcriptChanged': { sessionId: string }
+  'session.cloudCopyChanged': { sessionId: string }
   'session.executionChanged': { sessionId: string; toolId?: string; runnerHostId?: string; execution: import('./session-execution').SessionExecution }
   'exchange.updated': import('./session-exchange').ExchangeUpdate
   'session.statusChanged': { sessionId: string; agentSessionId: string | null; status: SessionStatus; at: number; hasPendingQuestion?: true; needsUserAction?: true; awaitingApproval?: true; delegatedRequest?: import('./session-execution').DelegatedRequest }
@@ -102,9 +103,9 @@ export interface HostEventMap {
   'personHistory.changed': { entries: PersonHistoryEntry[] }
   'personalDocument.changed': { kind: PersonalDocumentKind }
   'issues.sourcesChanged': { sourceKeys: string[] }
-  'codebases.changed': Record<string, never>
-  'sharedProjects.changed': Record<string, never>
   'projects.changed': Record<string, never>
+  'sharedProjects.changed': Record<string, never>
+  'folders.changed': Record<string, never>
   'outbox.changed': Record<string, never>
   'pr.changed': PrSyncChange
   'annotations.changed': AnnotationsChanged
@@ -159,6 +160,7 @@ export interface HostEventMap {
   'work.presenceChanged': WorkPresenceSnapshot
   'host.uplinkStatusChanged': UplinkStatus
   'host.accountChanged': HostAccountState
+  'host.addressSharingChanged': HostAddressSharing
   'host.organizationsChanged': HostOrganizationsStatus
   'host.policyChanged': PolicySet
   'host.tailscaleServeChanged': TailscaleServeStatus
@@ -196,6 +198,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'sessionShell.changed': { owner: 'sessions', category: 'targeted', recovery: 'reset', description: "Changes to one person's session list after their cursor; a gap asks for `sessionShellOpen` again." },
   'session.viewChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: "One person's view of a session changed: archived, returned, snoozed, or woken." },
   'session.transcriptChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'The cloud transcript changed.' },
+  'session.cloudCopyChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "The cloud copy of a person's own session got a new record or state from its machine." },
   'session.executionChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A saved session or provider sub-agent execution changed.' },
   'exchange.updated': { owner: 'sessions', category: 'targeted', recovery: 'reload', description: 'Where an exchange to a session of this host stands, for the host of its sender; `readSessionExchanges` reads it again.' },
   'session.statusChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A provider session changed live status.' },
@@ -223,9 +226,9 @@ export const HOST_EVENT_DEFINITIONS = {
   'issues.sourcesChanged': { owner: 'tasks', category: 'invalidation', recovery: 'reload', description: 'The host read task sources again; read their state again.' },
   'personHistory.changed': { owner: 'people', category: 'delta', recovery: 'reload', description: 'The recipient opened records on another client; merge the later times.' },
   'personalDocument.changed': { owner: 'people', category: 'invalidation', recovery: 'reload', description: "The recipient's own settings or agent profile on this host changed; read them again." },
-  'codebases.changed': { owner: 'codebases', category: 'invalidation', recovery: 'reload', description: 'A codebase was saved or deleted on this host.' },
-  'sharedProjects.changed': { owner: 'codebases', category: 'invalidation', recovery: 'reload', description: "This host's copy of the organization's shared projects changed." },
-  'projects.changed': { owner: 'projects', category: 'invalidation', recovery: 'reload', description: "This host's project list changed." },
+  'projects.changed': { owner: 'projects', category: 'invalidation', recovery: 'reload', description: 'A project was saved or deleted on this host.' },
+  'sharedProjects.changed': { owner: 'projects', category: 'invalidation', recovery: 'reload', description: "This host's copy of the organization's shared projects changed." },
+  'folders.changed': { owner: 'projects', category: 'invalidation', recovery: 'reload', description: "This host's project list changed." },
   'outbox.changed': { owner: 'outbox', category: 'invalidation', recovery: 'reload', description: 'The host outbox changed; connected clients should drain it.' },
   'pr.changed': { owner: 'prs', category: 'delta', recovery: 'reload', description: 'PR sync saw pull requests, checks, or review requests change in one repository, or a list of it must be read again.' },
   'annotations.changed': { owner: 'annotations', category: 'delta', recovery: 'reload', description: 'Plan or work annotations changed.' },
@@ -280,6 +283,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'host.presenceChanged': { owner: 'presence', category: 'snapshot', recovery: 'reload', description: 'The people connected to this host, or what they have focused, changed.' },
   'host.uplinkStatusChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: "This host's registration, its link, or its tunnel changed state." },
   'host.accountChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: 'The Solus account signed in on this host, or its name or email, changed; recover through hostAccountGet.' },
+  'host.addressSharingChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: "The owner's answer about sharing this host's address with the account, or that address, changed; recover through hostAddressSharingGet." },
   'host.organizationsChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: "This host's organizations, their policies, or its Insights opt-ins changed." },
   'host.policyChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: 'The policies that govern work on this host changed.' },
   'host.tailscaleServeChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The Tailscale HTTPS state changed.' },

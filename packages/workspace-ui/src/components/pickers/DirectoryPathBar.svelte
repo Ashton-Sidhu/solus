@@ -29,7 +29,7 @@
   });
 </script>
 
-<div class="-ml-1.5 flex shrink-0 items-center gap-0.5">
+<div class="flex shrink-0 items-center gap-0.5">
   <Button
     variant="ghost"
     size="icon-sm"
@@ -73,18 +73,18 @@
 
 <nav
   bind:this={trailEl}
-  class="crumb-strip flex h-8 min-w-0 flex-[3_1_8rem] items-center gap-0.5 overflow-x-auto"
+  class="crumb-strip flex h-7 min-w-0 flex-1 items-center overflow-x-auto"
   aria-label="Path breadcrumbs"
 >
   {#each crumbs as crumb, i (crumb.path)}
-    {#if i > 0}
-      <CaretRightIcon size={14} class="shrink-0 text-muted-foreground/60" />
+    {#if i > 0 && crumbs[i - 1].label !== "/"}
+      <span class="shrink-0 text-workspace-chrome text-muted-foreground opacity-40" aria-hidden="true">/</span>
     {/if}
     <button
       type="button"
       tabindex={-1}
-      class="min-h-6 shrink-0 whitespace-nowrap rounded-[0.3125rem] px-1.5 text-[0.8125rem] outline-none
-        hover:bg-muted
+      class="min-h-6 shrink-0 whitespace-nowrap rounded-md px-1.5 text-workspace-chrome outline-none
+        hover:bg-[var(--wash-2)]
         {i === crumbs.length - 1 ? 'font-medium' : 'text-muted-foreground'}"
       onmousedown={(e) => e.preventDefault()}
       onclick={() => onNavigate(crumb.path)}

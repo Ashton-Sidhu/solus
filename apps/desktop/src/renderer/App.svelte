@@ -29,7 +29,6 @@
 
   import { hosts, logShareDialog, serversStore, sharesStore } from "@solus/workspace-ui/contexts";
 
-  import { toasts } from "@solus/workspace-ui/lib/toasts";
   import { setPopoverLayer } from "@solus/workspace-ui/components/popoverLayer.svelte";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import type { GitCheckout } from "@solus/contracts/types";
@@ -70,8 +69,7 @@
     handleScreenshot,
     handleAttachFile,
   } = createDesktopAttachments(core);
-  const projectPicker = createProjectPicker(session);
-  const { startOpenProject } = projectPicker;
+  const { startOpenProject } = createProjectPicker(session);
   let palette = $state.raw<ReturnType<typeof createDesktopPalette> | null>(null);
   void afterPaint()
     .then(() => import("./shell/desktop-palette.svelte"))
@@ -290,32 +288,19 @@
       {/await}
     {/if}
 
-    {#if projectPicker.directoryPickerApi}
-    {@const directoryPickerApi = projectPicker.directoryPickerApi}
     <LazyDialog
-      open={projectPicker.directoryPickerOpen}
+      open={openProjectStore.isBrowsing}
       warm={ui.hasWarmedDialogs}
-      load={() => import("@solus/workspace-ui/components/pickers/DirectoryPicker.svelte")}
+      load={() => import("@solus/workspace-ui/components/servers/ProjectDirectoryPicker.svelte")}
       placeholder="Filter folders"
       centered
       class="h-[clamp(28rem,65vh,43rem)] max-h-none w-[clamp(42rem,72vw,64rem)]"
-      onclose={projectPicker.handleDirectoryPickerClose}
+      onclose={() => openProjectStore.dismiss()}
     >
-      {#snippet children(DirectoryPicker)}
-        <DirectoryPicker
-          bind:open={projectPicker.directoryPickerOpen}
-          onClose={projectPicker.handleDirectoryPickerClose}
-          onSelect={projectPicker.handleDirectorySelected}
-          initialPath={projectPicker.directoryPickerInitialPath}
-          title={projectPicker.directoryPickerTitle}
-          actionLabel={projectPicker.directoryPickerAction}
-          api={directoryPickerApi}
-          hostLabel={projectPicker.directoryPickerHostLabel}
-          serverId={projectPicker.directoryPickerServerId}
-        />
+      {#snippet children(ProjectDirectoryPicker)}
+        <ProjectDirectoryPicker localIdentity={ui.localGitIdentity} />
       {/snippet}
     </LazyDialog>
-    {/if}
 
     <LazyDialog
       open={ui.goToFileOpen}
@@ -393,22 +378,15 @@
     {/if}
 
     <LazyDialog
-      open={openProjectStore.isOpen}
+      open={openProjectStore.isOpen && openProjectStore.step !== "browse"}
       warm={ui.hasWarmedDialogs}
       load={() => import("@solus/workspace-ui/components/servers/OpenProjectDialog.svelte")}
       title="Open project"
       class="w-[42rem]"
-      onclose={() => openProjectStore.close()}
+      onclose={() => openProjectStore.dismiss()}
     >
       {#snippet children(OpenProjectDialog)}
-        <OpenProjectDialog
-          onOpenProject={(path) =>
-            void projectPicker.openProjectAtPath(path, openProjectStore.source)}
-          onBrowse={projectPicker.browseForOpenProject}
-          onBackgroundCloneFailure={(failure) =>
-            toasts.error(failure.title, { description: failure.detail })}
-          localIdentity={ui.localGitIdentity}
-        />
+        <OpenProjectDialog localIdentity={ui.localGitIdentity} />
       {/snippet}
     </LazyDialog>
 

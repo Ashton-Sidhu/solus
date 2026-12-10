@@ -34,7 +34,7 @@ Do not use `xs`, `lg`, or `icon-lg`. Do not set `h-*`, `px-*`, or `rounded-*` on
 | Icon button                                                                                             | `ghost` + `text-muted-foreground`           |
 | Icon button that removes one item of a list                                                             | `ghost` + `text-muted-foreground hover:text-destructive` |
 
-A remove action that repeats on each item of a list is an icon button. A remove action for the one thing that a row or page shows (a codebase, an account, a policy) is a `destructive` text button.
+A remove action that repeats on each item of a list is an icon button. A remove action for the one thing that a row or page shows (a project, an account, a policy) is a `destructive` text button.
 
 ## Groups
 

@@ -1,4 +1,4 @@
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import type { PermissionMode } from '@solus/contracts/types'
 
 export interface SessionFolderGate {

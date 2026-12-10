@@ -548,12 +548,34 @@
     }
   });
 
+  $effect(() => {
+    if (!activeKey) return;
+    return browserStore.followLinks(activeKey, (opened, isBackground) => {
+      if (surfaceVisible && !isBackground) {
+        showPage(opened);
+        return;
+      }
+      session.router.navigate(
+        {
+          name: "browser",
+          params: {
+            browserPageId: opened.page.browserPageId,
+            serverId: opened.serverId,
+          },
+        },
+        { background: true },
+      );
+    });
+  });
+
   let hadEntry = false;
   let openerPageId: string | undefined;
   $effect(() => {
     if (entry) {
       hadEntry = true;
-      openerPageId = entry.page.openerPageId;
+      openerPageId =
+        entry.page.openerPageId ??
+        (surfaceVisible ? entry.page.linkSource?.browserPageId : undefined);
       return;
     }
     if (!hadEntry || !params.browserPageId) return;

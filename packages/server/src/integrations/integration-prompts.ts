@@ -46,9 +46,9 @@ function needsOf(integration: Integration): IntegrationPromptSignIn['needs'] {
   return integration.auth.kind === 'env' || integration.auth.kind === 'headers' ? 'environment' : 'sign-in'
 }
 
-export async function integrationPromptList(gateway: IntegrationGateway, actor: Actor, projectPath?: string, codebaseId?: string): Promise<IntegrationPromptList> {
+export async function integrationPromptList(gateway: IntegrationGateway, actor: Actor, projectPath?: string, projectId?: string): Promise<IntegrationPromptList> {
   const personKey = ownerKeyOf(actor)
-  const integrations = await integrationsForRun(gateway, actor, await runPlaceOf(actor.principal, projectPath, codebaseId))
+  const integrations = await integrationsForRun(gateway, actor, await runPlaceOf(actor.principal, projectPath, projectId))
   const listed = await Promise.all(integrations.map((integration) => listedFor(gateway, integration, personKey)))
   const prompts: IntegrationPrompt[] = []
   const signIn: IntegrationPromptSignIn[] = []

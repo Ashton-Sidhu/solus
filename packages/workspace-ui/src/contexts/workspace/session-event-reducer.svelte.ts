@@ -28,7 +28,7 @@ import { restoredModelConfig } from './model-options'
 import { foldWorktreeOfferDecision } from '../../components/conversation/lib/worktree-offer'
 import { signInReturns } from '../../components/connections/sign-in-return.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
-import { folderLocation, adoptGit, checkoutGit, checkoutPlace, chooseCodebase, homeHost, runDirectoryName, landClone, pendingClone, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
+import { folderLocation, adoptGit, checkoutGit, checkoutPlace, chooseProject, homeHost, runDirectoryName, landClone, pendingClone, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
 import { mcpAppLiveToolName } from '@solus/contracts/mcp-apps'
 
 type ThinkingSpan = { startedAt?: number; pendingMs: number; thoughts: string[] }
@@ -48,7 +48,7 @@ export interface SessionEventReducerDeps {
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
   onWorktreeSetupDone?(sessionId: string): void
-  onSessionCodebase?(sessionId: string): void
+  onSessionProject?(sessionId: string): void
   playNotificationIfHidden(sessionId: string, trigger: NotificationSoundTrigger): void
   closePlanModal(): void
   onTurnSettled(sessionId: string, cwd: string | null): void
@@ -186,9 +186,9 @@ export class SessionEventReducer {
     session.messages.push({ id: nextMsgId(), role: 'system', content: '', timestamp: event.completedAtMs ?? Date.now(), compaction })
   }
 
-  applySessionCodebase(session: Session, codebaseId: string): void {
-    session.run.location = chooseCodebase(session.run.location, codebaseId)
-    this.deps.onSessionCodebase?.(session.id)
+  applySessionProject(session: Session, projectId: string): void {
+    session.run.location = chooseProject(session.run.location, projectId)
+    this.deps.onSessionProject?.(session.id)
   }
 
   applySessionWorkspace(session: Session, workspace: { cwd: string; projectRoot: string | null }): void {
@@ -199,7 +199,7 @@ export class SessionEventReducer {
     })
     session.statusCard = null
     session.sessionFolders = []
-    this.deps.onSessionCodebase?.(session.id)
+    this.deps.onSessionProject?.(session.id)
   }
 
   closeAgentConversationTurn(session: Session): void {
@@ -252,7 +252,7 @@ export class SessionEventReducer {
     const session = this.deps.sessions.byId[sessionId]
     if (!session) return
 
-    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_codebase', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
+    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_project', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
       return
     }
 
@@ -775,8 +775,8 @@ export class SessionEventReducer {
         session.sessionFolders = event.folders
         break
 
-      case 'session_codebase':
-        this.applySessionCodebase(session, event.codebaseId)
+      case 'session_project':
+        this.applySessionProject(session, event.projectId)
         break
 
       case 'git_context': {

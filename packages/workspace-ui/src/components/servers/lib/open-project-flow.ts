@@ -1,10 +1,14 @@
-import { hostPathBaseName, joinHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
-import { safeProjectDirName } from '@solus/contracts/project-folder-name'
-import { abbreviateHome } from '../../../lib/paths'
+import type { ProjectRepository } from '@solus/contracts/shared-projects'
+import type { CreatedProject } from '../../../contexts/projects/projects.store.svelte'
+import type { ProjectRef } from '../../../contexts/projects/project-catalog'
 
-export type ProjectSource = 'local' | 'clone' | 'github' | 'new'
+export type ProjectSource = 'local' | 'new'
 
-export type OpenProjectStep = 'home' | 'browse' | 'destination' | 'cloning'
+export type OpenProjectStep = 'home' | 'browse' | 'new' | 'cloning'
+
+export type BrowsePurpose = 'folder' | 'clone-parent'
+
+export type FolderOutcome = 'opened' | 'cloned'
 
 export interface HostOption {
   id: string
@@ -12,13 +16,34 @@ export interface HostOption {
   local: boolean
 }
 
-export function newProjectPath(parent: string, name: string, platform?: string | null): string | null {
-  const trimmed = name.trim()
-  return trimmed ? joinHostPath(parent, safeProjectDirName(trimmed), platform) : null
+export interface ChosenFolder {
+  serverId: string
+  hostLabel: string
+  hostIsLocal: boolean
+  path: string
+  outcome: FolderOutcome
+  pushNote: string | null
 }
 
-export function folderLabel(path: string): string {
-  const trimmed = trimTrailingSeparators(path)
-  if (abbreviateHome(trimmed) === '~') return 'your home folder'
-  return hostPathBaseName(trimmed) || trimmed
+export interface FolderRequest {
+  target: string
+  onlyServerId?: string
+  onFolder: (path: string, serverId: string) => void
+  onRepository?: (repository: ProjectRepository) => void
+  onDismissed?: () => void
+}
+
+export interface OpenProjectRequest {
+  tabId?: string
+  serverId?: string
+  source?: ProjectSource
+  movesSource?: boolean
+  onProjectOpened?: (project: ProjectRef) => void
+  onProjectCreated?: (created: CreatedProject) => void
+  onDismissed?: () => void
+  folder?: FolderRequest
+}
+
+export function requestOpenProject(request: OpenProjectRequest): void {
+  window.dispatchEvent(new CustomEvent<OpenProjectRequest>('solus:open-project', { detail: request }))
 }

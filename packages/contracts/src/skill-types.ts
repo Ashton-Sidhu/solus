@@ -56,6 +56,18 @@ export type SourceSkillsResult =
   | { ok: true; source: string; kind: SkillSource['kind']; skills: import('./types').RemoteSkill[] }
   | { ok: false; error: string; reason?: SourceSkillsFailure }
 
+export interface SkillPreview {
+  markdown: string
+  compatibility: string | null
+  baseUrl: string | null
+}
+
+export type SkillPreviewFailure = 'not-found' | 'no-access' | 'unreachable'
+
+export type SkillPreviewResult =
+  | { ok: true; preview: SkillPreview }
+  | { ok: false; reason: SkillPreviewFailure }
+
 const GITHUB_TOKEN = /^(?:ghp_|gho_|ghu_|ghs_|github_pat_)[A-Za-z0-9_]{20,250}$/
 
 export function isGithubToken(text: string): boolean {

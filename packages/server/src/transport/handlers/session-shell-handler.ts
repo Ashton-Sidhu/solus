@@ -8,21 +8,22 @@ import { settleFor } from '@solus/contracts/session-state'
 import { selectPrewarmSessionIds, type HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 import type { SessionShell, SessionShellReads } from '../events/session-shell'
 import type { SolusServer } from '../server'
-import { listSessionRows, readPinnedOutOfList, readSessionRowFacts, sessionApiClient } from './session-directory-handler'
+import { listSessionRows, readAutomationNames, readPinnedOutOfList, readSessionMarks, sessionApiClient } from './session-directory-handler'
 
-type RowFacts = Awaited<ReturnType<typeof readSessionRowFacts>>
+type SessionMarks = Awaited<ReturnType<typeof readSessionMarks>>
+type AutomationNames = Awaited<ReturnType<typeof readAutomationNames>>
 
 interface RowFactsIndex {
   pins: Map<string, number>
-  attention: Map<string, RowFacts['attention'][number]>
+  attention: Map<string, SessionMarks['attention'][number]>
   automations: Map<string, string>
 }
 
-function indexRowFacts(facts: RowFacts): RowFactsIndex {
+function indexRowFacts(marks: SessionMarks, automations: AutomationNames): RowFactsIndex {
   return {
-    pins: new Map(facts.pins.map(pin => [pin.sessionId, pin.pinnedAt])),
-    attention: new Map(facts.attention.map(entry => [entry.sessionId, entry])),
-    automations: new Map(facts.automations.map(automation => [automation.id, automation.name])),
+    pins: new Map(marks.pins.map(pin => [pin.sessionId, pin.pinnedAt])),
+    attention: new Map(marks.attention.map(entry => [entry.sessionId, entry])),
+    automations: new Map(automations.map(automation => [automation.id, automation.name])),
   }
 }
 
@@ -58,31 +59,33 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
         } while (cursor)
         return { records, seen, indexing }
       })()
-      const [listed, projects, codebases, facts] = await Promise.all([
+      const [listed, folders, projects, marks, automations] = await Promise.all([
         listing,
-        server.handle('listProjects', [], caller),
-        server.handle('codebaseList', [{ includeDeleted: true }], caller).catch(() => null),
-        readSessionRowFacts(server, caller),
+        server.handle('listFolders', [], caller),
+        server.handle('projectList', [{ includeDeleted: true }], caller).catch(() => null),
+        readSessionMarks(server, caller),
+        readAutomationNames(server, caller),
       ])
-      const pinnedRecords = await readPinnedOutOfList(client, facts.pins.map(pin => pin.sessionId), listed.seen)
-      const indexedFacts = indexRowFacts(facts)
+      const pinnedRecords = await readPinnedOutOfList(client, marks.pins.map(pin => pin.sessionId), listed.seen)
+      const indexedFacts = indexRowFacts(marks, automations)
       return {
         rows: [...listed.records, ...pinnedRecords].map(record => shellRow(record, indexedFacts)),
-        projects, codebases, indexing: listed.indexing,
+        folders, projects, indexing: listed.indexing,
       }
     },
 
     async sessions(caller, sessionIds) {
       const client = sessionApiClient(server, caller)
-      const factsPromise = readSessionRowFacts(server, caller)
-      void factsPromise.catch(() => {})
+      const marksRead = readSessionMarks(server, caller)
+      void marksRead.catch(() => {})
       const records: SessionRecord[] = []
       for (let start = 0; start < sessionIds.length; start += WORKSPACE_SESSION_IDS_MAX) {
         const ids = sessionIds.slice(start, start + WORKSPACE_SESSION_IDS_MAX)
         const page = await listSessionRows(client, { scope: 'all', sessionIds: ids.join(','), limit: ids.length })
         for (const item of page.items) records.push(sessionRecord(item))
       }
-      const facts = indexRowFacts(await factsPromise)
+      const startedByAutomation = records.some(record => record.startedBy?.kind === 'automation')
+      const facts = indexRowFacts(await marksRead, startedByAutomation ? await readAutomationNames(server, caller) : [])
       const rows = new Map<string, SessionShellRow>()
       for (const record of records) {
         if (record.parentSessionId === null && (record.listed !== false || facts.pins.has(record.sessionId))) {
@@ -92,8 +95,8 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
       return rows
     },
 
-    projects: caller => server.handle('listProjects', [], caller),
-    codebases: caller => server.handle('codebaseList', [{ includeDeleted: true }], caller).catch(() => null),
+    folders: caller => server.handle('listFolders', [], caller),
+    projects: caller => server.handle('projectList', [{ includeDeleted: true }], caller).catch(() => null),
     indexing: sessionRecordsIndexing,
   }
 }

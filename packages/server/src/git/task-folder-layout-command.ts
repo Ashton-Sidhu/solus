@@ -28,7 +28,7 @@ export function runLayoutCommand(run: LayoutCommandRun): Promise<void> {
         signal: run.signal,
         timeout: LAYOUT_COMMAND_TIMEOUT_MS,
         env: {
-          SOLUS_CODEBASE_ROOT: run.workingMember,
+          SOLUS_PROJECT_ROOT: run.workingMember,
           SOLUS_WORKTREE_ROOT: run.root,
           SOLUS_WORKTREE_PRIMARY_PATH: run.primaryPath,
           SOLUS_WORKTREE_BRANCH: run.branch,

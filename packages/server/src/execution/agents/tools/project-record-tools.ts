@@ -1,17 +1,18 @@
 import { z } from 'zod'
-import type { CodebaseRoot } from '@solus/contracts/codebases'
+import type { ProjectRoot } from '@solus/contracts/projects'
 import type { ProjectConfig } from '@solus/contracts/types'
-import { nextUpdatedAt } from '@solus/client-core/codebases'
+import { nextUpdatedAt } from '@solus/client-core/projects'
+import { sameRepository } from '@solus/client-core/project-folders'
 import type { AgentTool } from './agent-tool'
 import { asPerson, type PersonCall } from './person-rpc'
 import {
   canEdit,
+  foldersOf,
   hereText,
   isOnYourHosts,
   projectNamed,
   readCatalog,
   rootsHere,
-  sameRepository,
   sharingOf,
   type CatalogProject,
   type ProjectCatalog,
@@ -33,20 +34,15 @@ interface ProjectRow {
   inYourPicker: boolean
 }
 
-function folderNames(project: CatalogProject): string[] {
-  const names = [
-    ...project.repositories.map((repository) => repository.name),
-    ...(project.codebase?.roots ?? []).filter((root) => !project.repositories.some((repository) => root.repositoryKey && sameRepository(repository.repositoryKey, root.repositoryKey))).map((root) => root.name),
-  ]
-  if (project.folder && names.length === 0) names.push(project.folder.folderName)
-  return [...new Set(names.filter(Boolean))]
+function folderNames(project: CatalogProject, hostId: string): string[] {
+  return [...new Set(foldersOf(project, hostId).map((folder) => folder.name))]
 }
 
 function projectRow(catalog: ProjectCatalog, project: CatalogProject): ProjectRow {
   return {
     id: project.id,
     name: project.name,
-    folders: folderNames(project),
+    folders: folderNames(project, catalog.hostId),
     onThisHost: hereText(project, catalog.hostId),
     ...sharingOf(project, catalog.teams),
     inYourPicker: isOnYourHosts(project) || catalog.pinnedIds.includes(project.id),
@@ -62,8 +58,8 @@ function inScope(catalog: ProjectCatalog, scope: (typeof SCOPES)[number]): Catal
   return catalog.projects.filter((project) => isOnYourHosts(project) || catalog.pinnedIds.includes(project.id))
 }
 
-function matches(project: CatalogProject, query: string): boolean {
-  const text = [project.name, project.description, ...folderNames(project), ...project.repositories.map((repository) => repository.repositoryKey)].join(' ').toLowerCase()
+function matches(project: CatalogProject, hostId: string, query: string): boolean {
+  const text = [project.name, project.description, ...folderNames(project, hostId), ...project.repositories.map((repository) => repository.repositoryKey)].join(' ').toLowerCase()
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word))
 }
 
@@ -83,7 +79,7 @@ export const listProjectsAgentTool: AgentTool<typeof listFields> = {
   requiresApproval: false,
   execute: (input, context) => asPerson('solus_project_list', context, async (call) => {
     const catalog = await readCatalog(call, context)
-    const found = inScope(catalog, input.scope ?? 'yours').filter((project) => !input.query || matches(project, input.query))
+    const found = inScope(catalog, input.scope ?? 'yours').filter((project) => !input.query || matches(project, catalog.hostId, input.query))
     const start = Number(input.cursor ?? 0)
     const end = start + (input.limit ?? 50)
     const page: ProjectPage = { projects: found.slice(start, end).map((project) => projectRow(catalog, project)) }
@@ -109,7 +105,7 @@ interface FolderView {
 }
 
 async function folderViews(call: PersonCall, catalog: ProjectCatalog, project: CatalogProject): Promise<FolderView[]> {
-  const roots: CodebaseRoot[] = project.folder ? rootsHere(project, catalog.hostId) : project.codebase?.roots ?? []
+  const roots: ProjectRoot[] = project.folder ? rootsHere(project, catalog.hostId) : project.saved?.roots ?? []
   return Promise.all(roots.map(async (root) => {
     const isHere = root.hostId === catalog.hostId
     const view: FolderView = { path: root.path, host: isHere ? 'this host' : root.hostId, repository: root.repositoryKey ?? null }
@@ -132,7 +128,7 @@ export const readProjectAgentTool: AgentTool<typeof readFields> = {
     const project = await projectNamed(catalog, input.project, context)
     const rootKeysHere = rootsHere(project, catalog.hostId).flatMap((root) => root.repositoryKey ?? [])
     const hasRootHere = rootsHere(project, catalog.hostId).length > 0
-    const members = project.codebase && hasRootHere ? (await call('codebaseMembers', project.codebase.id).catch(() => null))?.members ?? [] : []
+    const members = project.saved && hasRootHere ? (await call('projectMemberFolders', project.saved.id).catch(() => null))?.members ?? [] : []
     return { ok: true, format: 'json', text: JSON.stringify({
       ...projectRow(catalog, project),
       description: project.description,
@@ -153,11 +149,11 @@ export const readProjectAgentTool: AgentTool<typeof readFields> = {
 
 const deleteFields = { project: z.string().trim().min(1).describe('A project id or name, from solus_project_list.') }
 
-async function deleteCodebase(call: PersonCall, project: CatalogProject): Promise<void> {
-  const current = project.codebase
+async function deleteProject(call: PersonCall, project: CatalogProject): Promise<void> {
+  const current = project.saved
   if (!current) return
   const deletedAt = nextUpdatedAt(current, Date.now())
-  const kept = await call('codebaseSave', { ...current, updatedAt: deletedAt, deletedAt })
+  const kept = await call('projectSave', { ...current, updatedAt: deletedAt, deletedAt })
   if (kept.deletedAt === null) throw new Error('A newer copy of this project came from a different host. Read it again with solus_project_read, then try again.')
 }
 
@@ -173,7 +169,7 @@ export const deleteProjectAgentTool: AgentTool<typeof deleteFields> = {
     if (!canEdit(project)) return { ok: false, text: project.shared ? 'You cannot delete this project. Its creator, its team, and the organization owners and admins can delete it.' : 'Solus cannot read this shared project now. Try again later.' }
     if (project.folder) await call('untrackProject', project.folder.path)
     if (project.shared && catalog.organizationId) await call('sharedProjectDelete', catalog.organizationId, project.shared.id)
-    await deleteCodebase(call, project)
+    await deleteProject(call, project)
     return { ok: true, text: JSON.stringify({ id: project.id, deleted: true, foldersKept: true }), format: 'json' }
   }),
 }

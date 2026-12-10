@@ -2,7 +2,7 @@ import type { SessionTree } from '@solus/contracts/session-digest'
 import type { SessionRecord, SessionRecordUpsert } from '@solus/contracts/types'
 import { storeRemoteSessionTree, type RemoteSessionNode } from '../../data/sessions/session-digests'
 import { createLogger } from '../../logger'
-import { sessionRecordUpsertWireSchema } from '../../sync/runner-protocol'
+import { sessionRecordUpsertSchema } from '../../sync/runner-protocol'
 import type { RemoteHost } from './remote-hosts'
 
 const log = createLogger('orchestration', 'remote-session-copies.ts')
@@ -50,7 +50,7 @@ export function copyRemoteSessionTree(host: RemoteHost, sessionId: string, paren
 
 function remoteNodes(tree: SessionTree, hostId: string): RemoteSessionNode[] {
   return tree.nodes.map((node) => ({
-    record: sessionRecordUpsertWireSchema.parse({
+    record: sessionRecordUpsertSchema.parse({
       ...recordFacts(node.record),
       runnerHostId: node.record.runnerHostId ?? hostId,
     }),
@@ -84,7 +84,7 @@ function recordFacts(record: SessionRecord): SessionRecordUpsert {
     delegation: record.delegation,
     place: record.place,
     startedBy: record.startedBy,
-    codebaseId: record.codebaseId,
+    projectId: record.projectId,
     attachedFolders: record.attachedFolders,
   }
 }

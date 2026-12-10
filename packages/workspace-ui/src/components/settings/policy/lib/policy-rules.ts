@@ -26,7 +26,7 @@ const SESSION_SETTING_LABELS = {
   delegationInstructions: 'Delegation instructions',
   sourceControlWriting: 'Commit and pull request writing',
   worktreeBranchNaming: 'Worktree branch naming',
-  codebaseNaming: 'Codebase naming',
+  codebaseNaming: 'Project naming',
   defaultPermissionMode: 'Default permission mode',
   rateLimitBehavior: 'At a rate limit',
   reviewAgent: 'Review agent',

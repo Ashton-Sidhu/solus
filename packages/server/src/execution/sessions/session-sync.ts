@@ -18,7 +18,7 @@ import { runAsync } from '../../git/exec'
 import { createLogger } from '../../logger'
 import { checkpointIsNewer, lastHeadOf, workingRepositoryOf, type SessionManifest, type SessionManifestRepository, type SessionManifestUnchangedMember } from '../../sync/sessions/session-manifest'
 import { createRestoredSessionWorktree } from '../../git/worktree-manager'
-import { NO_REMOTE_DETAIL } from './dispatch-codebase'
+import { NO_REMOTE_DETAIL } from './dispatch-project'
 import { SessionBundleDivergedError, SessionRepositories, sessionRepositoryName, type SessionRepository } from '../../sync/sessions/session-repository'
 import { SeatRequiredError } from '../seats/seat-manager'
 import type { TurnSeat } from '../seats/seat-manager'
@@ -37,7 +37,7 @@ const SYNC_STEPS = [
 type Step = typeof SYNC_STEPS[number]['id']
 
 export type SourceBundle =
-  | { state: 'ready'; repositoryPath: string; head: string; source?: 'cloud' | 'host' | 'push' }
+  | { state: 'ready'; repositoryPath: string; head: string; source?: 'cloud' | 'host' | 'push'; isPrivate?: boolean }
   | { state: 'current' | 'diverged' | 'no-repository' | 'commit-failed' }
 
 export interface SessionSourceRequest {
@@ -78,6 +78,11 @@ export class SessionSyncError extends Error {
   constructor(readonly reason: SessionSyncFailure, message: string) { super(message) }
 }
 
+export interface SyncedSessionOrigin {
+  isFromCloud: boolean
+  sharesWithOrganization: boolean
+}
+
 export interface SessionSyncDeps {
   repositories: SessionRepositories
   providerInstalled(provider: AgentId): Promise<boolean>
@@ -85,7 +90,7 @@ export interface SessionSyncDeps {
   receivedBundle?(transferId: string, sessionId: string): string | null
   sessionNewerCopy?(sourceHostId: string, sessionId: string, actor: Actor): Promise<void>
   prepareCheckout: PrepareDispatchCheckout
-  claimSession?: (sessionId: string, principal: Principal, isProject: boolean) => Promise<void>
+  claimSession?: (sessionId: string, principal: Principal, origin: SyncedSessionOrigin) => Promise<void>
   adoptFolder?: (sessionId: string, path: string, actor: Actor) => Promise<void>
 }
 
@@ -271,7 +276,7 @@ export class SessionSync {
       currentStep = 'records'
       set('records', 'active')
       signal.throwIfAborted()
-      await this.deps.claimSession?.(sessionId, actor.principal, !!projectRoot)
+      await this.deps.claimSession?.(sessionId, actor.principal, { isFromCloud: fetched.source === 'cloud', sharesWithOrganization: !local && !!projectRoot && !fetched.isPrivate })
       signal.throwIfAborted()
       const workingHead = working ? lastHeadOf(manifest, working.name) : null
       await upsertOwnSessionRecord({

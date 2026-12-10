@@ -149,16 +149,16 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const request = integrationCreateRequestSchema.parse(args[0])
     const owner = ownerKeyOf(ctx.actor)
     if (owner === null) throw new Error('An integration belongs to a person, and this connection acts for none.')
-    if (request.projectPath && request.codebaseId) throw new Error('A new server is available in one project or one codebase, not both.')
+    if (request.projectPath && request.projectId) throw new Error('A new server is available in one folder or one project, not both.')
     if (request.projectPath) assertPathInScope('integrationCreate', ctx.principal, request.projectPath)
-    const place = request.codebaseId ? await resolveIntegrationPlace(ctx.principal, { codebaseId: request.codebaseId }) : null
+    const place = request.projectId ? await resolveIntegrationPlace(ctx.principal, { projectId: request.projectId }) : null
     let integration: Integration
     if ('url' in request) {
       const urlPlace: NewRecordPlace | undefined = place ? newRecordPlaceOf(place) : request.projectPath ? { projectRoot: projectRootOf(request.projectPath) } : undefined
       integration = await writes.addServer(ctx.principal, owner, request, urlPlace)
     } else {
       requireHostAdmin(ctx.principal)
-      integration = writes.addCommand(ctx.principal, owner, request, place?.kind === 'codebase' ? { codebase: { codebaseId: place.codebaseId, codebaseName: place.name } } : {})
+      integration = writes.addCommand(ctx.principal, owner, request, place?.kind === 'project' ? { project: { projectId: place.projectId, projectName: place.name } } : {})
     }
     writes.replaceSameName(integration, ctx.principal)
     return forReader(ctx.actor, integration, store)
@@ -170,7 +170,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const existing = requireIntegration(id, ctx.actor)
     if (request.inPlace) {
       const place = await placeFor(request.inPlace.place, ctx)
-      const key = place.kind === 'project' ? { projectKey: place.projectKey } : { codebaseId: place.codebaseId }
+      const key = place.kind === 'folder' ? { folderKey: place.folderKey } : { projectId: place.projectId }
       return forReader(ctx.actor, writes.switchIn(existing, key, request.inPlace.enabled, ctx.principal), store)
     }
     if (request.availableIn) {
@@ -289,8 +289,8 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   })
 
   server.register('integrationPromptList', (args, ctx) => {
-    const { projectPath, codebaseId } = integrationPromptListRequestSchema.parse(args[0] ?? {})
-    return integrationPromptList(gateway, ctx.actor, projectPath, codebaseId)
+    const { projectPath, projectId } = integrationPromptListRequestSchema.parse(args[0] ?? {})
+    return integrationPromptList(gateway, ctx.actor, projectPath, projectId)
   })
 
   server.register('integrationPromptGet', (args, ctx) => {
@@ -300,7 +300,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
 
   server.register('integrationResourceList', async (args, ctx): Promise<IntegrationResourceLists> => {
     const request = integrationResourceListRequestSchema.parse(args[0] ?? {})
-    const integrations = request.integrationId ? [requireIntegration(request.integrationId, ctx.actor)] : await integrationsForRun(deps, ctx.actor, await runPlaceOf(ctx.principal, request.projectPath, request.codebaseId))
+    const integrations = request.integrationId ? [requireIntegration(request.integrationId, ctx.actor)] : await integrationsForRun(deps, ctx.actor, await runPlaceOf(ctx.principal, request.projectPath, request.projectId))
     const personKey = currentPersonKey()
     const answers = await Promise.all(integrations.map(async (integration) => {
       let timer: ReturnType<typeof setTimeout> | undefined

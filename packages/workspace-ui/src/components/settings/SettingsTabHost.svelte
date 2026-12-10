@@ -13,15 +13,15 @@
   import { appHostSearchWords, retentionSearchWords, webhookHostSearchWords } from "./lib/settings-search-data";
   import { hostLock } from "./policy/managed-setting.svelte";
   import { firstLock, scopedValue } from "./lib/settings-scope";
-  import { automationRetentionStore, recordingRetentionStore } from "../../contexts/hosts/host-retention.store.svelte";
 
   let { hosts, searchQuery = "" }: { hosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
   const serverIds = $derived(hosts.map((host) => host.serverId));
-  const states = $derived(serverIds.map((serverId) => hostSettingsStore.states.get(serverId)));
-  const previewServerIds = $derived(serverIds.filter((_, index) => states[index]?.previewTunnelEnabled !== undefined));
-  const previewTunnel = $derived(scopedValue(states.map((state) => state?.previewTunnelEnabled)));
+  const previewTunnels = $derived(serverIds.map((serverId) => hostSettingsStore.configFor(serverId)?.previewTunnelEnabled));
+  const previewServerIds = $derived(serverIds.filter((_, index) => previewTunnels[index] !== undefined));
+  const previewTunnel = $derived(scopedValue(previewTunnels));
+  const isPreviewTunnelBusy = $derived(serverIds.some((serverId) => !hostSettingsStore.configFor(serverId) || hostSettingsStore.isSaving(serverId, "previewTunnelEnabled")));
   const previewTunnelLock = $derived(firstLock(serverIds.map((serverId) => hostLock(serverId, "previewTunnelEnabled"))));
-  const previewTunnelError = $derived(states.find((state) => state?.error)?.error ?? "");
+  const previewTunnelError = $derived(serverIds.map((serverId) => hostSettingsStore.errorFor(serverId, "previewTunnelEnabled")).find(Boolean) ?? "");
   const mayAdminister = $derived(serverIds.every((serverId) => hostDirectory.get(serverId).me.may("host.admin")));
   const matches = (words: string[]) => !searchQuery || words.some((word) => word.includes(searchQuery.toLowerCase()));
 </script>
@@ -40,8 +40,8 @@
       {#snippet control()}
         <Switch
           checked={previewTunnel.isMixed ? false : previewTunnel.value === true}
-          disabled={states.some((state) => !state || state.saving) || !mayAdminister || !!previewTunnelLock}
-          onCheckedChange={(next) => { for (const serverId of previewServerIds) void hostSettingsStore.setPreviewTunnelEnabled(serverId, next); }}
+          disabled={isPreviewTunnelBusy || !mayAdminister || !!previewTunnelLock}
+          onCheckedChange={(next) => { for (const serverId of previewServerIds) void hostSettingsStore.update(serverId, { previewTunnelEnabled: next }); }}
           aria-label="Preview tunnel"
         />
       {/snippet}
@@ -55,14 +55,14 @@
 <SettingsSection {...settingsDefinitions["host.section-retention"]} visible={matches(retentionSearchWords)}>
   <RetentionSetting
     {serverIds}
-    store={automationRetentionStore}
+    setting="archivedAutomationRetentionDays"
     {...settingsDefinitions["host.delete-archived-automations-after"]}
     inputLabel="Archived automation retention in days"
     managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "archivedAutomationRetentionDays")))}
   />
   <RetentionSetting
     {serverIds}
-    store={recordingRetentionStore}
+    setting="unfiledRecordingRetentionDays"
     {...settingsDefinitions["host.delete-unfiled-recordings-after"]}
     inputLabel="Unfiled recording retention in days"
     managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "unfiledRecordingRetentionDays")))}

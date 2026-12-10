@@ -6,7 +6,7 @@ export function capturePrView(
   view: PrListView,
   hostId: string | null,
   project: PrViewFilters['project'],
-  codebaseId: string | null = null
+  projectId: string | null = null
 ): PrViewFilters {
   const selectedState = prStateValue(view.statusKeys)
   const state =
@@ -40,7 +40,7 @@ export function capturePrView(
     guide: view.guide === 'has-guide',
     lens: view.lens === 'has-lens'
   }
-  if (codebaseId) filters.codebaseId = codebaseId
+  if (projectId) filters.codebaseId = projectId
   return filters
 }
 export function applyPrView(view: PrListView, filters: PrViewFilters): void {

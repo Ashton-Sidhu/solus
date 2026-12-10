@@ -18,7 +18,7 @@ export interface McpPromptForm {
 
 interface McpPromptComposerDeps {
   serverId(): string | undefined
-  codebaseId(): string | null
+  projectId(): string | null
   projectPath(): string | undefined
   sessionId(): string | null
   draftId(): string | undefined
@@ -38,7 +38,7 @@ export function useMcpPromptComposer(deps: McpPromptComposerDeps) {
 
   function knownPrompts(): IntegrationPrompt[] {
     const serverId = deps.serverId()
-    return serverId ? mcpStore.prompts.listFor(serverId, mcpListPlace(deps.codebaseId(), deps.projectPath())).prompts : []
+    return serverId ? mcpStore.prompts.listFor(serverId, mcpListPlace(deps.projectId(), deps.projectPath())).prompts : []
   }
 
   async function expand(prompt: IntegrationPrompt, values: ArgumentValue[]): Promise<void> {

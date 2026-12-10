@@ -6,6 +6,7 @@ import { hasPairing } from "@solus-mobile/features/settings/host-access";
 import { AppText } from "../components/ui/AppText";
 import { ListChoiceRow } from "../components/ui/ListChoiceRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
+import { HostAddressSharingRow } from "./HostAddressSharingRow";
 import { solus } from "./runtime";
 
 export function HostAvailabilitySection({ hostId, isConnected }: { hostId: string; isConnected: boolean }) {
@@ -86,6 +87,7 @@ export function HostAvailabilitySection({ hostId, isConnected }: { hostId: strin
         disabled={isDisabled || (!isSignedIn && availability !== "connected")}
         onPress={() => void change("connected")}
       />
+      <HostAddressSharingRow hostId={hostId} availability={availability} />
     </SettingsSection>
   );
 }

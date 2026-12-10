@@ -10,23 +10,23 @@ export interface SessionCloudReadText {
 
 function failureText(failure: SessionCloudReadFailure): SessionCloudReadText {
   switch (failure.cause) {
-    case 'connection': return { message: 'Solus lost its connection to Solus Cloud.', detail: null, action: 'retry' }
-    case 'sign-in': return { message: 'Sign in to Solus Cloud again to read this conversation.', detail: null, action: 'sign-in' }
-    case 'unknown': return { message: 'The conversation could not be read from Solus Cloud.', detail: null, action: 'retry' }
+    case 'connection': return { message: 'The cloud copy did not load.', detail: 'Solus lost its connection to Solus Cloud.', action: 'retry' }
+    case 'sign-in': return { message: 'Sign in again to read the cloud copy.', detail: null, action: 'sign-in' }
+    case 'unknown': return { message: 'The cloud copy did not load.', detail: null, action: 'retry' }
   }
 }
 
-export function sessionCloudReadText(view: SessionCloudReadView, hostLabel: string): SessionCloudReadText {
+export function sessionCloudReadText(view: SessionCloudReadView, hostLabel: string | null): SessionCloudReadText {
   switch (view.kind) {
-    case 'not-signed-in': return { message: `${hostLabel} is offline.`, detail: 'Sign in to read this session from Solus Cloud.', action: null }
-    case 'sync-off': return { message: 'Solus Cloud has no copy of this session.', detail: 'It is stored only on the machine that ran it.', action: null }
-    case 'not-in-cloud': return { message: 'Solus Cloud has no copy of this session.', detail: 'The machine that ran it has cloud sync off, or has not sent it yet.', action: null }
+    case 'not-signed-in': return { message: hostLabel ? `${hostLabel} is offline.` : 'The machine that ran this session is not connected.', detail: 'Sign in to read the cloud copy.', action: null }
+    case 'sync-off': return { message: 'There is no cloud copy of this session.', detail: 'It is stored only on the machine that ran it.', action: null }
+    case 'not-in-cloud': return { message: 'There is no cloud copy of this session.', detail: 'The machine that ran it has cloud sync off, or has not sent it yet.', action: null }
     case 'loading': return { message: 'Reading the conversation from Solus Cloud', detail: null, action: null }
     case 'error': return failureText(view.failure)
-    case 'ready': return { message: 'Read only, from Solus Cloud.', detail: 'Tool output is not available in Solus Cloud.', action: null }
+    case 'ready': return { message: 'Cloud copy, read only.', detail: 'Tool output is not available in Solus Cloud.', action: null }
     case 'stale': return view.reason === 'newer-rows'
       ? { message: 'Newer turns are in Solus Cloud.', detail: null, action: 'show-newer' }
-      : { message: `${hostLabel} has this session now.`, detail: null, action: 'show-live' }
+      : { message: `${hostLabel ?? 'Your machine'} has this session now.`, detail: null, action: 'show-live' }
   }
 }
 

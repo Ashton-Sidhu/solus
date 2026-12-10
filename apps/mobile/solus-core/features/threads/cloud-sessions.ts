@@ -1,4 +1,4 @@
-import type { ListMySessionsResponse, SessionRepositoryFacts } from '@solus/contracts/session-repositories'
+import type { SessionRepositoryFacts } from '@solus/contracts/session-repositories'
 import type { SessionRecord } from '@solus/contracts/types'
 import { organizationIdOfSolusApiId } from '@solus/contracts/uplink'
 import type { SessionCloudHead } from '@solus/client-core/session-heads'
@@ -7,7 +7,7 @@ import { keepEqual } from '@solus/client-core/keep-equal'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 
-type CloudEntry = ListMySessionsResponse['items'][number]
+const READ_CHANGED_AFTER_MS = 100
 
 const NO_ORGANIZATION_RECORDS: { records: readonly SessionRecord[] } = { records: [] }
 
@@ -34,6 +34,10 @@ export class CloudSessions {
   private generation = 0
   private loading: Promise<void> | null = null
   private readsOrganization = true
+  private readonly asked = new Set<string>()
+  private readonly missing = new Set<string>()
+  private readonly changed = new Set<string>()
+  private changedTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly deps: CloudSessionsDeps) {}
 
@@ -50,14 +54,16 @@ export class CloudSessions {
   }
 
   recordFor(sessionId: string): CloudSessionRecord | undefined {
-    return this.records.get(sessionId)
+    const record = this.records.get(sessionId)
+    if (!record) this.askFor(sessionId)
+    return record
   }
 
   isKeptOnHost = (sessionId: string): boolean =>
-    this.followed !== null && !this.readsOrganization && !this.records.has(sessionId)
+    this.followed !== null && !this.readsOrganization && !this.recordFor(sessionId) && this.missing.has(sessionId)
 
   headFor = (sessionId: string): SessionCloudHead | null => {
-    const record = this.records.get(sessionId)
+    const record = this.recordFor(sessionId)
     if (!record) return null
     return {
       head: record.head,
@@ -80,7 +86,7 @@ export class CloudSessions {
     const hostIds = this.deps.hostIds()
     const fallbackHostId = hostIds.find((hostId) => this.deps.isReady(hostId)) ?? hostIds[0]
     for (const record of this.records.values()) {
-      if (record.parentSessionId || isListedByHost(record.sessionId)) continue
+      if (record.parentSessionId || record.listed === false || isListedByHost(record.sessionId)) continue
       const ranOnHostId = record.lastRunHostId ?? record.runnerHostId
       const lastRunHostId = ranOnHostId ? this.deps.savedHostFor(ranOnHostId) : null
       if (lastRunHostId && this.deps.isReady(lastRunHostId)) continue
@@ -99,10 +105,14 @@ export class CloudSessions {
     this.followed = connection
     this.readsOrganization = this.readsOrganizationNow()
     this.records.clear()
+    this.asked.clear()
+    this.missing.clear()
+    this.changed.clear()
     this.changes.notify()
     if (!connection) return
     this.stopFollowing.push(
       connection.events.subscribe('session.headChanged', ({ sessionId, ...facts }) => this.headChanged(sessionId, facts)),
+      connection.events.subscribe('session.cloudCopyChanged', ({ sessionId }) => this.readLater(sessionId)),
       connection.onAccepted(() => void this.load()),
     )
     if (connection.state.readiness === 'ready') void this.load()
@@ -151,21 +161,73 @@ export class CloudSessions {
     const answered = new Set<string>()
     for (const item of items ?? []) {
       answered.add(item.sessionId)
-      this.writeEntry(item)
+      this.writeRecord(personalRecord(item))
     }
     for (const record of organization?.records ?? []) {
       if (answered.has(record.sessionId) || record.publication !== 'published') continue
       answered.add(record.sessionId)
-      this.writeOrganizationRecord(record)
+      this.writeRecord(record)
     }
     for (const record of this.records.values()) {
       const wasListRead = record.publication === 'published' ? organization !== null : items !== null
-      if (wasListRead && !answered.has(record.sessionId)) this.records.delete(record.sessionId)
+      if (wasListRead && !answered.has(record.sessionId) && record.listed !== false && !record.parentSessionId) this.records.delete(record.sessionId)
     }
     this.changes.notify()
   }
 
-  private writeOrganizationRecord(record: SessionRecord): void {
+  private askFor(sessionId: string): void {
+    if (this.followed?.state.readiness !== 'ready' || this.asked.has(sessionId)) return
+    this.asked.add(sessionId)
+    this.readLater(sessionId)
+  }
+
+  private readLater(sessionId: string): void {
+    this.changed.add(sessionId)
+    this.changedTimer ??= setTimeout(() => {
+      this.changedTimer = null
+      const sessionIds = [...this.changed]
+      this.changed.clear()
+      if (sessionIds.length) void this.readChanged(sessionIds)
+    }, READ_CHANGED_AFTER_MS)
+  }
+
+  private async readChanged(sessionIds: readonly string[]): Promise<void> {
+    await this.loading
+    const connection = this.followed
+    if (!connection) return
+    const generation = this.generation
+    const items = await Promise.resolve().then(() => connection.api.sessionCloudList(sessionIds)).catch(() => null)
+    if (generation !== this.generation || !items) return
+    const bySession = new Map(items.map((item) => [item.sessionId, item]))
+    const left: string[] = []
+    for (const sessionId of sessionIds) {
+      const item = bySession.get(sessionId)
+      if (item) {
+        this.missing.delete(sessionId)
+        this.writeRecord(personalRecord(item))
+      } else {
+        this.missing.add(sessionId)
+        if (this.records.get(sessionId)?.publication === 'local') {
+          this.records.delete(sessionId)
+          left.push(sessionId)
+        }
+      }
+    }
+    this.changes.notify()
+    if (this.readsOrganization && left.length) await this.readMoved(connection, generation, left)
+  }
+
+  private async readMoved(connection: HostConnection, generation: number, sessionIds: readonly string[]): Promise<void> {
+    const records = await Promise.all(sessionIds.map((sessionId) =>
+      Promise.resolve().then(() => connection.api.sessionRecordGet(sessionId)).catch(() => null)))
+    if (generation !== this.generation) return
+    for (const record of records) {
+      if (record?.publication === 'published') this.writeRecord(record)
+    }
+    this.changes.notify()
+  }
+
+  private writeRecord(record: SessionRecord): void {
     const answered: CloudSessionRecord = {
       ...record,
       head: record.head ?? null,
@@ -180,20 +242,10 @@ export class CloudSessions {
   private headChanged(sessionId: string, facts: SessionRepositoryFacts): void {
     const record = this.records.get(sessionId)
     if (!record) {
-      if (facts.head) void this.load()
+      if (facts.head) this.readLater(sessionId)
       return
     }
     if (writeFacts(record, facts)) this.changes.notify()
-  }
-
-  private writeEntry(item: CloudEntry): void {
-    const record = this.records.get(item.sessionId)
-    const isSameCard = record !== undefined && record.title === item.title && record.provider === item.provider
-      && record.model === item.model && record.projectRemote === item.repositoryKey
-      && record.branch === item.branch && record.lastActivityAt === item.lastActivityAt
-      && record.parentSessionId === item.parentSessionId
-    if (isSameCard) writeFacts(record, item)
-    else this.records.set(item.sessionId, cloudRecord(item))
   }
 }
 
@@ -206,39 +258,17 @@ function writeFacts(record: CloudSessionRecord, facts: SessionRepositoryFacts): 
   return isChanged
 }
 
-function cloudRecord(item: CloudEntry): CloudSessionRecord {
+function personalRecord(record: SessionRecord): SessionRecord {
   return {
-    sessionId: item.sessionId,
+    ...record,
     organizationId: 'local',
     publication: 'local',
     ownerKey: '',
-    provider: item.provider,
-    projectPath: '',
-    projectRemote: item.repositoryKey,
-    runnerHostId: item.lastRunHostId,
-    head: item.head,
-    syncedTurn: item.syncedTurn,
-    lastRunHostId: item.lastRunHostId,
-    runningHostId: item.runningHostId,
-    title: item.title,
-    customTitle: null,
     status: 'idle',
-    model: item.model,
-    reasoningEffort: null,
-    parentSessionId: item.parentSessionId,
-    rootSessionId: null,
-    createdAt: item.lastActivityAt,
-    lastActivityAt: item.lastActivityAt,
-    size: 0,
-    cwd: null,
-    slug: null,
-    isWorktree: false,
-    branch: item.branch,
+    projectPath: '',
     projectRoot: null,
-    delegation: null,
-    place: null,
-    startedBy: null,
-    codebaseId: null,
+    cwd: null,
+    projectId: null,
     attachedFolders: [],
   }
 }

@@ -30,10 +30,11 @@ An organization policy stops only the work of that organization. A host that has
 | Code changes of each turn, which can hold code that is not committed | Kept | Not kept |
 | The prompt, system prompt, response, and thoughts in Insights | Kept, by the Insights rules | Not kept |
 | Insights numbers: model, cost, and times | By the Insights rules | By the Insights rules |
-| The session record: title, project folder, branch, repository address, host, status, and times | Kept for sessions on a cloud machine | Kept for sessions on a cloud machine |
+| The session record: title, project folder, branch, repository address, host, status, and times | Kept | Kept for sessions on a cloud machine |
+| Whether you completed, archived, or snoozed the session, and the note of a snooze | Kept | Kept for sessions on a cloud machine |
 | Who the session is shared with | Kept for sessions on a cloud machine | Kept for sessions on a cloud machine |
 
-Solus writes the title from your first prompt. A session on your own computer sends no session record and no share list to Solus Cloud, with the copy on or off.
+Solus writes the title from your first prompt. A session on your own computer sends its session record only with the copy on. It never sends a share list.
 
 So for a session on a cloud machine, with the copy off, the correct statement is "Solus Cloud keeps no conversation of the session", not "nothing from a prompt reaches Solus Cloud".
 
@@ -43,7 +44,7 @@ Where Solus reads a session from depends on the setting and on the kind of compu
 
 | The session ran on | On | Off |
 | --- | --- | --- |
-| **Your own computer** | Listed and read from that computer. When it is off, you can read your copy, read-only, if you are signed in. | Read only while that computer is on |
+| **Your own computer** | Listed and read from that computer. When it is off, you see the list and can read your copy, read-only, if you are signed in. You can complete, archive, or snooze a session; the change goes to that computer when it is back. | Read only while that computer is on |
 | **A cloud machine of your organization** | Listed from Solus Cloud, also while the machine is stopped. Read from the machine while it is on, else from the copy. | Listed and read only while the machine is on |
 
 Other differences when the copy is off:
@@ -53,14 +54,41 @@ Other differences when the copy is off:
 - **A stopped cloud machine** shows its sessions when it starts again.
 - **The phone** keeps the last page of each session that it opened, so you can see it before the host answers. It does not get a session from Solus Cloud.
 
-When Solus cannot read a session because its computer is off and there is no copy, it says: "Solus Cloud has no copy of this session. It is stored only on the machine that ran it."
+When Solus cannot read a session because its computer is off and there is no copy, it says: "There is no cloud copy of this session. It is stored only on the machine that ran it."
+
+## Continue from a browser or another device
+
+When you sign in on a new browser, you can read your copies there. To continue a session, that browser must reach the computer that ran it. Solus does not give your computer's address to your account until you agree.
+
+1. On the computer, open **Settings → Sharing & access** and turn on **Share this computer's address**. Solus shows the address and who can reach it. The computer needs Tailscale HTTPS or a public address of its own.
+2. In the browser, open the session and select **Connect** with the name of the computer.
+
+With a Tailscale address for your own devices only, the browser's device must be on your Tailscale network. With Tailscale Funnel, anyone on the internet can open the address, but they must sign in or pair. Solus shows **Public on the internet** while Funnel is on, with **Turn off Funnel**.
+
+To share an address does not copy sessions, and to copy sessions does not share the address. Turn the switch off to remove the address from your account.
+
+### Continue on a cloud machine
+
+If your organization has a cloud machine, you can continue there while your own computer is off.
+
+1. Open the session and select **Start and continue**. If the machine is on, the button says **Continue**.
+2. Solus asks "Move this session to your organization?". Select **Move and start**.
+3. Type your next message. You do not have to wait: Solus sends it when the machine is ready.
+
+After the move:
+
+- Your organization owns the session, and its rules apply.
+- The session stays private to you until you share it. Its files are on a machine of your organization.
+- You cannot move it back. Your own computer keeps the copy that it had. If you send a message there, that turn stays on that computer.
+
+You cannot move a session while it runs, or before Solus Cloud has a copy of it. You cannot start a move from the phone.
 
 ## Continue on another host
 
 **Continue on another host** moves a started session to another of your hosts. Its next turn runs there.
 
 - **Where to start it:** on desktop and web, the host icon in the session action bar, the command palette, or the session's context menu. On the phone, the thread header menu, the command palette, or a long press on the session in the list. An agent can also ask for it with a card; the session moves only when you click **Continue**.
-- **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the codebase that no turn changed is copied from its remote on the second host. A session that works in the project's own folder, not in a worktree of its own, takes only the files it changed; the host list then says how many other changed files stay on the first host.
+- **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the project that no turn changed is copied from its remote on the second host. A session that works in the project's own folder, not in a worktree of its own, takes only the files it changed; the host list then says how many other changed files stay on the first host.
 - **How it moves:** the host the session is on now sends the session to the host you choose. The second host does not need to reach the first one.
 - **During a turn:** the session continues there when the turn ends. **Keep here** cancels. A new prompt on the first host before that also cancels.
 - **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.

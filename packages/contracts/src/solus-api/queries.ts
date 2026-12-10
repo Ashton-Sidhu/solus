@@ -35,6 +35,7 @@ export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend
   includeWorktrees: z.enum(['true', 'false']).optional(),
   chats: z.enum(['true', 'false']).optional(),
   scope: z.enum(['list', 'all', 'pinned']).default('list'),
+  home: z.literal('person').optional(),
   parentSessionId: workspaceIdSchema.optional(),
   sessionIds: z.string().max(WORKSPACE_SESSION_IDS_MAX * 257).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*(,[A-Za-z0-9][A-Za-z0-9_.:-]*)*$/)
     .refine(value => value.split(',').length <= WORKSPACE_SESSION_IDS_MAX, `At most ${WORKSPACE_SESSION_IDS_MAX} session ids.`).optional(),

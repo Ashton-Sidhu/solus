@@ -1191,6 +1191,23 @@ button.solus-token {
   min-height: 7.2em;
   padding: 0.25rem 0;
 }
+.solus-doc-editor .ProseMirror .doc-image {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.25rem 0;
+  vertical-align: middle;
+}
+.solus-doc-editor .ProseMirror .doc-image:has(video) {
+  display: block;
+}
+.solus-doc-editor .ProseMirror[contenteditable="false"] .doc-image img {
+  cursor: zoom-in;
+}
+.solus-doc-editor .ProseMirror .doc-image img {
+  display: block;
+  margin: 0;
+}
 .solus-doc-editor .ProseMirror img {
   max-width: 100%;
   height: auto;
@@ -1198,7 +1215,8 @@ button.solus-token {
   border: 0.0625rem solid var(--solus-art-border, var(--solus-container-border));
   margin: 0.25rem 0;
 }
-.solus-doc-editor .ProseMirror img.ProseMirror-selectednode {
+.solus-doc-editor .ProseMirror .doc-image.ProseMirror-selectednode {
+  border-radius: 0.5rem;
   outline: 0.125rem solid var(--solus-accent);
   outline-offset: 0.0625rem;
 }

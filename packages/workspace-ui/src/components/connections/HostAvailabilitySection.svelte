@@ -3,6 +3,7 @@
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import HostAvailabilitySelect from "./HostAvailabilitySelect.svelte";
+  import HostAddressSharingRow from "./HostAddressSharingRow.svelte";
   import { availabilityDescription } from "./lib/host-availability-text";
 
   let { serverId, canChangeNetwork }: { serverId: string; canChangeNetwork: boolean } = $props();
@@ -13,7 +14,7 @@
   const mayConnect = $derived(hosts.get(serverId).me.may("host.admin"));
 </script>
 
-<SettingsSection label="Availability" description="Who can use this host, and if it syncs to your Solus Cloud account." visible={mayConnect}>
+<SettingsSection label="Availability" description="Who can use this host, and if it syncs." visible={mayConnect}>
   <SettingsRow
     label="This host is"
     description={availability ? availabilityDescription(changing ?? availability, hostAvailabilityStore.isWaitingForSignIn(serverId)) : "Reading this host…"}
@@ -22,6 +23,9 @@
       <HostAvailabilitySelect {serverId} offersLocalOnly={canChangeNetwork} />
     {/snippet}
   </SettingsRow>
+  {#if availability && availability !== "local-only"}
+    <HostAddressSharingRow {serverId} />
+  {/if}
   {#if error}
     <p role="alert" class="text-workspace-chrome text-(--solus-status-error)">{error}</p>
   {/if}

@@ -19,10 +19,10 @@
   import { onDestroy, untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { localApi } from "@solus/client-core/local-api";
-  import type { PullRequest } from "@solus/contracts/providers";
   import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
   import { projectScopeOf, type IpcContext } from "@solus/contracts/types";
   import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
+  import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { notificationsStore } from "../../contexts/notifications/notifications.store.svelte";
@@ -101,7 +101,7 @@
         .loadMetadata(api, targetServerId, ctx, [{ number }])
         .catch(() => {});
       void pullRequests.projects.get(api, targetServerId, ctx).get(number).loadDetail().catch(() => {});
-      return pullRequests.checks.wantReview(api, targetServerId, ctx, number);
+      return pullRequests.projects.want(api, targetServerId, ctx, [{ kind: "review", number }]);
     });
   });
 
@@ -115,17 +115,11 @@
   const guideRunning = $derived(
     guideStatus === "queued" || guideStatus === "generating",
   );
-  const checksSummary = $derived(
-    pullRequests.checks.summaryFor(serverId, ctx, pr.number),
-  );
-  const checksLoadFailed = $derived(
-    pullRequests.checks.loadFailedFor(serverId, ctx),
-  );
   function readinessOf(target: PullRequest) {
     return mergeReadiness({
       detail: target,
-      checks: checksSummary,
-      checksLoadFailed,
+      checks: pr.checks,
+      checksLoadFailed: pr.checksLoadFailed,
     });
   }
   const readiness = $derived(detail ? readinessOf(detail) : null);
@@ -381,7 +375,7 @@
     else if (primary.kind === "mark-ready") void markReady();
     else if (primary.kind === "resolve-conflicts") resolveConflicts();
     else if (primary.kind === "fix-checks")
-      onAgentDraft(buildPrChecksFixPrompt(pr, orderedChecks(checksSummary).filter(isFailing)));
+      onAgentDraft(buildPrChecksFixPrompt(pr, orderedChecks(pr.checks).filter(isFailing)));
     else if (primary.kind === "update-branch") void updateBranch();
   }
 
@@ -466,7 +460,7 @@
   {/if}
   <span class="mr-0.5 shrink-0 tabular-nums @max-[15rem]/rail:hidden">{reference.number}</span>
   {#if checks && checks.state !== "none"}
-    <PullRequestChecksButton {checks} summary={checksSummary} onOpenChecks={() => openPr("activity")} />
+    <PullRequestChecksButton {checks} summary={pr.checks} onOpenChecks={() => openPr("activity")} />
   {/if}
   {#if watchedLink}
     <TooltipUI.Root>

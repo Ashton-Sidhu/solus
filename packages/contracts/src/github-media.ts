@@ -8,10 +8,6 @@ const LEGACY_ATTACHMENT_PATH_PATTERN = /^\/([^/]+\/[^/]+)\/assets\/\d+\/[\w-]+$/
 const REPOSITORY_FILE_PATTERN = /^\/([^/]+)\/([^/]+)\/(?:raw|blob)\/(.*[^/])$/u
 export const GITHUB_REPOSITORY_PATTERN = /^[\w.-]{1,39}\/[\w.-]{1,100}$/u
 
-export function githubMediaUrl(source: string): string {
-  return /^\/(?![/\\])/u.test(source) ? `https://github.com${source}` : source
-}
-
 export function githubMediaFetchUrl(source: string): string | null {
   let url: URL
   try {
@@ -32,6 +28,10 @@ export function githubMediaFetchUrl(source: string): string | null {
 
 export function githubMediaRepository(repo: RepoRef): string | undefined {
   return repo.host === 'github.com' ? `${repo.owner}/${repo.repo}` : undefined
+}
+
+export function githubRepositoryOfUrl(url: string): string | undefined {
+  return /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/\d+/iu.exec(url)?.[1]
 }
 
 export function githubUploadRepository(fetchUrl: string, repository?: string): string | null {

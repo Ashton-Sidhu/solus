@@ -2,7 +2,7 @@
 
 export * from './host'
 import * as activitySchema from '../../data/activity/schema'
-import * as codebasesSchema from '../../data/codebases/schema'
+import * as projectRecordsSchema from '../../data/projects/schema'
 import * as personalDocumentsSchema from '../../data/personal-documents/schema'
 import * as commentsSchema from '../../data/comments/schema'
 import * as folioSchema from '../../data/works/schema'
@@ -49,7 +49,8 @@ export const session_turn_diffs = transcriptSchema.sessionTurnDiffs.sqlite
 export const insight_spans = insightSchema.insightSpans.sqlite
 export const insight_span_texts = insightSchema.insightSpanTexts.sqlite
 export const insight_log_events = insightSchema.insightLogEvents.sqlite
-export const codebases = codebasesSchema.codebases.sqlite
+export const projectRecords = projectRecordsSchema.projectRecords.sqlite
+export const projectCheckouts = projectRecordsSchema.projectCheckouts.sqlite
 export const personal_documents = personalDocumentsSchema.personalDocuments.sqlite
 export const activity = activitySchema.activity.sqlite
 export const notifications = notificationsSchema.notifications.sqlite

@@ -629,6 +629,11 @@ export const linkHostRequestSchema = z.object({
 export type LinkHostRequest = z.infer<typeof linkHostRequestSchema>
 
 
+export const hostAddressRequestSchema = z.object({
+  address: z.string().min(1).max(2048).nullable(),
+}).strict()
+export type HostAddressRequest = z.infer<typeof hostAddressRequestSchema>
+
 export const hostWebhookHoldSchema = z.object({
   holdWebhooks: z.boolean(),
 })

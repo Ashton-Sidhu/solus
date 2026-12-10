@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Search } from "@lucide/svelte";
+  import { tick, untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -8,22 +7,23 @@
   import type { SkillProgressEvent } from "@solus/contracts/skill-types";
   import type { RemoteSkill } from "@solus/contracts/types";
   import { Button } from "../../ui/button";
-  import { Checkbox } from "../../ui/checkbox";
-  import DotMatrix from "../../ui/DotMatrix.svelte";
-  import { Input } from "../../ui/input";
-  import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
-  import { RowCard } from "../../ui/row-card";
   import { TimelineStep } from "../../ui/timeline";
-  import SettingsSection from "../SettingsSection.svelte";
-  import { ListWindow, SkillSearch } from "../skills.store.svelte";
-  import { nameConflicts, skillAddSteps, skillRowDetail, type SkillAddVerb } from "./lib/skill-add-steps";
+  import { SkillSearch } from "../skills.store.svelte";
+  import { nameConflicts, skillAddSteps, type SkillAddVerb } from "./lib/skill-add-steps";
+  import { skillReaderNotice, type SkillReaderAction } from "@solus/client-core/skill-reader-notice";
   import type { SkillAddFlow } from "./skill-add-flow.svelte";
+  import SkillAddBar from "./SkillAddBar.svelte";
+  import SkillAddRail from "./SkillAddRail.svelte";
+  import SkillReader from "./SkillReader.svelte";
+  import SkillBrowser from "../skill-browser/SkillBrowser.svelte";
 
   interface Props {
     flow: SkillAddFlow;
     serverId: string | null;
     api: HostApi | null;
+    hostLabel: string;
     canReadSources: boolean;
+    canPreview: boolean;
     verb: SkillAddVerb;
     audience: string;
     description: string;
@@ -38,12 +38,12 @@
   }
 
   let {
-    flow, serverId, api, canReadSources, verb, audience, description, tokenAllowed,
+    flow, serverId, api, hostLabel, canReadSources, canPreview, verb, audience, description, tokenAllowed,
     isPresent, present, installOne, installProgress = null, doneNote, oninstalled, onclose,
   }: Props = $props();
 
-  let fieldEl = $state<HTMLInputElement | null>(null);
-  let tokenEl = $state<HTMLInputElement | null>(null);
+  let railContent = $state<SkillAddRail | null>(null);
+  let browser = $state<SkillBrowser | null>(null);
   const search = $derived(flow.search);
   const phase = $derived(flow.phase);
   const selected = $derived(flow.selectedSkills);
@@ -52,6 +52,7 @@
     verb,
     reading: search.searching,
     source: search.source,
+    isPopular: flow.offersPopular,
     failure: search.failure,
     isEmpty: search.hasSearched && search.results.length === 0,
     waitingForToken: flow.waitingForToken,
@@ -61,10 +62,26 @@
     rows: flow.batch.map((skill) => flow.rowStates.get(skill.id) ?? "queued"),
     audience,
   }));
-  const conflicts = $derived(phase === "choose" ? nameConflicts(selected, present) : []);
-  const resultsWindow = $derived.by(() => { void search.results; return new ListWindow(); });
-  const visibleResults = $derived(resultsWindow.slice(search.results));
-  const failedCount = $derived(flow.batch.filter((skill) => flow.rowStates.get(skill.id) === "failed").length);
+  const shown = $derived(flow.shownSkill);
+  const preview = $derived(shown ? flow.previews.stateOf(shown.id) : null);
+  const notice = $derived(shown && preview ? skillReaderNotice(shown, preview.kind === "failed" ? preview.reason : null, { hostLabel, canPreview, tokenAllowed, verb: verb === "Install" ? "install" : "add" }) : null);
+  const conflictsOfSelection = $derived(phase === "choose" ? nameConflicts(selected, present) : []);
+  const countOf = (state: "done" | "failed") => flow.batch.filter((skill) => flow.rowStates.get(skill.id) === state).length;
+  const isPopularLoading = $derived(canPreview && api !== null && (flow.popular.status === "idle" || flow.popular.status === "loading"));
+  const isListLoading = $derived.by(() => {
+    if (flow.batch.length > 0 || !api) return false;
+    if (!flow.query.trim()) return isPopularLoading;
+    return search.searching || (!search.hasSearched && !search.error && !flow.tokenOpen);
+  });
+  const isFieldOnly = $derived(flow.isBrowsing && !isPopularLoading && !flow.offersPopular);
+  const hasBar = $derived(phase === "install" || phase === "done" || selected.length > 0);
+  const isEmptyResult = $derived(search.hasSearched && search.results.length === 0);
+  const backLabel = $derived(flow.batch.length > 0 ? "Chosen skills" : flow.offersPopular ? "Popular skills" : `${search.results.length} ${search.results.length === 1 ? "result" : "results"}`);
+
+  $effect(() => {
+    const targetApi = api;
+    if (targetApi && canPreview) untrack(() => void flow.popular.load(targetApi));
+  });
 
   $effect(() => {
     const query = flow.query;
@@ -78,8 +95,16 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    const skill = shown;
+    const targetApi = api;
+    if (!skill || !targetApi || !canPreview) return;
+    const timer = setTimeout(() => void flow.previews.load(skill.id, () => targetApi.skillsPreview(skill.id, skill.url, flow.tokenFor(skill))), 80);
+    return () => clearTimeout(timer);
+  });
+
   export function focus() {
-    fieldEl?.focus();
+    railContent?.focusField();
   }
 
   function readNow() {
@@ -87,194 +112,138 @@
     void flow.read(api, { canReadSources, events: serverConnections.eventsFor(serverId) });
   }
 
-  async function openToken() {
+  async function openToken(repo?: string) {
+    if (repo && flow.query.trim() !== repo) flow.setQuery(repo);
     flow.openToken();
     await tick();
-    tokenEl?.focus();
+    railContent?.focusToken();
   }
 
   async function install() {
     if (selected.length === 0) return;
     await flow.install(installOne);
-    if (flow.batch.some((skill) => flow.rowStates.get(skill.id) === "done")) oninstalled?.();
+    if (countOf("done") > 0) oninstalled?.();
+  }
+
+  async function retryInstall(skill: RemoteSkill) {
+    await flow.retry(skill, installOne);
+    if (flow.rowStates.get(skill.id) === "done") oninstalled?.();
   }
 
   async function addMore() {
     flow.reset();
     await tick();
-    fieldEl?.focus();
+    railContent?.focusField();
   }
 
   async function readRepository(repo: string) {
     flow.setQuery(repo);
     readNow();
     await tick();
-    fieldEl?.focus();
+    railContent?.focusField();
   }
 
-  function onFieldKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") { event.preventDefault(); onclose(); }
-    else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void install(); }
-    else if (event.key === "Enter") { event.preventDefault(); readNow(); }
+  async function openSkill(skill: RemoteSkill) {
+    flow.open(skill);
+    await tick();
+    browser?.showOpenSkill(skill.id);
   }
-  const stage = $derived(installProgress ? skillProgressLabel(installProgress) : null);
+
+  async function closeSkill() {
+    const skillId = flow.openSkillId;
+    flow.closeSkill();
+    await tick();
+    if (skillId) browser?.focusSkill(skillId);
+  }
+
+  function onReaderAction(skill: RemoteSkill, action: SkillReaderAction) {
+    if (action === "open-source") void localApi.openExternal(skill.url);
+    else if (action === "add-token") void openToken(skill.repo);
+    else if (api) {
+      const targetApi = api;
+      void flow.previews.retry(skill.id, () => targetApi.skillsPreview(skill.id, skill.url, flow.tokenFor(skill)));
+    }
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      if (phase === "choose") void install();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (flow.openSkillId !== null && (flow.offersPopular || !browser?.isRailVisible())) void closeSkill();
+      else onclose();
+    }
+  }
 </script>
 
-{#snippet installButton()}
-  <Button size="sm" class="ml-2 shrink-0 pointer-coarse:min-h-11" onclick={install} disabled={selected.length === 0}
-    title="{verb} the chosen skills (⌘↵)" data-testid="skill-add-install">{verb} {selected.length}</Button>
-{/snippet}
-
-{#snippet note(text: string, action?: { label: string; run: () => void })}
-  <p class="m-0">{text}{#if action}{" "}<button type="button" class="cursor-pointer font-medium text-primary hover:underline focus-visible:underline focus-visible:outline-none" onclick={action.run}>{action.label}</button>{/if}</p>
-{/snippet}
-
-<SettingsSection label="Add skills" {description} plain>
-  {#snippet action()}
-    <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={onclose}>Done</Button>
-  {/snippet}
-  <div class="flex flex-col gap-4">
-    <ol class="m-0 flex list-none items-start gap-3 p-0 text-workspace-chrome" aria-label="Steps">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="visible absolute inset-x-0 top-12 bottom-0 z-2 flex flex-col bg-background @container/skill-page" aria-label="Add skills" data-settings-cover {onkeydown}>
+  <header class="flex shrink-0 flex-wrap items-start gap-x-10 gap-y-3 px-5 pt-2 pb-5">
+    <h2 class="m-0 text-[1.09375rem] leading-5 font-semibold tracking-[-0.015em] text-foreground">Add skills</h2>
+    <ol class="m-0 flex min-w-0 flex-1 list-none items-start gap-3 p-0 text-workspace-chrome @max-[44rem]/skill-page:order-last @max-[44rem]/skill-page:basis-full" aria-label="Steps">
       {#each steps as step, index (index)}
         <TimelineStep layout="row" entry={step.state} copy={step.copy} isLast={index === steps.length - 1} progress={step.progress}
-          trailing={index === steps.length - 1 && phase === "choose" ? installButton : undefined} />
+          class="@max-[44rem]/skill-page:[&_.text-xs]:hidden" />
       {/each}
     </ol>
+    <Button variant="ghost" size="sm" class="-mt-1 -mr-2 text-muted-foreground @max-[44rem]/skill-page:ml-auto pointer-coarse:min-h-11" onclick={onclose}>Close</Button>
+  </header>
 
-    <RowCard>
-      <div class="flex min-h-12 items-center gap-3 py-1.5 pr-2.5 pl-4">
-        <Search size={15} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <Input bare bind:ref={fieldEl} value={flow.query} oninput={(event) => flow.setQuery(event.currentTarget.value)} onkeydown={onFieldKeydown}
-          class="min-w-0 flex-1 text-workspace-chrome" placeholder="Search skills.sh, or paste a repo, a website, or npx skills add…"
-          aria-label="Search skills.sh, or paste a skill source" autocomplete="off" spellcheck={false} data-testid="skill-add-field" />
-        {#if flow.tokenOpen}
-          <span class="h-5 w-px shrink-0 bg-border" aria-hidden="true"></span>
-          <label class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/60 px-2.5 ring-1 ring-primary/70 focus-within:ring-2">
-            <KeyRound size={13} class="shrink-0 text-primary" aria-hidden="true" />
-            <input bind:this={tokenEl} bind:value={flow.token} type="password" placeholder="github_pat_…" aria-label="GitHub token"
-              autocomplete="off" spellcheck="false" class="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none placeholder:text-muted-foreground"
-              onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); readNow(); } else if (event.key === "Escape") { event.preventDefault(); flow.closeToken(); fieldEl?.focus(); } }} />
-          </label>
-          <Button size="sm" class="shrink-0 pointer-coarse:min-h-11" onclick={readNow} disabled={!flow.tokenIsValid || search.searching}>Retry</Button>
-        {:else if flow.readWithToken && phase !== "source"}
-          <span class="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs text-muted-foreground">
-            <KeyRound size={12} aria-hidden="true" />{phase === "done" ? "Token not kept" : "Token · this install"}
-          </span>
-        {:else if flow.namesGithub && tokenAllowed}
-          <Button variant="ghost" size="icon-sm"
-            class={["shrink-0 pointer-coarse:tap-area", search.failure === "no-access" ? "bg-primary/10 text-primary ring-1 ring-primary/60" : "text-muted-foreground"]}
-            onclick={openToken} aria-label="Add a GitHub token" title="Add a GitHub token">
-            <KeyRound size={15} />
-          </Button>
-        {:else if phase !== "source" && !search.source}
-          <span class="shrink-0 pr-1.5 text-xs text-muted-foreground">skills.sh</span>
-        {/if}
-      </div>
+  {#if flow.isBrowsing}
+    <p class="m-0 shrink-0 px-5 pb-3 text-pretty text-[13px] leading-[1.45] text-muted-foreground">{description}</p>
+  {/if}
 
-      {#if phase === "choose"}
-        {#each visibleResults as skill (skill.id)}
-          {@const isChosen = flow.selected.has(skill.id)}
-          <div class="group flex min-h-15 items-center gap-3.5 px-4 py-2.5" data-testid="skill-row">
-            <span class="flex size-4 shrink-0 items-center justify-center">
-              {#if isPresent(skill)}
-                <span data-testid="skill-present"><CircleCheck size={16} strokeWidth={2.25} class="text-(--solus-status-complete)" aria-label={verb === "Install" ? "Installed" : "In your profile"} /></span>
-              {:else}
-                <Checkbox checked={isChosen} onCheckedChange={(value) => flow.toggle(skill, value === true)} aria-label="Choose {skill.name}" />
-              {/if}
-            </span>
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="truncate font-medium text-foreground">{skill.name}</span>
-              <span class="truncate text-xs text-muted-foreground">
-                {#if skill.description}{skill.description}{:else}<span class="font-mono text-[0.95em]">{skill.repo}</span>{#if skill.installs} · {skill.installs} installs{/if}{/if}{#if isPresent(skill)} · {verb === "Install" ? "Installed" : "In your profile"}{/if}
-              </span>
-            </div>
-            {#if !search.source && canReadSources}
-              <button type="button" class="shrink-0 cursor-pointer text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100 hover:underline focus-visible:opacity-100 focus-visible:underline focus-visible:outline-none pointer-coarse:opacity-100"
-                onclick={() => readRepository(skill.repo)}>All from this repo</button>
-            {/if}
-            <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" onclick={() => localApi.openExternal(skill.url)}
-              aria-label="Open {skill.name} at its source" title="Open at its source">
-              <ExternalLink size={14} />
-            </Button>
-          </div>
-        {/each}
-        {#if resultsWindow.remaining(search.results.length) > 0}
-          <button type="button" class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-4 py-3 text-workspace-chrome text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground focus-visible:outline-none pointer-coarse:min-h-11"
-            onclick={() => resultsWindow.showMore()}>Show {Math.min(ListWindow.PAGE, resultsWindow.remaining(search.results.length))} more</button>
-        {/if}
-      {:else if phase === "install" || phase === "done"}
-        {#each flow.batch as skill (skill.id)}
-          {@const state = flow.rowStates.get(skill.id)}
-          <div class="flex min-h-15 items-center gap-3.5 px-4 py-2.5" data-testid="skill-install-row" data-state={state}>
-            <span class="flex size-4 shrink-0 items-center justify-center" role="img"
-              aria-label={state === "working" ? "Working" : state === "done" ? "Done" : state === "failed" ? "Failed" : "Waiting"}>
-              {#if state === "working"}
-                <span class="text-(--solus-status-working)"><DotMatrix mark="working" /></span>
-              {:else if state === "done"}
-                <CircleCheck size={16} strokeWidth={2.25} class="text-(--solus-status-complete)" />
-              {:else if state === "failed"}
-                <CircleX size={16} strokeWidth={2.25} class="text-destructive" />
-              {:else}
-                <CircleDashed size={16} strokeWidth={2.25} class="text-muted-foreground" />
-              {/if}
-            </span>
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="truncate font-medium text-foreground">{skill.name}</span>
-              <span class={["text-xs", state === "failed" ? "break-words text-destructive" : "truncate text-muted-foreground"]}>{skillRowDetail(skill, state, verb, flow.rowErrors.get(skill.id), stage)}</span>
-            </div>
-          </div>
-        {/each}
+  <SkillBrowser bind:this={browser} isBrowsing={flow.isBrowsing} isReaderOpen={flow.openSkillId !== null} isFilled isRailFilled={shown !== null || flow.isBrowsing || isListLoading}
+    bar={hasBar ? bar : undefined} onfollow={(skillId) => { flow.openSkillId = skillId; }}>
+    {#snippet rail()}
+      <SkillAddRail bind:this={railContent} {flow} {verb} {tokenAllowed} {isPresent} isLoading={isListLoading} installStage={installProgress ? skillProgressLabel(installProgress) : null}
+        emptyHint={isFieldOnly ? sourcesHint : undefined} onread={readNow} onopentoken={() => void openToken()} onopen={(skill) => void openSkill(skill)} onback={() => void closeSkill()} />
+    {/snippet}
+    {#snippet reader()}
+      {#if shown && preview}
+        <SkillReader skill={shown} {preview} {notice} {verb} isPresent={isPresent(shown)} isChosen={flow.selected.has(shown.id)}
+          conflict={nameConflicts([shown], present)[0]} installState={flow.rowStates.get(shown.id)} installError={flow.rowErrors.get(shown.id)} {doneNote} {backLabel}
+          hasRepositoryLink={canReadSources && !search.source && flow.batch.length === 0 && shown.repo.includes("/")}
+          ontoggle={(isChosen) => flow.toggle(shown, isChosen)} onaction={(action) => onReaderAction(shown, action)}
+          onreadrepository={() => void readRepository(shown.repo)} onretryinstall={() => void retryInstall(shown)} onback={() => void closeSkill()} />
+      {:else if !api}
+        <div class="flex h-full items-center justify-center px-8 text-center" role="status">
+          <p class="m-0 text-sm text-muted-foreground">Connect a host to search skills.sh or read a source.</p>
+        </div>
+      {:else if search.error && !search.searching}
+        <div class="flex h-full flex-col items-center justify-center gap-3 px-8 text-center" role="alert">
+          <p class="m-0 max-w-sm text-pretty text-sm leading-5.5 text-muted-foreground">{search.error}{#if search.failure === "no-access" && !tokenAllowed}{" "}The agent profile cannot carry a token: each host must be able to read the repository.{/if}</p>
+          {#if search.failure === "no-access" && flow.namesGithub && tokenAllowed}
+            {#if flow.tokenOpen}{@render tokenNote()}{:else}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void openToken()}>Add a token</Button>{/if}
+          {:else}
+            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={readNow}>Try again</Button>
+          {/if}
+        </div>
+      {:else if flow.tokenOpen && !search.searching}
+        <div class="flex h-full items-center justify-center px-8 text-center">{@render tokenNote()}</div>
+      {:else if isEmptyResult && !search.searching}
+        <div class="flex h-full flex-col items-center justify-center gap-1.5 px-8 text-center" role="status">
+          <p class="m-0 text-sm font-medium text-foreground">{search.source ? `No skills found in ${search.source}` : `No skills on skills.sh match “${flow.query.trim()}”`}</p>
+          {#if !search.source}<p class="m-0 max-w-sm text-pretty text-[13px] leading-5 text-muted-foreground">Try fewer words. If you know the repository, paste owner/repo to see every skill in it.</p>{/if}
+        </div>
       {/if}
-    </RowCard>
+    {/snippet}
+  </SkillBrowser>
+</section>
 
-    {#if phase === "source" && !flow.query.trim()}
-      {#snippet sourcesNote()}
-        <p class="m-0">Type to search skills.sh. To read a source, paste <code>owner/repo</code>, a GitHub URL, a website such as <code>https://fframes.studio</code>, or a copied <code>npx skills add</code> command.</p>
-      {/snippet}
-      <MarkdownAlert alertType="note" content={sourcesNote} />
-    {/if}
+{#snippet bar()}
+  <SkillAddBar {phase} {verb} selectedCount={selected.length} replacedCount={conflictsOfSelection.length} batchCount={flow.batch.length}
+    doneCount={countOf("done")} failedCount={countOf("failed")} onclear={() => { flow.clearSelection(); railContent?.focusField(); }} oninstall={() => void install()}
+    onaddmore={() => void addMore()} {onclose} />
+{/snippet}
 
-    {#if search.error && !search.searching}
-      {#snippet errorBody()}
-        {#if search.failure === "no-access" && flow.namesGithub && tokenAllowed && !flow.tokenOpen}
-          {@render note(search.error, { label: "Add a token", run: () => void openToken() })}
-        {:else if search.failure === "no-access" && !tokenAllowed}
-          {@render note(`${search.error} The agent profile cannot carry a token: each host must be able to read the repository.`)}
-        {:else}
-          {@render note(search.error, { label: "Retry", run: readNow })}
-        {/if}
-      {/snippet}
-      <div role="alert"><MarkdownAlert alertType="error" content={errorBody} /></div>
-    {/if}
+{#snippet sourcesHint()}
+  <p class="m-0 px-5 pt-4 text-pretty text-[13px] leading-5 text-muted-foreground">Search skills.sh by name. To see every skill of one source, paste a repository such as <code>owner/repo</code>, a website, or a copied <code>npx skills add</code> command.</p>
+{/snippet}
 
-    {#if flow.tokenOpen && !search.error}
-      {#snippet tokenNote()}
-        {@render note("The host uses the token for this read and install only, and does not keep it. It needs Contents: read on the repository.")}
-      {/snippet}
-      <MarkdownAlert alertType="note" content={tokenNote} />
-    {/if}
-
-    {#if search.hasSearched && search.results.length === 0 && !search.searching}
-      {#snippet emptyNote()}
-        {@render note(search.source ? `No skills found in ${search.source}.` : `No skills on skills.sh match “${flow.query.trim()}”.`)}
-      {/snippet}
-      <MarkdownAlert alertType="note" content={emptyNote} />
-    {/if}
-
-    {#if conflicts.length > 0}
-      {#snippet conflictWarning()}
-        {#each conflicts as conflict (conflict.skill.id)}
-          <p class="m-0"><code>{conflict.skill.name}</code> is already {verb === "Install" ? "installed" : "in your profile"}{conflict.installedFrom ? " from " : ""}{#if conflict.installedFrom}<code>{conflict.installedFrom}</code>{/if}. Choosing this one replaces it for every agent.</p>
-        {/each}
-      {/snippet}
-      <MarkdownAlert alertType="warning" content={conflictWarning} />
-    {/if}
-
-    {#if phase === "done"}
-      {#snippet doneBody()}
-        {@render note(failedCount > 0 ? `${failedCount} could not be ${verb === "Install" ? "installed" : "added"}; the rows say why. ${doneNote}` : doneNote, { label: "Add more", run: () => void addMore() })}
-      {/snippet}
-      <MarkdownAlert alertType={failedCount > 0 ? "warning" : "note"} content={doneBody} />
-    {/if}
-  </div>
-</SettingsSection>
+{#snippet tokenNote()}
+  <p class="m-0 max-w-sm text-pretty text-sm leading-5.5 text-muted-foreground">The host uses the token for this read and install only, and does not keep it. It needs Contents: read on the repository.</p>
+{/snippet}

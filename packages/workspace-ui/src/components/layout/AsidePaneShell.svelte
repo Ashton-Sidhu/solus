@@ -52,6 +52,8 @@
   const isLeading = $derived(paneId === session.router.leadingPane.id);
 
   let railRevealed = $state(false);
+  const paneSession = $derived(tabId ? session.sessionFor(tabId) : undefined);
+  const offersProjectPanel = $derived(!paneSession || !session.cloudTranscripts.hasNoMachine(paneSession));
 
   function toggleRail() {
     const { open, revealed } = toggleProjectRail(
@@ -78,6 +80,7 @@
   useKeybinding("global.toggle-project-panel", () => toggleRail(), {
     enabled: () =>
       surfaceVisible &&
+      offersProjectPanel &&
       !!tabId &&
       tabId === session.chatSurfaceTabId &&
       session.router.focusedPaneId !== session.router.leadingPane.id,
@@ -105,7 +108,7 @@
         {draft}
         variant="inline"
         showNewSessionAction={false}
-        showProjectPanelAction
+        showProjectPanelAction={offersProjectPanel}
         projectPanelOpen={!canExpandProjectRail(
           settings.splitProjectPanelOpen,
           paneWidth,
@@ -125,6 +128,7 @@
     </div>
   </div>
 
+  {#if offersProjectPanel}
   {#await projectPanelComponent}
     <SidePanel
       side="right"
@@ -152,4 +156,5 @@
   {:catch}
     <p role="alert">Could not load this panel.</p>
   {/await}
+  {/if}
 </div>

@@ -5,7 +5,7 @@
   import type { PrViewFilters } from "@solus/contracts/pr-views";
   import { PR_SORT_OPTIONS } from "@solus/contracts/pr-views";
   import { localApi } from "@solus/client-core/local-api";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { SvelteMap } from "svelte/reactivity";
   import type { PrFilter, PullRequest } from "@solus/contracts/providers";
@@ -14,8 +14,8 @@
     getSurfaceContext,
     getPullRequestsContext,
     runtime,
+    foldersStore,
     projectsStore,
-    codebasesStore,
     serversStore,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -24,7 +24,7 @@
     useScope,
   } from "../../lib/keybindings/use-keybinding.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { codebaseIdFromScope } from "@solus/client-core/codebases";
+  import { projectIdFromScope } from "@solus/client-core/projects";
   import { hostKey } from "@solus/client-core/host-key";
   import { isWaitingForHost } from "@solus/client-core/host-readiness";
   import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
@@ -62,7 +62,7 @@
   import PrDetailPanel from "./PrDetailPanel.svelte";
   import PrListBody from "./PrListBody.svelte";
   import PrContextMenu from "./PrContextMenu.svelte";
-  import PrActionConfirm from "../pr-review/PrActionConfirm.svelte";
+  import ActionConfirm from "../ui/ActionConfirm.svelte";
   import {
     prMergeConfirmation,
     prRowActionForKey,
@@ -143,14 +143,13 @@
   const pageScope = new PrPageScope(
     session,
     () => pullRequests.view.hostFilterId,
-    () => pullRequests.view.codebaseId,
+    () => pullRequests.view.projectId,
   );
   $effect(() => {
-    if (open) return untrack(() => codebasesStore.watch());
+    if (open) return untrack(() => projectsStore.watch());
   });
-  $effect(() => {
-    const codebaseId = pageScope.codebaseId;
-    if (open && codebaseId) return untrack(() => codebasesStore.watchMembers(codebaseId));
+  onMount(() => {
+    if (pageScope.projectId) void projectsStore.refreshMembers(pageScope.projectId);
   });
 
   const reviewSelection = new PrReviewSelection({
@@ -603,47 +602,48 @@
 
   async function applySavedView(filters: PrViewFilters) {
     if (filters.codebaseId) {
-      if (!codebasesStore.codebaseOf(filters.codebaseId)) {
-        toasts.error("The saved view’s codebase is unavailable.");
+      if (!projectsStore.projectOf(filters.codebaseId)) {
+        toasts.error("The saved view’s project is unavailable.");
         return;
       }
-      selectCodebase(filters.codebaseId);
+      selectProject(filters.codebaseId);
     } else if (filters.project) {
       const option = pageScope.projectOptions.find((option) => option.serverId === filters.project!.hostId && option.projectKey === filters.project!.projectPath);
       if (!option?.available) { toasts.error('The saved view’s project is unavailable. Reconnect its host and retry.'); return; }
-      selectProject(option);
-    } else selectCodebase(null);
+      selectListProject(option);
+    } else selectProject(null);
     await tick();
     pullRequests.view.hostFilterId = filters.hostId;
     applyPrView(pullRequests.view.listView, filters);
     searchEl?.focus();
   }
-  function selectProject(option: ListProjectOption): void {
+  function selectListProject(option: ListProjectOption): void {
     if (!option.available) return;
-    const codebaseId = codebaseIdFromScope(option.key);
-    if (codebaseId) {
-      selectCodebase(codebaseId);
+    const projectId = projectIdFromScope(option.key);
+    if (projectId) {
+      selectProject(projectId);
       return;
     }
     pullRequests.view.hostFilterId = null;
-    pullRequests.view.codebaseId = null;
+    pullRequests.view.projectId = null;
     session.scopePageToProject(option.key);
     aggregateSelectedKey = null;
     aggregateOpenKey = null;
     void tick().then(() => searchEl?.focus());
   }
 
-  function selectCodebase(codebaseId: string | null): void {
-    if (codebaseId) pullRequests.view.hostFilterId = null;
+  function selectProject(projectId: string | null): void {
+    if (projectId) pullRequests.view.hostFilterId = null;
     session.setProjectPageScope({ kind: "all" });
-    pullRequests.view.codebaseId = codebaseId;
+    pullRequests.view.projectId = projectId;
+    if (projectId) void projectsStore.refreshMembers(projectId);
   }
 
   async function refreshList(): Promise<void> {
-    const codebaseId = pageScope.codebaseId;
-    if (codebaseId) {
-      await codebasesStore.refreshMembers(codebaseId);
-      if (!open || pageScope.codebaseId !== codebaseId) return;
+    const projectId = pageScope.projectId;
+    if (projectId) {
+      await projectsStore.refreshMembers(projectId);
+      if (!open || pageScope.projectId !== projectId) return;
     }
     readList({ force: true });
   }
@@ -662,7 +662,7 @@
   });
 
   function removeProject(option: ListProjectOption): void {
-    void projectsStore.removeProject(option.key);
+    void foldersStore.removeProject(option.key);
   }
 
   $effect(() => {
@@ -740,7 +740,7 @@
       target = {
         api: serverConnections.apiFor(project.serverId),
         serverId: project.serverId,
-        ctx: pageScope.codebaseId
+        ctx: pageScope.projectId
           ? repositoryContext(session.ctx, project.projectKey)
           : session.ctxForDirectory(project.projectKey),
       };
@@ -832,12 +832,12 @@
   function clearMenuFilters() {
     pullRequests.view.hostFilterId = null;
     clearPrFilters(listView);
-    if (!splitList) selectCodebase(null);
+    if (!splitList) selectProject(null);
   }
 
   useScope("prs", { active: () => open });
   useKeybinding("prs.current-project", () => {
-    if (session.scopePageToCurrentProject()) pullRequests.view.codebaseId = null;
+    if (session.scopePageToCurrentProject()) pullRequests.view.projectId = null;
   }, { enabled: () => open });
   useKeybinding("prs.close", () => close(), {
     enabled: () => open && !panelOpen,
@@ -925,16 +925,16 @@
   <ListProjectFilter
     projects={pageScope.scopeOptions}
     activeKey={pageScope.pageKey ?? ""}
-    emptyLabel={pageScope.codebaseId ? "Codebase" : "No project"}
-    onSelect={selectProject}
-    onSelectAll={() => selectCodebase(null)}
+    emptyLabel={pageScope.projectId ? "Project" : "No project"}
+    onSelect={selectListProject}
+    onSelectAll={() => selectProject(null)}
     currentKey={session.currentProjectKey}
     onRemoveProject={workspace ? removeProject : undefined}
   />
 {/snippet}
 
 {#snippet savedViews()}
-  <PrSavedViews filters={capturePrView(listView, pullRequests.view.hostFilterId, pageScope.serverId && pageScope.projectPath ? { hostId: pageScope.serverId, projectPath: pageScope.projectPath } : null, pageScope.codebaseId)} onApply={(filters) => void applySavedView(filters)} />
+  <PrSavedViews filters={capturePrView(listView, pullRequests.view.hostFilterId, pageScope.serverId && pageScope.projectPath ? { hostId: pageScope.serverId, projectPath: pageScope.projectPath } : null, pageScope.projectId)} onApply={(filters) => void applySavedView(filters)} />
 {/snippet}
 
 {#snippet condensedCrumbs()}
@@ -980,9 +980,9 @@
         <div class="min-h-0 flex-1 overflow-hidden">
         <PrListStates
           allProjects={pageScope.allProjects}
-          isCodebase={!!pageScope.codebaseId}
-          codebaseUnavailable={pageScope.codebaseUnavailable}
-          hasScope={!!pageScope.projectPath || !!pageScope.codebaseId}
+          isProject={!!pageScope.projectId}
+          projectUnavailable={pageScope.projectUnavailable}
+          hasScope={!!pageScope.projectPath || !!pageScope.projectId}
           scopeError={shown?.error ?? null}
           scopeLabel={pageScope.projectLabel}
           serverId={pageScope.serverId}
@@ -991,7 +991,7 @@
           narrowed={search.hostQuery !== "" || fetchScope !== "open"}
           loading={activeLoading}
           onRetry={refreshList}
-          onShowAll={() => selectCodebase(null)}
+          onShowAll={() => selectProject(null)}
         >
         {#if groups.length === 0 && !hostAnswered}
           <PrListLoading />
@@ -1093,7 +1093,7 @@
     {/if}
     {#if mergePr}
       {@const merging = mergePr}
-      <PrActionConfirm
+      <ActionConfirm
         bind:open={mergeConfirmOpen}
         {...prMergeConfirmation(merging)}
         onConfirm={() => void runRowAction(merging, "merge")}

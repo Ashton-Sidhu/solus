@@ -26,12 +26,13 @@ import { apiScope, requireResource, requireScope } from '../workspace/context'
 import { pageOf, readCursor, seekClause } from '../workspace/page'
 import { workspaceResourceVisibility } from '../tasks/resource-visibility'
 import { readSessionIssues } from '../tasks/task-sessions'
-import { getSessionRecord, readSessionListPage, readSessionMetadataPage, sessionRecordsIndexing, upsertSessionRecord, type SessionPageReader } from './session-records'
+import { getSessionRecord, moveSessionToOrganization, readSessionListPage, readSessionMetadataPage, sessionRecordsIndexing, upsertSessionRecord, type SessionPageReader } from './session-records'
 import { earlierSessionProviders } from './session-lineage'
 import { readApiTranscript } from './api-transcript'
-import { readerMirrorScope } from './mirror-scope'
+import { personMirrorScope, personOfMirrorScope, readerMirrorScope } from './mirror-scope'
 import { readTurnDiff } from './turn-diffs'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
+import { movePersonalSession } from './session-move'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
 import { onSessionPullRequestsChanged, readSessionPullRequests, readSessionPullRequestStates } from './session-pull-requests'
 import { asyncQuestionStore } from './async-questions'
@@ -77,13 +78,15 @@ function withinNameLimit(text: string | null): string | null {
 export class SessionApiOperations {
   constructor(private readonly shares: ShareManager) {}
 
-  private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false, includeDismissals = false): Promise<WorkspaceSession[]> {
+  private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false, includeDismissals = false, scope: RecordScope = apiScope(context)): Promise<WorkspaceSession[]> {
+    const isPersonal = !isAnyOrganization(scope) && personOfMirrorScope(scope) !== null
+    const cloudScopeOf = (record: SessionRecord) => isPersonal ? record.organizationId : `organization:${record.organizationId}`
     const sessionIds = records.map(session => session.sessionId)
-    const cloudScopes = [...new Set(records.map(record => `organization:${record.organizationId}`))]
+    const cloudScopes = [...new Set(records.map(cloudScopeOf))]
     const [executions, links, issues, access, repositoryRows] = await Promise.all([
-      readSessionExecutions(apiScope(context), sessionIds),
-      readSessionPullRequestStates(apiScope(context), sessionIds, includeDismissals),
-      readSessionIssues(apiScope(context), sessionIds),
+      readSessionExecutions(scope, sessionIds),
+      readSessionPullRequestStates(scope, sessionIds, includeDismissals),
+      readSessionIssues(scope, sessionIds),
       this.shares.accessOf(context.principal, 'session', sessionIds),
       records.length
         ? getDatabase().all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope IN (${sql.join(cloudScopes.map(scope => sql`${scope}`), sql`, `)}) AND session_id IN (${sql.join(records.map(record => sql`${record.sessionId}`), sql`, `)})`)
@@ -94,10 +97,10 @@ export class SessionApiOperations {
     const repositoryByKey = new Map(repositoryRows.map(row => [`${row.cloud_scope}\0${row.session_id}`, row]))
     return records.map(session => {
       const pullRequests = links.get(session.sessionId)
-      const repository = repositoryByKey.get(`organization:${session.organizationId}\0${session.sessionId}`)
+      const repository = repositoryByKey.get(`${cloudScopeOf(session)}\0${session.sessionId}`)
       const item: WorkspaceSession = {
-        id: session.sessionId, home: context.home, organizationId: session.organizationId === 'local' ? null : session.organizationId,
-        ownerKey: keyForReader(session.ownerKey, isOwnerReading), role: access.get(session.sessionId)?.role ?? 'none', version: String(session.lastActivityAt),
+        id: session.sessionId, home: context.home, organizationId: isPersonal || session.organizationId === 'local' ? null : session.organizationId,
+        ownerKey: keyForReader(session.ownerKey, isOwnerReading), role: isPersonal ? 'owner' : access.get(session.sessionId)?.role ?? 'none', version: String(session.lastActivityAt),
         createdAt: new Date(session.createdAt).toISOString(), updatedAt: new Date(session.lastActivityAt).toISOString(),
         provider: session.provider, title: withinNameLimit(session.title), customTitle: withinNameLimit(session.customTitle),
         projectPath: session.projectPath, projectRemote: session.projectRemote, runnerHostId: session.runnerHostId,
@@ -107,7 +110,7 @@ export class SessionApiOperations {
         publication: session.publication, size: session.size,
         cwd: session.cwd, slug: withinNameLimit(session.slug), isWorktree: session.isWorktree, branch: session.branch, projectRoot: session.projectRoot, delegation: session.delegation,
         place: session.place, startedBy: session.startedBy,
-        codebaseId: session.codebaseId, attachedFolders: session.attachedFolders,
+        codebaseId: session.projectId, attachedFolders: session.attachedFolders,
         state: session.state ?? null,
         view: session.view ?? null,
         listed: session.listed ?? true,
@@ -216,6 +219,22 @@ export class SessionApiOperations {
       workspaceResourceVisibility(context.principal, 'session', { id: sql`session_records.session_id`, organization: sql`session_records.organization_id`, owner: sql`session_records.created_by` })]
   }
 
+  private personalScope(context: WorkspaceRequestContext): string {
+    if (!isApiMode()) throw new SolusApiError(400, 'INVALID_REQUEST', 'Only Solus Cloud keeps copies of personal sessions.')
+    if (context.principal.kind !== 'org-member' || context.delegation || context.actingAgent) throw new SolusApiError(403, 'FORBIDDEN', 'A person is required.')
+    return personMirrorScope(context.principal.userId)
+  }
+
+  async move(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSession> {
+    requireScope(context, 'sessions:write')
+    this.personalScope(context)
+    if (context.home.kind !== 'organization' || context.principal.kind !== 'org-member') throw new SolusApiError(403, 'FORBIDDEN', 'A session moves into an organization.')
+    const outcome = await movePersonalSession({ sessionId, accountId: context.principal.userId, organizationId: context.home.organizationId })
+    if (outcome === 'no-copy') throw new SolusApiError(409, 'CONFLICT', 'Solus Cloud has no complete copy of this session yet.')
+    if (outcome === 'running') throw new SolusApiError(409, 'CONFLICT', 'This session is running on another machine. Stop it there, then move it.')
+    return this.get(context, sessionId)
+  }
+
   async admit(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission> {
     input = workspaceSessionAdmissionRequestSchema.parse(input)
     requireScope(context, 'sessions:admit')
@@ -224,6 +243,7 @@ export class SessionApiOperations {
       throw new SolusApiError(403, 'FORBIDDEN', 'Only a host acting for a person admits a session.')
     }
     try {
+      await moveSessionToOrganization(input.sessionId, personMirrorScope(context.principal.userId), context.home.organizationId)
       const admission = await admitSession({ organizationId: context.home.organizationId, admissionId: input.sessionId, hostId: delegation.hostId, ownerKey: context.principal.userId })
       if (input.record) await this.writeAdmittedRecord(admission, input.record)
       return { sessionId: admission.admissionId, organizationId: admission.organizationId, ownerKey: admission.ownerKey, hostId: admission.hostId, admittedAt: new Date(admission.createdAt).toISOString() }
@@ -253,7 +273,8 @@ export class SessionApiOperations {
     requireScope(context, 'sessions:read')
     const byActivity = query.order === 'activity'
     const time = byActivity ? 'last_activity_at' : 'created_at'
-    const filters = [...this.visible(context),
+    const scope = query.home === 'person' ? this.personalScope(context) : apiScope(context)
+    const filters = [...(query.home === 'person' ? [scopeClause(scope, sql`session_records.organization_id`)] : this.visible(context)),
       seekClause(sql`session_records.${sql.identifier(time)}`, sql`session_records.session_id`, readCursor(query.cursor))]
     if (query.repositoryKey) filters.push(sql`project_remote = ${query.repositoryKey}`)
     if (query.projectPath !== undefined) {
@@ -267,13 +288,14 @@ export class SessionApiOperations {
     if (query.provider) filters.push(sql`provider = ${query.provider}`)
     if (query.sessionIds) filters.push(sql`session_records.session_id IN (${sql.join(query.sessionIds.split(',').map(id => sql`${id}`), sql`, `)})`)
     const reader = this.reader(context)
-    filters.push(query.parentSessionId ? sql`session_records.parent_session_id = ${query.parentSessionId}` : sql`session_records.parent_session_id IS NULL`)
+    if (query.parentSessionId) filters.push(sql`session_records.parent_session_id = ${query.parentSessionId}`)
+    else if (query.home !== 'person' || !query.sessionIds) filters.push(sql`session_records.parent_session_id IS NULL`)
     if (query.scope === 'pinned') filters.push(sql`reader_view.pinned_at IS NOT NULL AND reader_view.archived_at IS NULL`)
     const where = sql.join(filters, sql` AND `)
     const records = query.scope === 'list' && !query.parentSessionId
       ? await readSessionListPage(where, query.limit + 1, time, reader)
       : await readSessionMetadataPage(where, query.limit + 1, time, reader)
-    const page = pageOf(await this.records(context, records, query.includeProviderHistory === 'true', query.includePullRequestDismissals === 'true'), query.limit,
+    const page = pageOf(await this.records(context, records, query.includeProviderHistory === 'true', query.includePullRequestDismissals === 'true', scope), query.limit,
       item => ({ time: Date.parse(byActivity ? item.updatedAt : item.createdAt), id: item.id }))
     return { ...page, indexing: sessionRecordsIndexing() }
   }

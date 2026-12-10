@@ -66,7 +66,7 @@
         />
       {/snippet}
       {#snippet actions()}
-        <div class="flex items-center opacity-0 transition-opacity group-focus-within/editor-field:opacity-100 group-hover/editor-field:opacity-100 pointer-coarse:opacity-100">
+        <div class="flex items-center">
           <Button
             variant="ghost"
             size="icon-xs"

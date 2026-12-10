@@ -4,7 +4,7 @@ import type { ResourceRole, ShareSummary } from '@solus/contracts/sharing'
 import type { SessionRecordStatus } from '@solus/contracts/types'
 import type { WorkReviewerSummary, WorkReviewState, WorkReviewStateEntry } from '@solus/contracts/work-review'
 import { projectKeyLabel } from '@solus/client-core/project-identity'
-import { codebaseOnClient } from '../../../contexts/codebases/codebase-rules'
+import { projectOnClient } from '../../../contexts/projects/project-rules'
 
 export type WorkspaceItemType = 'doc' | 'artifact'
 
@@ -176,7 +176,7 @@ export function buildSharedSessionItems(sessions: ListedSession[]): WorkspaceSes
       serverId: listed.serverId,
       sessionId: listed.sessionId,
       title: listed.title || 'Untitled session',
-      projectLabel: (listed.codebaseId ? codebaseOnClient(listed.codebaseId)?.name : undefined) ?? lastSegment(listed.projectPath),
+      projectLabel: (listed.projectId ? projectOnClient(listed.projectId)?.name : undefined) ?? lastSegment(listed.projectPath),
       branch: listed.branch,
       status: listed.status,
       role: listed.role,

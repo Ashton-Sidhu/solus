@@ -35,6 +35,7 @@ export function registerCapabilityHandlers(
       skillsInstall: server.hasHandler('skillsInstall'),
       skillsSearch: server.hasHandler('skillsSearch'),
       skillsFromSource: server.hasHandler('skillsFromSource'),
+      skillsPreview: server.hasHandler('skillsPreview') && server.hasHandler('skillsPopular') && server.hasHandler('skillsRead'),
       skillsManage: server.hasHandler('skillsList') && server.hasHandler('skillsRemove'),
       checkoutStatus: server.hasHandler('gitRepositoryStatus'),
       voiceModel: server.hasHandler('voiceModelStatus'),

@@ -3,7 +3,7 @@ import { DEFAULT_CLOUD_ORIGIN } from '@solus/contracts/cloud-address'
 import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteSet } from 'svelte/reactivity'
-import { accountStore, projectsStore, serversStore } from '../../contexts'
+import { accountStore, foldersStore, serversStore } from '../../contexts'
 import type { WorkspaceContext } from '../../contexts/workspace/workspace.context.svelte'
 import { SETUP_PROVIDERS } from '../servers/lib/host-onboarding'
 import { hostSetupStore, type HostSetupSession } from '../servers/host-setup.store.svelte'
@@ -459,7 +459,7 @@ class OnboardingStore {
     const known = new Set((agentHistoryStore.projects ?? []).filter((project) => project.isProject).map((project) => project.path))
     const api = serverConnections.apiFor(serverId)
     for (const path of this.checkedProjects) {
-      if (!known.has(path)) projectsStore.addProject(serverId, api, path)
+      if (!known.has(path)) foldersStore.addProject(serverId, api, path)
     }
   }
 

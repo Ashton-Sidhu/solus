@@ -722,7 +722,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           workingDirectory: request.cwd,
           delegationInstructions: request.delegationInstructions,
           hasDefaultWorkerModel: request.hasDefaultWorkerModel,
-          codebase: request.codebase,
+          project: request.project,
           projectInstructions: request.projectInstructions,
         }, tools, request.integrationInstructions),
       ].filter(Boolean).join('\n\n')

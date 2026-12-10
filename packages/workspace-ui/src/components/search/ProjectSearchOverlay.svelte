@@ -6,8 +6,8 @@
     ProjectContentMatch,
     ProjectContentSearchRequest,
   } from "@solus/contracts/types";
-  import { codebasesStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
-  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { projectsStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { projectIdOf } from "../../contexts/workspace/run-location";
   import { otherSearchFoldersOfRun, searchFolders, searchScopeName } from "../../lib/search-folders";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { cn } from "../../lib/utils";
@@ -64,13 +64,13 @@
   const targetSession = $derived(session.sessionFor(targetTabId));
   const environment = $derived(environmentStore.environmentFor(targetSession?.run));
   const searchRootsKey = $derived(
-    searchFolders(environment.cwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
+    searchFolders(environment.cwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, projectsStore)).join("\0"),
   );
   const scopeName = $derived(
     searchScopeName(
       environment.isolated ? environment.name : (environment.cwd ? hostPathBaseName(environment.cwd) : "project"),
       searchRootsKey ? searchRootsKey.split("\0").length : 0,
-      codebasesStore.codebaseOf(codebaseOf(targetSession?.run) ?? "")?.name,
+      projectsStore.projectOf(projectIdOf(targetSession?.run) ?? "")?.name,
     ),
   );
   const theme = $derived(lineHighlighter.themeFor(isDark));

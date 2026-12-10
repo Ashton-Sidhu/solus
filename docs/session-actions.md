@@ -68,7 +68,7 @@ a project, or check the folder after you restore it.
 
 The session keeps its address, conversation, links, and schedules. Files stay
 in their current folders. Worktree files also stay in place. When the session
-moves, it leaves its previous codebase and folder grants. The next turn starts
+moves, it leaves its previous project and folder grants. The next turn starts
 a fresh thread with the same agent and carries prior conversation context.
 A divider in the conversation shows where the session moved, with the name of
 the new project. An agent that moves a chat into a project shows the same

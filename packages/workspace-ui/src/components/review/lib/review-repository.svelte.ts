@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import type { GitIdentity } from '@solus/contracts/git-types'
 import { sameHostPath } from '@solus/contracts/host-path'
 import type { DiffScope } from '@solus/contracts/types'

@@ -101,9 +101,11 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
 export interface ProjectListInput extends ProjectFolderInput {
   shared: readonly SidebarSession[]
   pinned: readonly PinnedEntry[]
+  cloud: readonly SidebarSession[]
   snoozed: readonly SidebarSession[]
   completed: readonly SidebarSession[]
   isSharedOpen: boolean
+  isCloudOpen: boolean
   isSnoozedOpen: boolean
   isCompletedOpen: boolean
 }
@@ -120,6 +122,7 @@ export function buildProjectListItems(input: ProjectListInput): SidebarListItem[
   }
   items.push(
     ...sectionItems('shared', input.shared, input.isSharedOpen, input.shelfRevealRowId),
+    ...sectionItems('cloud', input.cloud, input.isCloudOpen, input.shelfRevealRowId),
     ...sectionItems('snoozed', input.snoozed, input.isSnoozedOpen, input.shelfRevealRowId),
     ...sectionItems('completed', input.completed, input.isCompletedOpen, input.shelfRevealRowId),
   )

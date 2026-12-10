@@ -1,5 +1,5 @@
-import { fitsWorktreeDefault } from "@solus/client-core/codebases";
-import type { Codebase, CodebaseMember, SessionFolder } from "@solus/contracts/codebases";
+import { fitsWorktreeDefault } from "@solus/client-core/projects";
+import type { Project, ProjectMemberFolder, SessionFolder } from "@solus/contracts/projects";
 import type { DiffRequest, TurnSnapshot } from "@solus/contracts/git-types";
 import {
   hostPathFrom,
@@ -21,30 +21,30 @@ import { m, type MessageResolver } from "../i18n/messages";
 import { reviewTurnDiffText } from "../state/reviewTurnDiffs";
 
 
-type CodebaseName = Pick<Codebase, "id" | "name">;
+type ProjectName = Pick<Project, "id" | "name">;
 
-export interface DraftCodebase {
-  readonly options: readonly CodebaseName[];
-  readonly codebaseId: string | null;
+export interface DraftProject {
+  readonly options: readonly ProjectName[];
+  readonly solusProjectId: string | null;
   readonly automatic: string | null;
   readonly needsChoice: boolean;
 }
 
-export function draftCodebase(input: {
-  readonly codebases: readonly CodebaseName[];
+export function draftProject(input: {
+  readonly projects: readonly ProjectName[];
   readonly isPicked: boolean;
-  readonly codebaseId: string | null;
-}): DraftCodebase {
-  const { codebases } = input;
-  const automatic = codebases.length === 1 ? codebases[0]!.id : null;
+  readonly solusProjectId: string | null;
+}): DraftProject {
+  const { projects } = input;
+  const automatic = projects.length === 1 ? projects[0]!.id : null;
   const isValidPick =
     input.isPicked &&
-    (input.codebaseId === null || codebases.some((codebase) => codebase.id === input.codebaseId));
+    (input.solusProjectId === null || projects.some((project) => project.id === input.solusProjectId));
   return {
-    options: codebases,
-    codebaseId: isValidPick ? input.codebaseId : automatic,
+    options: projects,
+    solusProjectId: isValidPick ? input.solusProjectId : automatic,
     automatic,
-    needsChoice: codebases.length > 1 && !isValidPick,
+    needsChoice: projects.length > 1 && !isValidPick,
   };
 }
 
@@ -58,7 +58,7 @@ export interface WorktreeRepositoryOptions {
 }
 
 export function worktreeRepositoryOptions(
-  members: readonly CodebaseMember[],
+  members: readonly ProjectMemberFolder[],
   workingDirectory: string,
 ): WorktreeRepositoryOptions | null {
   const working = members.find(
@@ -222,13 +222,13 @@ export function sessionRepositorySections(input: {
 }
 
 export function addableWorktreeRepositories(
-  candidates: readonly CodebaseMember[],
+  candidates: readonly ProjectMemberFolder[],
 ): PinnedThreadRepository[] {
   return candidates.map((member) => ({ repositoryPath: member.path, name: member.name }));
 }
 
 export function pinnableRepositories(input: {
-  readonly members: readonly Pick<CodebaseMember, "path" | "name" | "state">[];
+  readonly members: readonly Pick<ProjectMemberFolder, "path" | "name" | "state">[];
   readonly sections: SessionRepositorySections;
   readonly threadCwd: string | null;
 }): PinnedThreadRepository[] {

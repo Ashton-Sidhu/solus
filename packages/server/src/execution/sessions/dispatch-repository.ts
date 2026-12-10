@@ -1,4 +1,4 @@
-import type { DispatchCodebaseMember, DispatchRepository } from '@solus/contracts/types'
+import type { DispatchMemberFolder, DispatchRepository } from '@solus/contracts/types'
 import type { Principal } from '../../admission/principal'
 
 export interface RepositoryRun {
@@ -6,8 +6,8 @@ export interface RepositoryRun {
   deviceId?: string
 }
 
-export interface CodebaseCopyRun {
-  members: DispatchCodebaseMember[]
+export interface ProjectCopyRun {
+  members: DispatchMemberFolder[]
   deviceId?: string
 }
 

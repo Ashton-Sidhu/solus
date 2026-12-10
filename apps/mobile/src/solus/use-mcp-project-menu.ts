@@ -60,14 +60,14 @@ interface Answers {
 
 export function useMcpProjectMenu(
   hostId: string,
-  codebaseId: string | null | undefined,
+  solusProjectId: string | null | undefined,
   projectRoot: string | null,
   enabled = true,
 ): AppBarMenu | null {
   const environmentId = EnvironmentId.make(hostId);
   const connected = useListened(solus.connections.changes, () => solus.connections.state(hostId)?.readiness === "ready");
   const mayUse = useListened(solus.connections.changes, () => solus.connections.may(hostId, "host.use"));
-  const place = mcpThreadPlace(codebaseId, projectRoot);
+  const place = mcpThreadPlace(solusProjectId, projectRoot);
   const read = useHostQueryRead(
     environmentId,
     mcpPlaceServers({ environmentId, input: place ?? { projectPath: "~" } }),

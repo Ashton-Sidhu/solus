@@ -158,7 +158,7 @@
 
   function close(index: number) {
     closePagesOf(pane.surfaces.slice(index, index + 1));
-    router.closeSurface(index);
+    session.closeSurface(index);
     requestInputFocus();
   }
 

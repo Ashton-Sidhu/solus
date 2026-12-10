@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { LINK_CODE_ENV, hostPublicJwkSchema, type HostRegistrationRequest, type MachineKind } from '@solus/contracts/uplink'
 import { ORGANIZATION_ID } from './personas'
-import { LAB_BUILD_ENTRY } from './build'
+import { LAB_BUILD_ENTRY, LAB_REGISTER_ENTRY } from './build'
 import type { LabIssuer } from './issuer'
 
 
@@ -179,7 +179,7 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   if (options.accountRegistration) {
     const input = JSON.stringify(options.accountRegistration)
     await new Promise<void>((done, reject) => {
-      const child = execFile('bun', [join(import.meta.dirname, 'register-desktop-identity.ts')], { cwd: dataDir, env }, (err) => err ? reject(err) : done())
+      const child = execFile(process.execPath.endsWith('bun') ? 'node' : process.execPath, [LAB_REGISTER_ENTRY], { cwd: dataDir, env }, (err) => err ? reject(err) : done())
       child.stdin?.on('error', reject)
       child.stdin?.end(input)
     })

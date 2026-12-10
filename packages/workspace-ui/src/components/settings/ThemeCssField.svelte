@@ -46,7 +46,6 @@
     bind:this={editor}
     label="Custom CSS"
     language="css"
-    fileName="theme.css"
     value={draft}
     onChange={edit}
     maxLength={THEME_CSS_MAX_LENGTH}

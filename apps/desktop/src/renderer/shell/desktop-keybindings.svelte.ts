@@ -1,6 +1,5 @@
 import { activeSessionShareTarget, sharesStore } from "@solus/workspace-ui/contexts";
 import { checkAllUpdates } from "@solus/workspace-ui/contexts/updates/check-all-updates";
-import type { ProjectRef } from "@solus/workspace-ui/contexts/projects/project-catalog";
 
 import { hosts, serversStore } from "@solus/workspace-ui/contexts";
 import { fleetPaletteCommands } from "@solus/workspace-ui/components/fleet/fleet-commands";
@@ -27,11 +26,12 @@ import {
 
 import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 type DesktopAppCore = ReturnType<typeof createAppCore>;
+import type { OpenProjectRequest } from "@solus/workspace-ui/components/servers/lib/open-project-flow";
 import type { DesktopDialogs } from "./desktop-dialogs.svelte";
 import { runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
 import { openWorkspaceTerminal, workspaceOpenState } from "@solus/workspace-ui/lib/workspace-open";
 interface DesktopKeyboardActions {
-  startOpenProject(options?: { sourceId?: string }): void;
+  startOpenProject(request?: OpenProjectRequest): void;
   openCommandPalette(initialPage?: { id: string; title: string }): void;
   handleScreenshot(tabId?: string): Promise<void>;
   handleAttachFile(tabId?: string): Promise<void>;
@@ -73,38 +73,10 @@ export function installDesktopKeybindings(
     ),
   );
   useKeybinding("global.open-host-project", () => {
-    const pageServerId =
-      session.projectPageScope.kind === "project"
-        ? session.projectPageScope.checkout?.serverId
-        : serversStore.activeServerId ?? undefined;
-    if (session.hasProjectPageOpen) {
-      window.dispatchEvent(
-        new CustomEvent("solus:open-directory-picker", {
-          detail: {
-            intent: "add-project",
-            serverId: pageServerId,
-            onProjectAdded: (project: ProjectRef) => {
-              session.scopeOpenProjectPage(project);
-            },
-          },
-        }),
-      );
-      return;
-    }
-    window.dispatchEvent(
-      new CustomEvent("solus:open-directory-picker", {
-        detail: {
-          requesterId: session.focusedSourceId ?? undefined,
-          serverId:
-            runHost(session.runFor(session.focusedSourceId ?? "")) ??
-            serversStore.activeServerId ??
-            undefined,
-        },
-      }),
-    );
+    startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "local" });
   });
   useKeybinding("global.select-project", () => {
-    startOpenProject({ sourceId: session.focusedSourceId ?? undefined });
+    startOpenProject({ tabId: session.focusedSourceId ?? undefined });
   });
   useKeybinding("global.new-session", () => {
     session.drafts.openSessionDraft({ freshTask: true, via: "keybinding" });

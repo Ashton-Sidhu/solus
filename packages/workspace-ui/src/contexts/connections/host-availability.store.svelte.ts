@@ -10,11 +10,21 @@ import { connectionsStore } from './connections.store.svelte'
 class HostAvailabilityStore {
   changing = $state<{ serverId: string; availability: HostAvailability } | null>(null)
   error = $state<{ serverId: string; message: string } | null>(null)
+  sharingServerId = $state<string | null>(null)
+  sharingError = $state<{ serverId: string; message: string } | null>(null)
   readonly #subscribeCatalog = createSubscriber((update) => hostCatalog.onChange(update))
 
   get foundHosts(): readonly FoundHost[] {
     this.#subscribeCatalog()
     return hostCatalog.foundHosts()
+  }
+
+  foundHost(hostId: string): FoundHost | null {
+    return this.foundHosts.find((found) => found.hostId === hostId) ?? null
+  }
+
+  checkFoundHosts(): Promise<void> {
+    return hostCatalog.refreshDirectory()
   }
 
   availabilityOf(serverId: string): HostAvailability | null {
@@ -32,6 +42,26 @@ class HostAvailabilityStore {
 
   errorFor(serverId: string): string | null {
     return this.error?.serverId === serverId ? this.error.message : null
+  }
+
+  sharingErrorFor(serverId: string): string | null {
+    return this.sharingError?.serverId === serverId ? this.sharingError.message : null
+  }
+
+  async shareAddress(serverId: string, shared: boolean): Promise<boolean> {
+    if (this.sharingServerId) return false
+    this.sharingServerId = serverId
+    this.sharingError = null
+    try {
+      const sharing = await serverConnections.apiFor(serverId).hostAddressSharingSet({ shared })
+      serverConnections.connectionFor(serverId)?.facts.set('addressSharing', sharing)
+      return true
+    } catch (error) {
+      this.sharingError = { serverId, message: error instanceof Error ? error.message : String(error) }
+      return false
+    } finally {
+      this.sharingServerId = null
+    }
   }
 
   async change(serverId: string, next: HostAvailability): Promise<void> {

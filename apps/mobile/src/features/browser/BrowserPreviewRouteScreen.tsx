@@ -24,7 +24,7 @@ import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
   browserPageTitle,
   browserPageUrl,
-  followBrowserPopup,
+  followOpenedPage,
   latestBrowserPage,
 } from "../../solus/browser/browserPages";
 import {
@@ -121,7 +121,7 @@ function BrowserPreviewScreen({
   const knownPageIds = useRef<ReadonlySet<string>>(new Set());
   const shownPage = useRef(tab);
   useEffect(() => {
-    const next = followBrowserPopup(tabs, knownPageIds.current, shownPage.current);
+    const next = followOpenedPage(tabs, knownPageIds.current, shownPage.current);
     knownPageIds.current = new Set(tabs.map((page) => page.browserPageId));
     if (next) selectTab(next);
   }, [tabs]);

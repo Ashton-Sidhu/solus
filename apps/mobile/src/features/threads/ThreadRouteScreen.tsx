@@ -362,7 +362,7 @@ function ThreadContent({
                     {height < SHORT_DRAFT_VIEWPORT_HEIGHT ? (
                       <DraftContextControls
                         projectLabel={draft.scratch ? gt("No project") : draft.title}
-                        codebaseBadge={draft.codebaseBadge}
+                        projectBadge={draft.projectBadge}
                         onChooseProject={draft.chooseProject}
                         connectionState={draft.connectionState}
                         label={draft.environmentLabel}
@@ -432,7 +432,7 @@ const ProjectThreadHeader = memo(function ProjectThreadHeader(
   },
 ) {
   const gitControls = useCheckoutGitControls(props.controller, props.cwd, props.draft, props.chromeReady);
-  const mcpMenu = useMcpProjectMenu(props.hostId, props.codebaseId, props.projectRoot, props.chromeReady);
+  const mcpMenu = useMcpProjectMenu(props.hostId, props.solusProjectId, props.projectRoot, props.chromeReady);
   return (
     <ThreadHeader
       {...props}

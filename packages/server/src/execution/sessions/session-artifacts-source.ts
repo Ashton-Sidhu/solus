@@ -78,7 +78,7 @@ export async function fetchSessionArtifacts(
     await copy.setHead(head)
     const local = localRepositoryPath && existsSync(localRepositoryPath) ? new SessionRepository(localRepositoryPath, signal) : null
     await fetchCodeBundles(getCodeUrl, new SessionRepository(repositoryPath, signal), local, head, request, fetchImpl)
-    return { state: 'ready', repositoryPath, head, source: 'cloud' }
+    return { state: 'ready', repositoryPath, head, source: 'cloud', isPrivate: access.isPrivate }
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof SessionSyncError) throw error

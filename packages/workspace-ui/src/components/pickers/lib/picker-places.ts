@@ -8,6 +8,8 @@ import {
 
 export type PlaceIcon = 'projects' | 'home' | 'root' | 'desktop' | 'documents' | 'downloads' | 'folder' | 'member'
 
+export type GitSection = 'github' | 'url'
+
 export interface Place {
   label: string
   path: string

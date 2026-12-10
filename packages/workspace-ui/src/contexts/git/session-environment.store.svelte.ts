@@ -1,6 +1,6 @@
 import { CheckoutStore } from './checkout.store.svelte'
 import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import { sameHostPath } from '@solus/contracts/host-path'
 import { createAppContext } from '../app/create-app-context'
 import { parseBranchRefs, gitCheckoutFromState, sameGitCheckout, type GitCheckout, type GitProjectRefs, type GitState, type GitStateOptions, type IpcContext, type Place, type RunConfig, type RunLocation, type Session, type WorktreeEntry } from '@solus/contracts/types'

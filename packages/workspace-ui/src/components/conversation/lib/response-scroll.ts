@@ -62,6 +62,7 @@ export function createEndFollow(element: HTMLElement, startAtEnd: boolean) {
   let settleTimer: ReturnType<typeof setTimeout> | undefined
   let heldUntil = 0
   let readerScrollUntil = 0
+  let lastScrollTop = element.scrollTop
   let isFollowQueued = false
   const settle = () => {
     moving = false
@@ -74,7 +75,15 @@ export function createEndFollow(element: HTMLElement, startAtEnd: boolean) {
     settle()
   }
   const readerScrolled = () => { readerScrollUntil = performance.now() + READER_SCROLL_IDLE_MS }
-  const scrolled = () => { if (performance.now() < readerScrollUntil) readerScrolled() }
+  const distanceFromEnd = () => element.scrollHeight - element.scrollTop - element.clientHeight
+  const scrolled = () => {
+    const movedUp = element.scrollTop < lastScrollTop
+    lastScrollTop = element.scrollTop
+    if (performance.now() < readerScrollUntil) return readerScrolled()
+    if (!atEnd || !movedUp || distanceFromEnd() < 1) return
+    cancel()
+    readerScrolled()
+  }
   const go = (smooth: boolean) => {
     const animate = smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (settleTimer) clearTimeout(settleTimer)
@@ -102,8 +111,9 @@ export function createEndFollow(element: HTMLElement, startAtEnd: boolean) {
   return {
     get atEnd() { return atEnd },
     get moving() { return moving },
+    get isReaderScrolling() { return performance.now() < readerScrollUntil },
     measure() {
-      if (!moving) atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < AT_END_PX
+      if (!moving) atEnd = distanceFromEnd() < AT_END_PX
     },
     follow(smooth: boolean) {
       if (isGlideAfterPaintPending || !atEnd || performance.now() < heldUntil || performance.now() < readerScrollUntil) return

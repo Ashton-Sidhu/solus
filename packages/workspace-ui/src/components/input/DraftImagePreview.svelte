@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ArrowUpRight, ChevronLeft, ChevronRight, Eraser, Pencil, Type, Undo2, X } from "@lucide/svelte";
+  import { ArrowUpRight, Eraser, Pencil, Type, Undo2 } from "@lucide/svelte";
+  import MediaViewerBar from "../media/MediaViewerBar.svelte";
   import { Button } from "../ui/button";
   import { Toggle } from "../ui/toggle";
   import { DraftImageDrawing, LABEL_SIZE, labelBox, labelInputPlacement, drawingCanvasSize, type DrawingTool } from "./lib/draft-image-drawing";
@@ -79,7 +80,7 @@
     hasMarks = drawing?.hasMarks ?? false;
     marksCanvas?.focus();
   }
-  const canNavigate = $derived(!!onNavigate && (position?.count ?? 0) > 1 && !isSaving && !(editing && (hasMarks || labelDraft)));
+  const canNavigate = $derived(!!onNavigate && (position?.count ?? 0) > 1);
 
   function close() {
     if (isSaving) return;
@@ -100,8 +101,7 @@
   }
 
   function navigate(direction: -1 | 1) {
-    if (!canNavigate || drawing?.isDrawing) return;
-    if (editing) exitEdit();
+    if (!canNavigate) return;
     dimensions = null;
     onNavigate?.(direction);
   }
@@ -135,6 +135,10 @@
     } finally {
       isSaving = false;
     }
+  }
+
+  function closeFromBackdrop(event: MouseEvent) {
+    if (!editing && event.target instanceof Element && !event.target.closest("[data-viewer-part]")) close();
   }
 
   function handlePreviewKeys(event: KeyboardEvent) {
@@ -182,95 +186,23 @@
   }}
   aria-label={label}
   data-solus-ui
-  class="@container m-0 size-full max-h-none max-w-none items-center justify-center overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
+  class="no-drag @container m-0 size-full max-h-none max-w-none flex-col overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   oncancel={(event) => {
     event.preventDefault();
     if (labelDraft) finishLabel(false);
     else close();
   }}
-  onclick={(event) => { if (event.target === event.currentTarget && !editing) close(); }}
+  onclick={closeFromBackdrop}
   onkeydown={handleKeys}
 >
-  <button
-    type="button"
-    aria-label="Close image preview"
-    title="Close (Esc)"
-    class="absolute top-3 right-3 z-20 grid size-10 place-items-center rounded-lg border border-white/15 bg-black/60 text-white hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"
-    disabled={isSaving}
-    {@attach (element) => element.focus()}
-    onclick={close}
-  ><X size={20} /></button>
-
-  {#if position && position.count > 1}
-    <button
-      type="button"
-      aria-label="Previous image"
-      title="Previous image (Left arrow)"
-      class="absolute top-1/2 left-3 z-10 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-30"
-      disabled={!canNavigate}
-      onclick={() => navigate(-1)}
-    ><ChevronLeft size={22} /></button>
-    <button
-      type="button"
-      aria-label="Next image"
-      title="Next image (Right arrow)"
-      class="absolute top-1/2 right-3 z-10 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-30"
-      disabled={!canNavigate}
-      onclick={() => navigate(1)}
-    ><ChevronRight size={22} /></button>
-  {/if}
-
-  <div class="relative flex min-w-0 flex-col items-center">
-    {#if editing}
-      <div class="z-10 mb-2 flex w-max max-w-[calc(100cqw-7rem)] flex-col items-center gap-1 @min-[48rem]:absolute @min-[48rem]:bottom-full @min-[48rem]:left-1/2 @min-[48rem]:max-w-[calc(100cqw-2rem)] @min-[48rem]:-translate-x-1/2 rounded-lg border border-border bg-popover p-1 text-workspace-chrome font-medium text-popover-foreground shadow-lg">
-        <div class="flex flex-wrap items-center justify-center gap-1">
-          <div role="group" aria-label="Drawing tool" class="flex items-center gap-0.5">
-            {#each tools as option (option.value)}
-              <Toggle size="sm" class="text-[length:inherit]" aria-label={`${option.name} (${option.shortcut})`}
-                title={`${option.name} (${option.shortcut})`} disabled={isSaving}
-                bind:pressed={() => tool === option.value, (pressed) => { if (pressed) selectTool(option.value); }}>
-                <option.icon /><span class="@max-[40rem]:sr-only">{option.name}</span>
-              </Toggle>
-            {/each}
-          </div>
-          <div role="radiogroup" aria-label="Mark color" class="flex items-center px-1">
-            {#each colors as swatch (swatch.value)}
-              <button type="button" role="radio" aria-label={swatch.label} title={swatch.label}
-                aria-checked={tool !== "erase" && color === swatch.value} disabled={isSaving}
-                class="grid size-7 place-items-center rounded-md hover:bg-muted aria-checked:bg-muted disabled:opacity-50"
-                onclick={() => { color = swatch.value; selectTool(paintTool); }}>
-                <span class="size-4 rounded-full ring-1 ring-foreground/20 ring-inset" style:background={swatch.value === "theme" ? "var(--primary)" : swatch.value}></span>
-              </button>
-            {/each}
-          </div>
-          <Button variant="ghost" size="sm" class="text-[length:inherit]" aria-label="Undo" title="Undo (⌘Z)"
-            disabled={!hasMarks || isSaving} onclick={undo}><Undo2 /><span class="@max-[40rem]:sr-only">Undo</span></Button>
-          <Button variant="ghost" size="sm" class="text-[length:inherit]" title="Leave drawing without saving"
-            disabled={isSaving} onclick={() => void exitEdit()}>Cancel</Button>
-          <Button size="sm" class="text-[length:inherit]" title="Save and close (Enter)" disabled={isSaving}
-            {@attach (element: HTMLElement) => element.focus()}
-            onclick={() => void save()}>{isSaving ? "Saving…" : "Done"}</Button>
-        </div>
-        {#if error}<p role="alert" class="px-2 pb-1 text-chrome-dense text-destructive">{error}</p>{/if}
-      </div>
-    {/if}
-    <div class="relative">
-      {#if !editing && onSave}
-        <Button
-          bind:ref={annotateButton}
-          size="sm"
-          class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 text-workspace-chrome font-medium shadow-lg"
-          title="Annotate (D)"
-          disabled={!dimensions || isSaving}
-          onclick={() => (editing = true)}
-        ><Pencil />Annotate<kbd class="-mr-0.5 rounded bg-black/15 px-1 font-sans text-[0.6875rem] leading-4">D</kbd></Button>
-      {/if}
+  <div class="flex min-h-0 flex-1 items-center justify-center px-4 pt-[max(1rem,var(--solus-titlebar-height))] pb-4 [container-type:size]">
+    <div data-viewer-part class="relative">
       <img
         bind:this={image}
         {src}
         crossorigin={onSave ? "anonymous" : undefined}
         alt={label}
-        class="block max-h-[max(6rem,calc(100dvh-12rem))] max-w-[calc(100cqw-8rem)] rounded-lg object-contain shadow-2xl"
+        class="block max-h-[100cqh] max-w-[100cqw] rounded-lg bg-background object-contain"
         onload={() => { dimensions = { width: image.naturalWidth, height: image.naturalHeight }; }}
         onerror={() => { error = "Could not load the image."; }}
       />
@@ -326,12 +258,66 @@
         {/if}
       {/if}
     </div>
-    <div class="mt-2 flex max-w-[calc(100cqw-8rem)] items-center gap-1.5 text-workspace-chrome text-white/80">
-      <span class="min-w-0 truncate">{label}</span>
-      {#if position && position.count > 1}
-        <span class="shrink-0 tabular-nums">({position.index + 1}/{position.count})</span>
-      {/if}
-    </div>
-    {#if error && !editing}<p role="alert" class="mt-1 text-workspace-chrome text-red-300">{error}</p>{/if}
   </div>
+
+  {#if error}<p role="alert" data-viewer-part class="mx-auto shrink-0 px-3 pb-2 text-center text-workspace-chrome text-red-300">{error}</p>{/if}
+
+  {#if editing}
+    <MediaViewerBar>
+      <div class="flex min-w-0 flex-wrap items-center justify-center gap-1">
+        <div role="group" aria-label="Drawing tool" class="flex items-center gap-0.5">
+          {#each tools as option (option.value)}
+            <Toggle size="lg" class="text-[length:inherit] aria-pressed:bg-white/15 data-[state=on]:bg-white/15" aria-label={`${option.name} (${option.shortcut})`}
+              title={`${option.name} (${option.shortcut})`} disabled={isSaving}
+              bind:pressed={() => tool === option.value, (pressed) => { if (pressed) selectTool(option.value); }}>
+              <option.icon class="size-3.5" /><span class="@max-[48rem]:sr-only">{option.name}</span>
+            </Toggle>
+          {/each}
+        </div>
+        <span class="mx-1 h-5 w-px shrink-0 bg-white/15 @max-[48rem]:hidden"></span>
+        <div role="radiogroup" aria-label="Mark color" class="flex items-center @max-[36rem]:order-last">
+          {#each colors as swatch (swatch.value)}
+            <button type="button" role="radio" aria-label={swatch.label} title={swatch.label}
+              aria-checked={tool !== "erase" && color === swatch.value} disabled={isSaving}
+              class="grid size-8 place-items-center outline-none focus-visible:ring-3 aria-checked:bg-white/20 disabled:opacity-50"
+              onclick={() => { color = swatch.value; selectTool(paintTool); }}>
+              <span class="size-4 rounded-full ring-1 ring-white/40 ring-inset" style:background={swatch.value === "theme" ? "var(--primary)" : swatch.value}></span>
+            </button>
+          {/each}
+        </div>
+        <span class="mx-1 h-5 w-px shrink-0 bg-white/15 @max-[48rem]:hidden"></span>
+        <div class="flex items-center gap-1 @max-[28rem]:gap-0">
+          <Button variant="ghost" size="lg" aria-label="Undo" title="Undo (⌘Z)"
+            disabled={!hasMarks || isSaving} onclick={undo}><Undo2 /><span class="@max-[48rem]:sr-only">Undo</span></Button>
+          <Button variant="ghost" size="lg" title="Leave drawing without saving"
+            disabled={isSaving} onclick={() => void exitEdit()}>Cancel</Button>
+          <Button size="lg" data-primary class="px-3.5" title="Save and close (Enter)" disabled={isSaving}
+            {@attach (element: HTMLElement) => element.focus()}
+            onclick={() => void save()}>{isSaving ? "Saving…" : "Done"}</Button>
+        </div>
+      </div>
+    </MediaViewerBar>
+  {:else}
+    {#snippet annotate()}
+      <Button
+        bind:ref={annotateButton}
+        variant="ghost"
+        size="lg"
+        aria-label="Annotate"
+        title="Annotate (D)"
+        disabled={!dimensions}
+        onclick={() => (editing = true)}
+      ><Pencil /><span class="@max-[28rem]:hidden">Annotate</span><kbd class="-mr-0.5 rounded bg-white/15 px-1 font-sans text-[0.6875rem] leading-4 pointer-coarse:hidden">D</kbd></Button>
+    {/snippet}
+    <MediaViewerBar
+      {label}
+      {position}
+      hasPrevious={canNavigate}
+      hasNext={canNavigate}
+      onNavigate={navigate}
+      closeLabel="Close image preview"
+      onClose={close}
+      children={onSave ? annotate : undefined}
+    />
+  {/if}
 </dialog>

@@ -14,24 +14,24 @@ import { useFolderBranch } from "./CheckoutGit";
 import { checkoutBranch } from "./checkout-git";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { retargetNewTaskDraft } from "../state/use-composer-drafts";
-import type { DraftCodebase } from "./session-repositories";
+import type { DraftProject } from "./session-repositories";
 import { useDraftStart } from "./use-draft-start";
 
 const REPOSITORY_DEFAULTS_BASE = "HEAD";
 
-function CodebaseControl(props: {
-  readonly codebase: DraftCodebase;
-  readonly onChoose: (codebaseId: string | null) => void;
+function ProjectControl(props: {
+  readonly project: DraftProject;
+  readonly onChoose: (solusProjectId: string | null) => void;
   readonly disabled: boolean;
 }) {
   const gt = useGT();
-  const { codebase, onChoose } = props;
-  if (codebase.options.length < 2) return null;
-  const selected = codebase.options.find((option) => option.id === codebase.codebaseId);
-  const label = codebase.needsChoice
-    ? gt("Choose codebase")
-    : (selected?.name ?? gt("No codebase"));
-  const accessibilityLabel = gt("Codebase: {codebase}", { codebase: label });
+  const { project, onChoose } = props;
+  if (project.options.length < 2) return null;
+  const selected = project.options.find((option) => option.id === project.solusProjectId);
+  const label = project.needsChoice
+    ? gt("Choose project")
+    : (selected?.name ?? gt("Only this folder"));
+  const accessibilityLabel = gt("Project: {project}", { project: label });
   const control = (
     <ComposerInlineControl
       accessibilityLabel={accessibilityLabel}
@@ -41,7 +41,7 @@ function CodebaseControl(props: {
       label={label}
       maxWidth="100%"
       static
-      {...(codebase.needsChoice ? { tone: "warning" as const } : {})}
+      {...(project.needsChoice ? { tone: "warning" as const } : {})}
     />
   );
   return (
@@ -49,23 +49,23 @@ function CodebaseControl(props: {
       {props.disabled ? control : (
         <Menu
           accessibilityLabel={accessibilityLabel}
-          title={gt("Codebase")}
+          title={gt("Project")}
           actions={[
-            ...codebase.options.map((option) => ({
-              id: `codebase:${option.id}`,
+            ...project.options.map((option) => ({
+              id: `project:${option.id}`,
               title: option.name,
-              state: option.id === codebase.codebaseId ? ("on" as const) : ("off" as const),
+              state: option.id === project.solusProjectId ? ("on" as const) : ("off" as const),
             })),
             {
               id: "none",
-              title: gt("No codebase"),
-              state: !codebase.needsChoice && codebase.codebaseId === null ? "on" : "off",
+              title: gt("Only this folder"),
+              state: !project.needsChoice && project.solusProjectId === null ? "on" : "off",
             },
           ]}
           onPressAction={({ nativeEvent: { event } }) => {
             if (event === "none") onChoose(null);
             else {
-              const option = codebase.options.find(({ id }) => `codebase:${id}` === event);
+              const option = project.options.find(({ id }) => `project:${id}` === event);
               if (option) onChoose(option.id);
             }
           }}
@@ -87,7 +87,7 @@ export function DraftWorkspaceControls(props: {
   const messages = useMessages();
   const navigation = useNavigation();
   const { controller } = props.store;
-  const { meta, codebase, choices, selection } = useDraftStart(props.store);
+  const { meta, project, choices, selection } = useDraftStart(props.store);
   const hostId = controller.hostId;
   const git = useFolderBranch(
     hostId,
@@ -120,13 +120,13 @@ export function DraftWorkspaceControls(props: {
       : git.error
         ? gt("Git unavailable")
         : gt("Loading branches…"));
-  const chooseCodebase = (codebaseId: string | null) => {
-    controller.chooseCodebase(codebaseId);
+  const chooseProject = (solusProjectId: string | null) => {
+    controller.chooseProject(solusProjectId);
     if (props.draftKey && controller.canChooseStart) {
       retargetNewTaskDraft(props.draftKey, {
         environmentId: EnvironmentId.make(hostId),
         projectId: ProjectId.make(meta.run.projectDirectory),
-        codebaseId,
+        solusProjectId,
       });
     }
   };
@@ -146,7 +146,7 @@ export function DraftWorkspaceControls(props: {
         onChooseRepositories={() => openContextPicker("NewTaskRepositories")}
         onChooseBranch={() => openContextPicker("NewTaskBranch")}
       >
-        <CodebaseControl codebase={codebase} onChoose={chooseCodebase} disabled={props.disabled} />
+        <ProjectControl project={project} onChoose={chooseProject} disabled={props.disabled} />
       </NewTaskWorkspaceControls>
     </View>
   );

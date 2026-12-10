@@ -1,7 +1,7 @@
 import { onMount, untrack } from "svelte";
 
 import {
-  projectsStore,
+  foldersStore,
   serversStore,
   connectRequestStore,
   seatsStore,
@@ -146,7 +146,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       flushDrafts();
       flushPersistedTabs();
       flushPersistedSessionDrafts();
-      projectsStore.flush();
+      foldersStore.flush();
     };
     const handlePageHide = (event: PageTransitionEvent) => {
       flush();

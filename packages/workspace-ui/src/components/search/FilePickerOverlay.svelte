@@ -3,8 +3,8 @@
   import { Search as MagnifyingGlassIcon, CircleAlert as WarningCircleIcon } from "@lucide/svelte";
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import type { FileMatch } from "@solus/contracts/types";
-  import { codebasesStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
-  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { projectsStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { projectIdOf } from "../../contexts/workspace/run-location";
   import { folderOfPath, otherSearchFoldersOfRun, searchFolders, searchScopeName } from "../../lib/search-folders";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { cn } from "../../lib/utils";
@@ -43,13 +43,13 @@
   const environment = $derived(environmentStore.environmentFor(targetSession?.run));
   const searchCwd = $derived(environment.cwd);
   const searchRootsKey = $derived(
-    searchFolders(searchCwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
+    searchFolders(searchCwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, projectsStore)).join("\0"),
   );
   const scopeName = $derived(
     searchScopeName(
       environment.isolated ? environment.name : (searchCwd ? hostPathBaseName(searchCwd) : "project"),
       searchRootsKey ? searchRootsKey.split("\0").length : 0,
-      codebasesStore.codebaseOf(codebaseOf(targetSession?.run) ?? "")?.name,
+      projectsStore.projectOf(projectIdOf(targetSession?.run) ?? "")?.name,
     ),
   );
   let searchedRoots: string[] = [];

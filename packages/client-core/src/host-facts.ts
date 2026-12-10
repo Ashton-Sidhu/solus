@@ -1,4 +1,4 @@
-import type { HostAccountState } from '@solus/contracts/host-account'
+import type { HostAccountState, HostAddressSharing } from '@solus/contracts/host-account'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { HostPolicies } from '@solus/contracts/host-policies'
 import type { HostLoad } from '@solus/contracts/host-resources'
@@ -36,6 +36,7 @@ export interface HostFactValues {
   policy: HostPolicies
   load: HostLoad
   account: HostAccountState
+  addressSharing: HostAddressSharing
   organizations: HostOrganizationsStatus
 }
 
@@ -90,6 +91,7 @@ export class HostFacts {
       source.events.subscribe('host.policyChanged', (policy) => this.set('policy', new HostPolicies(policy))),
       source.events.subscribe('host.loadChanged', (load) => this.set('load', load)),
       source.events.subscribe('host.accountChanged', (account) => this.set('account', account)),
+      source.events.subscribe('host.addressSharingChanged', (sharing) => this.set('addressSharing', sharing)),
       source.events.subscribe('host.organizationsChanged', (organizations) => this.set('organizations', organizations)),
       source.events.subscribe('connection.memberWorkspaceReady', () => void this.refresh('serverInfo')),
     ]
@@ -255,6 +257,8 @@ export class HostFacts {
           return { state: 'ready', value: await this.readUsage(api, force) }
         case 'account':
           return { state: 'ready', value: await api.hostAccountGet() }
+        case 'addressSharing':
+          return { state: 'ready', value: await api.hostAddressSharingGet() }
         case 'policy':
           return { state: 'ready', value: new HostPolicies(await api.hostPolicy()) }
         case 'organizations':

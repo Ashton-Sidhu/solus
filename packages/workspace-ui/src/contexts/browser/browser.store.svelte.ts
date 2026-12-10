@@ -68,6 +68,8 @@ export interface BrowserFrameWatch {
 
 const FRAME_CAPS_SETTLE_MS = 150
 
+export type BrowserLinkFollower = (opened: BrowserPageEntry, isBackground: boolean) => void
+
 export class BrowserStore {
   pages = new SvelteMap<string, BrowserPageEntry>()
   targetsByServer = new SvelteMap<string, BrowserDiscoveredTarget[]>()
@@ -79,6 +81,8 @@ export class BrowserStore {
   private cachedFrames = new Map<string, CachedBrowserFrame>()
   private activeFrameSubscriptions = new Map<string, ActiveFrameSubscription>()
   private requestedViewports = new SvelteMap<string, BrowserViewport>()
+
+  private linkFollowers = new Map<string, BrowserLinkFollower>()
 
   onSurfaceRequested: ((key: string, sessionId: string | undefined) => void) | null = null
 
@@ -109,7 +113,12 @@ export class BrowserStore {
   subscribe(): () => void {
     const unsubscribers = [
       subscribeAllHosts('browser.pageChanged', (serverId, { page }) => {
+        const isNew = !this.pages.has(hostKey(serverId, page.browserPageId))
         this.adoptPage(serverId, page)
+        if (isNew && page.linkSource) {
+          const follow = this.linkFollowers.get(hostKey(serverId, page.linkSource.browserPageId))
+          follow?.({ serverId, page }, page.linkSource.isBackground)
+        }
       }),
       subscribeAllHosts('browser.pageClosed', (serverId, { browserPageId }) => {
         this.forget(hostKey(serverId, browserPageId))
@@ -129,6 +138,13 @@ export class BrowserStore {
     ]
     return () => {
       for (const unsubscribe of unsubscribers) unsubscribe()
+    }
+  }
+
+  followLinks(sourceKey: string, follower: BrowserLinkFollower): () => void {
+    this.linkFollowers.set(sourceKey, follower)
+    return () => {
+      if (this.linkFollowers.get(sourceKey) === follower) this.linkFollowers.delete(sourceKey)
     }
   }
 

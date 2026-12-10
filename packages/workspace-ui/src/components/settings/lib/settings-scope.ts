@@ -1,12 +1,12 @@
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
-import type { ProjectEntry } from '@solus/contracts/types'
+import type { FolderEntry } from '@solus/contracts/types'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
 
 export function supportsProjectScope(tab: SettingsTab): boolean {
   return tab === 'providers' || tab === 'source-control' || tab === 'mcp'
 }
 
-export function settingsProjectChoices(projects: ProjectEntry[], selected?: string | null, emptyLabel = 'All projects') {
+export function settingsProjectChoices(projects: FolderEntry[], selected?: string | null, emptyLabel = 'All projects') {
   const labels = projects.map((project) => project.folderName || hostPathBaseName(project.path) || project.path)
   const counts = new Map<string, number>()
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1)

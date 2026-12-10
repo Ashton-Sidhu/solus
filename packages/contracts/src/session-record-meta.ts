@@ -32,7 +32,7 @@ export function sessionMetaFromRecord(record: SessionRecord): SessionMeta {
   }
   if (record.place) meta.place = record.place
   if (record.startedBy) meta.startedBy = record.startedBy
-  if (record.codebaseId) meta.codebaseId = record.codebaseId
+  if (record.projectId) meta.projectId = record.projectId
   if (record.view?.archivedAt != null) meta.archived = true
   if (record.role && record.role !== 'owner' && record.role !== 'none') meta.shared = true
   return meta

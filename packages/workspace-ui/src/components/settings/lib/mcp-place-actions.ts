@@ -22,18 +22,21 @@ export async function moveToPlace(serverId: string, integration: Integration, ta
   return moved
 }
 
-export async function applyCheckChange(serverId: string, integration: Integration, change: McpCheckChange): Promise<void> {
-  if (change.kind === 'switch') return void await switchInPlace(serverId, integration, change.target, change.enabled)
-  if (change.kind === 'move') return void await moveToPlace(serverId, integration, change.target)
+export async function applyCheckChange(serverId: string, integration: Integration, change: McpCheckChange): Promise<boolean> {
+  if (change.kind === 'switch') return !!await switchInPlace(serverId, integration, change.target, change.enabled)
+  if (change.kind === 'move') return !!await moveToPlace(serverId, integration, change.target)
   const writes = [
     ...change.turnOff.map((target) => ({ inPlace: { place: target.place, enabled: false } })),
     ...change.turnOn.map((target) => ({ inPlace: { place: target.place, enabled: true } })),
     ...(isForAllProjects(integration) ? [] : [{ availableIn: 'all_projects' as const }]),
   ]
   for (const write of writes) {
-    if (!await mcpStore.integrations.update(serverId, { id: integration.id, ...write })) return toastWriteError(serverId)
+    if (await mcpStore.integrations.update(serverId, { id: integration.id, ...write })) continue
+    toastWriteError(serverId)
+    return false
   }
-  toasts.success(change.turnOff.length ? `${integration.name} runs in the checked places` : `${integration.name} runs in all projects`)
+  toasts.success(change.turnOff.length ? `${integration.name} runs in the places you chose` : `${integration.name} runs in all projects`)
+  return true
 }
 
 function toastWriteError(serverId: string): void {

@@ -599,9 +599,10 @@ export class HostCatalog {
       deviceHostId: this.deviceHostId,
       foundHostAnswers: this.foundHostAnswers,
     }
-    this.joined = joinHosts(answers, (this.options.now ?? Date.now)(), this.options.clientOrigin?.() ?? globalThis.location?.origin ?? '')
+    const clientOrigin = this.options.clientOrigin?.() ?? globalThis.location?.origin ?? ''
+    this.joined = joinHosts(answers, (this.options.now ?? Date.now)(), clientOrigin)
     const localHostIds = new Set([...this.pageHosts.values()].filter((host) => host.local).map((host) => host.hostId))
-    this.found = foundHostsOf(answers).filter((host) => !localHostIds.has(host.hostId))
+    this.found = foundHostsOf(answers, new Set(this.joined.map((host) => host.id)), clientOrigin).filter((host) => !localHostIds.has(host.hostId))
     const known = this.joined.filter((host) => !localHostIds.has(host.hostId))
     const knownIds = new Set(known.map((host) => host.id))
     this.joined = [...[...this.pageHosts.values()].filter((host) => !knownIds.has(host.id)), ...known]

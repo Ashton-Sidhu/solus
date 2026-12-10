@@ -5,19 +5,19 @@ Solus makes two kinds of worktree for a session:
 - A **worktree** of one repository, in its Git directory:
   `<project>/.git/solus/worktrees/<name>`. The folder is not part of the
   working tree, so no project needs a `.gitignore` entry for it.
-- A **task folder** for a session of a codebase, in
+- A **task folder** for a session of a project, in
   `<data dir>/solus-task-folders/<name>`. It has one worktree of each of its
-  repositories, all on one branch (`docs/plans/codebases.md` §7).
+  repositories, all on one branch (`docs/plans/projects.md` §7).
 
 ## See and delete them
 
 **Settings → Source control → Solus worktrees** lists both kinds on the
 selected host on desktop and web. On mobile, go to **Settings → Worktrees**
 to see the list for each selected host. The host reads worktrees from its
-projects and codebase repositories. It reads task folders from its own
+folders and project repositories. It reads task folders from its own
 records. A task folder is one row.
 
-- **Groups and filters on desktop and web.** Rows are grouped by project, or by codebase for a
+- **Groups and filters on desktop and web.** Rows are grouped by folder, or by project for a
   task folder. The **Filters** menu, the same one as on the pull request and
   task pages, has a **Project** group and a **Status** group, each with
   counts. In a group, the rows that are safe to delete come first.

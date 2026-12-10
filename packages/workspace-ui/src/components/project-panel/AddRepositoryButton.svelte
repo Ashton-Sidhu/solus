@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Plus as PlusIcon } from "@lucide/svelte";
-  import type { SessionFolder } from "@solus/contracts/codebases";
+  import type { SessionFolder } from "@solus/contracts/projects";
   import { getSessionEnvironmentStore, getWorkspaceContext, groupKeyFor } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { requestInputFocus } from "../../lib/inputFocus";

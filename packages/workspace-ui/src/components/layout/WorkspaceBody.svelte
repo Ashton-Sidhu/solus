@@ -163,6 +163,10 @@
   );
   let projectRailRevealed = $state(false);
   const isPrimaryProjectPanelOpen = $derived(settings.projectPanelOpen);
+  const primarySession = $derived(leadingDraft ? undefined : session.sessionFor(session.activeTabId));
+  const offersProjectPanel = $derived(
+    enableProjectPanel && !(primarySession && session.cloudTranscripts.hasNoMachine(primarySession)),
+  );
   const focusedChatTabId = $derived(
     session.focusedChatTabId ?? session.activeTabId,
   );
@@ -203,10 +207,10 @@
   );
   let hasMountedProjectRail = $state(false);
   $effect(() => {
-    if (enableProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
+    if (offersProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
   });
   const showsProjectRail = $derived(
-    enableProjectPanel && (hasMountedProjectRail || locationChromeVisible),
+    offersProjectPanel && (hasMountedProjectRail || locationChromeVisible),
   );
   const showLeadingBand = $derived(
     active && locationChromeVisible && (!!leadingDraft || !!session.activeTabId),
@@ -318,7 +322,7 @@
   frameChrome.toggleProjectPanelFromFrame = () => toggleProjectPanel();
   $effect(() => {
     frameChrome.sidebarOpen = active ? sidebarShowsList : true;
-    frameChrome.projectPanelOpen = active
+    frameChrome.projectPanelOpen = active && offersProjectPanel
       ? !canExpandProjectRail(
           isPrimaryProjectPanelOpen,
           projectRailContainerWidth,
@@ -367,7 +371,7 @@
   useKeybinding("global.toggle-project-panel", () => toggleProjectPanel(), {
     enabled: () =>
       active &&
-      enableProjectPanel &&
+      offersProjectPanel &&
       !(session.chatSurfaceTabId && router.focusedPaneId !== leadingPane.id),
   });
   useKeybinding(
@@ -487,7 +491,7 @@
     secondaryVisible ? undefined : workspaceWidth,
   );
   const railOpen = $derived(
-    enableProjectPanel &&
+    offersProjectPanel &&
       locationChromeVisible &&
       isProjectRailOpen(
         isPrimaryProjectPanelOpen,

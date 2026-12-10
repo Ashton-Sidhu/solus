@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { codebaseFolders } from "../solus/codebase-folders";
+import { projectFolders } from "../solus/project-folders";
 import {
   worktreeRepositoryOptions,
   type WorktreeRepositoryOption,
@@ -16,7 +16,7 @@ interface WorktreeRepositoryChoices {
   readonly tracksGitRepositories: boolean;
 }
 
-const NO_CODEBASE: WorktreeRepositoryChoices = Object.freeze({
+const NO_PROJECT: WorktreeRepositoryChoices = Object.freeze({
   choices: Object.freeze([]),
   repositories: null,
   tracksGitRepositories: false,
@@ -26,22 +26,22 @@ export function useWorktreeRepositoryChoices(
   project: {
     readonly environmentId: EnvironmentId;
     readonly workspaceRoot: string;
-    readonly codebaseId: string | null;
+    readonly solusProjectId: string | null;
   } | null,
 ): WorktreeRepositoryChoices {
-  const codebaseId = project?.codebaseId ?? null;
+  const solusProjectId = project?.solusProjectId ?? null;
   const members = useEnvironmentQuery(
-    project !== null && codebaseId !== null
-      ? codebaseFolders.members({ environmentId: project.environmentId, input: { codebaseId } })
+    project !== null && solusProjectId !== null
+      ? projectFolders.members({ environmentId: project.environmentId, input: { solusProjectId } })
       : null,
   );
   const workspaceRoot = project?.workspaceRoot ?? null;
-  const ofCodebase = members.data;
+  const ofProject = members.data;
   return useMemo(() => {
-    if (workspaceRoot === null || codebaseId === null) return NO_CODEBASE;
-    if (ofCodebase === null) return { choices: null, repositories: null, tracksGitRepositories: true };
-    const repositories = worktreeRepositoryOptions(ofCodebase, workspaceRoot);
-    if (repositories === null) return NO_CODEBASE;
+    if (workspaceRoot === null || solusProjectId === null) return NO_PROJECT;
+    if (ofProject === null) return { choices: null, repositories: null, tracksGitRepositories: true };
+    const repositories = worktreeRepositoryOptions(ofProject, workspaceRoot);
+    if (repositories === null) return NO_PROJECT;
     return {
       choices: repositories.options,
       repositories,
@@ -49,5 +49,5 @@ export function useWorktreeRepositoryChoices(
         (option) => option.unavailable === undefined,
       ),
     };
-  }, [codebaseId, ofCodebase, workspaceRoot]);
+  }, [solusProjectId, ofProject, workspaceRoot]);
 }

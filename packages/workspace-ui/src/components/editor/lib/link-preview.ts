@@ -1,4 +1,6 @@
 import { parseFileHref } from "../../../lib/filePreview";
+import { isGithubAttachment } from "../../../lib/githubMarkdown";
+import { isMarkdownVideo, markdownAssetId } from "../../conversation/lib/markdown-image";
 
 interface LinkActivationModifiers {
   metaKey: boolean;
@@ -17,6 +19,10 @@ export function linkActivation(
   const file = parseFileHref(href);
   if (file) return { kind: "file", path: file.path, line: file.line };
   return modifiers.metaKey || modifiers.ctrlKey ? { kind: "open" } : { kind: "preview" };
+}
+
+export function opensAsVideo(href: string, text: string | null): boolean {
+  return isMarkdownVideo(href, null, markdownAssetId(href)) || (isGithubAttachment(href) && text?.trim() === href);
 }
 
 export function linkDestinationLabel(href: string): string {

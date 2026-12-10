@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { Input } from "../ui/input";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsMixedBadge from "./SettingsMixedBadge.svelte";
   import { scopedValue } from "./lib/settings-scope";
   import type { ManagedSettingNote } from "./policy/lib/managed-setting-note";
-  import type { HostRetentionStore } from "../../contexts/hosts/host-retention.store.svelte";
+  import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
 
   let {
     serverIds,
-    store,
+    setting,
     label,
     description,
     inputLabel,
@@ -17,28 +16,29 @@
     managed,
   }: {
     serverIds: string[];
-    store: HostRetentionStore;
+    setting: "archivedAutomationRetentionDays" | "unfiledRecordingRetentionDays";
     label: string;
     description: string;
     inputLabel: string;
     visible?: boolean;
     managed?: ManagedSettingNote;
   } = $props();
-  const states = $derived(serverIds.map((serverId) => store.states.get(serverId)));
-  const shown = $derived(scopedValue(states.map((state) => state?.days ?? undefined)));
-  const isSaving = $derived(states.some((state) => state?.saving));
-  const isUnavailable = $derived(states.some((state) => state?.days == null) || isSaving);
-  $effect(() => {
-    const hostIds = serverIds;
-    const target = store;
-    return untrack(() => {
-      const stops = hostIds.map((serverId) => target.watch(serverId));
-      return () => { for (const stop of stops) stop(); };
-    });
-  });
+  const savedDays = $derived(serverIds.map((serverId) => hostSettingsStore.configFor(serverId)?.[setting]));
+  const shown = $derived(scopedValue(savedDays));
+  const isSaving = $derived(serverIds.some((serverId) => hostSettingsStore.isSaving(serverId, setting)));
+  const isUnavailable = $derived(savedDays.some((days) => days === undefined) || isSaving);
+  let rangeError = $state("");
+  const error = $derived(rangeError || serverIds.map((serverId) => hostSettingsStore.errorFor(serverId, setting)).find(Boolean) || "");
+
+  function save(days: number) {
+    const isInRange = Number.isInteger(days) && days >= 1 && days <= 3650;
+    rangeError = isInRange ? "" : "Enter a whole number from 1 to 3650 days.";
+    if (!isInRange) return;
+    for (const serverId of serverIds) void hostSettingsStore.update(serverId, { [setting]: days });
+  }
 </script>
 
-<SettingsRow {label} {description} {visible} {managed}>
+<SettingsRow {label} {description} {visible} {managed} bodyVisible={!!error}>
   {#snippet labelExtra()}
     {#if shown.isMixed}<SettingsMixedBadge />{/if}
   {/snippet}
@@ -54,9 +54,12 @@
         disabled={isUnavailable}
         aria-label={inputLabel}
         class="w-20 tabular-nums"
-        onchange={(event) => { const days = Number(event.currentTarget.value); for (const serverId of serverIds) void store.save(serverId, days); }}
+        onchange={(event) => save(Number(event.currentTarget.value))}
       />
       <span>{isSaving ? "Saving…" : "days"}</span>
     </div>
+  {/snippet}
+  {#snippet body()}
+    <p class="text-xs text-destructive" role="alert">{error}</p>
   {/snippet}
 </SettingsRow>

@@ -6,8 +6,8 @@ export type FolderMove = { sessionId: string; from: string; onlyIfMissing?: bool
 type AddProjectLocalRouteParams = {
   readonly moveSession?: FolderMove;
   readonly environmentId?: string | string[];
-  readonly codebaseId?: string | string[];
-  readonly codebaseWith?: string | string[];
+  readonly solusProjectId?: string | string[];
+  readonly projectWith?: string | string[];
 };
 
 export function AddProjectLocalRoute({

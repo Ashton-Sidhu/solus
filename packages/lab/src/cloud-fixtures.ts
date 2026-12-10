@@ -96,7 +96,7 @@ export async function controlTokenWith(stack: LocalCloudStack, key: { clientId: 
   return { status: response.status, error: body.success ? body.data.error ?? null : null }
 }
 
-async function asSignedIn(ctx: CloudScenarioContext, signedIn: SignedIn, work: (current: SignedIn) => Promise<void>): Promise<void> {
+export async function asSignedIn(ctx: CloudScenarioContext, signedIn: SignedIn, work: (current: SignedIn) => Promise<void>): Promise<void> {
   if (await signedIn.oauth.accessToken({ kind: 'account' })) return work(signedIn)
   const fresh = await signIn(ctx.stack, signedIn.persona)
   try {

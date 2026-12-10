@@ -20,7 +20,7 @@ export function ReachedMachinesSection({ hostId }: { hostId: string }) {
   return (
     <SettingsSection
       title="Machines it reaches"
-      footer="Your machines reach each other with no step. Agents here can start sessions on each of these."
+      footer="Agents here can start sessions on these machines."
     >
       {view.kind === "error" ? (
         <AppText accessibilityRole="alert" className="px-4 py-3 text-sm text-danger-foreground">

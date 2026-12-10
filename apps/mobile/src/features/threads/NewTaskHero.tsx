@@ -1,6 +1,6 @@
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
-import { CodebaseBadge } from "../../components/ProjectFavicon";
-import type { CodebaseMark } from "@solus/contracts/codebase-badge";
+import { ProjectBadge } from "../../components/ProjectFavicon";
+import type { ProjectIconSource } from "@solus/client-core/project-icon";
 import { T, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
@@ -19,7 +19,7 @@ const DRAFT_HERO_EXITING = FadeOut.duration(140).reduceMotion(ReduceMotion.Syste
 const HEADING_PROJECT_SLOT = "\uE000";
 export function NewTaskProjectHero(props: {
   title: string;
-  codebaseBadge?: CodebaseMark | undefined;
+  projectBadge?: ProjectIconSource | undefined;
   disabled: boolean;
   chooseProject: () => void;
   children: ReactNode;
@@ -51,7 +51,7 @@ export function NewTaskProjectHero(props: {
             onPress={props.chooseProject}
             className="min-w-0 max-w-[250px] shrink flex-row items-center gap-2 border-b border-foreground-muted active:opacity-65"
           >
-            {props.codebaseBadge ? <CodebaseBadge mark={props.codebaseBadge} size={24} /> : null}
+            {props.projectBadge ? <ProjectBadge source={props.projectBadge} size={24} /> : null}
             <Text
               className="shrink text-2xl font-t3-medium tracking-tight text-foreground"
               numberOfLines={1}
@@ -101,7 +101,7 @@ export function NewTaskScratchHero(props: {
 export function draftHeroContent(props: {
   scratch: boolean;
   title: string;
-  codebaseBadge?: CodebaseMark | undefined;
+  projectBadge?: ProjectIconSource | undefined;
   disabled: boolean;
   chooseProject: () => void;
   environmentControl: ReactNode;
@@ -127,7 +127,7 @@ export function draftHeroContent(props: {
           disabled={props.disabled}
           chooseProject={props.chooseProject}
           title={props.title}
-          codebaseBadge={props.codebaseBadge}
+          projectBadge={props.projectBadge}
         >
           {props.environmentControl}
           {props.notice}

@@ -25,7 +25,7 @@
 
 <SettingsSection {...settingsDefinitions["general.section-app-permissions"]} visible={visible && appPermissionsStore.isAvailable}>
   {#if appPermissionsStore.apps.length === 0}
-    <SettingsRow label="No app has asked yet" description="An app asks the first time it uses a capability in its own window." />
+    <SettingsRow label="No app has asked yet" description="An app asks the first time it needs a permission." />
   {:else}
     {#each appPermissionsStore.apps as app (`${app.host}/${app.appId}`)}
       <SettingsRow label={app.name || "Unnamed app"} description={appPermissionsSummary(app, os)} testId="app-permissions-row">

@@ -1,12 +1,9 @@
 import { z } from 'zod'
-import { agentIdSchema } from './types'
 
 export const SESSION_REPOSITORY_TOKEN_PATH = '/runner/session-repositories/token'
 export const SESSION_REPOSITORY_HEAD_PATH = '/runner/session-repositories/head'
 export const SESSION_CODE_URL_PATH = '/runner/session-repositories/code'
 export const SESSION_CODE_CHECKSUM_HEADER = 'x-amz-checksum-sha256'
-export const LIST_MY_SESSIONS_OPERATION_PATH = '/me/sessions'
-export const LIST_MY_SESSIONS_PATH = `/v1${LIST_MY_SESSIONS_OPERATION_PATH}`
 export const SESSION_TURN_DIFF_OPERATION_PATH = '/sessions/:sessionId/turns/:turnIndex/diff'
 
 export const sessionCloudScopeSchema = z.templateLiteral([
@@ -41,6 +38,7 @@ export const sessionRepositoryTokenResponseSchema = sessionRepositoryFactsSchema
   token: z.string(),
   expiresAt: z.iso.datetime({ offset: true }),
   storageScope: z.string().min(1),
+  isPrivate: z.literal(true).optional(),
 })
 export type SessionRepositoryTokenResponse = z.infer<typeof sessionRepositoryTokenResponseSchema>
 export const sessionRepositoryTokenRefusalSchema = z.strictObject({ code: z.enum(['unauthorized', 'forbidden', 'no_repository', 'storage_unavailable']) })
@@ -57,20 +55,10 @@ export type SessionCodeUrlRequest = z.infer<typeof sessionCodeUrlRequestSchema>
 export const sessionCodeUrlResponseSchema = z.strictObject({ url: z.string().min(1), expiresAt: z.iso.datetime({ offset: true }) })
 export type SessionCodeUrlResponse = z.infer<typeof sessionCodeUrlResponseSchema>
 
-export const sessionRepositoryCardSchema = z.strictObject({
-  title: z.string().nullable(),
-  provider: agentIdSchema,
-  model: z.string().nullable(),
-  repositoryKey: z.string().nullable(),
-  branch: z.string().nullable(),
-  lastActivityAt: z.number().int().min(0),
-  parentSessionId: id.nullable().default(null),
-})
-export type SessionRepositoryCard = z.infer<typeof sessionRepositoryCardSchema>
 export const sessionRepositoryHeadRequestSchema = z.discriminatedUnion('event', [
   z.strictObject({ hostId: id, sessionId: id, event: z.literal('running') }),
   z.strictObject({ hostId: id, sessionId: id, event: z.literal('idle') }),
-  z.strictObject({ hostId: id, sessionId: id, event: z.literal('pushed'), head, syncedTurn: z.number().int().min(1), card: sessionRepositoryCardSchema }),
+  z.object({ hostId: id, sessionId: id, event: z.literal('pushed'), head, syncedTurn: z.number().int().min(1) }),
 ])
 export type SessionRepositoryHeadRequest = z.infer<typeof sessionRepositoryHeadRequestSchema>
 export const sessionRepositoryHeadResponseSchema = sessionRepositoryFactsSchema
@@ -79,8 +67,6 @@ export const sessionRepositoryHeadRefusalSchema = z.strictObject({ head: head.nu
 export type SessionRepositoryHeadRefusal = z.infer<typeof sessionRepositoryHeadRefusalSchema>
 export const sessionHeadChangedSchema = sessionRepositoryFactsSchema.extend({ sessionId: id })
 export type SessionHeadChanged = z.infer<typeof sessionHeadChangedSchema>
-export const listMySessionsResponseSchema = z.strictObject({ items: z.array(z.intersection(sessionRepositoryCardSchema, sessionHeadChangedSchema)) })
-export type ListMySessionsResponse = z.infer<typeof listMySessionsResponseSchema>
 export const sessionTurnDiffSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('available'), patch: z.string() }),
   z.strictObject({ status: z.literal('too-large'), filesChanged: z.number().int().nonnegative(), additions: z.number().int().nonnegative(), deletions: z.number().int().nonnegative() }),

@@ -6,25 +6,18 @@
   const NAME_WIDTHS = ["42%", "58%", "34%", "66%", "48%", "38%", "54%", "44%"];
 </script>
 
-<div class="rows flex w-full flex-col" role="status" aria-busy="true" aria-label={label}>
+<div class="rows flex w-full flex-col pt-9" role="status" aria-busy="true" aria-label={label}>
   {#each NAME_WIDTHS as width, index (index)}
     <div
-      class="ml-1.5 mr-2.5 flex h-9 w-[calc(100%-1rem)] shrink-0 items-center gap-4 px-2.5"
+      class="flex h-10 w-full shrink-0 items-center gap-3 px-5"
       style:opacity={1 - index * 0.11}
       aria-hidden="true"
     >
-      <span class="flex min-w-0 flex-1 items-center gap-3">
-        <Skeleton class="size-4 shrink-0 rounded-[0.3rem]" />
-        <Skeleton class="h-2.5" style="width: {width}" />
-      </span>
-      <span class="flex w-36 shrink-0 @max-[18rem]/picker:hidden">
-        {#if index % 3 === 0}
-          <Skeleton class="h-2.5 w-20" />
-        {/if}
-      </span>
-      <span class="flex w-28 shrink-0 @max-[26rem]/picker:hidden">
-        <Skeleton class="h-2.5 w-12" />
-      </span>
+      <Skeleton class="size-4.5 shrink-0 rounded-[0.3rem]" />
+      <Skeleton class="h-2.5" style="width: {width}" />
+      {#if index % 3 === 0}
+        <Skeleton class="ml-auto h-2.5 w-20 @max-[24rem]/picker:hidden" />
+      {/if}
     </div>
   {/each}
 </div>

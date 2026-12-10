@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { sessionAttachedFolderSchema } from '@solus/contracts/codebases'
+import { sessionAttachedFolderSchema } from '@solus/contracts/projects'
 import { getDatabase } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { session } from './schema'

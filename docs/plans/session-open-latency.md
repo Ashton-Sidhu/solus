@@ -58,6 +58,12 @@ comes while the same page is being read waits for that read
 (`readShared`), so a tap during the prewarm does not parse the file again.
 After prewarm, the provider step of a read is 0.2–1.4 ms.
 
+The cache keeps 128 MiB and 128 pages for each provider. The limit must be larger
+than one prewarm set. The cache drops the oldest page first, and the prewarm reads
+in the same order each time, so a set that is a little too large misses on almost
+every page. On 2026-12-10 one set of 32 Claude sessions was 33.4 MiB, and the limit
+was 32 MiB.
+
 ## Why the cache holds provider rows only
 
 The cache key is the provider file path, the turn limit, and the cursor. The

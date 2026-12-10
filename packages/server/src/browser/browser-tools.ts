@@ -137,6 +137,7 @@ function describePage(page: BrowserPage): string {
   if (dialog) lines.push(`  dialog: ${dialog.type} "${dialog.message}" is open — answer it with browser_dialog`)
   if (page.fileChooser) lines.push(`  file chooser: open — give it files with browser_upload on the file input`)
   if (page.openerPageId) lines.push(`  popup of: ${page.openerPageId} — it closes when that page closes or when it calls window.close()`)
+  if (page.linkSource) lines.push(`  opened from a link on: ${page.linkSource.browserPageId}`)
   if (page.zoomFactor && page.zoomFactor !== 1) lines.push(`  zoom: ${Math.round(page.zoomFactor * 100)}%`)
   const download = page.downloads?.at(-1)
   if (download) lines.push(`  last download: ${download.fileName} (${download.sizeBytes} bytes)`)

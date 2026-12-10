@@ -1,218 +1,90 @@
 <script lang="ts">
-  import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
-  import { fade, fly, slide } from "svelte/transition";
+  import { fade, fly } from "svelte/transition";
   import { expoOut } from "svelte/easing";
   import {
-    ArrowLeft as ArrowLeftIcon,
     ChevronDown as CaretDownIcon,
+    FolderOpen as FolderOpenIcon,
+    FolderPlus as FolderPlusIcon,
     HardDrive as DesktopTowerIcon,
+    Search as MagnifyingGlassIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import { Button } from "../ui/button";
-  import Kbd from "../ui/Kbd.svelte";
+  import { runtime, serversStore } from "../../contexts";
+  import { blurActiveTextInputOnMobile } from "../../lib/inputFocus";
+  import { eventMatches, formatComboText } from "../../lib/keybindings/match";
+  import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
+  import { abbreviateHome } from "../../lib/paths";
   import { getPopoverLayer } from "../popoverLayer.svelte";
   import { portal } from "../portal";
-  import {
-    blurActiveTextInputOnMobile,
-    requestInputFocus,
-  } from "../../lib/inputFocus";
-  import { abbreviateHome, truncateMiddle } from "../../lib/paths";
-  import { hosts, runtime, serversStore } from "../../contexts";
+  import { Button } from "../ui/button";
+  import { Input } from "../ui/input";
   import HostMenu from "./HostMenu.svelte";
-  import NewProjectForm from "./NewProjectForm.svelte";
-  import OpenProjectDestination from "./OpenProjectDestination.svelte";
-  import OpenProjectHome from "./OpenProjectHome.svelte";
-  import { openProjectStore as store } from "./open-project.store.svelte";
-  import type { CloneFailure } from "./lib/clone-outcome";
-  import { homeRows } from "./lib/open-project-home";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import { hostIsCloud } from "./lib/managed-host";
-  import { formatComboText } from "../../lib/keybindings/match";
-
-  const hostKey = formatComboText({ alt: true, code: "KeyH" });
+  import NewProjectPanel from "../projects/NewProjectPanel.svelte";
+  import { openProjectStore as store } from "./open-project.store.svelte";
+  import OpenProjectFooter from "./OpenProjectFooter.svelte";
+  import OpenProjectHome from "./OpenProjectHome.svelte";
 
   interface Props {
-    onOpenProject: (path: string) => void;
-    onBrowse: () => void;
-    onBackgroundCloneFailure: (failure: CloneFailure) => void;
     localIdentity?: { name: string; email: string } | null;
   }
 
-  let { onOpenProject, onBrowse, onBackgroundCloneFailure, localIdentity = null }: Props = $props();
+  let { localIdentity = null }: Props = $props();
+
+  const browseCombo = { mod: true, code: "KeyO" };
+  const hostCombo = { alt: true, code: "KeyH" };
+  const folderCombo = { alt: true, code: "KeyF" };
+  const newProjectCombo = { alt: true, code: "KeyN" };
 
   const layer = getPopoverLayer();
 
   let dialogEl: HTMLDivElement | null = $state(null);
   let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
-  let logPaneEl: HTMLDivElement | null = $state(null);
-  let bodyHeight = $state(0);
-  let hasMeasured = $state(false);
-  let highlightedIndex = $state(0);
-  let showOutput = $state(false);
   let hostMenuOpen = $state(false);
+  let protocolMenuOpen = $state(false);
+  let projectMenuOpen = $state(false);
 
+  const isShown = $derived(store.isOpen && store.step !== "browse");
   const machines = $derived(serversStore.executionServers);
-  const multiHost = $derived(machines.length > 1);
+  const canChangeHost = $derived(machines.length > 1 && store.canChangeHost);
   const selectedHost = $derived(machines.find((host) => host.id === store.serverId));
-  const githubAvailable = $derived(
-    hosts.runOn?.capabilityRecord?.gitAuth?.github === true,
-  );
-
-  const rows = $derived(
-    homeRows({
-      intent: store.homeIntent,
-      recents: store.filteredRecents,
-      githubAvailable,
-    }),
-  );
-
-  const rowCount = $derived.by(() => {
-    if (store.step === "home") return rows.length;
-    if (store.step === "destination" && store.source === "github") {
-      return store.needsGithubOnHost ? 0 : store.filteredRepos.length;
-    }
-    return 0;
-  });
-  const clampedHighlightedIndex = $derived(
-    Math.min(highlightedIndex, Math.max(rowCount - 1, 0)),
-  );
-
-  const isGithub = $derived(store.step === "destination" && store.source === "github");
-  const isNewProject = $derived(store.source === "new");
-  const isNewProjectForm = $derived(store.step === "destination" && isNewProject);
-  const rootLabel = $derived(truncateMiddle(abbreviateHome(store.projectsRoot), 22));
-  const destination = $derived(store.destinationPreview);
-  const title = $derived.by(() => {
-    if (store.step === "home") return "Open project";
-    if (store.step === "cloning") return "Cloning";
-    if (isNewProject) return "New project";
-    return isGithub ? "Get a project from GitHub" : "Clone from a URL";
-  });
-  const panelWidth = $derived.by(() => {
-    if (store.step === "home") return "42rem";
-    if (isNewProject) return "35rem";
-    return isGithub ? "45rem" : "39rem";
-  });
-  const tailLogLine = $derived(store.logLines[store.logLines.length - 1] ?? "");
+  const tailLogLine = $derived(store.logLines.at(-1) ?? "");
 
   $effect(() => {
-    if (!store.isOpen || store.step === "browse") return;
+    if (!isShown) return;
     const step = store.step;
     blurActiveTextInputOnMobile();
     if (runtime.shouldSuppressFocus) return;
-    requestAnimationFrame(() =>
-      (step === "cloning" ? dialogEl : (inputEl ?? dialogEl))?.focus(),
-    );
+    requestAnimationFrame(() => (step === "cloning" ? dialogEl : (inputEl ?? dialogEl))?.focus());
   });
 
-  $effect(() => {
-    void store.logLines.length;
-    if (logPaneEl) logPaneEl.scrollTop = logPaneEl.scrollHeight;
-  });
-
-  $effect(() => {
-    if (store.cloneStatus === "running") showOutput = true;
-  });
-
-  $effect(() => {
-    if (bodyHeight > 0) hasMeasured = true;
-  });
-
-  function browseFolder() {
-    highlightedIndex = 0;
-    store.browseFolder();
-    onBrowse();
+  function submit() {
+    void store.submit();
   }
 
-  function goBack() {
-    highlightedIndex = 0;
-    store.back();
-  }
-
-  function changeNewProjectFolder() {
-    store.beginBrowse();
-    onBrowse();
+  function create() {
+    void store.createNewProject();
   }
 
   function selectHost(host: (typeof machines)[number]) {
-    highlightedIndex = 0;
     store.selectHost(host);
+    inputEl?.focus();
   }
 
-  function activate(index: number) {
-    if (store.step === "home") {
-      const row = rows[index];
-      if (!row) return;
-      if (row.kind === "clone") {
-        highlightedIndex = 0;
-        store.chooseCloneUrl(row.seed);
-      } else if (row.kind === "recent") {
-        store.openRecent();
-        onOpenProject(row.project.path);
-      } else if (row.action === "new") {
-        highlightedIndex = 0;
-        store.chooseNewProject();
-      } else if (row.action === "browse") {
-        browseFolder();
-      } else if (row.action === "github") {
-        highlightedIndex = 0;
-        store.chooseGithub();
-      } else {
-        highlightedIndex = 0;
-        store.chooseCloneUrl();
-      }
-      return;
-    }
-    if (isGithub) {
-      const repo = store.filteredRepos[index];
-      if (repo) store.selectRepo(repo.fullName);
-    }
-    void submit();
-  }
-
-  async function submit() {
-    if (isNewProject) {
-      const path = await store.createProject();
-      if (path && store.isOpen) onOpenProject(path);
-      return;
-    }
-    if (!store.canSubmit) return;
-    const path = await store.clone();
-    if (!path) {
-      if (!store.isOpen && store.cloneFailure) onBackgroundCloneFailure(store.cloneFailure);
-      return;
-    }
-    onOpenProject(path);
-  }
-
-  async function adoptExistingFolder() {
-    const path = await store.adoptOccupiedDestination();
-    if (!path) return;
-    onOpenProject(path);
-  }
-
-  async function connectGithub() {
-    const boundSetup = store.setup;
-    if (!boundSetup) return;
-    await boundSetup.runStep("github");
-    if (store.setup === boundSetup && store.source === "github") await store.loadRepos();
-  }
-
-  function close() {
-    store.close();
-    requestInputFocus();
+  function leave() {
+    if (store.step === "new") store.back();
+    else store.dismiss();
   }
 
   function trapFocus(e: KeyboardEvent) {
     if (!dialogEl) return;
     const focusable = Array.from(
-      dialogEl.querySelectorAll<HTMLElement>(
-        'button, [href], input, textarea, [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
-    if (focusable.length === 0) return;
+      dialogEl.querySelectorAll<HTMLElement>('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])'),
+    ).filter((el) => !el.hasAttribute("disabled") && el.getAttribute("tabindex") !== "-1" && el.offsetParent !== null);
     const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const last = focusable.at(-1);
+    if (!first || !last) return;
     if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
@@ -222,315 +94,187 @@
     }
   }
 
+  function runShortcut(e: KeyboardEvent): boolean {
+    if (store.step === "cloning" || store.newProject?.isCreating) return false;
+    if (eventMatches(e, hostCombo) && canChangeHost) hostMenuOpen = true;
+    else if (eventMatches(e, browseCombo) && store.serverId) store.browseFolders();
+    else if (eventMatches(e, newProjectCombo) && store.step === "home" && !store.request) store.startNewProject();
+    else if (eventMatches(e, folderCombo) && store.clonesSelection) store.browseCloneParent();
+    else return false;
+    return true;
+  }
+
+  function isNameField(element: Element | null): boolean {
+    return element instanceof HTMLInputElement && "newProjectName" in element.dataset;
+  }
+
+  function runListKey(e: KeyboardEvent): boolean {
+    if (store.step === "cloning") return false;
+    if (e.key === "Enter" && store.step === "new" && (e.metaKey || e.ctrlKey || isNameField(document.activeElement))) {
+      create();
+      return true;
+    }
+    if (e.key === "Enter") {
+      if (document.activeElement instanceof HTMLButtonElement && !e.metaKey && !e.ctrlKey) return false;
+      submit();
+      return true;
+    }
+    if ((store.step === "new" && document.activeElement !== inputEl) || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return false;
+    store.moveSelection(e.key === "ArrowDown" ? 1 : -1);
+    return true;
+  }
+
   function handleKeyDown(e: KeyboardEvent) {
-    if (hostMenuOpen) return;
+    if (hostMenuOpen || protocolMenuOpen || projectMenuOpen) return;
     if (e.key === "Tab") {
       trapFocus(e);
       return;
     }
-    if (e.altKey && handleOptionKey(e)) return;
-    if (e.key === "Escape") {
-      claim(e);
-      if (store.step === "home" || store.step === "cloning") close();
-      else goBack();
-      return;
-    }
-    if (e.key === "Enter") {
-      const focused = document.activeElement;
-      if (
-        focused instanceof HTMLButtonElement &&
-        focused.getAttribute("role") !== "option" &&
-        !e.metaKey &&
-        !e.ctrlKey
-      ) {
-        return;
-      }
-      claim(e);
-      if (e.metaKey || e.ctrlKey) void submit();
-      else if (rowCount > 0) activate(clampedHighlightedIndex);
-      else void submit();
-      return;
-    }
-    if (e.key === "ArrowDown") {
-      claim(e);
-      highlightedIndex = Math.min(clampedHighlightedIndex + 1, rowCount - 1);
-      return;
-    }
-    if (e.key === "ArrowUp") {
-      claim(e);
-      highlightedIndex = Math.max(clampedHighlightedIndex - 1, 0);
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o" && store.step === "home") {
-      claim(e);
-      browseFolder();
-      return;
-    }
-    if (e.key === "Backspace" && !store.stepField && store.step === "destination") {
-      claim(e);
-      goBack();
-    }
-  }
-
-  function handleOptionKey(e: KeyboardEvent): boolean {
-    if (e.code === "KeyH" && multiHost && store.step !== "cloning" && !store.creatingProject) {
-      claim(e);
-      hostMenuOpen = true;
-      return true;
-    }
-    if (e.code === "KeyF" && isNewProjectForm && !store.creatingProject) {
-      claim(e);
-      changeNewProjectFolder();
-      return true;
-    }
-    return false;
-  }
-
-  function claim(e: KeyboardEvent) {
+    if (e.key === "Escape") leave();
+    else if (!runShortcut(e) && !runListKey(e)) return;
     e.preventDefault();
     e.stopPropagation();
   }
 
   $effect(() => {
-    if (!store.isOpen || store.step === "browse") return;
-    const onKeyDown = (e: KeyboardEvent) => handleKeyDown(e);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    if (!isShown) return;
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   });
 
-  useScope("modal-dialog", { exclusive: true, pre: true, active: () => store.isOpen && store.step !== "browse" });
+  useScope("modal-dialog", { exclusive: true, pre: true, active: () => isShown });
 </script>
 
-{#if store.isOpen && store.step !== "browse" && layer.el}
+{#snippet hostChip()}
+  {#if canChangeHost}
+    <HostMenu
+      {machines}
+      currentId={store.serverId}
+      bind:open={hostMenuOpen}
+      layerEl={layer.el}
+      onSelect={selectHost}
+      triggerLabel="Run on {store.hostName}"
+      triggerClass="flex h-7 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-2 text-workspace-chrome text-muted-foreground
+        [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
+        hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent) pointer-coarse:h-11"
+    >
+      {#if selectedHost?.os || hostIsCloud(selectedHost) || !store.hostIsLocal}
+        <HostOperatingSystemIcon os={selectedHost?.os} cloud={hostIsCloud(selectedHost)} size={14} class="shrink-0" />
+      {:else}
+        <DesktopTowerIcon size={14} class="shrink-0" />
+      {/if}
+      <span class="truncate" title="Change machine ({formatComboText(hostCombo)})">{store.hostLabel || "This computer"}</span>
+      <CaretDownIcon size={12} class="shrink-0" />
+    </HostMenu>
+  {/if}
+{/snippet}
+
+{#snippet otherWays()}
+  <Button
+    variant="ghost"
+    class="-ml-2.5 min-w-0 gap-2 overflow-hidden text-[0.8125rem] text-muted-foreground pointer-coarse:h-11"
+    disabled={!store.serverId}
+    onclick={() => store.browseFolders()}
+  >
+    <FolderOpenIcon size={14} class="shrink-0" />
+    <span class="truncate">Browse folders…</span>
+    <span class="shrink-0 font-normal pointer-coarse:hidden">{formatComboText(browseCombo)}</span>
+  </Button>
+  {#if !store.request}
+    <Button
+      variant="ghost"
+      class="min-w-0 gap-2 overflow-hidden text-[0.8125rem] text-muted-foreground pointer-coarse:h-11"
+      disabled={!store.serverId}
+      title="New project ({formatComboText(newProjectCombo)})"
+      onclick={() => store.startNewProject()}
+    >
+      <FolderPlusIcon size={14} class="shrink-0" />
+      <span class="truncate">New project…</span>
+    </Button>
+  {/if}
+{/snippet}
+
+{#if isShown && layer.el}
   <div
     use:portal={layer.el}
-    class="text-xs fixed inset-0 z-[200] flex items-start justify-center overflow-hidden overscroll-contain modal-backdrop pt-[12vh]
-      max-md:bottom-auto max-md:h-[100dvh] max-md:items-end max-md:pt-0"
+    class="fixed inset-0 z-[200] flex items-start justify-center overflow-hidden overscroll-contain modal-backdrop px-4 pt-[12vh] text-xs"
     role="presentation"
-    onmousedown={(e) => e.target === e.currentTarget && close()}
+    onmousedown={(e) => e.target === e.currentTarget && store.dismiss()}
     transition:fade={{ duration: 120 }}
   >
     <div
       bind:this={dialogEl}
       id="open-project"
-      class="flex max-h-[min(85dvh,44rem)] w-full origin-top flex-col overflow-hidden overscroll-contain
-        rounded-2xl bg-popover text-foreground
+      class="flex {store.step === 'new' ? 'h-[min(80dvh,33rem)]' : 'max-h-[min(80dvh,44rem)]'} w-full max-w-[42rem] origin-top flex-col overflow-hidden overscroll-contain
+        rounded-2xl bg-popover text-foreground outline-none
         shadow-[0_1.5rem_4rem_-1rem_rgba(28,22,15,0.34),0_0.0625rem_0.1875rem_rgba(28,22,15,0.10)]
-        dark:shadow-[0_1.5rem_4rem_-1rem_rgba(0,0,0,0.55),inset_0_0_0_0.0625rem_var(--border)]
-        [transition:max-width_var(--duration-modal)_var(--ease-premium)] motion-reduce:transition-none
-        max-md:mt-auto max-md:max-h-[92dvh] max-md:!max-w-full max-md:rounded-b-none max-md:rounded-t-2xl"
-      style="max-width:{panelWidth}"
+        dark:shadow-[0_1.5rem_4rem_-1rem_rgba(0,0,0,0.55),inset_0_0_0_0.0625rem_var(--border)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="open-project-title"
       tabindex="-1"
       transition:fly={{ y: 10, duration: 220, easing: expoOut }}
     >
-      {#if !isNewProjectForm}
-      <header class="flex h-14 shrink-0 items-center gap-3 px-5">
-        {#if store.step !== "home"}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            class="-ml-1.5 text-muted-foreground"
-            aria-label="Back"
-            onclick={goBack}
-          >
-            <ArrowLeftIcon size={13} />
+      {#if store.step === "new" && store.newProject}
+        <NewProjectPanel
+          {store}
+          project={store.newProject}
+          layerEl={layer.el}
+          browseKey={formatComboText(browseCombo)}
+          {hostChip}
+          bind:inputEl
+          bind:menuOpen={projectMenuOpen}
+          onChoose={submit}
+          onCreate={create}
+        />
+      {:else if store.step === "cloning"}
+        <header class="flex h-14 shrink-0 items-center gap-3 border-b border-border px-5">
+          <h2 id="open-project-title" class="m-0 min-w-0 flex-1 truncate text-sm font-medium">Cloning {store.selectedRepository?.name ?? "the repository"}</h2>
+          <Button variant="ghost" size="icon-xs" class="-mr-1.5 text-muted-foreground pointer-coarse:size-11" onclick={() => store.dismiss()} aria-label="Close">
+            <XIcon size={14} />
           </Button>
-        {/if}
-        <h2
-          id="open-project-title"
-          class="min-w-0 flex-1 truncate text-sm font-medium "
-        >
-          {title}
-        </h2>
-
-        {#if multiHost && store.step !== "cloning"}
-          <HostMenu
-            {machines}
-            currentId={store.serverId}
-            bind:open={hostMenuOpen}
-            layerEl={layer.el}
-            onSelect={selectHost}
-            triggerLabel="Run on {store.hostLabel || 'this machine'}"
-            triggerClass="flex h-6 max-w-44 shrink-0 items-center gap-1.5 rounded-md px-2  text-muted-foreground
-              [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
-              hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent)"
-          >
-            {#if selectedHost?.os || hostIsCloud(selectedHost)}
-              <HostOperatingSystemIcon os={selectedHost?.os} cloud={hostIsCloud(selectedHost)} size={11} class="shrink-0" />
-            {:else if store.hostIsLocal}
-              <DesktopTowerIcon size={11} class="shrink-0" />
-            {:else}
-              <HostOperatingSystemIcon size={11} class="shrink-0" />
-            {/if}
-            <span class="truncate">{store.hostLabel || "This computer"}</span>
-            <Kbd variant="hint" class="hidden sm:inline-flex">{hostKey}</Kbd>
-            <CaretDownIcon size={9} class="shrink-0" />
-          </HostMenu>
-        {/if}
-
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          class="-mr-1.5 text-muted-foreground"
-          onclick={close}
-          aria-label="Cancel"
-        >
-          <XIcon size={11} />
-        </Button>
-      </header>
-      {/if}
-
-      <div
-        class="min-h-0 overflow-y-auto overscroll-contain
-          {hasMeasured
-          ? '[transition:height_var(--duration-modal)_var(--ease-premium)] motion-reduce:transition-none'
-          : ''}"
-        style={hasMeasured && bodyHeight > 0 ? `height:${bodyHeight}px` : undefined}
-      >
-        <div bind:clientHeight={bodyHeight}>
-          {#if store.step === "home"}
-            <OpenProjectHome
-              {store}
-              {rows}
-              highlightedIndex={clampedHighlightedIndex}
-              onHighlight={(index) => (highlightedIndex = index)}
-              onActivate={activate}
-              bind:inputEl
-            />
-          {:else if store.step === "cloning"}
-            <div class="flex flex-col gap-3 border-t border-border px-5 pb-6 pt-[1.125rem]">
-              <div class="flex items-baseline gap-2">
-                <span class="shrink-0 text-sm font-medium">{store.projectName ?? "Repository"}</span>
-                <span
-                  class="min-w-0 truncate  text-muted-foreground"
-                  title={destination ?? undefined}
-                >
-                  {destination ? abbreviateHome(destination) : rootLabel}
-                </span>
-              </div>
-              <div class="relative h-[0.1875rem] overflow-hidden rounded-full bg-muted">
-                <div class="clone-bar absolute inset-y-0 left-0 w-[32%] rounded-full bg-primary"></div>
-              </div>
-              <p class="h-4 truncate  text-muted-foreground">{tailLogLine}</p>
-              <p class="text-pretty  leading-relaxed text-muted-foreground">
-                Keep working — the project opens as soon as the checkout finishes.
-              </p>
-            </div>
-          {:else if isNewProjectForm}
-            <NewProjectForm
-              {store}
-              bind:inputEl
-              canChangeHost={multiHost}
-              bind:hostMenuOpen
-              layerEl={layer.el}
-              onSelectHost={selectHost}
-              onCreate={() => void submit()}
-              onChangeFolder={changeNewProjectFolder}
-              onBack={goBack}
-            />
-          {:else}
-            <OpenProjectDestination
-              {store}
-              highlightedIndex={clampedHighlightedIndex}
-              onHighlight={(index) => (highlightedIndex = index)}
-              onActivate={activate}
-              bind:inputEl
-              {onBrowse}
-              {localIdentity}
-            />
-          {/if}
+        </header>
+        <div class="flex flex-col gap-3 px-5 pb-6 pt-[1.125rem]">
+          <p class="m-0 truncate text-muted-foreground" title={store.destinationPreview ?? undefined}>
+            {abbreviateHome(store.destinationPreview ?? store.projectsRoot)} on {store.hostName}
+          </p>
+          <div class="relative h-[0.1875rem] overflow-hidden rounded-full bg-muted">
+            <div class="clone-bar absolute inset-y-0 left-0 w-[32%] rounded-full bg-primary"></div>
+          </div>
+          <p class="m-0 h-4 truncate text-muted-foreground" role="status">{tailLogLine}</p>
+          <p class="m-0 text-pretty leading-relaxed text-muted-foreground">
+            {store.request
+              ? "You can close this. Solus adds the folder when the clone finishes."
+              : "You can close this. The project opens when the clone finishes."}
+          </p>
         </div>
-      </div>
-
-      {#if store.step === "destination" && !isNewProject && showOutput && store.logLines.length > 0}
-        <div
-          bind:this={logPaneEl}
-          class="max-h-28 shrink-0 overflow-y-auto border-t border-border bg-muted/60 px-4 py-2
-            [mask-image:linear-gradient(to_bottom,transparent,black_1.25rem)]"
-          transition:slide={{ duration: 160 }}
-          role="log"
-          aria-live="polite"
-        >
-          {#each store.logLines as line, index (index)}
-            <p class="truncate  leading-relaxed text-muted-foreground">{line}</p>
-          {/each}
+      {:else}
+        <div class="flex h-12 shrink-0 items-center gap-3 border-b border-border pl-5 pr-3">
+          <MagnifyingGlassIcon size={16} class="shrink-0 text-muted-foreground" />
+          <Input
+            bind:ref={inputEl}
+            bind:value={() => store.homeQuery, (query) => store.setHomeQuery(query)}
+            bare
+            class="h-full min-w-0 flex-1 text-workspace-chrome text-foreground"
+            placeholder="Folder name, path, or Git URL"
+            spellcheck={false}
+            autocomplete="off"
+            autocapitalize="off"
+            dictation={false}
+            role="combobox"
+            aria-label="Folder name, path, or Git URL"
+            aria-autocomplete="list"
+            aria-expanded={store.rows.length > 0}
+            aria-controls="open-project-list"
+            aria-activedescendant={store.selectedRow ? `open-project-option-${store.selectedIndex}` : undefined}
+          />
+          <h2 id="open-project-title" class="m-0 max-w-[40%] shrink-0 truncate text-workspace-chrome font-normal text-muted-foreground">{store.purposeLabel}</h2>
+          {@render hostChip()}
         </div>
-      {/if}
-
-      {#if store.step === "destination" && !isNewProject}
-        <footer class="flex h-14 shrink-0 items-center gap-3 border-t border-border px-4
-          max-md:h-auto max-md:flex-wrap max-md:py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom,0))]">
-          {#if store.cloneFailure}
-            {@const failure = store.cloneFailure}
-            <span class="min-w-0 flex-1">
-              <span class="block text-pretty  font-medium leading-relaxed text-(--solus-status-error)">
-                {failure.title}
-              </span>
-              <span class="mt-0.5 block text-pretty  leading-relaxed text-muted-foreground">
-                {failure.detail}
-              </span>
-            </span>
-            {#if failure.kind === "occupied"}
-              <Button
-                class="shrink-0 px-3.5 text-sm"
-                disabled={store.adoptingProject}
-                onclick={() => void adoptExistingFolder()}
-              >
-                {store.adoptingProject ? "Checking…" : "Use it"}
-              </Button>
-            {:else if failure.kind === "auth"}
-              <Button
-                variant="outline"
-                class="shrink-0 text-sm"
-                disabled={store.setup?.runningStep === "github"}
-                onclick={() => void connectGithub()}
-              >
-                {store.setup?.runningStep === "github" ? "Waiting for GitHub…" : "Set up"}
-              </Button>
-            {:else if store.partialPath}
-              <Button
-                variant="ghost"
-                class="shrink-0 text-sm text-muted-foreground"
-                onclick={() => void store.clone({ clean: true })}
-              >
-                Remove partial &amp; retry
-              </Button>
-            {/if}
-          {:else}
-            <span
-              class="min-w-0 flex-1 truncate  text-muted-foreground"
-              title={destination ?? undefined}
-            >
-              {destination ? abbreviateHome(destination) : `${rootLabel}/…`}
-            </span>
-          {/if}
-          {#if store.logLines.length > 0}
-            <Button
-              variant="ghost"
-              class="shrink-0 text-sm font-normal text-muted-foreground"
-              onclick={() => (showOutput = !showOutput)}
-            >
-              {showOutput ? "Hide output" : "Show output"}
-            </Button>
-          {/if}
-          <Button
-            variant="ghost"
-            class="shrink-0 text-sm max-md:h-11 max-md:flex-1"
-            onclick={goBack}
-          >
-            Cancel
-          </Button>
-          <Button
-            class="shrink-0 px-3.5 text-sm max-md:h-11 max-md:flex-1"
-            disabled={!store.canSubmit}
-            onclick={() => void submit()}
-          >
-            Clone
-          </Button>
-        </footer>
+        <div class="min-h-0 overflow-y-auto">
+          <OpenProjectHome {store} onSubmit={submit} />
+        </div>
+        <OpenProjectFooter {store} onSubmit={submit} layerEl={layer.el} bind:protocolMenuOpen {localIdentity} leading={otherWays} />
       {/if}
     </div>
   </div>

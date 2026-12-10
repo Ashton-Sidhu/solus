@@ -4,11 +4,11 @@ export interface ProjectRow {
   tooltip: string | undefined
 }
 
-export function projectRow(input: { projectName: string; codebaseName: string | null; hostLabel: string | undefined; isLocalHost: boolean }): ProjectRow {
-  const { projectName, codebaseName, hostLabel, isLocalHost } = input
+export function projectRow(input: { folderName: string; projectName: string | null; hostLabel: string | undefined; isLocalHost: boolean }): ProjectRow {
+  const { folderName, projectName, hostLabel, isLocalHost } = input
   const runsOn = hostLabel ? `Runs on ${hostLabel}` : undefined
   const badge = isLocalHost ? undefined : hostLabel
-  if (!codebaseName) return { label: projectName, badge, tooltip: runsOn }
-  const tooltip = [`Codebase ${codebaseName}`, `Works in ${projectName}`, runsOn].filter(Boolean).join(' · ')
-  return { label: codebaseName, badge, tooltip }
+  if (!projectName) return { label: folderName, badge, tooltip: runsOn }
+  const tooltip = [`Project ${projectName}`, `Works in ${folderName}`, runsOn].filter(Boolean).join(' · ')
+  return { label: projectName, badge, tooltip }
 }

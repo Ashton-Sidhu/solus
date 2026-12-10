@@ -1,5 +1,5 @@
 import { pullRequestFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
-import { codebaseIdFromScope } from "@solus/client-core/codebases";
+import { projectIdFromScope } from "@solus/client-core/projects";
 import {
   boundPullRequestFilters,
   combinePullRequestFilters,
@@ -299,7 +299,7 @@ export function pullRequestListInput(
 ): PullRequestListInput {
   const parsed = parsePullRequestQuery(query);
   const selection: { projectId?: ProjectId; query?: string } = {};
-  if (controls.projectId && !codebaseIdFromScope(controls.projectId)) {
+  if (controls.projectId && !projectIdFromScope(controls.projectId)) {
     selection.projectId = ProjectId.make(controls.projectId);
   }
   if (parsed.text) selection.query = parsed.text;
@@ -413,7 +413,7 @@ export function filterPullRequestList<
   const parsed = parsePullRequestQuery(query);
   const words = parsed.text.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
   const filters = combinePullRequestFilters(controls.filters, parsed.filters);
-  const projectId = codebaseIdFromScope(controls.projectId) ? undefined : controls.projectId;
+  const projectId = projectIdFromScope(controls.projectId) ? undefined : controls.projectId;
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
     if (projectId && entry.projectId !== projectId) return false;

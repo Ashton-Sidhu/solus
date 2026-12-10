@@ -4,7 +4,7 @@ import { hostPathKey } from '@solus/contracts/host-path'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
 import type { SessionEnvironmentStore } from '../../../contexts/git/session-environment.store.svelte'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
-import { checkoutPlace, chooseCodebase, openFolder, pendingClone, refuseCodebase, runHost, workingPlace } from '../../../contexts/workspace/run-location'
+import { checkoutPlace, chooseProject, openFolder, pendingClone, refuseProject, runHost, workingPlace } from '../../../contexts/workspace/run-location'
 
 type SelectionWorkspace = Pick<WorkspaceContext, 'runFor' | 'defaultRunConfig' | 'moveRun' | 'config'>
 
@@ -24,17 +24,17 @@ export async function aimRunAtCheckout(
   if (place?.path) void environment.refresh(place.serverId, place.path, { force: true })
 }
 
-export interface CodebaseSelection {
-  codebaseId: string | null
+export interface ProjectSelection {
+  projectId: string | null
   root?: Place
 }
 
-export async function aimRunAtCodebase(
+export async function aimRunAtProject(
   workspace: SelectionWorkspace,
   environment: Pick<SessionEnvironmentStore, 'refresh'>,
   sourceId: string,
-  selection: CodebaseSelection,
-  decisions: CodebaseDecisions = codebaseDecisions,
+  selection: ProjectSelection,
+  decisions: ProjectDecisions = projectDecisions,
 ): Promise<void> {
   if (selection.root) {
     await aimRunAtCheckout(workspace, environment, sourceId, { serverId: selection.root.serverId, projectRoot: selection.root.path })
@@ -43,12 +43,12 @@ export async function aimRunAtCodebase(
   if (!run) return
   const place = checkoutPlace(run)
   if (place) decisions.note(sourceId, place)
-  workspace.moveRun(sourceId, selection.codebaseId
-    ? chooseCodebase(run.location, selection.codebaseId)
-    : refuseCodebase(run.location, true))
+  workspace.moveRun(sourceId, selection.projectId
+    ? chooseProject(run.location, selection.projectId)
+    : refuseProject(run.location, true))
 }
 
-export class CodebaseDecisions {
+export class ProjectDecisions {
   private readonly decidedFor = new Map<string, string>()
 
   isDecided(sourceId: string, folder: Place): boolean {
@@ -64,4 +64,4 @@ function placeKey(place: Place): string {
   return hostKey(place.serverId, hostPathKey(place.path))
 }
 
-export const codebaseDecisions = new CodebaseDecisions()
+export const projectDecisions = new ProjectDecisions()

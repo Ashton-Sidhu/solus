@@ -1,16 +1,16 @@
 import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { serversStore } from '../connections/servers.store.svelte'
-import { projectsStore, type ProjectsStore } from '../projects/projects.store.svelte'
+import { foldersStore, type FoldersStore } from '../projects/folders.store.svelte'
 import { hostHasManagedCompute } from '../../components/servers/lib/managed-host'
 import { cloneUrlForRepoKey } from '../../components/servers/run-on'
 
-type CheckoutApi = Pick<HostApi, 'listProjects' | 'setupCloneProject' | 'trackRecentProject'>
+type CheckoutApi = Pick<HostApi, 'listFolders' | 'setupCloneProject' | 'trackRecentProject'>
 
 export interface CheckoutHost {
   reach(serverId: string): Promise<boolean>
   api(serverId: string): CheckoutApi
-  projects: Pick<ProjectsStore, 'loadProjectsFor' | 'addProject'>
+  projects: Pick<FoldersStore, 'loadProjectsFor' | 'addProject'>
 }
 
 export const liveCheckoutHost: CheckoutHost = {
@@ -18,7 +18,7 @@ export const liveCheckoutHost: CheckoutHost = {
     ? serversStore.startManagedHost(serverId, { timeoutMs: 300_000 })
     : serversStore.connectNow(serverId, { timeoutMs: 30_000 }),
   api: (serverId) => serverConnections.apiFor(serverId),
-  projects: projectsStore,
+  projects: foldersStore,
 }
 
 export type CheckoutStep = 'reaching' | 'cloning'

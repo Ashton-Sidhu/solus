@@ -35,7 +35,6 @@
   } from "@lucide/svelte";
   import {
     getWorkspaceContext,
-    getClientShellContext,
     getSettingsContext,
     serversStore,
     agentProfileLocalStore,
@@ -127,15 +126,12 @@
     if (first) selectTab(first.id);
   }
 
-  const shell = getClientShellContext();
-
   interface TabMeta {
     id: SettingsTab;
     label: string;
     description: string;
     icon: Component<{ size?: number; class?: string }>;
     group: SettingsNavGroup;
-    desktopOnly?: boolean;
   }
 
   const ALL_TABS: TabMeta[] = [
@@ -143,7 +139,7 @@
       id: "general",
       label: "General",
       description:
-        "Project folders, session names, your editor and terminal, and updates.",
+        "Project folders, session names, applications, and updates.",
       icon: SlidersHorizontalIcon,
       group: "Preferences",
     },
@@ -171,7 +167,7 @@
     {
       id: "keybindings",
       label: "Keybindings",
-      description: "Rebind any shortcut. Saved on this device only.",
+      description: "Keyboard shortcuts on this device.",
       icon: KeyboardIcon,
       group: "Preferences",
     },
@@ -186,7 +182,7 @@
       id: "providers",
       label: "Providers",
       description:
-        "Provider setup and your default models, reasoning, and model options.",
+        "Provider setup and default models.",
       icon: ProvidersIcon,
       group: "Agents",
     },
@@ -194,7 +190,7 @@
       id: "usage",
       label: "Usage",
       description:
-        "Remaining subscription quota and pace across your connected hosts and harnesses.",
+        "Remaining quota and pace across your hosts.",
       icon: UsageIcon,
       group: "Agents",
     },
@@ -209,7 +205,7 @@
       id: "agent-profile",
       label: "Agent profile",
       description:
-        "Your instructions, skills, and MCP servers, on every host you work on.",
+        "Your instructions, skills, and MCP servers on every host.",
       icon: AgentProfileIcon,
       group: "Agents",
     },
@@ -233,13 +229,12 @@
       description: "Find and manage global skills on each host.",
       icon: SparkleIcon,
       group: "Agents",
-      desktopOnly: true,
     },
     {
       id: "devices",
       label: "Devices",
       description:
-        "iOS Simulators and Android Emulators, and agent access to them.",
+        "iOS Simulators, Android Emulators, and agent access.",
       icon: SmartphoneIcon,
       group: "Agents",
     },
@@ -261,7 +256,7 @@
       id: "api-access",
       label: "Hosts",
       description:
-        "The computers your agents run on, and how each one is reached.",
+        "The computers your agents run on.",
       icon: HostsIcon,
       group: "Connections",
     },
@@ -269,7 +264,7 @@
       id: "sharing",
       label: "Sharing & access",
       description:
-        "Connect other apps to your hosts, and see the apps and devices that can use them.",
+        "Apps and devices that can use your hosts.",
       icon: SharingIcon,
       group: "Connections",
     },
@@ -277,7 +272,7 @@
       id: "account",
       label: "Solus Cloud",
       description:
-        "Your account and sync, which hosts are connected to it, cloud hosts, your organization, and policies.",
+        "Your account, sync, cloud hosts, organization, and policies.",
       icon: SolusCloudIcon,
       group: "Connections",
     },
@@ -292,7 +287,7 @@
       id: "vault",
       label: "Vault",
       description:
-        "Credentials that your agents and apps use without seeing them.",
+        "Credentials agents and apps use without seeing them.",
       icon: VaultIcon,
       group: "Connections",
     },
@@ -307,7 +302,7 @@
       id: "host",
       label: "Host",
       description:
-        "The selected host's own settings. They apply to all work on it.",
+        "Settings for all work on the selected host.",
       icon: HostIcon,
       group: "More",
     },
@@ -315,7 +310,7 @@
       id: "telemetry",
       label: "Telemetry",
       description:
-        "Usage analytics, and traces, logs, and metrics over OpenTelemetry.",
+        "Usage analytics and OpenTelemetry export.",
       icon: BroadcastIcon,
       group: "More",
     },
@@ -391,11 +386,7 @@
   const activeNavTabId = $derived(settingsNavTabId(session.settingsTab));
 
   const tabs = $derived(
-    ALL_TABS.filter(
-      (t) =>
-        (!t.desktopOnly || shell.supportsNativeSettings) &&
-        settingsTabShown(t.id, accountStore.isSignedIn),
-    ),
+    ALL_TABS.filter((t) => settingsTabShown(t.id, accountStore.isSignedIn)),
   );
 
   const searchedTabs = $derived(
@@ -558,7 +549,7 @@
           : null,
   );
 
-  function selectProjectScope(projectCwd: string | null) {
+  function selectFolderScope(projectCwd: string | null) {
     session.router.navigate(
       {
         name: "settings",
@@ -571,11 +562,11 @@
     );
   }
 
-  function selectCodebaseScope(codebaseId: string | null) {
+  function selectProjectScope(projectId: string | null) {
     session.router.navigate(
       {
         name: "settings",
-        params: { tab: session.settingsTab, codebase: codebaseId ?? undefined },
+        params: { tab: session.settingsTab, project: projectId ?? undefined },
       },
       { replace: true },
     );
@@ -595,7 +586,7 @@
         { replace: true },
       );
     else if (selectedSettingsHost?.serverId !== serverId)
-      selectProjectScope(null);
+      selectFolderScope(null);
     settingsHost.pick(serverId);
   }
 
@@ -651,11 +642,11 @@
         serverId={selectedSettingsHost.serverId}
         api={selectedSettingsApi}
         projectCwd={session.settingsProjectCwd}
-        onSelect={selectProjectScope}
+        onSelect={selectFolderScope}
         onHostSelect={selectHost}
-        codebaseId={session.settingsScopeCodebaseId}
-        onSelectCodebase={session.settingsTab === "mcp"
-          ? selectCodebaseScope
+        projectId={session.settingsScopeProjectId}
+        onSelectProject={session.settingsTab === "mcp"
+          ? selectProjectScope
           : undefined}
       />
       <span>on</span>
@@ -838,7 +829,7 @@
     </Sidebar.Root>
   </Sidebar.Provider>
 
-  <div class="relative flex-1 flex flex-col min-w-0 overflow-hidden">
+  <div class="group/settings-content relative flex-1 flex flex-col min-w-0 overflow-hidden">
     <div
       class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 {openHostLabel
         ? ''
@@ -902,13 +893,13 @@
     </header>
 
     {#if !openHostLabel}
-      <div class="contents @min-[48rem]/pane:hidden">
+      <div class="contents group-has-data-settings-cover/settings-content:invisible @min-[48rem]/pane:hidden">
         {@render tabChips("px-[clamp(2rem,3cqi,3rem)] pt-15 pb-2")}
       </div>
     {/if}
 
     <div
-      class="flex-1 overflow-y-auto px-[clamp(2rem,3cqi,3rem)] [&_button]:font-normal"
+      class="flex-1 overflow-y-auto px-[clamp(2rem,3cqi,3rem)] group-has-data-settings-cover/settings-content:invisible [&_button]:font-normal"
       role="tabpanel"
       style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
     >

@@ -1,14 +1,14 @@
 import { remainingDirectoryRows, directoryOpeningRows } from './directory-opening'
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
 import type { MobileSessionCache } from './session-cache'
-import { isLiveCodebase } from '@solus/client-core/codebases'
+import { isLiveProject } from '@solus/client-core/projects'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
 import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { sessionRecordStatusOf } from '@solus/contracts/types'
-import type { PinnedSession, ProjectEntry, SessionRecord } from '@solus/contracts/types'
+import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 import type { HostRegistry } from '../hosts/host-registry'
@@ -26,11 +26,11 @@ export interface SolusThreadShell {
   readonly cloudOnly?: true
 }
 
-export interface SolusProjectShell {
+export interface SolusFolderShell {
   readonly key: string
   readonly hostId: string
   readonly hostLabel: string
-  readonly project: ProjectEntry
+  readonly folder: FolderEntry
 }
 
 export type HostThreadsState =
@@ -45,29 +45,29 @@ export interface SessionRowChange {
 }
 
 export interface HostThreads {
-  readonly opening?: Pick<SessionDirectoryPage, 'pins' | 'codebases' | 'automations'>
+  readonly opening?: Pick<SessionDirectoryPage, 'pins' | 'projects' | 'automations'>
   readonly revision?: string
   readonly threads: readonly SolusThreadShell[]
   readonly unlisted?: readonly SolusThreadShell[]
-  readonly projects: readonly SolusProjectShell[]
+  readonly folders: readonly SolusFolderShell[]
   readonly indexing: boolean
 }
 
 interface MergedThreads {
   readonly threads: readonly SolusThreadShell[]
   readonly unlisted: readonly SolusThreadShell[]
-  readonly projects: readonly SolusProjectShell[]
+  readonly folders: readonly SolusFolderShell[]
 }
 
 export function threadKey(hostId: string, sessionId: string): string {
   return `${hostId}\u0000${sessionId}`
 }
 
-export function projectRows(hostId: string, hostLabel: string, projects: ProjectEntry[], previous?: readonly SolusProjectShell[]) {
-  const held = new Map(previous?.map(row => [row.project.path, row]))
-  const rows = projects.map(project => {
-    const row = { key: threadKey(hostId, project.path), hostId, hostLabel, project }
-    const prior = held.get(project.path)
+export function folderRows(hostId: string, hostLabel: string, folders: FolderEntry[], previous?: readonly SolusFolderShell[]) {
+  const held = new Map(previous?.map(row => [row.folder.path, row]))
+  const rows = folders.map(folder => {
+    const row = { key: threadKey(hostId, folder.path), hostId, hostLabel, folder }
+    const prior = held.get(folder.path)
     return prior ? keepEqual(row, prior) : row
   })
   return previous && sameItems(previous, rows) ? previous : rows
@@ -98,13 +98,13 @@ export class ThreadDirectory {
   readonly changes = new Listeners()
   private readonly hosts = new Map<string, HostThreadsState>()
   private readonly openingByHost = new Map<string, {
-    codebases: Map<string, NonNullable<SessionDirectoryPage['codebases']>[number]>
+    projects: Map<string, NonNullable<SessionDirectoryPage['projects']>[number]>
     automations: Map<string, string>
   }>()
 
-  openingCodebase(hostId: string, codebaseId: string) {
-    const copy = this.openingByHost.get(hostId)?.codebases.get(codebaseId)
-    return copy && isLiveCodebase(copy) ? copy : undefined
+  openingProject(hostId: string, projectId: string) {
+    const copy = this.openingByHost.get(hostId)?.projects.get(projectId)
+    return copy && isLiveProject(copy) ? copy : undefined
   }
 
   openingAutomation(hostId: string, automationId: string) {
@@ -122,7 +122,7 @@ export class ThreadDirectory {
   private visiblePositions = new Map<string, number>()
   private nextRequest = 0
   private organizationId: string | null = null
-  private merged: MergedThreads = { threads: [], unlisted: [], projects: [] }
+  private merged: MergedThreads = { threads: [], unlisted: [], folders: [] }
   private children = new Map<string, SolusThreadShell>()
   private openedSearchResults = new Map<string, SolusThreadShell>()
   private readonly shareArrivals = new ShareArrivals()
@@ -242,12 +242,12 @@ export class ThreadDirectory {
 
   unlistedThreads = (): readonly SolusThreadShell[] => this.merged.unlisted
 
-  projects = (): readonly SolusProjectShell[] => this.merged.projects
+  folders = (): readonly SolusFolderShell[] => this.merged.folders
 
   followContainerRoots(): void {
-    const projects = this.listedProjects()
-    if (sameItems(projects, this.merged.projects)) return
-    this.merged = { ...this.merged, projects }
+    const folders = this.listedFolders()
+    if (sameItems(folders, this.merged.folders)) return
+    this.merged = { ...this.merged, folders }
     this.changes.notify()
   }
 
@@ -327,7 +327,7 @@ export class ThreadDirectory {
         if (!threads.length || !isCurrent()) return
         const current = this.stateOf(hostId)
         if (current.kind !== 'loading' || current.previous?.threads.length) return
-        rowSource = { opening: current.previous?.opening, threads, projects: current.previous?.projects ?? [], unlisted: current.previous?.unlisted ?? [], indexing }
+        rowSource = { opening: current.previous?.opening, threads, folders: current.previous?.folders ?? [], unlisted: current.previous?.unlisted ?? [], indexing }
         this.set(hostId, { kind: 'loading', previous: rowSource })
         positions = this.positions.get(hostId)
       }
@@ -336,12 +336,12 @@ export class ThreadDirectory {
       let openingFacts = previous?.opening
       if (page) {
         markStart(`directory_answer:${page.records.length}`)
-        openingFacts = { pins: page.pins, codebases: page.codebases, automations: page.automations }
+        openingFacts = { pins: page.pins, projects: page.projects, automations: page.automations }
         const present = directoryOpeningRows(page)
         const value: HostThreads = {
           opening: openingFacts, indexing: page.indexing, threads: present.map(shell),
           unlisted: page.pinnedRecords.filter(row => row.listed === false).map(shell),
-          projects: projectRows(hostId, hostLabel, page.projects, previous?.projects),
+          folders: folderRows(hostId, hostLabel, page.folders, previous?.folders),
         }
         const showing = this.stateOf(hostId)
         if (!page.nextCursor || showing.kind !== 'loading' || !showing.previous?.threads.length) {
@@ -357,7 +357,7 @@ export class ThreadDirectory {
       )
       const details = Promise.all([
         connection.api.sessionRecordList({ includeWorktrees: true, scope: 'all', limit: UNLISTED_LIMIT }),
-        page ? { projects: page.projects, pins: page.pins, readPins: page.pins } : this.readProjectsAndPins(hostId, connection, scope === 'sessions' && previous !== null),
+        page ? { folders: page.folders, pins: page.pins, readPins: page.pins } : this.readFoldersAndPins(hostId, connection, scope === 'sessions' && previous !== null),
       ])
       void details.catch(() => {})
       const list = await listRead
@@ -372,21 +372,21 @@ export class ThreadDirectory {
       const indexing = confirmed ? previous.indexing : list.indexing
       showFirstRows(shells, indexing)
       const [unlisted, listed] = await details
-      const { projects, pins } = listed
+      const { folders, pins } = listed
       readPins = listed.readPins
       if (!page && openingFacts && readPins) openingFacts = { ...openingFacts, pins: [...readPins] }
       const knownSessions = new Set([...shells.map(thread => thread.record.sessionId), ...unlisted.records.map(record => record.sessionId)])
       const missingPins = page ? page.pinnedRecords.filter(row => !knownSessions.has(row.sessionId)) : await Promise.all(pins.filter((pin) => !knownSessions.has(pin.sessionId))
         .map((pin) => connection.api.sessionRecordGet(pin.sessionId).catch(() => null)))
       const pinnedRecords = missingPins.filter((record): record is SessionRecord => record !== null)
-      const projectShells = projects === null ? previous?.projects ?? [] : projectRows(hostId, hostLabel, projects, rowSource?.projects)
+      const folderShells = folders === null ? previous?.folders ?? [] : folderRows(hostId, hostLabel, folders, rowSource?.folders)
       next = {
         kind: 'loaded',
         value: {
           opening: openingFacts,
           threads: shells,
           unlisted: [...unlisted.records.filter((record) => record.listed === false), ...pinnedRecords].map(shell),
-          projects: projectShells,
+          folders: folderShells,
           indexing,
           revision: list.revision,
         },
@@ -555,11 +555,11 @@ export class ThreadDirectory {
     return true
   }
 
-  private async readProjectsAndPins(hostId: string, connection: HostConnection, keepsLastWholeRead: boolean): Promise<{ projects: ProjectEntry[] | null; pins: readonly PinnedSession[]; readPins: readonly PinnedSession[] | null }> {
+  private async readFoldersAndPins(hostId: string, connection: HostConnection, keepsLastWholeRead: boolean): Promise<{ folders: FolderEntry[] | null; pins: readonly PinnedSession[]; readPins: readonly PinnedSession[] | null }> {
     const heldPins = this.pins.get(hostId)
-    if (keepsLastWholeRead && heldPins) return { projects: null, pins: heldPins, readPins: null }
-    const [projects, readPins] = await Promise.all([connection.api.listProjects(), this.readPins(hostId, connection).catch(() => null)])
-    return { projects, pins: readPins ?? [], readPins }
+    if (keepsLastWholeRead && heldPins) return { folders: null, pins: heldPins, readPins: null }
+    const [folders, readPins] = await Promise.all([connection.api.listFolders(), this.readPins(hostId, connection).catch(() => null)])
+    return { folders, pins: readPins ?? [], readPins }
   }
 
   async loadChildren(hostId: string, parentSessionId: string): Promise<void> {
@@ -616,7 +616,7 @@ export class ThreadDirectory {
     if (previous?.opening !== value?.opening) {
       const facts = value?.opening
       if (facts) this.openingByHost.set(hostId, {
-        codebases: new Map(facts.codebases?.map(row => [row.id, row])),
+        projects: new Map(facts.projects?.map(row => [row.id, row])),
         automations: new Map(facts.automations.map(row => [row.id, row.name])),
       })
       else this.openingByHost.delete(hostId)
@@ -648,7 +648,7 @@ export class ThreadDirectory {
     threads.push(...this.cloudShells.values())
     threads.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
     unlisted.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
-    const projects = this.listedProjects()
+    const folders = this.listedFolders()
     const held = this.merged
     const shownThreads = this.oneRowPerSession(threads, held.threads)
     const shownUnlisted = this.oneRowPerSession(unlisted, held.unlisted)
@@ -660,21 +660,21 @@ export class ThreadDirectory {
     this.merged = {
       threads: sameThreads ? held.threads : shownThreads,
       unlisted: sameItems(shownUnlisted, held.unlisted) ? held.unlisted : shownUnlisted,
-      projects: sameItems(projects, held.projects) ? held.projects : projects,
+      folders: sameItems(folders, held.folders) ? held.folders : folders,
     }
     this.changes.notify()
   }
 
-  private listedProjects(): SolusProjectShell[] {
-    const projects: SolusProjectShell[] = []
+  private listedFolders(): SolusFolderShell[] {
+    const folders: SolusFolderShell[] = []
     for (const [hostId, state] of this.hosts) {
       const value = state.kind === 'loaded' ? state.value : state.kind === 'idle' ? null : state.previous
       if (!value) continue
-      for (const project of value.projects) {
-        if (!this.isContainerRoot(hostId, project.project.path)) projects.push(project)
+      for (const folder of value.folders) {
+        if (!this.isContainerRoot(hostId, folder.folder.path)) folders.push(folder)
       }
     }
-    return projects.sort((a, b) => a.project.folderName.localeCompare(b.project.folderName))
+    return folders.sort((a, b) => a.folder.folderName.localeCompare(b.folder.folderName))
   }
 
   private cloudOnlyShells(listedByHost: ReadonlySet<string>): Map<string, SolusThreadShell> {

@@ -33,6 +33,7 @@ Status is the result of the last full run (2026-10-13). A failing scenario is th
 |---|---|---|---|
 | [Sign-in and identity](./sign-in.md) | `cloud-signin` | cloud | PASS |
 | [Host registration](./registration.md) | `registration` | cloud | PASS |
+| [Address sharing](./address-sharing.md) | `address-sharing` | cloud | PASS (2026-12-09): 19 checks |
 | [Account reads](./account-reads.md) | `account-reads` | cloud | PASS |
 | [Cloud machines](./cloud-machines.md) | `cloud-machine`, `managed-bootstrap` | cloud; Lab issuer | PASS; PASS |
 | [Sign-out and delegations](./sign-out.md) | `sign-out`, `delegation-kept-alive` | cloud | PASS |
@@ -48,4 +49,5 @@ Status is the result of the last full run (2026-10-13). A failing scenario is th
 | [Member users](./member-users.md) | `member-users` (managed) | Lab issuer | PASS (2026-10-15) |
 | [Work Git storage](./work-git-storage.md) | `work-git-storage` | Lab issuer; optional real Cloudflare | PASS (2026-10-15): 49 local checks, 50 with Cloudflare |
 | [Portable sessions](./portable-sessions.md) | `portable-sessions`, `sessions-without-cloud-copy` | cloud; the second with `SESSION_CLOUD_SYNC=false` | PARTIAL: cloud transfer passes; host fallback needs a dialable Lab route; refused push not covered (Gotchas) |
+| [Move a session](./move-session.md) | `move-session` | cloud (`SOLUS_SESSION_STORAGE=local-git`) | PASS (2026-12-09): 33 checks |
 | [Continue on another host](./continue-on-host.md) | `continue-on-host` | cloud (`SOLUS_SESSION_STORAGE=off`) | PASS (2026-11-30): 53 checks; shared-checkout edits not covered (Gotchas) |

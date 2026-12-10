@@ -58,8 +58,7 @@ class OutsideApps {
   }
 
   async saveAndTestPublicAddress(serverId: string, publicAddress: string): Promise<boolean> {
-    await hostSettingsStore.setPublicAddress(serverId, publicAddress.trim())
-    if (hostSettingsStore.states.get(serverId)?.error) return false
+    if (!await hostSettingsStore.update(serverId, { publicAddress: publicAddress.trim() })) return false
     await connectionsStore.loadAppEndpoint(serverId)
     if (publicAddress.trim() !== '') await connectionsStore.testAppAddress(serverId, 'custom')
     return true

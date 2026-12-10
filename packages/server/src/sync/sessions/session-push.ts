@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { SESSION_CODE_CHECKSUM_HEADER, type SessionRepositoryCard } from '@solus/contracts/session-repositories'
+import { SESSION_CODE_CHECKSUM_HEADER } from '@solus/contracts/session-repositories'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
 import { readSessionStorage } from '../../data/sessions/session-storage'
@@ -15,7 +15,6 @@ import { DelegationError } from '../delegations'
 import type { SessionCloudIdentity, SessionRemoteAccess } from './session-remote-access'
 import type { SessionRepositories, SessionRepository } from './session-repository'
 import { sessionCloudIdentity } from './session-cloud-identity'
-import { lastHeadOf, workingRepositoryOf } from './session-manifest'
 
 const log = createLogger('SessionPush', 'session-push.ts')
 const rowSchema = z.object({ session_id: z.string(), repository: z.string(), head: z.string().nullable(), turn_count: z.number(),
@@ -29,8 +28,6 @@ type Row = z.infer<typeof rowSchema>
 interface PushTarget {
   hostId: string
   identity: SessionCloudIdentity
-  provider: SessionRepositoryCard['provider']
-  parentSessionId: string | null
 }
 const MAX_BACKOFF_MS = 30 * 60_000
 const MAX_PUSHED_BYTES = 900 * 1024 * 1024
@@ -45,6 +42,7 @@ export interface SessionPushDeps {
   repositories: SessionRepositories
   access: SessionRemoteAccess
   hostId: () => string | null
+  onReported?: (sessionId: string) => void
   database?: () => DatabaseSync
   now?: () => number
   retryMs?: number
@@ -137,7 +135,7 @@ export class SessionPusher {
     if (!decision.allowed || !accountId) return null
     const hostId = this.deps.hostId()
     if (!hostId) return null
-    return { hostId, identity: sessionCloudIdentity(record, accountId), provider: record.provider, parentSessionId: record.parentSessionId }
+    return { hostId, identity: sessionCloudIdentity(record, accountId) }
   }
 
   private async reportHead(row: Row, target: PushTarget): Promise<boolean> {
@@ -146,17 +144,11 @@ export class SessionPusher {
     if (head && head !== row.reported_head) {
       const repository = this.deps.repositories.named(row.repository)
       if (!(await repository.manifestChange(head)).writesManifest) return true
-      const manifest = await repository.readManifest(head)
-      const lastTurn = manifest.turns.at(-1)
-      const working = workingRepositoryOf(manifest)
-      const card: SessionRepositoryCard = { title: manifest.session.title ?? null, provider: target.provider,
-        model: manifest.session.model ?? null, repositoryKey: working?.repositoryKey ?? null,
-        branch: working ? lastHeadOf(manifest, working.name)?.branch ?? null : null, lastActivityAt: lastTurn?.endedAt ?? this.now(),
-        parentSessionId: target.parentSessionId }
-      const result = await this.deps.access.report({ hostId: target.hostId, sessionId, event: 'pushed', head, syncedTurn: row.turn_count, card }, target.identity)
+      const result = await this.deps.access.report({ hostId: target.hostId, sessionId, event: 'pushed', head, syncedTurn: row.turn_count }, target.identity)
       if (result !== 'accepted') { this.defer(sessionId, 60 * 60_000, 'The session head was not reported.'); return false }
       this.database().prepare('UPDATE session_storage SET reported_head = ?, push_attempts = 0, push_due_at = NULL, push_error_reason = NULL WHERE session_id = ?')
         .run(head, sessionId)
+      this.deps.onReported?.(sessionId)
     }
     return true
   }

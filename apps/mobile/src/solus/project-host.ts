@@ -1,5 +1,5 @@
 import { findExistingAddProject } from "@t3tools/client-runtime/operations/projects";
-import { isContainerScan } from "@solus/contracts/codebases";
+import { isContainerScan } from "@solus/contracts/projects";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import {
   ProjectId,
@@ -101,32 +101,32 @@ export async function addLocalProject(
   const existing = lookup();
   if (existing) return existing;
   await api.trackRecentProject(directory.currentPath);
-  const scan = await api.codebaseScanFolder(directory.currentPath);
-  await Promise.all([solus.threads.load(environmentId), solus.codebases.load(environmentId)]);
+  const scan = await api.projectScanFolder(directory.currentPath);
+  await Promise.all([solus.threads.load(environmentId), solus.projects.load(environmentId)]);
   if (isContainerScan(scan)) {
     return { id: ProjectId.make(scan.path), title: hostPathBaseName(scan.path) || scan.path };
   }
   return lookup();
 }
 
-export async function addCodebaseFolder(
+export async function addProjectFolder(
   environmentId: EnvironmentId,
-  codebaseId: string,
+  solusProjectId: string,
   path: string,
 ) {
   if (!solus.connections.may(environmentId, "host.use"))
-    throw new Error("This connection cannot change codebases on this host.");
-  await solus.codebases.addRoot(codebaseId, { hostId: environmentId, path });
+    throw new Error("This connection cannot change projects on this host.");
+  await solus.projects.addRoot(solusProjectId, { hostId: environmentId, path });
 }
 
-export async function makeCodebase(
+export async function makeProject(
   environmentId: EnvironmentId,
   name: string,
   folders: readonly [string, string],
 ) {
   if (!solus.connections.may(environmentId, "host.use"))
-    throw new Error("This connection cannot change codebases on this host.");
-  await solus.codebases.create(
+    throw new Error("This connection cannot change projects on this host.");
+  await solus.projects.create(
     name,
     folders.map((path) => ({ hostId: environmentId, path })),
   );

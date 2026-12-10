@@ -1,30 +1,31 @@
 import { basename, join, resolve } from 'node:path'
-import type { Codebase, CodebaseMember, SessionAttachedFolder, SessionFolder, SessionFolderSource, TaskFolder } from '@solus/contracts/codebases'
+import type { Project, ProjectMemberFolder, SessionAttachedFolder, SessionFolder, SessionFolderSource, TaskFolder } from '@solus/contracts/projects'
+import { projectFolders } from '@solus/client-core/project-folders'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
 import type { NormalizedEvent, PermissionMode, SessionCtx, SessionRecordUpsert, WatchSessionResult } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
 import { ANY_ORGANIZATION, organizationForNew } from '../../admission/principal'
-import { codebasesFor, getCodebase } from '../../data/codebases/codebases'
+import { projectsFor, getProject } from '../../data/projects/projects'
 import { assertPathInScope } from '../../data/sessions/guest-path-scope'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { setSessionRecordFolders, storedSessionFolders } from '../../data/sessions/session-records'
 import { getIndexedSession } from '../../db/session-indexer'
-import { folderStateOf, membersOf } from '../../files/codebase-members'
+import { folderStateOf, membersOf } from '../../files/project-members'
 import { findTaskFolderContaining } from '../../git/task-folder-store'
 import { readHostList } from '../../host/host-list'
 import { createLogger } from '../../logger'
 import { isInsideRoot, realPathOf } from '../../paths'
 import { resolveHomePath } from '../../platform/paths'
-import type { CodebaseBlock } from '../agents/runtime-instructions'
+import type { ProjectBlock, ProjectBlockRemoteFolder } from '../agents/runtime-instructions'
 import type { SessionFolderGate } from '../agents/session-folder-gate'
 import type { SessionRuntime } from '../session-runtime'
 import { attachTargetOf, automaticAttachTarget, isInTemporaryPlace, refusalForSolusData, systemTemporaryPlaces } from './attach-target'
-import { generateCodebaseName, resolveCodebaseNaming } from './codebase-name'
+import { generateProjectName, resolveProjectNaming } from './project-name'
 import { ObservedWrites } from './observed-writes'
-import { codebaseForAttachedFolder, codebaseOfProjectFolder, containerCodebaseOf, formationActivity, formationFor, projectFolderOf, renameFormed, type SessionCodebase } from './session-codebase-formation'
-import { addCodebaseRoot, requestAttach, type AttachCodebase, type AttachOutcome, type AttachRequest, type AttachRequestOptions, type AttachState } from './session-folder-attach'
+import { projectForAttachedFolder, projectOfProjectFolder, containerProjectOf, formationActivity, formationFor, projectFolderOf, renameFormed, type SessionProject } from './session-project-formation'
+import { addProjectRoot, requestAttach, type AttachProject, type AttachOutcome, type AttachRequest, type AttachRequestOptions, type AttachState } from './session-folder-attach'
 
 import { NOT_A_FOLDER, taskFolderStandIns, worktreeOfMember } from './task-folder-stand-ins'
 
@@ -40,14 +41,14 @@ export interface SessionWorkingPlace {
 }
 
 export interface SessionFoldersTurn extends SessionWorkingPlace {
-  codebaseId?: string | null
-  noCodebase?: boolean
+  projectId?: string | null
+  noProject?: boolean
   preferences?: NamingPreferences
-  isCodebaseSettled?: boolean
+  isProjectSettled?: boolean
   actor: Actor
 }
 
-type SessionRecordFolders = Pick<SessionRecordUpsert, 'codebaseId' | 'attachedFolders'>
+type SessionRecordFolders = Pick<SessionRecordUpsert, 'projectId' | 'attachedFolders'>
 
 interface FolderEntry {
   folder: SessionFolder
@@ -62,7 +63,7 @@ interface SessionFoldersState extends AttachState {
   watched: Set<string>
   published: string
   actor: Actor | null
-  noCodebase: boolean
+  noProject: boolean
   turnStarted: boolean
   attachedBeforeTurn: SessionAttachedFolder[]
   preferences: NamingPreferences | undefined
@@ -95,7 +96,7 @@ export class SessionFolders implements SessionFolderGate {
     state.actor = turn.actor
     state.place = { workingDirectory: resolve(resolveHomePath(turn.workingDirectory)), repositoryRoot: turn.repositoryRoot ?? null }
     await this.dropTemporaryFolders(state)
-    if (!turn.isCodebaseSettled) await this.settleCodebase(sessionId, turn)
+    if (!turn.isProjectSettled) await this.settleProject(sessionId, turn)
     await this.attachObserved(sessionId)
     state.refused.clear()
     await this.refresh(state, turn.actor)
@@ -118,70 +119,70 @@ export class SessionFolders implements SessionFolderGate {
     await setSessionRecordFolders(sessionId, { attachedFolders: kept })
   }
 
-  async settleCodebase(sessionId: string, turn: SessionFoldersTurn): Promise<void> {
+  async settleProject(sessionId: string, turn: SessionFoldersTurn): Promise<void> {
     const state = await this.stateOf(sessionId)
     const attachedBefore = state.attachedBeforeTurn.splice(0)
     state.turnStarted = true
     state.preferences = turn.preferences
-    if (turn.codebaseId) state.noCodebase = false
-    else if (turn.noCodebase) state.noCodebase = true
+    if (turn.projectId) state.noProject = false
+    else if (turn.noProject) state.noProject = true
     try {
-      if (await this.hasCodebase(state, turn.actor)) return
-      if (turn.codebaseId) {
-        state.codebaseId = turn.codebaseId
-        await setSessionRecordFolders(sessionId, { codebaseId: turn.codebaseId })
+      if (await this.hasProject(state, turn.actor)) return
+      if (turn.projectId) {
+        state.projectId = turn.projectId
+        await setSessionRecordFolders(sessionId, { projectId: turn.projectId })
         return
       }
-      if (state.noCodebase) return
+      if (state.noProject) return
       const projectFolder = projectFolderOf(turn)
-      const existing = await codebaseOfProjectFolder(projectFolder, turn.actor)
-      let taken: SessionCodebase | null = existing && { codebase: existing, formed: false }
-      taken ??= await containerCodebaseOf(sessionId, projectFolder, turn.actor)
-      for (const attached of attachedBefore) taken ??= await codebaseForAttachedFolder(sessionId, projectFolder, attached, turn.actor)
-      if (taken) await this.takeCodebase(state, taken, turn.actor)
+      const existing = await projectOfProjectFolder(projectFolder, turn.actor)
+      let taken: SessionProject | null = existing && { project: existing, formed: false }
+      taken ??= await containerProjectOf(sessionId, projectFolder, turn.actor)
+      for (const attached of attachedBefore) taken ??= await projectForAttachedFolder(sessionId, projectFolder, attached, turn.actor)
+      if (taken) await this.takeProject(state, taken, turn.actor)
     } catch (error) {
-      log.warn('session_codebase_not_settled', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      log.warn('session_project_not_settled', { sessionId, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
-  private async hasCodebase(state: SessionFoldersState, actor: Actor): Promise<boolean> {
-    if (!state.codebaseId) return false
-    const codebase = await codebasesFor(actor).get(state.codebaseId)
-    return !codebase || codebase.deletedAt === null
+  private async hasProject(state: SessionFoldersState, actor: Actor): Promise<boolean> {
+    if (!state.projectId) return false
+    const project = await projectsFor(actor).get(state.projectId)
+    return !project || project.deletedAt === null
   }
 
-  private async takeCodebase(state: SessionFoldersState, taken: SessionCodebase, actor: Actor): Promise<void> {
+  private async takeProject(state: SessionFoldersState, taken: SessionProject, actor: Actor): Promise<void> {
     const { sessionId } = state
-    const { codebase, formed } = taken
-    state.codebaseId = codebase.id
-    state.codebase = codebase
-    await setSessionRecordFolders(sessionId, { codebaseId: codebase.id })
-    if (formed) await this.rt.recordActivity({ kind: 'session', id: sessionId }, actor, formationActivity(codebase))
-    this.rt.publish(sessionId, { type: 'session_codebase', codebaseId: codebase.id, name: codebase.name })
-    log.info('session_codebase_taken', { sessionId, codebaseId: codebase.id, formed })
-    if (taken.plainName) void this.nameFormed(state, codebase, taken.plainName, actor)
+    const { project, formed } = taken
+    state.projectId = project.id
+    state.project = project
+    await setSessionRecordFolders(sessionId, { projectId: project.id })
+    if (formed) await this.rt.recordActivity({ kind: 'session', id: sessionId }, actor, formationActivity(project))
+    this.rt.publish(sessionId, { type: 'session_project', projectId: project.id, name: project.name })
+    log.info('session_project_taken', { sessionId, projectId: project.id, formed })
+    if (taken.plainName) void this.nameFormed(state, project, taken.plainName, actor)
   }
 
-  private async nameFormed(state: SessionFoldersState, codebase: Codebase, plainName: string, actor: Actor): Promise<void> {
+  private async nameFormed(state: SessionFoldersState, project: Project, plainName: string, actor: Actor): Promise<void> {
     const { sessionId } = state
     try {
       const hostId = getHostId()
-      const [projectRoot] = codebase.roots
+      const [projectRoot] = project.roots
       const preferences = state.preferences
-      if (await resolveCodebaseNaming(projectRoot.path, preferences?.codebaseNaming) !== 'generated') return
-      const folders = codebase.roots.map((root) => ({
+      if (await resolveProjectNaming(projectRoot.path, preferences?.codebaseNaming) !== 'generated') return
+      const folders = project.roots.map((root) => ({
         name: root.name || hostPathBaseName(root.path),
         path: root.hostId === hostId ? root.path : undefined,
       }))
-      const generated = await generateCodebaseName(this.rt, folders, projectRoot.path, (provider) => this.rt.seatForTurn(actor, provider), preferences, organizationForNew(actor.principal))
-      const renamed = generated ? await renameFormed(codebase.id, plainName, generated, actor) : null
+      const generated = await generateProjectName(this.rt, folders, projectRoot.path, (provider) => this.rt.seatForTurn(actor, provider), preferences, organizationForNew(actor.principal))
+      const renamed = generated ? await renameFormed(project.id, plainName, generated, actor) : null
       if (!renamed) return
-      log.info('session_codebase_named', { sessionId, codebaseId: renamed.id })
-      if (state.codebaseId !== renamed.id) return
-      state.codebase = renamed
-      this.rt.publish(sessionId, { type: 'session_codebase', codebaseId: renamed.id, name: renamed.name })
+      log.info('session_project_named', { sessionId, projectId: renamed.id })
+      if (state.projectId !== renamed.id) return
+      state.project = renamed
+      this.rt.publish(sessionId, { type: 'session_project', projectId: renamed.id, name: renamed.name })
     } catch (error) {
-      log.warn('session_codebase_not_named', { sessionId, codebaseId: codebase.id, error: error instanceof Error ? error.message : String(error) })
+      log.warn('session_project_not_named', { sessionId, projectId: project.id, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -192,13 +193,13 @@ export class SessionFolders implements SessionFolderGate {
       return
     }
     try {
-      if (state.noCodebase || !state.place || await this.hasCodebase(state, actor)) return
-      const taken = await codebaseForAttachedFolder(sessionId, projectFolderOf(state.place), attached, actor, name)
+      if (state.noProject || !state.place || await this.hasProject(state, actor)) return
+      const taken = await projectForAttachedFolder(sessionId, projectFolderOf(state.place), attached, actor, name)
       if (!taken) return
-      await this.takeCodebase(state, taken, actor)
+      await this.takeProject(state, taken, actor)
       await this.refresh(state, actor)
     } catch (error) {
-      log.warn('session_codebase_not_formed', { sessionId, path: attached.path, error: error instanceof Error ? error.message : String(error) })
+      log.warn('session_project_not_formed', { sessionId, path: attached.path, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -212,13 +213,13 @@ export class SessionFolders implements SessionFolderGate {
     return (this.sessions.get(sessionId)?.entries ?? []).map((entry) => entry.folder)
   }
 
-  async skillFolders(session: Pick<SessionCtx, 'sessionId' | 'codebaseId' | 'noCodebase'>, actor: Actor): Promise<string[]> {
+  async skillFolders(session: Pick<SessionCtx, 'sessionId' | 'projectId' | 'noProject'>, actor: Actor): Promise<string[]> {
     const entries = this.sessions.get(session.sessionId)?.entries
     if (entries) return entries.filter(({ folder }) => folder.granted).map(({ folder }) => folder.path)
-    if (!session.codebaseId || session.noCodebase) return []
-    const codebase = await codebasesFor(actor).get(session.codebaseId)
-    if (!codebase || codebase.deletedAt !== null) return []
-    const members = await membersOf(codebase, getHostId(), { includeGitFacts: false })
+    if (!session.projectId || session.noProject) return []
+    const project = await projectsFor(actor).get(session.projectId)
+    if (!project || project.deletedAt !== null) return []
+    const members = await membersOf(project, getHostId(), { includeGitFacts: false })
     return members.filter((member) => member.state !== 'missing').map((member) => resolve(member.path))
   }
 
@@ -250,56 +251,59 @@ export class SessionFolders implements SessionFolderGate {
     return this.foldersOf(sessionId).filter((folder) => folder.state === 'git')
   }
 
-  async codebaseIdOf(sessionId: string): Promise<string | null> {
-    return (await this.stateOf(sessionId)).codebaseId
+  async projectIdOf(sessionId: string): Promise<string | null> {
+    return (await this.stateOf(sessionId)).projectId
   }
 
-  async codebaseIdForTurn(sessionId: string, turnCodebaseId: string | null | undefined): Promise<string | null> {
-    return (await this.stateOf(sessionId)).codebaseId ?? turnCodebaseId ?? null
+  async projectIdForTurn(sessionId: string, turnProjectId: string | null | undefined): Promise<string | null> {
+    return (await this.stateOf(sessionId)).projectId ?? turnProjectId ?? null
   }
 
   recordFields(sessionId: string): SessionRecordFolders {
     const state = this.sessions.get(sessionId)
     const fields: SessionRecordFolders = {}
-    if (state?.codebaseId) fields.codebaseId = state.codebaseId
+    if (state?.projectId) fields.projectId = state.projectId
     if (state?.attached.length) fields.attachedFolders = [...state.attached]
     return fields
   }
 
-  promptFolders(sessionId: string): CodebaseBlock | undefined {
+  promptFolders(sessionId: string): ProjectBlock | undefined {
     const state = this.sessions.get(sessionId)
     if (!state?.place) return undefined
     const folders = (state.entries ?? []).filter((entry) => entry.folder.granted).map(({ folder }) => ({ name: folder.name, path: folder.path, state: folder.state }))
     const hostId = getHostId()
-    const otherRoots = (state.codebase?.roots ?? []).filter((root) => root.hostId !== hostId)
-    if (folders.length === 0 && otherRoots.length === 0) return undefined
-    const hosts = otherRoots.length ? readHostList() : []
+    const awayFolders = projectFolders({ roots: state.project?.roots ?? [], repositories: state.project?.details?.repositories })
+      .filter((folder) => !folder.roots.some((root) => root.hostId === hostId))
+    const hasContainerHere = state.project?.roots.some((root) => root.container && root.hostId === hostId) ?? false
+    const hosts = awayFolders.some((folder) => folder.roots.length > 0) ? readHostList() : []
+    const notHere = awayFolders.flatMap(({ name, repositoryKey, roots: [root] }): ProjectBlockRemoteFolder[] => {
+      if (repositoryKey) return hasContainerHere ? [] : [{ name, place: repositoryKey, host: null }]
+      const host = hosts.find((each) => each.hostId === root?.hostId)
+      return root && host ? [{ name, place: root.path, host: host.label || host.hostId }] : []
+    })
+    if (folders.length === 0 && notHere.length === 0) return undefined
     const { workingDirectory } = state.place
     const standsInFor = findTaskFolderContaining(workingDirectory)
     return {
-      name: state.codebase?.name ?? null,
+      name: state.project?.name ?? null,
       workingDirectory: {
         name: basename(standsInFor && resolve(standsInFor.primaryPath) === resolve(workingDirectory) ? standsInFor.primaryRepositoryPath : workingDirectory),
         path: workingDirectory,
         state: this.rt.sessionCheckouts.getGitContext(sessionId) ? 'git' : 'plain',
       },
       folders,
-      otherHosts: otherRoots.map((root) => ({
-        name: root.name || hostPathBaseName(root.path),
-        path: root.path,
-        host: hosts.find((host) => host.hostId === root.hostId)?.label || root.hostId,
-      })),
+      notHere,
     }
   }
 
-  async attach(sessionId: string, path: string, source: SessionFolderSource, actor: Actor, options: { byName?: boolean } & AttachCodebase = {}): Promise<SessionFolder[]> {
+  async attach(sessionId: string, path: string, source: SessionFolderSource, actor: Actor, options: { byName?: boolean } & AttachProject = {}): Promise<SessionFolder[]> {
     const attached = await this.addFolder(sessionId, path, source, actor, options.byName)
-    if (!options.sessionOnly) await this.formForAttached(await this.stateOf(sessionId), attached, actor, options.codebaseName)
+    if (!options.sessionOnly) await this.formForAttached(await this.stateOf(sessionId), attached, actor, options.projectName)
     return this.foldersOf(sessionId)
   }
 
   private async formationOf(state: SessionFoldersState, folder: string, source: SessionFolderSource, actor: Actor): Promise<{ name: string; joins: boolean } | null> {
-    if (state.noCodebase || !state.turnStarted || !state.place || await this.hasCodebase(state, actor)) return null
+    if (state.noProject || !state.turnStarted || !state.place || await this.hasProject(state, actor)) return null
     const offer = await formationFor(projectFolderOf(state.place), { path: folder, source }, actor)
     return offer && { name: offer.name, joins: offer.joins !== null }
   }
@@ -347,7 +351,7 @@ export class SessionFolders implements SessionFolderGate {
       refresh: () => this.refresh(state, actor),
       holderOf: (held) => this.holderOf(state, held),
       grantedHolderOf: (realPath) => (state.entries ?? []).find((entry) => entry.folder.granted && isInsideRoot(entry.realPath, realPath))?.folder.path ?? null,
-      attach: async (folder, codebase = {}) => { await this.attach(sessionId, folder, source, actor, { byName: options.byName, ...codebase }) },
+      attach: async (folder, project = {}) => { await this.attach(sessionId, folder, source, actor, { byName: options.byName, ...project }) },
       formationOf: (folder) => this.formationOf(state, folder, source, actor),
       standInFor: (member) => this.standInFor(state, member, actor),
     }
@@ -365,7 +369,7 @@ export class SessionFolders implements SessionFolderGate {
     void this.attachFoldersOf(sessionId, paths, 'attached')
   }
 
-  async adoptCreated(sessionId: string, path: string, addToCodebase: boolean, actor: Actor): Promise<{ addedToCodebase: boolean }> {
+  async adoptCreated(sessionId: string, path: string, addToProject: boolean, actor: Actor): Promise<{ addedToProject: boolean }> {
     const state = await this.stateOf(sessionId)
     if (!state.entries) await this.refresh(state, actor)
     const folder = resolve(resolveHomePath(path))
@@ -373,21 +377,21 @@ export class SessionFolders implements SessionFolderGate {
     if (state.place && isInsideRoot(await realPathOf(projectFolderOf(state.place)), realPath)) {
       await this.refresh(state, actor)
       if (!await this.holderOf(state, folder)) await this.addFolder(sessionId, folder, 'created', actor)
-      return { addedToCodebase: false }
+      return { addedToProject: false }
     }
-    const addedToCodebase = addToCodebase && await addCodebaseRoot(state, folder, actor)
+    const addedToProject = addToProject && await addProjectRoot(state, folder, actor)
     if ((state.entries ?? []).some((entry) => entry.folder.granted && isInsideRoot(entry.realPath, realPath))) {
-      if (state.codebase) await this.refresh(state, actor)
-      return { addedToCodebase }
+      if (state.project) await this.refresh(state, actor)
+      return { addedToProject }
     }
-    if (!addToCodebase) {
+    if (!addToProject) {
       await this.addFolder(sessionId, folder, 'created', actor)
-      return { addedToCodebase }
+      return { addedToProject }
     }
     await this.attach(sessionId, folder, 'created', actor)
     const hostId = getHostId()
-    const isRoot = state.codebase?.roots.some((root) => root.hostId === hostId && sameHostPath(root.path, folder)) ?? false
-    return { addedToCodebase: addedToCodebase || isRoot }
+    const isRoot = state.project?.roots.some((root) => root.hostId === hostId && sameHostPath(root.path, folder)) ?? false
+    return { addedToProject: addedToProject || isRoot }
   }
 
   observe(sessionId: string, event: NormalizedEvent): void {
@@ -437,7 +441,7 @@ export class SessionFolders implements SessionFolderGate {
     if (!state.entries) await this.refresh(state, actor)
     const entry = (state.entries ?? []).find((each) => each.folder.path === folderPath)
     if (entry?.folder.source === 'codebase') {
-      throw new Error(`"${folderPath}" comes from the codebase of the session. Remove it from the codebase.`)
+      throw new Error(`"${folderPath}" comes from the project of the session. Remove it from the project.`)
     }
     const attached = state.attached.filter((each) => resolve(each.path) !== folderPath)
     if (attached.length === state.attached.length) return this.foldersOf(sessionId)
@@ -463,27 +467,27 @@ export class SessionFolders implements SessionFolderGate {
       await this.rt.taskFolders.addRepository(sessionId, member, actor)
       const after = taskFolderOf(state)
       const made = after ? await worktreeOfMember(after, await realPathOf(member)) : null
-      return made ? { kind: 'attached', folder: made, addedToCodebase: false } : { kind: 'invalid', message: `${member} got no worktree in the task folder of the session.` }
+      return made ? { kind: 'attached', folder: made, addedToProject: false } : { kind: 'invalid', message: `${member} got no worktree in the task folder of the session.` }
     } catch (error) {
       return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) }
     }
   }
 
-  async watchReply(sessionId: string, actor: Actor): Promise<Pick<WatchSessionResult, 'sessionFolders' | 'codebase'>> {
-    const [sessionFolders, codebase] = await Promise.all([
+  async watchReply(sessionId: string, actor: Actor): Promise<Pick<WatchSessionResult, 'sessionFolders' | 'project'>> {
+    const [sessionFolders, project] = await Promise.all([
       this.read(sessionId, actor).catch((error: unknown) => {
         log.warn('session_folders_watch_read_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
         return undefined
       }),
-      this.codebaseIdOf(sessionId)
-        .then((codebaseId) => (codebaseId ? getCodebase(ANY_ORGANIZATION, codebaseId) : null))
-        .then((record) => (record && record.deletedAt === null ? { codebaseId: record.id, name: record.name } : undefined))
+      this.projectIdOf(sessionId)
+        .then((projectId) => (projectId ? getProject(ANY_ORGANIZATION, projectId) : null))
+        .then((record) => (record && record.deletedAt === null ? { projectId: record.id, name: record.name } : undefined))
         .catch((error: unknown) => {
-          log.warn('session_codebase_watch_read_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+          log.warn('session_project_watch_read_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
           return undefined
         }),
     ])
-    return { ...(sessionFolders && { sessionFolders }), ...(codebase && { codebase }) }
+    return { ...(sessionFolders && { sessionFolders }), ...(project && { project }) }
   }
 
   async folderChanged(path: string, actor: Actor): Promise<void> {
@@ -511,9 +515,9 @@ export class SessionFolders implements SessionFolderGate {
     if (raced) return raced
     const state: SessionFoldersState = {
       sessionId,
-      codebaseId: stored?.codebaseId ?? null,
+      projectId: stored?.projectId ?? null,
       attached: stored?.attachedFolders ?? [],
-      codebase: null,
+      project: null,
       entries: null,
       place: null,
       watched: new Set(),
@@ -521,7 +525,7 @@ export class SessionFolders implements SessionFolderGate {
       openCards: new Map(),
       refused: new Set(),
       actor: null,
-      noCodebase: false,
+      noProject: false,
       turnStarted: false,
       attachedBeforeTurn: [],
       preferences: undefined,
@@ -543,9 +547,9 @@ export class SessionFolders implements SessionFolderGate {
   private async refresh(state: SessionFoldersState, actor: Actor): Promise<void> {
     const { sessionId } = state
     state.place ??= this.storedPlaceOf(sessionId)
-    const codebase = state.codebaseId ? await codebasesFor(actor).get(state.codebaseId) : null
-    state.codebase = codebase && codebase.deletedAt === null ? codebase : null
-    const members = state.codebase ? await membersOf(state.codebase, getHostId(), { includeGitFacts: false }) : []
+    const project = state.projectId ? await projectsFor(actor).get(state.projectId) : null
+    state.project = project && project.deletedAt === null ? project : null
+    const members = state.project ? await membersOf(state.project, getHostId(), { includeGitFacts: false }) : []
 
     const workingDirectory = state.place ? await realPathOf(state.place.workingDirectory) : null
     const repositoryRoot = state.place?.repositoryRoot ? await realPathOf(state.place.repositoryRoot) : null
@@ -605,7 +609,7 @@ function taskFolderOf(state: SessionFoldersState): TaskFolder | null {
   return state.place ? findTaskFolderContaining(state.place.workingDirectory) : null
 }
 
-function folderOfMember(member: CodebaseMember, state: SessionFolder['state'], worktreePath: string | null): SessionFolder {
+function folderOfMember(member: ProjectMemberFolder, state: SessionFolder['state'], worktreePath: string | null): SessionFolder {
   const repositoryPath = resolve(member.path)
   return { path: worktreePath ?? repositoryPath, name: member.name, state, repositoryPath, source: 'codebase', granted: true }
 }

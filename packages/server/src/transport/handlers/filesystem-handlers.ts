@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve as pathResolve } from 'path'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'fs/promises'
 import { z } from 'zod'
 import type { CreateDirectoryResult, DirectoryEntry, DirectoryListResult, ProjectContentSearchResult, ProjectFileMutationResult, ProjectFilesResult, WriteFileResult } from '@solus/contracts/types'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import { createLogger } from '../../logger'
 import { isInsideRoot } from '../../paths'
 import { getFinder, refreshFinder } from '../../files/file-finder'
@@ -41,7 +41,7 @@ export function branchFromGitHead(head: string): string | undefined {
 }
 
 async function annotateEntries(entries: DirectoryEntry[]): Promise<void> {
-  const projectPaths = new Set((await listProjects().catch(() => [])).map((project) => project.path))
+  const projectPaths = new Set((await listFolders().catch(() => [])).map((project) => project.path))
   await Promise.all(entries.slice(0, MAX_ANNOTATED_ENTRIES).map(async (entry) => {
     if (!entry.isDir) return
     if (projectPaths.has(entry.path)) entry.isProject = true

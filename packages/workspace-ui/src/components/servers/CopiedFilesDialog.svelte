@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { Dialog } from "bits-ui";
   import { X } from "@lucide/svelte";
@@ -8,7 +7,7 @@
   import { Checkbox } from "../ui/checkbox";
   import { formatFileSize } from "../files/lib/non-text-file";
   import { COPIED_FILES_MAX_TOTAL_BYTES } from "@solus/contracts/types";
-  import { codebasesStore } from "../../contexts";
+  import { projectsStore } from "../../contexts";
   import { CopiedFilesDrafts } from "./lib/copied-files.svelte";
   import { copiedFilesRepositories, isCopyable } from "./lib/copied-files";
 
@@ -16,23 +15,19 @@
     open: boolean;
     serverId: string;
     cwd: string;
-    codebaseId?: string | null;
+    projectId?: string | null;
     onClose: () => void;
   }
 
-  let { open = $bindable(), serverId, cwd, codebaseId = null, onClose }: Props = $props();
+  let { open = $bindable(), serverId, cwd, projectId = null, onClose }: Props = $props();
 
   let drafts = $state<CopiedFilesDrafts | null>(null);
   $effect(() => {
     if (!open) return;
     drafts = new CopiedFilesDrafts(serverConnections.apiFor(serverId));
   });
-  $effect(() => {
-    if (!open || !codebaseId) return;
-    return untrack(() => codebasesStore.watchMembers(codebaseId));
-  });
-  const repositories = $derived(copiedFilesRepositories(codebaseId ? codebasesStore.membersOf(codebaseId) : [], serverId, cwd));
-  const isCodebase = $derived(repositories.length > 1);
+  const repositories = $derived(copiedFilesRepositories(projectId ? projectsStore.membersOf(projectId) : [], serverId, cwd));
+  const isProject = $derived(repositories.length > 1);
   $effect(() => {
     drafts?.show(repositories);
   });
@@ -60,8 +55,8 @@
       <div class="flex flex-col gap-1 pr-8">
         <Dialog.Title class="font-medium text-foreground">Files copied to other hosts</Dialog.Title>
         <Dialog.Description class="text-(--solus-text-secondary)">
-          {#if isCodebase}
-            Run on copies these files into each copy of the codebase that does not have them. Each repository keeps its choice in its own <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
+          {#if isProject}
+            Run on copies these files into each copy of the project that does not have them. Each repository keeps its choice in its own <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
           {:else}
             Run on copies these files into a clone that does not have them. They are saved in <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
           {/if}
@@ -70,10 +65,10 @@
 
       {#each drafts?.sections ?? [] as section (section.cwd)}
         {@const draft = section.draft}
-        <section class="flex flex-col gap-1.5" aria-label={isCodebase ? section.name : "Ignored files"}>
+        <section class="flex flex-col gap-1.5" aria-label={isProject ? section.name : "Ignored files"}>
           <div class="flex min-w-0 items-center gap-2">
             <span class="min-w-0 flex-1 truncate font-medium text-foreground">
-              {isCodebase ? section.name : "Ignored files"}
+              {isProject ? section.name : "Ignored files"}
             </span>
             {#if draft.copyable.length > 0}
               <span class="shrink-0 text-xs text-(--solus-text-tertiary) tabular-nums">
@@ -91,7 +86,7 @@
             <p class="text-xs text-destructive" role="alert">{draft.error}</p>
             <Button variant="outline" size="sm" class="self-start pointer-coarse:min-h-11" onclick={() => draft.load()}>Try again</Button>
           {:else if draft.files.length === 0}
-            <p class="text-xs text-(--solus-text-tertiary)">Git ignores no files in this {isCodebase ? "repository" : "project"}.</p>
+            <p class="text-xs text-(--solus-text-tertiary)">Git ignores no files in this {isProject ? "repository" : "project"}.</p>
           {:else}
             <div class="max-h-60 overflow-y-auto rounded-lg border border-(--solus-tool-border)">
               {#each draft.files as file (file.path)}
@@ -122,7 +117,7 @@
       {/each}
 
       <p class="text-xs text-(--solus-text-tertiary)">
-        A file the copy already has is not replaced. Folders git ignores whole, like node_modules, are not listed.{#if isCodebase && drafts} One send carries at most {formatFileSize(COPIED_FILES_MAX_TOTAL_BYTES)} of files from all repositories; the files of the repository you send from go first. Selected: {formatFileSize(drafts.chosenBytes)}.{/if}
+        A file the copy already has is not replaced. Folders git ignores whole, like node_modules, are not listed.{#if isProject && drafts} One send carries at most {formatFileSize(COPIED_FILES_MAX_TOTAL_BYTES)} of files from all repositories; the files of the repository you send from go first. Selected: {formatFileSize(drafts.chosenBytes)}.{/if}
       </p>
 
       <div class="flex justify-end gap-2">

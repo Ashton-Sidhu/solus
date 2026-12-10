@@ -11,7 +11,7 @@ import { isSolusApiId, organizationIdOfSolusApiId } from '@solus/contracts/uplin
 import { isRepositoryKey } from '@solus/contracts/repository-key'
 import type { AgentId, SessionMeta, SessionRecordListFilter, SessionSearchResult } from '@solus/contracts/types'
 import { localProjectParts } from '@solus/client-core/project-identity'
-import { CHATS_GROUP_KEY, projectsStore } from '../../../../contexts/projects/projects.store.svelte'
+import { CHATS_GROUP_KEY, foldersStore } from '../../../../contexts/projects/folders.store.svelte'
 import { hosts } from '../../../../contexts/hosts/hosts.svelte'
 import { serversStore } from '../../../../contexts/connections/servers.store.svelte'
 import { savesSessionsToCloud } from '../../../../lib/organization-filter'
@@ -78,13 +78,13 @@ export function scopesFromCheckouts(
 
 function checkoutScopesOnHost(serverId: string, projectKey: string): HostScope[] {
   if (isAbsoluteHostPath(projectKey) || projectKey.startsWith('~')) {
-    const matching = projectsStore.entries.filter(entry => sameHostPath(entry.projectRoot, projectKey))
+    const matching = foldersStore.entries.filter(entry => sameHostPath(entry.projectRoot, projectKey))
     const checkout = matching[0]
     return checkout?.serverId === serverId && matching.every(entry => entry.serverId === serverId)
       ? [{ projectRoot: checkout.projectRoot }] : []
   }
   const local = localProjectParts(projectKey)
-  const catalogued = projectsStore.checkoutsOf(projectKey)
+  const catalogued = foldersStore.checkoutsOf(projectKey)
   const checkouts = catalogued.length || !local ? catalogued : [{ serverId: local.serverId, projectRoot: local.path }]
   return scopesFromCheckouts(serverId, projectKey, checkouts)
 }

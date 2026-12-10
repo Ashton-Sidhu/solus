@@ -36,7 +36,7 @@ export interface IntegrationPromptList {
 
 export const integrationPromptListRequestSchema = z.object({
   projectPath: z.string().min(1).max(4096).optional(),
-  codebaseId: z.string().min(1).max(200).optional(),
+  projectId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationPromptListRequest = z.infer<typeof integrationPromptListRequestSchema>
 

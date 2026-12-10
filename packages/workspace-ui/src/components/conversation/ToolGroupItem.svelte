@@ -13,7 +13,7 @@
   import CodeBlock from "../ui/CodeBlock.svelte";
   import CopyButton from "../ui/CopyButton.svelte";
   import ActivityRow from "./ActivityRow.svelte";
-  import MarkdownImage from "./MarkdownImage.svelte";
+  import Media from "../media/Media.svelte";
   import ToolAudioPlayer from "./ToolAudioPlayer.svelte";
   import ToolOutputStrip from "./ToolOutputStrip.svelte";
   import { EMPTY_TOOL_STRIP, hasToolStrip, openLineAudio, openLineLeftOut, toolStrip } from "@solus/client-core/tool-outputs";
@@ -314,9 +314,9 @@
           {#if open && imageContext?.serverId()}
             {@const images = toolRowImages(step)}
             {#if images.length > 0}
-              <div class="flex flex-wrap gap-2 pb-1 ps-8 [&>button>img]:max-h-40">
+              <div class="flex flex-wrap items-start gap-2 pb-1 ps-8 [&>img]:max-h-40">
                 {#each images as image (image.href)}
-                  <MarkdownImage href={image.href} text={image.label} expandable />
+                  <Media href={image.href} text={image.label} variant="reply" />
                 {/each}
               </div>
             {/if}
@@ -345,13 +345,13 @@
   </ActivityRow>
   {#if viewedImages.length > 0}
     <div
-      class="mt-1 flex min-h-px flex-wrap gap-2 ps-8 [&>button>img]:max-h-24"
+      class="mt-1 flex min-h-px flex-wrap items-start gap-2 ps-8 [&>img]:max-h-24"
       data-slot="viewed-workspace-images"
       use:nearViewport={() => (viewedImagesAreNear = true)}
     >
       {#if viewedImagesAreNear}
         {#each viewedImages as path (path)}
-          <MarkdownImage hostPath={path} text={hostPathBaseName(path)} expandable />
+          <Media hostPath={path} text={hostPathBaseName(path)} variant="reply" />
         {/each}
       {/if}
     </div>

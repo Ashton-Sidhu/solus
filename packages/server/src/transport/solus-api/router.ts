@@ -12,9 +12,6 @@ import type { Principal } from '../../admission/principal'
 import type { WorkspaceAdmission, WorkspaceRequestContext } from '../../admission/workspace-credentials'
 import type { WorkspaceOperations } from '../../data/workspace/operations'
 import { WorkspaceRequestBudgets } from './limits'
-import { LIST_MY_SESSIONS_OPERATION_PATH } from '@solus/contracts/session-repositories'
-import { listPersonalSessionRepositories } from '../../data/sessions/session-repositories'
-import { getDatabase } from '../../db/database'
 
 const log = createLogger('server', 'solus-api')
 
@@ -95,12 +92,6 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
 
   app.get(routes.capabilities.path, c => { query(c, routes.capabilities.query); return c.json(options.capabilities) })
 
-  app.get(LIST_MY_SESSIONS_OPERATION_PATH, async c => {
-    query(c, routes.listMySessions.query)
-    const principal = authority(c).principal
-    if (principal.kind !== 'org-member' && (principal.kind !== 'owner' || principal.via !== 'grant')) throw new SolusApiError(403, 'FORBIDDEN', 'A person is required.')
-    return c.json(await listPersonalSessionRepositories(getDatabase(), principal.userId))
-  })
   app.get(routes.sessionTurnDiff.path, async c => {
     query(c, routes.sessionTurnDiff.query)
     const turnIndex = Number(c.req.param('turnIndex'))
@@ -165,6 +156,11 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   app.patch(routes.updateSession.path, limitBody(4 * 1024), async c => {
     query(c, routes.updateSession.query)
     return c.json(await operations.updateSession(authority(c), id(c, 'sessionId'), await body(c, routes.updateSession.body)))
+  })
+  app.post(routes.moveSession.path, limitBody(1024), async c => {
+    query(c, routes.moveSession.query)
+    await body(c, routes.moveSession.body)
+    return c.json(await operations.moveSession(authority(c), id(c, 'sessionId')))
   })
   app.post(routes.admitSessionTurn.path, limitBody(1024), async c => {
     query(c, routes.admitSessionTurn.query)

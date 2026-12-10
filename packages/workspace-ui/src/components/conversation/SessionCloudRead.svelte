@@ -17,7 +17,9 @@
 
   const workspace = getWorkspaceContext();
   const sess = $derived(workspace.sessionFor(tabId));
-  const hostLabel = $derived((sess && hosts.get(runHost(sess.run)).name) || "This machine");
+  const hostLabel = $derived(
+    !sess || workspace.cloudTranscripts.hasNoMachine(sess) ? null : hosts.get(runHost(sess.run)).name || "This machine",
+  );
   const text = $derived(sessionCloudReadText(view, hostLabel));
 
   function act(): void {

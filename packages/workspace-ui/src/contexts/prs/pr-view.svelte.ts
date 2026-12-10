@@ -16,7 +16,7 @@ export type PrReviewTab = 'activity' | 'map' | 'guide' | 'lens' | 'diff'
 
 export class PrView {
   hostFilterId = $state<string | null>(null)
-  codebaseId = $state<string | null>(null)
+  projectId = $state<string | null>(null)
   activeProjectKey = $state('')
 
   listView = $state<PrListView>(restoredListView())

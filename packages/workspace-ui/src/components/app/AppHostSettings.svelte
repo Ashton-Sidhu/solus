@@ -38,7 +38,7 @@
 <SettingsSection label="Published apps" visible={visible && places !== undefined}>
   <SettingsRow
     label="Tailscale auth key"
-    description={error || "A published app with a Tailscale address joins your tailnet with this key. Make a reusable key in the Tailscale admin console. The key stays on this host and is never shown again."}
+    description={error || "Published apps join your tailnet with this key. Use a reusable key. It stays on this host and is never shown again."}
     testId="app-host-tailscale-key"
   >
     {#snippet control()}

@@ -27,6 +27,7 @@
   let isAdding = $state(false);
   let addFlowEl = $state<{ focus(): void } | null>(null);
   const canReadSources = $derived(searchHostId ? hosts.get(searchHostId).capabilityRecord?.skillsFromSource === true : false);
+  const canPreview = $derived(searchHostId ? hosts.get(searchHostId).capabilityRecord?.skillsPreview === true : false);
   const inProfile = $derived(new Set([...registrySkills, ...writtenSkills].map((skill) => skill.name)));
   const skillCount = $derived(registrySkills.length + writtenSkills.length);
   let expanded = $state(false);
@@ -76,12 +77,12 @@
 
 {#if isAdding}
   <SkillAddFlow bind:this={addFlowEl} {flow} serverId={searchHostId} api={searchHostId ? serverConnections.apiFor(searchHostId) : null}
-    {canReadSources} verb="Add" audience="Your profile"
-    description={searchHostId ? "From skills.sh, a GitHub repository, or a website. A reference the hosts install for you; the files stay at the source." : "Connect a host to search skills.sh or read a source."}
+    hostLabel={searchHostId ? hosts.get(searchHostId).name ?? "this host" : "this host"} {canReadSources} {canPreview} verb="Add" audience="Your profile"
+    description={searchHostId ? "From skills.sh, a GitHub repository, or a website. Each host installs it for you." : "Connect a host to search skills.sh or read a source."}
     tokenAllowed={false} isPresent={(skill) => inProfile.has(skill.name)} present={[]} installOne={addOne}
     doneNote="Each host installs them when it next applies your profile." onclose={closeAdd} />
 {:else}
-  <SettingsSection label={skillCount > 0 ? `Skills · ${skillCount}` : "Skills"} description="Installed for you on every host the profile reaches.">
+  <SettingsSection label={skillCount > 0 ? `Skills · ${skillCount}` : "Skills"} description="On every host your profile reaches.">
     {#snippet action()}
       <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void openAdd()}><Plus size={14} />Add skill</Button>
     {/snippet}

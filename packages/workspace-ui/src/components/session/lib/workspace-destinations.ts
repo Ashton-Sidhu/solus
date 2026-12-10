@@ -1,11 +1,11 @@
 import { hostPathKey } from '@solus/contracts/host-path'
-import type { ProjectEntry } from '@solus/contracts/types'
-import type { ProjectItem } from '../../../contexts/project-list/project-list'
+import type { FolderEntry } from '@solus/contracts/types'
+import type { ProjectItem } from '../../../contexts/projects/project-items'
 
 export function workspaceDestinations(
   items: readonly Pick<ProjectItem, 'name' | 'roots'>[],
   hostId: string | undefined,
-  tracked: readonly Pick<ProjectEntry, 'path' | 'folderName'>[],
+  tracked: readonly Pick<FolderEntry, 'path' | 'folderName'>[],
   cwd: string,
 ) {
   const destinations: { name: string; path: string }[] = []

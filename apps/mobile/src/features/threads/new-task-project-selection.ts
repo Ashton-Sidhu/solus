@@ -7,7 +7,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
 import { sameHostPath } from "@solus/contracts/host-path";
-import type { ProjectEntry } from "@solus/contracts/types";
+import type { FolderEntry } from "@solus/contracts/types";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
@@ -155,18 +155,18 @@ export function isSameRepository(
 }
 
 export function findDraftHostCheckout(
-  projects: readonly { hostId: string; project: Pick<ProjectEntry, "path" | "repositoryKey"> }[],
+  folders: readonly { hostId: string; folder: Pick<FolderEntry, "path" | "repositoryKey"> }[],
   source: { hostId: string; path: string },
   targetHostId: string,
-  matchesCodebase: (path: string) => boolean,
+  matchesProject: (path: string) => boolean,
 ): string | undefined {
-  const repoKey = projects.find(({ hostId, project }) =>
-    hostId === source.hostId && sameHostPath(project.path, source.path),
-  )?.project.repositoryKey;
+  const repoKey = folders.find(({ hostId, folder }) =>
+    hostId === source.hostId && sameHostPath(folder.path, source.path),
+  )?.folder.repositoryKey;
   if (!repoKey) return undefined;
-  return projects.find(({ hostId, project }) =>
-    hostId === targetHostId && project.repositoryKey === repoKey && matchesCodebase(project.path),
-  )?.project.path;
+  return folders.find(({ hostId, folder }) =>
+    hostId === targetHostId && folder.repositoryKey === repoKey && matchesProject(folder.path),
+  )?.folder.path;
 }
 
 export function resolveDraftProjectSelection(

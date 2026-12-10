@@ -1,7 +1,7 @@
 import { agentProjectInstance, needsOnlyConnection } from "@solus/contracts/provider-instance-models";
 import { seatProviderSchema } from "@solus/contracts/seats";
 import { AGENT_LABELS } from "@solus/contracts/types";
-import { isTaskFolderPath } from "@solus/contracts/codebases";
+import { isTaskFolderPath } from "@solus/contracts/projects";
 import { useSyncExternalStore } from "react";
 import {
   useNavigation,

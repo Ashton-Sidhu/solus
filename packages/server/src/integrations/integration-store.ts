@@ -48,16 +48,16 @@ export interface IntegrationCreateInput {
   slug: string
   auth: IntegrationAuth
   launch?: IntegrationLaunch
-  projectKey?: string
+  folderKey?: string
+  folderName?: string
+  projectId?: string
   projectName?: string
-  codebaseId?: string
-  codebaseName?: string
   hostReferences?: HostCredentialReference[]
 }
 
 export type IntegrationPlaceColumns =
-  | { projectKey: string; projectName: string }
-  | { codebaseId: string; codebaseName: string }
+  | { folderKey: string; folderName: string }
+  | { projectId: string; projectName: string }
 
 export interface IntegrationPatch {
   name?: string
@@ -111,14 +111,14 @@ function integrationFromRow(row: IntegrationRow): Integration {
   if (hostReferences?.length && (auth.kind === 'none' || (auth.kind === 'headers' && auth.names.every((name) => hostReferences.some(([header]) => header === name))))) integration.usesHostCredentials = true
   if (row.launch !== null) integration.launch = integrationLaunchSchema.parse(JSON.parse(row.launch))
   if (row.idle_stop !== null) integration.idleStop = integrationIdleStopSchema.parse(JSON.parse(row.idle_stop))
-  if (row.project_key !== null) integration.projectKey = row.project_key
-  if (row.project_name !== null) integration.projectName = row.project_name
-  const offInProjects = z.array(z.string()).parse(JSON.parse(row.off_in_projects))
+  if (row.project_key !== null) integration.folderKey = row.project_key
+  if (row.project_name !== null) integration.folderName = row.project_name
+  const offInFolders = z.array(z.string()).parse(JSON.parse(row.off_in_projects))
+  if (offInFolders.length) integration.offInFolders = offInFolders
+  if (row.codebase_id !== null) integration.projectId = row.codebase_id
+  if (row.codebase_name !== null) integration.projectName = row.codebase_name
+  const offInProjects = z.array(z.string()).parse(JSON.parse(row.off_in_codebases))
   if (offInProjects.length) integration.offInProjects = offInProjects
-  if (row.codebase_id !== null) integration.codebaseId = row.codebase_id
-  if (row.codebase_name !== null) integration.codebaseName = row.codebase_name
-  const offInCodebases = z.array(z.string()).parse(JSON.parse(row.off_in_codebases))
-  if (offInCodebases.length) integration.offInCodebases = offInCodebases
   return integration
 }
 
@@ -174,7 +174,7 @@ export class IntegrationStore {
         if (taken) continue
         runSql(sql`
           INSERT INTO integration (id, organization_id, created_by, kind, slug, name, url, auth, launch, project_key, project_name, codebase_id, codebase_name, created_at, updated_at)
-          VALUES (${id}, ${organizationId}, ${ownerKey}, ${kind}, ${slug}, ${input.name}, ${input.url}, ${auth}, ${launch}, ${input.projectKey ?? null}, ${input.projectName ?? null}, ${input.codebaseId ?? null}, ${input.codebaseName ?? null}, ${now}, ${now})
+          VALUES (${id}, ${organizationId}, ${ownerKey}, ${kind}, ${slug}, ${input.name}, ${input.url}, ${auth}, ${launch}, ${input.folderKey ?? null}, ${input.folderName ?? null}, ${input.projectId ?? null}, ${input.projectName ?? null}, ${now}, ${now})
         `)
         return
       }
@@ -206,27 +206,27 @@ export class IntegrationStore {
     return this.get(id, scope)
   }
 
-  setOffIn(id: string, place: { projectKey: string } | { codebaseId: string }, off: boolean, scope: RecordScope): Integration | null {
+  setOffIn(id: string, place: { folderKey: string } | { projectId: string }, off: boolean, scope: RecordScope): Integration | null {
     const existing = this.get(id, scope)
     if (!existing) return null
-    const isProject = 'projectKey' in place
-    const keys = new Set(isProject ? existing.offInProjects ?? [] : existing.offInCodebases ?? [])
-    const key = isProject ? place.projectKey : place.codebaseId
+    const isFolder = 'folderKey' in place
+    const keys = new Set(isFolder ? existing.offInFolders ?? [] : existing.offInProjects ?? [])
+    const key = isFolder ? place.folderKey : place.projectId
     if (off) keys.add(key)
     else keys.delete(key)
     const list = JSON.stringify([...keys].sort())
     const now = new Date().toISOString()
-    if (isProject) runSql(sql`UPDATE integration SET off_in_projects = ${list}, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    if (isFolder) runSql(sql`UPDATE integration SET off_in_projects = ${list}, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
     else runSql(sql`UPDATE integration SET off_in_codebases = ${list}, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
     return this.get(id, scope)
   }
 
   setPlace(id: string, place: IntegrationPlaceColumns | null, scope: RecordScope): Integration | null {
     const now = new Date().toISOString()
-    if (place && 'projectKey' in place) {
-      runSql(sql`UPDATE integration SET project_key = ${place.projectKey}, project_name = ${place.projectName}, codebase_id = NULL, codebase_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    if (place && 'folderKey' in place) {
+      runSql(sql`UPDATE integration SET project_key = ${place.folderKey}, project_name = ${place.folderName}, codebase_id = NULL, codebase_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
     } else if (place) {
-      runSql(sql`UPDATE integration SET codebase_id = ${place.codebaseId}, codebase_name = ${place.codebaseName}, project_key = NULL, project_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+      runSql(sql`UPDATE integration SET codebase_id = ${place.projectId}, codebase_name = ${place.projectName}, project_key = NULL, project_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
     } else {
       runSql(sql`UPDATE integration SET project_key = NULL, project_name = NULL, codebase_id = NULL, codebase_name = NULL, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
     }

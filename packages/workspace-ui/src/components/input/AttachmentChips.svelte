@@ -1,6 +1,6 @@
 <script lang="ts">
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
-  import { scale, fly } from 'svelte/transition'
+  import { scale } from 'svelte/transition'
   import { flip } from 'svelte/animate'
   import {
     X as XIcon,
@@ -8,21 +8,20 @@
     LoaderCircle as LoaderCircleIcon,
     Folder as FolderIcon,
   } from "@lucide/svelte";
-  import { portal } from '../portal'
-  import { useKeybinding, useScope } from '../../lib/keybindings/use-keybinding.svelte'
+  import { useScope } from '../../lib/keybindings/use-keybinding.svelte'
   import { fileDrag } from '../../lib/file-drag'
-  import { getOwnerWindow } from '../../lib/owner-window'
   import { attachmentDownloadName } from '../conversation/lib/attachment-download'
   import { hostImageSources } from '../conversation/lib/host-image-src.svelte'
   import { serverConnections } from '@solus/client-core/server-connections'
   import { videoAttachmentPath } from '../../lib/video-attachment'
-  import { requestFilePreview } from '../../lib/filePreview'
+  import { requestFilePreview, type FilePreviewRequest } from '../../lib/filePreview'
   import { attachmentLabel } from '../../lib/attachment-label'
   import { browserMarkChips } from '../../lib/browser-annotation'
   import MarkChip from '../browser/MarkChip.svelte'
   import VideoAttachmentChip from './VideoAttachmentChip.svelte'
   import DraftImagePreview from './DraftImagePreview.svelte'
-  import { HostVideoPlayer } from '../ui/video-player'
+  import MediaFileModal from '../files/MediaFileModal.svelte'
+  import { hostPathHref, mediaPreview } from '../media/lib/media-request'
   import { isVideoAttachment } from '../../lib/video-attachment'
   import type { HostMediaRequest } from '../../lib/host-media-url.svelte'
   import { attachmentUploads } from './lib/attachment-uploads.svelte'
@@ -44,14 +43,13 @@
   }
 
   let { attachments, tabId, onRemove, onRemoveMark, onOpen, onEditImage, onCloseImage, localImagePaths = false, showImagePreview = true, host }: Props = $props()
-  const ownerWindow = getOwnerWindow()
 
   let previewImageId = $state<string | null>(null)
   const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
   const previewImages = $derived(attachments.filter((attachment) =>
     attachment.type === 'image' && !attachment.needsReattach && !!imageSource(attachment)))
   const previewIndex = $derived(previewImages.findIndex((attachment) => attachment.id === previewImageId))
-  let previewVideo = $state<{ request: HostMediaRequest; label: string } | null>(null)
+  let previewVideo = $state.raw<FilePreviewRequest | null>(null)
 
   $effect(() => {
     if (!showImagePreview || !previewImage) previewImageId = null
@@ -97,17 +95,12 @@
     return attachment.hostPath ?? (localImagePaths && !attachment.hostServerId ? attachment.path : undefined)
   }
 
-  function closePreview() {
-    previewVideo = null
-  }
-
   function removeAttachment(attachmentId: string) {
     attachmentUploads.cancel(attachmentId)
     onRemove(attachmentId)
   }
 
-  useScope('attachment-preview', { exclusive: true, active: () => (showImagePreview && !!previewImage) || !!previewVideo });
-  useKeybinding('attachment.close-preview', closePreview, { enabled: () => !!previewVideo });
+  useScope('attachment-preview', { exclusive: true, active: () => showImagePreview && !!previewImage });
 
 
 </script>
@@ -175,7 +168,7 @@
             {label}
             {host}
             onRemove={() => onRemove(a.id)}
-            onPlay={(request) => (previewVideo = { request, label })}
+            onPlay={({ path = '', ...location }) => (previewVideo = mediaPreview({ href: hostPathHref(path), name: label, kind: 'video', location }))}
           />
         {:else}
           {#if isFolder}
@@ -255,34 +248,7 @@
   </div>
 
   {#if previewVideo}
-    <div
-      data-solus-ui
-      use:portal={ownerWindow.document.body}
-      onclick={closePreview}
-      onkeydown={(e) => { if (e.key === 'Escape') closePreview(); }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={previewVideo.label}
-      tabindex="-1"
-      class="fixed inset-0 z-[9999] flex items-center justify-center media-backdrop p-4"
-      transition:fly={{ duration: 150 }}
-    >
-      <button
-        type="button"
-        {@attach (el) => el.focus()}
-        onclick={(e) => { e.stopPropagation(); closePreview() }}
-        class="absolute top-4 right-4 flex size-9 items-center justify-center rounded-full bg-white/15 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white pointer-coarse:tap-area"
-        title="Close (Esc)"
-        aria-label="Close preview"
-      >
-        <XIcon size={18} />
-      </button>
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="w-[min(90vw,64rem)]" onclick={(e) => e.stopPropagation()}>
-        <HostVideoPlayer request={previewVideo.request} label={previewVideo.label} />
-      </div>
-    </div>
+    <MediaFileModal request={previewVideo} onclose={() => (previewVideo = null)} />
   {/if}
 
   {#if showImagePreview && previewImage}

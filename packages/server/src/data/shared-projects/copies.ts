@@ -1,10 +1,14 @@
 import type { SharedProject } from '@solus/contracts/shared-projects'
 
-const copies = new Map<string, SharedProject>()
+const copies = new Map<string, SharedProject | null>()
 const listeners = new Set<() => void>()
 
 export function sharedProjectCopy(projectId: string): SharedProject | null {
   return copies.get(projectId) ?? null
+}
+
+export function isSharedProjectUnread(projectId: string): boolean {
+  return !copies.has(projectId)
 }
 
 export function keepSharedProjectCopies(projects: readonly SharedProject[]): void {
@@ -19,7 +23,10 @@ export function keepSharedProjectCopies(projects: readonly SharedProject[]): voi
 
 export function forgetSharedProjectCopies(projectIds: readonly string[]): void {
   let isChanged = false
-  for (const projectId of projectIds) isChanged = copies.delete(projectId) || isChanged
+  for (const projectId of projectIds) {
+    if (copies.get(projectId)) isChanged = true
+    copies.set(projectId, null)
+  }
   if (isChanged) announce()
 }
 

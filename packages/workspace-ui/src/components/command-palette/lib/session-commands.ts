@@ -141,7 +141,7 @@ function snoozeCommand(
       return
     }
     applySessionSnooze(workspace, sidebar, [
-      ...sidebar.pinnedRows, ...sidebar.sessionRows, ...sidebar.sharedRows, ...sidebar.workingRows,
+      ...sidebar.pinnedRows, ...sidebar.sessionRows, ...sidebar.sharedRows, ...sidebar.workingRows, ...sidebar.cloudRows,
     ], [key], until, note, (next) => {
       if (next) void sidebar.selectTask(next)
       else workspace.drafts.openSessionDraft({ freshTask: true, via: 'palette' })

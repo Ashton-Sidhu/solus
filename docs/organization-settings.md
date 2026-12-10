@@ -53,7 +53,7 @@ The settings sidebar uses the group order of T3 Code:
 
 1. Preferences, with no heading: General, Appearance, Chat, Notifications, Keybindings, Voice.
 2. Agents: Providers, Sessions, Agent profile, Tools, MCP, Skills, Devices.
-3. Code: Source Control, Codebases, Tasks, Review companion.
+3. Code: Source Control, Projects, Tasks, Review companion.
 4. Connections: Hosts, Sharing & access, Solus Cloud (tabs: Account, Cloud hosts, Organization, Policy), Integrations, Vault, Webhooks.
 5. More, with no heading: Host, Telemetry, Experimental.
 

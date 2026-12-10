@@ -30,8 +30,8 @@
   );
 </script>
 
-<SettingsSection label="Instructions" description="Your own instructions, sent with every prompt on every host. A project's CLAUDE.md or AGENTS.md stays with the project.">
-  <SettingsRow label="Extra instructions" managed={managedSetting("extraInstructions")} description="Appended to the system prompt for every agent run." testId="agent-profile-extra-instructions">
+<SettingsSection label="Instructions" description="Sent with every prompt on every host.">
+  <SettingsRow label="Extra instructions" managed={managedSetting("extraInstructions")} description="Added to the system prompt of every agent." testId="agent-profile-extra-instructions">
     {#snippet body()}
       <EditorField language="markdown"
         label="Extra instructions"

@@ -1,6 +1,6 @@
 
 import { spawn, type ChildProcess } from 'child_process'
-import { chmod, lstat, mkdir, mkdtemp, readlink, rm, symlink, unlink } from 'fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, unlink } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { launchProcess } from '../cli-env'
@@ -22,6 +22,10 @@ const CLI_OUTPUT_LIMIT = 4 * 1024 * 1024
 const CLI_ERROR_LIMIT = 4 * 1024
 const SEARCH_API = 'https://skills.sh/api/search'
 const SEARCH_LIMIT = 20
+const POPULAR_API = 'https://skills.sh/api/skills/all-time/0'
+const POPULAR_LIMIT = 100
+const POPULAR_TIMEOUT_MS = 10_000
+const POPULAR_LIFETIME_MS = 24 * 60 * 60_000
 
 export interface MemberSkillHomes {
   claudeHome: string
@@ -101,6 +105,15 @@ const skillSearchSchema = z.object({
   })),
 })
 
+const popularSkillsSchema = z.object({
+  skills: z.array(z.object({
+    source: z.string(),
+    skillId: z.string(),
+    name: z.string(),
+    installs: z.number(),
+  })),
+})
+
 const installedSkillSchema = z.array(z.object({
   name: z.string().min(1),
   path: z.string().nullable(),
@@ -148,15 +161,65 @@ export async function searchSkills(query: string): Promise<RemoteSkill[]> {
   }
 }
 
+let popular: { readAt: number; skills: RemoteSkill[] } | null = null
+
+export async function popularSkills(): Promise<RemoteSkill[]> {
+  if (popular && Date.now() - popular.readAt < POPULAR_LIFETIME_MS) return popular.skills
+  try {
+    const response = await fetch(POPULAR_API, { signal: AbortSignal.timeout(POPULAR_TIMEOUT_MS) })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = popularSkillsSchema.parse(await response.json())
+    const byId = new Map(data.skills.map((skill) => [`${skill.source}@${skill.skillId}`, skill]))
+    const skills = [...byId]
+      .map(([id, skill]) => ({
+        id,
+        name: skill.name,
+        repo: skill.source,
+        installs: formatInstalls(skill.installs),
+        url: `https://skills.sh/${skill.source}/${skill.skillId}`,
+      }))
+      .filter((skill) => skillAddArgs(skill.id) !== null)
+      .slice(0, POPULAR_LIMIT)
+    popular = { readAt: Date.now(), skills }
+    return skills
+  } catch (err) {
+    log.warn('popular_skills_failed', { error: errorMessage(err) })
+    if (popular) return popular.skills
+    throw new Error('Could not read the popular skills.')
+  }
+}
+
+const installedPaths = new Map<string, Set<string>>()
+
 export async function listInstalledSkills(member?: MemberSkillHomes): Promise<SkillListResult> {
   try {
     const stdout = await runGlobalSkills(['list', '-g', '--json'], member)
     const skills = installedSkillSchema.parse(JSON.parse(stdout.replace(ANSI, '')))
+    installedPaths.set(member?.claudeHome ?? '', new Set(skills.map((skill) => skill.path)))
     return { ok: true, skills, scope: member ? 'member' : 'host' }
   } catch (err) {
     log.warn('skills_list_failed', { error: errorMessage(err) })
     return { ok: false, error: 'Could not load global skills. Try again.' }
   }
+}
+
+export async function installedSkillText(path: string, member: MemberSkillHomes | undefined, maxBytes: number): Promise<string | null> {
+  const isInstalled = () => installedPaths.get(member?.claudeHome ?? '')?.has(path) === true
+  if (!isInstalled()) {
+    const installed = await listInstalledSkills(member)
+    if (!installed.ok) throw new Error(installed.error)
+    if (!isInstalled()) return null
+  }
+  const file = join(path, 'SKILL.md')
+  if (member && memberUsers()) {
+    const text = await runCli(launchProcess('cat', [file], skillsEnv(member)), tmpdir())
+    return Buffer.byteLength(text) > maxBytes ? null : text
+  }
+  const stats = await stat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+    throw error
+  })
+  return stats?.isFile() && stats.size <= maxBytes ? await readFile(file, 'utf8') : null
 }
 
 export async function removeSkill(name: string, member?: MemberSkillHomes): Promise<SkillRemoveResult> {

@@ -7,13 +7,17 @@ import {
   deliveryDestinations,
   dropQueuedFor,
   listDelivery,
+  kindSupported,
   markKindUnsupported,
   onDeliveryQueued,
+  queuePersonalSession,
   queueSessionFacts,
   type DeliveryDestination,
 } from './delivery-queue'
 import { readSessionExecution } from '../data/sessions/session-executions'
 import { getSessionRecord, isOrganizationWork, onSessionRecordChanged } from '../data/sessions/session-records'
+import { onSessionStateChanged, onSessionViewChanged } from '../data/sessions/session-states'
+import { listedCloudCopies, readPersonalSession } from './mirror/personal-session'
 import { isChat } from '@solus/contracts/chat'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import type { FetchLike } from '../admission/access-tokens'
@@ -21,7 +25,7 @@ import { DelegationError } from './delegations'
 import { personOfMirrorScope } from '../data/sessions/mirror-scope'
 import { RUNNER_BATCH_BYTES, RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, runnerDeliverResponseSchema, unknownKindError, type DeliveryKind, type RunnerDeliverRequest } from './runner-protocol'
 
-const ROLLOUT_KINDS: ReadonlySet<DeliveryKind> = new Set(['webhooks', 'turn-diff'])
+const ROLLOUT_KINDS: ReadonlySet<DeliveryKind> = new Set(['webhooks', 'turn-diff', 'personal-session'])
 
 const log = createLogger('main', 'runner-delivery')
 
@@ -66,7 +70,9 @@ export class RunnerDelivery {
   private timer: ReturnType<typeof setTimeout> | null = null
   private isWaitingPoll = false
   private unsubscribes: Array<() => void> = []
-  private unfollowRecords: (() => void) | null = null
+  private unfollowRecords: Array<() => void> = []
+  private readonly changedPersonal = new Set<string>()
+  private personalReports: Promise<void> = Promise.resolve()
   private stopped = false
 
   constructor(private readonly deps: RunnerDeliveryDeps) {}
@@ -106,11 +112,14 @@ export class RunnerDelivery {
 
   private followRecords(): void {
     const wanted = !this.stopped && this.deps.registration() !== null
-    if (wanted && !this.unfollowRecords) {
-      this.unfollowRecords = onSessionRecordChanged((record) => this.reportSession(record))
-    } else if (!wanted && this.unfollowRecords) {
-      this.unfollowRecords()
-      this.unfollowRecords = null
+    if (wanted && this.unfollowRecords.length === 0) {
+      this.unfollowRecords = [
+        onSessionRecordChanged((record) => this.reportSession(record)),
+        onSessionStateChanged((sessionId) => this.reportPersonalSession(sessionId)),
+        onSessionViewChanged(({ sessionId }) => this.reportPersonalSession(sessionId)),
+      ]
+    } else if (!wanted) {
+      for (const unfollow of this.unfollowRecords.splice(0)) unfollow()
     }
   }
 
@@ -134,10 +143,27 @@ export class RunnerDelivery {
   private reportSession(record: SessionRecord): void {
     const registration = this.deps.registration()
     if (!registration) return
-    if (!isOrganizationWork(record)) return
+    const { sessionId } = record
+    if (!isOrganizationWork(record)) return this.reportPersonalSession(sessionId)
     const facts: SessionRecordUpsert = { ...record, runnerHostId: registration.hostId }
     if (isChat(record.cwd)) facts.privateToOwner = true
     queueSessionFacts({ organizationId: record.organizationId, actorUserId: deliveryActorOf(record.ownerKey) }, facts)
+  }
+
+  reportCloudCopies(): void {
+    if (this.deps.registration()) for (const sessionId of listedCloudCopies()) this.reportPersonalSession(sessionId)
+  }
+
+  reportPersonalSession(sessionId: string): void {
+    if (!this.deps.registration() || this.changedPersonal.has(sessionId)) return
+    this.changedPersonal.add(sessionId)
+    this.personalReports = this.personalReports.then(async () => {
+      this.changedPersonal.delete(sessionId)
+      const personal = await readPersonalSession(sessionId)
+      if (personal && kindSupported(personal.destination.organizationId, 'personal-session')) queuePersonalSession(personal.destination, personal.payload)
+    }).catch((error) => {
+      log.warn('personal_session_report_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+    })
   }
 
   private schedule(delayMs: number, options: { isWaitingPoll?: boolean } = {}): void {

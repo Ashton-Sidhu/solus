@@ -8,15 +8,15 @@ searches.
 ## The folders of a search
 
 All folders are on the host of the run (the host in the Run on picker). Each
-host indexes only its own disk, so a folder of the codebase on a different host
+host indexes only its own disk, so a folder of the project on a different host
 is not searched.
 
 - **A started session:** the working directory, then each session folder that
   the host granted to the agent (`SessionFolder.granted`). These are the
-  members of its codebase on the host (or their worktrees in a task folder) and
+  members of its project on the host (or their worktrees in a task folder) and
   its attached folders. A folder that Solus only observed is not searched.
-- **A draft with a codebase:** the working directory, then each root of the
-  codebase on the run host and the repositories that the host found in those
+- **A draft with a project:** the working directory, then each root of the
+  project on the run host and the repositories that the host found in those
   roots.
 - **Anything else:** the working directory only.
 
@@ -61,7 +61,7 @@ matches. Each requested folder must be in the caller's path scope.
 
 A result of another folder opens the Files pane on that folder
 (`openFileInFiles(file, sourceId, folder)`), because the pane shows one
-folder. When there is more than one folder, the search box names the codebase.
+folder. When there is more than one folder, the search box names the project.
 
 ## `#` references
 
@@ -93,7 +93,7 @@ directory's.
 The mobile `@` menu offers projects from the same run host as the draft or
 session. It calls the same `searchFiles(query, roots)` through the
 `searchFiles` adapter in `apps/mobile/src/solus/checkout-files.ts`, with the
-same folders: a started session's granted folders, or a draft's codebase roots
+same folders: a started session's granted folders, or a draft's project roots
 on its host (`apps/mobile/src/solus/composer-folders.ts`;
 `apps/mobile/UPSTREAM.md`, "Composer file search in every folder of the
 session").

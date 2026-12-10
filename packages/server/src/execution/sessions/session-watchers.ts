@@ -11,6 +11,7 @@ import type { IpcContext, SessionRunInput, RuntimeSessionInfo, WatchSessionInput
 import { sessionActivityStateOf, type SessionActiveTurn, type SessionActivity } from '@solus/contracts/presence'
 import { activeTurnFor } from '../../presence/presence-manager'
 import type { SessionRuntime } from '../session-runtime'
+import { turnReplay } from './turn-replay'
 
 const log = createLogger('SessionRuntime', 'session-watchers.ts')
 
@@ -202,9 +203,7 @@ export class SessionWatchers {
     const position = afterEvent === undefined ? -1 : this.rt.turnLogPosition(sessionId, afterEvent)
     if (afterEvent !== undefined && position < 0) return null
     const replayed = new Set(events)
-    for (let index = position + 1; index < events.length; index++) {
-      this.rt.publish(sessionId, events[index], { only: clientId })
-    }
+    for (const event of turnReplay(events.slice(position + 1))) this.rt.publish(sessionId, event, { only: clientId })
 
     for (const event of session.pendingInputEvents) {
       if (replayed.has(event)) continue

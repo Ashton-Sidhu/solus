@@ -50,44 +50,44 @@ async function toolsForRun(source: IntegrationGateway, integration: Integration,
 
 export interface IntegrationInstruction { name: string; slug: string; text: string }
 
-function joinsProjectRun(integration: Integration, projectKey: () => string | null): boolean {
-  if (integration.codebaseId !== undefined) return false
-  if (integration.projectKey !== undefined && integration.projectKey !== projectKey()) return false
-  const offIn = integration.offInProjects ?? []
+function joinsFolderRun(integration: Integration, folderKey: () => string | null): boolean {
+  if (integration.projectId !== undefined) return false
+  if (integration.folderKey !== undefined && integration.folderKey !== folderKey()) return false
+  const offIn = integration.offInFolders ?? []
   if (offIn.length === 0) return true
-  const key = projectKey()
+  const key = folderKey()
   return key === null || !offIn.includes(key)
 }
 
-function joinsCodebaseRun(integration: Integration, codebaseId: string, memberProjectKeys: ReadonlySet<string>): boolean {
-  if ((integration.offInCodebases ?? []).includes(codebaseId)) return false
-  if (integration.codebaseId !== undefined) return integration.codebaseId === codebaseId
-  return integration.projectKey === undefined || memberProjectKeys.has(integration.projectKey)
+function joinsProjectRun(integration: Integration, projectId: string, memberFolderKeys: ReadonlySet<string>): boolean {
+  if ((integration.offInProjects ?? []).includes(projectId)) return false
+  if (integration.projectId !== undefined) return integration.projectId === projectId
+  return integration.folderKey === undefined || memberFolderKeys.has(integration.folderKey)
 }
 
 function withoutReplaced(integrations: Integration[]): Integration[] {
-  const specific = new Set(integrations.filter((integration) => integration.projectKey !== undefined || integration.codebaseId !== undefined).map((integration) => integration.name.toLowerCase()))
-  return integrations.filter((integration) => integration.projectKey !== undefined || integration.codebaseId !== undefined || !specific.has(integration.name.toLowerCase()))
+  const specific = new Set(integrations.filter((integration) => integration.folderKey !== undefined || integration.projectId !== undefined).map((integration) => integration.name.toLowerCase()))
+  return integrations.filter((integration) => integration.folderKey !== undefined || integration.projectId !== undefined || !specific.has(integration.name.toLowerCase()))
 }
 
 export async function integrationsForRun(source: Pick<IntegrationGateway, 'store'>, actor: Actor, place: RunPlace): Promise<Integration[]> {
   const mayRun = (integration: Integration) => integration.kind !== 'stdio' || (mayRunCommands(actor.principal) && !source.store.needsCommandApproval?.(integration))
   const integrations = source.store.list(recordScopeOf(actor.principal), ownerKeyOf(actor))
     .filter((integration) => !retiredGoogleConnectorMessage(integration.url) && mayRun(integration))
-  const { codebase } = place
-  if (!codebase) return integrations.filter((integration) => joinsProjectRun(integration, place.projectKey))
-  const members = integrations.some((integration) => integration.projectKey !== undefined) ? await codebase.memberProjectKeys() : new Set<string>()
-  return withoutReplaced(integrations.filter((integration) => joinsCodebaseRun(integration, codebase.id, members)))
+  const { project } = place
+  if (!project) return integrations.filter((integration) => joinsFolderRun(integration, place.folderKey))
+  const members = integrations.some((integration) => integration.folderKey !== undefined) ? await project.memberFolderKeys() : new Set<string>()
+  return withoutReplaced(integrations.filter((integration) => joinsProjectRun(integration, project.id, members)))
 }
 
-export async function integrationToolbox(actor: Actor, projectPath?: string | null, codebaseId?: string | null, sessionId?: string): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
   const current = gateway
   if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], []) }
   const personKey = ownerKeyOf(actor)
-  const place = await runPlaceOf(actor.principal, projectPath, codebaseId)
-  const projectServers = place.codebase ? await syncProjectServers(actor, place.codebase.record) : []
-  if (place.codebase && sessionId && projectServers.length) {
-    void askForProjectServers(current, projectServers, place.codebase.id, personKey, sessionId)
+  const place = await runPlaceOf(actor.principal, projectPath, projectId)
+  const projectServers = place.project ? await syncProjectServers(actor, place.project.record) : []
+  if (place.project && sessionId && projectServers.length) {
+    void askForProjectServers(current, projectServers, place.project.id, personKey, sessionId)
       .catch((error) => log.warn('project_servers_ask_failed', { sessionId, error: error instanceof Error ? error.message : String(error) }))
   }
   const integrations = await integrationsForRun(current, actor, place)

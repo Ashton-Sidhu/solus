@@ -75,23 +75,3 @@ export function cloneProtocolFor(intent: CloneIntent, chosen: CloneProtocol | nu
   if (chosen) return chosen
   return intent.kind === 'clone-url' ? intent.protocol : 'https'
 }
-
-export function cloneUrlForIntent(intent: CloneIntent, protocol: CloneProtocol): string | null {
-  if (intent.kind === 'owner-repo' || intent.kind === 'clone-url') {
-    return cloneUrlForProtocol(intent.cloneUrl, protocol)
-  }
-  return null
-}
-
-export function matchesRepoQuery(fullName: string, query: string): boolean {
-  const haystack = fullName.toLowerCase()
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  let cursor = 0
-  for (const char of needle) {
-    cursor = haystack.indexOf(char, cursor)
-    if (cursor === -1) return false
-    cursor++
-  }
-  return true
-}

@@ -8,6 +8,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { hostKey } from '@solus/client-core/host-key'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serverConnections } from '@solus/client-core/server-connections'
+import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrFilter, PrInterest, PrProjectCursor, PrSyncChange, PullRequest } from '@solus/contracts/providers'
 import { projectScopeOf, worktreeProjectRoot, type IpcContext } from '@solus/contracts/types'
 import { SvelteMap } from 'svelte/reactivity'
@@ -138,7 +139,7 @@ export class PrsStore {
     const projects = this.projectsReading(serverId, change.repo)
     for (const project of projects) {
       for (const pullRequest of change.pullRequests) project.absorbSynced(pullRequest)
-      for (const { number, summary } of change.checks) project.prs.get(number)?.absorbChecks(summary)
+      for (const { number, summary } of change.checks) project.get(number).absorbChecks(summary)
     }
     for (const listener of this.listeners) listener(change, projects)
   }
@@ -180,6 +181,12 @@ export class PrsStore {
         .map((project) => project.prFor(number))
         .find((pullRequest) => pullRequest !== null)
       ?? null
+  }
+
+  checksIn(serverId: string, repositoryKey: string, number: number): PrChecksSummary | undefined {
+    return this.projectsReading(serverId, repositoryKey)
+      .map((project) => project.prs.get(number)?.checks)
+      .find((summary) => summary !== undefined)
   }
 
   wantLinkedPrs(api: HostApi, serverId: string, ctx: IpcContext, links: readonly PrLink[]): () => void {

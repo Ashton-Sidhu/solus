@@ -22,7 +22,7 @@
     pickerSessionTitle,
     pickerSessionProject,
     pickerSessionFolder,
-    pickerSessionCodebaseId,
+    pickerSessionProjectId,
     pickerSessionActivity,
     pickerSessionServerId,
     pickerSessionTaskTitle,
@@ -78,8 +78,8 @@
       ? groupKeyFor(pickerSessionServerId(row) ?? "", pickerSessionFolder(row))
       : null,
   );
-  const sessionCodebaseId = $derived(
-    row.kind === "session" || row.kind === "conversation" ? pickerSessionCodebaseId(row) : undefined,
+  const sessionProjectId = $derived(
+    row.kind === "session" || row.kind === "conversation" ? pickerSessionProjectId(row) : undefined,
   );
 </script>
 
@@ -237,7 +237,7 @@
       oncontextmenu={(event) => onContextMenu(event, row)}
     >
       <span class="flex size-[1.625rem] shrink-0 items-center justify-center" title={pickerSessionProject(row)}>
-        {#if sessionProjectKey}<ProjectFavicon projectKey={sessionProjectKey} codebaseId={sessionCodebaseId} class="size-3.5" />{/if}
+        {#if sessionProjectKey}<ProjectFavicon projectKey={sessionProjectKey} projectId={sessionProjectId} class="size-3.5" />{/if}
       </span>
       <span class="min-w-0 flex-1">
         <span class="block truncate {attention === 'running' || attention === 'starting' || isSelected ? 'text-(--solus-text-primary)' : 'text-(--solus-text-secondary) group-hover/row:text-(--solus-text-primary)'}"

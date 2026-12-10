@@ -11,9 +11,9 @@ Because of this one exception, client code keeps two kinds of id and converts be
 - `KnownHost` has `id` and `hostId`. `HostListing` has `id` and `hostId`, and a rule that they are equal (`contracts/host-list.ts`).
 - `hosts.device.id` is `'local'`, but `serversStore.local?.hostId` is the real id of the same host.
 - `serverConnections.deviceHostId()` returns a `serverId`, not a host id.
-- `projectListStore.hostId` returns a `serverId`, and `projectListStore.hostIdHere` changes it back to a host id.
+- `projectsStore.serverIdHere` is a `serverId`, and `projectsStore.hostIdHere` changes it back to a host id.
 - `HostDiagnostics` has `serverId` and `hostId`.
-- `serverOfHost` (`session-continuations.store`), `serverIdByHost` (`FleetView`), `serverIdForAppSignIn`, and the `host.serverId === …` lookups in `codebasesStore` exist only to convert.
+- `serverOfHost` (`session-continuations.store`), `serverIdByHost` (`FleetView`), `serverIdForAppSignIn`, and the `host.serverId === …` lookups in `projectsStore` exist only to convert.
 - `host-join.ts` and `host-catalog.ts` skip `LOCAL_SERVER_ID` and `deviceHostId` so that the desktop's host is not listed twice, once as `'local'` and once by its id.
 
 ## Facts

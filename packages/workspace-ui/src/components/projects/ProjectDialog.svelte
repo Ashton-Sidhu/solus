@@ -5,11 +5,10 @@
   interface Props {
     title: string;
     onClose: () => void;
-    wide?: boolean;
     children: Snippet;
     footer?: Snippet;
   }
-  let { title, onClose, wide = false, children, footer }: Props = $props();
+  let { title, onClose, children, footer }: Props = $props();
 
   const titleId = $props.id();
   useScope("modal-dialog", { exclusive: true, pre: true });
@@ -32,7 +31,7 @@
   }}
 >
   <div
-    class="flex {wide ? 'w-[min(34rem,calc(100vw-2rem))]' : 'w-[min(26rem,calc(100vw-2rem))]'} flex-col gap-4 rounded-2xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) p-5 text-workspace-chrome text-foreground shadow-[var(--solus-popover-shadow)]"
+    class="flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-4 rounded-2xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) p-5 text-workspace-chrome text-foreground shadow-[var(--solus-popover-shadow)]"
     role="dialog"
     aria-modal="true"
     aria-labelledby={titleId}

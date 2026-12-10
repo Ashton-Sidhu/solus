@@ -1,6 +1,6 @@
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
-import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
+import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, skillCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
 import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
@@ -36,7 +36,7 @@ import {
   Building2 as OrganizationIcon,
 } from "@lucide/svelte";
 
-import type { ProjectSource } from "@solus/workspace-ui/components/servers/lib/open-project-flow";
+import type { OpenProjectRequest } from "@solus/workspace-ui/components/servers/lib/open-project-flow";
 
 import type { Command } from "@solus/workspace-ui/components/command-palette/lib/commands";
 import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
@@ -98,7 +98,7 @@ function switchOrganizationCommands(): Command[] {
 export function createDesktopPalette(
   core: DesktopAppCore,
   ui: DesktopDialogs,
-  startOpenProject: (options?: { sourceId?: string; source?: ProjectSource }) => void,
+  startOpenProject: (request?: OpenProjectRequest) => void,
 ) {
   const {
     settings,
@@ -199,7 +199,7 @@ export function createDesktopPalette(
         "machine",
       ],
       run: () =>
-        startOpenProject({ sourceId: session.focusedSourceId ?? undefined }),
+        startOpenProject({ tabId: session.focusedSourceId ?? undefined }),
     },
     {
       id: "new-project",
@@ -208,7 +208,7 @@ export function createDesktopPalette(
       icon: PlusIcon,
       keywords: ["create", "folder", "start", "empty", "git init", "website", "app"],
       run: () =>
-        startOpenProject({ sourceId: session.focusedSourceId ?? undefined, source: "new" }),
+        startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "new" }),
     },
     {
       id: "go-to-file",
@@ -433,6 +433,7 @@ export function createDesktopPalette(
     commands.push(...sharingAccessCommands(session));
     commands.push(...projectCommands(session));
     commands.push(...repositoryCommands(session));
+    commands.push(...skillCommands(session));
     commands.push(...mcpCommands(session));
     commands.push(...mcpPlaceCommands(session));
 

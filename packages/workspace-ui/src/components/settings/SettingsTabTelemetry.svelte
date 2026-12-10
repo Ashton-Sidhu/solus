@@ -3,8 +3,8 @@
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { telemetrySettings as settingItems } from "./lib/settings-search-data";
   import { untrack } from "svelte";
-  import type { HostApi } from "@solus/client-core/host-api";
-  import { getOtelSettingsStore } from "../../contexts";
+  import type { OtelSettings } from "@solus/contracts/types";
+  import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
@@ -12,66 +12,48 @@
   import SettingsRow from "./SettingsRow.svelte";
   import { hostLock } from "./policy/managed-setting.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import { otelStatusStore } from "./otel-status.store.svelte";
 
   interface Props {
     serverId: string;
-    api: HostApi;
     searchQuery?: string;
   }
 
-  let { serverId, api, searchQuery = "" }: Props = $props();
+  let { serverId, searchQuery = "" }: Props = $props();
 
-  const store = getOtelSettingsStore();
-  const snapshot = $derived(store.snapshotFor(serverId));
-  const settings = $derived(snapshot?.settings ?? null);
-  const error = $derived(store.errorFor(serverId));
-  const managed = $derived(snapshot?.managedByEnvironment === true);
+  const settings = $derived(hostSettingsStore.configFor(serverId)?.otel ?? null);
+  const status = $derived(otelStatusStore.statuses.get(serverId) ?? null);
+  const error = $derived(hostSettingsStore.errorFor(serverId, "otel") || otelStatusStore.errors.get(serverId) || "");
+  const managed = $derived(status?.managedByEnvironment === true);
   const otelLock = $derived(hostLock(serverId, "otel"));
-  const locked = $derived(!snapshot || managed || otelLock !== undefined);
+  const locked = $derived(!settings || !status || managed || otelLock !== undefined);
 
-  let endpointDraft = $state("");
-  let headersDraft = $state("");
-  let savedEndpoint = $state<string | null>(null);
-  let savedHeaders = $state<string | null>(null);
-
-  $effect(() => {
-    const targetServerId = serverId;
-    const targetApi = api;
-    untrack(() => {
-      void store.load({ serverId: targetServerId, api: targetApi }).catch(() => {});
-    });
-  });
+  let endpointDraft = $state<string | null>(null);
+  let headersDraft = $state<string | null>(null);
+  const endpoint = $derived(endpointDraft ?? settings?.endpoint ?? "");
+  const headers = $derived(headersDraft ?? settings?.headers ?? "");
 
   $effect(() => {
-    const endpoint = settings?.endpoint ?? "";
-    if (endpoint === savedEndpoint) return;
-    endpointDraft = endpoint;
-    savedEndpoint = endpoint;
-  });
-
-  $effect(() => {
-    const headers = settings?.headers ?? "";
-    if (headers === savedHeaders) return;
-    headersDraft = headers;
-    savedHeaders = headers;
+    const watchedServerId = serverId;
+    return untrack(() => otelStatusStore.watch(watchedServerId));
   });
 
   const connectionDirty = $derived(
-    endpointDraft.trim() !== (settings?.endpoint ?? "") ||
-      headersDraft.trim() !== (settings?.headers ?? ""),
+    endpoint.trim() !== (settings?.endpoint ?? "") ||
+      headers.trim() !== (settings?.headers ?? ""),
   );
 
   const activeSignals = $derived(
-    snapshot
+    status
       ? [
-          ...(snapshot.active.traces ? ["traces and logs"] : []),
-          ...(snapshot.active.metrics ? ["metrics"] : []),
+          ...(status.active.traces ? ["traces and logs"] : []),
+          ...(status.active.metrics ? ["metrics"] : []),
         ]
       : [],
   );
 
   const statusLine = $derived.by(() => {
-    if (!snapshot) return "Reading this host's telemetry settings…";
+    if (!status) return "Reading this host's telemetry settings…";
     if (activeSignals.length === 0) {
       return managed
         ? "This host's environment sets no OTLP endpoint, so nothing is exported."
@@ -88,13 +70,17 @@
 
   const anyVisible = $derived(settingItems.some((item) => isVisible(item.id)));
 
-  async function update(patch: Parameters<HostApi["otelSettingsUpdate"]>[0]): Promise<void> {
-    await store.update({ serverId, api }, patch).catch(() => {});
+  async function update(otel: Partial<OtelSettings>): Promise<boolean> {
+    const isSaved = await hostSettingsStore.update(serverId, { otel });
+    if (isSaved) void otelStatusStore.load(serverId);
     requestInputFocus();
+    return isSaved;
   }
 
-  function saveConnection(): void {
-    void update({ endpoint: endpointDraft.trim(), headers: headersDraft.trim() });
+  async function saveConnection(): Promise<void> {
+    if (!(await update({ endpoint: endpoint.trim(), headers: headers.trim() }))) return;
+    endpointDraft = null;
+    headersDraft = null;
   }
 </script>
 
@@ -123,7 +109,7 @@
     {#snippet body()}
       <div class="space-y-2">
         <Input
-          bind:value={endpointDraft}
+          bind:value={() => endpoint, (value) => (endpointDraft = value)}
           disabled={locked}
           type="url"
           spellcheck={false}
@@ -131,7 +117,7 @@
           aria-label="OTLP collector endpoint"
         />
         <Input
-          bind:value={headersDraft}
+          bind:value={() => headers, (value) => (headersDraft = value)}
           disabled={locked}
           spellcheck={false}
           placeholder="Authorization=Bearer …, x-tenant=acme"
@@ -147,7 +133,7 @@
               authorizes this host. They are stored on the host, never on this device.
             {/if}
           </p>
-          <Button size="sm" class="pointer-coarse:min-h-11" disabled={locked || !connectionDirty} onclick={saveConnection}>
+          <Button size="sm" class="pointer-coarse:min-h-11" disabled={locked || !connectionDirty} onclick={() => void saveConnection()}>
             Save endpoint
           </Button>
         </div>

@@ -85,6 +85,7 @@
         >
           <webview
             src={BROWSER_BLANK_URL}
+            allowpopups
             partition={browserProfilePartition(
               entry.page.target.kind === "url"
                 ? entry.page.target.projectRoot

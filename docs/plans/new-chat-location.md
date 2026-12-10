@@ -118,7 +118,7 @@ the placeholder to the host or read the wrong run:
 | `inheritedLocation` | A new chat (from a new chat or a started chat). |
 | `openFolder` | The folder location, as from any run. |
 | `chooseStart`, `adoptGit`, `chooseWorktreeRepositories`, `workInStandIn`, `landClone` | No change: a new chat has no checkout. |
-| `chooseCodebase`, `refuseCodebase`, `usedCodebase` | No change: a chat has no codebase. |
+| `chooseProject`, `refuseProject`, `usedProject` | No change: a chat has no project. |
 | `dispatchTo` | Not reachable: a new chat has no repository. Returns the location unchanged. |
 | `fileTasksOn` | No change: a new chat has no project. |
 | `remapHosts` | Remaps `checkout.serverId`; `project` stays null. |

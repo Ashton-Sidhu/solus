@@ -1,14 +1,12 @@
 import { sql } from 'drizzle-orm'
-import type { SessionCloudScope, SessionRepositoryCard, SessionRepositoryFacts, ListMySessionsResponse } from '@solus/contracts/session-repositories'
+import { formatSessionCloudScope, type SessionCloudScope, type SessionRepositoryFacts } from '@solus/contracts/session-repositories'
 import type { Db } from '../../db/database'
 import { storageRepositoryName } from '../storage-repository-name'
-import { sessionRepositories } from './schema'
+import { session, sessionRepositories } from './schema'
 
 export interface SessionRepositoryRow {
   cloud_scope: string; session_id: string; owner_user_id: string; repository: string; storage_scope: string
   head: string | null; synced_turn: number; last_run_host_id: string | null; running_host_id: string | null
-  title: string | null; provider: SessionRepositoryCard['provider'] | null; model: string | null
-  repository_key: string | null; branch: string | null; last_activity_at: number; parent_session_id: string | null
 }
 
 export function cloudSessionRepositoryName(scope: SessionCloudScope, sessionId: string): string {
@@ -26,14 +24,19 @@ export async function createSessionRepository(db: Db, scope: SessionCloudScope, 
   return created ?? (await readSessionRepository(db, scope, sessionId))!
 }
 
-export function sessionRepositoryFacts(row: SessionRepositoryRow): SessionRepositoryFacts {
-  return { head: row.head, syncedTurn: row.synced_turn, lastRunHostId: row.last_run_host_id, runningHostId: row.running_host_id }
+export async function wasMovedFromPerson(db: Db, accountId: string, sessionId: string): Promise<boolean> {
+  const repository = cloudSessionRepositoryName(formatSessionCloudScope('person', accountId), sessionId)
+  return !!await db.get(sql`SELECT 1 AS moved FROM ${session}
+    JOIN ${sessionRepositories} ON session_repositories.session_id = session_records.session_id
+      AND session_repositories.cloud_scope = 'organization:' || session_records.organization_id
+    WHERE session_records.session_id = ${sessionId} AND session_repositories.repository = ${repository}`)
 }
 
-export async function listPersonalSessionRepositories(db: Db, ownerUserId: string): Promise<ListMySessionsResponse> {
-  const rows = await db.all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope = ${`person:${ownerUserId}`} AND owner_user_id = ${ownerUserId} AND head IS NOT NULL ORDER BY last_activity_at DESC`)
-  return { items: rows.filter(row => row.provider !== null).map(row => ({
-    sessionId: row.session_id, ...sessionRepositoryFacts(row), title: row.title, provider: row.provider!, model: row.model,
-    repositoryKey: row.repository_key, branch: row.branch, lastActivityAt: row.last_activity_at, parentSessionId: row.parent_session_id,
-  })) }
+export function sessionCodeScope(row: Pick<SessionRepositoryRow, 'repository' | 'session_id' | 'owner_user_id'>, scope: SessionCloudScope): SessionCloudScope {
+  const person = formatSessionCloudScope('person', row.owner_user_id)
+  return row.repository === cloudSessionRepositoryName(person, row.session_id) ? person : scope
+}
+
+export function sessionRepositoryFacts(row: SessionRepositoryRow): SessionRepositoryFacts {
+  return { head: row.head, syncedTurn: row.synced_turn, lastRunHostId: row.last_run_host_id, runningHostId: row.running_host_id }
 }

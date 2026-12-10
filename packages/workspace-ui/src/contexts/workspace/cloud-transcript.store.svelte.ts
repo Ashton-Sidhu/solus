@@ -22,9 +22,9 @@ import { readsSessionsFromSolusApi } from '@solus/client-core/session-home'
 import { LOCAL_ORGANIZATION_ID } from '../../lib/organization-filter'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import { serversStore } from '../connections/servers.store.svelte'
-import { recordHomeOf, RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
+import { CLOUD_COPY_READ_ONLY_REASON, readsOnlyFromCloud, recordHomeOf } from './machine-references'
 import { sessionListStore } from './session-list.store.svelte'
-import { runDirectoryName } from './run-location'
+import { runDirectoryName, runHost } from './run-location'
 import type { SessionLoader } from './session-loader'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
@@ -69,6 +69,7 @@ export interface CloudTranscriptDeps {
   readDiff(apiServerId: string, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   watchRows(apiServerId: string, sessionId: string, onNewerRows: () => void): () => void
   displayCwdOf(session: Session): string
+  isMachineGone(serverId: string): boolean
   sessionLoader: Pick<SessionLoader, 'load'>
 }
 
@@ -104,7 +105,7 @@ export class CloudTranscriptStore {
       isSignedIn: !hasStarted || hasHostRows || this.deps.apiServerFor(session) !== null,
       runServerId,
       isRunHostAway,
-      isHostReadUnavailable: session.readOnlyReason === RUNNER_NOT_HERE_READ_ONLY_REASON,
+      isHostReadUnavailable: readsOnlyFromCloud(session),
       runTurn: this.deps.hostTurnsFor(session.id).of(runServerId),
       cloud: this.deps.cloudHeadFor(session.id),
     })
@@ -120,8 +121,13 @@ export class CloudTranscriptStore {
     }
   }
 
+  hasNoMachine(session: Session): boolean {
+    return hasSessionStarted(session)
+      && (session.readOnlyReason === CLOUD_COPY_READ_ONLY_REASON || this.deps.isMachineGone(runHost(session.run)))
+  }
+
   showsAwayHostCard(session: Session, runServerId: string): boolean {
-    return session.messages.length === 0 && this.stateFor(session, runServerId, true).view !== null
+    return !this.hasNoMachine(session) && session.messages.length === 0 && this.stateFor(session, runServerId, true).view !== null
   }
 
   async open(tabId: string): Promise<void> {
@@ -251,6 +257,7 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
       if (event.sessionId === sessionId) onNewerRows()
     }),
     displayCwdOf: (session) => runDirectoryName(session.run),
+    isMachineGone: (serverId) => serversStore.readinessFor(serverId).readiness === 'gone' && !serverConnections.isLocalHostOff(serverId),
     sessionLoader: workspace.sessionLoader,
   }
 }

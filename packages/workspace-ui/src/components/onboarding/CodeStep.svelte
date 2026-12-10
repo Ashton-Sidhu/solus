@@ -3,7 +3,7 @@
   import Icon from "@iconify/svelte";
   import { Check as CheckIcon, LoaderCircle as SpinnerIcon, Search as SearchIcon } from "@lucide/svelte";
   import type { VaultOAuthProvider } from "@solus/contracts/vault";
-  import { cloudConnectionsStore as connections } from "./cloud-connections.store.svelte";
+  import { cloudSignInsStore } from "./cloud-sign-ins.store.svelte";
   import { openSignInWindow } from "./lib/sign-in-popup";
   import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
@@ -14,7 +14,7 @@
 
   let query = $state("");
   const github = $derived(cloud.account?.github ?? null);
-  const githubSignIn = $derived(connections.signIns.get("github"));
+  const githubSignIn = $derived(cloudSignInsStore.signIns.get("github"));
   const rows = $derived(repositoryRows(cloud.projectRepositories, cloud.repositories ?? [], query));
   const chosenSummary = $derived(chosenRepositoriesSummary([...cloud.chosenRepositoryKeys]));
   const preparation = $derived(cloud.repositoryPreparation);
@@ -32,7 +32,7 @@
 
   onMount(() => {
     void readGithub();
-    const stopWatching = connections.watch((provider) => {
+    const stopWatching = cloudSignInsStore.watch((provider) => {
       if (provider === "github") void readGithub();
     });
     const onFocus = () => void readGithub();
@@ -44,7 +44,7 @@
   });
 
   function connect(provider: VaultOAuthProvider) {
-    void connections.connect(provider, openSignInWindow());
+    void cloudSignInsStore.connect(provider, openSignInWindow());
   }
 </script>
 
@@ -60,7 +60,7 @@
     {:else if githubSignIn?.step === "open"}
       <SpinnerIcon size={16} class="animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" aria-hidden="true" />
       <span class="sr-only">Signing in</span>
-      <button type="button" class="ml-2 rounded-sm text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring" onclick={() => connections.cancel("github")}>Cancel</button>
+      <button type="button" class="ml-2 rounded-sm text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring" onclick={() => cloudSignInsStore.cancel("github")}>Cancel</button>
     {:else}
       <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => connect("github")}>{githubSignIn?.step === "failed" ? "Try again" : "Connect"}</Button>
     {/if}

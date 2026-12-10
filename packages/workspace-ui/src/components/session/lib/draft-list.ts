@@ -8,7 +8,7 @@ export interface DraftRow {
   projectKey: string
   projectLabel: string
   groupKey: string
-  codebaseId?: string
+  projectId?: string
   serverId: string
   hasAttachments: boolean
 }

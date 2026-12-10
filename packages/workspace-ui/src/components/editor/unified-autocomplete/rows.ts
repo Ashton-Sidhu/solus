@@ -1,5 +1,5 @@
 import { hostPathBaseName } from "@solus/contracts/host-path";
-import type { ProjectEntry } from "@solus/contracts/types";
+import type { FolderEntry } from "@solus/contracts/types";
 import type { User } from "@solus/contracts/user";
 import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
 import type { SlashCommand } from "../../input/slash-commands";
@@ -179,7 +179,7 @@ export function fileMenuItem(path: string, isDir: boolean, directoryPath?: strin
   };
 }
 
-export function projectMenuItem({ folderName, path }: Pick<ProjectEntry, "folderName" | "path">): MenuItem {
+export function projectMenuItem({ folderName, path }: Pick<FolderEntry, "folderName" | "path">): MenuItem {
   return {
     id: `project:${path}`,
     title: folderName,

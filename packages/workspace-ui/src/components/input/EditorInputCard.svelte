@@ -11,6 +11,7 @@
   import { sessionComposerMode, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
   import { checkoutPlace, runHost, isChatRun } from "../../contexts/workspace/run-location";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
+  import CloudCopyBar from "../conversation/CloudCopyBar.svelte";
   import HostUnavailable from "../conversation/HostUnavailable.svelte";
   import { isWaitingForHost } from "@solus/client-core/host-readiness";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
@@ -45,13 +46,16 @@
   const composerMode = $derived(sess ? sessionComposerMode(runHost(sess.run), sess.id) : "prompt");
   let prompt = $derived(session.inputFor(targetTabId));
   const hostState = $derived(sess ? serversStore.readinessFor(runHost(sess.run)) : null);
-  const awayHostId = $derived(sess && hostState?.away ? runHost(sess.run) : null);
+  const isStarting = $derived(!!sess && session.runHosts.isStarting(sess.id));
+  const awayHostId = $derived(sess && hostState?.away && !isStarting ? runHost(sess.run) : null);
   const isHostInPane = $derived(
     !!sess && !!awayHostId && session.cloudTranscripts.showsAwayHostCard(sess, serverConnections.resolveId(awayHostId)),
   );
+  const hasNoMachine = $derived(!!sess && session.cloudTranscripts.hasNoMachine(sess));
   const graceHostId = $derived(
     sess &&
       hostState &&
+      !isStarting &&
       !hostState.away &&
       isWaitingForHost(hostState.readiness) &&
       runHost(sess.run) !== LOCAL_SERVER_ID &&
@@ -71,11 +75,22 @@
 </script>
 
 <div class={cn("flex flex-col", className)}>
-  {#if awayHostId}
-    {#if !isHostInPane}<HostUnavailable serverId={awayHostId} variant="card" />{/if}
+  {#if hasNoMachine}
+    <CloudCopyBar tabId={targetTabId} />
+  {:else if awayHostId}
+    {#if sess && sess.messages.length > 0 && session.cloudTranscripts.shows(sess.id)}
+      <CloudCopyBar tabId={targetTabId} />
+    {:else if !isHostInPane}
+      <HostUnavailable serverId={awayHostId} variant="card" />
+    {/if}
   {:else}
     {#if graceHostId}
       <HostUnavailable serverId={graceHostId} variant="whisper" />
+    {:else if sess && isStarting && hostState?.readiness !== "ready"}
+      <p class="flex items-center justify-center gap-2 py-1.5 text-center text-chrome-dense text-pretty text-(--solus-text-tertiary)" role="status" data-testid="machine-starting">
+        <span class="activity-spinner [--activity-icon-size:0.75rem]" aria-hidden="true"></span>
+        Starting {serversStore.hostFor(runHost(sess.run))?.label ?? "the machine"}. Solus sends your message when it is ready.
+      </p>
     {/if}
   <ComposerCard>
     <InputBar

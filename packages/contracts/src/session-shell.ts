@@ -1,7 +1,7 @@
 import type { AgentActivity } from './agent-activity'
 import type { AttentionEntry } from './attention-types'
-import type { Codebase } from './codebases'
-import type { ProjectEntry, SessionRecord } from './types'
+import type { Project } from './projects'
+import type { FolderEntry, SessionRecord } from './types'
 
 
 export interface SessionShellRow {
@@ -21,8 +21,8 @@ export interface SessionShellCursor {
 export interface SessionShellSnapshot {
   cursor: SessionShellCursor
   rows: SessionShellRow[]
-  projects: ProjectEntry[]
-  codebases: Codebase[] | null
+  folders: FolderEntry[]
+  projects: Project[] | null
   indexing: boolean
 }
 
@@ -30,9 +30,9 @@ export type SessionShellChange =
   | { kind: 'row.updated'; row: SessionShellRow }
   | { kind: 'row.removed'; sessionId: string }
   | { kind: 'row.activity'; sessionId: string; agentActivity: AgentActivity | null }
-  | { kind: 'project.updated'; project: ProjectEntry }
-  | { kind: 'project.removed'; path: string }
-  | { kind: 'codebases.updated'; codebases: Codebase[] }
+  | { kind: 'folder.updated'; folder: FolderEntry }
+  | { kind: 'folder.removed'; path: string }
+  | { kind: 'projects.updated'; projects: Project[] }
   | { kind: 'indexing.changed'; indexing: boolean }
 
 export interface SessionShellChanges {

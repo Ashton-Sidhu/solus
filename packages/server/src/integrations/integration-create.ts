@@ -155,16 +155,16 @@ export class IntegrationWrites {
     }
   }
 
-  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest, options: { hostReferences?: HostCredentialReference[]; codebase?: { codebaseId: string; codebaseName: string } } = {}): Integration {
-    const { hostReferences, codebase } = options
+  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest, options: { hostReferences?: HostCredentialReference[]; project?: { projectId: string; projectName: string } } = {}): Integration {
+    const { hostReferences, project } = options
     if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const launch: IntegrationLaunch = { ...launchOfRequest(request) }
     const projectRoot = request.projectPath ? resolveProjectRoot(resolveHomePath(request.projectPath)) : null
     launch.cwd ??= projectRoot ?? undefined
     if (launch.cwd === undefined) delete launch.cwd
     const input: IntegrationCreateInput = { name: request.name, url: stdioServerAddress(launch), slug: integrationSlug(request.slug ?? request.name), auth: commandAuth(request.envNames), launch, hostReferences }
-    if (projectRoot) Object.assign(input, projectOf(projectRoot))
-    else if (codebase) Object.assign(input, codebase)
+    if (projectRoot) Object.assign(input, folderFieldsOf(projectRoot))
+    else if (project) Object.assign(input, project)
     const integration = this.deps.store.create(input, organizationForNew(principal), owner)
     log.info('integration_command_added', { integrationId: integration.id, envNames: request.envNames.length, project: projectRoot !== null })
     void this.deps.events.broadcast('integration.changed', { integrationId: integration.id, change: 'created' })
@@ -205,7 +205,7 @@ export class IntegrationWrites {
     return integration
   }
 
-  switchIn(existing: Integration, place: { projectKey: string } | { codebaseId: string }, enabled: boolean, principal: Principal): Integration {
+  switchIn(existing: Integration, place: { folderKey: string } | { projectId: string }, enabled: boolean, principal: Principal): Integration {
     const integration = this.deps.store.setOffIn(existing.id, place, !enabled, recordScopeOf(principal))
     if (!integration) throw new Error('That integration is no longer on this host.')
     this.changed(existing)
@@ -213,30 +213,30 @@ export class IntegrationWrites {
   }
 
   replaceSameName(projectServer: Integration, principal: Principal): Integration | null {
-    const projectKey = projectServer.projectKey
-    if (projectKey === undefined) return null
+    const folderKey = projectServer.folderKey
+    if (folderKey === undefined) return null
     const same = this.deps.store.list(recordScopeOf(principal), projectServer.ownerKey)
-      .find((integration) => integration.projectKey === undefined && integration.name.toLowerCase() === projectServer.name.toLowerCase())
-    if (!same || (same.offInProjects ?? []).includes(projectKey)) return null
-    return this.switchIn(same, { projectKey }, false, principal)
+      .find((integration) => integration.folderKey === undefined && integration.name.toLowerCase() === projectServer.name.toLowerCase())
+    if (!same || (same.offInFolders ?? []).includes(folderKey)) return null
+    return this.switchIn(same, { folderKey }, false, principal)
   }
 
   async move(existing: Integration, to: NewRecordPlace | null, principal: Principal): Promise<Integration> {
     const scope = recordScopeOf(principal)
-    const isForAll = existing.projectKey === undefined && existing.codebaseId === undefined
+    const isForAll = existing.folderKey === undefined && existing.projectId === undefined
     const columns = to ? placeColumns(to) : null
-    if (columns === null ? isForAll : 'projectKey' in columns ? columns.projectKey === existing.projectKey : columns.codebaseId === existing.codebaseId) return existing
+    if (columns === null ? isForAll : 'folderKey' in columns ? columns.folderKey === existing.folderKey : columns.projectId === existing.projectId) return existing
     if (existing.kind === 'stdio' && !(isForAll && columns) && !mayRunCommands(principal)) throw new Error(COMMAND_CHANGE_REFUSAL)
     if (columns === null) {
       const same = this.deps.store.list(scope, existing.ownerKey)
-        .find((integration) => integration.id !== existing.id && integration.projectKey === undefined && integration.codebaseId === undefined && integration.name.toLowerCase() === existing.name.toLowerCase())
+        .find((integration) => integration.id !== existing.id && integration.folderKey === undefined && integration.projectId === undefined && integration.name.toLowerCase() === existing.name.toLowerCase())
       if (same) throw new Error(`${same.name} is already available in all projects. Remove one of the two servers first.`)
     }
     const inProfile = existing.kind !== 'stdio'
     if (inProfile && columns && isForAll) await this.deps.profile?.removing(principal, existing)
     const integration = this.deps.store.setPlace(existing.id, columns, scope)
     if (!integration) throw new Error('That integration is no longer on this host.')
-    log.info('integration_moved', { integrationId: existing.id, to: columns === null ? 'all_projects' : 'projectKey' in columns ? 'project' : 'codebase' })
+    log.info('integration_moved', { integrationId: existing.id, to: columns === null ? 'all_projects' : 'folderKey' in columns ? 'folder' : 'project' })
     this.changed(existing)
     if (inProfile) this.toProfile(principal, integration)
     return integration
@@ -271,7 +271,7 @@ export class IntegrationWrites {
   }
 
   private toProfile(principal: Principal, integration: Integration): void {
-    if (integration.projectKey === undefined && integration.codebaseId === undefined) void this.deps.profile?.saved(principal, integration)
+    if (integration.folderKey === undefined && integration.projectId === undefined) void this.deps.profile?.saved(principal, integration)
   }
 }
 
@@ -279,18 +279,18 @@ function headerNamesOf(integration: Integration): string | null {
   return integration.auth.kind === 'headers' ? integration.auth.names.join('\u0000') : null
 }
 
-export type NewRecordPlace = { projectRoot: string } | { codebaseId: string; codebaseName: string }
+export type NewRecordPlace = { projectRoot: string } | { projectId: string; projectName: string }
 
 export function newRecordPlaceOf(keys: IntegrationPlaceKeys): NewRecordPlace {
-  return keys.kind === 'project' ? { projectRoot: keys.path } : { codebaseId: keys.codebaseId, codebaseName: keys.name }
+  return keys.kind === 'folder' ? { projectRoot: keys.path } : { projectId: keys.projectId, projectName: keys.name }
 }
 
 function placeColumns(place: NewRecordPlace): IntegrationPlaceColumns {
-  return 'projectRoot' in place ? projectOf(place.projectRoot) : { codebaseId: place.codebaseId, codebaseName: place.codebaseName }
+  return 'projectRoot' in place ? folderFieldsOf(place.projectRoot) : { projectId: place.projectId, projectName: place.projectName }
 }
 
-function projectOf(projectRoot: string): Required<Pick<IntegrationCreateInput, 'projectKey' | 'projectName'>> {
-  return { projectKey: resolveProjectKey(projectRoot), projectName: basename(projectRoot) || projectRoot }
+function folderFieldsOf(projectRoot: string): Required<Pick<IntegrationCreateInput, 'folderKey' | 'folderName'>> {
+  return { folderKey: resolveProjectKey(projectRoot), folderName: basename(projectRoot) || projectRoot }
 }
 
 function launchOfRequest(request: Pick<IntegrationCommandCreateRequest, 'commandLine' | 'launch'>): IntegrationLaunch {

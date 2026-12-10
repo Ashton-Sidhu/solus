@@ -91,11 +91,11 @@ Implement `AgentBackend` and extend `BaseAgentBackend`. Map the agent's events t
 - Call `indexSessionMessages` after each turn, so session search finds the session.
 - Report a rate limit as a `rate_limit` event, so the run waits for the reset.
 
-### 3.3 Codebases and session folders
+### 3.3 Projects and session folders
 
-Solus resolves the primary working directory and granted folders for each turn. It also creates and restores task folders and their worktrees. Use `AgentRunRequest.cwd` and `additionalDirectories` for the provider's workspace and access rules. These paths refer to the run host and point to the session's worktrees when applicable. Use `AgentRunRequest.codebase` for context, including members on other hosts. Share the `codebaseBlock` formatter from `execution/agents/runtime-instructions.ts`.
+Solus resolves the primary working directory and granted folders for each turn. It also creates and restores task folders and their worktrees. Use `AgentRunRequest.cwd` and `additionalDirectories` for the provider's workspace and access rules. These paths refer to the run host and point to the session's worktrees when applicable. Use `AgentRunRequest.project` for context, including members on other hosts. Share the `projectBlock` formatter from `execution/agents/runtime-instructions.ts`.
 
-- For ACP, the backend sends the current codebase block with the first prompt of each turn and checks the session grants for file reads. Antigravity registers its extra directories with repeatable `agy acp --add-dir` flags. A stable workspace key lets Solus reuse the process when the folders stay the same. When they change, Solus starts a new process when a prompt starts a turn and resumes the same conversation. A turn that collects background updates uses the process that sent them. [Antigravity ACP flags](https://antigravity.google/docs/ide/extensions/acp/#flags)
+- For ACP, the backend sends the current project block with the first prompt of each turn and checks the session grants for file reads. Antigravity registers its extra directories with repeatable `agy acp --add-dir` flags. A stable workspace key lets Solus reuse the process when the folders stay the same. When they change, Solus starts a new process when a prompt starts a turn and resumes the same conversation. A turn that collects background updates uses the process that sent them. [Antigravity ACP flags](https://antigravity.google/docs/ide/extensions/acp/#flags)
 - For other protocols, wire the same directories into the provider's workspace or sandbox. State when an approved attachment becomes available for reads and writes. If the provider cannot update its folders during a turn, apply the new list on the next turn.
 - Test a primary worktree and a second repository. Check folder instructions and access, then attach and remove a folder and resume the same conversation. Keep members on other hosts out of the local workspace.
 
@@ -174,7 +174,7 @@ Before you call the provider done, state for each line whether it applies:
 - [ ] The provider id is in every list of §2 that applies, and in no new copy.
 - [ ] The backend runs a turn, stops, resumes, and keeps history after a restart.
 - [ ] Permissions follow the permission mode. Questions show as question cards.
-- [ ] Codebase folders reach the provider on start and resume. The plan records any limits on access or attachment timing.
+- [ ] Project folders reach the provider on start and resume. The plan records any limits on access or attachment timing.
 - [ ] Install, setup, sign-in, sign-out, and seats work. A failed sign-in shows `/login`.
 - [ ] The model picker shows the models. Insights shows the turns, tokens, and cost.
 - [ ] Settings → Providers has the provider's tab, or the plan records why not.

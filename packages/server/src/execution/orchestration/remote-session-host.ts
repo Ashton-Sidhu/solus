@@ -26,7 +26,7 @@ export class RemoteSessionHost implements SessionHost {
 
   constructor(
     readonly host: RemoteHost,
-    private readonly runtime: Pick<OrchestratedRuntime, 'turnOrganization' | 'codebase'>,
+    private readonly runtime: Pick<OrchestratedRuntime, 'turnOrganization' | 'project'>,
     private readonly mirror: ExchangeMirror,
   ) {
     this.unsubscribe = [
@@ -57,8 +57,8 @@ export class RemoteSessionHost implements SessionHost {
     await this.sent(start.exchangeId, async () => {
       const organizationId = start.senderSessionId ? await this.runtime.turnOrganization(start.senderSessionId) : undefined
       if (organizationId) request.organizationId = organizationId
-      const codebase = order.codebaseId ? await this.runtime.codebase(order.codebaseId, start.senderSessionId) : null
-      if (codebase) request.codebase = codebase
+      const project = order.projectId ? await this.runtime.project(order.projectId, start.senderSessionId) : null
+      if (project) request.project = project
       Object.assign(request, await attachToPrompt(order.prompt, order.attachments, uploadTo(host), start.exchangeId))
       await host.call('the session start', () => host.api.createHeadlessSession(request))
     })

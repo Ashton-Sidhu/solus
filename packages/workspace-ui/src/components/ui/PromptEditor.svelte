@@ -23,11 +23,11 @@
   import type { AutocompleteEditor } from "../editor/autocomplete-editor";
   import { otherProjects, projectReferenceScope, resolveAutocompleteScope } from "../editor/autocomplete-scope";
   import { projectMenuItem } from "../editor/unified-autocomplete/rows";
-  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
+  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
   import { createReferenceNavigation } from "../editor/reference-navigation";
 
   import type { ComposerPaste } from "../input/lib/composer-clipboard";
-  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { projectIdOf } from "../../contexts/workspace/run-location";
 
   interface Props {
     value: string;
@@ -124,7 +124,7 @@
   const projectItems = $derived.by(() => {
     if (!projectReferenceRun) return [];
     const { serverId, excludedPaths } = projectReferenceScope(projectReferenceRun);
-    return otherProjects(projectsStore.projectsFor(serverId), excludedPaths).map(projectMenuItem);
+    return otherProjects(foldersStore.projectsFor(serverId), excludedPaths).map(projectMenuItem);
   });
   const referenceNavigation = createReferenceNavigation(session, {
     workingDirectory: () => workingDirectory,
@@ -160,7 +160,7 @@
     projectItems: () => projectItems,
     sessionId: () => sessionId,
     workingDirectory: () => autocompleteScope.workingDirectory,
-    codebaseId: () => codebaseOf(session.runFor(autocompleteScope.tabId)),
+    projectId: () => projectIdOf(session.runFor(autocompleteScope.tabId)),
     otherFolders: () => otherFolders,
     hosts: () => fleetStore.machines(new Map()),
     useRelativeFilePaths: () => useRelativeFilePaths,

@@ -35,7 +35,7 @@ const DESCRIBE: ManagedValueDescriptions = {
   delegationInstructions: () => 'set delegation instructions',
   sourceControlWriting: () => 'a set writing style for commits and pull requests',
   worktreeBranchNaming: () => 'a set branch name format',
-  codebaseNaming: (value) => value === 'generated' ? 'generated codebase names' : 'codebase names from the folder names',
+  codebaseNaming: (value) => value === 'generated' ? 'generated project names' : 'project names from the folder names',
   defaultPermissionMode: (value) => `${PERMISSION_MODE_DISPLAY[value].label} by default`,
   rateLimitBehavior: (value) => RATE_LIMIT_BEHAVIOR[value],
   reviewAgent: (value) => `${AGENT_LABELS[value]} for reviews`,

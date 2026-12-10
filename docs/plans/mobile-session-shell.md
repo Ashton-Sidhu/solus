@@ -6,7 +6,7 @@ Status: approved direction ("Solus RPC, T3 parts"), contract in `packages/contra
 
 The phone builds its session list from several reads and adds facts to the rows as they arrive:
 
-- `sessionDirectoryOpen` (32 rows, projects, codebases, pins, attention, automation names), then more `sessionRecordList` pages, then a second read of 200 rows that are out of the list.
+- `sessionDirectoryOpen` (32 rows, folders, projects, pins, attention, automation names), then more `sessionRecordList` pages, then a second read of 200 rows that are out of the list.
 - `ThreadDirectory` keeps the records. `ThreadListState` keeps facts on top of them (views, states, executions, live status, attention, read state, pull request links), and reads one record again for each row event (`sessionRecordGet`).
 - The device copy (`MobileSessionCache` directory) keeps records, projects, and pins only.
 - Each start reads the whole list again. No cursor tells the host what the phone already has.
@@ -35,7 +35,7 @@ Reused from T3:
 
 Not reused, and recorded in `apps/mobile/UPSTREAM.md`:
 
-- T3's shell encoder and `applyShellStreamEvents`. They are typed to T3's row (`OrchestrationV2ThreadShell`), which has no place for the Solus facts the row shows (automation name, codebase, agent activity, attention). The phone stores and reduces the Solus rows, and projects them to T3 rows with `apps/mobile/src/solus/session-list.ts` when it reads them. The reducer is a keyed replace: about 30 lines.
+- T3's shell encoder and `applyShellStreamEvents`. They are typed to T3's row (`OrchestrationV2ThreadShell`), which has no place for the Solus facts the row shows (automation name, project, agent activity, attention). The phone stores and reduces the Solus rows, and projects them to T3 rows with `apps/mobile/src/solus/session-list.ts` when it reads them. The reducer is a keyed replace: about 30 lines.
 
 `hostAway` (a host past its reconnect grace) stays on the phone. It describes the connection, not the session.
 
@@ -45,8 +45,8 @@ Not reused, and recorded in `apps/mobile/UPSTREAM.md`:
 
 - `SessionShellRow`: `record` (a `SessionRecord` as the caller reads it, with their view, the state, the execution, and the pull request links), `pinnedAt`, `attention`, `automationName`, `agentActivity`.
 - `SessionShellCursor`: `epoch` (one value for each host process start), `scopeKey` (a digest of the caller's person and organization scope), `sequence`.
-- `SessionShellSnapshot`: `cursor`, `rows` (listed sessions and each pinned session out of the list; no child sessions), `projects`, `codebases`, `indexing`.
-- `SessionShellChange`: `row.updated`, `row.removed`, `row.activity` (the agent's activity of a held row, alone), `project.updated`, `project.removed`, `codebases.updated`, `indexing.changed`. Each change carries the current state of its key.
+- `SessionShellSnapshot`: `cursor`, `rows` (listed sessions and each pinned session out of the list; no child sessions), `folders`, `projects`, `indexing`.
+- `SessionShellChange`: `row.updated`, `row.removed`, `row.activity` (the agent's activity of a held row, alone), `folder.updated`, `folder.removed`, `projects.updated`, `indexing.changed`. Each change carries the current state of its key.
 - `sessionShellOpen({ after? })` answers `{ kind: 'snapshot' }` or `{ kind: 'changes', fromSequence, cursor, changes }`. After the answer the caller is synchronized.
 - Event `sessionShell.changed` (`SessionShellChanges`): the next changes for one client, with its own payload. `fromSequence` lets the client find a gap; a gap opens the shell again.
 - Capability `sessionShell`. Permission `HOST_USE`, plane `collaboration`, as `sessionDirectoryOpen`.
@@ -57,19 +57,19 @@ The connection ends the subscription. There is no close operation: a client that
 
 ### 5.1 Rows for one caller
 
-A snapshot reads the same rows that `sessionDirectoryOpen` reads, for the same caller and scope: `listSessions` through the Solus API client, the pins, the attention, the projects, the codebases, and the automation names. The rows of every page are in one snapshot, not only the first 32. `agentActivity` comes from the host's live state.
+A snapshot reads the same rows that `sessionDirectoryOpen` reads, for the same caller and scope: `listSessions` through the Solus API client, the pins, the attention, the folders, the projects, and the automation names. The rows of every page are in one snapshot, not only the first 32. `agentActivity` comes from the host's live state.
 
 ### 5.2 Sequence and change log
 
 - One sequence for the host process, starting at 0, and one `epoch` (random, made at start).
-- The log keeps keys, not rows: `{ sequence, key }`, where a key is a session id, a project path, `codebases`, or `indexing`. It keeps the last 2,000 entries or 10 minutes, whichever is fewer.
-- Each change that can move a row in someone's list adds a key: a record upsert or delete, a title, view, state, pin, read state, execution, status, activity, attention, or pull request change, a share change, a fork, an index change, `projects.changed`, `codebases.changed`, and an automation rename (each session it started).
+- The log keeps keys, not rows: `{ sequence, key }`, where a key is a session id, a folder path, `projects`, or `indexing`. It keeps the last 2,000 entries or 10 minutes, whichever is fewer.
+- Each change that can move a row in someone's list adds a key: a record upsert or delete, a title, view, state, pin, read state, execution, status, activity, attention, or pull request change, a share change, a fork, an index change, `folders.changed`, `projects.changed`, and an automation rename (each session it started).
 - `sessionShellOpen({ after })` answers `snapshot` when `after` is absent, the epoch or `scopeKey` differs, or `after.sequence` is older than the log. Otherwise it reads the current state of each changed key for this caller. A session that the caller cannot read now becomes `row.removed`.
 
 ### 5.3 Live changes
 
 - The host keeps the clients that opened the shell, with their scope. A closed connection removes its client.
-- Keys that change within 50 ms go out together. For each subscribed client, the host reads the current state of those keys for that client and publishes `sessionShell.changed` to that client only (`events.publish([clientId], ...)`). `eventResource` in `sharing/event-audience.ts` returns null for this topic: the payload is already made for one caller, so the audience is the client list the host chose.
+- Keys that change within 80 ms go out together. For each subscribed client, the host reads the current state of those keys for that client and publishes `sessionShell.changed` to that client only (`events.publish([clientId], ...)`). `eventResource` in `sharing/event-audience.ts` returns null for this topic: the payload is already made for one caller, so the audience is the client list the host chose.
 - The scope rules are the same as for the snapshot. A row that a caller lost (a share was revoked, the session moved to another organization) goes to that caller as `row.removed`.
 
 ### 5.4 Modes
@@ -80,9 +80,9 @@ A snapshot reads the same rows that `sessionDirectoryOpen` reads, for the same c
 ### 5.5 Host implementation (phase 2)
 
 - `packages/server/src/transport/events/session-shell.ts` (`SessionShell`) keeps the sequence, the epoch, the log, the clients that follow, and the live agent activity. The log holds each key one time, at its newest sequence, so a busy session does not fill it.
-- `packages/server/src/transport/handlers/session-shell-handler.ts` reads the rows for one caller. It uses the reads of `sessionDirectoryOpen` (`session-directory-handler.ts` exports them) with the caller's own context. The changed sessions of one flush are read with one `listSessions` request (`scope: 'all'`, `sessionIds`, at most 100 ids for each request, one request after the other), so a burst of changes stays inside the caller's request budget: a top-level session in the caller's list, or one they pinned, is a row. A change of the agent's activity alone is a `row.activity` change, sent from the shell's memory with no read, and only to a scope that holds the row now (a removed row is not held). Changes are joined for 500 ms (`SESSION_SHELL_COALESCE_MS`), so the record, index, and activity events of one agent step make one read. Clients of one `scopeKey` at the same point in the log (a person's phone and tablet) share one read in each flush: one scope sees one list. When the Solus API refuses a read for its budget (429 or 503), the shell reads the same keys again after the `Retry-After` wait, also when no new change comes.
+- `packages/server/src/transport/handlers/session-shell-handler.ts` reads the rows for one caller. It uses the reads of `sessionDirectoryOpen` (`session-directory-handler.ts` exports them) with the caller's own context. The changed sessions of one flush are read with one `listSessions` request (`scope: 'all'`, `sessionIds`, at most 100 ids for each request, one request after the other), so a burst of changes stays inside the caller's request budget: a top-level session in the caller's list, or one they pinned, is a row. The same flush reads the caller's pins and attention entries. It reads the automation names only when an automation started one of the changed sessions. A change of the agent's activity alone is a `row.activity` change, sent from the shell's memory with no read, and only to a scope that holds the row now (a removed row is not held). Changes are joined for 80 ms (`SESSION_SHELL_COALESCE_MS`), so the record, index, and activity events of one agent step make one read. Clients of one `scopeKey` at the same point in the log (a person's phone and tablet) share one read in each flush: one scope sees one list. When the Solus API refuses a read for its budget (429 or 503), the shell reads the same keys again after the `Retry-After` wait, also when no new change comes.
 - The keys come from these sources:
-  - each event that `HostEventPublisher` hands over (`observe`): title, fork, pull requests, state, status, activity, execution (not a sub-agent's), index, share, `codebases.changed`, `projects.changed`, and `automation.changed`;
+  - each event that `HostEventPublisher` hands over (`observe`): title, fork, pull requests, state, status, activity, execution (not a sub-agent's), index, share, `projects.changed`, `folders.changed`, and `automation.changed`;
   - the domain changes that no connection may hear, because they go to one person only or to no event: a record write or delete, a person's view, read state, and pin (`onPinnedSessionChanged`), and the attention entries (a diff of each `attention.onChange`).
 - A project key is a path: the host compares its project list before and after `projects.changed`. An automation that is saved with a new name, or deleted, moves each session of its runs.
 - Scope safety: a client gets `row.removed` or `project.removed` only for a key that this process sent to the same `scopeKey` before. A caller does not learn the id of a session, or the path of a project, that they could not read. This is how §5.2 "a session that the caller cannot read now becomes `row.removed`" applies.
@@ -117,7 +117,7 @@ Solus features that must keep working:
 
 ## 8. Tests
 
-- Host: a snapshot has the same rows as `sessionDirectoryOpen` for the same caller; a cursor gets only later keys; another epoch, another scope, or a cursor older than the log gets a snapshot; a revoked share becomes `row.removed` for that caller only; two callers get different payloads; changes within 50 ms go out once.
+- Host: a snapshot has the same rows as `sessionDirectoryOpen` for the same caller; a cursor gets only later keys; another epoch, another scope, or a cursor older than the log gets a snapshot; a revoked share becomes `row.removed` for that caller only; two callers get different payloads; changes within 80 ms go out once.
 - Phone: a start paints from the saved record before any network read; an unchanged host answers with no changes and the list does not move; a gap opens the shell again; an old scope never fills a new scope; the release rule holds the fresh rows of one host while another host connects.
 
 ## 9. Open questions

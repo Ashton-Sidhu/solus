@@ -1,6 +1,6 @@
 import { useIsFocused } from "@react-navigation/native";
 import { runningServerFolderPaths } from "@solus/client-core/running-servers";
-import type { SessionFolder } from "@solus/contracts/codebases";
+import type { SessionFolder } from "@solus/contracts/projects";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { runningServersFor } from "./running-servers-store";
 

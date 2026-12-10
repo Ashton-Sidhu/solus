@@ -1,6 +1,6 @@
 import { useHostDisplay } from "../../solus/use-host-display";
-import { createProject, cloneProject, addLocalProject, addCodebaseFolder, makeCodebase, useProjectHosts, browseProjectFolders } from "../../solus/project-host";
-import { plainCodebaseName } from "@solus/contracts/codebases";
+import { createProject, cloneProject, addLocalProject, addProjectFolder, makeProject, useProjectHosts, browseProjectFolders } from "../../solus/project-host";
+import { plainProjectName } from "@solus/contracts/projects";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import { moveSessionWorkspace } from "../../solus/session-workspace";
 import type { FolderMove } from "./AddProjectLocalRoute";
@@ -418,6 +418,7 @@ function EmptyEnvironmentState() {
 function SourceControlRow(props: {
   readonly source: AddProjectRemoteSource;
   readonly selectedEnvironmentId: EnvironmentId;
+  readonly solusProjectId: string | null;
   readonly ready: boolean;
   readonly hint: string;
   readonly isFirst: boolean;
@@ -471,6 +472,7 @@ function SourceControlRow(props: {
           StackActions.push("AddProjectRepository", {
             environmentId: props.selectedEnvironmentId,
             source: props.source,
+            solusProjectId: props.solusProjectId ?? undefined,
           }),
         )
       }
@@ -478,14 +480,19 @@ function SourceControlRow(props: {
   );
 }
 
-export function AddProjectSourceScreen(props: { readonly environmentId?: string | string[] }) {
+export function AddProjectSourceScreen(props: {
+  readonly environmentId?: string | string[];
+  readonly solusProjectId?: string | string[];
+}) {
   const navigation = useNavigation();
+  const solusProjectId = stringParam(props.solusProjectId);
   const { environmentOptions, selectedEnvironment, setSelectedEnvironmentId } =
     useSelectedEnvironment(stringParam(props.environmentId) as EnvironmentId | null);
   const visibleHosts = useHostDisplay().rows(environmentOptions, (host) => host.environmentId);
   const isConnected = canCreateProjectInEnvironment(selectedEnvironment?.connectionState);
   const canCloneProject = isConnected;
   const canCreateProject = isConnected;
+  const offersNewProject = solusProjectId === null && (selectedEnvironment?.newProjectsRoot ?? null) !== null;
   const messages = useMessages();
   const readiness = (source: AddProjectRemoteSource) => ({
     ready: source === "url" || source === "github",
@@ -494,7 +501,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
   const gt = useGT();
 
   return (
-    <AddProjectShell title={gt("Add project")}>
+    <AddProjectShell title={solusProjectId !== null ? gt("Add folder") : gt("Add project")}>
       {selectedEnvironment === null ? <EmptyEnvironmentState /> : null}
 
       {visibleHosts.length > 0 && (environmentOptions.length > 1 || (selectedEnvironment !== null && !isConnected)) ? (
@@ -536,7 +543,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
       {selectedEnvironment ? (
         <>
           <ListSection>
-            {selectedEnvironment.newProjectsRoot !== null ? (
+            {offersNewProject ? (
               <ListRow
                 title={gt("New project")}
                 subtitle={gt("Start a new Git repository from a name")}
@@ -574,12 +581,13 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
                   type="monochrome"
                 />
               }
-              isFirst={selectedEnvironment.newProjectsRoot === null}
+              isFirst={!offersNewProject}
               disabled={!isConnected || !canCreateProject}
               onPress={() =>
                 navigation.dispatch(
                   StackActions.push("AddProjectLocal", {
                     environmentId: selectedEnvironment.environmentId,
+                    solusProjectId: solusProjectId ?? undefined,
                   }),
                 )
               }
@@ -589,6 +597,7 @@ export function AddProjectSourceScreen(props: { readonly environmentId?: string 
                 key={candidate}
                 source={candidate}
                 selectedEnvironmentId={selectedEnvironment.environmentId}
+                solusProjectId={solusProjectId}
                 ready={canCloneProject && readiness(candidate).ready}
                 hint={
                   !canCloneProject
@@ -612,6 +621,17 @@ function getActiveRoute(navigation: {
 }) {
   const state = navigation.getState();
   return state?.routes[state.index];
+}
+
+function useLeaveAddProject() {
+  const navigation = useNavigation();
+  return () => {
+    if (!navigation.isFocused()) return;
+    const state = navigation.getState();
+    const routes = state?.routes.slice(0, state.index + 1) ?? [];
+    const opener = routes.findLastIndex((route) => !route.name.startsWith("AddProject"));
+    navigation.dispatch(StackActions.pop(routes.length - 1 - opener));
+  };
 }
 
 function useOpenNewTaskDraft() {
@@ -661,10 +681,12 @@ function useEnvironmentFromParam(
 export function AddProjectRepositoryScreen(props: {
   readonly environmentId?: string | string[];
   readonly source?: string | string[];
+  readonly solusProjectId?: string | string[];
 }) {
   const navigation = useNavigation();
   const environment = useEnvironmentFromParam(props.environmentId);
   const source = sourceFromParam(props.source);
+  const solusProjectId = stringParam(props.solusProjectId) ?? undefined;
   const [repositoryInput, setRepositoryInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -691,6 +713,7 @@ export function AddProjectRepositoryScreen(props: {
         StackActions.push("AddProjectDestination", {
           environmentId: environment.environmentId,
           source,
+          solusProjectId,
           remoteUrl,
           repositoryTitle: remoteUrl,
           repositoryName: getCloneDirectoryName(remoteUrl),
@@ -711,6 +734,7 @@ export function AddProjectRepositoryScreen(props: {
         StackActions.push("AddProjectDestination", {
           environmentId: environment.environmentId,
           source,
+          solusProjectId,
           remoteUrl: "https://github.com/" + slug + ".git",
           repositoryTitle: slug,
           repositoryName: getCloneDirectoryName(slug),
@@ -1027,16 +1051,17 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
 export function AddProjectLocalFolderScreen(props: {
   readonly moveSession?: FolderMove;
   readonly environmentId?: string | string[];
-  readonly codebaseId?: string | string[];
-  readonly codebaseWith?: string | string[];
+  readonly solusProjectId?: string | string[];
+  readonly projectWith?: string | string[];
 }) {
   const environment = useEnvironmentFromParam(props.environmentId);
-  const codebaseId = stringParam(props.codebaseId);
-  const codebaseWith = stringParam(props.codebaseWith);
-  const addsFolder = codebaseId !== null || codebaseWith !== null;
+  const solusProjectId = stringParam(props.solusProjectId);
+  const projectWith = stringParam(props.projectWith);
+  const addsFolder = solusProjectId !== null || projectWith !== null;
   const canCreateProject = environment?.connectionState === "connected";
   const navigation = useNavigation();
   const openNewTaskDraft = useOpenNewTaskDraft();
+  const leaveAddProject = useLeaveAddProject();
   const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(environment, "", "", props.moveSession?.initialPath);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1072,18 +1097,18 @@ export function AddProjectLocalFolderScreen(props: {
       return;
     }
 
-    if (codebaseWith !== null) {
+    if (projectWith !== null) {
       const environmentId = environment.environmentId;
       Dialog.prompt({
-        title: gt("Codebase name"),
-        initialValue: plainCodebaseName([
-          hostPathBaseName(codebaseWith),
+        title: gt("Project name"),
+        initialValue: plainProjectName([
+          hostPathBaseName(projectWith),
           hostPathBaseName(resolved.path),
         ]),
-        confirmText: gt("Make", { $context: "verb, makes a new codebase" }),
+        confirmText: gt("Make", { $context: "verb, makes a new project" }),
         onConfirm: (name) => {
           setIsSubmitting(true);
-          void makeCodebase(environmentId, name, [codebaseWith, resolved.path])
+          void makeProject(environmentId, name, [projectWith, resolved.path])
             .then(
               () => navigation.goBack(),
               (failure) => setError(errorMessage(failure)),
@@ -1097,10 +1122,10 @@ export function AddProjectLocalFolderScreen(props: {
     setIsSubmitting(true);
     const originRoute = getActiveRoute(navigation);
     try {
-      if (codebaseId !== null) {
-        await addCodebaseFolder(environment.environmentId, codebaseId, resolved.path);
+      if (solusProjectId !== null) {
+        await addProjectFolder(environment.environmentId, solusProjectId, resolved.path);
         setIsSubmitting(false);
-        navigation.goBack();
+        leaveAddProject();
         return;
       }
       const project = await addLocalProject(environment.environmentId, resolved.path);
@@ -1125,9 +1150,9 @@ export function AddProjectLocalFolderScreen(props: {
   return (
     <AddProjectShell
       title={
-        props.moveSession ? gt("Choose folder") : codebaseWith !== null
+        props.moveSession ? gt("Choose folder") : projectWith !== null
           ? gt("Second folder")
-          : codebaseId !== null
+          : solusProjectId !== null
             ? gt("Add folder")
             : gt("Local folder")
       }
@@ -1147,9 +1172,9 @@ export function AddProjectLocalFolderScreen(props: {
           <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
           <PrimaryActionButton
             label={
-              props.moveSession ? gt("Move session") : codebaseWith !== null
-                ? gt("Make codebase")
-                : codebaseId !== null
+              props.moveSession ? gt("Move session") : projectWith !== null
+                ? gt("Make project")
+                : solusProjectId !== null
                   ? gt("Add folder")
                   : gt("Add project")
             }
@@ -1177,14 +1202,17 @@ export function AddProjectDestinationScreen(props: {
   readonly repositoryTitle?: string | string[];
   readonly repositoryName?: string | string[];
   readonly prompt?: string | string[];
+  readonly solusProjectId?: string | string[];
 }) {
   const openNewTaskDraft = useOpenNewTaskDraft();
+  const leaveAddProject = useLeaveAddProject();
   const navigation = useNavigation();
   const environment = useEnvironmentFromParam(props.environmentId);
   const canCloneProject = environment?.connectionState === "connected";
   const remoteUrl = stringParam(props.remoteUrl);
   const repositoryTitle = stringParam(props.repositoryTitle);
   const prompt = stringParam(props.prompt);
+  const solusProjectId = stringParam(props.solusProjectId);
   const repositoryName = stringParam(props.repositoryName)?.trim() ?? "";
   const ghqDirectoryPath =
     remoteUrl && environment?.ghqCloneLayout
@@ -1223,6 +1251,12 @@ export function AddProjectDestinationScreen(props: {
     setIsSubmitting(true);
     try {
       const project = await cloneProject(environment.environmentId, remoteUrl, resolved.path);
+      if (solusProjectId !== null) {
+        await addProjectFolder(environment.environmentId, solusProjectId, project.path);
+        setIsSubmitting(false);
+        leaveAddProject();
+        return;
+      }
       const projectId = ProjectId.make(project.path);
       openNewTaskDraft(
         {
@@ -1256,7 +1290,7 @@ export function AddProjectDestinationScreen(props: {
         <>
           <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
           <PrimaryActionButton
-            label={gt("Clone project")}
+            label={solusProjectId !== null ? gt("Clone and add") : gt("Clone project")}
             disabled={!canCloneProject || isSubmitting || !remoteUrl}
             onPress={submitPath}
             loading={isSubmitting}

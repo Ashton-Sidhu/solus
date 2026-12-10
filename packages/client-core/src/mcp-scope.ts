@@ -1,67 +1,67 @@
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import type { Integration, IntegrationPlace, IntegrationPlaceKeys, IntegrationPlaceMember } from '@solus/contracts/integration-types'
-import { worktreeProjectRoot, type ProjectEntry } from '@solus/contracts/types'
+import { worktreeProjectRoot, type FolderEntry } from '@solus/contracts/types'
 
 export type McpScope =
-  | { kind: 'project'; path: string; name: string; projectKey: string }
-  | { kind: 'codebase'; codebaseId: string; name: string; members: readonly IntegrationPlaceMember[] }
+  | { kind: 'folder'; path: string; name: string; folderKey: string }
+  | { kind: 'project'; projectId: string; name: string; members: readonly IntegrationPlaceMember[] }
 
 export function mcpScopeOf(keys: IntegrationPlaceKeys): McpScope {
-  return keys.kind === 'project'
-    ? { kind: 'project', path: keys.path, name: keys.name, projectKey: keys.projectKey }
-    : { kind: 'codebase', codebaseId: keys.codebaseId, name: keys.name, members: keys.members }
+  return keys.kind === 'folder'
+    ? { kind: 'folder', path: keys.path, name: keys.name, folderKey: keys.folderKey }
+    : { kind: 'project', projectId: keys.projectId, name: keys.name, members: keys.members }
 }
 
 export function mcpPlaceOf(scope: McpScope): IntegrationPlace {
-  return scope.kind === 'project' ? { projectPath: scope.path } : { codebaseId: scope.codebaseId }
+  return scope.kind === 'folder' ? { projectPath: scope.path } : { projectId: scope.projectId }
 }
 
 export function mcpPlaceKey(place: IntegrationPlace): string {
-  return 'projectPath' in place ? `project:${place.projectPath}` : `codebase:${place.codebaseId}`
+  return 'projectPath' in place ? `folder:${place.projectPath}` : `project:${place.projectId}`
 }
 
 export function isForAllProjects(integration: Integration): boolean {
-  return integration.projectKey === undefined && integration.codebaseId === undefined
+  return integration.folderKey === undefined && integration.projectId === undefined
 }
 
-function memberKeys(scope: Extract<McpScope, { kind: 'codebase' }>): Set<string> {
-  return new Set(scope.members.map((member) => member.projectKey))
+function memberKeys(scope: Extract<McpScope, { kind: 'project' }>): Set<string> {
+  return new Set(scope.members.map((member) => member.folderKey))
 }
 
 export function mcpServersInScope<T extends Integration>(integrations: readonly T[], scope: McpScope | null): T[] {
   if (!scope) return [...integrations]
-  if (scope.kind === 'project') {
-    return integrations.filter((integration) => integration.codebaseId === undefined && (integration.projectKey === undefined || integration.projectKey === scope.projectKey))
+  if (scope.kind === 'folder') {
+    return integrations.filter((integration) => integration.projectId === undefined && (integration.folderKey === undefined || integration.folderKey === scope.folderKey))
   }
   const members = memberKeys(scope)
-  return integrations.filter((integration) => integration.codebaseId === scope.codebaseId
-    || (integration.codebaseId === undefined && (integration.projectKey === undefined || members.has(integration.projectKey))))
+  return integrations.filter((integration) => integration.projectId === scope.projectId
+    || (integration.projectId === undefined && (integration.folderKey === undefined || members.has(integration.folderKey))))
 }
 
 export function isOnInScope(integration: Integration, scope: McpScope): boolean {
-  return scope.kind === 'project'
-    ? !(integration.offInProjects ?? []).includes(scope.projectKey)
-    : !(integration.offInCodebases ?? []).includes(scope.codebaseId)
+  return scope.kind === 'folder'
+    ? !(integration.offInFolders ?? []).includes(scope.folderKey)
+    : !(integration.offInProjects ?? []).includes(scope.projectId)
 }
 
 export function isOwnInScope(integration: Integration, scope: McpScope): boolean {
-  return scope.kind === 'project' ? integration.projectKey === scope.projectKey : integration.codebaseId === scope.codebaseId
+  return scope.kind === 'folder' ? integration.folderKey === scope.folderKey : integration.projectId === scope.projectId
 }
 
 export function isReplacedInScope(integration: Integration, integrations: readonly Integration[], scope: McpScope): boolean {
   if (!isForAllProjects(integration)) return false
   const name = integration.name.toLowerCase()
   const sameName = (other: Integration) => other.id !== integration.id && !isForAllProjects(other) && other.name.toLowerCase() === name
-  if (scope.kind === 'project') return !isOnInScope(integration, scope) && integrations.some((other) => sameName(other) && other.projectKey === scope.projectKey)
+  if (scope.kind === 'folder') return !isOnInScope(integration, scope) && integrations.some((other) => sameName(other) && other.folderKey === scope.folderKey)
   return mcpServersInScope(integrations, scope).some((other) => sameName(other) && isOnInScope(other, scope))
 }
 
 export function joinsScope(integration: Integration, integrations: readonly Integration[], scope: McpScope): boolean {
-  return isOnInScope(integration, scope) && !(scope.kind === 'codebase' && isReplacedInScope(integration, integrations, scope))
+  return isOnInScope(integration, scope) && !(scope.kind === 'project' && isReplacedInScope(integration, integrations, scope))
 }
 
 export interface McpPlaceChoice {
-  kind: 'project' | 'codebase'
+  kind: 'folder' | 'project'
   id: string
   name: string
   place: IntegrationPlace
@@ -69,17 +69,17 @@ export interface McpPlaceChoice {
   isHome: boolean
 }
 
-export function mcpPlaceChoices(integration: Integration, projects: readonly ProjectEntry[], codebases: readonly Codebase[]): McpPlaceChoice[] {
+export function mcpPlaceChoices(integration: Integration, folders: readonly FolderEntry[], projects: readonly Project[]): McpPlaceChoice[] {
+  const offInFolders = new Set(integration.offInFolders ?? [])
   const offInProjects = new Set(integration.offInProjects ?? [])
-  const offInCodebases = new Set(integration.offInCodebases ?? [])
   return [
-    ...projects.map((project): McpPlaceChoice => ({
-      kind: 'project', id: project.key, name: project.folderName, place: { projectPath: project.path },
-      isOn: !offInProjects.has(project.key), isHome: integration.projectKey === project.key,
+    ...folders.map((folder): McpPlaceChoice => ({
+      kind: 'folder', id: folder.key, name: folder.folderName, place: { projectPath: folder.path },
+      isOn: !offInFolders.has(folder.key), isHome: integration.folderKey === folder.key,
     })),
-    ...codebases.filter((codebase) => codebase.deletedAt === null).map((codebase): McpPlaceChoice => ({
-      kind: 'codebase', id: codebase.id, name: codebase.name, place: { codebaseId: codebase.id },
-      isOn: !offInCodebases.has(codebase.id), isHome: integration.codebaseId === codebase.id,
+    ...projects.filter((project) => project.deletedAt === null).map((project): McpPlaceChoice => ({
+      kind: 'project', id: project.id, name: project.name, place: { projectId: project.id },
+      isOn: !offInProjects.has(project.id), isHome: integration.projectId === project.id,
     })),
   ]
 }
@@ -89,13 +89,13 @@ export function availabilityLabel(integration: Integration, choices: readonly Mc
     const offCount = choices.filter((choice) => !choice.isOn).length
     return offCount ? `All projects · ${offCount} off` : 'All projects'
   }
-  const name = integration.codebaseName ?? integration.projectName ?? 'One place'
+  const name = integration.projectName ?? integration.folderName ?? 'One place'
   return choices.some((choice) => choice.isHome && !choice.isOn) ? `${name} · off` : name
 }
 
 export function mayMoveServer(integration: Integration, toPlace: boolean, mayRunCommands: boolean): boolean {
   if (integration.kind !== 'stdio' || mayRunCommands) return true
-  return toPlace && integration.projectKey === undefined
+  return toPlace && integration.folderKey === undefined
 }
 
 export function isCheckedIn(integration: Integration, choice: McpPlaceChoice): boolean {
@@ -128,10 +128,10 @@ export function mayMakeChange(integration: Integration, change: McpCheckChange, 
 }
 
 export function ownLabel(scope: McpScope): string {
-  return scope.kind === 'project' ? 'This project' : 'This codebase'
+  return 'This project'
 }
 
-export function mcpListPlace(codebaseId: string | null | undefined, workingDirectory: string | undefined): IntegrationPlace | undefined {
-  if (codebaseId) return { codebaseId }
+export function mcpListPlace(projectId: string | null | undefined, workingDirectory: string | undefined): IntegrationPlace | undefined {
+  if (projectId) return { projectId }
   return workingDirectory ? { projectPath: worktreeProjectRoot(workingDirectory) } : undefined
 }

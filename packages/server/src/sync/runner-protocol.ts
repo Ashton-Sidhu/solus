@@ -4,8 +4,9 @@ import { shareResourceSchema, shareRoleSchema } from '@solus/contracts/sharing'
 import type { SessionRecordUpsert } from '@solus/contracts/types'
 import { activitySchema } from '@solus/contracts/activity'
 import { sessionPlaceSchema, sessionStarterSchema } from '@solus/contracts/session-starter'
-import { sessionAttachedFolderSchema } from '@solus/contracts/codebases'
+import { sessionAttachedFolderSchema } from '@solus/contracts/projects'
 import { agentIdSchema } from '@solus/contracts/types'
+import { workspaceSessionStateSchema, workspaceSessionViewSchema } from '@solus/contracts/solus-api'
 
 
 export const RUNNER_DELIVER_PATH = '/runner/deliver'
@@ -15,7 +16,7 @@ export const RUNNER_BATCH_BYTES = 8 * 1024 * 1024
 
 const seqSchema = z.number().int().positive()
 
-export const sessionRecordUpsertWireSchema: z.ZodType<SessionRecordUpsert> = z.object({
+const upsertFields = z.object({
   sessionId: z.string().min(1),
   provider: agentIdSchema,
   projectPath: z.string(),
@@ -44,13 +45,33 @@ export const sessionRecordUpsertWireSchema: z.ZodType<SessionRecordUpsert> = z.o
   }).nullable().optional(),
   place: sessionPlaceSchema.nullable().optional(),
   startedBy: sessionStarterSchema.nullable().optional(),
-  codebaseId: z.string().max(200).nullable().optional(),
+  projectId: z.string().max(200).nullable().optional(),
   attachedFolders: z.array(sessionAttachedFolderSchema).max(512).optional(),
   admissionId: z.string().min(1).max(256).optional(),
   privateToOwner: z.boolean().optional(),
 })
 
-export const DELIVERY_KINDS = ['session', 'transcript', 'turn-diff', 'activity', 'shares', 'insights', 'webhooks'] as const
+export const sessionRecordUpsertSchema: z.ZodType<SessionRecordUpsert> = upsertFields
+
+export const sessionRecordUpsertWireSchema: z.ZodType<SessionRecordUpsert> = upsertFields
+  .omit({ projectId: true })
+  .extend({ codebaseId: z.string().max(200).nullable().optional() })
+  .transform(({ codebaseId, ...record }) => (codebaseId === undefined ? record : { ...record, projectId: codebaseId }))
+
+export type SessionRecordUpsertWire = Omit<SessionRecordUpsert, 'projectId'> & { codebaseId?: string | null }
+
+export function wireRecordOf({ projectId, ...record }: SessionRecordUpsert): SessionRecordUpsertWire {
+  return projectId === undefined ? record : { ...record, codebaseId: projectId }
+}
+
+export const personalSessionPayloadSchema = z.object({
+  record: sessionRecordUpsertWireSchema,
+  state: workspaceSessionStateSchema.strip().nullable(),
+  view: workspaceSessionViewSchema.strip().nullable(),
+})
+export type PersonalSessionPayload = z.infer<typeof personalSessionPayloadSchema>
+
+export const DELIVERY_KINDS = ['session', 'personal-session', 'transcript', 'turn-diff', 'activity', 'shares', 'insights', 'webhooks'] as const
 export const deliveryKindSchema = z.enum(DELIVERY_KINDS)
 export type DeliveryKind = z.infer<typeof deliveryKindSchema>
 

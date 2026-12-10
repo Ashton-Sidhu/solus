@@ -5,17 +5,17 @@ import { lowlight } from '../../../lib/lowlight'
 import { DocCallout } from '../calloutView'
 import { DocCodeBlock } from '../codeBlockView'
 import { FrontMatterExtension } from '../frontMatterExtension'
-import { createDocumentImageView, type ImageSourceResolver } from './document-image-view'
+import { createDocumentImageViews, type DocumentImageViewOptions } from './document-image-view'
 
 export function editorSchemaExtensions(
-  resolveImage: ImageSourceResolver,
+  imageView: DocumentImageViewOptions,
   documentBlocks?: DocumentBlockViews,
 ): AnyExtension[] {
   const views = {
     frontMatter: FrontMatterExtension,
     codeBlock: DocCodeBlock.configure({ lowlight }),
     callout: DocCallout,
-    image: createDocumentImageView(resolveImage),
+    ...createDocumentImageViews(imageView),
     table: DocumentTable.configure({ resizable: true, handleWidth: 5.5, cellMinWidth: 96 }),
   }
   return documentBlocks ? documentExtensions({ ...views, ...documentBlocks }) : markdownExtensions(views)

@@ -155,7 +155,8 @@ agent profile entry (`integration:<slug>`) and the account vault ref
 (`{ kind: 'mcp', slug, serverUrl }`, key `mcp:<slug>`). A host applies a
 profile entry to its own record with the same slug, never to a record at the
 same address. Two servers at one address are two records, two credentials,
-and two accounts. One OAuth client still serves every record at one address;
+and two accounts. One record can serve more than one project
+(`project-mcp-servers.md`). One OAuth client still serves every record at one address;
 each sign-in is its own grant.
 
 Earlier hosts had "Add another account" on one record (several accounts under

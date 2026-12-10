@@ -37,7 +37,7 @@
 <SettingsSection label="Webhooks" visible={visible && linkedIds.length > 0}>
   <SettingsRow
     label="Hold webhooks while offline"
-    description={error || "Solus Cloud keeps requests for up to 24 hours while this host is offline, and sends them when it is online again. Off: requests fail, and Solus Cloud deletes the requests it holds."}
+    description={error || "Solus Cloud holds requests for up to 24 hours while this host is offline. Off: requests fail, and held ones are deleted."}
   >
     {#snippet labelExtra()}
       {#if shown.isMixed}<SettingsMixedBadge />{/if}

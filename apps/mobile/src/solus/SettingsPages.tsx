@@ -292,8 +292,8 @@ export function SolusAccount() {
               sync.error?.code ??
               SYNC_STATE_LABELS[sync.state]
             : homeHostLabel
-              ? `Your settings and your agent profile are kept on ${homeHostLabel}. Each host keeps its own. Sign in to Solus to keep them in your account and use them on every host and device.`
-              : "Your settings and your agent profile are kept on your host. Sign in to Solus to keep them in your account and use them on every host and device."}
+              ? `Your settings are kept on ${homeHostLabel}. Sign in to use them on every host and device.`
+              : "Your settings are kept on your host. Sign in to use them on every host and device."}
         </AppText>
         {sync.state === "paused" ? (
           <SettingsRow

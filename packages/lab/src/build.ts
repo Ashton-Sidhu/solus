@@ -6,6 +6,7 @@ import { build, type Plugin } from 'esbuild'
 const REPO_ROOT = resolve(import.meta.dirname, '../../..')
 export const LAB_BUILD_DIR = resolve(REPO_ROOT, '.solus-local/lab-build')
 export const LAB_BUILD_ENTRY = resolve(LAB_BUILD_DIR, 'standalone.js')
+export const LAB_REGISTER_ENTRY = resolve(LAB_BUILD_DIR, 'register-desktop-identity.js')
 
 const TEST_MODULES = new Map([
   [resolve(REPO_ROOT, 'packages/server/src/execution/agents/backend-registry'), resolve(REPO_ROOT, 'tests/e2e/mock/backend-registry.ts')],
@@ -27,8 +28,11 @@ export async function buildLabHost(): Promise<{ entry: string; durationMs: numbe
   rmSync(LAB_BUILD_DIR, { recursive: true, force: true })
   mkdirSync(LAB_BUILD_DIR, { recursive: true })
   await build({
-    entryPoints: [resolve(REPO_ROOT, 'apps/standalone-server/src/index.ts')],
-    outfile: LAB_BUILD_ENTRY,
+    entryPoints: {
+      standalone: resolve(REPO_ROOT, 'apps/standalone-server/src/index.ts'),
+      'register-desktop-identity': resolve(import.meta.dirname, 'register-desktop-identity.ts'),
+    },
+    outdir: LAB_BUILD_DIR,
     bundle: true,
     platform: 'node',
     target: 'node24',

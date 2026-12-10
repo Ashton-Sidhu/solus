@@ -5,7 +5,7 @@ import type { SurfaceContext } from '../app/surface-context.svelte'
 import { findOpenTabForSession } from '../../lib/sessionUtils'
 import { uuid } from '@solus/contracts/uuid'
 import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import { projectsStore } from '../projects/projects.store.svelte'
+import { foldersStore } from '../projects/folders.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { chooseRunOnHost, type RunOnChoice, type RunOnHost } from '../projects/run-on-rule'
 import { hostHasManagedCompute, hostIsCloud } from '../../components/servers/lib/managed-host'
@@ -14,15 +14,18 @@ import { isSolusApiId } from '@solus/contracts/uplink'
 import { type Issue } from '@solus/contracts/task-types'
 import { toasts } from '../../lib/toasts'
 import { makeSession, makeTab } from './session.factories'
-import { worktreeProjectRoot, gitCheckoutFromState, isSolusWorktreePath, sessionProjectRoot } from '@solus/contracts/types'
-import { isTaskFolderPath } from '@solus/contracts/codebases'
+import { type Place, worktreeProjectRoot, gitCheckoutFromState, isSolusWorktreePath, sessionProjectRoot } from '@solus/contracts/types'
+import { isTaskFolderPath } from '@solus/contracts/projects'
 import type { SessionLoadTarget } from '@solus/client-core/session-loader'
 import type { SessionPrefetchLife } from './session-loader'
 import { fitTranscriptToWatch } from './running-turn-fit'
 import { measureOpenStep } from '../../lib/mount-timing'
 import { track } from '../../lib/analytics'
 import { requestInputFocus } from '../../lib/inputFocus'
-import { guessTaskProject } from '../../lib/task-project'
+import { chooseSourceProject, guessTaskProject, taskRepositoryKey } from '../../lib/task-project'
+import { projectsStore } from '../projects/projects.store.svelte'
+import { projectChipOptions, projectChoiceStep } from '../../components/input/lib/project-choice'
+import { issueSourceKey } from '@solus/contracts/task-sources'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { readSessionMeta } from '@solus/client-core/session-meta'
@@ -31,7 +34,7 @@ import { type GitRefreshResult } from '../git/session-environment.store.svelte'
 import { findLastUserIndex, parentSessionIdOf } from './session.utils'
 import { SessionUnavailableError } from './session-errors'
 import { sessionListStore, type ListedSession } from './session-list.store.svelte'
-import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
+import { CLOUD_COPY_READ_ONLY_REASON, RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
 import { rememberRoles } from '../sharing/resource-roles'
 import { quotedReplyDraft } from '@solus/client-core/quoted-reply'
 import { applyWorktreeOfferResolution } from '../../components/conversation/lib/worktree-offer'
@@ -39,7 +42,7 @@ import type { SessionEnvironmentWorkspace } from '../git/session-environment.sto
 import type { WorkspaceContext, ForkTabOptions, CreateTabOptions } from './workspace.context.svelte'
 import type { OpenTarget } from './routing/location'
 import type { SessionDraft } from './session-draft.svelte'
-import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, chooseStart, codebaseOf, dispatchTo, folderLocation, newChatLocation, projectHome, refusesCodebase, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
+import { adoptGit, checkoutGit, checkoutPlace, chooseProject, chooseStart, projectIdOf, dispatchTo, folderLocation, newChatLocation, projectHome, refusesProject, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
 
 type SessionOpeningWorkspace = Pick<WorkspaceContext,
   | 'activeSession'
@@ -148,11 +151,11 @@ function applyDescribedOpening(session: Session, described: Opening, workingDire
   session.parentSessionId = parentSessionIdOf(meta) ?? session.parentSessionId
   session.organizationId = meta.organizationId ?? null
   Object.assign(session.run, run)
-  adoptRecordCodebase(session, meta)
+  adoptRecordProject(session, meta)
 }
 
-function adoptRecordCodebase(session: Session | undefined, meta: SessionMeta): void {
-  if (session) session.run.location = chooseCodebase(session.run.location, meta.codebaseId ?? null)
+function adoptRecordProject(session: Session | undefined, meta: SessionMeta): void {
+  if (session) session.run.location = chooseProject(session.run.location, meta.projectId ?? null)
 }
 
 const COLD_OPEN_GRACE_MS = 40
@@ -463,7 +466,7 @@ export class SessionOpening {
         activate: false,
         focusInput: false,
         sessionId: resumedSessionId,
-        codebaseId: meta.codebaseId ?? null,
+        projectId: meta.projectId ?? null,
         gitContext: null,
         gitInitialization: 'skip',
         skipPluginCommands: true,
@@ -503,7 +506,7 @@ export class SessionOpening {
       session.parentSessionId = parentSessionIdOf(meta) ?? opts?.parentSessionId
       session.organizationId = meta.organizationId ?? null
       this.workspace.adoptSessionId(tabId, resumedSessionId)
-      adoptRecordCodebase(this.workspace.sessionFor(tabId), meta)
+      adoptRecordProject(this.workspace.sessionFor(tabId), meta)
     }
     const activeTargetSession = this.workspace.sessionFor(tabId)
     const canSeed = !intoTabId && !deferActivationUntilLoaded && meta.status !== 'running' && meta.status !== 'connecting' && !!activeTargetSession
@@ -670,7 +673,7 @@ export class SessionOpening {
 
   async settleStandIn(sessionId: string): Promise<void> {
     const session = this.workspace.sessions.byId[sessionId]
-    if (!session || !startsWorktree(session.run) || checkoutGit(session.run) || !codebaseOf(session.run)) return
+    if (!session || !startsWorktree(session.run) || checkoutGit(session.run) || !projectIdOf(session.run)) return
     const api = serverConnections.apiFor(runHost(session.run))
     const record = (await api.describeSession(sessionId).catch(() => null))?.meta
     if (!record?.cwd || !isTaskFolderPath(record.cwd)) return
@@ -695,11 +698,10 @@ export class SessionOpening {
       return openTabId
     }
     const machineServerId = machineOf(listed)
-    const serverId = machineServerId ?? hosts.runOn?.id ?? null
-    if (!serverId) {
-      if (listed.cloudOnly) toasts.error('Connect a machine to continue this session')
-      return null
-    }
+    const runOnId = hosts.runOn?.id
+    const takesCopy = !!runOnId && !(listed.cloudOnly && hostIsCloud(serversStore.hostFor(runOnId)))
+    const serverId = machineServerId ?? (takesCopy ? runOnId : null) ?? (listed.cloudOnly ? listed.homeServerId : null)
+    if (!serverId) return null
     const provider = listed.opensWith.provider ?? this.workspace.settings.activeAgent
     const tabId = await this.workspace.createTab(NEW_CHAT_DIRECTORY, {
       activate: true,
@@ -719,7 +721,8 @@ export class SessionOpening {
     if (listed.role) rememberRoles(serverId, [{ kind: 'session', id: sessionId, role: listed.role }])
     this.workspace.adoptSessionId(tabId, sessionId)
     this.workspace.revealConversation()
-    if (!listed.cloudOnly && !machineServerId) session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
+    if (isSolusApiId(serverId)) session.readOnlyReason = CLOUD_COPY_READ_ONLY_REASON
+    else if (!listed.cloudOnly && !machineServerId) session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
     else this.workspace.runHosts.opened(tabId)
     requestInputFocus({ tabId })
     return tabId
@@ -730,20 +733,47 @@ export class SessionOpening {
     const model = this.workspace.issuesStore.get(task.id)
     const taskServerId = model.serverId ?? undefined
     const inputBar = this.workspace.activeCheckout
-    const inputBarProjectKey = inputBar ? projectsStore.projectKeyFor(inputBar.serverId, inputBar.projectRoot) : null
+    const inputBarProjectKey = inputBar ? foldersStore.projectKeyFor(inputBar.serverId, inputBar.projectRoot) : null
     const projectKey = guessTaskProject(
       model,
-      (repositoryKey) => projectsStore.checkoutsOf(repositoryKey)
+      (repositoryKey) => foldersStore.checkoutsOf(repositoryKey)
         .some((checkout) => serversStore.readinessFor(checkout.serverId).readiness === 'ready'),
       inputBarProjectKey,
     )
-    if (projectKey && taskServerId) {
+    const startsInOwnRepository = !!projectKey && projectKey === taskRepositoryKey(model)
+    const sourceProject = startsInOwnRepository ? null : this.sourceProjectStart(model, taskServerId)
+    if (sourceProject) {
+      const { folder, projectId } = sourceProject
+      const draft = this.workspace.drafts.openSessionDraft({ taskId: task.id, taskServerId, target: 'leading', serverId: folder.serverId }, folder.path)
+      draft.moveTo(chooseProject(draft.run.location, projectId))
+    } else if (projectKey && taskServerId) {
       const preferredServerId = projectKey === inputBarProjectKey ? inputBar?.serverId : undefined
       this.openRepositoryDraft(projectKey, { taskId: task.id, taskServerId }, preferredServerId)
     } else {
       this.workspace.drafts.openSessionDraft({ taskId: task.id, taskServerId, target: 'leading', serverId: taskServerId }, '~')
     }
     requestInputFocus()
+  }
+
+  private sourceProjectStart(task: Pick<Issue, 'placements'>, taskServerId: string | undefined): { projectId: string; folder: Place } | null {
+    const sourceKeys = new Set(task.placements.map((placement) => placement.sourceKey))
+    const inputBar = this.workspace.activeCheckout
+    const isReady = (serverId: string) => serversStore.readinessFor(serverId).readiness === 'ready'
+    const inputBarFolder: Place | null = inputBar && isReady(inputBar.serverId) ? { serverId: inputBar.serverId, path: inputBar.projectRoot } : null
+    const run = {
+      serverId: inputBarFolder?.serverId ?? (taskServerId && isReady(taskServerId) ? taskServerId : ''),
+      projectPath: inputBarFolder?.path ?? null,
+      projectId: projectIdOf(this.workspace.activeRun ?? this.workspace.defaultRunConfig),
+    }
+    const candidates = projectsStore.items.flatMap((item) => {
+      if (!item.saved || !item.setup.taskSources.some((source) => sourceKeys.has(issueSourceKey(source)))) return []
+      return projectChipOptions([item.saved], run, (hostId) => projectsStore.hostOf(hostId)).flatMap((option) => {
+        const step = projectChoiceStep(option)
+        const folder = step.kind === 'open' ? { serverId: step.root.serverId, path: step.root.path } : step.kind === 'keep' ? inputBarFolder : null
+        return folder ? [{ projectId: option.id, folder, isCurrent: option.isCurrent, holdsProject: option.holdsProject, lastUsedAt: projectsStore.lastUsedAt(item) }] : []
+      })
+    })
+    return chooseSourceProject(candidates)
   }
 
   private get runOnHosts(): RunOnHost[] {
@@ -766,15 +796,15 @@ export class SessionOpening {
     }
     if (!directory || directory === '~') return
     const choice = chooseRunOnHost(
-      projectsStore.checkoutsOf(projectsStore.projectKeyFor(place.serverId, directory)),
+      foldersStore.checkoutsOf(foldersStore.projectKeyFor(place.serverId, directory)),
       this.runOnHosts,
     )
     if (!choice?.path) return
-    run.location = folderLocation({ serverId: choice.serverId, path: choice.path }, { codebaseId: codebaseOf(run), noCodebase: refusesCodebase(run) || undefined })
+    run.location = folderLocation({ serverId: choice.serverId, path: choice.path }, { projectId: projectIdOf(run), noProject: refusesProject(run) || undefined })
   }
 
   repositoryRunOn(repositoryKey: string, preferredServerId?: string): RunOnChoice | null {
-    return chooseRunOnHost(projectsStore.checkoutsOf(repositoryKey), this.runOnHosts, preferredServerId)
+    return chooseRunOnHost(foldersStore.checkoutsOf(repositoryKey), this.runOnHosts, preferredServerId)
   }
 
   openRepositoryDraft(

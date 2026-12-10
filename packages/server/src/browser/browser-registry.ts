@@ -73,6 +73,7 @@ import {
   type BrowserEmulation,
   type BrowserGuestEvents,
   type BrowserHeadlessHost,
+  type BrowserOpenedLink,
   type BrowserPopup,
   type BrowserScreencastOptions,
   type BrowserSurfaceDriver,
@@ -159,7 +160,12 @@ export class BrowserRegistry {
     return browserPageForCheckout(page, cwd ? this.checkouts?.get(cwd) : undefined)
   }
 
-  open(request: BrowserOpenRequest, ownerKey: string | null, requestingSessionId?: string): BrowserPage {
+  open(
+    request: BrowserOpenRequest,
+    ownerKey: string | null,
+    requestingSessionId?: string,
+    link?: { source: BrowserPage; isBackground: boolean },
+  ): BrowserPage {
     const preset = request.presetId ? presetById(request.presetId) : undefined
     if (request.presetId && !preset) throw new Error(`Unknown device preset: ${request.presetId}`)
     const profileId = request.profileId ?? BROWSER_DEFAULT_PROFILE_ID
@@ -183,6 +189,11 @@ export class BrowserRegistry {
       label: request.label ?? labelFor(request),
       automaticLabel: request.label == null,
       createdAt: Date.now(),
+    }
+    if (link) {
+      page.viewport = { ...link.source.viewport }
+      if (link.source.zoomFactor) page.zoomFactor = link.source.zoomFactor
+      page.linkSource = { browserPageId: link.source.browserPageId, isBackground: link.isBackground }
     }
     if (!browserHeadlessHost()) page.problem = { ...NO_SURFACE }
     this.records.set(page.browserPageId, {
@@ -614,6 +625,7 @@ export class BrowserRegistry {
     const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => {
       const dialogBefore = driver.dialogs().last?.sequence
+      const pagesBefore = new Set(this.records.keys())
       try {
         if (op.kind !== 'answerSelectMenu' && op.kind !== 'evaluate' && op.kind !== 'waitFor') {
           this.invalidateSelectMenu(record)
@@ -621,11 +633,19 @@ export class BrowserRegistry {
         const result = op.kind === 'answerSelectMenu'
           ? await this.answerStreamedSelect(record, driver, op, clientId)
           : await this.interactWith(driver, record, op, clientId)
-        return withDialogNote(result, driver.dialogs(), dialogBefore)
+        return this.withLinkNote(withDialogNote(result, driver.dialogs(), dialogBefore), browserPageId, pagesBefore)
       } catch (error) {
         throw withOpenDialog(error, driver.dialogs())
       }
     })
+  }
+
+  private withLinkNote(result: BrowserInteractResult, browserPageId: string, pagesBefore: ReadonlySet<string>): BrowserInteractResult {
+    const opened = [...this.records.values()].find(({ page }) =>
+      page.linkSource?.browserPageId === browserPageId && !pagesBefore.has(page.browserPageId))
+    if (!opened) return result
+    const note = `A link opened in a new page: ${opened.page.browserPageId} (${opened.page.url}). Drive that page to continue there.`
+    return { ...result, message: result.message ? `${result.message} ${note}` : note }
   }
 
   private invalidateSelectMenu(record: PageRecord): void {
@@ -710,6 +730,22 @@ export class BrowserRegistry {
     if (!answered) throw new Error('This page is not asking for files now.')
   }
 
+  private openLink(record: PageRecord, { url, isBackground }: BrowserOpenedLink): void {
+    const source = record.page
+    if (source.target.kind !== 'url') return
+    try {
+      this.open(
+        { target: { ...source.target, url }, appearance: source.appearance, profileId: source.profileId },
+        source.ownerKey,
+        record.openedBySessionId,
+        { source, isBackground },
+      )
+    } catch (error) {
+      log.warn('browser_link_page_refused', { browserPageId: source.browserPageId, message: String(error) })
+      void this.navigate(source.browserPageId, { kind: 'goto', url }).catch(() => {})
+    }
+  }
+
   private openPopup(opener: PageRecord, popup: BrowserPopup): void {
     try {
       this.assertPageRoom(undefined)
@@ -786,6 +822,9 @@ export class BrowserRegistry {
       popup: (popup) => {
         if (current()) this.openPopup(record, popup)
         else void popup.driver.dispose().catch(() => {})
+      },
+      linkOpened: (link) => {
+        if (current()) this.openLink(record, link)
       },
       downloaded: async (file) => {
         if (!current()) return

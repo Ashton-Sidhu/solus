@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { DEFAULT_IDLE_STOP_MINUTES, integrationEnvNamesSchema, integrationHeaderNamesSchema, integrationIdleStopSchema, integrationUrlSchema, type Integration, type IntegrationAuthChoice, type IntegrationCommandCreateRequest } from '@solus/contracts/integration-types'
-import type { ProjectEntry } from '@solus/contracts/types'
+import type { FolderEntry } from '@solus/contracts/types'
 import { recordScopeOf, type Principal } from '../admission/principal'
 import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
-import { listCodebases } from '../data/codebases/codebases'
+import { listProjects } from '../data/projects/projects'
 import type { AgentTool, AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { personCall } from '../execution/agents/tools/person-rpc'
-import { codebaseOfSession, folderOf, personFolderHolding, personFolders, projectNamed, readCatalog } from '../execution/agents/tools/project-catalog'
+import { projectIdOfSession, folderOf, personFolderHolding, personFolders, projectNamed, readCatalog } from '../execution/agents/tools/project-catalog'
 import { createLogger } from '../logger'
 import { resolveProjectKey } from '../project-config/project-config'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
@@ -54,12 +54,12 @@ interface ServerView {
 }
 
 function availableIn(integration: Integration): Scope {
-  if (integration.codebaseId !== undefined) return 'project'
-  return integration.projectKey === undefined ? 'all_projects' : 'folder'
+  if (integration.projectId !== undefined) return 'project'
+  return integration.folderKey === undefined ? 'all_projects' : 'folder'
 }
 
 function isForAll(integration: Integration): boolean {
-  return integration.projectKey === undefined && integration.codebaseId === undefined
+  return integration.folderKey === undefined && integration.projectId === undefined
 }
 
 function baseView(integration: Integration): ServerView {
@@ -75,22 +75,22 @@ function baseView(integration: Integration): ServerView {
 
 function serversOf(integrations: readonly Integration[], place: ToolPlace): Integration[] {
   if (place.kind === 'folder') {
-    return integrations.filter((integration) => integration.codebaseId === undefined && (integration.projectKey === undefined || integration.projectKey === place.key))
+    return integrations.filter((integration) => integration.projectId === undefined && (integration.folderKey === undefined || integration.folderKey === place.key))
   }
-  return integrations.filter((integration) => integration.codebaseId === place.id
-    || (integration.codebaseId === undefined && (integration.projectKey === undefined || place.memberKeys.has(integration.projectKey))))
+  return integrations.filter((integration) => integration.projectId === place.id
+    || (integration.projectId === undefined && (integration.folderKey === undefined || place.memberKeys.has(integration.folderKey))))
 }
 
 function isOnIn(integration: Integration, place: ToolPlace): boolean {
-  return place.kind === 'folder' ? !(integration.offInProjects ?? []).includes(place.key) : !(integration.offInCodebases ?? []).includes(place.id)
+  return place.kind === 'folder' ? !(integration.offInFolders ?? []).includes(place.key) : !(integration.offInProjects ?? []).includes(place.id)
 }
 
-function switchKeyOf(place: ToolPlace): { projectKey: string } | { codebaseId: string } {
-  return place.kind === 'folder' ? { projectKey: place.key } : { codebaseId: place.id }
+function switchKeyOf(place: ToolPlace): { folderKey: string } | { projectId: string } {
+  return place.kind === 'folder' ? { folderKey: place.key } : { projectId: place.id }
 }
 
 function recordPlaceOf(place: ToolPlace): NewRecordPlace {
-  return place.kind === 'folder' ? { projectRoot: place.path } : { codebaseId: place.id, codebaseName: place.name }
+  return place.kind === 'folder' ? { projectRoot: place.path } : { projectId: place.id, projectName: place.name }
 }
 
 function placeViews(integrations: readonly Integration[], place: ToolPlace): ServerView[] {
@@ -151,7 +151,7 @@ function personScope(): PersonScope | AgentToolResult {
   return { principal, personKey, tools: deps }
 }
 
-function folderPlace(entry: ProjectEntry): ToolPlace {
+function folderPlace(entry: FolderEntry): ToolPlace {
   return { kind: 'folder', path: entry.path, name: entry.folderName, key: resolveProjectKey(entry.path) }
 }
 
@@ -167,9 +167,9 @@ async function projectOfCall(toolName: string, principal: Principal, named: stri
   if ('error' in person) throw new Error(person.error)
   const project = await projectNamed(await readCatalog(person.call, context), named, context)
   if (project.folder) return folderPlace(project.folder)
-  const place = project.codebase ? await resolveIntegrationPlace(principal, { codebaseId: project.codebase.id }).catch(() => null) : null
-  if (place?.kind !== 'codebase') throw new Error(`${project.name} has no folder on this host. Set it up on the Projects page first.`)
-  return { kind: 'project', id: place.codebaseId, name: place.name, memberKeys: new Set(place.members.map((member) => member.projectKey)) }
+  const place = project.saved ? await resolveIntegrationPlace(principal, { projectId: project.saved.id }).catch(() => null) : null
+  if (place?.kind !== 'project') throw new Error(`${project.name} has no folder on this host. Set it up on the Projects page first.`)
+  return { kind: 'project', id: place.projectId, name: place.name, memberKeys: new Set(place.members.map((member) => member.folderKey)) }
 }
 
 async function placeOfScope(toolName: string, scope: Scope, input: { path?: string; project?: string }, principal: Principal, context: AgentToolContext): Promise<ToolPlace | null | AgentToolResult> {
@@ -202,18 +202,18 @@ function placeAnswer(scope: PersonScope, place: ToolPlace, facts: UpdateFacts = 
 
 async function allProjectsAnswer(scope: PersonScope, context: AgentToolContext, facts: UpdateFacts = {}): Promise<AgentToolResult> {
   const integrations = scope.tools.store.list(recordScopeOf(scope.principal), scope.personKey)
-  const needsProjects = integrations.some((integration) => (integration.offInProjects ?? []).length > 0 || (integration.projectKey !== undefined && !integration.projectName))
-  const needsCodebases = integrations.some((integration) => (integration.offInCodebases ?? []).length > 0)
-  const projects: ProjectEntry[] = needsProjects ? await personFolders('solus_mcp_servers_read', context).catch(() => []) : []
-  const projectNames = new Map(projects.map((project) => [resolveProjectKey(project.path), project.folderName]))
-  const codebaseNames = new Map(needsCodebases ? (await listCodebases(recordScopeOf(scope.principal))).map((codebase) => [codebase.id, codebase.name]) : [])
+  const needsFolders = integrations.some((integration) => (integration.offInFolders ?? []).length > 0 || (integration.folderKey !== undefined && !integration.folderName))
+  const needsProjects = integrations.some((integration) => (integration.offInProjects ?? []).length > 0)
+  const folders: FolderEntry[] = needsFolders ? await personFolders('solus_mcp_servers_read', context).catch(() => []) : []
+  const folderNames = new Map(folders.map((folder) => [resolveProjectKey(folder.path), folder.folderName]))
+  const projectNames = new Map(needsProjects ? (await listProjects(recordScopeOf(scope.principal))).map((project) => [project.id, project.name]) : [])
   const servers = integrations.map((integration) => {
     const view = baseView(integration)
-    if (integration.projectKey !== undefined) view.place = integration.projectName ?? projectNames.get(integration.projectKey) ?? 'a folder that is not on the list'
-    if (integration.codebaseId !== undefined) view.place = integration.codebaseName ?? codebaseNames.get(integration.codebaseId) ?? 'a project'
+    if (integration.folderKey !== undefined) view.place = integration.folderName ?? folderNames.get(integration.folderKey) ?? 'a folder that is not on the list'
+    if (integration.projectId !== undefined) view.place = integration.projectName ?? projectNames.get(integration.projectId) ?? 'a project'
     const offIn = [
-      ...(integration.offInProjects ?? []).map((key) => projectNames.get(key) ?? 'a folder that is not on the list'),
-      ...(integration.offInCodebases ?? []).map((id) => codebaseNames.get(id) ?? 'a deleted project'),
+      ...(integration.offInFolders ?? []).map((key) => folderNames.get(key) ?? 'a folder that is not on the list'),
+      ...(integration.offInProjects ?? []).map((id) => projectNames.get(id) ?? 'a deleted project'),
     ]
     if (offIn.length) view.offIn = offIn
     return view
@@ -236,7 +236,7 @@ export const readMcpServersAgentTool: AgentTool<typeof readFields> = {
   execute: (input, context) => guarded(async () => {
     const person = personScope()
     if (isRefusal(person)) return person
-    const scope = input.scope ?? (input.path === undefined && (input.project !== undefined || await codebaseOfSession(context.sessionId())) ? 'project' : 'folder')
+    const scope = input.scope ?? (input.path === undefined && (input.project !== undefined || await projectIdOfSession(context.sessionId())) ? 'project' : 'folder')
     const place = await placeOfScope('solus_mcp_servers_read', scope, input, person.principal, context)
     if (isRefusal(place)) return place
     return place ? placeAnswer(person, place) : allProjectsAnswer(person, context)
@@ -366,7 +366,7 @@ async function moveServer(call: UpdateCall, to: Scope, input: { path?: string; p
   if (destination) {
     const servers = call.tools.store.list(recordScopeOf(call.principal), call.personKey)
     const taken = servers.find((integration) => integration.id !== moving.id && named(integration, call.name)
-      && (destination.kind === 'folder' ? integration.projectKey === destination.key : integration.codebaseId === destination.id))
+      && (destination.kind === 'folder' ? integration.folderKey === destination.key : integration.projectId === destination.id))
     if (taken) return { ok: false, text: `${destination.name} already has its own server named ${taken.name}. Remove one of the two servers first.` }
   }
   await call.tools.writes.move(moving, destination ? recordPlaceOf(destination) : null, call.principal)
@@ -383,8 +383,8 @@ function saveCommand(call: UpdateCall, server: ServerInput & { command: string }
   if (!existing) {
     const request: IntegrationCommandCreateRequest = { name: call.name, launch, envNames: server.env_names ?? [] }
     if (place?.kind === 'folder') request.projectPath = place.path
-    const codebase = place?.kind === 'project' ? { codebaseId: place.id, codebaseName: place.name } : undefined
-    return { saved: call.tools.writes.addCommand(principal, call.personKey, request, codebase ? { codebase } : {}), added: true }
+    const project = place?.kind === 'project' ? { projectId: place.id, projectName: place.name } : undefined
+    return { saved: call.tools.writes.addCommand(principal, call.personKey, request, project ? { project } : {}), added: true }
   }
   const cwd = existing.launch?.cwd
   return { saved: call.tools.writes.changeCommand(existing, { launch: cwd ? { ...launch, cwd } : launch, envNames: server.env_names }, principal), added: false }
@@ -422,8 +422,8 @@ async function afterSave(call: UpdateCall, server: ServerInput, { saved, added }
 function serversNamed(servers: readonly Integration[], place: ToolPlace | null, name: string): Pick<UpdateCall, 'own' | 'member' | 'forAll'> {
   const ofName = servers.filter((integration) => named(integration, name))
   return {
-    own: place ? ofName.find((integration) => place.kind === 'folder' ? integration.projectKey === place.key : integration.codebaseId === place.id) : undefined,
-    member: place?.kind === 'project' ? ofName.find((integration) => integration.projectKey !== undefined && place.memberKeys.has(integration.projectKey)) : undefined,
+    own: place ? ofName.find((integration) => place.kind === 'folder' ? integration.folderKey === place.key : integration.projectId === place.id) : undefined,
+    member: place?.kind === 'project' ? ofName.find((integration) => integration.folderKey !== undefined && place.memberKeys.has(integration.folderKey)) : undefined,
     forAll: ofName.find(isForAll),
   }
 }

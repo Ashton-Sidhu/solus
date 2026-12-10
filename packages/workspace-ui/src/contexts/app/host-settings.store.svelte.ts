@@ -1,32 +1,35 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
-import type { HostConfigPatch, HostConfigSnapshot } from '@solus/contracts/host-config'
+import {
+  HOST_CONFIG_KEYS,
+  mergeHostConfig,
+  type HostConfig,
+  type HostConfigKey,
+  type HostConfigPatch,
+  type HostConfigSnapshot,
+} from '@solus/contracts/host-config'
 import { settingsSyncStore } from './settings-sync.store.svelte'
 
-export interface HostSettingsState {
-  previewTunnelEnabled: boolean | undefined
-  worktreeCleanupEnabled: boolean | undefined
-  worktreeCleanupUnavailable: boolean
-  agentAutoUpdates: boolean
-  publicAddress: string
-  reviewWarmingByProject: Record<string, boolean>
-  analyticsEnabled: boolean
-  saving: boolean
-  error: string
+type SaveErrors = Partial<Record<HostConfigKey, string>>
+
+interface HostSettingsRecord {
+  saved: HostConfigSnapshot | null
+  unsaved: readonly HostConfigPatch[]
+  loadError: string
+  saveErrors: SaveErrors
 }
 
-class HostSettingsStore {
-  readonly states = new SvelteMap<string, HostSettingsState>()
+const UNREAD: HostSettingsRecord = { saved: null, unsaved: [], loadError: '', saveErrors: {} }
+
+export class HostSettingsStore {
+  private readonly records = new SvelteMap<string, HostSettingsRecord>()
   private readonly revisions = new Map<string, number>()
   private stop: (() => void) | null = null
 
   start(): () => void {
     if (this.stop) return this.stop
-    const stopEvents = subscribeAllHosts('config.changed', (serverId, snapshot) => {
-      this.nextRevision(serverId)
-      this.adopt(serverId, snapshot)
-    })
+    const stopEvents = subscribeAllHosts('config.changed', (serverId, snapshot) => this.adopt(serverId, snapshot))
     const stopStatus = serverConnections.onReadinessChange((serverId, status) => {
       if (status === 'ready') void this.load(serverId)
     })
@@ -39,69 +42,68 @@ class HostSettingsStore {
     return this.stop
   }
 
+  configFor(serverId: string): HostConfig | undefined {
+    const record = this.records.get(serverId)
+    return record?.saved ? record.unsaved.reduce(mergeHostConfig, record.saved.config) : undefined
+  }
+
+  isSaving(serverId: string, key: HostConfigKey): boolean {
+    return this.records.get(serverId)?.unsaved.some((patch) => patch[key] !== undefined) === true
+  }
+
+  errorFor(serverId: string, key: HostConfigKey): string {
+    const record = this.records.get(serverId)
+    return record?.saveErrors[key] || record?.loadError || ''
+  }
+
+  isWorktreeCleanupUnavailable(serverId: string): boolean {
+    return this.records.get(serverId)?.saved?.worktreeCleanupUnavailable === true
+  }
+
   isReviewWarmingEnabled(serverId: string, projectPath: string): boolean {
-    return this.states.get(serverId)?.reviewWarmingByProject[projectPath] === true
+    return this.configFor(serverId)?.reviewWarmingByProject[projectPath] === true
   }
 
   async load(serverId: string): Promise<void> {
     const revision = this.nextRevision(serverId)
     try {
       const snapshot = await serverConnections.apiFor(serverId).configGet()
-      if (this.revisions.get(serverId) === revision) this.adopt(serverId, snapshot)
-    } catch {
       if (this.revisions.get(serverId) !== revision) return
-      const state = this.states.get(serverId)
-      if (state) this.states.set(serverId, { ...state, error: 'Could not load this host’s settings.' })
+      this.adopt(serverId, snapshot)
+      this.patchRecord(serverId, { saveErrors: {} })
+    } catch {
+      if (this.revisions.get(serverId) === revision) this.patchRecord(serverId, { loadError: 'Could not load this host’s settings.' })
     }
   }
 
   async setReviewWarmingEnabled(serverId: string, projectPath: string, enabled: boolean): Promise<void> {
-    if (!projectPath || projectPath === '~') return
-    const state = this.states.get(serverId)
-    if (!state) return
-    const reviewWarmingByProject = { ...state.reviewWarmingByProject, [projectPath]: enabled }
-    await this.write(serverId, { reviewWarmingByProject }, { reviewWarmingByProject })
+    const config = this.configFor(serverId)
+    if (!config || !projectPath || projectPath === '~') return
+    await this.update(serverId, { reviewWarmingByProject: { ...config.reviewWarmingByProject, [projectPath]: enabled } })
   }
 
-  async setHostAnalyticsEnabled(serverId: string, enabled: boolean): Promise<void> {
-    const state = this.states.get(serverId)
-    if (!state) return
-    await this.write(serverId, { analyticsEnabled: enabled }, { analyticsEnabled: enabled })
-  }
-
-  async setPreviewTunnelEnabled(serverId: string, enabled: boolean): Promise<void> {
-    await this.write(serverId, { previewTunnelEnabled: enabled }, { previewTunnelEnabled: enabled })
-  }
-
-  async setWorktreeCleanupEnabled(serverId: string, enabled: boolean): Promise<void> {
-    await this.write(serverId, { worktreeCleanupEnabled: enabled }, { worktreeCleanupEnabled: enabled })
-  }
-
-  async setAgentAutoUpdates(serverId: string, enabled: boolean): Promise<void> {
-    await this.write(serverId, { agentAutoUpdates: enabled }, { agentAutoUpdates: enabled })
-  }
-
-  async setPublicAddress(serverId: string, publicAddress: string): Promise<void> {
-    await this.write(serverId, { publicAddress }, { publicAddress })
-  }
-
-  private async write(
-    serverId: string,
-    patch: HostConfigPatch,
-    optimistic: Partial<HostSettingsState>,
-  ): Promise<void> {
-    const previous = this.states.get(serverId)
-    if (!previous || previous.saving) return
-    const revision = this.nextRevision(serverId)
-    this.states.set(serverId, { ...previous, ...optimistic, saving: true, error: '' })
+  async update(serverId: string, patch: HostConfigPatch): Promise<boolean> {
+    const record = this.records.get(serverId)
+    if (!record?.saved) return false
+    const keys = HOST_CONFIG_KEYS.filter((key) => patch[key] !== undefined)
+    this.patchRecord(serverId, { unsaved: [...record.unsaved, patch], saveErrors: withErrors(record.saveErrors, keys, '') })
     try {
       const snapshot = await serverConnections.apiFor(serverId).configUpdate(patch)
+      this.adopt(serverId, snapshot)
       settingsSyncStore.hostConfigChanged(serverId, patch)
-      if (this.revisions.get(serverId) === revision) this.adopt(serverId, snapshot)
+      return true
     } catch (error) {
-      if (this.revisions.get(serverId) !== revision) return
-      this.states.set(serverId, { ...previous, saving: false, error: error instanceof Error ? error.message : 'Could not save this host’s settings.' })
+      const message = error instanceof Error ? error.message : 'Could not save this host’s settings.'
+      this.patchRecord(serverId, { saveErrors: withErrors(this.recordFor(serverId).saveErrors, keys, message) })
+      return false
+    } finally {
+      this.patchRecord(serverId, { unsaved: this.recordFor(serverId).unsaved.filter((unsaved) => unsaved !== patch) })
     }
+  }
+
+  private adopt(serverId: string, saved: HostConfigSnapshot): void {
+    this.nextRevision(serverId)
+    this.patchRecord(serverId, { saved, loadError: '' })
   }
 
   private nextRevision(serverId: string): number {
@@ -110,19 +112,19 @@ class HostSettingsStore {
     return revision
   }
 
-  private adopt(serverId: string, snapshot: HostConfigSnapshot): void {
-    this.states.set(serverId, {
-      previewTunnelEnabled: snapshot.config.previewTunnelEnabled,
-      worktreeCleanupEnabled: snapshot.config.worktreeCleanupEnabled,
-      worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable === true,
-      agentAutoUpdates: snapshot.config.agentAutoUpdates ?? false,
-      publicAddress: snapshot.config.publicAddress ?? '',
-      reviewWarmingByProject: { ...snapshot.config.reviewWarmingByProject },
-      analyticsEnabled: snapshot.config.analyticsEnabled,
-      saving: false,
-      error: '',
-    })
+  private recordFor(serverId: string): HostSettingsRecord {
+    return this.records.get(serverId) ?? UNREAD
   }
+
+  private patchRecord(serverId: string, change: Partial<HostSettingsRecord>): void {
+    this.records.set(serverId, { ...this.recordFor(serverId), ...change })
+  }
+}
+
+function withErrors(errors: SaveErrors, keys: readonly HostConfigKey[], message: string) {
+  const next = { ...errors }
+  for (const key of keys) next[key] = message
+  return next
 }
 
 export const hostSettingsStore = new HostSettingsStore()

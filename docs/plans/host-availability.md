@@ -22,6 +22,8 @@ A person who signed in once on the web, by accident, made their Mac send each tr
 | **Connected to my account** (`connected`) | The host holds the owner's grant, and the cloud features run: the session cloud copy, runner delivery, settings and agent profile pulls, Insights, and cloud connections. |
 | **account connection** | The owner's answer on the host: `unasked`, `not-now`, or `connected` (`HostAccountConnection`). It is kept in the host's `server-settings.json` as `accountConnection`. It is consent, not authorization: the cloud stays the only authority for the grant (`host-account.md` decision 1). |
 | **found host** | A personal host in the person's cloud directory that the person's account has not connected on its clients yet. |
+| **address sharing** | The owner's answer on the host to "Share this computer's address?": `unasked`, `not-now`, or `shared` (`HostAddressSharing`). It is kept in `server-settings.json` as `addressSharing`. |
+| **shared address** | The one https address of a personal host that Solus Cloud keeps for its owner's signed-in clients. |
 | **found host answer** | The account's answer to "<host> is available. Connect it?": `connect` or `not-now`. It is the personal setting `foundHostAnswers`, by host host id. |
 
 Availability is derived: `connected` when the account connection is `connected`; else `local-only` when `remoteAccess` is `off`; else `reachable`.
@@ -38,6 +40,17 @@ Availability is derived: `connected` when the account connection is `connected`;
 8. **Two places show and change the availability, on every client.** **Settings → Sharing & access** has an Availability section first on the page, for the chosen host (`HostAvailabilitySection`): Local only, Reachable from my devices, Connected to my account. **Settings → Solus Cloud → Account** has **Your hosts**: each host with its account line and, on desktop and web, the same choice (`HostAvailabilitySelect`); on mobile, each row opens Sharing & access for that host. Local only sets `remoteAccess` to `off` and disconnects. Reachable sets `remoteAccess` to `private` when it is `off`, and disconnects. Connected connects with the client's token; a client that is not signed in shows "Sign in to connect". A remote client does not offer Local only. The Remote access row keeps only "Private networks only" and "Anyone who can reach this host", and shows when the availability is not Local only.
 9. **One page for Solus Cloud.** "Account & sync" is the first tab, **Account**, of **Settings → Solus Cloud** (Account, Cloud hosts, Organization, Policy). The settings route `account` still opens it. Mobile names its page **Solus Cloud** too.
 
+10. **Three separate choices.** To know about a host, to copy its sessions, and to reach it are different. A sign-in only makes the host known. `accountConnection` governs the copies. `addressSharing` governs the address. One answer never changes another.
+11. **A host asks before it shares its address.** While the answer is `unasked`, the host sends no address. After the account connection question has an answer, the desktop asks one time. It shows the exact address and who can reach it. Share calls `hostAddressSharingSet({ shared: true })`; Not now calls it with `false`. **Share this computer's address** in the Availability section changes the answer later, on every client. Both calls need `host.admin`.
+12. **The address is one that the host has already.** It is an https address from Tailscale Funnel, the owner's own public address, or Tailscale Serve, in that order (`shareableAddressOf`). Solus does not turn on Serve or Funnel to share an address. There is no Solus relay.
+13. **The host owns the shared address.** It sends the address with its own control token (`PUT /v1/hosts/:hostId/address`), and sends it again when the address changes. It withdraws the address on Not now, on Local only, and when Tailscale HTTPS is turned off. It keeps the address when Tailscale does not answer for a short time. A failed send shows its error and is tried again after 30 seconds, up to each 10 minutes. When the registration ends, the cloud deletes the address and the answer is `unasked` again.
+14. **An address gives no access.** The host admits only its owner's account token, a paired device, or a guest link. A connection through the address makes no grant and starts no session sync (decision 1).
+15. **A client offers Connect only when it can dial.** `FoundHost.isReachable` is true when the directory has an address that this client can open. A found host with no such address shows how to share it, and **Check again**. It stays in the list after the answer `connect`.
+
+## Known limit
+
+"Private networks only" does not stop Tailscale Funnel. Funnel sends its requests from the same computer, and the rule reads the address of the socket. The Access page shows "Public on the internet" and **Turn off Funnel** while Funnel is on.
+
 ## Changed decisions
 
 - `host-account.md` decision 2 (Establish): an establish happens only on a connected personal host, or on a cloud machine.
@@ -47,9 +60,10 @@ Availability is derived: `connected` when the account connection is `connected`;
 ## Surfaces
 
 - **Server:** `host/settings.ts` (`accountConnection`, default `remoteAccess`), `host/account.ts` (`connection` in the state), `sync/delegations.ts` (decisions 1 and 2), `transport/handlers/uplink-handlers.ts` (connect and disconnect).
-- **Solus Cloud:** `DELETE /v1/hosts/:hostId/delegations/:userId` with the host's control token.
+- **Solus Cloud:** `DELETE /v1/hosts/:hostId/delegations/:userId` and `PUT /v1/hosts/:hostId/address`, with the host's control token. The directory gives a personal host's shared address as its one route. Deploy Solus Cloud before the hosts: an older one refuses the address, and the host shows the error.
 - **Contracts:** `HostAccountConnection`, `connection` in `HostAccountState`, the two RPC methods with permissions and planes, and `foundHostAnswers` in `PERSONAL_SETTING_SCHEMAS`.
 - **Client core:** `host-availability.ts` (`hostAvailabilityOf`, shared by every client); `joinHosts` leaves out found hosts; `HostCatalog.foundHosts()` lists them with their answer; `HostCatalog.setFoundHostAnswers`.
 - **Desktop and web:** `hostAvailabilityStore`, `HostAvailabilitySection` first on Sharing & access, `HostAvailabilitySelect` in Solus Cloud → Account → Your hosts; the found host and own host notices (`host-availability-prompts.ts`); `FoundHostsSection` in Settings → Hosts.
 - **Mobile:** `HostAvailabilitySection` first on Sharing & access (Local only needs the desktop on the host), Your hosts on the Solus Cloud page, and `FoundHostsSection` in Settings → Environments.
+- **Address sharing:** `host/address-sharing.ts` (server); `host-address-sharing.ts` and the fact `addressSharing` (client core); `HostAddressSharingRow` (desktop and web, and mobile); the notice in `host-availability-prompts.ts` (desktop only). The Lab scenario is `address-sharing`.
 - **Providers:** none. Claude and Codex are not affected.

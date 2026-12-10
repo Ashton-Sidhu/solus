@@ -19,7 +19,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import type { MessageResolver } from "../../../i18n/messages";
 import { useCheckoutPullRequest, useFolderGitStatus } from "../../../solus/CheckoutGit";
-import { codebaseFolders } from "../../../solus/codebase-folders";
+import { projectFolders } from "../../../solus/project-folders";
 import { solus } from "../../../solus/runtime";
 import {
   addableWorktreeRepositories,
@@ -112,7 +112,7 @@ function OtherRepositoryRows(props: {
   const gt = useGT();
   const { controller } = props;
   const worksInTaskFolder = controller.worksInTaskFolder;
-  const codebaseId = controller.run.codebaseId ?? null;
+  const solusProjectId = controller.run.projectId ?? null;
   const candidates = useHostSettingsRead(
     props.environmentId,
     useCallback(
@@ -122,8 +122,8 @@ function OtherRepositoryRows(props: {
     ),
   );
   const members = useEnvironmentQuery(
-    !worksInTaskFolder && codebaseId !== null
-      ? codebaseFolders.members({ environmentId: props.environmentId, input: { codebaseId } })
+    !worksInTaskFolder && solusProjectId !== null
+      ? projectFolders.members({ environmentId: props.environmentId, input: { solusProjectId } })
       : null,
   );
   const repositories = worksInTaskFolder
@@ -234,7 +234,7 @@ export function ThreadRepositoryRows(props: {
   );
   const [showAll, setShowAll] = useState(false);
   const worksInTaskFolder = controller.worksInTaskFolder;
-  const reachesMore = worksInTaskFolder || (controller.run.codebaseId ?? null) !== null;
+  const reachesMore = worksInTaskFolder || (controller.run.projectId ?? null) !== null;
 
   const sections = sessionRepositorySections({
     folders,

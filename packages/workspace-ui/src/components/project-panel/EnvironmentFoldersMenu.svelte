@@ -8,13 +8,13 @@
     Unlink as DetachIcon,
   } from "@lucide/svelte";
   import type { SvelteSet } from "svelte/reactivity";
-  import type { SessionFolder } from "@solus/contracts/codebases";
+  import type { SessionFolder } from "@solus/contracts/projects";
   import type { FileManagerKind } from "@solus/contracts/types";
   import { hostPolicy } from "@solus/client-core/host-policy";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { knownRunnerFor } from "@solus/client-core/session-runner";
   import {
-    codebasesStore,
+    projectsStore,
     getPullRequestsContext,
     getSessionEnvironmentStore,
     getWorkspaceContext,
@@ -24,7 +24,7 @@
   import { repositorySetupStore } from "../../contexts/git/repository-setup.store.svelte";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
-  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { projectIdOf } from "../../contexts/workspace/run-location";
   import { fileManagerNameFor } from "../../lib/file-manager";
   import { gitActionsFor } from "../../lib/git-actions.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -47,7 +47,7 @@
     type EnvironmentFolderAction,
     type EnvironmentMenuSection,
   } from "./lib/environment-folders";
-  import { codebaseMembersOn } from "./lib/git-repositories";
+  import { memberFoldersOn } from "./lib/git-repositories";
   import { OpenInEditor } from "./lib/open-in-editor.svelte";
   import { treeAgentRows } from "./lib/rail-agents";
   import { addSessionFolder, errorText } from "./lib/repository-actions";
@@ -79,9 +79,9 @@
     return panelSession && hasSessionStarted(panelSession) ? panelSession.id : null;
   });
   const folders = $derived(sessionId ? (session.sessionFor(sourceId)?.sessionFolders ?? []) : []);
-  const codebaseId = $derived(codebaseOf(run));
-  const codebase = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
-  const hostGroups = $derived(codebaseId ? codebasesStore.membersOf(codebaseId) : []);
+  const projectId = $derived(projectIdOf(run));
+  const project = $derived(projectId ? projectsStore.projectOf(projectId) : undefined);
+  const hostGroups = $derived(projectId ? projectsStore.membersOf(projectId) : []);
 
   const otherGroups = $derived(sessionId ? hostGroups.filter((group) => group.serverId !== serverId) : []);
   const treeView = $derived(active && sessionId && otherGroups.length > 0 ? sessionTreeStore.viewFor(sessionId, serverId) : null);
@@ -100,9 +100,9 @@
   useEnvironmentFolderReads({
     get active() { return active; },
     get serverId() { return serverId; },
-    get codebaseId() { return codebaseId; },
+    get projectId() { return projectId; },
     get treeSessionId() { return otherGroups.length > 0 ? sessionId : null; },
-    codebases: codebasesStore,
+    projects: projectsStore,
     sessionTree: sessionTreeStore,
   });
 
@@ -116,11 +116,11 @@
     environmentMenu({
       working: { path: env.cwd ?? "", name: projectName, state: env.repoRoot ? "git" : env.status === null ? "plain" : null },
       folders,
-      draftMembers: sessionId ? [] : codebaseMembersOn(hostGroups, serverId),
+      draftMembers: sessionId ? [] : memberFoldersOn(hostGroups, serverId),
       otherHosts,
       host,
-      codebaseName: codebase?.name ?? null,
-      isInCodebase: (path) => !!codebaseId && codebasesStore.codebasesOfFolder({ serverId, path }).some((each) => each.id === codebaseId),
+      projectName: project?.name ?? null,
+      isInProject: (path) => !!projectId && projectsStore.projectsOfFolder({ serverId, path }).some((each) => each.id === projectId),
       fileManagerName: fileManager ? fileManagerNameFor(fileManager) : null,
       editorName: editorId ? (openIn.editor?.name ?? null) : null,
       canOpenTerminal: openIn.canOpenTerminal || openIn.canCopySshCommand,
@@ -132,7 +132,7 @@
     "open-terminal": TerminalIcon,
     attach: AttachIcon,
     detach: DetachIcon,
-    "add-to-codebase": AddFolderIcon,
+    "add-to-project": AddFolderIcon,
     "track-with-git": GitIcon,
   } satisfies Record<Exclude<EnvironmentFolderAction, "open-in-solus" | "open-in-file-manager" | "open-in-editor">, ActionRowIcon>;
 
@@ -191,11 +191,11 @@
         const isTracked = await repositorySetupStore.initialize(api, serverId, section.path);
         if (!isTracked) throw new Error(repositorySetupStore.initErrorFor(serverId, section.path) ?? "Git did not start in this folder.");
       });
-    } else if (action === "add-to-codebase") {
-      const target = codebase;
+    } else if (action === "add-to-project") {
+      const target = project;
       if (!target) return;
-      void act(key, "Couldn't add the folder to the codebase", async () => {
-        await codebasesStore.addRoot(target.id, { serverId, path: section.repositoryPath });
+      void act(key, "Couldn't add the folder to the project", async () => {
+        await projectsStore.addRoot(target.id, { serverId, path: section.repositoryPath });
         toasts.success(`Added ${section.heading.name} to ${target.name}`);
       });
     } else if (sessionId) {

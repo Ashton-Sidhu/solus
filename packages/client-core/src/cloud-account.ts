@@ -10,10 +10,7 @@ import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { AccountSettingsResponse } from '@solus/contracts/settings'
 import {
   VAULT_CONNECT_PATH,
-  VAULT_PATH,
-  vaultConnectionListSchema,
   vaultConnectResultSchema,
-  type VaultConnection,
   type VaultConnectResult,
   type VaultOAuthProvider,
 } from '@solus/contracts/vault'
@@ -27,7 +24,6 @@ export interface CloudAccount {
   readonly session: CloudAccountSession
   readAccount(): Promise<AccountResponse | null>
   takeShellSettings(): Promise<AccountSettingsResponse | null>
-  readConnections(): Promise<VaultConnection[] | null>
   startConnection(provider: VaultOAuthProvider): Promise<VaultConnectResult | null>
   signOut(): Promise<boolean>
   completeOnboarding(): Promise<boolean>
@@ -73,12 +69,6 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
     const result = await client.request(path, init)
     return result.kind === 'response' ? result.response : null
   }
-  const readConnections = async (): Promise<VaultConnection[] | null> => {
-    const response = await call(VAULT_PATH)
-    if (!response?.ok) return null
-    const parsed = vaultConnectionListSchema.safeParse(await response.json().catch(() => null))
-    return parsed.success ? parsed.data.connections : null
-  }
   return {
     session,
     connectionsUrl: `${origin}/connections`,
@@ -96,7 +86,6 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
       const { accountSettingsResponseSchema } = await import('@solus/contracts/settings')
       return accountSettingsResponseSchema.parse(JSON.parse(json))
     },
-    readConnections,
     async startConnection(provider) {
       const response = await call(VAULT_CONNECT_PATH, { method: 'POST', body: { ref: { kind: 'provider', provider } } })
       if (!response?.ok) return null

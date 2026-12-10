@@ -1,6 +1,6 @@
 import type { AgentId, IpcContext, PermissionMode, ReasoningEffort, SessionStatus } from '@solus/contracts/types'
 import { sessionProjectRoot } from '@solus/contracts/types'
-import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionFolder } from '@solus/contracts/projects'
 import type { PersonalSettings } from '@solus/contracts/settings'
 
 
@@ -19,8 +19,8 @@ export interface ConversationRun {
   organizationId: string | null
   worktreeBaseBranch?: string | null
   projectRoot?: string | null
-  codebaseId?: string | null
-  noCodebase?: boolean
+  projectId?: string | null
+  noProject?: boolean
   worktreeRepositories?: readonly string[] | null
 }
 
@@ -45,8 +45,8 @@ export function conversationContext(run: ConversationRun): IpcContext {
       status: run.status,
       workingDirectory: run.workingDirectory,
       projectPath: runProjectRoot(run),
-      codebaseId: run.codebaseId ?? null,
-      ...(run.noCodebase && !run.codebaseId && { noCodebase: true as const }),
+      projectId: run.projectId ?? null,
+      ...(run.noProject && !run.projectId && { noProject: true as const }),
       preferredModel: run.preferredModel,
       reasoningEffort: run.reasoningEffort,
       contextWindow: run.contextWindow,

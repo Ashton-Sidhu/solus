@@ -48,7 +48,10 @@ export class HistoryPrewarm {
   async warm(sessionIds: readonly string[]): Promise<void> {
     if (isApiMode()) return
     const queue = sessionIds.slice(0, RECENT_SESSIONS).filter((sessionId) => !this.warming.has(sessionId))
+    if (!queue.length) return
     for (const sessionId of queue) this.warming.add(sessionId)
+    const startedAt = performance.now()
+    const sessionCount = queue.length
     const worker = async () => {
       for (let sessionId = queue.shift(); sessionId; sessionId = queue.shift()) {
         await new Promise((resolve) => setImmediate(resolve))
@@ -62,6 +65,7 @@ export class HistoryPrewarm {
       }
     }
     await Promise.all(Array.from({ length: CONCURRENCY }, worker))
+    log.info('history_prewarmed', { sessionCount, durationMs: performance.now() - startedAt })
   }
 
   afterTurn(sessionId: string): void {
@@ -70,7 +74,6 @@ export class HistoryPrewarm {
   }
 
   private async warmSession(sessionId: string): Promise<void> {
-    const startedAt = performance.now()
     const meta = await this.rt.history.getSessionInfo(sessionId)
     if (!meta) return
     for (const turnLimit of FIRST_PAGE_TURN_LIMITS) {
@@ -83,6 +86,5 @@ export class HistoryPrewarm {
         knownHistoryBlocks: [],
       })
     }
-    log.info('history_prewarmed', { sessionId, provider: meta.provider, durationMs: performance.now() - startedAt })
   }
 }

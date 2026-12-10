@@ -111,10 +111,10 @@ import { useEnvironmentShellReadiness } from "../../state/shell";
 import { useWorktreeRepositoryChoices } from "../../state/use-worktree-repository-choices";
 import { type WorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { useListened } from "@solus-mobile/app/app-context";
-import { readFolderCodebases } from "../../solus/codebase-folders";
+import { readFolderProjects } from "../../solus/project-folders";
 import { solus } from "../../solus/runtime";
 import {
-  draftCodebase,
+  draftProject,
   resolveWorktreeRepositories,
   type WorktreeRepositoryOption,
 } from "../../solus/session-repositories";
@@ -377,17 +377,17 @@ export function NewTaskFlowProvider(
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
-  const projectCodebaseId = useListened(solus.codebases.changes, () =>
+  const folderProjectId = useListened(solus.projects.changes, () =>
     selectedProject === null
       ? null
-      : draftCodebase({
-          codebases: readFolderCodebases(
+      : draftProject({
+          projects: readFolderProjects(
             selectedProject.environmentId,
             selectedProject.workspaceRoot,
           ),
           isPicked: false,
-          codebaseId: null,
-        }).codebaseId,
+          solusProjectId: null,
+        }).solusProjectId,
   );
   const {
     choices: worktreeRepositoryChoices,
@@ -399,7 +399,7 @@ export function NewTaskFlowProvider(
       : {
           environmentId: selectedProject.environmentId,
           workspaceRoot: selectedProject.workspaceRoot,
-          codebaseId: projectCodebaseId,
+          solusProjectId: folderProjectId,
         },
   );
   const projectSettings = projectDefaults.projectSettings;

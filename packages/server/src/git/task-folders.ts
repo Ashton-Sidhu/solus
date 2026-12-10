@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { lstat, mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { TASK_FOLDER_ROOT_NAME, type TaskFolder, type TaskFolderRepository } from '@solus/contracts/codebases'
+import { TASK_FOLDER_ROOT_NAME, type TaskFolder, type TaskFolderRepository } from '@solus/contracts/projects'
 import { hostPathKey } from '@solus/contracts/host-path'
 import type { ProcessUser } from '../cli-env'
 import { applyMemberFiles } from '../execution/seats/member-files'
-import { folderStateOf, isSubmodule } from '../files/codebase-members'
+import { folderStateOf, isSubmodule } from '../files/project-members'
 import { runBounded, runOneAtATime } from '../lib/concurrency'
 import { createLogger } from '../logger'
 import { isInsideRoot } from '../paths'
@@ -270,7 +270,7 @@ export async function createTaskFolder(plan: TaskFolderPlan, options: CreateTask
     primaryIsWorktree: plan.workingMemberIsRepository,
     branch,
     repositories: plan.repositories.map((repository) => ({ repositoryPath: repository.path, worktreePath: placeOf(repository.path), name: repository.name })),
-    codebaseId: plan.codebaseId,
+    projectId: plan.projectId,
     sessionId: null,
     createdAt: Date.now(),
   }

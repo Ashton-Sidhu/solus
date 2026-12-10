@@ -14,7 +14,7 @@ and busy sessions keep their existing send, background, queue, and steer actions
 
 ## Run on
 
-When you change **Run on**, the project or codebase stays selected. Solus uses
+When you change **Run on**, the folder or project stays selected. Solus uses
 the matching checkout on the destination host when it has one. On mobile, if
 the destination has no matching checkout, the draft stays on the current host.
 
@@ -109,8 +109,9 @@ preview open. Move to another image in the gallery to add that image. Adding
 the same image again keeps one copy in the draft.
 
 On desktop and web, open an image in your draft and select **Annotate** (D).
-The toolbar has **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a
-color palette, and **Undo** (Cmd/Ctrl+Z). Drag to draw an arrow. To add a
+The bar below the image changes to the drawing tools: **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a
+color palette, and **Undo** (Cmd/Ctrl+Z). Select **Done** to save, or
+**Cancel** to go back to the image without the marks. Drag to draw an arrow. To add a
 label, click its location, enter text, and press Enter. The text field opens
 at the pointer and looks like the label: a white note with dark text, so it
 stays readable on any image. While you type, a ring in the mark color shows the

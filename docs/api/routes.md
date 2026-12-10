@@ -19,6 +19,7 @@ Generated contract: [openapi.json](openapi.json).
 | GET | `/v1/sessions/{sessionId}` | `getSession` |
 | PATCH | `/v1/sessions/{sessionId}` | `updateSession` |
 | POST | `/v1/session-admissions` | `admitSession` |
+| POST | `/v1/sessions/{sessionId}/move` | `moveSession` |
 | POST | `/v1/sessions/{sessionId}/turns` | `admitSessionTurn` |
 | GET | `/v1/sessions/{sessionId}/links` | `listSessionLinks` |
 | GET | `/v1/sessions/{sessionId}/pull-requests` | `listSessionPullRequests` |

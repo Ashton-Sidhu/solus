@@ -97,7 +97,7 @@
     <SettingsRow
       {...settingsDefinitions["account.not-signed-in"]}
       description={homeHostLabel
-        ? `Your settings and your agent profile are kept on ${homeHostLabel}. Each host keeps its own. Sign in to Solus to keep them in your account and use them on every host and device.`
+        ? `Your settings are kept on ${homeHostLabel}. Sign in to use them on every host and device.`
         : settingsDefinitions["account.not-signed-in"].description}
     >
       {#snippet control()}
@@ -207,7 +207,7 @@
 
   <SettingsRow
     {...settingsDefinitions["account.synced-agent-profile"]}
-    description={`Starts again from ${hasComputer ? "this computer's profile" : "this device's copy"}. Your other devices and every host take the new copy.`}
+    description={`Starts again from ${hasComputer ? "this computer's profile" : "this device's copy"}. Other devices and hosts follow.`}
   >
     {#snippet control()}
       {#if sync.notice?.kind === "has-unsent" && sync.notice.document === "profile"}

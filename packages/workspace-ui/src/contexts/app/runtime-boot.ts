@@ -10,7 +10,7 @@ import type { WorkspaceContext } from '../workspace/workspace.context.svelte'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { reconcileMachineReferences, knownHostsAreAuthoritative } from '../workspace/machine-references'
-import { projectsStore } from '../projects/projects.store.svelte'
+import { foldersStore } from '../projects/folders.store.svelte'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import type { RunLocation } from '@solus/contracts/types'
 import { openFolder } from '../workspace/run-location'
@@ -72,7 +72,7 @@ function reconcileGoneMachines(session: WorkspaceContext): void {
         }]
       }),
       get defaultRunConfig() { return session.defaultRunConfig },
-      projects: projectsStore,
+      projects: foldersStore,
     },
     (serverId) => serverConnections.presenceOf(serverId),
     () => serverConnections.runOnHostId() !== null,

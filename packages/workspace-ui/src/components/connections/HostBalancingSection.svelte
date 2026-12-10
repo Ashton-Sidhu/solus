@@ -26,7 +26,7 @@
   <SettingsSection label="Auto balance">
     <SettingsRow
       label="Balance new sessions"
-      description="A new session chooses among the hosts that hold its project, using uptime, available CPU, and free memory. Choosing a host, branch, or worktree overrides it. Existing sessions stay where they started."
+      description="New sessions start on the best available host with the project. Choosing a host, branch, or worktree overrides this."
     >
       {#snippet control()}
         <Switch checked={balancing.enabled} onCheckedChange={setEnabled} aria-label="Balance new sessions" />

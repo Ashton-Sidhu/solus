@@ -91,6 +91,7 @@ export type WorkspaceCommands = Pick<WorkspaceContext,
   | 'openInsights'
   | 'openPrs'
   | 'taskComposerRequested'
+  | 'issueSourceRequested'
   | 'openRoute'
   | 'warmRoute'
   | 'openUrlInBrowser'

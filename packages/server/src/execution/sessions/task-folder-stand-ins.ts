@@ -1,11 +1,11 @@
-import type { CodebaseMember, TaskFolder } from '@solus/contracts/codebases'
+import type { ProjectMemberFolder, TaskFolder } from '@solus/contracts/projects'
 import { isInsideRoot } from '../../paths'
 import { realPathOf } from '../../paths'
 
 
 export const NOT_A_FOLDER = Symbol('not a session folder')
 
-export async function taskFolderStandIns(taskFolder: TaskFolder | null, members: readonly CodebaseMember[]): Promise<(member: CodebaseMember) => Promise<string | null | typeof NOT_A_FOLDER>> {
+export async function taskFolderStandIns(taskFolder: TaskFolder | null, members: readonly ProjectMemberFolder[]): Promise<(member: ProjectMemberFolder) => Promise<string | null | typeof NOT_A_FOLDER>> {
   if (!taskFolder) return async () => null
   const workingMember = await realPathOf(taskFolder.primaryRepositoryPath)
   const repositories = await Promise.all(members.filter((member) => member.state === 'git').map((member) => realPathOf(member.path)))

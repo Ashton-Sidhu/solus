@@ -10,7 +10,7 @@
     hosts,
     runtime,
     serversStore,
-    projectsStore,
+    foldersStore,
     normalizeProjectRoot,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -80,7 +80,7 @@
         automationProjectKey(
           automation.action.cwd,
           store.hostFor(automation.id),
-          (serverId, path) => projectsStore.projectKeyFor(serverId, path),
+          (serverId, path) => foldersStore.projectKeyFor(serverId, path),
         ),
       ]),
     ),
@@ -373,7 +373,7 @@
   });
 
   function removeProject(option: ListProjectOption) {
-    void projectsStore.removeProject(option.key);
+    void foldersStore.removeProject(option.key);
   }
 
   function clearFilters() {

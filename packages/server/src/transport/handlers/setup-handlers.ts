@@ -30,8 +30,8 @@ import { hasInstalledVoiceModel } from '../../model-downloader'
 import { setProjectsBaseDirectory } from '../../host/settings'
 import { memberFoldersFor, projectsBaseDirectoryFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { isInsideRoot } from '../../paths'
-import { listProjects, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
-import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
+import { listFolders, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
+import { formContainerProjects } from '../../execution/sessions/session-project-formation'
 import { resolveProjectKey } from '../../project-config/project-config'
 import { expandHome } from '../../files/host-path'
 import { sshConnectionOptions } from '../../platform/ssh'
@@ -162,7 +162,7 @@ export interface CapabilityProbeOptions {
 }
 
 export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promise<ProbedHostCapabilities> {
-  const projects = projectsVisibleTo(opts.principal, await listProjects().catch(() => []))
+  const projects = projectsVisibleTo(opts.principal, await listFolders().catch(() => []))
   const memberFolders = memberFoldersFor(opts.principal)
   return {
     headless: opts.headless,
@@ -559,7 +559,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const cloned = await cloneProject(request, projectsRootOf(ctx), eventSink(ctx.clientId), ctx.abortSignal
       ? { signal: ctx.abortSignal, onOutput: () => {} }
       : undefined)
-    await formContainerCodebases(cloned.path, ctx.actor)
+    await formContainerProjects(cloned.path, ctx.actor)
     return cloned
   })
 
@@ -700,7 +700,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const [request] = args
     const { path, cloneUrl } = setupAdoptProjectSchema.parse(request)
     const adopted = await adoptProject(path, cloneUrl)
-    await formContainerCodebases(adopted.path, ctx.actor)
+    await formContainerProjects(adopted.path, ctx.actor)
     return adopted
   })
 
@@ -740,7 +740,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       throw err
     }
     const projectKey = await registerProject(projectPath)
-    await formContainerCodebases(projectPath, ctx.actor)
+    await formContainerProjects(projectPath, ctx.actor)
     return { path: projectPath, projectKey }
   })
 

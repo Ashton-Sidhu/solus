@@ -21,7 +21,7 @@ import type { HostLoad, HostResources, HostTelemetry } from './host-resources'
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
-import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, ProjectEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
+import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionLink, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSourceState, IssueSummary, IssueUpdatePatch } from './task-types'
@@ -30,9 +30,9 @@ import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from './
 import type { SessionArtifacts } from './session-artifacts'
 import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
 import type { SessionChange, SessionChanged } from './session-state'
-import type { ListMySessionsResponse, SessionTurnDiff } from './session-repositories'
+import type { SessionTurnDiff } from './session-repositories'
 import type { ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
-import type { Codebase, CodebaseFolderScan, CodebaseListOptions, CodebaseMember, CodebaseMembersRead, SessionFolder, TaskFolder } from './codebases'
+import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
 import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport } from './session-history'
 import type { AttentionEntry } from './attention-types'
 import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideMetadata, PrGuideMetadataRequest, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
@@ -99,7 +99,7 @@ import type {
   WebhookWithUrl,
 } from './webhooks'
 import type { WebhookAdminList, WebhookAdminOutcome, WebhookAdminRef } from './webhook-admin'
-import type { HostAccountState } from './host-account'
+import type { HostAccountState, HostAddressSharing } from './host-account'
 import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, HostRegistrationRequest, UplinkStatus } from './uplink'
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
@@ -241,8 +241,8 @@ export interface SessionDirectoryPage {
   pinnedRecords: SessionRecord[]
   nextCursor: string | null
   indexing: boolean
-  projects: ProjectEntry[]
-  codebases: Codebase[] | null
+  folders: FolderEntry[]
+  projects: Project[] | null
   pins: PinnedSession[]
   attention: AttentionEntry[]
   automations: { id: string; name: string }[]
@@ -340,17 +340,18 @@ export interface SolusAPI {
   sessionRecordList(filter?: SessionRecordListFilter, onFirstPage?: (page: SessionRecordList) => void): Promise<SessionRecordList>
   sessionRecordGet(sessionId: string): Promise<SessionRecord | null>
   sessionRecordSearch(query: SessionRecordSearchQuery): Promise<SessionRecordSearch>
-  sessionCloudList(): Promise<ListMySessionsResponse['items']>
+  sessionCloudList(sessionIds?: readonly string[]): Promise<SessionRecord[]>
+  sessionMove(sessionId: string): Promise<SessionRecord>
   sessionTurnDiff(sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   sessionUpdate(sessionId: string, change: SessionChange): Promise<SessionChanged>
   sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
   sessionPullRequestPut(sessionId: string, url: string): Promise<void>
   sessionPullRequestDelete(sessionId: string, pullRequest: { repository: string; number: number }): Promise<void>
   sessionRecordUpsert(record: SessionRecordUpsert): Promise<SessionRecord>
-  codebaseList(options?: CodebaseListOptions): Promise<Codebase[]>
-  codebaseSave(codebase: Codebase): Promise<Codebase>
-  codebaseMembers(codebaseId: string): Promise<CodebaseMembersRead>
-  codebaseScanFolder(path: string): Promise<CodebaseFolderScan>
+  projectList(options?: ProjectListOptions): Promise<Project[]>
+  projectSave(project: Project): Promise<Project>
+  projectMemberFolders(projectId: string): Promise<ProjectMemberFoldersRead>
+  projectScanFolder(path: string): Promise<ProjectFolderScan>
   sharedProjectDirectory(organizationId: string, options?: { refresh?: boolean }): Promise<SharedProjectDirectory>
   sharedProjectCreate(organizationId: string, draft: SharedProjectDraft): Promise<SharedProject>
   sharedProjectUpdate(organizationId: string, projectId: string, expectedRevision: number, draft: SharedProjectDraft): Promise<SharedProjectSaveResult>
@@ -360,7 +361,7 @@ export interface SolusAPI {
   sessionDetachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
   taskFolderOf(path: string): Promise<TaskFolder | null>
   sessionAddRepositoryWorktree(sessionId: string, repositoryPath: string): Promise<SessionFolder[]>
-  sessionWorktreeCandidates(sessionId: string): Promise<CodebaseMember[]>
+  sessionWorktreeCandidates(sessionId: string): Promise<ProjectMemberFolder[]>
   loadSession(sessionId: string, projectPath?: string, ctx?: IpcContext, provider?: AgentId, limit?: number, options?: { deferToolInputs?: boolean }): Promise<WireSessionLoadMessage[]>
   loadSessionSubagent(request: SessionSubagentRequest): Promise<SessionHistoryPage>
   loadSessionPage(request: SessionHistoryPageRequest): Promise<SessionHistoryPage>
@@ -457,6 +458,8 @@ export interface SolusAPI {
   hostAccountGet(): Promise<HostAccountState>
   hostAccountConnect(request: { accessToken?: string }): Promise<HostAccountState>
   hostAccountDisconnect(): Promise<HostAccountState>
+  hostAddressSharingGet(): Promise<HostAddressSharing>
+  hostAddressSharingSet(request: { shared: boolean }): Promise<HostAddressSharing>
   hostSelfTest(): Promise<HostSelfTest>
   hostOrganizations(): Promise<HostOrganizationsStatus>
   hostPolicy(): Promise<PolicySet>
@@ -878,9 +881,12 @@ export interface SolusAPI {
   webhookAdminResume(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
 
   skillsList(): Promise<import('./skill-types').SkillListResult>
+  skillsRead(path: string): Promise<import('./skill-types').SkillPreviewResult>
   skillsRemove(name: string): Promise<import('./skill-types').SkillRemoveResult>
   skillsSearch(query: string): Promise<RemoteSkill[]>
   skillsFromSource(source: string, operationId?: string, githubToken?: string): Promise<import('./skill-types').SourceSkillsResult>
+  skillsPopular(): Promise<RemoteSkill[]>
+  skillsPreview(id: string, url: string, githubToken?: string): Promise<import('./skill-types').SkillPreviewResult>
   skillsInstall(id: string, operationId?: string, githubToken?: string): Promise<SkillInstallResult>
 
   pinnedSessionsList(): Promise<PinnedSession[]>
@@ -919,7 +925,7 @@ export interface SolusAPI {
   githubPublishRepository(ctx: IpcContext, request: GithubPublishRepositoryRequest): Promise<GithubPublishRepositoryResult>
   projectConfigLoad(cwd: string): Promise<ProjectConfig | null>
   projectConfigSave(cwd: string, config: ProjectConfig): Promise<ProjectConfig>
-  listProjects(): Promise<ProjectEntry[]>
+  listFolders(): Promise<FolderEntry[]>
   listProjectIdentities(): Promise<ProjectIdentity[]>
   agentHistoryProjects(): Promise<AgentHistoryProject[]>
   resolveDispatchHistoryRoots(repoKeys: string[]): Promise<DispatchHistoryRoot[]>

@@ -1,13 +1,13 @@
 import path from 'node:path'
-import { fitsWorktreeDefault } from '@solus/client-core/codebases'
-import type { CodebaseMember } from '@solus/contracts/codebases'
+import { fitsWorktreeDefault } from '@solus/client-core/projects'
+import type { ProjectMemberFolder } from '@solus/contracts/projects'
 import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/host-path'
 
 
 export interface TaskFolderPlanInput {
-  codebaseId: string | null
+  projectId: string | null
   workingMember: string
-  members: readonly CodebaseMember[]
+  members: readonly ProjectMemberFolder[]
   repositories: readonly string[] | null
 }
 
@@ -17,7 +17,7 @@ export interface TaskFolderPlanRepository {
 }
 
 export interface TaskFolderPlan {
-  codebaseId: string | null
+  projectId: string | null
   anchor: string
   workingMember: string
   workingMemberIsRepository: boolean
@@ -54,18 +54,18 @@ export function planTaskFolder(input: TaskFolderPlanInput): TaskFolderPlan | nul
   if (!working || working.state === 'missing') throw new Error(`The working folder ${input.workingMember} is not a folder on this host.`)
   const workingMemberIsRepository = working.state === 'git'
 
-  const isOther = (member: CodebaseMember) => !sameHostPath(member.path, working.path)
-  const canHaveWorktree = (member: CodebaseMember) => member.state === 'git' && member.hasCommit && !member.submodule
-  const sharesFolder = (member: CodebaseMember) => commonAncestorOf([working.path, member.path]) !== null
+  const isOther = (member: ProjectMemberFolder) => !sameHostPath(member.path, working.path)
+  const canHaveWorktree = (member: ProjectMemberFolder) => member.state === 'git' && member.hasCommit && !member.submodule
+  const sharesFolder = (member: ProjectMemberFolder) => commonAncestorOf([working.path, member.path]) !== null
 
-  let chosen: CodebaseMember[]
+  let chosen: ProjectMemberFolder[]
   if (input.repositories === null) {
     const all = input.members.filter((member) => isOther(member) && canHaveWorktree(member) && sharesFolder(member))
     chosen = fitsWorktreeDefault(all.length, workingMemberIsRepository) ? all : []
   } else {
     chosen = input.repositories.map((named) => {
       const member = input.members.find((each) => sameHostPath(each.path, named))
-      if (!member) throw new Error(`${named} is not a folder of this session's codebase.`)
+      if (!member) throw new Error(`${named} is not a folder of this session's project.`)
       if (isOther(member) && member.state !== 'git') throw new Error(`${named} is not a Git repository, so it cannot get a worktree.`)
       if (!sharesFolder(member)) throw new Error(`${named} and ${working.path} share no folder, so one task folder cannot hold both.`)
       return member
@@ -83,7 +83,7 @@ export function planTaskFolder(input: TaskFolderPlanInput): TaskFolderPlan | nul
   const anchor = commonAncestorOf([working.path, ...repositories.map((repository) => repository.path)])
   if (anchor === null) throw new Error(`The repositories of this session share no folder with ${working.path}.`)
   return {
-    codebaseId: input.codebaseId,
+    projectId: input.projectId,
     anchor,
     workingMember: working.path,
     workingMemberIsRepository,

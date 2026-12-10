@@ -1,8 +1,8 @@
 import { hostKey } from '@solus/client-core/host-key'
-import { codebaseRepositoryCheckouts, codebaseScopeKey } from '@solus/client-core/codebases'
+import { projectRepositoryCheckouts, projectScopeKey } from '@solus/client-core/projects'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
-import { codebasesStore, serversStore, type SurfaceContext } from '../../../contexts'
+import { projectsStore, serversStore, type SurfaceContext } from '../../../contexts'
 import { repositoryContext } from '../../../contexts/prs/linked-pr'
 import type { PrProject } from '../../../contexts/prs/prs.store.svelte'
 import { prProjectTargets, type PrProjectReach } from './pr-cross-project'
@@ -12,14 +12,14 @@ export class PrPageScope {
   constructor(
     private readonly session: SurfaceContext,
     private readonly hostFilter: () => string | null = () => null,
-    private readonly selectedCodebase: () => string | null = () => null,
+    private readonly selectedProject: () => string | null = () => null,
   ) {}
 
-  readonly codebaseId = $derived.by(() => this.session.projectPageScope.kind === 'all' ? this.selectedCodebase() : null)
+  readonly projectId = $derived.by(() => this.session.projectPageScope.kind === 'all' ? this.selectedProject() : null)
   readonly aggregate = $derived.by(() => this.session.projectPageScope.kind === 'all')
-  readonly allProjects = $derived.by(() => this.aggregate && !this.codebaseId)
+  readonly allProjects = $derived.by(() => this.aggregate && !this.projectId)
   readonly pageKey = $derived.by(() => {
-    if (this.codebaseId) return codebaseScopeKey(this.codebaseId)
+    if (this.projectId) return projectScopeKey(this.projectId)
     const scope = this.session.projectPageScope
     return scope.kind === 'project' ? scope.key : null
   })
@@ -34,11 +34,11 @@ export class PrPageScope {
   )
   readonly scopeOptions = $derived.by(() => [
     ...this.projectOptions,
-    ...codebasesStore.codebases.map((codebase) => ({
-      key: codebaseScopeKey(codebase.id),
+    ...projectsStore.projects.map((project) => ({
+      key: projectScopeKey(project.id),
       projectKey: '',
       serverId: '',
-      label: `${codebase.name} (codebase)`,
+      label: `${project.name} (project)`,
       available: true,
     })),
   ])
@@ -57,7 +57,7 @@ export class PrPageScope {
     return this.projectPath ? this.session.ctxForDirectory(this.projectPath) : this.session.ctx
   }
 
-  private readonly memberHosts = $derived.by(() => this.codebaseId ? codebasesStore.membersOf(this.codebaseId) : [])
+  private readonly memberHosts = $derived.by(() => this.projectId ? projectsStore.membersOf(this.projectId) : [])
   private readonly scopedMemberHosts = $derived.by(() =>
     this.memberHosts.filter(({ serverId }) => !this.hostFilter() || serverId === this.hostFilter()),
   )
@@ -76,7 +76,7 @@ export class PrPageScope {
         : [],
     ),
   )
-  readonly codebaseUnavailable = $derived.by(() => !!this.codebaseId &&
+  readonly projectUnavailable = $derived.by(() => !!this.projectId &&
     !this.scopedMemberHosts.some(({ presence }) => presence === 'ready'),
   )
 
@@ -88,11 +88,11 @@ export class PrPageScope {
       apiFor: (serverId) => serverConnections.apiFor(serverId),
       ctxFor: (projectRoot: string) => this.session.ctxForDirectory(projectRoot),
     } satisfies PrProjectReach
-    if (!this.codebaseId) return prProjectTargets(this.projectOptions.filter((option) => !option.localOnly), reach)
+    if (!this.projectId) return prProjectTargets(this.projectOptions.filter((option) => !option.localOnly), reach)
     const online = this.scopedMemberHosts.flatMap((host) =>
       host.serverId && reach.isOnlineCheckout(host.serverId) ? [{ ...host, serverId: host.serverId }] : [],
     )
-    return codebaseRepositoryCheckouts(online).map(({ host, path, name, repositoryKey }) => ({
+    return projectRepositoryCheckouts(online).map(({ host, path, name, repositoryKey }) => ({
       serverId: host.serverId,
       projectRoot: path,
       label: name,

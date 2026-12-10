@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick, type Snippet } from "svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import DirectoryRowsSkeleton from "./DirectoryRowsSkeleton.svelte";
   import { fade, fly } from "svelte/transition";
@@ -7,26 +8,32 @@
   import { Input } from "../ui/input";
   import { Button } from "../ui/button";
   import {
-    Search as MagnifyingGlassIcon,
     Folder as FolderIcon,
     FolderPlus as FolderPlusIcon,
-    Eye as EyeIcon,
-    EyeOff as EyeSlashIcon,
     HardDrive as DesktopTowerIcon,
     X as XIcon,
   } from "@lucide/svelte";
+  import ListGroup from "../ui/list-page/ListGroup.svelte";
   import VirtualList from "../ui/list-page/VirtualList.svelte";
+  import DirectoryFilterBar from "./DirectoryFilterBar.svelte";
+  import DirectoryNameRow from "./DirectoryNameRow.svelte";
   import DirectoryRow from "./DirectoryRow.svelte";
   import DirectoryEditStrip from "./DirectoryEditStrip.svelte";
   import DirectoryPathBar from "./DirectoryPathBar.svelte";
   import DirectoryPickerMenu from "./DirectoryPickerMenu.svelte";
   import DirectoryPlaces from "./DirectoryPlaces.svelte";
-  import { memberPlacesFor, placesFor, type Place } from "./lib/picker-places";
-  import { DirectoryEdits } from "./lib/directory-edits.svelte";
-  import { BrowseHistory } from "./lib/browse-history.svelte";
-  import { entryCountLabel, entryKindLabel } from "./lib/entry-kind";
+  import { memberPlacesFor, placesFor, type GitSection, type Place } from "./lib/picker-places";
+  import { DirectoryEdits, type DirectoryChange } from "./lib/directory-edits.svelte";
   import {
-    projectsStore,
+    applyDirectoryChange,
+    directoryItemHeight,
+    directoryItemKey,
+    directoryListItems,
+    groupEntries,
+  } from "./lib/directory-rows";
+  import { BrowseHistory } from "./lib/browse-history.svelte";
+  import {
+    foldersStore,
     hosts,
     runtime,
   } from "../../contexts";
@@ -69,6 +76,13 @@
     hostLabel?: string;
     serverId: string;
     chooses?: (entry: DirectoryEntry) => boolean;
+    onBack?: () => void;
+    git?: {
+      section: GitSection | null;
+      onSection: (section: GitSection | null) => void;
+      onPaste: (text: string) => boolean;
+      content: Snippet;
+    };
   }
 
   let {
@@ -83,6 +97,8 @@
     hostLabel = undefined,
     serverId,
     chooses = undefined,
+    onBack = undefined,
+    git = undefined,
   }: Props = $props();
   const ownerDocument = getOwnerWindow().document;
 
@@ -111,7 +127,6 @@
   let pathInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
   let listHeight = $state(0);
   let contextMenu = $state<{ x: number; y: number; entry: DirectoryEntry | null } | null>(null);
-  let pendingHighlightPath: string | null = null;
   const history = new BrowseHistory();
 
   const edits = new DirectoryEdits({
@@ -119,12 +134,9 @@
     directory: () => resolvedDirectory,
     platform: () => hostPlatform,
     siblingNames: () => entries.map((entry) => entry.name),
-    onChanged: (landedPath) => {
-      pendingHighlightPath = landedPath;
-      path = directoryPath;
-      reloadVersion++;
-    },
+    onChanged: showChange,
   });
+  const renaming = $derived(edits.edit?.kind === "rename" ? edits.edit : null);
 
   const directoryPath = $derived(browseDirectoryPath(path, hostPlatform));
   const leaf = $derived(browseLeafSegment(path, hostPlatform));
@@ -132,13 +144,16 @@
   const rows = $derived.by(() => {
     const prefix = leaf.toLowerCase();
     const revealHidden = showHidden || leaf.startsWith(".");
-    return entries.filter(
-      (e) =>
-        (e.isDir || !!chooses?.(e)) &&
-        e.name.toLowerCase().startsWith(prefix) &&
-        (revealHidden || !e.name.startsWith(".")),
+    return groupEntries(
+      entries.filter(
+        (e) =>
+          (e.isDir || !!chooses?.(e)) &&
+          e.name.toLowerCase().startsWith(prefix) &&
+          (revealHidden || !e.name.startsWith(".")),
+      ),
     );
   });
+  const listItems = $derived(directoryListItems(rows));
 
   const canGoUp = $derived(
     hasTrailingSeparator(path, hostPlatform) &&
@@ -146,8 +161,9 @@
         resolvedParentDirectory !== null),
   );
   const highlightedRow = $derived(rows[highlightedIndex] ?? null);
-  const rowKey = (row: DirectoryEntry) => row.path;
-  const activeRowKey = $derived(rows[Math.max(highlightedIndex, 0)]?.path ?? null);
+  const activeItemKey = $derived(
+    highlightedIndex > 0 ? (highlightedRow?.path ?? null) : listItems[0] ? directoryItemKey(listItems[0]) : null,
+  );
 
   const exactEntry = $derived(
     leaf ? (rows.find((e) => e.name === leaf) ?? null) : null,
@@ -190,12 +206,11 @@
   });
 
   const shouldAutofocus = $derived(!runtime.shouldSuppressFocus);
-  const rowHeight = 36;
   const activeDescendant = $derived(
     highlightedRow ? `directory-option-${highlightedIndex}` : undefined,
   );
   const recentProjects = $derived(
-    projectsStore.recentProjectsFor(serverId),
+    foldersStore.recentProjectsFor(serverId),
   );
 
   const fileManager = $derived(
@@ -229,7 +244,7 @@
 
     if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
 
-    const recents = projectsStore.loadRecentProjects(serverId);
+    const recents = foldersStore.loadRecentProjects(serverId);
     const browsedHost = hosts.get(serverId);
     void Promise.all([
       browsedHost?.refresh("capabilities").then(() => browsedHost.capabilityRecord ?? null).catch(() => null) ?? null,
@@ -277,9 +292,7 @@
         loadError = result.error;
         loading = false;
         hasListing = true;
-        const landedPath = pendingHighlightPath;
-        pendingHighlightPath = null;
-        highlightedIndex = landedPath ? rows.findIndex((row) => row.path === landedPath) : -1;
+        highlightedIndex = -1;
       })
       .catch(() => {
         if (cancelled) return;
@@ -301,6 +314,7 @@
   }
 
   function navigateTo(next: string) {
+    git?.onSection(null);
     history.visit(browseDirectoryPath(next, hostPlatform));
     showFolder(next);
   }
@@ -316,6 +330,7 @@
   }
 
   function setLeaf(next: string) {
+    if (git?.onPaste(next)) return;
     highlightedIndex = -1;
     if (next === "~") path = ensureDirectoryPath("~", hostPlatform);
     else path = isRootedPath(next, hostPlatform) ? next : `${directoryPath}${next}`;
@@ -339,7 +354,8 @@
   }
 
   async function submit() {
-    if (isLoadingFolder || creating || !resolvedPath) return;
+    await edits.settled();
+    if (renaming || isLoadingFolder || creating || !resolvedPath) return;
     if (savingFile && !nameIsValid) return;
     if (!willCreate) {
       commit(resolvedPath);
@@ -370,9 +386,41 @@
     if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
   }
 
-  function startNewFolder() {
+  async function startNewFolder() {
     contextMenu = null;
-    edits.startCreate(willCreate ? leaf : "");
+    await finishNaming();
+    if (renaming || isLoadingFolder || loadError) return;
+    const error = await edits.createFolder(willCreate ? leaf : "");
+    if (error) toasts.error(error);
+  }
+
+  function showChange(change: DirectoryChange) {
+    if (isLoadingFolder) return;
+    const highlightedPath = highlightedRow?.path;
+    const followsChange = change.kind === "created" || change.entry.path === highlightedPath;
+    const nextPath = followsChange && change.kind !== "removed" ? change.path : highlightedPath;
+    if (change.kind !== "removed" && change.name.startsWith(".")) showHidden = true;
+    path = directoryPath;
+    applyDirectoryChange(entries, change);
+    highlightedIndex = rows.findIndex((row) => row.path === nextPath);
+    if (change.kind === "created" && highlightedRow) edits.startRename(highlightedRow);
+  }
+
+  async function finishNaming() {
+    if (!renaming) return;
+    if (edits.nameProblem || edits.error) edits.cancel();
+    else await edits.commit();
+    await tick();
+    if (!edits.edit && ownerDocument.activeElement === ownerDocument.body) focusFilter();
+  }
+
+  async function commitName() {
+    await edits.commit();
+    if (!edits.edit) focusFilter();
+  }
+
+  function handleMousedownCapture(e: MouseEvent) {
+    if (renaming && e.target instanceof Element && !e.target.closest("[data-directory-name]")) void finishNaming();
   }
 
   function openRowMenu(index: number, event: MouseEvent) {
@@ -420,13 +468,17 @@
   function runFolderShortcut(e: KeyboardEvent): boolean {
     if (eventMatches(e, { code: "BracketLeft", mod: true })) goBack();
     else if (eventMatches(e, { code: "BracketRight", mod: true })) goForward();
-    else if (eventMatches(e, { code: "KeyN", alt: true })) startNewFolder();
+    else if (eventMatches(e, { code: "KeyN", alt: true })) void startNewFolder();
     else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) openMenuFromKeyboard();
     else if (!highlightedRow) return false;
     else if (e.key === "F2") edits.startRename(highlightedRow);
     else if (eventMatches(e, { code: "Backspace", mod: true })) edits.startTrash(highlightedRow);
     else return false;
     return true;
+  }
+
+  function moveHighlight(offset: number) {
+    if (rows.length > 0) highlightedIndex = Math.min(Math.max(highlightedIndex + offset, 0), rows.length - 1);
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -438,9 +490,11 @@
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      (onBack ?? onClose)();
       return;
     }
+
+    if (git?.section) return;
 
     if (runFolderShortcut(e)) {
       e.preventDefault();
@@ -456,15 +510,13 @@
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (rows.length > 0) {
-        highlightedIndex = Math.min(highlightedIndex + 1, rows.length - 1);
-      }
+      moveHighlight(1);
       return;
     }
 
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (rows.length > 0) highlightedIndex = Math.max(highlightedIndex - 1, 0);
+      moveHighlight(-1);
       return;
     }
 
@@ -490,6 +542,7 @@
     class="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain"
     role="presentation"
     onmousedown={handleBackdropMousedown}
+    onmousedowncapture={handleMousedownCapture}
     transition:fade={{ duration: 120 }}
   >
     <div class="pointer-events-none absolute inset-0 modal-backdrop" aria-hidden="true"></div>
@@ -519,33 +572,39 @@
           : []}
         activePath={path}
         onNavigate={navigateTo}
+        gitSection={git?.section}
+        onGitSection={git?.onSection}
       />
 
       <div class="@container/picker flex min-h-0 min-w-0 flex-1 flex-col">
-        <header class="flex h-16 shrink-0 items-center gap-3 pl-4 pr-5">
-          <div class="flex min-w-0 flex-1 items-center gap-3">
-            <span id="directory-picker-title" class="min-w-0 flex-1 truncate text-workspace-chrome font-medium">
-              {title}
+        <header class="flex h-14 shrink-0 items-center gap-3 px-4">
+          <span
+            id="directory-picker-title"
+            class="min-w-0 flex-1 truncate text-[length:calc(var(--text-workspace-chrome)+2px)] font-semibold tracking-[-0.013em]"
+          >
+            {title}
+          </span>
+          {#if hostLabel}
+            <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <DesktopTowerIcon size={14} class="shrink-0" />
+              <span class="truncate">{hostLabel}</span>
             </span>
-            {#if hostLabel}
-              <span class="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground">
-                <DesktopTowerIcon size={14} />
-                {hostLabel}
-              </span>
-            {/if}
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              class="-mr-1.5 text-muted-foreground"
-              onclick={onClose}
-              aria-label="Cancel"
-            >
-              <XIcon size={14} />
-            </Button>
-          </div>
+            <span class="h-4 w-px shrink-0 bg-[var(--hairline-strongest)]" aria-hidden="true"></span>
+          {/if}
+          <button
+            type="button"
+            class="flex size-[26px] shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-muted-foreground shadow-[0_0_0_0.5px_var(--hairline-strongest)] outline-none hover:bg-[var(--wash-2)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--solus-accent) pointer-coarse:size-11"
+            onclick={onClose}
+            aria-label="Close"
+          >
+            <XIcon size={12} />
+          </button>
         </header>
 
-        <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 pb-4 pl-4 pr-5">
+        {#if git?.section}
+          {@render git.content()}
+        {:else}
+        <div class="flex shrink-0 items-center gap-2 px-3">
           <DirectoryPathBar
             {crumbs}
             canGoBack={history.canGoBack}
@@ -556,71 +615,30 @@
             onUp={navigateUp}
             onNavigate={navigateTo}
           />
-
-          <div
-            class="flex h-8 min-w-0 flex-[1_1_11rem] items-center gap-2 rounded-lg bg-[var(--wash-2)] px-2.5
-              transition-[background-color] duration-100 ease-in-out focus-within:bg-[var(--wash-3)]"
-          >
-            {#if willCreate}
-              <FolderPlusIcon size={14} weight="fill" class="shrink-0 text-primary" />
-            {:else}
-              <MagnifyingGlassIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
-            {/if}
-            <Input
-              bind:ref={pathInputEl}
-              value={leaf}
-              type="text"
-              bare
-              class="min-w-0 flex-1 text-[0.8125rem] text-foreground"
-              placeholder="Filter folders"
-              spellcheck={false}
-              autocomplete="off"
-              autocapitalize="off"
-              dictation={false}
-              role="combobox"
-              aria-label="Folder path"
-              aria-autocomplete="list"
-              aria-controls="directory-picker-list"
-              aria-expanded={!isLoadingFolder && !loadError}
-              aria-activedescendant={activeDescendant}
-              oninput={(e) => setLeaf(e.currentTarget.value)}
-            />
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              tabindex={-1}
-              class="-mr-1 size-5 shrink-0 rounded text-muted-foreground {showHidden ? '' : 'opacity-55'}"
-              onmousedown={(e) => e.preventDefault()}
-              onclick={() => {
-                showHidden = !showHidden;
-                // The rows change, so the same index would name another folder.
-                highlightedIndex = -1;
-              }}
-              title={showHidden ? "Hide hidden folders" : "Show hidden folders"}
-              aria-label={showHidden ? "Hide hidden folders" : "Show hidden folders"}
-              aria-pressed={showHidden}
-            >
-              {#if showHidden}<EyeSlashIcon size={14} />{:else}<EyeIcon size={14} />{/if}
-            </Button>
-          </div>
         </div>
 
-        <div class="shrink-0 pl-4 pr-5">
-          <DirectoryEditStrip {edits} onSettled={focusFilter} />
-        </div>
+        <DirectoryFilterBar
+          bind:inputEl={pathInputEl}
+          value={leaf}
+          placeholder={git ? "Filter, or paste a Git URL" : "Filter folders"}
+          {willCreate}
+          {showHidden}
+          canCreateFolder={!isLoadingFolder && !loadError && !!resolvedDirectory}
+          listExpanded={!isLoadingFolder && !loadError}
+          {activeDescendant}
+          onInput={setLeaf}
+          onToggleHidden={() => {
+            showHidden = !showHidden;
+            highlightedIndex = -1;
+          }}
+          onNewFolder={() => void startNewFolder()}
+        />
 
-        <div
-          class="flex h-8 shrink-0 items-center gap-4 pl-4 pr-5 text-xs text-muted-foreground select-none"
-          aria-hidden="true"
-        >
-          <span class="min-w-0 flex-1 truncate">Name</span>
-          <span class="w-36 shrink-0 @max-[18rem]/picker:hidden">Branch</span>
-          <span class="w-28 shrink-0 @max-[26rem]/picker:hidden">Kind</span>
-        </div>
+        <DirectoryEditStrip {edits} onSettled={focusFilter} />
 
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
-          class="virtual-scroll min-h-0 flex-1 overflow-hidden [overscroll-behavior-y:contain]"
+          class="virtual-scroll mt-1.5 min-h-0 flex-1 overflow-hidden [overscroll-behavior-y:contain]"
           class:is-stale={isLoadingFolder && hasListing}
           aria-busy={isLoadingFolder}
           bind:clientHeight={listHeight}
@@ -629,8 +647,6 @@
           aria-label="Folders"
           tabindex={-1}
           onclick={(e) => {
-            // A click on empty space clears the selection, so the footer
-            // action takes the folder being listed again.
             if (e.target instanceof Element && !e.target.closest('[role="option"]')) highlightedIndex = -1;
           }}
           oncontextmenu={(e) => {
@@ -638,23 +654,6 @@
             contextMenu = { x: e.clientX, y: e.clientY, entry: null };
           }}
         >
-          {#snippet row(index: number, style?: string)}
-            {@const item = rows[index]}
-            <DirectoryRow
-              id={`directory-option-${index}`}
-              name={item.name}
-              selected={index === highlightedIndex}
-              isRepo={item.isRepo}
-              branch={item.branch}
-              kind={entryKindLabel(item)}
-              isFile={!item.isDir}
-              {style}
-              onSelect={() => (highlightedIndex = index)}
-              onOpen={() => openRow(item)}
-              onContextMenu={(event) => openRowMenu(index, event)}
-            />
-          {/snippet}
-
           {#if isLoadingFolder && !hasListing}
             <div class="h-full overflow-hidden" aria-live="polite">
               <DirectoryRowsSkeleton />
@@ -698,46 +697,67 @@
             </div>
           {:else if listHeight > 0}
             <VirtualList
-              items={rows}
+              items={listItems}
               height={listHeight}
-              itemSize={() => rowHeight}
-              keyOf={rowKey}
-              activeKey={activeRowKey}
+              itemSize={(index) => directoryItemHeight(listItems[index])}
+              keyOf={directoryItemKey}
+              activeKey={activeItemKey}
               overscan={5}
               showScrollbar
             >
-              {#snippet children(_item, index, style)}
-                {@render row(index, style)}
+              {#snippet children(item, _index, style)}
+                {#if item.kind === "heading"}
+                  <div {style} class="px-3.5 select-none" role="presentation">
+                    <ListGroup label={item.label} count={item.count} collapsible={false}>
+                      {#snippet children()}{/snippet}
+                    </ListGroup>
+                  </div>
+                {:else}
+                  {@const { entry, index } = item}
+                  <div {style} class="px-2" role="presentation">
+                    {#if renaming?.entry.path === entry.path}
+                      <DirectoryNameRow
+                        id={`directory-option-${index}`}
+                        {entry}
+                        name={renaming.name}
+                        problem={edits.error ?? edits.nameProblem}
+                        isBusy={edits.isBusy}
+                        onInput={(name) => edits.setName(name)}
+                        onCommit={() => void commitName()}
+                        onCancel={() => {
+                          edits.cancel();
+                          focusFilter();
+                        }}
+                      />
+                    {:else}
+                      <DirectoryRow
+                        id={`directory-option-${index}`}
+                        name={entry.name}
+                        selected={index === highlightedIndex}
+                        isRepo={entry.isRepo}
+                        isProject={entry.isProject}
+                        branch={entry.branch}
+                        isFile={!entry.isDir}
+                        onSelect={() => (highlightedIndex = index)}
+                        onOpen={() => openRow(entry)}
+                        onContextMenu={(event) => openRowMenu(index, event)}
+                      />
+                    {/if}
+                  </div>
+                {/if}
               {/snippet}
             </VirtualList>
           {/if}
         </div>
 
-        <footer class="flex h-16 min-w-0 shrink-0 items-center gap-2 pl-4 pr-5">
-          <Button
-            variant="ghost"
-            class="-ml-2.5 shrink-0 gap-1.5 text-[0.8125rem] text-muted-foreground"
-            disabled={isLoadingFolder || !resolvedDirectory}
-            onmousedown={(e) => e.preventDefault()}
-            onclick={startNewFolder}
-            title={`New folder (${formatComboText({ alt: true, code: "KeyN" })})`}
-            aria-label="New folder"
-          >
-            <FolderPlusIcon size={14} />
-            <span class="@max-[29rem]/picker:hidden">New folder</span>
-          </Button>
-          {#if !isLoadingFolder && !loadError && rows.length > 0}
-            <span class="shrink-0 text-xs text-muted-foreground @max-[36rem]/picker:hidden">
-              {entryCountLabel(rows.length, !!chooses)}
-            </span>
-          {/if}
+        <footer class="flex h-14 min-w-0 shrink-0 items-center gap-2 border-t border-[var(--hairline)] px-4">
           {#if savingFile}
             <label class="flex min-w-0 flex-1 items-center gap-2">
               <span class="shrink-0 text-xs text-muted-foreground">Name</span>
               <Input
                 bind:value={nameDraft}
                 type="text"
-                class="h-8 min-w-0 flex-1 text-[0.8125rem]"
+                class="h-8 min-w-0 flex-1 text-workspace-chrome"
                 placeholder="File name"
                 spellcheck={false}
                 autocomplete="off"
@@ -757,21 +777,26 @@
               />
             </label>
           {:else}
-            <div class="flex-1"></div>
+            <div class="flex min-w-0 flex-1 items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
+              {#if runtime.hasKeyboardPointer}
+                <span class="flex items-center gap-1.5 @max-[40rem]/picker:hidden">Look inside <Kbd variant="keycap">→</Kbd></span>
+                <span class="flex items-center gap-1.5 @max-[40rem]/picker:hidden">Up <Kbd variant="keycap">←</Kbd></span>
+              {/if}
+            </div>
           {/if}
           {#if fileManagerName}
             <Button
               variant="ghost"
-              class="shrink-0 text-[0.8125rem] text-muted-foreground @max-[32rem]/picker:hidden"
+              class="shrink-0 text-workspace-chrome text-muted-foreground @max-[32rem]/picker:hidden"
               disabled={isLoadingFolder || !resolvedDirectory}
               onclick={() => void openInFileManager()}
             >
               Open in {fileManagerName}
             </Button>
           {/if}
-          <Button variant="ghost" class="shrink-0 text-[0.8125rem]" onclick={onClose}>Cancel</Button>
+          <Button variant="ghost" class="shrink-0 text-workspace-chrome" onclick={onBack ?? onClose}>{onBack ? "Back" : "Cancel"}</Button>
           <Button
-            class="shrink-0 px-3.5 text-[0.8125rem]"
+            class="shrink-0 px-3.5 text-workspace-chrome"
             disabled={isLoadingFolder || creating || !resolvedPath || (savingFile && !nameIsValid)}
             onclick={() => void submit()}
           >
@@ -779,8 +804,12 @@
             {#if !savingFile}
               <span class="inline-block max-w-36 truncate align-bottom">“{targetName}”</span>
             {/if}
+            {#if runtime.hasKeyboardPointer}
+              <span class="font-normal opacity-70" aria-hidden="true">{formatComboText({ mod: true, code: "Enter" })}</span>
+            {/if}
           </Button>
         </footer>
+        {/if}
       </div>
       <ModalResizeHandles modal={resizable} label="Resize folder picker" />
     </div>
@@ -793,14 +822,13 @@
       entry={menu.entry}
       {fileManagerName}
       portalTarget={layer.el}
-      onNewFolder={startNewFolder}
+      onNewFolder={() => void startNewFolder()}
       onRename={(entry) => edits.startRename(entry)}
       onTrash={(entry) => edits.startTrash(entry)}
       onCopyPath={() => void copyPath(menu.entry?.path ?? resolvedDirectory)}
       onOpenInFileManager={() => void openInFileManager(menu.entry?.path)}
       onClose={() => {
         contextMenu = null;
-        // An edit that just opened takes focus itself; anything else returns to the filter.
         if (!edits.edit) focusFilter();
       }}
     />

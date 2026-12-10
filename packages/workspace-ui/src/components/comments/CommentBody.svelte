@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parseCommentText } from './lib/comment-text'
-  import MarkdownImage from '../conversation/MarkdownImage.svelte'
+  import Media from '../media/Media.svelte'
   import MarkdownLink from '../conversation/MarkdownLink.svelte'
   import PersonMention from '../mentions/PersonMention.svelte'
 
@@ -51,7 +51,7 @@
                 >
               {/if}
             {:else if segment.kind === 'image'}
-              <span class="cb__image"><MarkdownImage href={segment.href} text={segment.text} /></span>
+              <span class="cb__image"><Media href={segment.href} text={segment.text} /></span>
             {:else}{segment.text}{/if}
           {/each}
         </p>

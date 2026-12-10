@@ -63,7 +63,7 @@
   import { prLensAdapter, prLensSubject, prLensSubjectKey } from "./lib/pr-lens";
   import { setCodeHostMentions } from "../mentions/lib/code-host-mentions";
   import { githubMediaRepository } from "@solus/contracts/github-media";
-  import { setGithubMediaLocation } from "../github-markdown/lib/github-media.svelte";
+  import { setMarkdownImageContext } from "../conversation/lib/markdown-image";
   import { prMentionAccounts, warmPrMentions } from "./lib/pr-mentions";
   import {
     buildPrChecksFixPrompt,
@@ -258,7 +258,13 @@
         })
       : [],
   );
-  setGithubMediaLocation(() => ({ serverId, repository: reviewDetail ? githubMediaRepository(reviewDetail.baseRepo) : undefined }));
+  setMarkdownImageContext({
+    cwd: () => undefined,
+    serverId: () => serverId,
+    ctx: () => prCtx(),
+    api: () => getApi(),
+    repository: () => (reviewDetail ? githubMediaRepository(reviewDetail.baseRepo) : undefined),
+  });
   setCodeHostMentions({
     accounts: () => mentionAccounts,
     warm: () => {
@@ -295,7 +301,7 @@
   $effect(() => {
     const number = target.number;
     if (!projectScope) return;
-    return untrack(() => pullRequests.checks.wantReview(api, serverId, projectCtx(), number));
+    return untrack(() => pullRequests.projects.want(api, serverId, projectCtx(), [{ kind: "review", number }]));
   });
   let reviewedRevision: string | null = null;
   $effect(() => {
@@ -408,8 +414,8 @@
     reviewDetail
       ? mergeReadiness({
           detail: reviewDetail,
-          checks: pullRequests.checks.summaryFor(serverId, projectCtx(), target.number),
-          checksLoadFailed: pullRequests.checks.loadFailedFor(serverId, projectCtx()),
+          checks: indexedPullRequest.checks,
+          checksLoadFailed: indexedPullRequest.checksLoadFailed,
           unresolvedCount: review.unresolvedCount,
           approvedReviewCount: reviewDetail.reviewers?.filter((reviewer) => reviewer.state === "APPROVED").length,
           openedTime: formatTimeAgoFromTimestamp(new Date(reviewDetail.createdAt).getTime()),
@@ -431,7 +437,7 @@
       );
     else if (action.kind === "fix-checks")
       await openFixChecks(
-        orderedChecks(pullRequests.checks.summaryFor(serverId, prCtx(), target.number)).filter(isFailing),
+        orderedChecks(indexedPullRequest.checks).filter(isFailing),
       );
   }
 
@@ -694,6 +700,7 @@
   function onWindowKeydown(e: KeyboardEvent) {
     if (headless || e.defaultPrevented || showSubmit) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.querySelector("dialog:modal")) return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (el && (el.isContentEditable || el.closest("input, textarea"))) return;
     const key = e.key.toLowerCase();

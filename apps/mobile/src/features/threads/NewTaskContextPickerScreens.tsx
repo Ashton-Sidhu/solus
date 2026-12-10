@@ -223,7 +223,7 @@ function PickerSurface(props: { readonly children: ReactNode }) {
   );
 }
 
-type DraftEnvironmentParams = { draftId: string; environmentId: string; source?: DraftAttachmentSource; codebaseId?: string | null };
+type DraftEnvironmentParams = { draftId: string; environmentId: string; source?: DraftAttachmentSource; solusProjectId?: string | null };
 
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
@@ -361,17 +361,17 @@ function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentPa
                       return;
                     }
                     const stamp = getComposerDraftSnapshot(draftId).project;
-                    const codebaseId = route.params.codebaseId === undefined
-                      ? stamp?.codebaseId
-                      : route.params.codebaseId;
+                    const solusProjectId = route.params.solusProjectId === undefined
+                      ? stamp?.solusProjectId
+                      : route.params.solusProjectId;
                     const targetHostId = environment.environmentId;
-                    const path = stamp && draftPathOnHost(stamp.projectId, environmentId, targetHostId, codebaseId);
+                    const path = stamp && draftPathOnHost(stamp.projectId, environmentId, targetHostId, solusProjectId);
                     if (path) {
                       const projectId = ProjectId.make(path);
                       const target = {
                         environmentId: targetHostId,
                         projectId,
-                        ...(codebaseId !== undefined && { codebaseId }),
+                        ...(solusProjectId !== undefined && { solusProjectId }),
                       };
                       try {
                         const threadId =

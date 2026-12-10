@@ -84,7 +84,7 @@
   label="Session events"
   description={noChannelOn
     ? "All channels are off. Session events do not notify you."
-    : "Sound plays for all events. Toasts and alerts: approvals, questions, failures, finished turns."}
+    : "Toasts and alerts show only for approvals, questions, failures, and finished turns."}
   visible={sessionEventRows.length > 0}
 >
   {#each sessionEventRows as row (row.id)}

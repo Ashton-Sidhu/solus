@@ -14,6 +14,18 @@ export const LOCAL_DEVICE_LABEL = 'This Mac'
 
 export const INTERNAL_HANDLER_CTX: HandlerCtx = { clientId: 'internal', principal: HOST_ACTOR.principal, actor: HOST_ACTOR }
 
+export function logClientRequest(method: RpcMethod, args: RpcInvocationArgs, clientId: string): void {
+  if (!isDebugEnabled() || method === 'activityLease') return
+  if (method === 'solusApiRequest') {
+    const request = args[0] as Partial<SolusApiRequest> | undefined
+    log.debug('rpc_method_invoked', { method, clientId, apiMethod: request?.method, apiRoute: request?.path?.split('?')[0] })
+  } else if (['vaultKeySave', 'atlassianConnectApiToken', 'browserAnswerBasicAuth', 'browserAttachCapture', 'hostsPair', 'hostsAddOverSsh', 'hostsUnlockForwarded', 'transcribeAudio', 'voiceStreamFeed', 'integrationUpdate', 'integrationConnectSubmit', 'mcpAppCallTool', 'appCall', 'appSecretSet', 'vaultItemSave', 'vaultItemReveal', 'vaultOnePasswordConnect', 'vaultImport', 'writeReviewState', 'authRenew', 'accountPresent'].includes(method)) {
+    log.debug('rpc_method_invoked', { method, clientId })
+  } else {
+    log.debug('rpc_method_invoked', { method, clientId, args })
+  }
+}
+
 export class SolusServer {
   private updateTrial = false
 
@@ -53,16 +65,6 @@ export class SolusServer {
     if (ctx.principal.kind !== 'system') assertPlaneServed(method, this.roles)
     if (!this.decidedInQuery.has(method)) await assertRpcAccess(method, ctx.principal, args, this.resources)
     if (this.updateTrial && method !== 'hostUpdateStatus') throw new Error('Solus is verifying an update. Try again after it restarts.')
-    if (isDebugEnabled() && method !== 'activityLease') {
-      if (method === 'solusApiRequest') {
-        const request = args[0] as Partial<SolusApiRequest> | undefined
-        log.debug('rpc_method_invoked', { method, clientId: ctx.clientId, apiMethod: request?.method, apiRoute: request?.path?.split('?')[0] })
-      } else if (['vaultKeySave', 'atlassianConnectApiToken', 'browserAnswerBasicAuth', 'browserAttachCapture', 'hostsPair', 'hostsAddOverSsh', 'hostsUnlockForwarded', 'transcribeAudio', 'voiceStreamFeed', 'integrationUpdate', 'integrationConnectSubmit', 'mcpAppCallTool', 'appCall', 'appSecretSet', 'vaultItemSave', 'vaultItemReveal', 'vaultOnePasswordConnect', 'vaultImport', 'writeReviewState', 'authRenew', 'accountPresent'].includes(method)) {
-        log.debug('rpc_method_invoked', { method, clientId: ctx.clientId })
-      } else {
-        log.debug('rpc_method_invoked', { method, clientId: ctx.clientId, args })
-      }
-    }
     const handler = this.handlers.get(method)
     if (!handler) throw new Error(`SolusServer: no handler for "${method}"`)
     const run = () => withActorScope(ctx.actor, () => handler(args, ctx))

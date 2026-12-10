@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ProjectTeam } from "@solus/contracts/shared-projects";
-  import type { ShareChoice } from "../../contexts/project-list";
+  import type { ShareChoice } from "../../contexts/projects/project-drafts";
 
   interface Props {
     choice: ShareChoice;

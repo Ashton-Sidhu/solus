@@ -108,7 +108,7 @@
     <SettingsSection label="Devices">
       <SettingsRow
         label="Device hub"
-        description="Show iOS Simulators and Android Emulators beside conversations, on this host or on a device host."
+        description="Show iOS Simulators and Android Emulators beside conversations."
       >
         {#snippet control()}
           <DeviceToolVersions kind="hub" tools={localHost?.tools} error={localHost?.toolInspectionError} action={hubAction} />
@@ -143,7 +143,7 @@
       {/if}
       <SettingsRow
         label="Agent access"
-        description="Let agents start and control simulators and emulators while the device hub is on. Leave this off to keep devices for manual previews only."
+        description="Let agents start and control devices while the device hub is on."
       >
         {#snippet control()}
           <DeviceToolVersions kind="agent" tools={localHost?.tools} error={localHost?.toolInspectionError} action={agentAction} />
@@ -152,7 +152,7 @@
       </SettingsRow>
       <SettingsRow
         label="Show devices agents open"
-        description="Show a device that an agent opens beside the conversation of that agent."
+        description="Show a device beside the conversation when its agent opens it."
       >
         {#snippet control()}
           <Switch bind:checked={() => settings.autoShowAgentDevices, (autoShowAgentDevices) => configure({ autoShowAgentDevices })} disabled={busy} aria-label="Show devices agents open" />
@@ -164,7 +164,7 @@
 
     <SettingsSection
       label="Device hosts"
-      description="Add a Mac or Linux machine with simulator or emulator runtimes. This host connects to it with SSH keys and sets up the device tools there."
+      description="Mac or Linux machines with simulators or emulators. This host sets them up over SSH."
     >
       {#snippet action()}
         <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" disabled={busy || editing} onclick={() => (editing = true)}><Plus class="size-3.5" /> Add host</Button>

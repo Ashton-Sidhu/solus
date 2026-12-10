@@ -26,7 +26,7 @@
   import { copyText, toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import PrActionConfirm from "./PrActionConfirm.svelte";
+  import ActionConfirm from "../ui/ActionConfirm.svelte";
   import { prMenuHostActions } from "./lib/merge-readiness";
 
   let {
@@ -371,7 +371,7 @@
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 
-<PrActionConfirm
+<ActionConfirm
   bind:open={confirmOpen}
   title="Revert these changes?"
   description="This opens a new pull request that reverses the changes merged by #{detail?.number ?? ''}."

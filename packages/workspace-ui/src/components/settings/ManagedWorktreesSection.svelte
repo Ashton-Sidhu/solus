@@ -40,7 +40,9 @@
 
   const workspace = getWorkspaceContext();
   const store = $derived(managedWorktreesForHost(serverId));
-  const hostSettings = $derived(hostSettingsStore.states.get(serverId));
+  const isCleanupEnabled = $derived(hostSettingsStore.configFor(serverId)?.worktreeCleanupEnabled);
+  const isCleanupUnavailable = $derived(hostSettingsStore.isWorktreeCleanupUnavailable(serverId));
+  const cleanupError = $derived(hostSettingsStore.errorFor(serverId, "worktreeCleanupEnabled"));
   const mayAdminister = $derived(hosts.get(serverId).me.may("host.admin"));
   let groupFilter = $state("all");
   let statusFilter = $state<WorktreeStatusFilter>("all");
@@ -142,25 +144,25 @@
     </Button>
   {/snippet}
 
-  {#if hostSettings?.worktreeCleanupEnabled !== undefined}
+  {#if isCleanupEnabled !== undefined}
     <div class="-mx-4">
       <SettingsRow
         label="Automatic worktree cleanup"
-        description={hostSettings.worktreeCleanupUnavailable
+        description={isCleanupUnavailable
           ? "Available on personal hosts that are not shared."
           : "Remove clean, merged or unchanged worktrees. Keep their branches."}
-        bodyVisible={!!hostSettings.error}
+        bodyVisible={!!cleanupError}
       >
         {#snippet control()}
           <Switch
-            checked={hostSettings.worktreeCleanupEnabled}
-            disabled={!mayAdminister || hostSettings.saving || hostSettings.worktreeCleanupUnavailable}
-            onCheckedChange={(enabled) => void hostSettingsStore.setWorktreeCleanupEnabled(serverId, enabled)}
+            checked={isCleanupEnabled}
+            disabled={!mayAdminister || hostSettingsStore.isSaving(serverId, "worktreeCleanupEnabled") || isCleanupUnavailable}
+            onCheckedChange={(enabled) => void hostSettingsStore.update(serverId, { worktreeCleanupEnabled: enabled })}
             aria-label="Automatic worktree cleanup"
           />
         {/snippet}
         {#snippet body()}
-          <p class="text-xs text-destructive" role="alert">{hostSettings.error}</p>
+          <p class="text-xs text-destructive" role="alert">{cleanupError}</p>
         {/snippet}
       </SettingsRow>
     </div>

@@ -170,7 +170,7 @@
     onLink={() => openDialog({ kind: "link" })}
     onImport={() => openDialog({ kind: "import", source: "1password" })}
   />
-  <SettingsSection label="Items" description="Agents ask for an item by name, and you choose on the card. An item with “Always allow agents” on needs no card." action={itemActions} plain>
+  <SettingsSection label="Items" description="Agents ask before they use an item, unless “Always allow agents” is on." action={itemActions} plain>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="flex flex-col gap-3 {selection.active ? 'pb-16' : ''}" onkeydown={onListKeydown}>
         <label class="{FILTER_SEARCH_FIELD} flex-none">

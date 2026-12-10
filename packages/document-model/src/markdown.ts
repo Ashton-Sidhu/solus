@@ -1,6 +1,7 @@
 import { Marked, Tokenizer } from 'marked'
 import { MarkdownManager } from '@tiptap/markdown'
 import type { JSONContent } from '@tiptap/core'
+import { imageLineToken, inlineHtmlImageToken } from './image'
 import { documentExtensions } from './schema'
 
 type TiptapMarked = NonNullable<NonNullable<ConstructorParameters<typeof MarkdownManager>[0]>['marked']>
@@ -40,6 +41,33 @@ export function createMarkdownParser(): TiptapMarked {
         const match = /^<br\s*\/?>/i.exec(src)
         if (!match) return
         return { type: 'br', raw: match[0] }
+      },
+    }, {
+      name: 'inlineImage',
+      level: 'inline',
+      start: (src) => src.search(/!\[|\[(?:!\[|<img\s)/i),
+      tokenizer(src) {
+        const { options: { tokenizer }, tokens } = this.lexer
+        if (!tokenizer || !/^(?:!\[|\[(?:!\[|<img\s))/i.test(src)) return
+        const token = Tokenizer.prototype.link.call(tokenizer, src) ?? Tokenizer.prototype.reflink.call(tokenizer, src, tokens.links)
+        if (token?.type === 'image') return { ...token, type: 'inlineImage' }
+        if (token?.type !== 'link' || token.tokens?.length !== 1 || token.tokens[0].type !== 'inlineImage') return
+        return { ...token.tokens[0], raw: token.raw, linkHref: token.href, linkTitle: token.title ?? null }
+      },
+    }, {
+      name: 'inlineHtmlImage',
+      level: 'inline',
+      start: (src) => src.search(/<(?:img|a)\s/i),
+      tokenizer: inlineHtmlImageToken,
+    }, {
+      name: 'imageLine',
+      level: 'block',
+      start: (src) => src.search(/(?<=\n)(?:!\[|<img\s)/i),
+      tokenizer(src, tokens) {
+        const image = imageLineToken(src)
+        const startsListItem = tokens.length === 0 && !this.lexer.state.top
+        if (!image || !startsListItem) return image
+        return { type: 'paragraph', raw: image.raw, text: image.raw, tokens: [{ ...image, type: 'inlineImage' }] }
       },
     }],
     tokenizer: {

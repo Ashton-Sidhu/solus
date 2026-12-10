@@ -47,7 +47,13 @@ export interface BrowserGuestEvents {
   fileChooser(open: BrowserFileChooser | null): void
   selectMenuInvalidated(): void
   popup(popup: BrowserPopup): void
+  linkOpened(link: BrowserOpenedLink): void
   downloaded(file: { fileName: string; path: string }): Promise<void>
+}
+
+export interface BrowserOpenedLink {
+  url: string
+  isBackground: boolean
 }
 
 export interface BrowserPopup {

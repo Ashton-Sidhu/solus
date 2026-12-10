@@ -149,6 +149,22 @@ export class SessionShelf {
   }
 }
 
+export async function writeReportedSessionState(home: { sessionId: string; organizationId: string; personKey: string }, state: SessionState | null, view: SessionView | null): Promise<void> {
+  const { sessionId, organizationId, personKey } = home
+  const shown = view ?? EMPTY_SESSION_VIEW
+  await getDatabase().run(sql`
+    UPDATE ${session} SET settled_at = ${state?.settledAt ?? null}, settled_by = ${state?.settledBy ?? null}, auto_settle_disabled_at = ${state?.autoSettleDisabledAt ?? null}
+    WHERE session_id = ${sessionId} AND organization_id = ${organizationId}
+  `)
+  await getDatabase().run(sql`
+    INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, settled_at, archived_at, snoozed_until, snooze_note, viewed_at, pin_order_key, active_order_key)
+    VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${shown.settledAt}, ${shown.archivedAt}, ${shown.snoozedUntil}, ${shown.snoozeNote}, ${shown.viewedAt ?? null}, ${shown.pinOrderKey ?? null}, ${shown.activeOrderKey ?? null})
+    ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET
+      settled_at = excluded.settled_at, archived_at = excluded.archived_at, snoozed_until = excluded.snoozed_until, snooze_note = excluded.snooze_note,
+      viewed_at = excluded.viewed_at, pin_order_key = excluded.pin_order_key, active_order_key = excluded.active_order_key
+  `)
+}
+
 function personRow(sessionId: string, personKey: string): SQL {
   return sql`resource_kind = 'session' AND resource_id = ${sessionId} AND created_by = ${personKey}`
 }

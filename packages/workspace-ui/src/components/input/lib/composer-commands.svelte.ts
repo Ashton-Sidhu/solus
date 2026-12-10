@@ -32,7 +32,7 @@ import { uuid } from '@solus/contracts/uuid';
 import { attachmentUploads, uploadFileObjects } from './attachment-uploads.svelte';
 import type { AttachedIntegrationResource, IntegrationResource, IntegrationResourceTemplate } from '@solus/contracts/integration-types';
 import type { ArgumentField, ArgumentValue } from '@solus/client-core/integration-prompts';
-import { codebaseOf, runHost, runDirectoryName } from '../../../contexts/workspace/run-location';
+import { projectIdOf, runHost, runDirectoryName } from '../../../contexts/workspace/run-location';
 import { suggestionsStore } from '../../../contexts/sharing/suggestions.store.svelte';
 import { connectRequestStore } from '../../../contexts/connections/connect-request.store.svelte';
 import type { McpPromptComposer } from './mcp-prompt-composer.svelte';
@@ -135,7 +135,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   let mcpPrompts = $state<McpPromptComposer | null>(null);
   void import('./mcp-prompt-composer.svelte').then(({ useMcpPromptComposer }) => mcpPrompts = useMcpPromptComposer({
     serverId: () => runHost(getOptions().run),
-    codebaseId: () => codebaseOf(getOptions().run),
+    projectId: () => projectIdOf(getOptions().run),
     projectPath: () => getOptions().composerCwd || undefined,
     sessionId: () => getOptions().sessionId,
     draftId: () => getOptions().draftId,

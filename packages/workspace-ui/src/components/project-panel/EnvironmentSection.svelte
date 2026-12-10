@@ -10,7 +10,7 @@
   } from "@lucide/svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
-    codebasesStore,
+    projectsStore,
     getSessionEnvironmentStore,
     getPullRequestsContext,
     getWorkspaceContext,
@@ -29,10 +29,10 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import MenuRow, { type ActionRowIcon } from "./MenuRow.svelte";
   import UsageMeters from "./UsageMeters.svelte";
-  import { isTaskFolderPath } from "@solus/contracts/codebases";
+  import { isTaskFolderPath } from "@solus/contracts/projects";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { checkoutPlace, codebaseOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, projectIdOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
   import { projectRow } from "./lib/project-row";
   import {
     ENVIRONMENT_VIEWS,
@@ -85,12 +85,12 @@
   const runServer = $derived(host ?? serversStore.hostFor(detailServerId));
   const runHostLabel = $derived(runServer?.label);
 
-  const codebaseId = $derived(codebaseOf(sectionRun));
-  const codebase = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
-  const project = $derived(
+  const projectId = $derived(projectIdOf(sectionRun));
+  const project = $derived(projectId ? projectsStore.projectOf(projectId) : undefined);
+  const projectInfo = $derived(
     projectRow({
-      projectName: projectDirLabel(projectRoot),
-      codebaseName: codebase?.name ?? null,
+      folderName: projectDirLabel(projectRoot),
+      projectName: project?.name ?? null,
       hostLabel: runHostLabel,
       isLocalHost: !!runServer?.local,
     }),
@@ -155,22 +155,22 @@
   {#if !inChat && projectShown && projectRoot}
     {@const hasNoFolder = !mayReadFiles}
     {#snippet projectFavicon()}
-      <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {codebaseId} class="size-4" />
+      <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {projectId} class="size-4" />
     {/snippet}
     <div class="split-row">
       <MenuRow
         split
         item={{
           key: "project",
-          label: project.label,
+          label: projectInfo.label,
           icon: FolderIcon,
-          badge: project.badge,
+          badge: projectInfo.badge,
           badgeIcon: runServer?.local ? LaptopIcon : undefined,
           hint: comboHint("global.toggle-files"),
           phase: folderWork.size > 0 ? "loading" : "idle",
           // A new chat has no folder until its first prompt, so no files yet.
           disabled: hasNoFolder || !onOpenFiles,
-          tooltip: project.tooltip,
+          tooltip: projectInfo.tooltip,
         }}
         iconSnippet={projectFavicon}
         onActivate={() => onOpenFiles?.()}
@@ -191,6 +191,7 @@
           }
           openInAnchor = event.currentTarget;
           openInMenuOpen = true;
+          if (projectId) void projectsStore.refreshMembers(projectId);
         }}
       >
         <CaretDownIcon size={11} />
@@ -256,9 +257,9 @@
       </button>
     </div>
     {/if}
-    {#if !inChat && mcpShown && active && (codebaseId || runProjectRoot(sectionRun))}
+    {#if !inChat && mcpShown && active && (projectId || runProjectRoot(sectionRun))}
       {#await import("./EnvironmentMcpRow.svelte") then { default: EnvironmentMcpRow }}
-        <EnvironmentMcpRow serverId={detailServerId} place={codebaseId ? { codebaseId } : { projectPath: runProjectRoot(sectionRun)! }} />
+        <EnvironmentMcpRow serverId={detailServerId} place={projectId ? { projectId } : { projectPath: runProjectRoot(sectionRun)! }} />
       {/await}
     {/if}
   </div>

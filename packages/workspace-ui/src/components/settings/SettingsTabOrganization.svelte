@@ -72,7 +72,7 @@
     <p class="text-workspace-chrome text-muted-foreground" role="status">Sign in to Solus to see your organizations.</p>
   {:else if organizations.length === 0}
     <SettingsSection {...settingsDefinitions["organization.section-organization"]}>
-      <SettingsRow label="No organization" description="You are not a member of an organization. Create one, or accept an invitation, on Solus Cloud.">
+      <SettingsRow label="No organization" description="Create one or accept an invitation on Solus Cloud.">
         {#snippet control()}
           <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void localApi.openExternal(consolePageUrl(account.consoleUrl, "organizations"))}>Open Solus Cloud</Button>
         {/snippet}
@@ -81,10 +81,10 @@
   {:else}
     <SettingsSection
       {...settingsDefinitions["organization.section-organization"]}
-      description={ready ? (isOwner ? "You are an owner. You can change these settings." : "You are a member. Only an owner can change these settings.") : undefined}
+      description={ready ? (isOwner ? "You are an owner." : "Only an owner can change these settings.") : undefined}
     >
       {#if organizations.length > 1}
-        <SettingsRow label="Organization" description="The organization these settings are for. It does not change the organization of this window.">
+        <SettingsRow label="Organization" description="Does not change the organization of this window.">
           {#snippet control()}
             <SettingsSelect
               options={organizations.map((entry) => ({ value: entry.organizationId, label: entry.name }))}
@@ -183,7 +183,7 @@
         </SettingsRow>
         <SettingsRow
           label="Insights"
-          description="The organization's turns that you can see. Owners and admins see every turn; members see their own, and their teams' when the organization allows it."
+          description="Owners and admins see every turn. Members see their own, and their teams' if allowed."
         >
           {#snippet control()}
             <SettingsSelect

@@ -234,7 +234,8 @@
           class="relative -mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] transition-opacity duration-150 {rowReorder?.sourceKey !== item.session.key ? item.section === 'completed' ? 'opacity-80' : '' : rowReorder.isPlacing ? '*:opacity-0 before:pointer-events-none before:absolute before:inset-x-2 before:inset-y-0 before:rounded-lg before:bg-[color-mix(in_oklch,var(--foreground)_2.5%,transparent)] before:shadow-[inset_0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),inset_0_1px_3px_color-mix(in_oklch,var(--foreground)_6%,transparent)] before:animate-in before:fade-in before:duration-150 motion-reduce:before:animate-none' : 'opacity-40'}"
           style:contain-intrinsic-size={item.folderKey === undefined && (item.section === 'sessions' ||
           item.section === 'shared' ||
-          item.section === 'working')
+          item.section === 'working' ||
+          item.section === 'cloud')
             ? `auto ${rowHeightHint}px`
             : 'auto 36px'}
         >
@@ -254,9 +255,9 @@
       <SidebarListSkeleton />
     {/if}
     {#if list.shelves.length > 0}
-      <div class="mt-auto flex shrink-0 flex-col gap-2 pt-2" in:fade={{ duration: shelfFadeMs }}>
+      <div class="flex shrink-0 flex-col gap-2 pt-2 {list.hasLiveRows ? 'mt-auto' : ''}" in:fade={{ duration: shelfFadeMs }}>
         {#each list.shelves as { header, rows: shelfRows } (header.key)}
-          <div data-sidebar-shelf={header.section} in:fade={{ duration: shelfFadeMs }} class="flex max-h-[max(33cqh,4.5rem)] shrink-0 flex-col gap-[0.1875rem]">
+          <div data-sidebar-shelf={header.section} in:fade={{ duration: shelfFadeMs }} class="flex shrink-0 flex-col gap-[0.1875rem] {header.section === 'cloud' && !list.hasLiveRows ? '' : 'max-h-[max(33cqh,4.5rem)]'}">
             <SidebarSectionHeader
               section={header.section}
               count={header.count}

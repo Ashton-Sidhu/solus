@@ -4,7 +4,7 @@ import { activitySchema } from '../activity'
 import { hubNotificationSchema } from '../notification-hub'
 import { resourceRoleSchema, shareSummarySchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
-import { sessionAttachedFolderSchema } from '../codebases'
+import { sessionAttachedFolderSchema } from '../projects'
 import { agentIdSchema } from '../types'
 
 const datetime = z.iso.datetime({ offset: true })

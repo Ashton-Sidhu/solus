@@ -9,6 +9,7 @@
   import { attentionLabel } from "../../lib/sessionUtils";
   import { shouldActivateRenameableRow } from "../../lib/rename-input";
   import { liveActivityClock } from "../../lib/shared-clock";
+  import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import SidebarProviderStack from "./SidebarProviderStack.svelte";
   import { sidebarProviderLabel } from "./lib/sidebar-provider";
@@ -211,7 +212,8 @@
     : tooltipSession?.earlierProviders);
   const showsProvider = $derived(!isPinned && !!providerMark(rowProvider) && isSidebarRowItemShown(layout, "provider"));
 
-  const showsHost = $derived(!isGuest && !task.share && !isShelved && !isPinned && sessions.length <= 1 && !!(task.sessionId || tooltipSession));
+  const isCloudCopyOnly = $derived(!!task.isCloudCopy && !hosts.hasExecution(task.serverId));
+  const showsHost = $derived(!isCloudCopyOnly && !isGuest && !task.share && !isShelved && !isPinned && sessions.length <= 1 && !!(task.sessionId || tooltipSession));
   const lastRunServerId = $derived(task.sessionId ? sessionListStore.newestHostFor(task.sessionId, task.serverId) : null);
   const isCurrentSession = $derived(
     onPath &&
@@ -476,7 +478,7 @@
   {:else if cell.token.id === "projectIcon"}
     <ProjectFavicon
       projectKey={task.groupKey}
-      codebaseId={task.codebaseId}
+      projectId={task.projectId}
       class="size-4 shrink-0 opacity-70 pointer-fine:[&_.lucide-icon]:size-[82%]"
     />
   {:else if cell.token.id === "projectName"}
@@ -625,7 +627,7 @@
         >
           <ProjectFavicon
             projectKey={task.groupKey}
-            codebaseId={task.codebaseId}
+            projectId={task.projectId}
             class="size-4 pointer-fine:[&_.lucide-icon]:size-[82%]"
           />
         </span>
@@ -674,12 +676,13 @@
       title={task.title}
       projectKey={task.projectKey}
       groupKey={task.groupKey}
-      codebaseId={task.codebaseId}
+      projectId={task.projectId}
       projectLabel={task.projectLabel}
       taskTitle={task.linkedTask?.title}
       taskOthers={task.linkedTask?.others}
       {branchName}
       serverId={lastRunServerId ?? tooltipSession?.serverId ?? task.serverId}
+      isCloudCopy={isCloudCopyOnly}
       {isGuest}
       {provider}
       modelId={tooltipSession?.modelId}

@@ -3,7 +3,7 @@ import type { DraftRow } from './draft-list'
 import type { SidebarSession } from './sidebar-rows'
 import type { SidebarFolder } from './sidebar-project-folders'
 
-export type SidebarSection = 'sessions' | 'shared' | 'pinned' | 'working' | 'snoozed' | 'completed'
+export type SidebarSection = 'sessions' | 'shared' | 'pinned' | 'working' | 'cloud' | 'snoozed' | 'completed'
 export type SidebarShelf = Exclude<SidebarSection, 'sessions' | 'pinned'>
 
 export type SidebarListItem =
@@ -30,7 +30,8 @@ export function groupSidebarListItems(items: readonly SidebarListItem[]) {
       rows.push(item)
     }
   }
-  return { mainRows, shelves }
+  const hasLiveRows = mainRows.some((row) => row.kind !== 'draft' && row.kind !== 'drafts-divider')
+  return { mainRows, shelves, hasLiveRows }
 }
 
 export interface PinnedEntry {
@@ -44,17 +45,19 @@ export interface SidebarListInput {
   shared: readonly SidebarSession[]
   pinned: readonly PinnedEntry[]
   working: readonly SidebarSession[]
+  cloud: readonly SidebarSession[]
   snoozed: readonly SidebarSession[]
   completed: readonly SidebarSession[]
   isSharedOpen: boolean
   isWorkingOpen: boolean
+  isCloudOpen: boolean
   isSnoozedOpen: boolean
   isCompletedOpen: boolean
   shelfRevealRowId: string | null
 }
 
 export function sessionItem(task: SidebarSession, section: SidebarSection): Extract<SidebarListItem, { kind: 'session' }> {
-  const isCard = section === 'sessions' || section === 'shared' || section === 'working'
+  const isCard = section === 'sessions' || section === 'shared' || section === 'working' || section === 'cloud'
   const variant = isCard ? 'card' : 'slim'
   return { kind: 'session', key: `${task.key}:${variant}`, section, session: task }
 }
@@ -112,6 +115,7 @@ export function buildSidebarListItems(input: SidebarListInput): SidebarListItem[
     ...input.sessions.map((task) => sessionItem(task, 'sessions')),
     ...sectionItems('shared', input.shared, input.isSharedOpen, input.shelfRevealRowId),
     ...sectionItems('working', input.working, input.isWorkingOpen, input.shelfRevealRowId),
+    ...sectionItems('cloud', input.cloud, input.isCloudOpen, input.shelfRevealRowId),
     ...sectionItems('snoozed', input.snoozed, input.isSnoozedOpen, input.shelfRevealRowId),
     ...sectionItems('completed', input.completed, input.isCompletedOpen, input.shelfRevealRowId),
   ]

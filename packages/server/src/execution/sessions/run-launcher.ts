@@ -6,7 +6,7 @@ export type { PendingStart } from './run-lifecycle'
 import { existsSync, realpathSync } from 'node:fs'
 import { readCheckout } from '../../git/git-helpers'
 import { basename } from 'node:path'
-import { isTaskFolderPath, type Codebase, type TaskFolder } from '@solus/contracts/codebases'
+import { isTaskFolderPath, type Project, type TaskFolder } from '@solus/contracts/projects'
 import { splitPromptFiles } from '@solus/contracts/injected-context'
 import { forkedFrom } from './thread-activity'
 import { readResponseForkPage } from './response-fork'
@@ -42,15 +42,15 @@ import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
 import { withActorScope } from '../seats/acting-identity'
-import { AGENT_SETUP_STEP, CODEBASE_COPY_STEP_LABEL, PROJECT_SETUP_SCRIPT_STEP, SESSION_SYNC_SETUP_STEP, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
+import { AGENT_SETUP_STEP, PROJECT_COPY_STEP_LABEL, PROJECT_SETUP_SCRIPT_STEP, SESSION_SYNC_SETUP_STEP, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
 import { GithubConnectionRequiredError } from '../../providers/github/connection-required'
 import { getDefaultBranch, recreateMissingWorktree } from '../../git/worktree-manager'
 import { accountConnectionsUrl } from '../../connection-credentials/account-reads'
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { progressPercent, progressThrottle, type DispatchCheckoutPathOf, type PrepareDispatchCheckout } from './dispatch-repository'
-import { DispatchCodebaseCopy } from './dispatch-codebase'
-import { codebasesFor } from '../../data/codebases/codebases'
-import { projectSetupOf } from '../../data/codebases/project-setup'
+import { DispatchProjectCopy } from './dispatch-project'
+import { projectsFor } from '../../data/projects/projects'
+import { projectSetupOf } from '../../data/projects/project-setup'
 import { projectSetupScriptOf, runProjectSetupScript } from '../projects/project-setup-script'
 import { SPAN_SERVICES } from '../../data/insights/registries'
 import { isPullRequestMergeWake } from './session-wake'
@@ -76,7 +76,7 @@ interface TaskFolderSetup extends Pick<CreateSessionTaskFolder, 'actor' | 'namin
   note: (line: string) => void
 }
 
-interface WorktreeSetup extends TaskFolderSetup, Pick<TaskFolderTurn, 'codebaseId' | 'projectFolder' | 'repositories'> {}
+interface WorktreeSetup extends TaskFolderSetup, Pick<TaskFolderTurn, 'projectId' | 'projectFolder' | 'repositories'> {}
 
 interface MadeWorktree {
   taskFolder: TaskFolder | null
@@ -279,11 +279,11 @@ export class RunLauncher {
     void handle.runPromise.then(settle, settle)
   }
 
-  private async copyCodebaseMembers(
+  private async copyMemberFolders(
     sessionId: string,
     turn: Turn,
-    copy: DispatchCodebaseCopy,
-    options: Omit<Parameters<DispatchCodebaseCopy['copyMembers']>[0], 'prepare' | 'signal' | 'onChange'> & { onStep: (update: SetupStepUpdate) => void },
+    copy: DispatchProjectCopy,
+    options: Omit<Parameters<DispatchProjectCopy['copyMembers']>[0], 'prepare' | 'signal' | 'onChange'> & { onStep: (update: SetupStepUpdate) => void },
   ): Promise<void> {
     const prepare = this.prepareDispatchCheckout
     if (!prepare) throw new Error('This host cannot copy a repository.')
@@ -337,7 +337,7 @@ export class RunLauncher {
 
   private async makeWorktree(sessionId: string, setup: WorktreeSetup): Promise<MadeWorktree> {
     const { projectFolder, baseBranch } = setup
-    const plan = await this.rt.taskFolders.plan(sessionId, { codebaseId: setup.codebaseId, projectFolder, repositories: setup.repositories, actor: setup.actor })
+    const plan = await this.rt.taskFolders.plan(sessionId, { projectId: setup.projectId, projectFolder, repositories: setup.repositories, actor: setup.actor })
     if (plan) {
       const { taskFolder, checkout } = await this.makeTaskFolder(sessionId, plan, setup)
       return { taskFolder, gitContext: checkout && this.rt.checkouts.attach(taskFolder.primaryPath, checkout) }
@@ -363,9 +363,9 @@ export class RunLauncher {
     return { taskFolder: null, gitContext }
   }
 
-  private async sessionCodebase(sessionId: string, actor: Actor): Promise<Codebase | null> {
-    const codebaseId = await this.rt.sessionFolders.codebaseIdOf(sessionId)
-    return codebaseId ? codebasesFor(actor).get(codebaseId).catch(() => null) : null
+  private async sessionProject(sessionId: string, actor: Actor): Promise<Project | null> {
+    const projectId = await this.rt.sessionFolders.projectIdOf(sessionId)
+    return projectId ? projectsFor(actor).get(projectId).catch(() => null) : null
   }
 
   private announceMadeWorktree(sessionId: string, made: MadeWorktree, projectFolder: string, prompt: string, actor: Actor | undefined, preferences: SessionRunInput['executionPreferences']): void {
@@ -472,10 +472,10 @@ export class RunLauncher {
         gitContext: checkout ?? null,
         worktreeBaseBranch: null,
         worktreeRepositories: null,
-        ...(workspaceHandoff && { agentSessionId: null, forked: false, codebaseId: null }),
+        ...(workspaceHandoff && { agentSessionId: null, forked: false, projectId: null }),
       })
       request.repository = undefined
-      request.codebaseCopy = undefined
+      request.projectCopy = undefined
     }
     request = await this.rt.sessionCheckouts.continueInMovedCheckout(request)
     if (request.input.forkPointId) {
@@ -532,15 +532,15 @@ export class RunLauncher {
     const repositoryRun = request.repository
     let worktreeBaseBranch = input.worktreeBaseBranch
     const makesWorktree = !(repositoryRun && (repositoryRun.repository.worktreePath || (!worktreeBaseBranch && !repositoryRun.repository.newWorktree)))
-    const codebaseCopyRun = request.codebaseCopy
-    const codebaseCopy = codebaseCopyRun
-      ? new DispatchCodebaseCopy(repositoryRun?.repository.cloneUrl ?? null, codebaseCopyRun.members)
+    const projectCopyRun = request.projectCopy
+    const projectCopy = projectCopyRun
+      ? new DispatchProjectCopy(repositoryRun?.repository.cloneUrl ?? null, projectCopyRun.members)
       : null
-    const copiesMembersOnly = !repositoryRun && !!codebaseCopy && await codebaseCopy.needsCopy(input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
+    const copiesMembersOnly = !repositoryRun && !!projectCopy && await projectCopy.needsCopy(input.projectId ?? null, request.actor ?? HOST_ACTOR)
     const setupSteps: StatusCardStep[] = [
       ...(synced ? [synced.step] : []),
       ...[
-        ...(repositoryRun || copiesMembersOnly ? [{ id: 'repository', label: codebaseCopy ? CODEBASE_COPY_STEP_LABEL : 'Preparing repository' }] : []),
+        ...(repositoryRun || copiesMembersOnly ? [{ id: 'repository', label: projectCopy ? PROJECT_COPY_STEP_LABEL : 'Preparing repository' }] : []),
         ...(makesWorktree ? WORKTREE_SETUP_STEPS : []),
         AGENT_SETUP_STEP,
       ].map((step): StatusCardStep => ({ ...step, status: 'pending' })),
@@ -579,7 +579,7 @@ export class RunLauncher {
         id: worktreeSetupCardId(sessionId),
         title: failedStep
           ? (failedStep.id === 'repository' ? 'Repository setup failed' : 'Worktree setup failed')
-          : stepFor('repository')?.status === 'active' ? (codebaseCopy ? `${CODEBASE_COPY_STEP_LABEL}…` : 'Preparing repository…') : isWorktree ? 'Preparing worktree…' : 'Starting session…',
+          : stepFor('repository')?.status === 'active' ? (projectCopy ? `${PROJECT_COPY_STEP_LABEL}…` : 'Preparing repository…') : isWorktree ? 'Preparing worktree…' : 'Starting session…',
         icon: isWorktree ? 'git-branch' : 'server',
         status: failedStep ? 'error' : 'active',
         output: setupOutput
@@ -605,8 +605,8 @@ export class RunLauncher {
       })
       setupCardActive = true
       setupOutput.push(`Preparing ${repositoryRun.repository.cloneUrl}`)
-      codebaseCopy?.startWorking()
-      setStep('repository', codebaseCopy ? { status: 'active', substeps: codebaseCopy.snapshot() } : { status: 'active' })
+      projectCopy?.startWorking()
+      setStep('repository', projectCopy ? { status: 'active', substeps: projectCopy.snapshot() } : { status: 'active' })
       publishSetupCard()
       const mayPublish = progressThrottle(250)
       let lastLineIsProgress = false
@@ -624,9 +624,9 @@ export class RunLauncher {
                   if (isProgress && lastLineIsProgress) setupOutput[setupOutput.length - 1] = line
                   else setupOutput.push(line)
                   lastLineIsProgress = isProgress
-                  if (codebaseCopy) {
-                    if (isProgress) codebaseCopy.progressWorking(line)
-                    setStep('repository', { status: 'active', substeps: codebaseCopy.snapshot() })
+                  if (projectCopy) {
+                    if (isProgress) projectCopy.progressWorking(line)
+                    setStep('repository', { status: 'active', substeps: projectCopy.snapshot() })
                   } else setStep('repository', { status: 'active', percent: progressPercent(line) ?? undefined })
                   if (mayPublish()) publishSetupCard()
                 },
@@ -646,24 +646,24 @@ export class RunLauncher {
         if (checkout) this.rt.publish(sessionId, { type: 'git_context', cwd: path, gitContext: checkout })
         setupOutput.push(`Repository ready at ${path}`)
         log.info('repository_prepared', { sessionId, path })
-        if (codebaseCopy && codebaseCopyRun) {
-          codebaseCopy.finishWorking(checkout?.repoRoot ?? path, 'done')
-          await codebaseCopy.copyMembers({
+        if (projectCopy && projectCopyRun) {
+          projectCopy.finishWorking(checkout?.repoRoot ?? path, 'done')
+          await projectCopy.copyMembers({
             sessionId,
-            codebaseId: input.codebaseId ?? null,
+            projectId: input.projectId ?? null,
             prepare: prepareCheckout,
-            run: codebaseCopyRun,
+            run: projectCopyRun,
             actor: request.actor ?? HOST_ACTOR,
             signal: setupController.signal,
             onOutput: (line) => setupOutput.push(line),
             onChange: () => {
-              setStep('repository', { status: 'active', substeps: codebaseCopy.snapshot() })
+              setStep('repository', { status: 'active', substeps: projectCopy.snapshot() })
               publishSetupCard()
             },
           })
-          await codebaseCopy.addRoots(sessionId, input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
+          await projectCopy.saveCheckouts(sessionId, input.projectId ?? null, request.actor ?? HOST_ACTOR)
         }
-        setStep('repository', codebaseCopy ? { status: 'done', substeps: codebaseCopy.snapshot() } : { status: 'done' })
+        setStep('repository', projectCopy ? { status: 'done', substeps: projectCopy.snapshot() } : { status: 'done' })
         announceStep(setupSteps[setupSteps.findIndex((step) => step.id === 'repository') + 1]!.id)
         publishSetupCard()
       } catch (e) {
@@ -676,8 +676,8 @@ export class RunLauncher {
         log.error('repository_prepare_failed', { sessionId, error: String(e) })
         const message = e instanceof Error ? e.message : String(e)
         setupOutput.push(message)
-        codebaseCopy?.finishWorking('', 'error', message)
-        setStep('repository', codebaseCopy ? { status: 'error', substeps: codebaseCopy.snapshot() } : { status: 'error', detail: message })
+        projectCopy?.finishWorking('', 'error', message)
+        setStep('repository', projectCopy ? { status: 'error', substeps: projectCopy.snapshot() } : { status: 'error', detail: message })
         const card = buildSetupCard()
         const connectionsUrl = e instanceof GithubConnectionRequiredError ? accountConnectionsUrl() : null
         if (connectionsUrl) {
@@ -723,11 +723,11 @@ export class RunLauncher {
     }
 
     const turnActor = request.actor ?? HOST_ACTOR
-    if (codebaseCopy && codebaseCopyRun && !repositoryRun) {
-      if (copiesMembersOnly) await this.copyCodebaseMembers(sessionId, turn, codebaseCopy, {
+    if (projectCopy && projectCopyRun && !repositoryRun) {
+      if (copiesMembersOnly) await this.copyMemberFolders(sessionId, turn, projectCopy, {
         sessionId,
-        codebaseId: input.codebaseId ?? null,
-        run: codebaseCopyRun,
+        projectId: input.projectId ?? null,
+        run: projectCopyRun,
         actor: turnActor,
         onOutput: (line) => setupOutput.push(line),
         onStep: (update) => {
@@ -738,12 +738,12 @@ export class RunLauncher {
         },
       })
       const workingRoot = effectiveGitCtx?.repoRoot ?? resolvedProjectPath
-      if (workingRoot && workingRoot !== '~') codebaseCopy.keepWorking(workingRoot)
-      await codebaseCopy.addRoots(sessionId, input.codebaseId ?? null, turnActor)
+      if (workingRoot && workingRoot !== '~') projectCopy.keepWorking(workingRoot)
+      await projectCopy.saveCheckouts(sessionId, input.projectId ?? null, turnActor)
     }
     let taskFolder: TaskFolder | null = this.rt.taskFolders.ofTurn(sessionId, effectiveGitCtx?.worktreePath ?? resolvedProjectPath, resolvedProjectPath)
     let madeTaskFolder = false
-    let isCodebaseSettled = false
+    let isProjectSettled = false
 
     const baseBranch = worktreeBaseBranch
     if (baseBranch && !effectiveGitCtx?.worktreePath && !taskFolder && resolvedProjectPath) {
@@ -775,17 +775,17 @@ export class RunLauncher {
         }
       }
       try {
-        await this.rt.sessionFolders.settleCodebase(sessionId, {
+        await this.rt.sessionFolders.settleProject(sessionId, {
           workingDirectory: resolvedProjectPath,
           repositoryRoot: effectiveGitCtx?.repoRoot,
-          codebaseId: input.codebaseId,
-          noCodebase: input.noCodebase,
+          projectId: input.projectId,
+          noProject: input.noProject,
           preferences: input.executionPreferences,
           actor: turnActor,
         })
-        isCodebaseSettled = true
+        isProjectSettled = true
         const made = await this.makeWorktree(sessionId, {
-          codebaseId: input.codebaseId,
+          projectId: input.projectId,
           projectFolder: resolvedProjectPath,
           repositories: input.worktreeRepositories ?? null,
           actor: turnActor,
@@ -813,12 +813,12 @@ export class RunLauncher {
           setupOutput.push(`Copied ${written} of ${copiedFiles.length} files from .worktreeinclude`)
         }
         const scriptFolder = made.taskFolder?.primaryPath ?? gitContext?.worktreePath
-        const projectCodebase = scriptFolder ? await this.sessionCodebase(sessionId, turnActor) : null
-        if (scriptFolder && projectCodebase && projectSetupScriptOf(projectCodebase)) {
+        const projectProject = scriptFolder ? await this.sessionProject(sessionId, turnActor) : null
+        if (scriptFolder && projectProject && projectSetupScriptOf(projectProject)) {
           setupSteps.splice(setupSteps.findIndex((step) => step.id === AGENT_SETUP_STEP.id), 0, { ...PROJECT_SETUP_SCRIPT_STEP, status: 'pending' })
           setStep(PROJECT_SETUP_SCRIPT_STEP.id, { status: 'active' })
           publishSetupCard()
-          const script = await runProjectSetupScript(projectCodebase, scriptFolder, { signal: setupController.signal })
+          const script = await runProjectSetupScript(projectProject, scriptFolder, { signal: setupController.signal })
           setupController.signal.throwIfAborted()
           if (script.output) setupOutput.push(script.output)
           setStep(PROJECT_SETUP_SCRIPT_STEP.id, script.state === 'warning'
@@ -909,10 +909,10 @@ export class RunLauncher {
     const providerDirectories = await this.providerDirectoriesFor(sessionId, {
       workingDirectory: effectiveCwd,
       repositoryRoot: effectiveGitCtx?.repoRoot,
-      codebaseId: input.codebaseId,
-      noCodebase: input.noCodebase,
+      projectId: input.projectId,
+      noProject: input.noProject,
       preferences: input.executionPreferences,
-      isCodebaseSettled,
+      isProjectSettled,
       actor: turnActor,
     }, useWorktree && resolvedProjectPath ? resolvedProjectPath : null)
 
@@ -1119,9 +1119,9 @@ export class RunLauncher {
       const organizationId = await organizationOfSession(sessionId)
       const turnStartedAt = Date.now()
       const providerPrompt = await inlineSessionGuidePrompt(options.prompt, sessionId, effectiveCwd)
-      const runCodebaseId = await this.rt.sessionFolders.codebaseIdOf(sessionId)
-      const runCodebase = runCodebaseId ? await codebasesFor(request.actor ?? HOST_ACTOR).get(runCodebaseId).catch(() => null) : null
-      const { tools: integrationTools, instructions: integrationInstructions, cliSkip } = await integrationToolbox(request.actor ?? HOST_ACTOR, effectiveCwd, runCodebaseId, sessionId)
+      const runProjectId = await this.rt.sessionFolders.projectIdOf(sessionId)
+      const runProject = runProjectId ? await projectsFor(request.actor ?? HOST_ACTOR).get(runProjectId).catch(() => null) : null
+      const { tools: integrationTools, instructions: integrationInstructions, cliSkip } = await integrationToolbox(request.actor ?? HOST_ACTOR, effectiveCwd, runProjectId, sessionId)
       const appTools = await appOperationAgentTools(request.actor ?? HOST_ACTOR, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
@@ -1163,8 +1163,8 @@ export class RunLauncher {
         service: SPAN_SERVICES.sessions,
         conversation: isPortableFork ? { kind: 'start' } : providerConversationFor(effectiveInput),
         additionalDirectories: providerDirectories,
-        codebase: this.rt.sessionFolders.promptFolders(sessionId),
-        projectInstructions: runCodebase ? projectSetupOf(runCodebase)?.instructions : undefined,
+        project: this.rt.sessionFolders.promptFolders(sessionId),
+        projectInstructions: runProject ? projectSetupOf(runProject)?.instructions : undefined,
         imageAttachments: promptImages,
         fileAttachments: promptFiles,
         contextWindow: effectiveInput.contextWindow,

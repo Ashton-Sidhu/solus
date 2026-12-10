@@ -17,7 +17,7 @@
     runtime,
   } from "../../contexts";
   import { scopedNewCheckout } from "./lib/scoped-new";
-  import { groupKeyFor } from "../../contexts/projects/projects.store.svelte";
+  import { groupKeyFor } from "../../contexts/projects/folders.store.svelte";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { projectHome, runHost } from "../../contexts/workspace/run-location";
   import { openChatDraft } from "../../contexts/workspace/new-chat";
@@ -178,6 +178,10 @@
   }
   let sharedSectionOpen = $state(true);
   let workingSectionOpen = $state(false);
+  let cloudSectionChoice = $state<boolean | null>(null);
+  const cloudSectionOpen = $derived(
+    cloudSectionChoice ?? !serversStore.executionServers.some((server) => server.readiness === "ready"),
+  );
   let snoozedShelfOpen = $state(false);
   let completedShelfOpen = $state(false);
 
@@ -189,6 +193,7 @@
     let isOpen: boolean;
     if (section === "shared") isOpen = sharedSectionOpen = !sharedSectionOpen;
     else if (section === "working") isOpen = workingSectionOpen = !workingSectionOpen;
+    else if (section === "cloud") isOpen = cloudSectionChoice = !cloudSectionOpen;
     else isOpen = snoozedShelfOpen = !snoozedShelfOpen;
     if (isOpen) tick().then(() => requestAnimationFrame(() => revealOpenedSection(section)));
   }
@@ -224,6 +229,9 @@
   const searchedWorkingRows = $derived(
     filterSidebarSessions(sidebarStore.workingRows, taskQuery),
   );
+  const searchedCloudRows = $derived(
+    filterSidebarSessions(sidebarStore.cloudRows, taskQuery),
+  );
   const searchedPinnedEntries = $derived(
     filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery),
   );
@@ -232,6 +240,7 @@
     ...searchedSessionRows,
     ...searchedSharedRows,
     ...searchedWorkingRows,
+    ...searchedCloudRows,
   ]);
   const isSearching = $derived(taskQuery.trim().length > 0);
   const searchedSnoozedTasks = $derived(
@@ -271,10 +280,12 @@
     shared: searchedSharedRows,
     pinned: searchedPinnedEntries,
     working: searchedWorkingRows,
+    cloud: searchedCloudRows,
     snoozed: searchedSnoozedTasks,
     completed: searchedCompletedTasks,
     isSharedOpen: sharedSectionOpen || isSearching,
     isWorkingOpen: workingSectionOpen || isSearching,
+    isCloudOpen: cloudSectionOpen || isSearching,
     isSnoozedOpen: snoozedShelfOpen,
     isCompletedOpen: isCompletedShelfExpanded,
     shelfRevealRowId: sidebarStore.shelfRevealRowId,
@@ -816,12 +827,12 @@
 {#snippet pinnedRow(pin: PinnedSession)}
   {@const openTabId = sidebarStore.openTabIdForPinned(pin)}
   {@const automationId = openTabId ? sidebarStore.rowForTab(openTabId)?.automationId : sessionListStore.listed(pin.sessionId)?.automationId}
-  {@const codebaseId = openTabId ? sidebarStore.rowForTab(openTabId)?.codebaseId : sessionListStore.listed(pin.sessionId)?.codebaseId}
+  {@const projectId = openTabId ? sidebarStore.rowForTab(openTabId)?.projectId : sessionListStore.listed(pin.sessionId)?.projectId}
   <PinnedSessionRow
     {isGuest}
     isTooltipQuiet={isRowTooltipQuiet}
     {pin}
-    {codebaseId}
+    {projectId}
     isAutomation={!!automationId}
     automationName={sidebarStore.automationName(automationId, pin.serverId)}
     isCurrentSession={!!openTabId && openTabId === session.onScreenTabId}

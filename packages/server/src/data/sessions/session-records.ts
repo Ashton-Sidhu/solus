@@ -21,7 +21,7 @@ import type { Actor } from '../../admission/actor'
 import { scopeClause } from '../scope'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
 import { parseStoredStarter } from '@solus/contracts/session-starter'
-import { sessionAttachedFolderSchema, type SessionAttachedFolder } from '@solus/contracts/codebases'
+import { sessionAttachedFolderSchema, type SessionAttachedFolder } from '@solus/contracts/projects'
 import { aclEntry } from '../../sharing/schema'
 import { shareRoleSchema } from '@solus/contracts/sharing'
 import { sessionActionLeafSchema, standingAllows } from '@solus/contracts/permissions'
@@ -198,7 +198,7 @@ function recordFromRow(row: RecordRow): SessionRecord {
     delegation: delegationFromRow(row),
     place: row.place,
     startedBy: parseStoredStarter(row.started_by),
-    codebaseId: row.codebase_id,
+    projectId: row.codebase_id,
     attachedFolders: parseStoredAttachedFolders(row.attached_folders),
   }
   return record
@@ -434,7 +434,7 @@ function firstRecord(organizationId: string, input: SessionRecordUpsert, birth: 
     delegation: null,
     place: null,
     startedBy: null,
-    codebaseId: null,
+    projectId: null,
     attachedFolders: [],
   }
 }
@@ -469,7 +469,7 @@ function mergeRecord(existing: SessionRecord | null, organizationId: string, inp
     place: input.runnerHostId && input.cwd && input.cwd !== stored.cwd && input.place === placeOfFolder(input.cwd)
       ? input.place : stored.place ?? input.place ?? null,
     startedBy: stored.startedBy ?? input.startedBy ?? null,
-    codebaseId: reported(input.codebaseId, stored.codebaseId),
+    projectId: reported(input.projectId, stored.projectId),
     attachedFolders: input.attachedFolders ?? stored.attachedFolders,
   }
 }
@@ -533,7 +533,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         ${merged.cwd}, ${merged.slug}, ${merged.isWorktree ? 1 : 0}, ${merged.branch}, ${merged.projectRoot},
         ${merged.delegation?.messageId ?? null}, ${merged.delegation?.depth ?? null}, ${merged.delegation?.createdAt ?? null},
         ${merged.place}, ${merged.startedBy ? JSON.stringify(merged.startedBy) : null},
-        ${merged.codebaseId}, ${JSON.stringify(merged.attachedFolders)},
+        ${merged.projectId}, ${JSON.stringify(merged.attachedFolders)},
         ${bornSettled ? merged.lastActivityAt : null}, ${bornSettled ? 'idle' : null}
       )
       ON CONFLICT(session_id) DO UPDATE SET
@@ -601,6 +601,23 @@ export function assignSessionOrganization(sessionId: string, organizationId: str
     if (result.changes > 0) await announceSessionRecordChanged(sessionId)
     const assigned = await sessionIdentityOf(sessionId)
     return assigned?.organizationId === organizationId ? assigned : null
+  })
+}
+
+export function moveSessionToOrganization(sessionId: string, personalScope: string, organizationId: string): Promise<void> {
+  return serialized(sessionId, async () => {
+    await getDatabase().transaction(async (db) => {
+      const moved = await db.run(sql`
+        UPDATE ${session} SET organization_id = ${organizationId}, publication = 'published'
+        WHERE session_id = ${sessionId} AND organization_id = ${personalScope}
+      `)
+      if (!moved.changes) return
+      await db.run(sql`
+        UPDATE ${personalResourceState} SET organization_id = ${organizationId}
+        WHERE resource_kind = 'session' AND resource_id = ${sessionId} AND organization_id = ${personalScope}
+      `)
+    })
+    organizationBySession.delete(sessionId)
   })
 }
 
@@ -759,7 +776,7 @@ export function setSessionRecordTitle(scope: RecordScope, sessionId: string, cus
 }
 
 export interface StoredSessionFolders {
-  codebaseId: string | null
+  projectId: string | null
   attachedFolders: SessionAttachedFolder[]
 }
 
@@ -768,13 +785,13 @@ export async function storedSessionFolders(sessionId: string): Promise<StoredSes
     SELECT codebase_id, attached_folders FROM ${session} WHERE session_id = ${sessionId}
   `))
   if (!row) return null
-  return { codebaseId: row.codebase_id, attachedFolders: parseStoredAttachedFolders(row.attached_folders) }
+  return { projectId: row.codebase_id, attachedFolders: parseStoredAttachedFolders(row.attached_folders) }
 }
 
-export function setSessionRecordFolders(sessionId: string, folders: { codebaseId?: string | null; attachedFolders?: SessionAttachedFolder[] }): Promise<void> {
+export function setSessionRecordFolders(sessionId: string, folders: { projectId?: string | null; attachedFolders?: SessionAttachedFolder[] }): Promise<void> {
   return serialized(sessionId, async () => {
     const changes: SQL[] = []
-    if (folders.codebaseId !== undefined) changes.push(sql`codebase_id = ${folders.codebaseId}`)
+    if (folders.projectId !== undefined) changes.push(sql`codebase_id = ${folders.projectId}`)
     if (folders.attachedFolders !== undefined) changes.push(sql`attached_folders = ${JSON.stringify(folders.attachedFolders)}`)
     if (changes.length === 0) return
     const result = await getDatabase().run(sql`

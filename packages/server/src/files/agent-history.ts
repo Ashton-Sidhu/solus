@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { trimTrailingSeparators } from '@solus/contracts/host-path'
 import type { AgentHistoryProject } from '@solus/contracts/agent-history'
-import { isTaskFolderPath } from '@solus/contracts/codebases'
+import { isTaskFolderPath } from '@solus/contracts/projects'
 import { isChat } from '@solus/contracts/chat'
 
 

@@ -1,6 +1,6 @@
 import type { EditorId } from '@solus/contracts/types'
-import { codebasesStore, getSessionEnvironmentStore, getWorkspaceContext, hosts } from '../../../contexts'
-import { codebaseOf, runHost } from '../../../contexts/workspace/run-location'
+import { projectsStore, getSessionEnvironmentStore, getWorkspaceContext, hosts } from '../../../contexts'
+import { projectIdOf, runHost } from '../../../contexts/workspace/run-location'
 import { requestInputFocus } from '../../../lib/inputFocus'
 import { hasSessionStarted } from '../../../lib/sessionUtils'
 import { toasts } from '../../../lib/toasts'
@@ -11,7 +11,7 @@ import {
   workspaceOpenState,
   workspaceOpenUnavailableMessage,
 } from '../../../lib/workspace-open'
-import { codebaseMembersOn } from './git-repositories'
+import { memberFoldersOn } from './git-repositories'
 import { editorFolders, editorFoldersTooltip, openInTarget, type OpenInTarget } from './open-in'
 
 export class OpenInEditor {
@@ -44,10 +44,10 @@ export class OpenInEditor {
     if (session && hasSessionStarted(session)) {
       return (session.sessionFolders ?? []).filter((folder) => folder.granted).map((folder) => folder.path)
     }
-    const codebaseId = codebaseOf(this.#run)
+    const projectId = projectIdOf(this.#run)
     const serverId = this.host?.id
-    if (!codebaseId || !serverId) return []
-    return codebaseMembersOn(codebasesStore.membersOf(codebaseId), serverId)
+    if (!projectId || !serverId) return []
+    return memberFoldersOn(projectsStore.membersOf(projectId), serverId)
       .filter((member) => member.state !== 'missing')
       .map((member) => member.path)
   })

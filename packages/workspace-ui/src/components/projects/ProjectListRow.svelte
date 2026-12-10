@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Trash2 as DeleteIcon } from "@lucide/svelte";
-  import CodebaseBadge from "../codebases/CodebaseBadge.svelte";
+  import ProjectBadge from "../projects/ProjectBadge.svelte";
   import { ListAvatar } from "../ui/list-page";
   import type { ProjectRowSpec } from "./lib/project-rows";
 
@@ -30,7 +30,7 @@
     data-list-row
   >
     <span class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
-      <span class="row-span-2 inline-flex size-7 shrink-0"><CodebaseBadge mark={row.mark} /></span>
+      <span class="row-span-2 inline-flex size-7 shrink-0"><ProjectBadge source={row.icon} /></span>
       <span class="truncate text-sm font-medium text-foreground" title={row.name}>{row.name}</span>
       <span class="flex shrink-0 items-center justify-end transition-opacity duration-150 {row.canDelete ? 'group-hover/project-item:opacity-0 group-focus-within/project-item:opacity-0 pointer-coarse:opacity-0' : ''}">
         {#if row.person}<ListAvatar person={row.person} size={19} />{/if}

@@ -81,7 +81,7 @@ async function guestStep(ctx: ScenarioContext, resource: { kind: 'work'; id: str
   if (read) await expectRefused(ctx, 'maya cannot save', maya.records.saveWork(resource.id, { content: 'x' }, read), 'NOT_FOUND')
   const mayaWorks = await expectOk(ctx, 'maya lists works', maya.records.listWorks())
   ctx.check('maya lists nothing beyond her resource', !!mayaWorks && mayaWorks.every((work) => work.id === resource.id))
-  await expectNotServed(ctx, 'maya cannot list projects', maya.rpc('listProjects'))
+  await expectNotServed(ctx, 'maya cannot list projects', maya.rpc('listFolders'))
   await expectRefused(ctx, 'maya cannot read the share list beyond her own resource', maya.rpc('shareGet', { resource: { kind: 'work', id: 'other' } }))
   const mayaList = await expectOk(ctx, 'maya reads her resource\'s share list', maya.rpc('shareGet', { resource }))
   ctx.check('maya is a viewer', mayaList?.callerRole === 'viewer', mayaList?.callerRole)

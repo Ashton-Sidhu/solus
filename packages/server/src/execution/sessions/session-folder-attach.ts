@@ -1,27 +1,27 @@
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { nextUpdatedAt } from '@solus/client-core/codebases'
-import type { Codebase, SessionFolderSource } from '@solus/contracts/codebases'
+import { nextUpdatedAt } from '@solus/client-core/projects'
+import type { Project, SessionFolderSource } from '@solus/contracts/projects'
 import { isInsideHostPath } from '@solus/contracts/host-path'
 import type { NormalizedEvent, PermissionMode } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
-import { codebasesFor } from '../../data/codebases/codebases'
-import { membersOf } from '../../files/codebase-members'
+import { projectsFor } from '../../data/projects/projects'
+import { membersOf } from '../../files/project-members'
 import { readHostList } from '../../host/host-list'
 import { createLogger } from '../../logger'
 import { realPathOf } from '../../paths'
 import { resolveHomePath } from '../../platform/paths'
 import { attachTargetOf, automaticAttachTarget } from './attach-target'
 import { answerToolQuestionWith } from './input-requests'
-import { rootOf } from './session-codebase-formation'
+import { rootOf } from './session-project-formation'
 
 const log = createLogger('SessionRuntime', 'session-folder-attach.ts')
 
-const CODEBASE_NAME_MAX = 200
+const PROJECT_NAME_MAX = 200
 
 export type AttachOutcome =
-  | { kind: 'attached'; folder: string; addedToCodebase: boolean }
+  | { kind: 'attached'; folder: string; addedToProject: boolean }
   | { kind: 'available'; folder: string }
   | { kind: 'other-host'; host: string; path: string }
   | { kind: 'refused'; folder: string }
@@ -44,15 +44,15 @@ export const ATTACH_QUESTION_ID = 'attach-folder'
 export const ATTACH_QUESTION_ID_PREFIX = 'attach-folder-'
 export const ATTACH_CHOICE = {
   session: 'Allow for this session',
-  codebase: 'Allow and add to the codebase',
-  make: 'Allow and make the codebase',
+  project: 'Allow and add to the project',
+  make: 'Allow and make the project',
   sessionOnly: 'Allow for this session only',
   refuse: 'Do not allow',
 } as const
 
-export interface AttachCodebase {
+export interface AttachProject {
   sessionOnly?: boolean
-  codebaseName?: string
+  projectName?: string
 }
 
 export interface AttachAnswer {
@@ -71,8 +71,8 @@ export function attachAnswerOf(answer: string): AttachAnswer {
 
 export interface AttachState {
   readonly sessionId: string
-  codebaseId: string | null
-  codebase: Codebase | null
+  projectId: string | null
+  project: Project | null
   openCards: Map<string, Promise<AttachOutcome>>
   refused: Set<string>
 }
@@ -86,7 +86,7 @@ export interface AttachRequest {
   refresh(): Promise<void>
   holderOf(path: string): Promise<string | null>
   grantedHolderOf(realPath: string): string | null
-  attach(folder: string, codebase?: AttachCodebase): Promise<void>
+  attach(folder: string, project?: AttachProject): Promise<void>
   formationOf(folder: string): Promise<{ name: string; joins: boolean } | null>
   standInFor(member: string): Promise<AttachOutcome | null>
 }
@@ -102,11 +102,11 @@ export async function requestAttach(request: AttachRequest, path: string, option
   if ('refused' in target) return { kind: 'invalid', message: target.refused }
   let { folder } = target
 
-  if (state.codebase && await isMember(state.codebase, folder)) {
+  if (state.project && await isMember(state.project, folder)) {
     const standIn = await request.standInFor(folder)
     if (standIn) return standIn
     await request.refresh()
-    if (await request.holderOf(folder)) return { kind: 'attached', folder, addedToCodebase: false }
+    if (await request.holderOf(folder)) return { kind: 'attached', folder, addedToProject: false }
     return attachNow(request, folder, false)
   }
   if (!options.byName) {
@@ -131,49 +131,49 @@ export async function requestAttach(request: AttachRequest, path: string, option
 
 async function rootOnOtherHost(state: AttachState, path: string): Promise<AttachOutcome | null> {
   const hostId = getHostId()
-  const root = state.codebase?.roots.find((each) => each.hostId !== hostId && isInsideHostPath(each.path, path))
+  const root = state.project?.roots.find((each) => each.hostId !== hostId && isInsideHostPath(each.path, path))
   if (!root || await stat(path).catch(() => null)) return null
   const host = readHostList().find((each) => each.hostId === root.hostId)?.label || root.hostId
   return { kind: 'other-host', host, path }
 }
 
-async function isMember(codebase: Codebase, folder: string): Promise<boolean> {
+async function isMember(project: Project, folder: string): Promise<boolean> {
   const realPath = await realPathOf(folder)
-  for (const member of await membersOf(codebase, getHostId(), { includeGitFacts: false })) {
+  for (const member of await membersOf(project, getHostId(), { includeGitFacts: false })) {
     if (member.state !== 'missing' && await realPathOf(member.path) === realPath) return true
   }
   return false
 }
 
-async function attachNow(request: AttachRequest, folder: string, addToCodebase: boolean, codebase?: AttachCodebase): Promise<AttachOutcome> {
+async function attachNow(request: AttachRequest, folder: string, addToProject: boolean, project?: AttachProject): Promise<AttachOutcome> {
   try {
-    await request.attach(folder, codebase)
+    await request.attach(folder, project)
   } catch (error) {
     const holder = await request.holderOf(folder)
     if (holder) return { kind: 'available', folder: holder }
     return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) }
   }
-  return { kind: 'attached', folder, addedToCodebase: addToCodebase && await addCodebaseRoot(request.state, folder, request.actor) }
+  return { kind: 'attached', folder, addedToProject: addToProject && await addProjectRoot(request.state, folder, request.actor) }
 }
 
 async function askToAttach(request: AttachRequest, folder: string, asker: AttachAsker): Promise<AttachOutcome> {
   const { state } = request
   const { sessionId } = state
   const questionId = `${ATTACH_QUESTION_ID_PREFIX}${crypto.randomUUID()}`
-  const offer = state.codebase ? null : await request.formationOf(folder)
+  const offer = state.project ? null : await request.formationOf(folder)
   const formation = offer && !offer.joins ? offer : null
   const question = formation
-    ? `The agent wants to work in the folder "${folder}". Solus then makes the codebase "${formation.name}" from this folder and the project of the session. Allow it?`
+    ? `The agent wants to work in the folder "${folder}". Solus then makes the project "${formation.name}" from this folder and the project of the session. Allow it?`
     : `The agent wants to work in the folder "${folder}". Allow it?`
   const options = formation
     ? [
-        { label: ATTACH_CHOICE.make, description: `The codebase gets the name "${formation.name}". To change the name, type a different one in the answer field.` },
-        { label: ATTACH_CHOICE.sessionOnly, description: 'The agent can read and change this folder in this session. No codebase is made.' },
+        { label: ATTACH_CHOICE.make, description: `The project gets the name "${formation.name}". To change the name, type a different one in the answer field.` },
+        { label: ATTACH_CHOICE.sessionOnly, description: 'The agent can read and change this folder in this session. No project is made.' },
         { label: ATTACH_CHOICE.refuse, description: 'The agent does not get this folder.' },
       ]
     : [
         { label: ATTACH_CHOICE.session, description: 'The agent can read and change this folder in this session.' },
-        ...(state.codebase ? [{ label: ATTACH_CHOICE.codebase, description: `Also add the folder to the codebase "${state.codebase.name}".` }] : []),
+        ...(state.project ? [{ label: ATTACH_CHOICE.project, description: `Also add the folder to the project "${state.project.name}".` }] : []),
         { label: ATTACH_CHOICE.refuse, description: 'The agent does not get this folder.' },
       ]
   const answer = await new Promise<string | null>((resolveAnswer) => {
@@ -197,33 +197,33 @@ async function askToAttach(request: AttachRequest, folder: string, asker: Attach
   const { choice, typed } = attachAnswerOf(answer)
   log.info('session_folder_card_answered', { sessionId, path: folder, choice })
   if (formation) {
-    if (choice === ATTACH_CHOICE.make) return attachNow(request, folder, false, typed ? { codebaseName: typed.slice(0, CODEBASE_NAME_MAX) } : {})
+    if (choice === ATTACH_CHOICE.make) return attachNow(request, folder, false, typed ? { projectName: typed.slice(0, PROJECT_NAME_MAX) } : {})
     if (choice === ATTACH_CHOICE.sessionOnly) return attachNow(request, folder, false, { sessionOnly: true })
   } else {
     if (choice === ATTACH_CHOICE.session) return attachNow(request, folder, false)
-    if (choice === ATTACH_CHOICE.codebase && state.codebase) return attachNow(request, folder, true)
+    if (choice === ATTACH_CHOICE.project && state.project) return attachNow(request, folder, true)
   }
   state.refused.add(folder)
   return { kind: 'refused', folder }
 }
 
-export async function addCodebaseRoot(state: AttachState, folder: string, actor: Actor): Promise<boolean> {
+export async function addProjectRoot(state: AttachState, folder: string, actor: Actor): Promise<boolean> {
   const { sessionId } = state
-  if (!state.codebaseId) return false
+  if (!state.projectId) return false
   const hostId = getHostId()
   try {
-    const codebase = await codebasesFor(actor).get(state.codebaseId)
-    if (!codebase || codebase.deletedAt !== null) return false
-    if (codebase.roots.some((root) => root.hostId === hostId && isInsideHostPath(root.path, folder))) return false
-    state.codebase = await codebasesFor(actor).save({
-      ...codebase,
-      roots: [...codebase.roots, await rootOf(folder)],
-      updatedAt: nextUpdatedAt(codebase, Date.now()),
+    const project = await projectsFor(actor).get(state.projectId)
+    if (!project || project.deletedAt !== null) return false
+    if (project.roots.some((root) => root.hostId === hostId && isInsideHostPath(root.path, folder))) return false
+    state.project = await projectsFor(actor).save({
+      ...project,
+      roots: [...project.roots, await rootOf(folder)],
+      updatedAt: nextUpdatedAt(project, Date.now()),
     })
-    log.info('session_codebase_root_added', { sessionId, codebaseId: codebase.id, path: folder })
+    log.info('session_project_root_added', { sessionId, projectId: project.id, path: folder })
     return true
   } catch (error) {
-    log.warn('session_codebase_root_failed', { sessionId, path: folder, error: error instanceof Error ? error.message : String(error) })
+    log.warn('session_project_root_failed', { sessionId, path: folder, error: error instanceof Error ? error.message : String(error) })
     return false
   }
 }

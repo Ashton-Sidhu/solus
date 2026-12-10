@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Check, ChevronLeft, ChevronRight, Copy, Paperclip, PanelRight, PenLine, X as CloseIcon } from "@lucide/svelte";
+  import { Check, Copy, Paperclip, PanelRight, PenLine } from "@lucide/svelte";
   import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
   import { getWorkspaceContext, hasWorkspaceContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
   import type { FilePreviewRequest } from "../../lib/filePreview";
-  import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
-  import { markdownAssetId, markdownImagePath } from "../conversation/lib/markdown-image";
+  import { HostMediaUrl } from "../../lib/host-media-url.svelte";
+  import MediaViewerBar from "../media/MediaViewerBar.svelte";
+  import { mediaDragSource, mediaRequest } from "../media/lib/media-request";
   import { HostVideoPlayer, VideoPlayer } from "../ui/video-player";
   import PreviewImageAttachButton from "./PreviewImageAttachButton.svelte";
   import ImageFilePreview from "./ImageFilePreview.svelte";
@@ -28,12 +29,8 @@
     ? browserCaptureAttachAction(session, request.source?.serverId, snapshot, request.tabId, { keepPreviewOpen: true })
     : undefined);
   const pageIsOpen = $derived(snapshot ? isSnapshotPageOpen(request.source?.serverId, snapshot) : false);
-  const assetId = $derived(markdownAssetId(currentPath));
-  const path = $derived(markdownImagePath(currentPath, request.source?.cwd ?? (isAbsoluteHostPath(currentPath) ? "/" : undefined)));
-  const hostRequest = $derived<HostMediaRequest | null>(
-    request.source?.serverId && (path || assetId)
-      ? { serverId: request.source.serverId, path: path ?? undefined, assetId: assetId ?? undefined, ctx: request.source.ctx }
-      : null,
+  const hostRequest = $derived(
+    mediaRequest(currentPath, { ...request.source, cwd: request.source?.cwd ?? (isAbsoluteHostPath(currentPath) ? "/" : undefined) }),
   );
   const image = new HostMediaUrl(() => request.mediaKind === "video" ? null : hostRequest);
   const src = $derived(hostRequest ? image.url : currentPath);
@@ -45,6 +42,10 @@
     event.stopPropagation();
     if (event.key === "ArrowLeft") gallery.previous();
     else gallery.next();
+  }
+
+  function closeFromBackdrop(event: MouseEvent) {
+    if (event.target instanceof Element && !event.target.closest("button, [data-viewer-part]")) dialog.close();
   }
 
   let copied = $state(false);
@@ -84,79 +85,72 @@
 <dialog
   bind:this={dialog}
   aria-label={label}
-  class="m-0 size-full max-h-none max-w-none items-center overflow-hidden justify-center gap-3 border-0 bg-transparent p-3 text-foreground backdrop:media-backdrop open:flex"
+  class="no-drag @container m-0 size-full max-h-none max-w-none flex-col overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   {onclose}
   onkeydown={navigate}
-  onclick={(event) => { if (event.target === dialog) dialog.close(); }}
+  onclick={closeFromBackdrop}
 >
-  {#if gallery.paths.length > 1}
-    <button type="button" aria-label="Previous image" title="Previous image (Left arrow)" disabled={!gallery.hasPrevious} class="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-30 pointer-coarse:size-11" onclick={() => gallery.previous()}><ChevronLeft size={20} /></button>
-  {/if}
-  <div class="flex h-[min(85dvh,60rem)] w-[min(90vw,80rem)] min-w-0 shrink flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl">
-    <header class="@container flex shrink-0 items-center gap-3 border-b border-border px-4 py-2">
-      <div class="flex min-w-0 flex-1 items-baseline gap-2">
-        <span class="min-w-0 shrink truncate text-workspace-chrome">{label}</span>
-        {#if snapshot}
-          <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground @max-[32rem]:hidden">{snapshotAddress(snapshot)}</span>
-        {/if}
-      </div>
-      {#if gallery.paths.length > 1}
-        <span role="status" class="text-workspace-chrome text-muted-foreground tabular-nums">{gallery.index + 1} / {gallery.paths.length}</span>
-      {/if}
-      <div class="flex shrink-0 items-center gap-1">
-        {#if request.mediaKind !== "video" && src && !image.hasFailed}
-          <Button variant="ghost" size="sm" class="text-workspace-chrome" aria-label={copied ? "Image copied" : "Copy image"} onclick={copy}>
-            {#if copied}<Check />{:else}<Copy />{/if}
-            <span class="@max-[40rem]:hidden">{copied ? "Copied" : "Copy"}</span>
-          </Button>
-        {/if}
-        {#if !snapshot && request.mediaKind === "image"}
-          <PreviewImageAttachButton src={image.hasFailed ? null : src} name={label} {hostRequest} />
-        {/if}
-        {#if snapshot}
-          {#if attachAction}
-            <Button variant="ghost" size="sm" class="text-workspace-chrome" aria-label="Attach to chat" onclick={attachAction.onAction}>
-              <Paperclip />
-              <span class="@max-[40rem]:hidden">Attach to chat</span>
-            </Button>
-          {/if}
-          {#if pageIsOpen}
-            <Button variant="ghost" size="sm" class="text-workspace-chrome" aria-label="Annotate page" disabled={isOpeningPage} onclick={() => openPage(true)}>
-              <PenLine />
-              <span class="@max-[40rem]:hidden">Annotate</span>
-            </Button>
-          {/if}
-          <Button variant="outline" size="sm" class="text-workspace-chrome" aria-label="Open in pane" disabled={isOpeningPage} onclick={() => openPage(false)}>
-            <PanelRight />
-            <span class="@max-[40rem]:hidden">Open in pane</span>
-          </Button>
-        {/if}
-      </div>
-      <!-- svelte-ignore a11y_autofocus (The modal puts keyboard focus on its close control.) -->
-      <button type="button" aria-label="Close media preview" autofocus class="rounded-md p-2 text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onclick={() => dialog.close()}><CloseIcon size={18} /></button>
-    </header>
-    <div class="relative flex min-h-0 flex-1">
+  <div class="flex min-h-0 flex-1 pt-[max(0rem,calc(var(--solus-titlebar-height)-1rem))] [&_img]:rounded-lg [&_img]:bg-background">
     {#if request.mediaKind === "video"}
-      <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-        {#if hostRequest}
-          <HostVideoPlayer request={hostRequest} {label} class="w-full max-w-4xl" />
-        {:else}
-          <VideoPlayer src={request.path} {label} class="w-full max-w-4xl" />
-        {/if}
+      <div class="flex min-h-0 min-w-0 flex-1 items-center justify-center p-4 [container-type:size]">
+        <div data-viewer-part class="w-[min(100cqw,calc(100cqh*16/9))]">
+          {#if hostRequest}
+            <HostVideoPlayer request={hostRequest} {label} />
+          {:else}
+            <VideoPlayer src={request.path} {label} />
+          {/if}
+        </div>
       </div>
     {:else if image.hasFailed}
-      <div role="alert" class="m-auto p-6 text-center text-workspace-chrome">
+      <div role="alert" data-viewer-part class="m-auto p-6 text-center text-workspace-chrome">
         <p>The host could not send this image.</p>
-        <button type="button" class="mt-3 rounded-md px-3 py-2 hover:bg-muted" onclick={() => { void image.retry().catch(() => {}); }}>Try again</button>
+        <button type="button" class="mt-3 rounded-md px-3 py-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white" onclick={() => { void image.retry().catch(() => {}); }}>Try again</button>
       </div>
     {:else if src}
-      {#key src}<ImageFilePreview {src} title={label} />{/key}
+      {#key src}<ImageFilePreview {src} title={label} dragSource={() => mediaDragSource(hostRequest, src, label)} />{/key}
     {:else}
-      <p role="status" class="m-auto p-6 text-workspace-chrome text-muted-foreground">Loading image…</p>
+      <p role="status" class="m-auto p-6 text-workspace-chrome text-white/70">Loading image…</p>
     {/if}
-    </div>
   </div>
-  {#if gallery.paths.length > 1}
-    <button type="button" aria-label="Next image" title="Next image (Right arrow)" disabled={!gallery.hasNext} class="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-30 pointer-coarse:size-11" onclick={() => gallery.next()}><ChevronRight size={20} /></button>
-  {/if}
+
+  {#snippet imageActions()}
+    {#if src && !image.hasFailed}
+      <Button variant="ghost" size="lg" aria-label={copied ? "Image copied" : "Copy image"} onclick={copy}>
+        {#if copied}<Check />{:else}<Copy />{/if}
+        <span class={snapshot ? "@max-[52rem]:hidden" : "@max-[40rem]:hidden"}>{copied ? "Copied" : "Copy"}</span>
+      </Button>
+    {/if}
+    {#if !snapshot && request.mediaKind === "image"}
+      <PreviewImageAttachButton src={image.hasFailed ? null : src} name={label} {hostRequest} />
+    {/if}
+    {#if snapshot}
+      {#if attachAction}
+        <Button variant="ghost" size="lg" aria-label="Attach to chat" onclick={attachAction.onAction}>
+          <Paperclip />
+          <span class="@max-[52rem]:hidden">Attach to chat</span>
+        </Button>
+      {/if}
+      {#if pageIsOpen}
+        <Button variant="ghost" size="lg" aria-label="Annotate page" disabled={isOpeningPage} onclick={() => openPage(true)}>
+          <PenLine />
+          <span class="@max-[52rem]:hidden">Annotate</span>
+        </Button>
+      {/if}
+      <Button variant="ghost" size="lg" aria-label="Open in pane" disabled={isOpeningPage} onclick={() => openPage(false)}>
+        <PanelRight />
+        <span class="@max-[52rem]:hidden">Open in pane</span>
+      </Button>
+    {/if}
+  {/snippet}
+  <MediaViewerBar
+    {label}
+    detail={snapshot ? snapshotAddress(snapshot) : undefined}
+    position={{ index: gallery.index, count: gallery.paths.length }}
+    hasPrevious={gallery.hasPrevious}
+    hasNext={gallery.hasNext}
+    onNavigate={(direction) => direction < 0 ? gallery.previous() : gallery.next()}
+    closeLabel="Close media preview"
+    onClose={() => dialog.close()}
+    children={request.mediaKind === "video" ? undefined : imageActions}
+  />
 </dialog>

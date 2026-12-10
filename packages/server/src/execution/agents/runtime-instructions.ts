@@ -82,23 +82,23 @@ const VISUALS_INSTRUCTIONS = `## Showing visuals
 
 Show trends, comparisons, and flows as a chart or diagram, even unasked. Before your first visual in a session, load the visual-artifacts skill: it holds the design rules, and render_artifact says how to check and show the page.`
 
-export interface CodebaseBlockFolder {
+export interface ProjectBlockFolder {
   name: string
   path: string
   state: 'git' | 'plain'
 }
 
-export interface CodebaseBlockRemoteFolder {
+export interface ProjectBlockRemoteFolder {
   name: string
-  path: string
-  host: string
+  place: string
+  host: string | null
 }
 
-export interface CodebaseBlock {
+export interface ProjectBlock {
   name: string | null
-  workingDirectory: CodebaseBlockFolder
-  folders: CodebaseBlockFolder[]
-  otherHosts: CodebaseBlockRemoteFolder[]
+  workingDirectory: ProjectBlockFolder
+  folders: ProjectBlockFolder[]
+  notHere: ProjectBlockRemoteFolder[]
 }
 
 export interface AgentRuntime {
@@ -108,18 +108,18 @@ export interface AgentRuntime {
   workingDirectory?: string
   delegationInstructions?: string
   hasDefaultWorkerModel?: boolean
-  codebase?: CodebaseBlock
+  project?: ProjectBlock
   projectInstructions?: string
 }
 
-const CODEBASE_NAME_MAX = 64
-export const CODEBASE_BLOCK_MAX_BYTES = 3_600
+const PROJECT_NAME_MAX = 64
+export const PROJECT_BLOCK_MAX_BYTES = 3_600
 const LEFT_OUT_LINE_RESERVE = 64
 
 const LINE_BREAKING = /[\p{Cc}\u2028\u2029]/u
 
 function blockName(name: string): string {
-  return [...name.replaceAll(/[\p{Cc}\u2028\u2029<>`"]/gu, '').trim()].slice(0, CODEBASE_NAME_MAX).join('').trim()
+  return [...name.replaceAll(/[\p{Cc}\u2028\u2029<>`"]/gu, '').trim()].slice(0, PROJECT_NAME_MAX).join('').trim()
 }
 
 function isBlockSafePath(path: string): boolean {
@@ -130,24 +130,27 @@ function comparePaths(a: { path: string }, b: { path: string }): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
 }
 
-export function codebaseBlock(block: CodebaseBlock | undefined, tools: { attachFolder: boolean; startSessions: boolean }): string {
+export function projectBlock(block: ProjectBlock | undefined, tools: { attachFolder: boolean; startSessions: boolean }): string {
   if (!block) return ''
   const name = block.name === null ? '' : blockName(block.name)
-  const open = name ? `<codebase name="${name}">` : '<codebase>'
+  const open = name ? `<project name="${name}">` : '<project>'
   const intro = 'This work covers several folders. Each Git repository has its own history: run Git inside the repository you change, and commit each one separately.'
-  const otherHostsHeading = tools.startSessions
-    ? 'On other hosts (to change one, start a session there with solus_session_start, with its host and path as cwd):'
-    : 'On other hosts:'
+  const notHereHeading = tools.startSessions
+    ? 'Not on this host (to change one, start a session with solus_session_start on a host that has it, with its path or repository as cwd):'
+    : 'Not on this host:'
   const attachLine = tools.attachFolder ? 'To work in a folder that is not listed, call attach_folder first.' : ''
-  const close = '</codebase>'
+  const close = '</project>'
 
-  const folderName = (folder: { name: string; path: string }): string => blockName(folder.name) || blockName(hostPathBaseName(folder.path)) || 'folder'
-  const localLine = (folder: CodebaseBlockFolder): string => `- ${folderName(folder)} (${folder.state === 'git' ? 'Git repository' : 'folder'}): ${folder.path}`
+  const folderName = (name: string, place: string): string => blockName(name) || blockName(hostPathBaseName(place)) || 'folder'
+  const localLine = (folder: ProjectBlockFolder): string => `- ${folderName(folder.name, folder.path)} (${folder.state === 'git' ? 'Git repository' : 'folder'}): ${folder.path}`
   const local = [block.workingDirectory, ...block.folders.toSorted(comparePaths)]
-  const remote = block.otherHosts.toSorted((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : comparePaths(a, b)))
   const candidates: { section: 'local' | 'remote'; path: string; line: string }[] = [
     ...local.map((folder) => ({ section: 'local' as const, path: folder.path, line: localLine(folder) })),
-    ...remote.map((folder) => ({ section: 'remote' as const, path: folder.path, line: `- ${folderName(folder)}: ${folder.path} on ${blockName(folder.host) || 'another host'}` })),
+    ...block.notHere.map(({ name, place, host }) => ({
+      section: 'remote' as const,
+      path: place,
+      line: `- ${folderName(name, place)}: ${place}${host === null ? '' : ` on ${blockName(host) || 'another host'}`}`,
+    })),
   ]
 
   const size = (text: string): number => Buffer.byteLength(text, 'utf8') + 1
@@ -158,8 +161,8 @@ export function codebaseBlock(block: CodebaseBlock | undefined, tools: { attachF
   let isFull = false
   for (const candidate of candidates) {
     if (!isBlockSafePath(candidate.path)) { leftOut++; continue }
-    const heading = candidate.section === 'remote' && remoteLines.length === 0 ? size(otherHostsHeading) : 0
-    if (isFull || bytes + heading + size(candidate.line) > CODEBASE_BLOCK_MAX_BYTES) { isFull = true; leftOut++; continue }
+    const heading = candidate.section === 'remote' && remoteLines.length === 0 ? size(notHereHeading) : 0
+    if (isFull || bytes + heading + size(candidate.line) > PROJECT_BLOCK_MAX_BYTES) { isFull = true; leftOut++; continue }
     bytes += heading + size(candidate.line)
     ;(candidate.section === 'local' ? localLines : remoteLines).push(candidate.line)
   }
@@ -168,7 +171,7 @@ export function codebaseBlock(block: CodebaseBlock | undefined, tools: { attachF
     intro,
     'On this host:',
     ...localLines,
-    ...(remoteLines.length ? [otherHostsHeading, ...remoteLines] : []),
+    ...(remoteLines.length ? [notHereHeading, ...remoteLines] : []),
     attachLine,
     leftOut > 0 && `(${leftOut} more ${leftOut === 1 ? 'folder is' : 'folders are'} not listed.)`,
     close,
@@ -188,7 +191,7 @@ const SECRET_REF_INSTRUCTIONS = 'A secret: call `request_secret` yourself and pa
 
 const APP_INSTRUCTIONS = `## Apps
 
-When the user asks for an app, a tool, a tracker, a browser for their data, or something that runs on a schedule or on a webhook, and names no codebase for it, build an app that lives in Solus: load the create-app skill, initialize the SDK project for a new app, save the project with save_app, and deploy it with deploy_app. An app has a backend on this host with its own SQLite data, and an optional page that opens on desktop, web, and mobile. Its operations are also tools for agents. If the app has a page, check it with preview_app before you save it. To change an app, get its source with checkout_app. To repair one, read its call log with inspect_app. Scaffold a web project only when the user wants a codebase to deploy.`
+When the user asks for an app, a tool, a tracker, a browser for their data, or something that runs on a schedule or on a webhook, and names no codebase for it, build an app that lives in Solus: load the create-app skill, initialize the SDK project for a new app, save the project with save_app, and deploy it with deploy_app. An app has a backend on this host with its own SQLite data, and an optional page that opens on desktop, web, and mobile. Its operations are also tools for agents. If the app has a page, check it with preview_app before you save it. To change an app, get its source with checkout_app. To repair one, read its call log with inspect_app. Scaffold a web project only when the user wants a project to deploy.`
 
 const LOCAL_MCP_SERVER_INSTRUCTION = 'To test an MCP server that you started on this host, call connect_integration with custom: true and its localhost URL. The user adds it, and its tools join your next turn.'
 
@@ -232,7 +235,7 @@ You can embed images and videos in your response with Markdown and absolute file
   return [
     runtimeInfo,
     isChat(runtime.workingDirectory) && `${CHAT_INSTRUCTIONS} ${has('solus_checkout_move') ? CHAT_MOVE_INSTRUCTION : CHAT_START_PROJECT}`,
-    codebaseBlock(runtime.codebase, { attachFolder: has('attach_folder'), startSessions: has('solus_session_start') }),
+    projectBlock(runtime.project, { attachFolder: has('attach_folder'), startSessions: has('solus_session_start') }),
     projectInstructionsBlock(runtime.projectInstructions),
     orchestrationInstructions(runtime, has),
     has('solus_checkout_move') && !isChat(runtime.workingDirectory) && WORKTREE_INSTRUCTION,

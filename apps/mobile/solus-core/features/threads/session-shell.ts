@@ -11,9 +11,9 @@ import type {
   SessionShellRow,
   SessionShellSnapshot,
 } from '@solus/contracts/session-shell'
-import type { PinnedSession, ProjectEntry, SessionRecord } from '@solus/contracts/types'
+import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
-import { projectRows, threadKey, type HostThreads, type SolusThreadShell } from './thread-directory'
+import { folderRows, threadKey, type HostThreads, type SolusThreadShell } from './thread-directory'
 
 
 export type SessionShellStatus = 'empty' | 'cached' | 'synchronizing' | 'live'
@@ -38,7 +38,7 @@ export interface SessionShellConnection {
 }
 
 interface SavedSessionShell {
-  version: 1
+  version: 2
   scope: string
   hostLabel: string
   snapshot: SessionShellSnapshot
@@ -79,19 +79,19 @@ export function applySessionShellChanges(snapshot: SessionShellSnapshot, { curso
   }
   const next = new ShellEdit(snapshot)
   for (const change of changes) next.apply(change)
-  const { codebases, indexing } = next
+  const { projects, indexing } = next
   const nextRows = next.rows
     ? (next.orderDirty ? [...next.rows.values()].sort(newestFirst) : [...next.rows.values()])
     : snapshot.rows
-  const nextProjects = next.projects ? [...next.projects.values()] : snapshot.projects
+  const nextFolders = next.folders ? [...next.folders.values()] : snapshot.folders
   const rowsUnchanged = sameItems(nextRows, snapshot.rows)
-  const projectsUnchanged = sameItems(nextProjects, snapshot.projects)
-  if (sameCursor && rowsUnchanged && projectsUnchanged && codebases === snapshot.codebases && indexing === snapshot.indexing) return snapshot
+  const foldersUnchanged = sameItems(nextFolders, snapshot.folders)
+  if (sameCursor && rowsUnchanged && foldersUnchanged && projects === snapshot.projects && indexing === snapshot.indexing) return snapshot
   return {
     cursor: sameCursor ? snapshot.cursor : cursor,
     rows: rowsUnchanged ? snapshot.rows : nextRows,
-    projects: projectsUnchanged ? snapshot.projects : nextProjects,
-    codebases,
+    folders: foldersUnchanged ? snapshot.folders : nextFolders,
+    projects,
     indexing,
   }
 }
@@ -99,12 +99,12 @@ export function applySessionShellChanges(snapshot: SessionShellSnapshot, { curso
 class ShellEdit {
   rows: Map<string, SessionShellRow> | undefined
   orderDirty = false
-  projects: Map<string, ProjectEntry> | undefined
-  codebases: SessionShellSnapshot['codebases']
+  folders: Map<string, FolderEntry> | undefined
+  projects: SessionShellSnapshot['projects']
   indexing: boolean
 
   constructor(private readonly snapshot: SessionShellSnapshot) {
-    this.codebases = snapshot.codebases
+    this.projects = snapshot.projects
     this.indexing = snapshot.indexing
   }
 
@@ -127,17 +127,17 @@ class ShellEdit {
         if (held && keepEqual(change.agentActivity, held.agentActivity) !== held.agentActivity) rows.set(change.sessionId, { ...held, agentActivity: change.agentActivity })
         return
       }
-      case 'project.updated': {
-        const projects = this.projectMap()
-        const held = projects.get(change.project.path)
-        projects.set(change.project.path, held ? keepEqual(change.project, held) : change.project)
+      case 'folder.updated': {
+        const folders = this.folderMap()
+        const held = folders.get(change.folder.path)
+        folders.set(change.folder.path, held ? keepEqual(change.folder, held) : change.folder)
         return
       }
-      case 'project.removed':
-        this.projectMap().delete(change.path)
+      case 'folder.removed':
+        this.folderMap().delete(change.path)
         return
-      case 'codebases.updated':
-        this.codebases = this.codebases ? keepEqual(change.codebases, this.codebases) : change.codebases
+      case 'projects.updated':
+        this.projects = this.projects ? keepEqual(change.projects, this.projects) : change.projects
         return
       case 'indexing.changed':
         this.indexing = change.indexing
@@ -148,28 +148,28 @@ class ShellEdit {
     return (this.rows ??= new Map(this.snapshot.rows.map(row => [row.record.sessionId, row])))
   }
 
-  private projectMap(): Map<string, ProjectEntry> {
-    return (this.projects ??= new Map(this.snapshot.projects.map(project => [project.path, project])))
+  private folderMap(): Map<string, FolderEntry> {
+    return (this.folders ??= new Map(this.snapshot.folders.map(folder => [folder.path, folder])))
   }
 }
 
 function keepSnapshotRows(next: SessionShellSnapshot, held: SessionShellSnapshot | null): SessionShellSnapshot {
   if (!held) return next
   const rows = new Map(held.rows.map(row => [row.record.sessionId, row]))
-  const projects = new Map(held.projects.map(project => [project.path, project]))
+  const folders = new Map(held.folders.map(folder => [folder.path, folder]))
   const nextRows = next.rows.map(row => {
     const prior = rows.get(row.record.sessionId)
     return prior ? keepRow(row, prior) : row
   })
-  const nextProjects = next.projects.map(project => {
-    const prior = projects.get(project.path)
-    return prior ? keepEqual(project, prior) : project
+  const nextFolders = next.folders.map(folder => {
+    const prior = folders.get(folder.path)
+    return prior ? keepEqual(folder, prior) : folder
   })
   return {
     ...next,
     rows: sameItems(nextRows, held.rows) ? held.rows : nextRows,
-    projects: sameItems(nextProjects, held.projects) ? held.projects : nextProjects,
-    codebases: next.codebases && held.codebases ? keepEqual(next.codebases, held.codebases) : next.codebases,
+    folders: sameItems(nextFolders, held.folders) ? held.folders : nextFolders,
+    projects: next.projects && held.projects ? keepEqual(next.projects, held.projects) : next.projects,
   }
 }
 
@@ -177,7 +177,7 @@ function sameRecordIdentity(a: SessionRecord, b: SessionRecord): boolean {
   return a.sessionId === b.sessionId && a.provider === b.provider && a.organizationId === b.organizationId &&
     a.ownerKey === b.ownerKey && a.projectPath === b.projectPath && a.projectRemote === b.projectRemote &&
     a.runnerHostId === b.runnerHostId && a.parentSessionId === b.parentSessionId && a.rootSessionId === b.rootSessionId &&
-    a.codebaseId === b.codebaseId && a.projectRoot === b.projectRoot && a.cwd === b.cwd && a.isWorktree === b.isWorktree &&
+    a.projectId === b.projectId && a.projectRoot === b.projectRoot && a.cwd === b.cwd && a.isWorktree === b.isWorktree &&
     a.branch === b.branch && a.slug === b.slug
 }
 
@@ -241,17 +241,17 @@ function sameShellCursor(a: SessionShellCursor, b: SessionShellCursor): boolean 
 }
 
 const savedRowSchema = z.looseObject({ record: z.looseObject({ sessionId: z.string(), lastActivityAt: z.number() }) })
-const savedProjectSchema = z.looseObject({ path: z.string() })
-const savedCodebaseSchema = z.looseObject({ id: z.string() })
+const savedFolderSchema = z.looseObject({ path: z.string() })
+const savedProjectSchema = z.looseObject({ id: z.string() })
 const savedEnvelopeSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   scope: z.string(),
   hostLabel: z.string(),
   snapshot: z.object({
     cursor: z.object({ epoch: z.string(), scopeKey: z.string(), sequence: z.number() }),
     rows: z.custom<SessionShellRow[]>((value) => Array.isArray(value) && (value.length === 0 || (savedRowSchema.safeParse(value[0]).success && savedRowSchema.safeParse(value[value.length - 1]).success))),
-    projects: z.custom<ProjectEntry[]>((value) => Array.isArray(value) && (value.length === 0 || savedProjectSchema.safeParse(value[0]).success)),
-    codebases: z.custom<SessionShellSnapshot['codebases']>((value) => value === null || (Array.isArray(value) && (value.length === 0 || savedCodebaseSchema.safeParse(value[0]).success))),
+    folders: z.custom<FolderEntry[]>((value) => Array.isArray(value) && (value.length === 0 || savedFolderSchema.safeParse(value[0]).success)),
+    projects: z.custom<SessionShellSnapshot['projects']>((value) => value === null || (Array.isArray(value) && (value.length === 0 || savedProjectSchema.safeParse(value[0]).success))),
     indexing: z.boolean(),
   }),
 })
@@ -296,7 +296,7 @@ function rowThread(hostId: string, hostLabel: string, record: SessionRecord): So
 
 function sameHostThreads(previous: HostThreads | null, next: HostThreads): boolean {
   return !!previous && previous.opening === next.opening && previous.threads === next.threads &&
-    previous.unlisted === next.unlisted && previous.projects === next.projects &&
+    previous.unlisted === next.unlisted && previous.folders === next.folders &&
     previous.indexing === next.indexing && previous.revision === undefined
 }
 
@@ -312,14 +312,14 @@ export function shellHostThreads(hostId: string, hostLabel: string, snapshot: Se
   }
   const nextOpening = {
     pins: shellPins(hostId, snapshot.rows),
-    codebases: snapshot.codebases,
+    projects: snapshot.projects,
     automations: [...automations].map(([id, name]) => ({ id, name })),
   }
   const next: HostThreads = {
     opening: previous?.opening ? keepEqual(nextOpening, previous.opening) : nextOpening,
     threads: previous && sameItems(listed, previous.threads) ? previous.threads : listed,
     unlisted: previous?.unlisted && sameItems(unlisted, previous.unlisted) ? previous.unlisted : unlisted,
-    projects: projectRows(hostId, hostLabel, snapshot.projects, previous?.projects),
+    folders: folderRows(hostId, hostLabel, snapshot.folders, previous?.folders),
     indexing: snapshot.indexing,
   }
   return sameHostThreads(previous, next) ? previous! : next
@@ -633,7 +633,7 @@ export class SessionShells {
       host.savedEpoch = snapshot.cursor.epoch
       host.savedSequence = snapshot.cursor.sequence
       host.hasDurableChange = false
-      const saved: SavedSessionShell = { version: 1, scope: host.scope, hostLabel: host.hostLabel, snapshot }
+      const saved: SavedSessionShell = { version: 2, scope: host.scope, hostLabel: host.hostLabel, snapshot }
       void store.save(hostId, host.scope, JSON.stringify(saved)).catch(() => {})
     }
     host.saveTimer = this.setTimeoutFn(() => {

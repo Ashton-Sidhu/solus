@@ -70,6 +70,9 @@ The client reads from one store at a time. It does not merge the two.
    - the person is signed in: **the copy on the Solus API**, read only;
    - the person is not signed in: no read. The client says that the host is
      offline and that a sign-in gives the copy.
+   A session whose machine is not on this client at all is the same case: it
+   opens from the copy and needs no machine (`docs/session-cloud-copy.md`, "A
+   session with no machine").
 4. The host comes back: the client offers the live transcript, and the host's
    rows replace the copy.
 
@@ -93,9 +96,9 @@ size of their output and not the output, and turn diffs.
 | Presence, notifications | Fan out, with events from each host | People are merged by person | `presence.store.svelte.ts`; `notifications.store.svelte.ts` |
 | Shares and members of a session | One host: the host of the tab | None | `shares.store.svelte.ts` |
 | Automations | Fan out to hosts, not the Solus API | None: each automation has one host | `automations.store.svelte.ts` |
-| Codebases | Fan out to hosts that run work | Newest `updatedAt`; the client sends the newest copy back to each host | `client-core/src/codebases.ts` `mergeCodebases` |
+| Projects | Fan out to hosts that run work | Newest `updatedAt`; the client sends the newest copy back to each host | `client-core/src/projects.ts` `mergeProjects` |
 | Projects of a host | Fan out to hosts that run work | None | `projects.store.svelte.ts` |
-| Projects of an organization | Solus Cloud, through the host | None | `project-list.store.svelte.ts` |
+| Projects of an organization | Solus Cloud, through the host | None | `projects.store.svelte.ts` |
 | Settings, agent profile | The account | None; each host pulls from the account | `account-sync.store.svelte.ts` |
 | Host directory | The account (`GET /v1/hosts`) | None | `client-core/src/host-catalog.ts` |
 | Facts of a host | One host | None | `client-core/src/host-facts.ts` |
@@ -116,7 +119,7 @@ host wins over a Solus API, because a host has the full provider transcript
 | Session preview | Reads the Solus API if the row points there; else it is empty |
 | Works, tasks, automations | Keeps the rows of that host and shows an error for it |
 | One work on that host | An error |
-| Codebases, projects | Keeps the last copy; the host gets the newest codebase when it is back |
+| Projects, folders | Keeps the last copy; the host gets the newest project when it is back |
 | Insights | Nothing, if the offline host is the one that the client reads. A different host shows what it pulled. |
 | Presence | The people of that host are absent |
 

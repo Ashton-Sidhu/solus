@@ -1,15 +1,15 @@
 <script lang="ts">
   import { claudeAutoFallbackText } from "@solus/contracts/claude-auto-mode";
   import type { Activity } from "@solus/contracts/activity";
-  import { FolderGit2 as CodebaseIcon, GitFork as GitForkIcon, CirclePlus as PlusCircleIcon } from "@lucide/svelte";
-  import { codebasesStore, getWorkspaceContext, getPlanStore, groupKeyFor } from "../../contexts";
+  import { FolderGit2 as ProjectBadgeIcon, GitFork as GitForkIcon, CirclePlus as PlusCircleIcon } from "@lucide/svelte";
+  import { projectsStore, getWorkspaceContext, getPlanStore, groupKeyFor } from "../../contexts";
   import { agentLabel } from "../../lib/agentAvailability";
   import ActivityRow from "../activity/ActivityRow.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import TranscriptDivider from "./TranscriptDivider.svelte";
   import WorktreeOfferCard from "./WorktreeOfferCard.svelte";
-  import { codebaseDividerName, folderDividerName } from "./lib/codebase-divider";
-  import { projectIdOfCodebase } from "../../contexts/project-list/project-list";
+  import { projectDividerName, folderDividerName } from "./lib/project-divider";
+  import { projectItemIdOf } from "../../contexts/projects/project-items";
   import { worktreeDividerName } from "./lib/worktree-divider";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
@@ -51,29 +51,29 @@
     />
   </TranscriptDivider>
 {:else if activity.kind === "moved_to_folder"}
-  {@const holding = sess && !activity.chat ? codebasesStore.codebasesOfFolder({ serverId: runHost(sess.run), path: activity.path })[0] : undefined}
+  {@const holding = sess && !activity.chat ? projectsStore.projectsOfFolder({ serverId: runHost(sess.run), path: activity.path })[0] : undefined}
   {@const folderName = folderDividerName(activity, holding)}
   <TranscriptDivider
     timestamp={activity.at}
     ariaLabel={holding ? `Open the project ${folderName}` : undefined}
-    onclick={holding ? () => session.openProjectPage(projectIdOfCodebase(holding)) : undefined}
+    onclick={holding ? () => session.openProjectPage(projectItemIdOf(holding)) : undefined}
     testid="folder-moved-message"
     {skipMotion}
   >
-    {#snippet glyph()}<ProjectFavicon projectKey={sess ? groupKeyFor(runHost(sess.run), activity.path) : activity.path} codebaseId={holding?.id ?? null} class="size-3.5" />{/snippet}
+    {#snippet glyph()}<ProjectFavicon projectKey={sess ? groupKeyFor(runHost(sess.run), activity.path) : activity.path} projectId={holding?.id ?? null} class="size-3.5" />{/snippet}
     <ActivityRow {activity} {self} short title={folderName} />
   </TranscriptDivider>
 {:else if activity.kind === "codebase_formed"}
-  {@const codebaseName = codebaseDividerName(activity, codebasesStore.codebaseOf(activity.codebaseId))}
+  {@const projectName = projectDividerName(activity, projectsStore.projectOf(activity.codebaseId))}
   <TranscriptDivider
     glyphClass="text-(--solus-accent)"
-    ariaLabel="Open the project {codebaseName}"
-    onclick={() => session.openProjectPage(projectIdOfCodebase(codebasesStore.codebaseOf(activity.codebaseId) ?? { id: activity.codebaseId }))}
-    testid="codebase-formed-message"
+    ariaLabel="Open the project {projectName}"
+    onclick={() => session.openProjectPage(projectItemIdOf(projectsStore.projectOf(activity.codebaseId) ?? { id: activity.codebaseId }))}
+    testid="project-formed-message"
     {skipMotion}
   >
-    {#snippet glyph()}<CodebaseIcon size={12} />{/snippet}
-    <ActivityRow {activity} {self} short title={codebaseName} />
+    {#snippet glyph()}<ProjectBadgeIcon size={12} />{/snippet}
+    <ActivityRow {activity} {self} short title={projectName} />
   </TranscriptDivider>
 {:else if activity.kind === "claude_auto_fallback"}
   <TranscriptDivider testid="claude-auto-fallback" {skipMotion}>

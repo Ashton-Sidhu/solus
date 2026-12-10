@@ -1,6 +1,6 @@
 <script lang="ts">
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
-  import { Folder as FolderIcon } from "@lucide/svelte";
+  import { Folder as FolderIcon, FolderGit2 as RepositoryIcon } from "@lucide/svelte";
   import { worktreeDisplayName } from "../../lib/git-context";
   import { MiddleTruncate } from "../ui/middle-truncate";
   import { TouchLongPress } from "../../lib/touch-long-press";
@@ -10,10 +10,9 @@
     name: string;
     selected: boolean;
     isRepo?: boolean;
+    isProject?: boolean;
     branch?: string;
-    kind: string;
     isFile?: boolean;
-    style?: string;
     onSelect: () => void;
     onOpen: () => void;
     onContextMenu?: (event: MouseEvent) => void;
@@ -24,10 +23,9 @@
     name,
     selected,
     isRepo = false,
+    isProject = false,
     branch,
-    kind,
     isFile = false,
-    style,
     onSelect,
     onOpen,
     onContextMenu,
@@ -40,11 +38,10 @@
 <button
   type="button"
   {id}
-  {style}
-  class="ml-1.5 mr-2.5 flex h-9 w-[calc(100%-1rem)] items-center gap-4 overflow-hidden rounded-lg border-0 px-2.5 text-left
+  class="flex size-full items-center gap-3 overflow-hidden rounded-lg border-0 px-3 text-left
     [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
     select-none [-webkit-touch-callout:none]
-    {selected ? 'bg-primary/10' : 'bg-transparent hover:bg-muted'}"
+    {selected ? 'bg-[var(--wash-3)]' : 'bg-transparent hover:bg-[var(--wash-1)]'}"
   role="option"
   aria-selected={selected}
   tabindex={-1}
@@ -71,25 +68,25 @@
   onpointercancel={() => longPress.cancel()}
   onpointermove={() => longPress.cancel()}
 >
-  <span class="flex min-w-0 flex-1 items-center gap-3">
-    {#if isRepo}
-      <FolderIcon size={16} class="shrink-0 fill-primary/20 text-primary" />
-    {:else if isFile}
-      <FileIcon path={name} size={16} class="text-muted-foreground" />
-    {:else}
-      <FolderIcon size={16} class="shrink-0 fill-muted-foreground/15 text-muted-foreground" />
-    {/if}
-    <span class="min-w-0 truncate text-[0.8125rem]">{name}</span>
-  </span>
-  <span class="flex w-36 shrink-0 @max-[18rem]/picker:hidden">
-    {#if branch}
+  {#if isRepo}
+    <RepositoryIcon size={18} class="shrink-0 text-sky-600 dark:text-sky-400" />
+  {:else if isFile}
+    <FileIcon path={name} size={18} class="shrink-0 text-muted-foreground" />
+  {:else}
+    <FolderIcon size={18} class="shrink-0 text-muted-foreground" />
+  {/if}
+  <span class="min-w-0 truncate text-workspace-chrome font-medium">{name}</span>
+  {#if isProject}
+    <span class="shrink-0 text-[0.8125rem] text-muted-foreground @max-[26rem]/picker:hidden">Project</span>
+  {/if}
+  {#if branch}
+    <span class="ml-auto flex min-w-0 max-w-[45%] shrink-0 pl-2 @max-[24rem]/picker:hidden">
       <MiddleTruncate
         value={worktreeDisplayName(branch)}
         showTitle={false}
         title="On branch {worktreeDisplayName(branch)}"
         class="font-mono text-xs text-muted-foreground"
       />
-    {/if}
-  </span>
-  <span class="w-28 shrink-0 truncate text-xs text-muted-foreground @max-[26rem]/picker:hidden">{kind}</span>
+    </span>
+  {/if}
 </button>

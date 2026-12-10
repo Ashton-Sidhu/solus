@@ -3,6 +3,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import type { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
 import { parseSkillSource, type InstalledSkill, type SkillProgressEvent, type SkillScope, type SourceSkillsFailure, type SourceSkillsResult } from '@solus/contracts/skill-types'
 import type { RemoteSkill } from '@solus/contracts/types'
+import { SkillPreviews } from './skill-browser/skill-previews.svelte'
 
 export type SkillProgressEvents = Pick<HostEventSubscriber, 'subscribe'>
 
@@ -26,6 +27,7 @@ export class SkillsStore {
   busy = $state<string | null>(null)
   installProgress = $state<SkillProgressEvent | null>(null)
   readonly errors = new SvelteMap<string, string>()
+  readonly texts = new SkillPreviews()
   private readonly installedIds = new SvelteMap<string, string>()
   private loadSequence = 0
 
@@ -39,6 +41,7 @@ export class SkillsStore {
       if (result.ok) {
         this.installedIds.clear()
         this.skills = result.skills
+        this.texts.clear()
         this.scope = result.scope ?? 'host'
         this.loaded = true
       } else this.error = result.error

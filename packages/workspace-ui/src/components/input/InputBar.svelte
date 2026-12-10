@@ -18,7 +18,7 @@
     presenceStore,
     runtime,
     serversStore,
-    codebasesStore,
+    projectsStore,
   } from "../../contexts";
   import {
     cycledModelId,
@@ -219,7 +219,7 @@
   const composerServerId = $derived(
     runHost(run) ?? session.fallbackServerId,
   );
-  const composerFolders = $derived(otherSearchFoldersOfRun(run, sess, codebasesStore));
+  const composerFolders = $derived(otherSearchFoldersOfRun(run, sess, projectsStore));
   const attachmentHost = $derived({
     serverId: composerServerId ?? LOCAL_SERVER_ID,
     ctx: (targetTabId ?? draftId)

@@ -150,12 +150,12 @@
   {#if serverId}
     <SettingsSection
       label="On this host"
-      description={applied.length > 1 ? "When two policies set the same rule, the one higher in this list wins." : undefined}
+      description={applied.length > 1 ? "If two policies set the same rule, the higher one wins." : undefined}
     >
       {#if applied.length === 0}
         <SettingsRow
           label="No policy applies"
-          description="You choose every setting on this host. An MDM policy from your IT team, or a policy of your organization, can lock settings here."
+          description="You choose every setting on this host."
         />
       {/if}
       {#each applied as policy (policy.key)}
@@ -179,8 +179,8 @@
       label={organizations.length > 1 ? "Organization policies" : `${organizationName} policies`}
       description={ready
         ? canManage
-          ? "You are an owner, so you can change these policies and choose the hosts they apply to."
-          : "You can read these policies. Only owners can change them."
+          ? "As an owner, you can change and assign these policies."
+          : "Only owners can change these policies."
         : undefined}
     >
       {#snippet action()}
@@ -277,7 +277,7 @@
         {#if canManage}
           <SettingsRow
             label="New host policy"
-            description={createError ?? "A host policy applies to the hosts you assign it to, for example “Engineering laptops” or “CI runners”."}
+            description={createError ?? "Applies to the hosts you assign, such as “CI runners”."}
           >
             {#snippet control()}
               {#if isCreatingHostPolicy}
@@ -300,7 +300,7 @@
     </SettingsSection>
 
     {#if ready?.hostPolicies && hostPolicies.length > 0}
-      <SettingsSection label="Host assignments" description="The host policy that each host follows for this organization's work. A host follows one host policy of each organization.">
+      <SettingsSection label="Host assignments" description="Each host follows one host policy of this organization.">
         <PolicyHostAssignments
           organizationId={ready.organization.organizationId}
           hosts={ready.hostPolicies.hosts}
@@ -320,7 +320,7 @@
     <SettingsSection label="MDM policy file">
       <SettingsRow
         label="Create a policy file"
-        description="Write a policy and download it for your MDM tool, to lock settings on the machines it manages. Nothing here is saved to Solus Cloud."
+        description="Write a policy and download it for your MDM tool. It is not saved to Solus Cloud."
       >
         {#snippet control()}
           <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" aria-expanded={isFileOpen} onclick={() => (isFileOpen = !isFileOpen)}>{isFileOpen ? "Close" : "Create"}</Button>

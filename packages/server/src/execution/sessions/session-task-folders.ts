@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { CodebaseMember, SessionFolder, TaskFolder } from '@solus/contracts/codebases'
-import { isTaskFolderPath } from '@solus/contracts/codebases'
+import type { ProjectMemberFolder, SessionFolder, TaskFolder } from '@solus/contracts/projects'
+import { isTaskFolderPath } from '@solus/contracts/projects'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
 import { isSessionBusyStatus, type GitCheckout, type StatusCardSubstep } from '@solus/contracts/types'
 import {
@@ -10,11 +10,11 @@ import {
 } from '@solus/contracts/worktree-branch-naming'
 import type { Actor } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
-import { codebasesFor } from '../../data/codebases/codebases'
+import { projectsFor } from '../../data/projects/projects'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { organizationOfSession } from '../../data/sessions/session-records'
 import { getIndexedSession, indexedTaskFolderDirectories } from '../../db/session-indexer'
-import { membersOf } from '../../files/codebase-members'
+import { membersOf } from '../../files/project-members'
 import {
   addRepository, createTaskFolder, findTaskFolderContaining, listTaskFolders, planTaskFolder, removeTaskFolder, renameBranch, restoreTaskFolder, taskFolderBaseRef,
   type TaskFolderPlan, type TaskFolderProgress, type TaskFolderRecord, type TaskFolderRemoval,
@@ -31,7 +31,7 @@ import type { SessionRuntime } from '../session-runtime'
 const log = createLogger('SessionRuntime', 'session-task-folders.ts')
 
 export interface TaskFolderTurn {
-  codebaseId?: string | null
+  projectId?: string | null
   projectFolder: string
   repositories: readonly string[] | null
   actor: Actor
@@ -163,19 +163,19 @@ export class SessionTaskFolders {
   }
 
   async plan(sessionId: string, turn: TaskFolderTurn): Promise<TaskFolderPlan | null> {
-    const codebaseId = await this.rt.sessionFolders.codebaseIdForTurn(sessionId, turn.codebaseId)
-    const members = codebaseId ? await this.membersOf(codebaseId, turn.actor) : []
-    if (!codebaseId || members.length === 0) return null
+    const projectId = await this.rt.sessionFolders.projectIdForTurn(sessionId, turn.projectId)
+    const members = projectId ? await this.membersOf(projectId, turn.actor) : []
+    if (!projectId || members.length === 0) return null
     const projectFolder = await realPathOf(resolveHomePath(turn.projectFolder))
-    let workingMember: CodebaseMember | null = null
+    let workingMember: ProjectMemberFolder | null = null
     for (const member of members) {
       if (member.state !== 'missing' && await realPathOf(member.path) === projectFolder) { workingMember = member; break }
     }
     if (!workingMember) {
-      log.info('task_folder_not_planned', { sessionId, codebaseId, reason: 'project_folder_is_not_a_member' })
+      log.info('task_folder_not_planned', { sessionId, projectId, reason: 'project_folder_is_not_a_member' })
       return null
     }
-    return planTaskFolder({ codebaseId, workingMember: workingMember.path, members, repositories: turn.repositories })
+    return planTaskFolder({ projectId, workingMember: workingMember.path, members, repositories: turn.repositories })
   }
 
   async create(sessionId: string, plan: TaskFolderPlan, options: CreateSessionTaskFolder): Promise<CreatedSessionTaskFolder> {
@@ -254,7 +254,7 @@ export class SessionTaskFolders {
     await this.rereadCheckouts(taskFolder)
   }
 
-  async candidates(sessionId: string, actor: Actor): Promise<CodebaseMember[]> {
+  async candidates(sessionId: string, actor: Actor): Promise<ProjectMemberFolder[]> {
     const taskFolder = this.ofSession(sessionId)
     if (!taskFolder) return []
     const others = await this.repositoriesWithoutWorktree(sessionId, taskFolder, actor)
@@ -267,11 +267,11 @@ export class SessionTaskFolders {
       throw new Error('This session works in one worktree inside its repository, which cannot hold a second repository. Start a new worktree session to work in more than one repository.')
     }
     const wanted = await realPathOf(resolveHomePath(repositoryPath))
-    let member: CodebaseMember | null = null
+    let member: ProjectMemberFolder | null = null
     for (const each of await this.repositoriesWithoutWorktree(sessionId, taskFolder, actor)) {
       if (await realPathOf(each.path) === wanted) { member = each; break }
     }
-    if (!member) throw new Error(`${repositoryPath} is not a repository of this session's codebase that has no worktree in its task folder.`)
+    if (!member) throw new Error(`${repositoryPath} is not a repository of this session's project that has no worktree in its task folder.`)
     const baseBranch = this.rt.sessionCheckouts.getGitContext(sessionId)?.targetBranch ?? null
     await addRepository(taskFolder.root, member.path, { baseBranch })
     log.info('session_task_folder_repository_added', { sessionId, root: taskFolder.root, repositoryPath: member.path })
@@ -324,20 +324,20 @@ export class SessionTaskFolders {
     return [...sessions]
   }
 
-  private async repositoriesWithoutWorktree(sessionId: string, taskFolder: TaskFolder, actor: Actor): Promise<CodebaseMember[]> {
-    const codebaseId = await this.rt.sessionFolders.codebaseIdOf(sessionId)
-    if (!codebaseId) return []
+  private async repositoriesWithoutWorktree(sessionId: string, taskFolder: TaskFolder, actor: Actor): Promise<ProjectMemberFolder[]> {
+    const projectId = await this.rt.sessionFolders.projectIdOf(sessionId)
+    if (!projectId) return []
     const held = new Set(await Promise.all(checkoutsOf(taskFolder).map((checkout) => realPathOf(checkout.repositoryPath))))
-    const without: CodebaseMember[] = []
-    for (const member of await this.membersOf(codebaseId, actor)) {
+    const without: ProjectMemberFolder[] = []
+    for (const member of await this.membersOf(projectId, actor)) {
       if (member.state === 'git' && !held.has(await realPathOf(member.path))) without.push(member)
     }
     return without
   }
 
-  private async membersOf(codebaseId: string, actor: Actor): Promise<CodebaseMember[]> {
-    const codebase = await codebasesFor(actor).get(codebaseId)
-    return codebase && codebase.deletedAt === null ? membersOf(codebase, getHostId()) : []
+  private async membersOf(projectId: string, actor: Actor): Promise<ProjectMemberFolder[]> {
+    const project = await projectsFor(actor).get(projectId)
+    return project && project.deletedAt === null ? membersOf(project, getHostId()) : []
   }
 
   private async rereadCheckouts(taskFolder: TaskFolder): Promise<void> {

@@ -16,7 +16,7 @@ export async function attachPreviewImage(
   if (!workspace.runFor(sourceId)) return
   const prompt = workspace.inputFor(sourceId)
   const serverId = workspace.serverIdFor(sourceId)
-  if (source.hostRequest && serverConnections.resolveId(source.hostRequest.serverId) !== serverId) {
+  if (source.hostRequest && !source.hostRequest.github && serverConnections.resolveId(source.hostRequest.serverId) !== serverId) {
     throw new Error('Open a chat on the image host to attach this image.')
   }
   if (!source.hostRequest && !/^(https?:\/\/|data:image\/|blob:)/i.test(source.src)) {
@@ -49,7 +49,8 @@ export async function attachPreviewImage(
     const mime = imageMimeTypeFromBytes(bytes)
       ?? (blob.type.startsWith('image/') ? blob.type : mediaTypeFor(source.name)?.mime)
     if (!mime?.startsWith('image/')) throw new Error('The image format is unavailable.')
-    const name = source.name === 'Media' ? `image.${mime.split('/')[1].split('+')[0]}` : source.name
+    const extension = mime.split('/')[1].split('+')[0]
+    const name = source.name === 'Media' ? `image.${extension}` : mediaTypeFor(source.name) ? source.name : `${source.name}.${extension}`
     const id = `preview-image:${bytesToHex(sha256(bytes))}`
     if (!isCurrent() || prompt.attachments.some((item) => item.id === id && !item.needsReattach)) return
     const [attachment] = await uploadFileObjects(api, context, serverId, [new File([blob], name, { type: mime })])

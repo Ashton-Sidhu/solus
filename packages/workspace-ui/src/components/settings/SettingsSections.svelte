@@ -170,11 +170,12 @@
     {#await settingsSection("telemetry")}
       {@render loading()}
     {:then { default: SettingsTabTelemetry }}
-      <SettingsTabTelemetry
-        searchQuery={pageQuery}
-        serverId={selectedSettingsHost.serverId}
-        api={selectedSettingsApi}
-      />
+      {#key selectedSettingsHost.serverId}
+        <SettingsTabTelemetry
+          searchQuery={pageQuery}
+          serverId={selectedSettingsHost.serverId}
+        />
+      {/key}
     {:catch}
       {@render loadError()}
     {/await}
@@ -254,7 +255,7 @@
     {:then { default: SettingsTabMcpScope }}
       {#key selectedSettingsHost.serverId}
         <SettingsTabMcpScope searchQuery={pageQuery} serverId={selectedSettingsHost.serverId} hostLabel={selectedSettingsHost.label}
-          place={session.settingsScopeCodebaseId ? { codebaseId: session.settingsScopeCodebaseId }
+          place={session.settingsScopeProjectId ? { projectId: session.settingsScopeProjectId }
             : session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
       {/key}
     {:catch}

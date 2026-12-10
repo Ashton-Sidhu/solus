@@ -199,25 +199,23 @@ export class PullRequest implements Contracts.PullRequest {
     if (source.reactions !== undefined) this.reactions = source.reactions
     if (source.stack !== undefined) this.stack = source.stack
     if (source.checksState !== undefined) this.checksState = source.checksState
-    else if (!sameHead) this.checksState = undefined
-    if (!sameHead) this.checks = undefined
+    else if (!sameHead) this.checksState = this.hasCurrentChecks && this.checks ? combinedChecksState(this.checks) : undefined
     this.#described = true
     for (const show of this.#shownWhileWriting) show()
   }
 
-  absorbChecks(summary: PrChecksSummary): void {
-    if (summary.headSha !== this.headSha) return
-    this.checksState = combinedChecksState(summary)
-    this.checks = summary
+  private get hasCurrentChecks(): boolean {
+    return this.checks?.headSha === this.headSha
   }
 
-  async loadChecks(): Promise<PrChecksSummary | undefined> {
-    if (this.checks?.headSha === this.headSha) return this.checks
-    const snapshot = await this.api.prChecks(await this.store.repository(), [this.number])
-    this.checksLoadFailed = snapshot.loadFailed
-    const summary = snapshot.checks.find((item) => item.number === this.number)?.summary
-    if (summary) this.absorbChecks(summary)
-    return this.checks
+  absorbChecks(summary: PrChecksSummary): void {
+    this.checks = summary
+    this.checksLoadFailed = false
+    if (this.hasCurrentChecks) this.checksState = combinedChecksState(summary)
+  }
+
+  async loadChecks(): Promise<void> {
+    if (!this.hasCurrentChecks) await this.store.loadChecks([this.number])
   }
 
   private get api(): HostApi {

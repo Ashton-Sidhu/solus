@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import { taskFolderRootOf, type TaskFolder } from '@solus/contracts/codebases'
+import { taskFolderRootOf, type TaskFolder } from '@solus/contracts/projects'
 import { sameHostPath } from '@solus/contracts/host-path'
 
 interface GitRepositoryReads {
@@ -11,18 +11,13 @@ interface GitRepositoryReads {
 
 interface DraftRepositoryReads {
   readonly active: boolean
-  readonly codebaseId: string | null
-  codebases: { watch(): () => void; watchMembers(codebaseId: string): () => void }
+  readonly projectId: string | null
+  projects: { watch(): () => void }
 }
 
 export function useDraftRepositoryReads(reads: DraftRepositoryReads): void {
   $effect(() => {
-    const { codebaseId } = reads
-    if (!reads.active || !codebaseId) return
-    return untrack(() => {
-      const stops = [reads.codebases.watch(), reads.codebases.watchMembers(codebaseId)]
-      return () => { for (const stop of stops) stop() }
-    })
+    if (reads.active && reads.projectId) return untrack(() => reads.projects.watch())
   })
 }
 

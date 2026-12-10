@@ -4,7 +4,7 @@ import type { ChangedFileStat } from '@solus/contracts/git-types'
 import type { PrConversationItem, PrFilter, PrInterest, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
 import type { NotificationPr } from '@solus/contracts/notification-hub'
-import type { IpcContext, ProjectEntry } from '@solus/contracts/types'
+import type { IpcContext, FolderEntry } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import { projectContext } from '../conversation/lib/ipc-context'
 import type { HostConnection } from '../hosts/host-connections'
@@ -67,7 +67,7 @@ export function notificationRepositoryKey(pr: Pick<NotificationPr, 'host' | 'own
   return `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase()
 }
 
-export function projectsWithPullRequests(projects: readonly ProjectEntry[]): ProjectEntry[] {
+export function projectsWithPullRequests(projects: readonly FolderEntry[]): FolderEntry[] {
   return projects.filter((project) => project.repositoryKey !== null)
 }
 
@@ -205,7 +205,7 @@ export class PullRequestDirectory {
       const knownPaths = previous?.projects.map((project) => project.projectPath) ?? []
       const early = knownPaths.length > 0 ? settle(listFor(knownPaths)) : null
       const earlyViewer = knownPaths.length > 0 ? viewerFor(knownPaths[0]!) : null
-      const projects = projectsWithPullRequests(await connection.api.listProjects())
+      const projects = projectsWithPullRequests(await connection.api.listFolders())
       if (projects.length === 0) return { projects: [], viewerLogin: null }
       for (const project of projects) this.repositories.set(projectKey(hostId, project.path), project.repositoryKey!)
       const paths = projects.map((project) => project.path)
@@ -295,7 +295,7 @@ export class PullRequestDirectory {
     for (const hostId of hostIds) {
       const connection = this.connectionFor(hostId)
       if (!connection || connection.state.readiness !== 'ready') continue
-      const projects = await connection.api.listProjects().catch(() => [])
+      const projects = await connection.api.listFolders().catch(() => [])
       const project = projects.find((candidate) => candidate.repositoryKey === key)
       if (project) return { hostId, projectPath: project.path, number: pr.number }
     }

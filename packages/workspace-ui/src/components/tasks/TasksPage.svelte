@@ -324,6 +324,13 @@
   });
 
   $effect(() => {
+    const sourceKey = open ? workspace?.issueSourceRequested : null;
+    if (!workspace || !sourceKey) return;
+    workspace.issueSourceRequested = null;
+    untrack(() => selectViewSource(configured.length > 1 ? sourceKey : null));
+  });
+
+  $effect(() => {
     if (!open) return;
     untrack(() => {
       void store.load();

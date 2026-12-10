@@ -287,7 +287,7 @@ export function promptContextOf(sessionId: string, input: SessionRunInput): IpcC
   return {
     session: {
       sessionId, provider: input.provider, agentSessionId: input.agentSessionId, status: 'idle',
-      workingDirectory: input.workingDirectory, projectPath: input.projectPath, codebaseId: input.codebaseId ?? null,
+      workingDirectory: input.workingDirectory, projectPath: input.projectPath, projectId: input.projectId ?? null,
       preferredModel: input.preferredModel, reasoningEffort: input.reasoningEffort, contextWindow: input.contextWindow,
       fastMode: input.fastMode, permissionMode: input.permissionMode, gitContext: input.gitContext,
       worktreeBaseBranch: input.worktreeBaseBranch, worktreeRepositories: input.worktreeRepositories ?? null, readOnlyReason: null,

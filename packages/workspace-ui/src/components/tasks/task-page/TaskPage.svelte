@@ -12,6 +12,7 @@
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
+  import { githubRepositoryOfUrl } from "@solus/contracts/github-media";
   import { mergeTaskComments, TaskDataStore, type TaskProviderState } from "@solus/client-core/task-data";
   import type { IssueCommentInput } from "@solus/contracts/task-types";
   import type { TaskExternalIssue } from "@solus/contracts/task-data";
@@ -171,9 +172,10 @@
 
   setMarkdownImageContext({
     cwd: () => projectCwd,
-    serverId: () => taskServerId ?? LOCAL_SERVER_ID,
+    serverId: () => taskServerId ?? externalHostId ?? LOCAL_SERVER_ID,
     ctx: () => projectCwd ? session.ctxForDirectory(projectCwd) : undefined,
     api: () => taskServerId ? serverConnections.apiFor(taskServerId) : undefined,
+    repository: () => task?.url ? githubRepositoryOfUrl(task.url) : undefined,
   });
 
   const commands = createTaskPageCommands({

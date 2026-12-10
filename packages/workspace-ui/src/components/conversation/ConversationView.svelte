@@ -98,6 +98,7 @@
   import { readSessionMeta } from "@solus/client-core/session-meta";
   import { showsBackgroundWork } from "@solus/client-core/background-work";
   import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
+  import { readsOnlyFromCloud } from "../../contexts/workspace/machine-references";
   import { measureMount } from "../../lib/mount-timing";
   import { afterPaint } from "../../lib/after-paint";
   measureMount("ConversationView");
@@ -205,6 +206,7 @@
   const sessionHostId = $derived(runHost(sess?.run));
   const hostState = $derived(sessionHostId ? serversStore.readinessFor(sessionHostId) : null);
   const isHostAway = $derived(!!hostState?.away);
+  const hasNoMachine = $derived(!!sess && session.cloudTranscripts.hasNoMachine(sess));
   const cloudRead = $derived(sess ? session.cloudTranscripts.stateFor(sess, serverConnections.resolveId(runHost(sess.run)), isHostAway) : null);
   $effect(() => {
     if (cloudRead?.shouldRead && isVisible) untrack(() => void session.cloudTranscripts.open(tabId));
@@ -513,7 +515,10 @@
   );
   const setupLabel = $derived(setupActivityLabel(sess?.statusCard) ?? undefined);
   const showActivityStrip = $derived(!!sess && isAwaitingPlan);
-  const showSessionActions = $derived(!!tab && showActions && !isHostAway);
+  const hasSessionActionSpace = $derived(!!tab && showActions && !isHostAway);
+  const showSessionActions = $derived(
+    hasSessionActionSpace && !!sess?.agentSessionId && !readsOnlyFromCloud(sess),
+  );
   let activityReservedWidth = $state(0);
 
   const turns = $derived(detachedHistory ? detachedTranscript.turns.concat(transcript.turns) : transcript.turns);
@@ -753,7 +758,7 @@
 
 
 {#if tab && showsCloudPane}
-  {#if cloudRead?.view}<SessionCloudRead {tabId} view={cloudRead.view} placement="pane" awayHostId={isHostAway ? sessionHostId : null} />{:else}<div class="h-full"></div>{/if}
+  {#if cloudRead?.view}<SessionCloudRead {tabId} view={cloudRead.view} placement="pane" awayHostId={isHostAway && !hasNoMachine ? sessionHostId : null} />{:else if waitingForHistory}<ConversationLoading />{:else}<div class="h-full"></div>{/if}
 {:else if tab && sess}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -848,7 +853,7 @@
             {reservedTurn}
             scrollElement={scrollEl}
             paintReady={!waitingForHistory && !arrival.pending}
-            followingEnd={() => !!(endFollow?.atEnd && !viewState.position)}
+            followingEnd={() => !!(endFollow?.atEnd && !endFollow.isReaderScrolling && !viewState.position)}
             active={isVisible}
             bind:element={messagesEl}
           >
@@ -876,7 +881,7 @@
           </VirtualTranscript>
 
           <PendingHandoffDivider session={sess} />
-          {#if cloudRead?.view}<SessionCloudRead {tabId} view={cloudRead.view} placement="notice" />{/if}
+          {#if cloudRead?.view && !(cloudRead.view.kind === "ready" && (isHostAway || hasNoMachine))}<SessionCloudRead {tabId} view={cloudRead.view} placement="notice" />{/if}
 
           {#snippet transcriptItem(item: GroupedItem, skipMotion: boolean, burst?: UserBurst, replySegments?: ReplySegment[])}
             <TranscriptItem {item} {skipMotion} {burst} {replySegments} {tabId} {linkContext}
@@ -942,7 +947,7 @@
           <SuggestionGroup tabId={tab.id} />
           <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
-          {#if showSessionActions}
+          {#if hasSessionActionSpace}
             <div class="min-h-10"></div>
           {/if}
         </div>

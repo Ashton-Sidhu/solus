@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import type { AgentProfileKey } from '@solus/contracts/agent-profile'
 import type { RemoteSkill } from '@solus/contracts/types'
-import { parseSkillSource, type SkillProgressEvent } from '@solus/contracts/skill-types'
+import { parseSkillSource, type SkillPreviewResult, type SkillProgressEvent } from '@solus/contracts/skill-types'
 import { sameNameHostAddresses } from '@solus/client-core/host-address'
 import { useListened } from '@solus-mobile/app/app-context'
 import { solus as app } from './runtime'
@@ -50,13 +50,13 @@ export function useAgentProfileHosts() {
 
 let skillOperations = 0
 
-export function useAgentProfile() {
+export function useAgentProfile(initialHostId: string | null = null) {
   const { sync, hosts } = useAgentProfileHosts()
   const status = useListened(sync.changes, sync.currentProfile)
   const entries = useListened(app.agentProfile.changes, app.agentProfile.entries)
   const extraInstructions = useListened(app.personal.changes, () => app.personal.current().extraInstructions)
   const modelInstructions = useListened(app.personal.changes, () => app.personal.current().modelInstructions)
-  const [chosenHostId, setChosenHostId] = useState<string | null>(null)
+  const [chosenHostId, setChosenHostId] = useState<string | null>(initialHostId)
 
   const parts = useMemo(() => agentProfileParts(entries), [entries])
   const connectedHosts = useMemo(() => hosts.filter((host) => host.connected), [hosts])
@@ -98,6 +98,20 @@ export function useAgentProfile() {
     }
   }
 
+  const toolFacts = toolHost ? app.connections.connection(toolHost.hostId)?.facts : undefined
+  const toolCapabilities = useSyncExternalStore(
+    useCallback((listener: () => void) => toolFacts?.subscribe(listener) ?? (() => {}), [toolFacts]),
+    () => toolFacts?.value('capabilities'),
+  )
+  const canPreviewSkills = toolCapabilities ? toolCapabilities.skillsPreview === true : null
+
+  const popularSkills = (): Promise<RemoteSkill[]> => toolApi().skillsPopular()
+
+  const previewSkill = (skill: RemoteSkill): Promise<SkillPreviewResult> => toolApi().skillsPreview(skill.id, skill.url)
+
+  const hasSkill = (skill: RemoteSkill): boolean =>
+    [...parts.registrySkills, ...parts.handWrittenSkills].some((entry) => entry.name === skill.name)
+
   const addSkill = (skill: RemoteSkill): AgentProfileSetOutcome => app.agentProfile.setEntry(skillEntryFromRemote(skill))
 
   const addServer = async (text: string): Promise<string | null> => {
@@ -130,6 +144,10 @@ export function useAgentProfile() {
     saveModelInstructions,
     removeKeys,
     searchSkills,
+    canPreviewSkills,
+    popularSkills,
+    previewSkill,
+    hasSkill,
     addSkill,
     addServer,
   }

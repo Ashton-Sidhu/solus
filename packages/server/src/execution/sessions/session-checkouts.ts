@@ -5,7 +5,7 @@ import { setSessionBranch } from '../../db/session-indexer'
 import { moveSessionLineageThread, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { encodePathAsFolder, isEncodedSolusWorktreeFolder, type GitCheckout } from '@solus/contracts/types'
 import { projectRootOfPath } from '../../git/task-folder-store'
-import { isTaskFolderPath } from '@solus/contracts/codebases'
+import { isTaskFolderPath } from '@solus/contracts/projects'
 import { type Actor } from '../../admission/actor'
 import type { SessionRuntime, SessionRunRequest } from '../session-runtime'
 

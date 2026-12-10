@@ -1,6 +1,6 @@
 import type { GitAction } from "@solus/contracts/git-types";
 import type { GitStackedAction, VcsBranchStatus } from "@t3tools/contracts";
-import type { SessionFolder } from "@solus/contracts/codebases";
+import type { SessionFolder } from "@solus/contracts/projects";
 import { sameHostPath } from "@solus/contracts/host-path";
 import {
   gitRepositoryTargetFromRoute,

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Plus as PlusIcon } from "@lucide/svelte";
-  import { untrack } from "svelte";
-  import type { issueSourceProvider } from "@solus/contracts/task-sources";
+  import { untrack, type Snippet } from "svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
+  import type { issueSourceProvider, IssueSource } from "@solus/contracts/task-sources";
   import { connectionsStore, getSurfaceContext, taskHostId, issueSourcesStore } from "../../../contexts";
   import { atlassianStore } from "../../../contexts/atlassian/atlassian.store.svelte";
   import AtlassianConnectForm from "../../atlassian/AtlassianConnectForm.svelte";
@@ -16,10 +17,13 @@
   import TaskSourcePicker from "./TaskSourcePicker.svelte";
 
   interface Props {
-    look: "strip" | "providers";
+    look: "strip" | "providers" | "icon" | "trigger";
     onChanged?: () => void;
+    heldSources?: IssueSource[];
+    onAdd?: (source: IssueSource) => void;
+    trigger?: Snippet<[HTMLButtonAttributes]>;
   }
-  let { look, onChanged }: Props = $props();
+  let { look, onChanged, heldSources, onAdd, trigger }: Props = $props();
 
   type SourceProvider = ReturnType<typeof issueSourceProvider>;
   const PROVIDERS: { id: SourceProvider; label: string; detail: string }[] = [
@@ -196,17 +200,29 @@
         </button>
       {/snippet}
     </Popover.Trigger>
+  {:else if trigger}
+    <Popover.Trigger>
+      {#snippet child({ props })}{@render trigger({ ...props })}{/snippet}
+    </Popover.Trigger>
+  {:else if look === "icon"}
+    <Popover.Trigger>
+      {#snippet child({ props })}
+        <Button {...props} variant="ghost" size="icon-sm" class="-mr-2 text-muted-foreground hover:text-foreground pointer-coarse:tap-area" aria-label="Add an issue source" title="Add an issue source">
+          <PlusIcon size={16} aria-hidden="true" />
+        </Button>
+      {/snippet}
+    </Popover.Trigger>
   {/if}
   <Popover.Content
     data-solus-ui
     side="bottom"
-    align="start"
+    align={look === "icon" ? "end" : "start"}
     sideOffset={6}
     collisionPadding={8}
     customAnchor={look === "providers" ? providerButton : undefined}
     onCloseAutoFocus={(event) => { if (connecting) event.preventDefault(); }}
     class="menu-surface z-[10002] w-[min(24rem,calc(100vw-2rem))] gap-0 rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome lg:text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0"
   >
-    <TaskSourcePicker active={open} {provider} {onChanged} onLeave={() => (open = false)} onConnect={connectFromMenu} />
+    <TaskSourcePicker active={open} {provider} {onChanged} {heldSources} {onAdd} onLeave={() => (open = false)} onConnect={connectFromMenu} />
   </Popover.Content>
 </Popover.Root>

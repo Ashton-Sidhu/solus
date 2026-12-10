@@ -267,6 +267,20 @@
       "when": 1796766656108,
       "tag": "0037_session_repository_parent",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796843782516,
+      "tag": "0038_session_repository_card",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796858527772,
+      "tag": "0039_codebase_checkouts",
+      "breakpoints": true
     }
   ]
 }

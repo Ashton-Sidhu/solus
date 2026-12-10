@@ -1,6 +1,7 @@
-import { codebaseMark, type CodebaseMark } from '@solus/contracts/codebase-badge'
+import type { ProjectIconSource } from '@solus/client-core/project-icon'
+import { projectFoldersHere } from '@solus/client-core/project-folders'
 import { projectHereText } from '@solus/contracts/shared-projects'
-import { canDeleteProject, hereStateOf, type ProjectItem } from '../../../contexts/project-list/project-list'
+import { canDeleteProject, type ProjectItem } from '../../../contexts/projects/project-items'
 import { absoluteTime, compactRelativeTime, initialsFor, type ListPerson } from '../../ui/list-page/list-page'
 import { folderNamesText } from './project-view'
 
@@ -16,7 +17,7 @@ export const PROJECT_SORT_OPTIONS: { value: ProjectSort; label: string }[] = [
 export interface ProjectRowSpec {
   key: string
   name: string
-  mark: CodebaseMark
+  icon: ProjectIconSource
   folders: string
   here: string | null
   isSetUpHere: boolean
@@ -57,7 +58,7 @@ function accessSectionOf(item: ProjectItem, context: Pick<ProjectRowContext, 'or
 
 function changedAtOf(item: ProjectItem): number | null {
   if (item.folder) return Math.max(0, ...item.folder.checkouts.map((checkout) => checkout.lastSeenAt)) || null
-  return item.sharedProject?.updatedAt ?? item.codebase?.updatedAt ?? null
+  return item.sharedProject?.updatedAt ?? item.saved?.updatedAt ?? null
 }
 
 interface HereFacts {
@@ -77,7 +78,7 @@ function elsewhereText(hostIds: readonly string[], hostNameOf: ProjectRowContext
 
 function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'hostIdHere' | 'hostNameHere' | 'hostNameOf'>): HereFacts {
   const roots = item.roots
-  const state = hereStateOf(item.repositories, roots, context.hostIdHere)
+  const state = projectFoldersHere(item.folders, context.hostIdHere)
   if (state) return { text: projectHereText(state, context.hostNameHere), isSetUp: state.kind === 'ready' }
   if (roots.some((root) => root.hostId === context.hostIdHere)) return { text: `On ${context.hostNameHere}`, isSetUp: true }
   const elsewhere = [...new Set(roots.map((root) => root.hostId))]
@@ -91,7 +92,7 @@ export function projectRow(item: ProjectItem, context: ProjectRowContext): Proje
   return {
     key: item.id,
     name: item.name,
-    mark: codebaseMark(item),
+    icon: item,
     folders: folderNamesText(item),
     here: here.text,
     isSetUpHere: here.isSetUp,

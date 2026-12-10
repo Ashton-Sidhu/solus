@@ -19,7 +19,7 @@ import { hostCatalog } from '@solus/client-core/host-catalog'
 import { newGrants, sessionShareOf, type SessionShare } from './shared-sessions'
 import { CloudSessions } from './cloud-sessions.svelte'
 import { completeSessionTree } from '@solus/client-core/session-completion'
-import { sessionListOutbox, waitsForHost, type SessionListOutbox } from '@solus/client-core/session-list-outbox'
+import { queuedChangeFor, sessionListOutbox, waitsForHost, type SessionListOutbox } from '@solus/client-core/session-list-outbox'
 import { clearCachedSessionList, loadCachedSessionList, saveCachedSessionList, type CachedHostSessions } from './session-list-cache'
 
 export interface ListedSession {
@@ -32,7 +32,7 @@ export interface ListedSession {
   automationId?: string
   title: string | null
   projectPath: string | null
-  codebaseId?: string
+  projectId?: string
   createdAt: number
   lastActivityAt: number
   status: SessionRecordStatus
@@ -134,7 +134,12 @@ export class SessionListStore {
     private readonly readMeta: (serverId: string, sessionId: string) => Promise<SessionMeta | null> = readSessionMeta,
     private readonly outbox: SessionListOutbox = sessionListOutbox,
   ) {
-    this.cloud = new CloudSessions(hosts, (sessionId) => this.listedBySession.has(sessionId))
+    this.cloud = new CloudSessions(hosts, {
+      isListedByHost: (sessionId) => this.listedBySession.has(sessionId),
+      isArchived: (sessionId) => this.viewsBySession.get(sessionId)?.archivedAt != null,
+      rowChanged: (sessionId) => this.showCloudState(sessionId),
+      copyGone: (serverId, sessionId) => void this.loadSession(serverId, sessionId),
+    })
     onSessionMetaRead((serverId, meta) => this.noteSessionMeta(serverId, meta))
   }
 
@@ -378,6 +383,21 @@ export class SessionListStore {
     this.listedBySession.delete(listed.sessionId)
     this.statesBySession.delete(listed.sessionId)
     this.writeView(listed.sessionId, null)
+    this.showCloudState(listed.sessionId)
+  }
+
+  private showCloudState(sessionId: string): void {
+    if (this.listedBySession.has(sessionId)) return
+    const row = this.cloud.rowFor(sessionId)
+    if (!row) {
+      if (this.archivedHomes.has(sessionId)) return
+      this.statesBySession.delete(sessionId)
+      this.viewsBySession.delete(sessionId)
+      return
+    }
+    const home = this.cloud.machineFor(sessionId) ?? row.apiServerId
+    this.writeState(sessionId, this.stateWithQueued(home, sessionId, row.record.state))
+    this.writeView(sessionId, row.record.view, home)
   }
 
   private writeListed(serverId: string, record: SessionRecord): void {
@@ -452,7 +472,7 @@ export class SessionListStore {
     const awayRunner = listed.runnerOffline && record.runnerHostId ? this.hosts.knownRunnerFor?.(record.runnerHostId) : null
     if (awayRunner) listed.awayRunnerServerId = awayRunner
     if (record.role) listed.role = record.role
-    if (record.codebaseId) listed.codebaseId = record.codebaseId
+    if (record.projectId) listed.projectId = record.projectId
     this.listedBySession.set(record.sessionId, keepEqual(listed, this.listedBySession.get(record.sessionId) ?? listed))
     this.writeState(record.sessionId, this.stateWithQueued(serverId, record.sessionId, record.state))
     this.writeView(record.sessionId, record.view, serverId)
@@ -505,6 +525,7 @@ export class SessionListStore {
         this.listedBySession.delete(sessionId)
         this.statesBySession.delete(sessionId)
         this.writeView(sessionId, null)
+        this.showCloudState(sessionId)
       } else if (listed.serverId === serverId) {
         homes.add(listed.homeServerId)
       }
@@ -580,6 +601,10 @@ export class SessionListStore {
     const shown = { ...(view ?? EMPTY_SESSION_VIEW) }
     if (queued.settled !== undefined) shown.settledAt = queued.settled ? shown.settledAt ?? queued.queuedAt : null
     if (queued.archived !== undefined) shown.archivedAt = queued.archived ? shown.archivedAt ?? queued.queuedAt : null
+    if (queued.snooze) {
+      shown.snoozedUntil = queued.snooze.until
+      shown.snoozeNote = queued.snooze.until === null ? null : queued.snooze.note || null
+    }
     return shown
   }
 
@@ -680,7 +705,12 @@ export class SessionListStore {
   homeFor(target: SessionListTarget): string {
     return this.listedBySession.get(target.sessionId)?.homeServerId
       ?? this.archivedHomes.get(target.sessionId)
+      ?? this.cloud.machineFor(target.sessionId)
       ?? sessionHomeId(target.serverId, target, this.hosts)
+  }
+
+  hasHome(sessionId: string): boolean {
+    return this.listedBySession.has(sessionId) || !this.cloud.rowFor(sessionId) || this.cloud.machineFor(sessionId) !== null
   }
 
   async setSettled(target: SessionListTarget, isSettled: boolean): Promise<ListChangeDelivery> {
@@ -703,11 +733,18 @@ export class SessionListStore {
     }
   }
 
-  async snooze(target: SessionListTarget, until: number | null, note = ''): Promise<void> {
+  async snooze(target: SessionListTarget, until: number | null, note = ''): Promise<ListChangeDelivery> {
     const serverId = this.homeFor(target)
     this.watchHost(serverId)
-    const { view } = await serverConnections.apiFor(serverId).sessionUpdate(target.sessionId, { snoozedUntil: until, snoozeNote: note })
-    if (view) this.applyView(serverId, target.sessionId, view)
+    try {
+      const { view } = await serverConnections.apiFor(serverId).sessionUpdate(target.sessionId, { snoozedUntil: until, snoozeNote: note })
+      if (view) this.applyView(serverId, target.sessionId, view)
+      return 'sent'
+    } catch (error) {
+      if (!waitsForHost(error) || !this.outbox.queue(serverId, target.sessionId, { snooze: { until, note } })) throw error
+      this.writeView(target.sessionId, this.viewsBySession.get(target.sessionId) ?? EMPTY_SESSION_VIEW, serverId)
+      return 'queued'
+    }
   }
 
   async setListOrder(target: SessionListTarget, change: Pick<SessionChange, 'pinOrderKey' | 'activeOrderKey'>): Promise<void> {
@@ -794,14 +831,16 @@ export class SessionListStore {
         if (!entry) continue
         const target = { serverId, sessionId }
         try {
-          if (entry.settled !== undefined) {
-            const delivery = entry.settled ? (await this.complete(target)).delivery : await this.setSettled(target, false)
-            if (delivery === 'queued') {
-              if (entry.archived !== undefined) this.outbox.queue(serverId, sessionId, { archived: entry.archived })
-              return
-            }
+          const change = queuedChangeFor(entry, await serverConnections.apiFor(serverId).sessionRecordGet(sessionId))
+          const deliveries: ListChangeDelivery[] = []
+          if (change.snooze) deliveries.push(await this.snooze(target, change.snooze.until, change.snooze.note))
+          if (change.settled !== undefined) deliveries.push(change.settled ? (await this.complete(target)).delivery : await this.setSettled(target, false))
+          if (change.archived !== undefined) deliveries.push(await this.setArchived(target, change.archived))
+          if (deliveries.includes('queued')) {
+            this.outbox.queue(serverId, sessionId, entry, entry.queuedAt)
+            return
           }
-          if (entry.archived !== undefined && await this.setArchived(target, entry.archived) === 'queued') return
+          if (!deliveries.length) void this.loadSession(serverId, sessionId)
         } catch (error) {
           if (waitsForHost(error)) {
             this.outbox.queue(serverId, sessionId, entry, entry.queuedAt)

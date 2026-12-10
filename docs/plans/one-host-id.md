@@ -38,14 +38,14 @@ There are no users, so there is no backfill, migration, or compatibility code. T
 - `server-keys.json` does not parse. The host makes new keys: a new host id and a new signing key. Tokens that the old key signed do not work, so each client and phone pairs again.
 - `host-registration.json` names another host id. The host discards it and must enroll again.
 - `host_list` rows do not parse. The host skips them (`host_record_unreadable`).
-- Codebase roots do not parse. Each codebase stays, with no roots.
+- Project roots do not parse. Each project stays, with no roots.
 - Cloud machines that were made before this change must be made again. The developer deletes their old cloud rows.
 
 ## One name
 
-The code, the contracts, the wire, and the stored files use one name: `hostId`. This includes `/health`, `server-keys.json` (`getHostId()`), `HostListing`, `KnownHost`, codebase roots, LAN discovery, pairing, introductions, and the SSH probe (`host_id=`). Where two names held the same value, one field stays: for example `HostDiagnostics` has `serverId` (the client key) and `hostId`, and mobile uses its registry key as the host id.
+The code, the contracts, the wire, and the stored files use one name: `hostId`. This includes `/health`, `server-keys.json` (`getHostId()`), `HostListing`, `KnownHost`, project roots, LAN discovery, pairing, introductions, and the SSH probe (`host_id=`). Where two names held the same value, one field stays: for example `HostDiagnostics` has `serverId` (the client key) and `hostId`, and mobile uses its registry key as the host id.
 
-Server code and shared contracts call the id of the host that runs the code `localHostId` (`getHostId()`). Other names qualify another role, for example `rootHostIds` (the hosts of the roots of a codebase) or `forwardedHostId`.
+Server code and shared contracts call the id of the host that runs the code `localHostId` (`getHostId()`). Other names qualify another role, for example `rootHostIds` (the hosts of the roots of a project) or `forwardedHostId`.
 
 ## Test
 

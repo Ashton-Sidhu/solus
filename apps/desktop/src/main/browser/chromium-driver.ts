@@ -557,6 +557,11 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     if (disposition === 'new-window' && this.guestEvents && !this.disposed) {
       return { action: 'allow', overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS }
     }
+    const opensTab = disposition === 'foreground-tab' || disposition === 'background-tab'
+    if (opensTab && /^https?:\/\//i.test(url) && this.guestEvents && !this.disposed) {
+      this.guestEvents.linkOpened({ url, isBackground: disposition === 'background-tab' })
+      return { action: 'deny' }
+    }
     if (url !== '' && url !== 'about:blank') this.contents.loadURL(url).catch(() => {})
     return { action: 'deny' }
   }

@@ -7,14 +7,12 @@
     Download as DownloadIcon,
     LoaderCircle as LoaderIcon,
   } from "@lucide/svelte";
-  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { hosts } from "../../contexts";
   import type { HostApi } from "@solus/client-core/host-api";
   import type { CodeIntelLanguage } from "@solus/contracts/code-intel";
   import { Button } from "../ui/button";
   import SolusToolSettings from "./SolusToolSettings.svelte";
-  import { solusToolsStore } from "./solus-tools.store.svelte";
   import { matchingToolGroups } from "./lib/solus-tool-groups";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -38,11 +36,6 @@
   const host = $derived(hosts.get(serverId));
   const capabilities = $derived(host.capabilityRecord);
   const isSupported = $derived(supportsSettingsSurface(capabilities, "tools"));
-
-  $effect(() => {
-    const hostId = serverId;
-    return untrack(() => solusToolsStore.watch(hostId));
-  });
 
   const codeIntelLanguages = $derived(codeIntelStore.hostStatusFor(serverId)?.languages ?? []);
   $effect(() => {

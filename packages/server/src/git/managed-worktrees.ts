@@ -1,6 +1,6 @@
 import { realpath, stat } from 'fs/promises'
 import path from 'path'
-import { taskFolderRootOf } from '@solus/contracts/codebases'
+import { taskFolderRootOf } from '@solus/contracts/projects'
 import {
   managedWorktreeState,
   worktreeProjectRoot,
@@ -33,7 +33,7 @@ export interface ManagedWorktreeHost {
   isSessionBusy(sessionId: string): boolean
   sessionTitles(sessionIds: string[]): Promise<Map<string, string>>
   taskFolders(): TaskFolderRecord[]
-  codebaseName(codebaseId: string): Promise<string | null>
+  projectName(projectId: string): Promise<string | null>
 }
 
 function isManaged(worktreePath: string): boolean {
@@ -139,13 +139,13 @@ async function listedWorktree(entry: ListedWorktree, host: ManagedWorktreeHost):
 async function listedTaskFolder(record: TaskFolderRecord, host: ManagedWorktreeHost, titles: Map<string, string>): Promise<ManagedWorktree | null> {
   if (!(await stat(record.root).catch(() => null))?.isDirectory()) return null
   const checkouts = checkoutsOf(record)
-  const codebaseName = record.codebaseId ? await host.codebaseName(record.codebaseId) : null
+  const projectName = record.projectId ? await host.projectName(record.projectId) : null
   const repositoryNames = checkouts.map((checkout) => path.basename(checkout.repositoryPath))
   return {
     path: record.root,
     kind: 'task_folder',
-    group: codebaseName && record.codebaseId
-      ? { key: `codebase:${record.codebaseId}`, name: codebaseName, detail: repositoryNames.join(' + ') }
+    group: projectName && record.projectId
+      ? { key: `project:${record.projectId}`, name: projectName, detail: repositoryNames.join(' + ') }
       : projectGroup(record.primaryRepositoryPath),
     title: (record.sessionId && titles.get(record.sessionId)) || record.branch,
     branch: record.branch,

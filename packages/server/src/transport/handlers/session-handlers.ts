@@ -55,10 +55,11 @@ import { resolveSessionLineageById, workspaceThreadWasMoved } from '../../data/s
 import { sessionWorkspace } from '../../execution/sessions/session-workspace'
 import { sessionStarterFromHostSchema } from '@solus/contracts/session-starter'
 import { recordingRetention } from '../../browser/recording-retention'
+import { sessionIdentityOf } from '../../data/sessions/session-identity'
 import { getIndexedSession } from '../../db/session-indexer'
 import { ORCHESTRATION_LIMITS } from '@solus/contracts/session-exchange'
 import { promptImageRefSchema } from '../../data/assets/attachment-store'
-import { receiveSessionCodebase } from './codebase-handlers'
+import { receiveSessionProject } from './project-handlers'
 
 const log = createLogger('main', 'session-handlers')
 const execFileAsync = promisify(execFile)
@@ -351,7 +352,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const checkout = sessionRuntime.sessionCheckouts.getGitContext(session.sessionId)
     const workingDirectory = checkout?.worktreePath ?? lineage.active.cwd
     Object.assign(session, { workingDirectory, projectPath: workingDirectory, gitContext: checkout ?? null })
-    if (!lineage.active.providerSessionId) session.codebaseId = null
+    if (!lineage.active.providerSessionId) session.projectId = null
   }
 
   function placeDispatchCheckout(ctx: IpcContext, handlerCtx: HandlerCtx): void {
@@ -368,14 +369,14 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
 
   const sessionsAwaitingFolder = new Set<string>()
 
-  function claimSession(sessionId: string | null | undefined, handlerCtx: HandlerCtx, workingDirectory: string): Promise<void> {
+  function claimSession(sessionId: string | null | undefined, handlerCtx: HandlerCtx, workingDirectory: string, isContinued = false): Promise<void> {
     const shares = deps.shares
     if (!sessionId || !shares) return Promise.resolve()
     return claimInTurn(sessionId, async () => {
-      const shareWithOrganization = !isChat(workingDirectory)
+      const shareWithOrganization = !isContinued && !isChat(workingDirectory)
       if (!sessionsAwaitingFolder.delete(sessionId)) {
         await shares.claimSession(sessionId, handlerCtx.principal, { shareWithOrganization })
-      } else if (shareWithOrganization) {
+      } else if (shareWithOrganization && (await sessionIdentityOf(sessionId))?.startedAt == null) {
         await shares.shareWithOrganization({ kind: 'session', id: sessionId }, handlerCtx.principal)
       }
     })
@@ -453,12 +454,12 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     request.organizationId = z.string().min(1).max(256).optional().parse(request.organizationId)
     request.title = z.string().trim().min(1).max(ORCHESTRATION_LIMITS.title).optional().catch(undefined).parse(request.title)
     await claimSession(request.sessionId, handlerCtx, request.cwd)
-    const { codebase, exchange: sent, isolation: _planned, ...order } = { ...request, ...isolated }
-    const codebaseId = await receiveSessionCodebase(codebase, handlerCtx)
+    const { project, exchange: sent, isolation: _planned, ...order } = { ...request, ...isolated }
+    const projectId = await receiveSessionProject(project, handlerCtx)
     const executionPreferences = actingPreferences(request.organizationId)
     const message = headlessExchangeSchema.parse(sent)
     const create = (exchangeIds?: string[]) => sessionRuntime.dispatch.createSession({
-      ...order, codebaseId, executionPreferences, sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
+      ...order, projectId, executionPreferences, sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
     }, handlerCtx.actor)
     if (!message) return create()
     const { received } = deps.exchanges
@@ -626,7 +627,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
-    await claimSession(sessionId, handlerCtx, ctx.session.workingDirectory)
+    await claimSession(sessionId, handlerCtx, ctx.session.workingDirectory, sessionRuntime.sessionSync?.isBehind(sessionId, options))
     await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)
     await checkTurnPolicy(ctx)
     void recordingRetention().keepRecordingsSentIn(options.prompt).catch((error) => {

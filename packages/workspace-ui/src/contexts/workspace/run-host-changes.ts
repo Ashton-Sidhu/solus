@@ -1,4 +1,6 @@
-import type { DispatchRepository, PromptOptions, RunLocation, Session, SessionMeta, StatusCardState } from '@solus/contracts/types'
+import { SvelteSet } from 'svelte/reactivity'
+import { solusApiId } from '@solus/contracts/uplink'
+import type { DispatchRepository, PromptOptions, RunLocation, Session, SessionMeta, SessionRecord, StatusCardState } from '@solus/contracts/types'
 import type { SessionPrepareRequest, SessionPrepareResult } from '@solus/contracts/rpc'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { readSessionMeta } from '@solus/client-core/session-meta'
@@ -7,8 +9,9 @@ import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
 import { moveTabToHost, repoKeyForPath, syncRepository, type RunOnWorkspace } from '../../components/servers/run-on'
 import { isHostOffline } from '../../components/input/lib/run-host-row'
 import { serversStore } from '../connections/servers.store.svelte'
+import { hosts } from '../hosts/hosts.svelte'
 import { sessionListStore } from './session-list.store.svelte'
-import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
+import { CLOUD_COPY_READ_ONLY_REASON, readsOnlyFromCloud } from './machine-references'
 import { checkoutGit, checkoutPlace, newChatLocation, openFolder, pendingClone, runHost, workingPlace } from './run-location'
 
 export interface RunHostWorkspace extends RunOnWorkspace {
@@ -19,6 +22,8 @@ export interface RunHostWorkspace extends RunOnWorkspace {
 
 export interface RunHostDeps {
   resolveId(serverId: string): string
+  hasExecution(serverId: string): boolean
+  machineFor(sessionId: string): string | null
   isUnreachable(serverId: string): boolean
   hostTurnsFor(sessionId: string): SessionHostTurns
   cloudHeadFor(sessionId: string): SessionCloudHead | null
@@ -26,6 +31,8 @@ export interface RunHostDeps {
   cloudRepositoryKeyOf(sessionId: string): string | null
   notePushRefused(serverId: string, sessionId: string, isRefused: boolean): void
   readMeta(serverId: string, sessionId: string): Promise<SessionMeta | null>
+  moveSession(organizationId: string, sessionId: string): Promise<SessionRecord>
+  startMachine(serverId: string): Promise<boolean>
   prepare(serverId: string, request: SessionPrepareRequest): Promise<SessionPrepareResult>
   hostRef(serverId: string): string
   repoKeyOf(location: RunLocation): string | null
@@ -34,6 +41,8 @@ export interface RunHostDeps {
 
 const registryDeps: RunHostDeps = {
   resolveId: (serverId) => serverConnections.resolveId(serverId),
+  hasExecution: (serverId) => hosts.hasExecution(serverId),
+  machineFor: (sessionId) => sessionListStore.cloud.machineFor(sessionId),
   isUnreachable: (serverId) => serverConnections.presenceOf(serverId) === 'gone' || isHostOffline(serversStore.readinessFor(serverId)),
   hostTurnsFor: (sessionId) => sessionListStore.hostTurnsFor(sessionId),
   cloudHeadFor: (sessionId) => sessionListStore.cloud.headFor(sessionId),
@@ -41,6 +50,8 @@ const registryDeps: RunHostDeps = {
   cloudRepositoryKeyOf: (sessionId) => sessionListStore.listed(sessionId)?.repositoryKey ?? null,
   notePushRefused: (serverId, sessionId, isRefused) => sessionListStore.notePushRefused(serverId, sessionId, isRefused),
   readMeta: (serverId, sessionId) => readSessionMeta(serverId, sessionId),
+  moveSession: (organizationId, sessionId) => serverConnections.apiFor(solusApiId(organizationId)).sessionMove(sessionId),
+  startMachine: (serverId) => serversStore.startManagedHost(serverId),
   prepare: (serverId, request) => serverConnections.apiFor(serverId).sessionPrepare(request),
   hostRef: (serverId) => {
     const host = serversStore.hostFor(serverId)
@@ -70,6 +81,7 @@ function syncedSessionId(session: Session): string {
 export class RunHostChanges {
   private readonly unconfirmed = new Map<string, RunLocation>()
   private readonly reloadsConversation = new Set<string>()
+  private readonly startingSessions = new SvelteSet<string>()
 
   constructor(
     private readonly workspace: RunHostWorkspace,
@@ -114,12 +126,40 @@ export class RunHostChanges {
   hostReady(serverId: string): void {
     for (const tabId of this.workspace.tabOrder) {
       const session = this.workspace.sessionFor(tabId)
-      if (session && this.deps.resolveId(runHost(session.run)) === serverId && this.awaitsRunHost(session)) void this.prepare(tabId)
+      if (session?.readOnlyReason === CLOUD_COPY_READ_ONLY_REASON) {
+        if (this.deps.machineFor(session.id) === serverId) this.continueCloudCopy(tabId, serverId)
+      } else if (session && this.deps.resolveId(runHost(session.run)) === serverId && this.awaitsRunHost(session)) void this.prepare(tabId)
     }
   }
 
+  continueCloudCopy(tabId: string, serverId: string): void {
+    const session = this.workspace.sessionFor(tabId)
+    if (!session || !this.deps.hasExecution(serverId)) return
+    if (!moveTabToHost({ workspace: this.workspace, tabId, location: newChatLocation(serverId) }).ok) return
+    session.readOnlyReason = null
+    void this.prepare(tabId)
+  }
+
+  isStarting(sessionId: string): boolean {
+    return this.startingSessions.has(sessionId)
+  }
+
+  async moveCloudCopy(tabId: string, machine: { serverId: string; organizationId: string }): Promise<void> {
+    const session = this.workspace.sessionFor(tabId)
+    if (!session) return
+    const location = session.run.location
+    if (session.organizationId !== machine.organizationId) await this.deps.moveSession(machine.organizationId, session.id)
+    if (this.workspace.sessionFor(tabId) !== session || session.run.location !== location) return
+    session.organizationId = machine.organizationId
+    this.startingSessions.add(session.id)
+    this.continueCloudCopy(tabId, machine.serverId)
+    void this.deps.startMachine(machine.serverId)
+      .catch((error) => console.warn('[Solus] The machine did not start.', error))
+      .finally(() => this.startingSessions.delete(session.id))
+  }
+
   private awaitsRunHost(session: Session): boolean {
-    if (session.readOnlyReason === RUNNER_NOT_HERE_READ_ONLY_REASON) return false
+    if (readsOnlyFromCloud(session)) return false
     return showsNoConversation(session) || !!this.workspace.cloudTranscripts?.shows(session.id)
   }
 

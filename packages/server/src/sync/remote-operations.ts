@@ -32,6 +32,7 @@ export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOper
       } : undefined,
     })),
     admitSessionTurn: async (_context, sessionId) => { await call(() => client.request('admitSessionTurn', { id: sessionId, body: {} })) },
+    moveSession: (_context, sessionId) => call(() => client.request('moveSession', { id: sessionId, body: {} })),
     updateSession: (_context, sessionId, input) => call(() => client.request('updateSession', { id: sessionId, body: input })),
     listSessionLinks: (_context, sessionId) => call(() => client.request('listSessionLinks', { id: sessionId })),
     listSessionPullRequests: (_context, sessionId, includeDismissals) => call(() => client.request('listSessionPullRequests', {

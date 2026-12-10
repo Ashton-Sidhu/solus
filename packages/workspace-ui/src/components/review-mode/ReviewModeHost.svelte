@@ -91,8 +91,14 @@
     const serverId = reviewServerId;
     const api = reviewApi;
     if (number === undefined || !serverId || !api) return;
-    return untrack(() => pullRequests.checks.wantReview(api, serverId, postingContext ?? session.ctx, number));
+    return untrack(() => pullRequests.projects.want(api, serverId, postingContext ?? session.ctx, [{ kind: "review", number }]));
   });
+
+  const currentPullRequest = $derived(
+    currentItem
+      ? pullRequests.projects.at(reviewServerId, projectScopeOf((postingContext ?? session.ctx).session))?.prs.get(currentItem.number)
+      : undefined,
+  );
 
   function findSummary(number: number): PullRequest | null {
     const ctx = postingContext ?? session.ctx;
@@ -395,9 +401,9 @@
 
             {#if source}
               <PrChecksChip
-                summary={pullRequests.checks.summaryFor(reviewServerId, postingContext ?? session.ctx, source.number)}
+                summary={currentPullRequest?.checks}
                 headSha={source.headSha}
-                loadFailed={pullRequests.checks.loadFailedFor(reviewServerId, postingContext ?? session.ctx)}
+                loadFailed={currentPullRequest?.checksLoadFailed ?? false}
               />
             {/if}
 

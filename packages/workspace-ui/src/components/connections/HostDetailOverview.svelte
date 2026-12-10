@@ -141,12 +141,12 @@
               <span class="truncate">{session.task}</span>
             </span>
           {/if}
-          {#if session.codebase || session.project}
+          {#if session.project || session.folder}
             <span class="flex min-w-0 items-center gap-1">
               {#if session.groupKey}
-                <ProjectFavicon projectKey={session.groupKey} codebaseId={session.codebaseId} class="size-3 shrink-0" />
+                <ProjectFavicon projectKey={session.groupKey} projectId={session.projectId} class="size-3 shrink-0" />
               {/if}
-              <span class="truncate" title={session.codebase ? "Codebase" : "Project"}>{session.codebase ?? session.project}</span>
+              <span class="truncate" title={session.project ? "Project" : "Folder"}>{session.project ?? session.folder}</span>
             </span>
           {/if}
         </span>

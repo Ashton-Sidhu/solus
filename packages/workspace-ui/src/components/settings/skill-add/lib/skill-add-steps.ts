@@ -13,6 +13,7 @@ export interface SkillAddView {
   verb: SkillAddVerb
   reading: boolean
   source: string | null
+  isPopular: boolean
   failure: SourceSkillsFailure | null
   isEmpty: boolean
   waitingForToken: boolean
@@ -52,6 +53,7 @@ const FAILURE_DETAIL = {
 
 function sourceStep(view: SkillAddView): SkillAddStep {
   if (view.phase !== 'source') {
+    if (view.isPopular) return { state: { number: 1, status: 'done', marker: 'check' }, copy: { title: 'Source', detail: 'Popular on skills.sh' } }
     const what = view.source ?? 'skills.sh'
     const count = view.source ? `${view.resultCount} ${view.resultCount === 1 ? 'skill' : 'skills'}` : `${view.resultCount} results`
     return { state: { number: 1, status: 'done', marker: 'check' }, copy: { title: 'Source', detail: `${what} · ${count}` } }
@@ -68,7 +70,7 @@ function chooseStep(view: SkillAddView): SkillAddStep {
   if (view.phase === 'source') return { state: { number: 2, status: 'next', marker: 'number' }, copy: { title, detail: 'Pick skills' } }
   if (view.phase === 'choose') {
     const repositories = new Set(view.selected.map((skill) => skill.repo)).size
-    const detail = `${view.selected.length} of ${view.resultCount} selected${!view.source && repositories > 1 ? ` · ${repositories} repositories` : ''}`
+    const detail = `${view.selected.length}${view.isPopular ? '' : ` of ${view.resultCount}`} selected${!view.source && repositories > 1 ? ` · ${repositories} repositories` : ''}`
     return { state: { number: 2, status: 'open', marker: 'number' }, copy: { title, detail } }
   }
   const count = view.rows.length
@@ -99,8 +101,8 @@ export function skillAddSteps(view: SkillAddView): [SkillAddStep, SkillAddStep, 
 
 export function skillRowDetail(skill: RemoteSkill, state: SkillRowState | undefined, verb: SkillAddVerb, error: string | undefined, stage: string | null): string {
   if (state === 'working') return stage ?? (verb === 'Install' ? 'Installing…' : 'Adding…')
-  if (state === 'done') return verb === 'Install' ? `Installed · ${skill.repo}` : `Added to your profile · ${skill.repo}`
-  if (state === 'failed') return error ?? 'Failed'
+  if (state === 'done') return `${verb === 'Install' ? 'Installed' : 'In your profile'} · ${skill.repo}`
+  if (state === 'failed') return error ?? (verb === 'Install' ? 'Not installed' : 'Not added')
   return `Waiting · ${skill.repo}`
 }
 

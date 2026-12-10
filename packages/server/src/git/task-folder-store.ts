@@ -1,13 +1,13 @@
 import { realpathSync } from 'node:fs'
 import { z } from 'zod'
-import { taskFolderRootOf, type TaskFolder } from '@solus/contracts/codebases'
+import { taskFolderRootOf, type TaskFolder } from '@solus/contracts/projects'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { getDb } from '../db'
 import { isInsideRoot } from '../paths'
 
 
 export interface TaskFolderRecord extends TaskFolder {
-  codebaseId: string | null
+  projectId: string | null
   sessionId: string | null
   createdAt: number
 }
@@ -42,7 +42,7 @@ function fromRow(row: z.infer<typeof rowSchema>): TaskFolderRecord {
     primaryIsWorktree: row.primary_is_worktree === 1,
     branch: row.branch,
     repositories: repositoriesSchema.parse(JSON.parse(row.repositories)),
-    codebaseId: row.codebase_id,
+    projectId: row.codebase_id,
     sessionId: row.session_id,
     createdAt: row.created_at,
   }
@@ -82,7 +82,7 @@ export function putTaskFolder(record: TaskFolderRecord): void {
       primary_path = excluded.primary_path, primary_repository_path = excluded.primary_repository_path,
       primary_is_worktree = excluded.primary_is_worktree, branch = excluded.branch, repositories = excluded.repositories
   `).run(
-    record.root, realRoot, record.codebaseId, record.sessionId, record.anchor, record.primaryPath, record.primaryRepositoryPath,
+    record.root, realRoot, record.projectId, record.sessionId, record.anchor, record.primaryPath, record.primaryRepositoryPath,
     record.primaryIsWorktree ? 1 : 0, record.branch, JSON.stringify(record.repositories), record.createdAt,
   )
 }

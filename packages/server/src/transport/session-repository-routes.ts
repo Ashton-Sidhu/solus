@@ -7,7 +7,7 @@ import { authorize } from '../admission/access-policy'
 import type { ShareManager } from '../sharing/share-manager'
 import type { Db } from '../db/database'
 import { session } from '../data/sessions/schema'
-import { createSessionRepository, readSessionRepository, sessionRepositoryFacts, type SessionRepositoryRow } from '../data/sessions/session-repositories'
+import { createSessionRepository, readSessionRepository, sessionCodeScope, sessionRepositoryFacts, wasMovedFromPerson, type SessionRepositoryRow } from '../data/sessions/session-repositories'
 import { sessionRepositories } from '../data/sessions/schema'
 import type { RepositoryProvider } from '../sync/git-storage/repository-provider'
 import { OBJECT_URL_TTL_SECONDS, sessionCodeKey, type ObjectStore } from '../sync/git-storage/object-store'
@@ -53,6 +53,9 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
     return { scope: formatSessionCloudScope('organization', claims.organizationId), ownerUserId: record.created_by }
   }
 
+  const isMoved = async ({ scope, ownerUserId }: { scope: SessionCloudScope; ownerUserId: string }, sessionId: string) =>
+    scope.startsWith('person:') && await wasMovedFromPerson(service.database, ownerUserId, sessionId)
+
   app.post(SESSION_REPOSITORY_TOKEN_PATH, async c => {
     const parsed = sessionRepositoryTokenRequestSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ code: 'forbidden' }, 400)
@@ -65,12 +68,13 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
     try {
       if (!service!.storage) return c.json({ code: 'storage_unavailable' }, 503)
       let row = await readSessionRepository(service!.database, admitted.scope, sessionId)
-      if (!row && access === 'read') return c.json({ code: 'no_repository' }, 404)
+      if (!row && (access === 'read' || await isMoved(admitted, sessionId))) return c.json({ code: 'no_repository' }, 404)
       if (!row) row = await createSessionRepository(service!.database, admitted.scope, sessionId, admitted.ownerUserId, service!.storage.storageScope)
       if (row.storage_scope !== service!.storage.storageScope) return c.json({ code: 'storage_unavailable' }, 503)
       const remote = await service!.storage.remote(row.repository, access)
+      const isPrivate = access === 'read' && admitted.scope.startsWith('organization:') && !await isSharedWithOrganization(service!.shares, sessionId)
       log.info('session_repository_token_issued', { cloudScope: admitted.scope, sessionId, access })
-      return c.json({ repository: row.repository, remote: remote.url, token: remote.token ?? '', expiresAt: new Date(Date.now() + 900_000).toISOString(), storageScope: row.storage_scope, ...sessionRepositoryFacts(row) })
+      return c.json({ repository: row.repository, remote: remote.url, token: remote.token ?? '', expiresAt: new Date(Date.now() + 900_000).toISOString(), storageScope: row.storage_scope, ...sessionRepositoryFacts(row), ...(isPrivate && { isPrivate }) })
     } finally { release() }
   })
 
@@ -87,10 +91,10 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
     try {
       if (!service!.storage || !service!.code) return c.json({ code: 'storage_unavailable' }, 503)
       let row = await readSessionRepository(service!.database, admitted.scope, sessionId)
-      if (!row && access === 'read') return c.json({ code: 'no_repository' }, 404)
+      if (!row && (access === 'read' || await isMoved(admitted, sessionId))) return c.json({ code: 'no_repository' }, 404)
       if (!row) row = await createSessionRepository(service!.database, admitted.scope, sessionId, admitted.ownerUserId, service!.storage.storageScope)
       if (row.storage_scope !== service!.storage.storageScope) return c.json({ code: 'storage_unavailable' }, 503)
-      const url = await service!.code.signedUrl(sessionCodeKey(admitted.scope, sessionId, sha256), access, { bytes, sha256 })
+      const url = await service!.code.signedUrl(sessionCodeKey(sessionCodeScope(row, admitted.scope), sessionId, sha256), access, { bytes, sha256 })
       log.info('session_code_url_issued', { cloudScope: admitted.scope, sessionId, access, bytes, codeStorageScope: service!.code.storageScope })
       return c.json({ url, expiresAt: new Date(Date.now() + OBJECT_URL_TTL_SECONDS * 1000).toISOString() } satisfies SessionCodeUrlResponse)
     } finally { release() }
@@ -128,6 +132,10 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
   })
 }
 
+async function isSharedWithOrganization(shares: ShareManager, sessionId: string): Promise<boolean> {
+  return (await shares.mirroredRows({ kind: 'session', id: sessionId })).some((row) => row.subjectKind === 'organization')
+}
+
 async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepositoryHeadRequest, storageScope: string): Promise<
   { refused: 'no_repository' } | { refused: 'storage_unavailable' } | { refused: null; row: SessionRepositoryRow; conflict: boolean; changed: boolean }
 > {
@@ -139,8 +147,7 @@ async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepo
     if (request.event === 'pushed') {
       if (request.syncedTurn < before.synced_turn || request.syncedTurn === before.synced_turn && request.head !== before.head) return { refused: null, row: before, conflict: true, changed: false }
       if (request.syncedTurn === before.synced_turn) return { refused: null, row: before, conflict: false, changed: false }
-      row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET head = ${request.head}, synced_turn = ${request.syncedTurn}, last_run_host_id = ${request.hostId}, running_host_id = CASE WHEN running_host_id = ${request.hostId} THEN NULL ELSE running_host_id END,
-        title = ${request.card.title}, provider = ${request.card.provider}, model = ${request.card.model}, repository_key = ${request.card.repositoryKey}, branch = ${request.card.branch}, last_activity_at = ${request.card.lastActivityAt}, parent_session_id = ${request.card.parentSessionId}
+      row = await tx.get<SessionRepositoryRow>(sql`UPDATE ${sessionRepositories} SET head = ${request.head}, synced_turn = ${request.syncedTurn}, last_run_host_id = ${request.hostId}, running_host_id = CASE WHEN running_host_id = ${request.hostId} THEN NULL ELSE running_host_id END
         WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND synced_turn < ${request.syncedTurn} RETURNING *`)
       if (!row) {
         const current = (await readSessionRepository(tx, scope, request.sessionId))!

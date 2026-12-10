@@ -64,14 +64,7 @@ export const sessionRepositories = defineTable('session_repositories', {
   synced_turn: integer({ notNull: true, default: 0 }),
   last_run_host_id: text(),
   running_host_id: text(),
-  title: text(),
-  provider: text(),
-  model: text(),
-  repository_key: text(),
-  branch: text(),
-  last_activity_at: bigint({ notNull: true, default: 0 }),
-  parent_session_id: text(),
-}, { primaryKey: ['cloud_scope', 'session_id'], indexes: [{ name: 'session_repositories_owner', columns: ['owner_user_id', 'last_activity_at'], descending: ['last_activity_at'] }] })
+}, { primaryKey: ['cloud_scope', 'session_id'] })
 
 export const sessionDigests = defineTable('session_digests', {
   session_id: text({ primaryKey: true }),

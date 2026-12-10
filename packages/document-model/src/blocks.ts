@@ -4,7 +4,7 @@ import { htmlBlockFence, mermaidBlockFence, serializeHtmlBlock, serializeMermaid
 
 
 const fenceStart = (src: string) => src.search(/(?:^|\n)[ \t]{0,3}(?:`{3,}|~{3,})/)
-const embedStart = (src: string) => /^\s*\[/.exec(src)?.index ?? -1
+const embedStart = (src: string) => /^\s*\n\s*\[/.exec(src)?.index ?? -1
 
 function firstLine(src: string): { line: string; raw: string } {
   const newline = src.indexOf('\n')

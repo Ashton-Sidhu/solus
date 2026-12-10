@@ -20,7 +20,7 @@
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import PrActionConfirm from "./PrActionConfirm.svelte";
+  import ActionConfirm from "../ui/ActionConfirm.svelte";
   import { MERGE_METHOD_OPTIONS } from "./lib/merge-method";
   import type { MergeAction, MergeReadiness } from "./lib/merge-readiness";
   import {
@@ -304,7 +304,7 @@
   </DropdownMenu.Root>
 {/if}
 
-<PrActionConfirm
+<ActionConfirm
   bind:open={confirmOpen}
   title="Enable auto-merge?"
   description="This merges #{number} using {methodLabel} as soon as it is ready."

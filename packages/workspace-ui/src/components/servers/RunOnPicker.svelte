@@ -13,6 +13,7 @@
     getClientShellContext,
     getWorkspaceContext,
     hosts,
+    foldersStore,
     projectsStore,
   } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -38,7 +39,7 @@
   import HostPinItem from "./HostPinItem.svelte";
   import HostRowContent from "./HostRowContent.svelte";
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
-  import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
+  import { projectIdOf, pendingClone, projectHome, projectRoot, refusesProject, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
 
   type Props = {
     requesterId: string;
@@ -122,8 +123,8 @@
   const projectDir = $derived(run ? (projectHome(run)?.path ?? runDirectoryName(run)) : null);
   const checkouts = $derived(
     projectHost && projectDir && projectDir !== "~"
-      ? projectsStore.checkoutsOf(
-          projectsStore.projectKeyFor(projectHost, projectDir),
+      ? foldersStore.checkoutsOf(
+          foldersStore.projectKeyFor(projectHost, projectDir),
         )
       : [],
   );
@@ -171,6 +172,8 @@
     open = false;
     copiedFilesRequested = true;
     copiedFilesOpen = true;
+    const projectId = refusesProject(run) ? null : projectIdOf(run);
+    if (projectId) void projectsStore.refreshMembers(projectId);
   }
 
   $effect(() => {
@@ -540,7 +543,7 @@
       bind:open={copiedFilesOpen}
       serverId={copiedFilesHome.serverId}
       cwd={copiedFilesHome.path}
-      codebaseId={refusesCodebase(run) ? null : codebaseOf(run)}
+      projectId={refusesProject(run) ? null : projectIdOf(run)}
       onClose={() => (onDismiss ? onDismiss() : requestInputFocus())}
     />
   {/await}

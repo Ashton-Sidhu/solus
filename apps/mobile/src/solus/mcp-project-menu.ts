@@ -18,9 +18,9 @@ export interface McpPlaceServers {
   readonly keys: IntegrationPlaceKeys;
 }
 
-export function mcpThreadPlace(codebaseId: string | null | undefined, projectRoot: string | null): IntegrationPlace | null {
+export function mcpThreadPlace(solusProjectId: string | null | undefined, projectRoot: string | null): IntegrationPlace | null {
   if (projectRoot && isChat(projectRoot)) return null;
-  if (codebaseId) return { codebaseId };
+  if (solusProjectId) return { projectId: solusProjectId };
   return projectRoot ? { projectPath: projectRoot } : null;
 }
 
@@ -43,19 +43,19 @@ export type McpProjectMenuState =
     };
 
 function withSwitch(integration: Integration, scope: McpScope, isOn: boolean): Integration {
-  const key = scope.kind === "project" ? scope.projectKey : scope.codebaseId;
-  const field = scope.kind === "project" ? "offInProjects" : "offInCodebases";
+  const key = scope.kind === "folder" ? scope.folderKey : scope.projectId;
+  const field = scope.kind === "folder" ? "offInFolders" : "offInProjects";
   const off = (integration[field] ?? []).filter((entry) => entry !== key);
   return { ...integration, [field]: isOn ? off : [...off, key] };
 }
 
 function availableIn(integration: Integration, scope: McpScope): string {
   if (isOwnInScope(integration, scope)) return ownLabel(scope);
-  if (integration.projectKey === undefined) return "All projects";
-  const member = scope.kind === "codebase"
-    ? scope.members.find((entry) => entry.projectKey === integration.projectKey)
+  if (integration.folderKey === undefined) return "All projects";
+  const member = scope.kind === "project"
+    ? scope.members.find((entry) => entry.folderKey === integration.folderKey)
     : undefined;
-  return member?.name ?? integration.projectName ?? "All projects";
+  return member?.name ?? integration.folderName ?? "All projects";
 }
 
 export function mcpProjectMenuState(input: {

@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path, { basename, isAbsolute, relative, sep } from 'node:path'
-import type { ProjectEntry } from '@solus/contracts/types'
+import type { FolderEntry } from '@solus/contracts/types'
 import { projectRootOfPath } from '../git/task-folder-store'
 import { isChat } from '@solus/contracts/chat'
 
-export type ManifestProject = Omit<ProjectEntry, 'repositoryKey'>
+export type ManifestProject = Omit<FolderEntry, 'repositoryKey'>
 import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
@@ -23,7 +23,7 @@ const LAST_USE_INTERVAL_MS = 60_000
 type ProjectsListener = () => void
 const changedListeners = new Set<ProjectsListener>()
 
-export function onProjectsChanged(listener: ProjectsListener): () => void {
+export function onFoldersChanged(listener: ProjectsListener): () => void {
   changedListeners.add(listener)
   return () => changedListeners.delete(listener)
 }
@@ -145,7 +145,7 @@ export async function untrackProject(projectPath: string): Promise<void> {
   if (removed > 0) emitChanged()
 }
 
-export async function listProjects(): Promise<ManifestProject[]> {
+export async function listFolders(): Promise<ManifestProject[]> {
   const manifest = await readManifest()
   const present = manifest.filter((project) => existsSync(project.path) && !isOutsideProjects(project.path))
   if (present.length !== manifest.length) {

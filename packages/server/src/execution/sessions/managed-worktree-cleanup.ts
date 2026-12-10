@@ -2,15 +2,15 @@ import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { HOST_ACTOR } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
-import { codebasesFor } from '../../data/codebases/codebases'
+import { projectsFor } from '../../data/projects/projects'
 import { readWorktreeCleanupProtection } from '../../data/sessions/worktree-cleanup-protection'
-import { membersOf } from '../../files/codebase-members'
+import { membersOf } from '../../files/project-members'
 import { sweepManagedWorktrees, WORKTREE_CLEANUP_GRACE_MS, WORKTREE_CLEANUP_INTERVAL_MS } from '../../git/managed-worktrees'
 import { listTaskFolders } from '../../git/task-folder-store'
 import { getHostConfig } from '../../host/settings'
 import { createLogger } from '../../logger'
 import { isInsideRoot } from '../../paths'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import { withHostScope } from '../seats/acting-identity'
 import type { SessionRuntime } from '../session-runtime'
 
@@ -33,10 +33,10 @@ export function startManagedWorktreeCleanup(runtime: SessionRuntime, hasKnownSta
       enabled,
       taskFolders: listTaskFolders,
       projectPaths: async () => {
-        const codebases = await codebasesFor(HOST_ACTOR).list()
-        const members = (await Promise.all(codebases.map((codebase) => membersOf(codebase, getHostId())))).flat()
-        const projects = await listProjects()
-        return [...new Set([...projects, ...members.filter((member) => member.state === 'git' && !member.submodule)].map(({ path }) => path))]
+        const projects = await projectsFor(HOST_ACTOR).list()
+        const members = (await Promise.all(projects.map((project) => membersOf(project, getHostId())))).flat()
+        const folders = await listFolders()
+        return [...new Set([...folders, ...members.filter((member) => member.state === 'git' && !member.submodule)].map(({ path }) => path))]
       },
       async isProtected(folder, ownerSessionId) {
         if (checkoutMayChange()) return true

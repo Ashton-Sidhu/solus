@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { accountStore, getSettingsContext, getWorkspaceContext, serversStore } from "../../contexts";
-  import { canDeleteProject, itemsInScope, projectListStore, searchProjects, type ProjectItem, type ProjectScope } from "../../contexts/project-list";
+  import { canDeleteProject, itemsInScope, searchProjects, type ProjectItem, type ProjectScope } from "../../contexts/projects/project-items";
+  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
+  import { requestOpenProject } from "../servers/lib/open-project-flow";
   import { ListEmpty, ListFilterBar, ListPage, ListSkeleton, ListSortMenu, type ListFilterSpec } from "../ui/list-page";
   import DetailPanelResizeHandle from "../ui/list-page/DetailPanelResizeHandle.svelte";
   import {
@@ -14,7 +16,6 @@
     readSavedDetailPanelWidth,
     saveDetailPanelWidth,
   } from "../ui/list-page/detail-panel-width";
-  import NewProjectDialog from "./NewProjectDialog.svelte";
   import ProjectContextMenu from "./ProjectContextMenu.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectPage from "./ProjectPage.svelte";
@@ -30,39 +31,38 @@
   let query = $state("");
   let sort = $state<ProjectSort>("name");
   let isNotSetUpOnly = $state(false);
-  let isCreating = $state(false);
   let rowMenu = $state<{ item: ProjectItem; x: number; y: number } | null>(null);
   let searchEl = $state<HTMLInputElement | null>(null);
   let pageWidth = $state(0);
   let contentHeight = $state(0);
   let savedPanelWidth = $state(readSavedDetailPanelWidth("projects"));
+  let markedId = $state<string | null>(null);
 
   const projectId = $derived(session.router.params("projects")?.projectId ?? null);
-  const item = $derived(projectListStore.itemOf(projectId));
-  const selectedId = $derived(item?.id ?? projectId);
-  const isPanelOpen = $derived(projectId !== null);
-  const roomForSplit = $derived(canSplitDetailPanel(pageWidth));
-  const splitList = $derived(isPanelOpen && roomForSplit);
+  const item = $derived(projectsStore.itemOf(projectId));
+  const openId = $derived(item?.id ?? projectId);
+  const isProjectOpen = $derived(projectId !== null);
+  const splitList = $derived(isProjectOpen && canSplitDetailPanel(pageWidth));
   const panelWidth = $derived(detailPanelWidth("projects", savedPanelWidth, pageWidth));
   const maxPanelWidth = $derived(clampDetailPanelWidth(Number.POSITIVE_INFINITY, pageWidth));
 
   const shownScope = $derived<ProjectScope>(accountStore.isSignedIn ? scope : "yours");
   const scoped = $derived({
-    yours: itemsInScope(projectListStore.items, "yours", settings.pinnedProjectIds, projectListStore.teams),
-    team: itemsInScope(projectListStore.items, "team", settings.pinnedProjectIds, projectListStore.teams),
-    all: projectListStore.items,
+    yours: itemsInScope(projectsStore.items, "yours", settings.pinnedProjectIds, projectsStore.teams),
+    team: itemsInScope(projectsStore.items, "team", settings.pinnedProjectIds, projectsStore.teams),
+    all: projectsStore.items,
   });
   const scopes = $derived([
     { id: "yours" as const, label: "Your projects", count: scoped.yours.length },
     { id: "team" as const, label: "Your teams", count: scoped.team.length },
-    { id: "all" as const, label: `All of ${projectListStore.organizationName}`, count: scoped.all.length },
+    { id: "all" as const, label: `All of ${projectsStore.organizationName}`, count: scoped.all.length },
   ]);
   const rowContext = $derived({
-    hostIdHere: projectListStore.hostIdHere,
-    hostNameHere: projectListStore.hostNameHere,
-    hostNameOf: (hostId: string) => projectListStore.hostNameOf(hostId),
-    organizationName: projectListStore.organizationName,
-    teamName: (teamId: string | null) => projectListStore.teamName(teamId),
+    hostIdHere: projectsStore.hostIdHere,
+    hostNameHere: projectsStore.hostNameHere,
+    hostNameOf: (hostId: string) => projectsStore.hostNameOf(hostId),
+    organizationName: projectsStore.organizationName,
+    teamName: (teamId: string | null) => projectsStore.teamName(teamId),
     now: Date.now(),
   });
   const allGroups = $derived(projectGroups(searchProjects(scoped[shownScope], query), rowContext, sort));
@@ -70,17 +70,17 @@
   const orderedIds = $derived(rowKeysInOrder(groups));
   const notSetUpCount = $derived(allGroups.reduce((count, group) => count + group.rows.filter((row) => !row.isSetUpHere).length, 0));
   const filters: ListFilterSpec[] = $derived([
-    { key: "not-set-up", label: `Not set up on ${projectListStore.hostNameHere}`, count: notSetUpCount, active: isNotSetUpOnly, toggle: () => (isNotSetUpOnly = !isNotSetUpOnly) },
+    { key: "not-set-up", label: `Not set up on ${projectsStore.hostNameHere}`, count: notSetUpCount, active: isNotSetUpOnly, toggle: () => (isNotSetUpOnly = !isNotSetUpOnly) },
   ]);
   const note = $derived(
     accountStore.isSignedIn && !serversStore.activeOrganizationId && shownScope !== "yours" ? "Choose an organization in the switcher to see its projects." : null,
   );
-  const isLoading = $derived(projectListStore.isLoading && projectListStore.items.length === 0);
+  const isLoading = $derived(projectsStore.isLoading && projectsStore.items.length === 0);
 
-  $effect(() => projectListStore.watch());
+  $effect(() => projectsStore.watch());
 
   $effect(() => {
-    if (projectsPageRequest.isNewAsked && projectsPageRequest.takeNew()) isCreating = true;
+    if (projectsPageRequest.isNewAsked && projectsPageRequest.takeNew()) newProject();
   });
 
   $effect(() => {
@@ -88,10 +88,11 @@
   });
 
   function open(nextId: string | null) {
+    if (nextId) markedId = nextId;
     session.router.navigate({ name: "projects", params: { projectId: nextId ?? undefined } }, { replace: true });
   }
 
-  async function closePanel() {
+  async function closeProject() {
     open(null);
     await tick();
     searchEl?.focus();
@@ -102,27 +103,40 @@
     requestInputFocus();
   }
 
+  function idBeside(id: string | null, offset: number): string | undefined {
+    const index = orderedIds.indexOf(id ?? "");
+    return orderedIds[Math.min(Math.max(index + offset, 0), orderedIds.length - 1)];
+  }
+
   function step(offset: number) {
-    const index = orderedIds.indexOf(selectedId ?? "");
-    const nextId = orderedIds[Math.min(Math.max(index + offset, 0), orderedIds.length - 1)];
+    const nextId = idBeside(openId, offset);
     if (nextId) open(nextId);
   }
 
   function onListKeydown(event: KeyboardEvent) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      step(event.key === "ArrowDown" ? 1 : -1);
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      if (isProjectOpen) step(offset);
+      else markedId = idBeside(markedId, offset) ?? null;
     } else if (event.key === "Enter" && event.target === searchEl && orderedIds[0]) {
       event.preventDefault();
-      open(selectedId && orderedIds.includes(selectedId) ? selectedId : orderedIds[0]);
-    } else if (event.key === "Escape" && isPanelOpen) {
+      open(markedId && orderedIds.includes(markedId) ? markedId : orderedIds[0]);
+    } else if (event.key === "Escape" && isProjectOpen) {
       event.preventDefault();
-      void closePanel();
+      void closeProject();
     }
   }
 
+  function onProjectKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void closeProject();
+  }
+
   function openRowMenu(event: MouseEvent, rowId: string) {
-    const rowItem = projectListStore.itemOf(rowId);
+    const rowItem = projectsStore.itemOf(rowId);
     if (!rowItem) return;
     event.preventDefault();
     rowMenu = { item: rowItem, x: event.clientX, y: event.clientY };
@@ -136,19 +150,26 @@
   }
 
   function deleteRow(rowId: string) {
-    const target = projectListStore.itemOf(rowId);
+    const target = projectsStore.itemOf(rowId);
     if (target && canDeleteProject(target)) deleteProject(target);
   }
 
   function deleteProject(target: ProjectItem) {
-    projectListStore.deleteWithUndo(settings, target);
-    if (target.id === selectedId) void closePanel();
+    projectsStore.deleteWithUndo(settings, target);
+    if (target.id === openId) void closeProject();
     else searchEl?.focus();
   }
 
-  function created(createdId: string) {
-    isCreating = false;
-    open(createdId);
+  function newProject() {
+    requestOpenProject({
+      source: "new",
+      serverId: projectsStore.serverIdHere ?? undefined,
+      onProjectCreated: (created) => {
+        open(created.projectId);
+        searchEl?.focus();
+      },
+      onDismissed: () => searchEl?.focus(),
+    });
   }
 </script>
 
@@ -183,14 +204,15 @@
   <div
     class="flex min-h-0 min-w-0 shrink-0 {splitList ? '' : 'w-full'}"
     style={splitList ? `width: ${pageWidth - panelWidth}px` : undefined}
+    inert={isProjectOpen && !splitList}
     onkeydown={onListKeydown}
   >
     <ListPage
       page="projects"
-      onRefresh={() => void projectListStore.load(true)}
-      refreshing={projectListStore.isLoading}
-      syncedAt={projectListStore.readAt}
-      primaryAction={{ label: "New project", run: () => (isCreating = true) }}
+      onRefresh={() => void projectsStore.load(true)}
+      refreshing={projectsStore.isLoading}
+      syncedAt={projectsStore.readAt}
+      primaryAction={{ label: "New project", run: newProject }}
       onClose={close}
       toolbarFilters
       scopes={accountStore.isSignedIn ? scopeStrip : undefined}
@@ -200,11 +222,11 @@
     >
       {#if isLoading}
         <ListSkeleton />
-      {:else if projectListStore.error && projectListStore.items.length === 0}
+      {:else if projectsStore.error && projectsStore.items.length === 0}
         <ListEmpty title="Solus could not read the projects.">
-          {projectListStore.error}
+          {projectsStore.error}
           {#snippet actions()}
-            <button type="button" class={PAGE_SECONDARY_BTN} onclick={() => void projectListStore.load(true)}>Try again</button>
+            <button type="button" class={PAGE_SECONDARY_BTN} onclick={() => void projectsStore.load(true)}>Try again</button>
           {/snippet}
         </ListEmpty>
       {:else if groups.length === 0}
@@ -224,19 +246,21 @@
           {/if}
         </ListEmpty>
       {:else}
-        <ProjectList {groups} height={contentHeight} {selectedId} onOpen={(nextId) => open(nextId)} onContextMenu={openRowMenu} onDelete={deleteRow} />
+        <ProjectList {groups} height={contentHeight} selectedId={openId ?? markedId} onOpen={(nextId) => open(nextId)} onContextMenu={openRowMenu} onDelete={deleteRow} />
       {/if}
     </ListPage>
   </div>
 
-  {#if isPanelOpen}
+  {#if isProjectOpen}
     <div
+      {@attach (page) => untrack(() => { if (!splitList) page.focus(); })}
       tabindex="-1"
       role="presentation"
-      class="flex flex-col bg-background {splitList
-        ? 'absolute inset-y-0 right-0 z-10 min-w-0 shadow-[-1px_0_0_var(--hairline-strong)]'
-        : 'absolute inset-0 z-50'}"
+      class="absolute flex flex-col bg-background outline-none {splitList
+        ? 'inset-y-0 right-0 z-10 min-w-0 shadow-[-1px_0_0_var(--hairline-strong)]'
+        : 'inset-0 z-50'}"
       style={splitList ? `width: ${panelWidth}px` : undefined}
+      onkeydown={onProjectKeydown}
       transition:fly={{ x: 14, duration: reduceMotion ? 0 : 200 }}
     >
       {#if splitList}
@@ -249,14 +273,14 @@
         />
       {/if}
       {#if item}
-        {#key item.id}
+        {#key projectId}
           <ProjectPage
             {item}
             onPrevious={orderedIds.length > 1 ? () => step(-1) : null}
             onNext={orderedIds.length > 1 ? () => step(1) : null}
-            onClose={() => void closePanel()}
+            onClose={() => void closeProject()}
             onOpen={(nextId) => open(nextId)}
-            onDeleted={() => void closePanel()}
+            onDeleted={() => void closeProject()}
           />
         {/key}
       {:else}
@@ -269,10 +293,6 @@
     </div>
   {/if}
 </div>
-
-{#if isCreating}
-  <NewProjectDialog onClose={() => { isCreating = false; searchEl?.focus(); }} onCreated={created} />
-{/if}
 
 {#if rowMenu}
   {@const actions = rowMenuActions(rowMenu.item)}

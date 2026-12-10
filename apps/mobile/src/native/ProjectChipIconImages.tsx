@@ -1,3 +1,4 @@
+import { PROJECT_TILE_COLORS } from "@solus/contracts/project-badge";
 import type { ProjectIconColor } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -7,9 +8,10 @@ import { Platform, View } from "react-native";
 import Svg, { Rect, Text } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
 
-import { countGlyphs, projectIconColorClassNames, type ProjectIconGlyph } from "../lib/projectIcon";
+import { projectTileLetters, type ProjectIconGlyph } from "../lib/projectIcon";
 
 const TILE_SIZE = 48;
+const CHIP_ICON_SIZE = 16;
 
 interface PendingTile {
   readonly key: string;
@@ -134,28 +136,27 @@ function GlyphCapture(props: { readonly tile: PendingTile }) {
 }
 
 function MonogramTile(props: { readonly text: string; readonly color: ProjectIconColor }) {
-  const classNames = projectIconColorClassNames(props.color);
-  const background = useResolveClassNames(classNames.background);
-  const foreground = useResolveClassNames(`font-mono ${classNames.text}`);
-  const fontSize = TILE_SIZE * (countGlyphs(props.text) === 1 ? 0.6 : 0.515625);
+  const colors = PROJECT_TILE_COLORS[props.color];
+  const font = useResolveClassNames("font-sans");
+  const fontSize = TILE_SIZE * 0.64;
   return (
     <>
       <Rect
         width={TILE_SIZE}
         height={TILE_SIZE}
         rx={TILE_SIZE * 0.25}
-        fill={String(background.backgroundColor)}
+        fill={colors.background}
       />
       <Text
         x={TILE_SIZE / 2}
         y={TILE_SIZE / 2 + fontSize * 0.36}
         textAnchor="middle"
-        fill={String(foreground.color)}
-        fontFamily={typeof foreground.fontFamily === "string" ? foreground.fontFamily : undefined}
+        fill={colors.letter}
+        fontFamily={typeof font.fontFamily === "string" ? font.fontFamily : undefined}
         fontWeight="700"
         fontSize={fontSize}
       >
-        {props.text}
+        {projectTileLetters(props.text, CHIP_ICON_SIZE)}
       </Text>
     </>
   );

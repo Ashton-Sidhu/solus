@@ -32,7 +32,7 @@ import { clearSettledCards, dropRequestsDeclinedByMessage } from './settled-card
 import { showPendingWorktreeSetup } from './pending-setup-card'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
-import { copiedProjectFiles, copiesCodebase as runCopiesCodebase, delegatedGithubCredential, dispatchCodebase, dispatchRepository } from '../../components/servers/run-on'
+import { copiedProjectFiles, copiesProject as runCopiesProject, delegatedGithubCredential, dispatchProject, dispatchRepository } from '../../components/servers/run-on'
 import { buildRemoteDispatchCard } from '../../lib/remote-dispatch-card'
 import { reviewGuideStore } from '../../components/review/review-guide.store.svelte'
 import { directReviewRequest } from '../../components/review/lib/direct-review-command'
@@ -272,29 +272,29 @@ export class PromptDispatch {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return ctx
     if (!ctx.session.repository) {
-      if (isDispatch(session.run) && session.agentSessionId === null) await this.addCodebaseMembers(ctx, session.run)
+      if (isDispatch(session.run) && session.agentSessionId === null) await this.addMemberFolders(ctx, session.run)
       return ctx
     }
     const [credential, files] = await Promise.all([
       delegatedGithubCredential(runHost(session.run)),
       copiedProjectFiles(session.run),
     ])
-    const codebase = await dispatchCodebase(session.run, ctx.session.codebaseId, files)
+    const project = await dispatchProject(session.run, ctx.session.projectId, files)
     if (credential) ctx.session.repository.credential = credential
-    if (codebase.workingFiles.length > 0) ctx.session.repository.files = codebase.workingFiles
-    if (codebase.members.length > 0) {
-      if (credential) for (const member of codebase.members) if (member.repository) member.repository.credential = credential
-      ctx.session.codebaseMembers = codebase.members
+    if (project.workingFiles.length > 0) ctx.session.repository.files = project.workingFiles
+    if (project.members.length > 0) {
+      if (credential) for (const member of project.members) if (member.repository) member.repository.credential = credential
+      ctx.session.projectMemberFolders = project.members
     }
     return ctx
   }
 
-  private async addCodebaseMembers(ctx: IpcContext, run: Session['run']): Promise<void> {
-    const codebase = await dispatchCodebase(run, ctx.session.codebaseId, [])
-    if (codebase.members.length === 0) return
+  private async addMemberFolders(ctx: IpcContext, run: Session['run']): Promise<void> {
+    const project = await dispatchProject(run, ctx.session.projectId, [])
+    if (project.members.length === 0) return
     const credential = await delegatedGithubCredential(runHost(run))
-    if (credential) for (const member of codebase.members) if (member.repository) member.repository.credential = credential
-    ctx.session.codebaseMembers = codebase.members
+    if (credential) for (const member of project.members) if (member.repository) member.repository.credential = credential
+    ctx.session.projectMemberFolders = project.members
   }
 
   private async resolveTaskOnItsHost<T extends { taskId?: string; taskSnapshot?: IssueSnapshot }>(
@@ -399,7 +399,7 @@ export class PromptDispatch {
     clearSettledCards(session)
     if (deliveryFor(session, delivery) !== 'queue') dropRequestsDeclinedByMessage(session)
 
-    if (needsHostPreparation(session)) {
+    if (needsHostPreparation(session) || this.workspace.runHosts.isStarting(session.id)) {
       session.currentTurnStartedAt = Date.now()
       session.status = 'connecting'
       void this.prepareHostDispatchAndSend(targetTabId, prompt, resolvedPath, delivery, onAccepted)
@@ -648,7 +648,7 @@ export class PromptDispatch {
     if (!tab || !session) return
     const location = session.run.location
     const clone = pendingClone(session.run)
-    const copiesCodebase = runCopiesCodebase(session.run)
+    const copiesProject = runCopiesProject(session.run)
     const serverId = runHost(session.run)
     const attempt = (this.hostDispatchAttempts.get(tabId) ?? 0) + 1
     this.hostDispatchAttempts.set(tabId, attempt)
@@ -671,16 +671,16 @@ export class PromptDispatch {
         throw new Error('This repository does not have a cloneable remote.')
       }
       if (hostHasManagedCompute(serversStore.hostFor(serverId)) && serversStore.readinessFor(serverId).readiness !== 'ready') {
-        session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: 'connecting' })
+        session.statusCard = buildRemoteDispatchCard({ tabId, copiesProject, hostLabel, phase: 'connecting' })
         const started = await serversStore.startManagedHost(serverId)
         if (bailIfStale()) return
         if (!started) throw new Error('The Cloud host did not start. Try again, or choose another host.')
       }
       serverConnections.ensure(serverId)
-      session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: 'connecting' })
+      session.statusCard = buildRemoteDispatchCard({ tabId, copiesProject, hostLabel, phase: 'connecting' })
       await serverConnections.capabilitiesFor(serverId)
       if (bailIfStale()) return
-      session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: clone ? 'repository' : 'ready' })
+      session.statusCard = buildRemoteDispatchCard({ tabId, copiesProject, hostLabel, phase: clone ? 'repository' : 'ready' })
       session.status = 'idle'
       this.dispatchPrompt(tabId, session, prompt, resolvedPath, delivery, onAccepted)
     } catch (error) {
@@ -690,7 +690,7 @@ export class PromptDispatch {
       session.currentTurnStartedAt = null
       session.statusCard = buildRemoteDispatchCard({
         tabId,
-        copiesCodebase,
+        copiesProject,
         hostLabel,
         phase: activeStep === 'connection' ? 'connecting' : 'repository',
         error: { step: activeStep, message },

@@ -2,7 +2,7 @@
   import {
     Check as CheckIcon,
     ChevronRight as StepIcon,
-    FolderGit2 as CodebaseIcon,
+    FolderGit2 as ProjectBadgeIcon,
     Layers as LayersIcon,
     FolderOpen as FolderOpenIcon,
     MessageCircle as ChatIcon,
@@ -10,19 +10,19 @@
   } from "@lucide/svelte";
   import { mergeProps } from "bits-ui";
   import {
-    codebasesStore,
     getSettingsContext,
     getSurfaceContext,
     hasSurfaceContext,
     serversStore,
-    projectsStore,
+    foldersStore,
     type ProjectRef,
   } from "../../contexts";
-  import { itemsInScope, projectListStore } from "../../contexts/project-list";
+  import { itemsInScope } from "../../contexts/projects/project-items";
+  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import { folderPickerRows, pickerRows, type PickerRow } from "./lib/picker-projects";
   import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
   import type { Place, RunConfig } from "@solus/contracts/types";
-  import type { Codebase } from "@solus/contracts/codebases";
+  import type { Project } from "@solus/contracts/projects";
   import { comboHint } from "../../lib/keybindings/manifest";
   import * as TooltipUI from "../ui/tooltip";
   import * as Popover from "../ui/popover";
@@ -33,19 +33,19 @@
   import { MenuSearch } from "../ui/menu";
   import { matchesSearch } from "../../lib/search-match";
   import {
-    projectChipOptions,
-    type ProjectChipOption,
-  } from "./lib/project-chip-options";
+    folderChipOptions,
+    type FolderChipOption,
+  } from "./lib/folder-chip-options";
   import {
     chipAtRest,
     chipHint,
-    codebaseChipOptions,
-    codebaseChoiceStep,
+    projectChipOptions,
+    projectChoiceStep,
     marksProjectRow,
-    type CodebaseChipOption,
-  } from "./lib/codebase-choice";
-  import CodebaseBadge from "../codebases/CodebaseBadge.svelte";
-  import { codebaseOf, isDispatch, projectHome, projectRoot, refusesCodebase, runHost, homeHost } from "../../contexts/workspace/run-location";
+    type ProjectChipOption,
+  } from "./lib/project-choice";
+  import ProjectBadge from "../projects/ProjectBadge.svelte";
+  import { projectIdOf, isDispatch, projectHome, projectRoot, refusesProject, runHost, homeHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     run: RunConfig;
@@ -59,7 +59,7 @@
     anchor?: HTMLElement | null;
     anchorSide?: "top" | "bottom";
     onAllProjects?: () => void;
-    onSelectCodebase?: (choice: { codebaseId: string | null; root?: Place }) => void;
+    onSelectProject?: (choice: { projectId: string | null; root?: Place }) => void;
   }
   let {
     run,
@@ -73,39 +73,39 @@
     anchor = null,
     anchorSide = "bottom",
     onAllProjects,
-    onSelectCodebase,
+    onSelectProject,
   }: Props = $props();
 
   const hostId = $derived(projectRoot(run) ? homeHost(run) : runHost(run));
   const selectedHostId = $derived(runHost(run));
   const inChat = $derived(isChat(projectDir));
-  const currentKey = $derived(projectsStore.projectKeyFor(hostId, projectDir));
-  const currentFolder = $derived.by((): ProjectChipOption | null => {
+  const currentKey = $derived(foldersStore.projectKeyFor(hostId, projectDir));
+  const currentFolder = $derived.by((): FolderChipOption | null => {
     const offersCurrent = !!projectDir && projectDir !== "~" && !inChat
-      && !(onSelectCodebase && codebasesStore.codebasesOfFolder({ serverId: hostId, path: projectDir }).length > 0);
+      && !(onSelectProject && projectsStore.projectsOfFolder({ serverId: hostId, path: projectDir }).length > 0);
     return offersCurrent ? { key: currentKey, label, checkout: { serverId: hostId, projectRoot: projectDir }, hostLabel: null } : null;
   });
   const isOnline = (serverId: string) => serversStore.readinessFor(serverId).readiness === "ready";
   const hostLabelOf = (serverId: string) => serversStore.hostFor(serverId)?.label ?? serverId;
 
-  const codebaseId = $derived(codebaseOf(run));
+  const projectId = $derived(projectIdOf(run));
   const projectOnRunHost = $derived(
     projectDir && projectDir !== "~" && !inChat && !isDispatch(run) ? projectDir : null,
   );
-  const chipRun = $derived({ serverId: selectedHostId, projectPath: projectOnRunHost, codebaseId });
-  function codebaseOption(codebase: Codebase): CodebaseChipOption | null {
-    return codebaseChipOptions([codebase], chipRun, (hostId) => codebasesStore.hostOf(hostId))[0] ?? null;
+  const chipRun = $derived({ serverId: selectedHostId, projectPath: projectOnRunHost, projectId });
+  function projectOption(project: Project): ProjectChipOption | null {
+    return projectChipOptions([project], chipRun, (hostId) => projectsStore.hostOf(hostId))[0] ?? null;
   }
-  const currentCodebase = $derived(onSelectCodebase && codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
-  const currentOption = $derived(currentCodebase ? codebaseOption(currentCodebase) ?? undefined : undefined);
+  const currentProject = $derived(onSelectProject && projectId ? projectsStore.projectOf(projectId) : undefined);
+  const currentOption = $derived(currentProject ? projectOption(currentProject) ?? undefined : undefined);
   const chip = $derived(
-    chipAtRest(label, currentCodebase, {
-      holding: onSelectCodebase && projectOnRunHost ? codebasesStore.codebasesOfFolder({ serverId: selectedHostId, path: projectOnRunHost }) : [],
-      refuses: refusesCodebase(run),
+    chipAtRest(label, currentProject, {
+      holding: onSelectProject && projectOnRunHost ? projectsStore.projectsOfFolder({ serverId: selectedHostId, path: projectOnRunHost }) : [],
+      refuses: refusesProject(run),
     }),
   );
   const hint = $derived(chipHint(chip, { folder: label, host: serversStore.hostFor(hostId)?.label ?? hostId }));
-  const offersNoCodebase = $derived(!!codebaseId);
+  const offersNoProject = $derived(!!projectId);
 
   let tooltipOpen = $state(false);
   let triggerEl = $state<HTMLButtonElement | null>(null);
@@ -114,23 +114,23 @@
   const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
   const rows = $derived.by((): PickerRow[] => {
     if (!open) return [];
-    if (!onSelectCodebase) return folderPickerRows(projectChipOptions(projectsStore.logicalProjects(), selectedHostId, isOnline, hostLabelOf, currentFolder), query);
+    if (!onSelectProject) return folderPickerRows(folderChipOptions(foldersStore.logicalProjects(), selectedHostId, isOnline, hostLabelOf, currentFolder), query);
     return pickerRows(
-      itemsInScope(projectListStore.items, "yours", settings.pinnedProjectIds, projectListStore.teams),
+      itemsInScope(projectsStore.items, "yours", settings.pinnedProjectIds, projectsStore.teams),
       settings.pinnedProjectIds,
       {
-        codebaseOption,
-        lastUsedAt: (item) => projectListStore.lastUsedAt(item),
-        folderOption: (folder) => projectChipOptions([folder], selectedHostId, isOnline, hostLabelOf)[0] ?? null,
+        projectOption,
+        lastUsedAt: (item) => projectsStore.lastUsedAt(item),
+        folderOption: (folder) => folderChipOptions([folder], selectedHostId, isOnline, hostLabelOf)[0] ?? null,
       },
       currentFolder,
       query,
     );
   });
-  const showsNoCodebase = $derived(offersNoCodebase && matchesSearch("no project", query));
+  const showsNoProject = $derived(offersNoProject && matchesSearch("no project", query));
 
   $effect(() => {
-    if (open && onSelectCodebase) return projectListStore.watch();
+    if (open && onSelectProject) return projectsStore.watch();
   });
 
   function openProjectPage(projectId: string) {
@@ -143,7 +143,7 @@
     if (!open) return;
     tooltipOpen = false;
     query = "";
-    void projectsStore.loadRecentProjects(hostId);
+    void foldersStore.loadRecentProjects(hostId);
   });
 
   function handleCloseAutoFocus(event: Event) {
@@ -165,20 +165,20 @@
   function activate(checkout: ProjectRef) {
     open = false;
     if (checkout.serverId === hostId && checkout.projectRoot === projectDir) {
-      if (codebaseId) onSelectCodebase?.({ codebaseId: null });
+      if (projectId) onSelectProject?.({ projectId: null });
       return;
     }
     onSelect(checkout);
   }
 
-  function removeProject(project: ProjectChipOption) {
-    void projectsStore.removeProject(project.key);
+  function removeProject(project: FolderChipOption) {
+    void foldersStore.removeProject(project.key);
     focusSearch();
   }
 
   function removeFromPicker(itemId: string) {
-    const item = projectListStore.items.find((candidate) => candidate.id === itemId);
-    if (item) projectListStore.removeFromPickerWithUndo(settings, item);
+    const item = projectsStore.items.find((candidate) => candidate.id === itemId);
+    if (item) projectsStore.removeFromPickerWithUndo(settings, item);
     focusSearch();
   }
 
@@ -192,20 +192,20 @@
     onBrowse?.();
   }
 
-  function chooseCodebaseOption(option: CodebaseChipOption) {
-    const step = codebaseChoiceStep(option);
+  function chooseProjectOption(option: ProjectChipOption) {
+    const step = projectChoiceStep(option);
     if (step.kind === "none") return;
     open = false;
     if (step.kind === "keep") {
-      if (!option.isCurrent) onSelectCodebase?.({ codebaseId: option.id });
+      if (!option.isCurrent) onSelectProject?.({ projectId: option.id });
       return;
     }
-    onSelectCodebase?.({ codebaseId: option.id, root: step.root });
+    onSelectProject?.({ projectId: option.id, root: step.root });
   }
 
-  function clearCodebase() {
+  function clearProject() {
     open = false;
-    onSelectCodebase?.({ codebaseId: null });
+    onSelectProject?.({ projectId: null });
   }
 
   function focusSearch() {
@@ -247,14 +247,14 @@
  ? 'bg-(--solus-surface-hover) text-(--solus-text-primary)'
  : 'text-(--solus-text-tertiary) hover:bg-[color-mix(in_srgb,var(--solus-surface-hover)_60%,transparent)] hover:text-(--solus-text-secondary) focus-visible:bg-(--solus-surface-hover) focus-visible:text-(--solus-text-secondary)'}"
             >
-              {#if chip.kind === "codebase"}
+              {#if chip.kind === "project"}
                 <span
                   class="flex shrink-0 transition-opacity duration-[var(--duration-quick)] group-hover:opacity-100 {open
  ? 'opacity-100'
  : 'opacity-70'}"
                 >
                   {#if currentOption}
-                    <span class="inline-flex size-4"><CodebaseBadge mark={currentOption.mark} /></span>
+                    <span class="inline-flex size-4"><ProjectBadge source={currentOption.icon} /></span>
                   {/if}
                 </span>
               {:else}
@@ -322,33 +322,33 @@
           </Command.Item>
           <div class="mx-1 my-1.5 h-px bg-(--solus-menu-hairline)"></div>
         {/if}
-        {#if rows.length > 0 || showsNoCodebase}
+        {#if rows.length > 0 || showsNoProject}
         <Command.Group heading="Your projects">
           {#each rows as row (row.key)}
-          {#if row.kind === "codebase"}
-            {@const codebase = row.option}
-            {@const step = codebaseChoiceStep(codebase)}
+          {#if row.kind === "project"}
+            {@const option = row.option}
+            {@const step = projectChoiceStep(option)}
             <Command.Item
-              value="codebase {codebase.name} {codebase.id}"
+              value="project {option.name} {option.id}"
               disabled={step.kind === "none"}
-              onSelect={() => chooseCodebaseOption(codebase)}
-              data-menu-current={codebase.isCurrent ? "" : undefined}
+              onSelect={() => chooseProjectOption(option)}
+              data-menu-current={option.isCurrent ? "" : undefined}
               class="group/project-row menu-item-stagger"
             >
-              <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={codebase.mark} /></span>
-              <span class="min-w-0 flex-1 truncate">{codebase.name}</span>
-              {#if codebase.note}
-                <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">{codebase.note}</span>
+              <span class="inline-flex size-[13px] shrink-0"><ProjectBadge source={option.icon} /></span>
+              <span class="min-w-0 flex-1 truncate">{option.name}</span>
+              {#if option.note}
+                <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">{option.note}</span>
               {/if}
               <ProjectRowAction
-                selected={codebase.isCurrent}
-                label={codebase.name}
-                onRemove={codebase.isCurrent ? undefined : () => removeFromPicker(row.key)}
+                selected={option.isCurrent}
+                label={option.name}
+                onRemove={option.isCurrent ? undefined : () => removeFromPicker(row.key)}
               />
             </Command.Item>
           {:else if row.kind === "not-here"}
             <Command.Item value="project {row.name} {row.projectId}" onSelect={() => openProjectPage(row.projectId)} class="group/project-row menu-item-stagger">
-              <span class="inline-flex size-[13px] shrink-0"><CodebaseBadge mark={row.mark} /></span>
+              <span class="inline-flex size-[13px] shrink-0"><ProjectBadge source={row.icon} /></span>
               <span class="min-w-0 flex-1 truncate">{row.name}</span>
               <span class="max-w-36 shrink-0 truncate text-xs text-(--solus-text-tertiary)">Not set up here</span>
               <StepIcon size={13} class="shrink-0 text-(--solus-text-tertiary)" />
@@ -382,9 +382,9 @@
             </Command.Item>
           {/if}
           {/each}
-          {#if showsNoCodebase}
-            <Command.Item value="no project" onSelect={clearCodebase} class="menu-item-stagger">
-              <CodebaseIcon size={13} class="shrink-0 text-(--solus-text-tertiary) opacity-50" />
+          {#if showsNoProject}
+            <Command.Item value="no project" onSelect={clearProject} class="menu-item-stagger">
+              <ProjectBadgeIcon size={13} class="shrink-0 text-(--solus-text-tertiary) opacity-50" />
               <span class="min-w-0 flex-1 truncate">No project</span>
             </Command.Item>
           {/if}

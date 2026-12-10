@@ -19,7 +19,7 @@
 
 <SettingsSection
   label="Machines it reaches"
-  description="Your machines reach each other with no step. Agents here can start sessions on each of these."
+  description="Agents here can start sessions on these machines."
 >
   {#if error && !machines.length}
     <p role="alert" class="px-4 py-3.5 text-chrome-dense text-(--solus-status-error)">{error}</p>

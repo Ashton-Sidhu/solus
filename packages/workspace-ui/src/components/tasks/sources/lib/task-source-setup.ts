@@ -129,7 +129,7 @@ export function sourceChoiceGroups(
         source,
         sourceKey: issueSourceKey(source),
         label,
-        detail: detail ? `${SOURCE_KIND_SHORT_NAMES[kind]} · ${detail}` : SOURCE_KIND_SHORT_NAMES[kind],
+        detail,
         searchText: `${SOURCE_KIND_NAMES[kind]} ${label} ${detail ?? ''}`.toLowerCase(),
       }))
       .filter((choice, index, all) => !held.has(choice.sourceKey) && all.findIndex((other) => other.sourceKey === choice.sourceKey) === index),
@@ -144,7 +144,7 @@ export function sourceChoiceGroups(
 
   return [
     group('github-repo', [
-      ...projectRepositories.map((repository) => ({ repository, detail: repository.isFork ? 'Your project, a fork' : 'Your project' })),
+      ...projectRepositories.map((repository) => ({ repository, detail: repository.isFork ? 'Fork' : undefined })),
       ...github.repositories.filter((repository) => !isProjectRepository(repository)).map((repository) => ({ repository, detail: undefined })),
     ].map(({ repository, detail }) => ({
       source: { kind: 'github-repo', owner: repository.owner, repo: repository.repo },
@@ -165,7 +165,7 @@ export function sourceChoiceGroups(
     group('jira-board', cloudId ? jira.boards.map((board) => ({
       source: { kind: 'jira-board', cloudId, boardId: board.boardId },
       label: board.name,
-      detail: board.projectKey,
+      detail: board.projectKey ? `${board.projectKey} board` : 'Board',
     })) : []),
   ]
 }
@@ -214,7 +214,7 @@ export function manualSourceChoice(
     source,
     sourceKey,
     label: taskSourceLabel(source),
-    detail: SOURCE_KIND_NAMES[source.kind],
+    detail: source.kind === 'github-repo' ? undefined : SOURCE_KIND_SHORT_NAMES[source.kind],
     searchText: query.trim().toLowerCase(),
   }
 }

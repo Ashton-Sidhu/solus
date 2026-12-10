@@ -40,4 +40,4 @@ bun lab down
 - **Claude readiness.** A target's readiness asks the real `claude auth status`, which is signed out under a Lab host's `HOME`. Both hosts get a stand-in `claude` on their `PATH` that answers signed in; no credential is involved. Without it, `continue_on_host` shows B as "Claude Code is not signed in there".
 - **Queued prompts.** The mock has no steer, so the prompt that cancels a pending continuation is sent with `delivery: 'queue'`. A queued turn that follows a turn at once adds no idle status between them: read the agent's run record (`mock-runs.ndjson`), not a count of status ends.
 - **Log timing.** A host writes a log entry a moment after the state event that a client sees: read log checks with `ctx.until`.
-- **Not covered.** The desktop, web, and mobile screens; a codebase session with two members between two hosts; Antigravity.
+- **Not covered.** The desktop, web, and mobile screens; a project session with two members between two hosts; Antigravity.

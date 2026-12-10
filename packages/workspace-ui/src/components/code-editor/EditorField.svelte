@@ -10,15 +10,16 @@
     X as XIcon,
   } from "@lucide/svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
+  import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
   import CopyButton from "../ui/CopyButton.svelte";
   import PlainTextEditor from "../ui/plain-text-editor/plain-text-editor.svelte";
   import CodeEditor from "./CodeEditor.svelte";
+  import { FIELD_CONTROLS_HEIGHT } from "./lib/code-editor-theme";
   import type { CodeProblem } from "./lib/code-marks";
   import {
-    headerStatus,
-    languageLabel,
     lengthStatus,
+    shownFieldStatus,
     wordsLabel,
     type EditorFieldLanguage,
     type EditorFieldStatus,
@@ -29,7 +30,6 @@
     value: string;
     onChange?: (value: string) => void;
     language: EditorFieldLanguage;
-    fileName?: string;
     placeholder?: string;
     readOnlyReason?: string;
     maxLength?: number;
@@ -50,7 +50,6 @@
     value,
     onChange,
     language,
-    fileName,
     placeholder = "",
     readOnlyReason = "Read-only",
     maxLength,
@@ -68,7 +67,7 @@
 
   const isReadOnly = $derived(!onChange);
   const isProse = $derived(language === "markdown");
-  const shownStatus = $derived(headerStatus(status, lengthStatus(value.length, maxLength)));
+  const shownStatus = $derived(shownFieldStatus(status, lengthStatus(value.length, maxLength)));
   const words = $derived(isProse ? wordsLabel(value) : null);
 
   let isFocused = $state(false);
@@ -117,7 +116,7 @@
   role="group"
   data-testid={testId}
   class={[
-    "group/editor-field flex min-w-0 flex-col overflow-hidden rounded-lg border transition-[border-color,box-shadow]",
+    "group/editor-field relative flex min-w-0 flex-col overflow-hidden rounded-lg border transition-[border-color,box-shadow]",
     isReadOnly
       ? "border-(--solus-tool-border) bg-(--wash-1)"
       : "bg-white focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)] dark:bg-input/30",
@@ -128,61 +127,9 @@
   onkeydowncapture={submitKey}
   onkeydown={cancelKey}
 >
-  <div class="flex h-8.5 shrink-0 items-center justify-between gap-3 border-b border-(--solus-tool-border) bg-(--wash-1) pr-1 pl-3 text-chrome-dense text-(--solus-text-tertiary)">
-    <div class="flex min-w-0 flex-1 items-center gap-2">
-      {#if heading}
-        {@render heading()}
-      {:else if isProse}
-        <span class="shrink-0">{languageLabel(language)}</span>
-      {:else}
-        <span class="shrink-0 font-mono font-medium tracking-wide text-(--solus-text-secondary) uppercase">{languageLabel(language)}</span>
-      {/if}
-      {#if fileName}
-        <span class="truncate font-mono">{fileName}</span>
-      {/if}
-      {#if isReadOnly}
-        <span class="flex min-w-0 items-center gap-1">
-          <LockIcon size={12} class="shrink-0" aria-hidden="true" />
-          <span class="truncate">{readOnlyReason}</span>
-        </span>
-      {/if}
-    </div>
-    <div class="flex shrink-0 items-center gap-0.5">
-      {#if shownStatus}
-        <span
-          role={shownStatus.tone === "problem" ? "alert" : "status"}
-          class={["flex items-center gap-1.5 pr-1.5 font-medium tabular-nums", shownStatus.tone === "problem" ? "text-destructive" : "text-(--warning)"]}
-        >
-          {#if shownStatus.tone === "problem"}
-            <ProblemIcon size={14} aria-hidden="true" />
-          {:else}
-            <WarningIcon size={14} aria-hidden="true" />
-          {/if}
-          {shownStatus.text}
-        </span>
-      {:else if cursor && isFocused && !isProse}
-        <span class="pr-1.5 font-mono tabular-nums">Ln {cursor.line}, Col {cursor.column}</span>
-      {:else if words}
-        <span class="pr-1.5 tabular-nums">{words}</span>
-      {/if}
-      {#if actions}
-        {@render actions()}
-        <span class="mx-1 h-4 w-px bg-(--solus-tool-border)" aria-hidden="true"></span>
-      {/if}
-      <CopyButton text={value} iconOnly title="Copy {label}" refocusInput={false} />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Expand {label}"
-        title="Expand"
-        class="text-(--solus-text-tertiary) pointer-coarse:tap-area"
-        onpointerdown={(event) => event.preventDefault()}
-        onclick={() => setExpanded(true)}
-      >
-        <ExpandIcon size={14} />
-      </Button>
-    </div>
-  </div>
+  {#if heading}
+    <div class="flex min-w-0 px-4 pt-3">{@render heading()}</div>
+  {/if}
 
   {#if language === "markdown"}
     <PlainTextEditor
@@ -194,9 +141,10 @@
       enterInsertsNewline
       hidePlaceholderOnFocus
       maxHeight={264}
+      scrollMarginBottom={FIELD_CONTROLS_HEIGHT}
       dictation={!isReadOnly}
       {placeholder}
-      class="px-4 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] [--plain-editor-padding:0.625rem_0] [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400] [&_.cm-placeholder]:text-workspace-chrome"
+      class="px-4 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] {heading ? '[--plain-editor-padding:0.25rem_0_2.25rem]' : '[--plain-editor-padding:0.75rem_0_2.25rem]'} [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400] [&_.cm-placeholder]:text-workspace-chrome"
     />
   {:else}
     <CodeEditor
@@ -214,6 +162,53 @@
       onCursor={(line, column) => (cursor = { line, column })}
     />
   {/if}
+
+  <div
+    class={[
+      PAGE_PILL_GROUP,
+      "absolute right-1.5 bottom-1.5 z-10 max-w-[calc(100%-0.75rem)] min-w-0 text-chrome-dense text-(--solus-text-tertiary) transition-opacity duration-150 motion-reduce:transition-none",
+      !shownStatus && !isReadOnly && "opacity-0 group-focus-within/editor-field:opacity-100 group-hover/editor-field:opacity-100 pointer-coarse:opacity-100",
+    ]}
+  >
+    {#if isReadOnly}
+      <span class="flex min-w-0 items-center gap-1 pr-1 pl-2">
+        <LockIcon size={12} class="shrink-0" aria-hidden="true" />
+        <span class="truncate">{readOnlyReason}</span>
+      </span>
+    {/if}
+    {#if shownStatus}
+      <span
+        role={shownStatus.tone === "problem" ? "alert" : "status"}
+        class={["flex shrink-0 items-center gap-1.5 pr-1 pl-2 font-medium tabular-nums", shownStatus.tone === "problem" ? "text-destructive" : "text-(--warning)"]}
+      >
+        {#if shownStatus.tone === "problem"}
+          <ProblemIcon size={14} aria-hidden="true" />
+        {:else}
+          <WarningIcon size={14} aria-hidden="true" />
+        {/if}
+        {shownStatus.text}
+      </span>
+    {:else if cursor && isFocused && !isProse}
+      <span class="shrink-0 pr-1 pl-2 font-mono tabular-nums">Ln {cursor.line}, Col {cursor.column}</span>
+    {:else if words}
+      <span class="shrink-0 pr-1 pl-2 tabular-nums">{words}</span>
+    {/if}
+    {#if actions}
+      {@render actions()}
+    {/if}
+    <CopyButton text={value} iconOnly title="Copy {label}" refocusInput={false} />
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Expand {label}"
+      title="Expand"
+      class="rounded-full text-(--solus-text-tertiary) pointer-coarse:tap-area"
+      onpointerdown={(event) => event.preventDefault()}
+      onclick={() => setExpanded(true)}
+    >
+      <ExpandIcon size={14} />
+    </Button>
+  </div>
 </div>
 
 <Dialog.Root open={expanded} onOpenChange={setExpanded}>

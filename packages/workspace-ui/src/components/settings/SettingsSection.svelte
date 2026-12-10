@@ -36,7 +36,7 @@
                     {@render icon()}
                   </span>
                 {/if}
-                <span class="truncate">{label}</span>
+                <span class="min-w-0 text-pretty wrap-anywhere">{label}</span>
               </h2>
             {/if}
             {#if description}

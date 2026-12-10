@@ -5,16 +5,16 @@ import type { IntegrationPlace } from '@solus/contracts/integration-types'
 import type { RunConfig } from '@solus/contracts/types'
 import type { Command } from '../../command-palette/lib/commands'
 import { mcpStore } from '../../../contexts/mcp'
-import { codebaseOf, projectRoot, runHost } from '../../../contexts/workspace/run-location'
+import { projectIdOf, projectRoot, runHost } from '../../../contexts/workspace/run-location'
 import { switchInScope } from './mcp-place-actions'
 
 export function mcpPlaceCommands(shell: { activeSession: { run: Pick<RunConfig, 'location'> } | null | undefined; fallbackServerId: string }): Command[] {
   const run = shell.activeSession?.run
   if (!run) return []
-  const codebaseId = codebaseOf(run)
+  const projectId = projectIdOf(run)
   const path = projectRoot(run)
-  if (!codebaseId && (!path || isChat(path))) return []
-  const place: IntegrationPlace = codebaseId ? { codebaseId } : { projectPath: path! }
+  if (!projectId && (!path || isChat(path))) return []
+  const place: IntegrationPlace = projectId ? { projectId } : { projectPath: path! }
   const serverId = runHost(run) ?? shell.fallbackServerId
   const scope = mcpStore.places.scopeOf(serverId, place)
   if (!scope) {
@@ -23,7 +23,6 @@ export function mcpPlaceCommands(shell: { activeSession: { run: Pick<RunConfig, 
   }
   const servers = mcpServersInScope(mcpStore.integrations.states.get(serverId)?.integrations ?? [], scope)
   if (servers.length === 0) return []
-  const here = scope.kind === 'codebase' ? 'this codebase' : 'this project'
   return [{
     id: 'mcp-place-switch',
     label: `Turn an MCP server on or off in ${scope.name}…`,
@@ -35,7 +34,7 @@ export function mcpPlaceCommands(shell: { activeSession: { run: Pick<RunConfig, 
       const isOn = isOnInScope(integration, scope)
       return {
         id: `mcp-place-switch:${serverId}:${integration.id}`,
-        label: `Turn ${isOn ? 'off' : 'on'} ${integration.name} in ${here}`,
+        label: `Turn ${isOn ? 'off' : 'on'} ${integration.name} in this project`,
         detail: scope.name,
         group: 'MCP servers',
         icon: McpIcon,

@@ -44,12 +44,12 @@ function personStarter(actor: Actor | undefined): SessionStarter {
   return { kind: 'person', personKey: (actor && ownerKeyOf(actor)) ?? hostUserKey() }
 }
 
-function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository' | 'codebaseCopy' | 'deviceId'> {
-  const { repository, codebaseMembers: members } = ctx.session
+function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository' | 'projectCopy' | 'deviceId'> {
+  const { repository, projectMemberFolders: members } = ctx.session
   return {
     deviceId,
     ...(repository && { repository: deviceId ? { repository, deviceId } : { repository } }),
-    ...(members?.length && { codebaseCopy: deviceId ? { members, deviceId } : { members } }),
+    ...(members?.length && { projectCopy: deviceId ? { members, deviceId } : { members } }),
   }
 }
 
@@ -102,7 +102,8 @@ export class PromptDispatch {
   async admitTurn(ctx: TurnAdmissionContext, actor: Actor, options?: Pick<PromptOptions, 'knownHead' | 'receivedTransferId'>): Promise<void> {
     this.assertSessionCurrent(ctx.session.sessionId, options)
     if (!this.admission) return
-    const organizationId = await admitTurnOrganization(ctx, actor, this.admission)
+    const isContinued = !!options && this.rt.sessionSync?.isBehind(ctx.session.sessionId, options) === true
+    const organizationId = await admitTurnOrganization({ ...ctx, isContinued }, actor, this.admission)
     const account = insightsAccountOf(actor)
     log.info('turn_admitted', { sessionId: ctx.session.sessionId, organizationId, accountUserId: account ? userKey(account.id) : null, principal: actor.principal.kind })
   }
@@ -324,7 +325,7 @@ export class PromptDispatch {
       forked: false,
       workingDirectory: req.cwd,
       projectPath: req.cwd,
-      codebaseId: req.codebaseId,
+      projectId: req.projectId,
       gitContext: null,
       worktreeBaseBranch: req.worktreeBaseBranch ?? null,
       worktreeSiblingBaseBranch: req.worktreeSiblingBaseBranch,

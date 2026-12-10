@@ -51,7 +51,7 @@ function dividerPredicate(activity: Activity): string | null {
     case 'moved_to_folder': return activity.chat ? 'continued in a chat' : 'continued in project'
     case 'agent_switched': return 'continued with'
     case 'claude_auto_fallback': return 'asked for approval because Claude Auto was unavailable'
-    case 'codebase_formed': return 'made codebase'
+    case 'codebase_formed': return 'made project'
     case 'plan_decided': return activity.newSessionId ? 'started a new session implementing' : null
     default: return null
   }

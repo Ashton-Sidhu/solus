@@ -39,7 +39,7 @@ import { readTaskSidebarSnapshot } from '../../data/tasks/task-sidebar'
 import { taskListChangesSince, taskListRevision } from '../../data/tasks/task-revisions'
 import { searchTaskComments } from '../../data/tasks/comment-search'
 import { defaultTaskSourceOptionsDeps, taskSourceOptions } from '../../data/tasks/source-options'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import { isForkCheckout, resolveRepositoryKey } from '../../git/git-helpers'
 import { projectsVisibleTo } from './setup-handlers'
 import { loadMoreTaskSource, startTaskSourcePolling, issuesSources } from '../../data/tasks/task-sources'
@@ -89,7 +89,7 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
   server.register('issuesSourceOptions', (_args, ctx) => taskSourceOptions({
     ...defaultTaskSourceOptionsDeps,
     projectRepositories: async () => {
-      const recent = projectsVisibleTo(ctx.principal, await listProjects())
+      const recent = projectsVisibleTo(ctx.principal, await listFolders())
         .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))
         .slice(0, RECENT_PROJECTS_FOR_SOURCES)
       const read = await Promise.all(recent.map(async (project) => {

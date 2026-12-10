@@ -1,6 +1,6 @@
 import { COPIED_FILE_MAX_BYTES, type IgnoredProjectFile, type WorktreeIncludeChange } from '@solus/contracts/types'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
-import type { CodebaseHostMembers } from '../../../contexts/codebases/codebases.store.svelte'
+import type { ProjectHostFolders } from '../../../contexts/projects/project-copies.svelte'
 
 const SUGGESTED_FILE_NAME = /^(?:\.env(?:\..+)?|\.envrc|\.dev\.vars)$/
 
@@ -26,7 +26,7 @@ export interface CopiedFilesRepository {
   cwd: string
 }
 
-export function copiedFilesRepositories(hosts: readonly CodebaseHostMembers[], serverId: string, cwd: string): CopiedFilesRepository[] {
+export function copiedFilesRepositories(hosts: readonly ProjectHostFolders[], serverId: string, cwd: string): CopiedFilesRepository[] {
   const working: CopiedFilesRepository = { name: hostPathBaseName(cwd) || cwd, cwd }
   const host = hosts.find((candidate) => candidate.serverId === serverId)
   const members = host?.roots.flatMap((root) => [...(root.member ? [root.member] : []), ...root.found]) ?? []

@@ -1,12 +1,13 @@
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import type { Integration, IntegrationAuthChoice, IntegrationLaunch } from '@solus/contracts/integration-types'
+import { servesProject } from '@solus/contracts/integrations/project-server'
 import type { ProjectMcpServer } from '@solus/contracts/shared-projects'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { getHostId } from '../admission/auth'
 import { ANY_ORGANIZATION, recordScopeOf } from '../admission/principal'
-import { listCodebases, onCodebasesChanged } from '../data/codebases/codebases'
-import { projectSetupOf } from '../data/codebases/project-setup'
-import { onSharedProjectsChanged } from '../data/shared-projects/copies'
+import { listProjects, onProjectsChanged } from '../data/projects/projects'
+import { projectSetupOf } from '../data/projects/project-setup'
+import { isSharedProjectUnread, onSharedProjectsChanged } from '../data/shared-projects/copies'
 import { createLogger } from '../logger'
 import { errorText } from './upstream-session'
 import { mayRunCommands } from './command-admission'
@@ -30,16 +31,16 @@ export function installProjectServers(next: ProjectServersDeps | null): void {
 const syncs = new Map<string, Promise<Integration[]>>()
 const asked = new Set<string>()
 
-export function syncProjectServers(actor: Actor, codebase: Codebase): Promise<Integration[]> {
+export function syncProjectServers(actor: Actor, project: Project): Promise<Integration[]> {
   const owner = ownerKeyOf(actor)
   const current = deps
   if (!current || owner === null) return Promise.resolve([])
-  const key = `${owner}\u0000${codebase.id}`
+  const key = `${owner}\u0000${project.id}`
   let running = syncs.get(key)
   if (!running) {
-    running = sync(current, actor, owner, codebase)
+    running = sync(current, actor, owner, project)
       .catch((error) => {
-        log.warn('project_servers_sync_failed', { codebaseId: codebase.id, error: errorText(error) })
+        log.warn('project_servers_sync_failed', { projectId: project.id, error: errorText(error) })
         return []
       })
       .finally(() => syncs.delete(key))
@@ -55,14 +56,14 @@ export async function syncAllProjectServers(actor: Actor): Promise<void> {
   const owner = ownerKeyOf(actor)
   if (!current || owner === null) return
   const scope = recordScopeOf(actor.principal)
-  const linkedCodebaseIds = new Set(current.store.list(scope, owner)
-    .filter((integration) => integration.codebaseId !== undefined && current.store.projectServerName(integration.id) !== null)
-    .map((integration) => integration.codebaseId))
+  const linkedProjectIds = new Set(current.store.list(scope, owner)
+    .filter((integration) => integration.projectId !== undefined && current.store.projectServerName(integration.id) !== null)
+    .map((integration) => integration.projectId))
   const hostId = getHostId()
-  const all = listCodebases(scope).then((codebases) => Promise.all(codebases
-    .filter((codebase) => codebase.roots.some((root) => root.hostId === hostId))
-    .filter((codebase) => (projectSetupOf(codebase)?.mcpServers.length ?? 0) > 0 || linkedCodebaseIds.has(codebase.id))
-    .map((codebase) => syncProjectServers(actor, codebase))))
+  const all = listProjects(scope).then((projects) => Promise.all(projects
+    .filter((project) => project.roots.some((root) => root.hostId === hostId))
+    .filter((project) => (projectSetupOf(project)?.mcpServers.length ?? 0) > 0 || linkedProjectIds.has(project.id))
+    .map((project) => syncProjectServers(actor, project))))
     .catch((error) => log.warn('project_servers_list_sync_failed', { error: errorText(error) }))
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, LIST_WAIT_MS) })
@@ -79,23 +80,26 @@ export function onProjectServersChanged(listener: () => void): () => void {
   const check = () => {
     reading = reading.then(async () => {
       const hostId = getHostId()
-      const next = JSON.stringify((await listCodebases(ANY_ORGANIZATION)).flatMap((codebase) => {
-        const servers = projectSetupOf(codebase)?.mcpServers ?? []
-        const pathsHere = codebase.roots.filter((root) => root.hostId === hostId).map((root) => root.path)
-        return servers.length > 0 && pathsHere.length > 0 ? [[codebase.id, pathsHere, servers]] : []
+      const next = JSON.stringify((await listProjects(ANY_ORGANIZATION)).flatMap((project) => {
+        const servers = projectSetupOf(project)?.mcpServers ?? []
+        const pathsHere = project.roots.filter((root) => root.hostId === hostId).map((root) => root.path)
+        return servers.length > 0 && pathsHere.length > 0 ? [[project.id, pathsHere, servers]] : []
       }))
       if (next === declared) return
       declared = next
       listener()
     }).catch((error) => log.warn('project_servers_change_check_failed', { error: errorText(error) }))
   }
-  const stops = [onCodebasesChanged(check), onSharedProjectsChanged(check)]
+  const stops = [onProjectsChanged(check), onSharedProjectsChanged(check)]
   return () => { for (const stop of stops) stop() }
 }
 
-async function sync(deps: ProjectServersDeps, actor: Actor, owner: string, codebase: Codebase): Promise<Integration[]> {
-  const servers = projectSetupOf(codebase)?.mcpServers ?? []
-  const own = deps.store.list(recordScopeOf(actor.principal), owner).filter((integration) => integration.codebaseId === codebase.id)
+async function sync(deps: ProjectServersDeps, actor: Actor, owner: string, project: Project): Promise<Integration[]> {
+  const sharedProjectId = project.details?.sharedProjectId
+  if (sharedProjectId && isSharedProjectUnread(sharedProjectId)) return []
+  const servers = projectSetupOf(project)?.mcpServers ?? []
+  const integrations = deps.store.list(recordScopeOf(actor.principal), owner)
+  const own = integrations.filter((integration) => integration.projectId === project.id)
   const linked = new Map<string, Integration>()
   for (const integration of own) {
     const name = deps.store.projectServerName(integration.id)
@@ -105,23 +109,25 @@ async function sync(deps: ProjectServersDeps, actor: Actor, owner: string, codeb
   for (const [name, integration] of linked) {
     if (wanted.has(name)) continue
     await deps.writes.remove(integration, actor.principal)
-    log.info('project_server_removed', { codebaseId: codebase.id, integrationId: integration.id })
+    log.info('project_server_removed', { projectId: project.id, integrationId: integration.id })
   }
   const others = own.filter((integration) => deps.store.projectServerName(integration.id) === null)
   const kept = await Promise.all(servers.map(async (server) => {
     try {
       if (others.some((integration) => integration.name.toLowerCase() === server.name.toLowerCase())) return null
-      return await keep(deps, actor, owner, codebase, server, linked.get(server.name.toLowerCase()))
+      const existing = linked.get(server.name.toLowerCase())
+      const forAllProjects = existing ? undefined : integrations.find((integration) => servesProject(integration, server))
+      return forAllProjects ?? await keep(deps, actor, owner, project, server, existing)
     } catch (error) {
-      log.warn('project_server_failed', { codebaseId: codebase.id, server: server.name, error: errorText(error) })
+      log.warn('project_server_failed', { projectId: project.id, server: server.name, error: errorText(error) })
       return null
     }
   }))
   return kept.filter((integration): integration is Integration => integration !== null)
 }
 
-async function keep(deps: ProjectServersDeps, actor: Actor, owner: string, codebase: Codebase, server: ProjectMcpServer, existing: Integration | undefined): Promise<Integration | null> {
-  const place = { codebaseId: codebase.id, codebaseName: codebase.name }
+async function keep(deps: ProjectServersDeps, actor: Actor, owner: string, project: Project, server: ProjectMcpServer, existing: Integration | undefined): Promise<Integration | null> {
+  const place = { projectId: project.id, projectName: project.name }
   let current = existing
   if (current && current.kind !== (server.kind === 'url' ? 'mcp' : 'stdio')) {
     await deps.writes.remove(current, actor.principal)
@@ -129,26 +135,26 @@ async function keep(deps: ProjectServersDeps, actor: Actor, owner: string, codeb
   }
   return server.kind === 'url'
     ? keepUrlServer(deps, actor, owner, place, server, current)
-    : keepCommandServer(deps, actor, owner, codebase, place, server, current)
+    : keepCommandServer(deps, actor, owner, project, place, server, current)
 }
 
-async function keepUrlServer(deps: ProjectServersDeps, actor: Actor, owner: string, place: { codebaseId: string; codebaseName: string }, server: Extract<ProjectMcpServer, { kind: 'url' }>, current: Integration | undefined): Promise<Integration> {
+async function keepUrlServer(deps: ProjectServersDeps, actor: Actor, owner: string, place: { projectId: string; projectName: string }, server: Extract<ProjectMcpServer, { kind: 'url' }>, current: Integration | undefined): Promise<Integration> {
   const headers: IntegrationAuthChoice | undefined = server.variables.length ? { kind: 'headers', names: server.variables } : undefined
   if (!current) return linked(deps, await deps.writes.addServer(actor.principal, owner, { name: server.name, url: server.url, auth: headers }, place), server)
   if (current.url === server.url && sameNames(current.auth.kind === 'headers' ? current.auth.names : [], server.variables)) return current
   return deps.writes.changeAddress(current, server.url, headers ?? { kind: 'automatic' }, actor.principal)
 }
 
-function keepCommandServer(deps: ProjectServersDeps, actor: Actor, owner: string, codebase: Codebase, place: { codebaseId: string; codebaseName: string }, server: Extract<ProjectMcpServer, { kind: 'command' }>, current: Integration | undefined): Integration | null | Promise<Integration> {
+function keepCommandServer(deps: ProjectServersDeps, actor: Actor, owner: string, project: Project, place: { projectId: string; projectName: string }, server: Extract<ProjectMcpServer, { kind: 'command' }>, current: Integration | undefined): Integration | null | Promise<Integration> {
   const { principal } = actor
   if (!mayRunCommands(principal)) {
-    log.info('project_command_not_allowed', { codebaseId: codebase.id, server: server.name })
+    log.info('project_command_not_allowed', { projectId: project.id, server: server.name })
     return null
   }
   const hostId = getHostId()
-  const cwd = codebase.roots.find((root) => root.hostId === hostId)?.path
+  const cwd = project.roots.find((root) => root.hostId === hostId)?.path
   const launch: IntegrationLaunch = cwd ? { command: server.command, args: server.args, cwd } : { command: server.command, args: server.args }
-  if (!current) return linked(deps, deps.writes.addCommand(principal, owner, { name: server.name, launch, envNames: server.variables }, { codebase: place }), server)
+  if (!current) return linked(deps, deps.writes.addCommand(principal, owner, { name: server.name, launch, envNames: server.variables }, { project: place }), server)
   const sameLaunch = current.launch?.command === launch.command && sameNames(current.launch.args, launch.args, true) && current.launch.cwd === launch.cwd
   const sameEnv = sameNames(current.auth.kind === 'env' ? current.auth.names : [], server.variables)
   if (sameLaunch && sameEnv) return current
@@ -171,12 +177,12 @@ function sameNames(left: readonly string[], right: readonly string[], ordered = 
 export async function askForProjectServers(
   gateway: Pick<IntegrationGateway, 'store' | 'connectionStatus' | 'askToConnect'>,
   servers: readonly Integration[],
-  codebaseId: string,
+  projectId: string,
   personKey: string | null,
   sessionId: string,
 ): Promise<void> {
   for (const integration of servers) {
-    if ((integration.offInCodebases ?? []).includes(codebaseId)) continue
+    if ((integration.offInProjects ?? []).includes(projectId)) continue
     const key = `${sessionId}\u0000${integration.id}`
     if (asked.has(key)) continue
     const needsApproval = gateway.store.needsCommandApproval?.(integration) ?? false

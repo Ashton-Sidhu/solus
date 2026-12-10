@@ -34,7 +34,7 @@ import {
   type TerminalAppId,
 } from './types'
 import { DEFAULT_WORKTREE_BRANCH_NAMING, worktreeBranchNamingSchema } from './worktree-branch-naming'
-import { DEFAULT_CODEBASE_NAMING, codebaseNamingSchema } from './codebases'
+import { DEFAULT_PROJECT_NAMING, projectNamingSchema } from './projects'
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from './task-sources'
 import { PINNED_PROJECTS_MAX } from './shared-projects'
 import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
@@ -213,7 +213,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
   }).strict()).max(MAX_SIDEBAR_APPS).describe('The apps pinned in the places column of the sidebar on desktop and web, below the Solus places, in order. host: the installation id of the host that runs the app.'),
-  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and codebase ids (docs/plans/projects.md decision 8).'),
+  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).'),
   issueSources: z.array(issueSourceSchema).max(MAX_ISSUE_SOURCES).describe('Where the person reads issues from: GitHub repositories, GitHub Projects, Jira projects, Jira boards and Linear teams. Tasks belong to no Solus project (docs/tasks.md).'),
   prSavedViews: prSavedViewsSchema.describe('Named personal PR filters, synced across clients.'),
   issueSavedViews: issueSavedViewsSchema.describe('Named personal issue filters, synced across clients.'),
@@ -233,7 +233,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   }).strict().describe('Auto balance of new sessions. preferences: by host id.'),
   foundHostAnswers: z.record(z.string().max(200), z.enum(FOUND_HOST_ANSWERS)).describe('The answer to "<host> is available. Connect it?" for each personal host of the account, by host installation id. connect: the clients of the account use the host. not-now: they do not ask again.'),
   worktreeBranchNaming: worktreeBranchNamingSchema.describe('How branches of new worktrees get their names. generated: {prefix}/{slug}, renamed when a title exists. static: {prefix}/{id}. custom: a template with {prefix}, {slug}, {id}, and {user}. The .solus/config.json of a project can override it.'),
-  codebaseNaming: codebaseNamingSchema.describe('How Solus names a codebase that it forms from separate projects. generated: a short name from a small model call. folders: a name from the folder names. The .solus/config.json of a project can override it.'),
+  codebaseNaming: projectNamingSchema.describe('How Solus names a project that it forms from separate folders. generated: a short name from a small model call. folders: a name from the folder names. The .solus/config.json of a project can override it.'),
 }
 
 export const personalSettingsSchema = z.object(PERSONAL_SETTING_SCHEMAS).strict()
@@ -319,7 +319,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   hostBalancing: { enabled: false, preferences: {} },
   foundHostAnswers: {},
   worktreeBranchNaming: DEFAULT_WORKTREE_BRANCH_NAMING,
-  codebaseNaming: DEFAULT_CODEBASE_NAMING,
+  codebaseNaming: DEFAULT_PROJECT_NAMING,
 }
 
 export function personalSettingsWithDefaults(document: PersonalSettingsDocument, defaults: PersonalSettings = DEFAULT_PERSONAL_SETTINGS): PersonalSettings {

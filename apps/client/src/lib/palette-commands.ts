@@ -14,7 +14,7 @@ import { fleetPaletteCommands } from "@solus/workspace-ui/components/fleet/fleet
 import { sharingAccessRoute } from "@solus/workspace-ui/components/connections/lib/sharing-access";
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
-import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
+import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, skillCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
 import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
@@ -71,14 +71,14 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
     group: "General",
     hint: comboHint("global.select-project"),
     keywords: ["folder", "directory", "repository", "host"],
-    run: () => deps.projectPicker.startOpenProject({ sourceId: deps.composerSourceId() }),
+    run: () => deps.projectPicker.startOpenProject({ tabId: deps.composerSourceId() }),
   },
   {
     id: "new-project",
     label: "New project…",
     group: "General",
     keywords: ["create", "folder", "start", "empty", "git init", "website", "app"],
-    run: () => deps.projectPicker.startOpenProject({ sourceId: deps.composerSourceId(), source: "new" }),
+    run: () => deps.projectPicker.startOpenProject({ tabId: deps.composerSourceId(), source: "new" }),
   },
   {
     id: "new-session",
@@ -149,6 +149,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   ...sharingAccessCommands(session),
   ...projectCommands(session),
   ...repositoryCommands(session),
+  ...skillCommands(session),
   ...mcpCommands(session),
   ...mcpPlaceCommands(session),
   {

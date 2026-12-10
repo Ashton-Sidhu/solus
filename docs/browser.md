@@ -121,6 +121,13 @@ popup can send its answer back to that page. When the popup closes itself, its
 tab closes and the first page shows again. When the first page closes, its
 popups close too.
 
-A popup page always streams, on desktop as on web and mobile. A link that opens
-a new tab (`target="_blank"`) still opens in the same page on desktop. On a
-standalone host, every new window or tab that a page opens is a popup page.
+A popup page always streams, on desktop as on web and mobile. On a standalone
+host, every new window or tab that a page opens is a popup page.
+
+## Links that open a new tab
+
+On a desktop host, a link that opens a new tab (`target="_blank"`) opens a new
+browser tab, and Solus shows that tab. The first page stays as it was. Close the
+new tab to go back to the first page. Cmd-click (Ctrl-click on Windows and
+Linux) opens the tab in the background. The new tab stays open when the first
+page closes.

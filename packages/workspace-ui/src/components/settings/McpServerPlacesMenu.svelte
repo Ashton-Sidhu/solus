@@ -44,7 +44,7 @@
         {@const mayChange = mayMakeChange(integration, change, mayRunCommands)}
         <DropdownMenu.CheckboxItem bind:checked={() => isChecked, () => { void applyCheckChange(serverId, integration, change); }}
           closeOnSelect={false} disabled={isDisabled || !mayChange} title={mayChange ? undefined : COMMAND_ADMIN_ONLY}>
-          {#if choice.kind === "project"}<ProjectFavicon projectKey={choice.id} class="size-3.5 shrink-0" />
+          {#if choice.kind === "folder"}<ProjectFavicon projectKey={choice.id} class="size-3.5 shrink-0" />
           {:else}<FolderGit2 size={14} class="text-(--solus-text-tertiary)" />{/if}
           <span class="min-w-0 truncate pr-4">{choice.name}</span>
         </DropdownMenu.CheckboxItem>

@@ -3,6 +3,7 @@ import { AddProjectSourceScreen } from "./AddProjectScreen";
 
 type AddProjectSourceRouteParams = {
   readonly environmentId?: string | string[];
+  readonly solusProjectId?: string | string[];
 };
 
 export function AddProjectSourceRoute({

@@ -1,0 +1,89 @@
+import { SvelteMap } from 'svelte/reactivity'
+import { cloudAccount } from '@solus/client-core/cloud-account'
+import { localApi } from '@solus/client-core/local-api'
+import { vaultSignInMessageSchema, type VaultOAuthProvider } from '@solus/contracts/vault'
+
+export type CloudSignIn = { step: 'open'; window: Window | null } | { step: 'failed'; message: string }
+
+const CLOSED_CHECK_MS = 1_000
+
+class CloudSignInsStore {
+  readonly signIns = new SvelteMap<VaultOAuthProvider, CloudSignIn>()
+  private readonly connectedHandlers = new Set<(provider: VaultOAuthProvider) => void>()
+  private closedCheck: ReturnType<typeof setInterval> | null = null
+
+  watch(onConnected: (provider: VaultOAuthProvider) => void): () => void {
+    this.connectedHandlers.add(onConnected)
+    const onMessage = (event: MessageEvent) => this.receive(event)
+    window.addEventListener('message', onMessage)
+    return () => {
+      window.removeEventListener('message', onMessage)
+      this.connectedHandlers.delete(onConnected)
+    }
+  }
+
+  async connect(provider: VaultOAuthProvider, popup: Window | null): Promise<void> {
+    const account = cloudAccount()
+    if (!account) {
+      popup?.close()
+      return
+    }
+    this.signIns.set(provider, { step: 'open', window: popup })
+    const started = await account.startConnection(provider)
+    if (this.signIns.get(provider)?.step !== 'open') return
+    if (started?.kind !== 'browser') {
+      popup?.close()
+      this.signIns.set(provider, { step: 'failed', message: 'The sign-in did not start. Try again.' })
+      return
+    }
+    if (popup && !popup.closed) popup.location.href = started.url
+    else void localApi.openExternal(started.url)
+    this.checkClosedWindows()
+  }
+
+  cancel(provider: VaultOAuthProvider): void {
+    const signIn = this.signIns.get(provider)
+    if (signIn?.step === 'open') signIn.window?.close()
+    this.signIns.delete(provider)
+  }
+
+  private receive(event: MessageEvent): void {
+    if (event.origin !== window.location.origin) return
+    const message = vaultSignInMessageSchema.safeParse(event.data)
+    if (!message.success) return
+    const provider = [...this.signIns].find(([, signIn]) => signIn.step === 'open' && signIn.window === event.source)?.[0]
+      ?? [...this.signIns].find(([, signIn]) => signIn.step === 'open')?.[0]
+    if (!provider) return
+    if (message.data.result === 'connected') {
+      this.signIns.delete(provider)
+      for (const handler of this.connectedHandlers) handler(provider)
+      return
+    }
+    if (message.data.result === 'cancelled') this.signIns.delete(provider)
+    else this.signIns.set(provider, { step: 'failed', message: SIGN_IN_FAILURES[message.data.result] })
+  }
+
+  private checkClosedWindows(): void {
+    if (this.closedCheck) return
+    this.closedCheck = setInterval(() => {
+      let isAnyOpen = false
+      for (const [provider, signIn] of this.signIns) {
+        if (signIn.step !== 'open' || !signIn.window) continue
+        if (signIn.window.closed) this.signIns.delete(provider)
+        else isAnyOpen = true
+      }
+      if (!isAnyOpen && this.closedCheck) {
+        clearInterval(this.closedCheck)
+        this.closedCheck = null
+      }
+    }, CLOSED_CHECK_MS)
+  }
+}
+
+const SIGN_IN_FAILURES = {
+  expired: 'The sign-in expired. Connect again.',
+  'other-account': 'That browser is signed in to another Solus account.',
+  failed: 'The sign-in did not go through. Connect again.',
+} as const
+
+export const cloudSignInsStore = new CloudSignInsStore()

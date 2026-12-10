@@ -22,8 +22,8 @@ import type { MediaType } from './media-types'
 import type { WorktreeBranchNaming } from './worktree-branch-naming'
 import type { ExecutionPreferenceSnapshot, ExecutionPreferences } from './settings'
 import type { ExchangeOutcome, ExchangeRequest, SessionOutput } from './session-exchange'
-import type { Codebase, CodebaseNaming, SessionAttachedFolder, SessionFolder } from './codebases'
-import { isTaskFolderPath, TASK_FOLDER_ROOT_NAME } from './codebases'
+import type { Project, ProjectNaming, SessionAttachedFolder, SessionFolder } from './projects'
+import { isTaskFolderPath, TASK_FOLDER_ROOT_NAME } from './projects'
 import { z } from 'zod'
 
 
@@ -76,6 +76,7 @@ export interface HostCapabilities {
   skillsInstall?: boolean
   skillsSearch?: boolean
   skillsFromSource?: boolean
+  skillsPreview?: boolean
   skillsManage?: boolean
   voiceModel?: boolean
   hostLoad?: boolean
@@ -173,7 +174,7 @@ export interface DispatchRepository {
   files?: CopiedProjectFile[]
 }
 
-export interface DispatchCodebaseMember {
+export interface DispatchMemberFolder {
   name: string
   repository: DispatchRepository | null
 }
@@ -366,7 +367,7 @@ export interface HeadlessSessionRequest {
   startedBy?: SessionStarterFromHost
   imageAttachmentRefs?: PromptImageRef[]
   organizationId?: string
-  codebase?: Codebase
+  project?: Project
   exchange?: HeadlessExchange
 }
 
@@ -773,8 +774,8 @@ export interface Place {
 
 export interface RunLocation {
   checkout: FolderCheckout | CloneCheckout | NewChatCheckout
-  codebaseId: string | null
-  noCodebase?: true
+  projectId: string | null
+  noProject?: true
   project: Place | null
 }
 
@@ -1448,7 +1449,7 @@ export type NormalizedEvent =
   | { type: 'session_workspace'; cwd: string; projectRoot: string | null }
   | { type: 'git_context'; cwd: string; gitContext: GitCheckout }
   | { type: 'session_folders'; folders: SessionFolder[] }
-  | { type: 'session_codebase'; codebaseId: string; name: string }
+  | { type: 'session_project'; projectId: string; name: string }
   | { type: 'session_continuation'; continuation: import('./session-continuation').SessionContinuation | null }
   | { type: 'git_status'; cwd: string; state: GitState | null }
   | { type: 'user_message'; text: string; attachedFilePaths?: string[]; delivery?: PromptDelivery; clientPromptId?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
@@ -1538,8 +1539,8 @@ export interface SessionCtx {
   status: SessionStatus
   workingDirectory: string
   projectPath: string
-  codebaseId: string | null
-  noCodebase?: true
+  projectId: string | null
+  noProject?: true
   preferredModel: string | null
   reasoningEffort: ReasoningEffort
   contextWindow: number | null
@@ -1549,7 +1550,7 @@ export interface SessionCtx {
   worktreeBaseBranch: string | null
   worktreeRepositories: string[] | null
   repository?: DispatchRepository
-  codebaseMembers?: DispatchCodebaseMember[]
+  projectMemberFolders?: DispatchMemberFolder[]
   readOnlyReason: string | null
   title?: string | null
   forked?: boolean
@@ -1591,8 +1592,8 @@ export interface SessionRunInput {
   forkPointId?: string
   workingDirectory: string
   projectPath: string
-  codebaseId?: string | null
-  noCodebase?: boolean
+  projectId?: string | null
+  noProject?: boolean
   gitContext: GitCheckout | null
   worktreeBaseBranch: string | null
   worktreeSiblingBaseBranch?: string | null
@@ -1662,7 +1663,7 @@ export interface WatchSessionResult {
   pendingQuestions?: QuestionRequest[]
   sessionFolders?: SessionFolder[]
   workspace?: { cwd: string; projectRoot: string | null }
-  codebase?: { codebaseId: string; name: string }
+  project?: { projectId: string; name: string }
   continuation?: import('./session-continuation').SessionContinuation
   runningTurnStartedAt?: number
 }
@@ -1843,7 +1844,7 @@ export interface SessionMeta {
   archived?: boolean
   shared?: boolean
   place?: SessionPlace
-  codebaseId?: string
+  projectId?: string
 }
 
 export interface SessionDelegation {
@@ -1894,7 +1895,7 @@ export interface SessionRecord {
   delegation: SessionRecordDelegation | null
   place: SessionPlace | null
   startedBy: SessionStarter | null
-  codebaseId: string | null
+  projectId: string | null
   attachedFolders: SessionAttachedFolder[]
   state?: SessionState | null
   view?: SessionView | null
@@ -1982,7 +1983,7 @@ export interface RecentProject {
   lastOpened: string
 }
 
-export interface ProjectEntry {
+export interface FolderEntry {
   key: string
   path: string
   folderName: string
@@ -2107,7 +2108,7 @@ export interface ProjectConfig {
   serverUrls?: string[]
   taskDoneOnMerge?: boolean
   worktreeBranchNaming?: WorktreeBranchNaming
-  codebaseNaming?: CodebaseNaming
+  codebaseNaming?: ProjectNaming
   deviceRuns?: DeviceRunProfile[]
   ignoreRepositories?: string[]
   worktreeLayout?: { create: string; remove?: string }

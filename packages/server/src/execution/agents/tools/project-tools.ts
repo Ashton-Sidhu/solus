@@ -12,7 +12,7 @@ export interface ProjectToolCaller {
 
 export interface ProjectToolHost {
   create(request: Parameters<SolusAPI['setupCreateProject']>[0], caller: ProjectToolCaller): ReturnType<SolusAPI['setupCreateProject']>
-  adopt(sessionId: string, path: string, addToCodebase: boolean): Promise<{ addedToCodebase: boolean }>
+  adopt(sessionId: string, path: string, addToProject: boolean): Promise<{ addedToProject: boolean }>
   rpc: PersonRpcHost
 }
 

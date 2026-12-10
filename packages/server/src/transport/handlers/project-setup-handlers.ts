@@ -1,7 +1,7 @@
 import { projectSetUpRequestSchema } from '@solus/contracts/shared-projects'
 import { setUpProject } from '../../execution/projects/project-set-up'
 import type { PrepareDispatchCheckout } from '../../execution/sessions/dispatch-repository'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 import type { SolusServer } from '../server'
 import { projectsVisibleTo } from './setup-handlers'
 
@@ -12,6 +12,6 @@ export function registerProjectSetupHandlers(server: SolusServer, prepareCheckou
     signal: ctx.abortSignal,
   }, {
     prepareCheckout,
-    folderList: async () => projectsVisibleTo(ctx.principal, await listProjects()).map((project) => project.path),
+    folderList: async () => projectsVisibleTo(ctx.principal, await listFolders()).map((project) => project.path),
   }))
 }

@@ -2,20 +2,20 @@ import { access, constants, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { CHAT_ROOT_NAME } from '@solus/contracts/chat'
-import { TASK_FOLDER_ROOT_NAME } from '@solus/contracts/codebases'
+import { TASK_FOLDER_ROOT_NAME } from '@solus/contracts/projects'
 import { attachmentsRoot } from '../../data/assets/attachment-store'
-import { folderStateOf } from '../../files/codebase-members'
+import { folderStateOf } from '../../files/project-members'
 import { resolveRepoRoot } from '../../git/git-helpers'
 import { isInsideRoot, realPathOf } from '../../paths'
 import { dataDir, resolveHomePath, solusDir } from '../../platform/paths'
-import { listProjects } from '../../project-config/projects-manifest'
+import { listFolders } from '../../project-config/projects-manifest'
 
 export type AttachTarget = { folder: string } | { refused: string }
 
 export async function listedProjectHolding(folder: string): Promise<string | null> {
   const realFolder = await realPathOf(folder)
   let deepest: { path: string; realPath: string } | null = null
-  for (const project of await listProjects()) {
+  for (const project of await listFolders()) {
     const realPath = await realPathOf(project.path)
     if (isInsideRoot(realPath, realFolder) && (!deepest || realPath.length > deepest.realPath.length)) deepest = { path: project.path, realPath }
   }

@@ -2,7 +2,7 @@ import { appendFile } from 'fs/promises'
 import { z } from 'zod'
 import path from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
-import { searchSkills, installSkill, listInstalledSkills, listSourceSkills, removeSkill } from '../../skills/skills-provider'
+import { popularSkills, previewSkill, readInstalledSkill, searchSkills, installSkill, listInstalledSkills, listSourceSkills, removeSkill } from '../../skills/skills-provider'
 import type { MemberSkillHomes } from '../../skills/skills-cli'
 import type { SkillProgress } from '../../skills/source-skills'
 import type { HostEventPublisher } from '../events/host-event-publisher'
@@ -50,6 +50,8 @@ function progressFor(events: HostEventPublisher, ctx: HandlerCtx, operationId: s
 export function registerSkillsHandlers(server: SolusServer, deps: { sessionRuntime: SessionRuntime; seats: SeatStore; events: HostEventPublisher }): void {
   server.register('skillsList', (_args, ctx) => listInstalledSkills(memberSkillHomes(ctx, deps.seats)))
 
+  server.register('skillsRead', ([path], ctx) => readInstalledSkill(z.string().max(4096).parse(path), memberSkillHomes(ctx, deps.seats)))
+
   server.register('skillsRemove', async ([name], ctx) => {
     const result = await removeSkill(name, memberSkillHomes(ctx, deps.seats))
     if (result.ok) await deps.sessionRuntime.history.refreshPluginCommands()
@@ -63,6 +65,11 @@ export function registerSkillsHandlers(server: SolusServer, deps: { sessionRunti
 
   server.register('skillsFromSource', ([source, operationId, githubToken], ctx) =>
     listSourceSkills(z.string().max(2000).parse(source), progressFor(deps.events, ctx, operationId), githubTokenSchema.parse(githubToken)))
+
+  server.register('skillsPopular', () => popularSkills())
+
+  server.register('skillsPreview', ([id, url, githubToken]) =>
+    previewSkill(z.string().max(500).parse(id), z.string().max(2000).parse(url), githubTokenSchema.parse(githubToken)))
 
   server.register('skillsInstall', async (args, ctx) => {
     const [id, operationId, githubToken] = args

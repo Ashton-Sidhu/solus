@@ -1,8 +1,8 @@
-import type { PullRequest } from '@solus/contracts/providers'
 import { repositoryKeyFromRemoteUrl, repositoryKeyOf } from '@solus/contracts/repository-key'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
 import { projectScopeOf, type IpcContext } from '@solus/contracts/types'
 import { repositoryContext } from '../../../contexts/prs/linked-pr'
+import type { PullRequest } from '../../../contexts/prs/pull-request.svelte'
 
 export interface CardPullRequest {
   key: string

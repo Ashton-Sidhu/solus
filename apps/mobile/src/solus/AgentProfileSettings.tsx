@@ -1,13 +1,11 @@
 import { useHostDisplay } from "./use-host-display";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert } from "react-native";
+import { useNavigation } from "@react-navigation/native";
 import {
   agentProfileKeyOf,
   type AgentProfileKey,
 } from "@solus/contracts/agent-profile";
-import type { RemoteSkill } from "@solus/contracts/types";
-import type { SkillProgressEvent } from "@solus/contracts/skill-types";
-import { skillProgressLabel } from "@solus/client-core/skill-progress";
 import {
   entryKeyLabel,
   entryValueText,
@@ -25,44 +23,10 @@ import { useAgentProfile } from "./use-agent-profile";
 export function AgentProfileSettings() {
   const display = useHostDisplay();
   const profile = useAgentProfile();
-  const [query, setQuery] = useState("");
+  const navigation = useNavigation();
   const [address, setAddress] = useState("");
   const [modelId, setModelId] = useState("");
-  const [results, setResults] = useState<RemoteSkill[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [progress, setProgress] = useState<SkillProgressEvent | null>(null);
   const [checking, setChecking] = useState(false);
-  const request = useRef(0);
-  useEffect(() => {
-    setResults(null);
-    setSearching(false);
-    setProgress(null);
-    return () => {
-      request.current++;
-    };
-  }, [profile.toolHost?.hostId, query]);
-  async function findSkills() {
-    const id = ++request.current;
-    setSearching(true);
-    setProgress(null);
-    try {
-      const found = await profile.searchSkills(query.trim(), (event) => {
-        if (request.current === id) setProgress(event);
-      });
-      if (request.current === id) setResults(found);
-    } catch (error) {
-      if (request.current === id)
-        Alert.alert(
-          "Could not find skills",
-          error instanceof Error ? error.message : String(error),
-        );
-    } finally {
-      if (request.current === id) {
-        setSearching(false);
-        setProgress(null);
-      }
-    }
-  }
   const remove = (label: string, keys: AgentProfileKey[]) =>
     Alert.alert(
       "Remove " + label + "?",
@@ -149,49 +113,15 @@ export function AgentProfileSettings() {
           />
         ))}
       </SettingsSection>
-      <SettingsSection title="Add a skill">
-        <AppTextInput
-          accessibilityLabel="Skill search or source"
-          placeholder="Search, owner/repo, or a skills URL"
-          autoCapitalize="none"
-          autoCorrect={false}
-          className="mx-4 my-3 min-h-10 rounded-xl px-3 py-2"
-          value={query}
-          onChangeText={setQuery}
-        />
+      <SettingsSection title="Skills" footer={profile.toolHost ? undefined : "Connect an environment to find skills."}>
         <SettingsRow
-          icon="magnifyingglass"
-          label={
-            searching
-              ? progress
-                ? skillProgressLabel(progress)
-                : "Searching…"
-              : "Find skills"
-          }
-          disabled={!profile.toolHost || !query.trim() || searching}
-          onPress={() => void findSkills()}
+          icon="plus"
+          label="Add a skill"
+          disabled={!profile.toolHost}
+          onPress={() => {
+            if (profile.toolHost) navigation.navigate("SettingsAddSkill", { hostId: profile.toolHost.hostId });
+          }}
         />
-        {results?.length === 0 && (
-          <AppText className="px-4 py-3 text-foreground-muted">
-            No matching skills.
-          </AppText>
-        )}
-        {results?.map((skill) => (
-          <SettingsRow
-            key={skill.id}
-            icon="plus"
-            label={skill.name}
-            value={skill.description ?? skill.repo}
-            valuePosition={skill.description ? "below" : undefined}
-            disabled={profile.parts.registrySkills.some(
-              (s) => s.name === skill.name,
-            )}
-            onPress={() => {
-              if (profile.addSkill(skill) === "invalid")
-                Alert.alert("Could not add skill", skill.name);
-            }}
-          />
-        ))}
       </SettingsSection>
       {profile.toolHost && <InstalledMcpServers key={profile.toolHost.hostId} hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       <SettingsSection title="Add a data connection">

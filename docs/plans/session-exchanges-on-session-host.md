@@ -47,7 +47,7 @@ both kinds of host now, unless the last column says otherwise.
 
 | Capability | Another host, before | Now |
 | --- | --- | --- |
-| Prompt, provider, model, effort, title, permission mode, files, codebase, organization | Same (Test) | Same |
+| Prompt, provider, model, effort, title, permission mode, files, project, organization | Same (Test) | Same |
 | The card opens after the start, and names the session's folder | Never: no `attached` update (Code, seen in the app) | Same |
 | The parent's report lists a session that its child started | Missing (Code) | Same |
 | The session sits under the session that started it | A top-level row of its own on the host that runs it (seen in the app) | Same |

@@ -5,7 +5,7 @@ import { sameHostPath } from "@solus/contracts/host-path";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { solus, useSolusWorkspace } from "../../solus/runtime";
 import { useListened } from "@solus-mobile/app/app-context";
-import { codebasePickerDestinations, type DraftCodebaseContext } from "../../solus/codebase-picker";
+import { projectPickerDestinations, type DraftProjectContext } from "../../solus/project-picker";
 import { isDraftThreadRoute } from "./thread-route-state";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -56,12 +56,12 @@ import {
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { NewTaskCodebaseRows } from "./NewTaskCodebaseRows";
+import { NewTaskProjectRows } from "./NewTaskProjectRows";
 
 type NewTaskRouteParams = {
   readonly source?: DraftAttachmentSource;
   readonly environmentId?: string;
-  readonly currentCodebase?: DraftCodebaseContext;
+  readonly currentProject?: DraftProjectContext;
   readonly incomingShareId?: string | string[];
   readonly draftId?: string | string[];
   readonly prompt?: string | string[];
@@ -171,7 +171,7 @@ function NewTaskHeader(props: {
         search={{
           value: props.searchText,
           onChangeText: props.onSearchTextChange,
-          placeholder: gt("Search projects and codebases"),
+          placeholder: gt("Search projects"),
         }}
       />
     </>
@@ -183,7 +183,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const m = useMessages();
   const { projects, environments, state: catalogState } = useSolusWorkspace();
   const hostFilter = route.params?.environmentId;
-  const current = route.params?.currentCodebase;
+  const current = route.params?.currentProject;
   const connectedEnvironments = hostFilter
     ? environments.filter((e) => e.environmentId === hostFilter)
     : environments;
@@ -217,7 +217,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               count: incomingShare.attachments.length,
             })
     : null;
-  const screenTitle = incomingShare ? gt("Start a task") : gt("Choose project or codebase");
+  const screenTitle = incomingShare ? gt("Start a task") : gt("Choose project");
   const projectEmptyState = deriveProjectEmptyState(catalogState, m);
   const serverConfigs = useServerConfigs();
   const listScopes = pickableProjectGroups(projectScopes)
@@ -254,28 +254,28 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       .filter((environment) => environment.connectionState === "connected")
       .map((environment) => environment.environmentId),
   );
-  const codebases = useListened(solus.codebases.changes, () => solus.codebases.codebases());
-  const hosts = solus.codebases.hosts().filter((host) => !hostFilter || host.hostId === hostFilter);
+  const solusProjects = useListened(solus.projects.changes, () => solus.projects.projects());
+  const hosts = solus.projects.hosts().filter((host) => !hostFilter || host.hostId === hostFilter);
   const preferredHostId = hostFilter ?? current?.hostId ?? selectedEnvironmentId ??
     connectedEnvironments.find((host) => host.connectionState === "connected")?.environmentId ?? null;
   const query = searchText.trim().toLowerCase();
-  const codebaseOptions = codebases.flatMap((codebase) => {
-    const destinations = codebasePickerDestinations(codebase, hosts, current);
+  const projectOptions = solusProjects.flatMap((project) => {
+    const destinations = projectPickerDestinations(project, hosts, current);
     if (hostFilter && destinations.length === 0) return [];
-    return [{ codebase, destinations }];
+    return [{ project, destinations }];
   });
-  const codebaseRows = codebaseOptions.filter(({ codebase, destinations }) =>
-    codebase.name.toLowerCase().includes(query) || destinations.some((host) =>
+  const projectRows = projectOptions.filter(({ project, destinations }) =>
+    project.name.toLowerCase().includes(query) || destinations.some((host) =>
       host.label.toLowerCase().includes(query) ||
       host.roots.some(({ path }) => path.toLowerCase().includes(query)),
     ),
   );
-  const canClearCodebase = current && (!hostFilter || current.hostId === hostFilter) &&
+  const canClearProject = current && (!hostFilter || current.hostId === hostFilter) &&
     hosts.some((host) => host.hostId === current.hostId && host.isReady) &&
-    (current.codebaseId !== null || solus.codebases.codebasesOfFolder(current.hostId, current.path).length > 1) &&
-    gt("No codebase").toLowerCase().includes(query);
-  const hasCodebaseRows = codebaseRows.length > 0 || canClearCodebase;
-  const hasVisibleRows = visibleScopes.length > 0 || hasCodebaseRows;
+    (current.solusProjectId !== null || solus.projects.projectsOfFolder(current.hostId, current.path).length > 1) &&
+    gt("Only this folder").toLowerCase().includes(query);
+  const hasProjectRows = projectRows.length > 0 || canClearProject;
+  const hasVisibleRows = visibleScopes.length > 0 || hasProjectRows;
   const scratchOption = reservedDestinationProject
     ? null
     : resolveNewTaskScratchOption({
@@ -299,7 +299,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   async function selectProject(
     project: EnvironmentProject | Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
     signal: AbortSignal,
-    codebaseId?: string | null,
+    solusProjectId?: string | null,
   ): Promise<void> {
     if (incomingShare?.destination && !reservedDestinationProject) {
       try {
@@ -320,7 +320,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && codebaseId === undefined && "title" in project && isDraftThreadRoute(threadRoute)) {
+    if (routeDraftId === undefined && solusProjectId === undefined && "title" in project && isDraftThreadRoute(threadRoute)) {
       setProject(project);
       if (root && threadRoute?.key)
         root.dispatch({
@@ -336,7 +336,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       environmentId: project.environmentId,
       projectId: project.id,
     };
-    const target = codebaseId === undefined ? projectTarget : { ...projectTarget, codebaseId };
+    const target = solusProjectId === undefined ? projectTarget : { ...projectTarget, solusProjectId };
     if (route.params?.source && routeDraftId) {
       try {
         const threadId = prepareDraftCheckout(
@@ -373,7 +373,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       );
       return;
     }
-    const draftId = retargeted ? routeDraftId : codebaseId !== undefined ? createNewTaskDraft(target) : undefined;
+    const draftId = retargeted ? routeDraftId : solusProjectId !== undefined ? createNewTaskDraft(target) : undefined;
     selectDetail({
       name: "Thread",
       params: {
@@ -407,34 +407,34 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       project = chosen;
     }
     const sameProject = current?.hostId === project.environmentId && sameHostPath(current.path, project.workspaceRoot);
-    startSelection(project, sameProject && current.codebaseId !== null ? null : undefined);
+    startSelection(project, sameProject && current.solusProjectId !== null ? null : undefined);
   }
 
-  function startSelection(project: Parameters<typeof selectProject>[0], codebaseId?: string | null) {
+  function startSelection(project: Parameters<typeof selectProject>[0], solusProjectId?: string | null) {
     cancelPendingSelection();
     const request = new AbortController();
     pendingSelection.current = request;
-    void selectProject(project, request.signal, codebaseId).finally(() => {
+    void selectProject(project, request.signal, solusProjectId).finally(() => {
       if (pendingSelection.current === request) pendingSelection.current = null;
     });
   }
 
-  function chooseCodebase(codebaseId: string, hostId: string, path?: string) {
+  function chooseSolusProject(solusProjectId: string, hostId: string, path?: string) {
     if (hostFilter && hostFilter !== hostId) return;
-    const codebase = solus.codebases.codebaseOf(codebaseId);
-    const destination = codebase && codebasePickerDestinations(codebase, solus.codebases.hosts(), current)
+    const project = solus.projects.projectOf(solusProjectId);
+    const destination = project && projectPickerDestinations(project, solus.projects.hosts(), current)
       .find((host) => host.hostId === hostId && host.isReady);
     if (!destination) return;
     const folder = path === undefined ? destination.path : destination.roots.find((root) => root.path === path)?.path;
-    if (folder) chooseCodebaseFolder(hostId, folder, codebaseId);
+    if (folder) chooseProjectFolder(hostId, folder, solusProjectId);
   }
 
-  function chooseCodebaseFolder(hostId: string, path: string, codebaseId: string | null) {
+  function chooseProjectFolder(hostId: string, path: string, solusProjectId: string | null) {
     startSelection({
       environmentId: EnvironmentId.make(hostId),
       id: ProjectId.make(path),
       workspaceRoot: path,
-    }, codebaseId);
+    }, solusProjectId);
   }
 
   async function startScratch(): Promise<void> {
@@ -539,7 +539,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               : {}),
           }}
         >
-          {scratchOption !== null && (listScopes.length > 0 || codebaseOptions.length > 0) ? (
+          {scratchOption !== null && (listScopes.length > 0 || projectOptions.length > 0) ? (
             Platform.OS === "android" ? (
               <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">
                 <NavigationRow
@@ -596,19 +596,19 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               </View>
             )
           ) : null}
-          {hasCodebaseRows ? (
-            <NewTaskCodebaseRows
-              rows={codebaseRows}
+          {hasProjectRows ? (
+            <NewTaskProjectRows
+              rows={projectRows}
               preferredHostId={preferredHostId}
-              currentCodebaseId={current?.codebaseId ?? null}
+              currentProjectId={current?.solusProjectId ?? null}
               disabled={reservedDestinationProject !== null}
-              onChoose={chooseCodebase}
-              onClear={canClearCodebase && current
-                ? () => chooseCodebaseFolder(current.hostId, current.path, null)
+              onChoose={chooseSolusProject}
+              onClear={canClearProject && current
+                ? () => chooseProjectFolder(current.hostId, current.path, null)
                 : undefined}
             />
           ) : null}
-          {listScopes.length === 0 && codebaseOptions.length === 0 && !hasCodebaseRows ? (
+          {listScopes.length === 0 && projectOptions.length === 0 && !hasProjectRows ? (
             <View
               collapsable={false}
               className={cn(
@@ -684,7 +684,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           ) : !hasVisibleRows ? (
             <View className="items-center gap-2 px-6 py-8">
               <Text className="text-center text-lg font-t3-bold text-foreground">
-                <T>No matching projects or codebases</T>
+                <T>No matching projects</T>
               </Text>
               <Text className="text-center text-sm leading-normal text-foreground-muted">
                 <T>Try a different name or folder path.</T>

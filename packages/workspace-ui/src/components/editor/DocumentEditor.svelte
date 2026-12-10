@@ -13,7 +13,7 @@
   import { createMarkdownParser } from "@solus/document-model/markdown";
   import type { DocumentBlockViews } from "@solus/document-model/schema";
   import { editorSchemaExtensions } from "./lib/editor-schema";
-  import { assetImageResolver } from "./lib/document-image-view";
+  import { isImageNode, type DocumentImageAttributes } from "./lib/document-image-view";
   import Placeholder from "@tiptap/extension-placeholder";
   import Typography from "@tiptap/extension-typography";
   import { CellFocus } from "./cellFocus";
@@ -26,7 +26,11 @@
     isInlineAssetImage,
     uploadAsset,
   } from "../../lib/asset-upload";
-  import { getMarkdownImageContext } from "../conversation/lib/markdown-image";
+  import { getMarkdownImageContext, isMarkdownVideo, markdownAssetId } from "../conversation/lib/markdown-image";
+  import MediaFileModal from "../files/MediaFileModal.svelte";
+  import { mediaLocation, mediaPreview } from "../media/lib/media-request";
+  import type { MediaGalleryImage } from "../media/lib/media-gallery";
+  import type { MediaKind } from "../media/lib/media-source.svelte";
   import {
     SlashCommandExtension,
     filterCommands,
@@ -51,10 +55,10 @@
   import RawMarkdownEditor from "./RawMarkdownEditor.svelte";
   import WorkEmbedPicker from "./WorkEmbedPicker.svelte";
   import type { WorkEmbedChoice } from "./lib/work-embed";
-  import { linkActivation } from "./lib/link-preview";
+  import { linkActivation, opensAsVideo } from "./lib/link-preview";
   import { FileLinkExtension } from "./fileLinkExtension";
   import { referencesAsDocumentHtml } from "./reference-clipboard";
-  import { requestFilePreview } from "../../lib/filePreview";
+  import { requestFilePreview, type FilePreviewRequest } from "../../lib/filePreview";
 
   interface Props {
     value: string;
@@ -148,8 +152,11 @@
   let linkPreview = $state<{
     coords: { left: number; top: number; bottom: number };
     href: string;
+    isVideo: boolean;
+    isImage: boolean;
     pos: number;
   } | null>(null);
+  let viewing = $state.raw<FilePreviewRequest | null>(null);
   let isEmbedPickerOpen = $state(false);
 
   const slashExtras = $derived([
@@ -172,7 +179,7 @@
       const editor = new Editor({
         element,
         extensions: [
-          ...editorSchemaExtensions(assetImageResolver(imageContext), blocks),
+          ...editorSchemaExtensions({ location: () => mediaLocation(imageContext), view: viewImage }, blocks),
           ...(liveBinding
             ? [
                 Collaboration.configure({ document: liveBinding.live.doc, field: DOCUMENT_LIVE_FIELD }),
@@ -269,7 +276,7 @@
           handleKeyDown: (_view, event) => {
             return onKeyDown?.(event) ?? false;
           },
-          handleClickOn: (_view, pos, node, _nodePos, event) => {
+          handleClickOn: (_view, pos, node, nodePos, event) => {
             if (node.type.name === "planReference") {
               event.preventDefault();
               onPlanRefClick?.(node.attrs.planId);
@@ -300,6 +307,8 @@
               ? event.target.closest<HTMLAnchorElement>("a[href]")
               : null;
             if (!anchor) return false;
+            const isImage = node.type.name === "inlineImage";
+            if (!isImage && anchor.closest(".doc-image")) return false;
 
             event.preventDefault();
             const href = anchor.getAttribute("href");
@@ -318,9 +327,11 @@
             linkPreview = {
               coords: { left: rect.left, top: rect.top, bottom: rect.bottom },
               href,
-              pos,
+              isVideo: opensAsVideo(href, anchor.textContent),
+              isImage,
+              pos: isImage ? nodePos : pos,
             };
-            return true;
+            return !isImage;
           },
         },
       });
@@ -657,7 +668,7 @@
       to,
       initialHref: editorInstance.isActive("link")
         ? (editorInstance.getAttributes("link").href ?? "")
-        : "",
+        : (editorInstance.getAttributes("inlineImage").linkHref ?? ""),
     };
   }
 
@@ -684,24 +695,51 @@
     else requestFilePreview({ path, line });
   }
 
+  function viewImage(image: DocumentImageAttributes, kind: MediaKind) {
+    const images: MediaGalleryImage[] = [];
+    if (kind === "image") {
+      editorInstance?.state.doc.descendants((node) => {
+        const isImage = isImageNode(node) && !isMarkdownVideo(node.attrs.src, null, markdownAssetId(node.attrs.src));
+        if (isImage) images.push({ href: node.attrs.src, name: node.attrs.alt || node.attrs.title });
+      });
+    }
+    viewing = mediaPreview({
+      href: image.src,
+      name: image.alt || image.title || "",
+      kind,
+      images,
+      location: mediaLocation(imageContext),
+    });
+  }
+
   function openPreviewLink() {
     if (!linkPreview) return;
-    void localApi.openExternal(linkPreview.href);
+    const { href, isVideo } = linkPreview;
+    if (isVideo) {
+      editorInstance?.view.focus();
+      viewing = mediaPreview({ href, name: "", kind: "video", location: mediaLocation(imageContext) });
+    } else void localApi.openExternal(href);
     linkPreview = null;
   }
 
   function editPreviewLink() {
     if (!editorInstance || !linkPreview) return;
-    const { pos } = linkPreview;
-    editorInstance.chain().setTextSelection(pos).extendMarkRange("link").run();
+    const { pos, isImage } = linkPreview;
+    const chain = editorInstance.chain();
+    if (isImage) chain.setNodeSelection(pos).run();
+    else chain.setTextSelection(pos).extendMarkRange("link").run();
     linkPreview = null;
     openLinkPopover();
   }
 
   function removePreviewLink() {
     if (!editorInstance || !linkPreview) return;
-    const { pos } = linkPreview;
+    const { pos, isImage } = linkPreview;
     linkPreview = null;
+    if (isImage) {
+      editorInstance.chain().focus().setNodeSelection(pos).updateAttributes("inlineImage", { linkHref: null, linkTitle: null }).run();
+      return;
+    }
     editorInstance
       .chain()
       .focus()
@@ -821,10 +859,15 @@
     <EditorLinkPreview
       anchorCoords={linkPreview.coords}
       href={linkPreview.href}
+      isVideo={linkPreview.isVideo}
       onOpen={openPreviewLink}
       onEdit={editPreviewLink}
       onRemove={removePreviewLink}
       onClose={() => (linkPreview = null)}
     />
+  {/if}
+
+  {#if viewing}
+    <MediaFileModal request={viewing} onclose={() => (viewing = null)} />
   {/if}
 </div>

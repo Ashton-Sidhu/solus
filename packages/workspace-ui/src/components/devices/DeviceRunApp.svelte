@@ -5,7 +5,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { getWorkspaceContext } from "../../contexts";
   import { devicesStore, deviceErrorMessage } from "../../contexts/devices/devices.store.svelte";
-  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
+  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import DeviceRunLog from "./DeviceRunLog.svelte";
@@ -29,12 +29,12 @@
   const selectedBranch = $derived(view.branch || branchState?.defaultBranch || '');
   let starting = $state(false);
   let error = $state<string | null>(null);
-  const projects = $derived(projectsStore.projectsFor(serverId).filter((project) => !isChat(project.path)));
+  const projects = $derived(foldersStore.projectsFor(serverId).filter((project) => !isChat(project.path)));
   const latest = $derived(view.latest);
   const active = $derived(!!latest && isDeviceRunActive(latest));
 
   $effect(() => {
-    void projectsStore.loadProjectsFor(serverId, serverConnections.apiFor(serverId));
+    void foldersStore.loadProjectsFor(serverId, serverConnections.apiFor(serverId));
     void devicesStore.refresh(serverId).catch(() => {});
   });
 

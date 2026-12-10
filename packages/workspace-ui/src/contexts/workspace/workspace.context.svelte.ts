@@ -6,7 +6,7 @@ import { createAppContext } from '../app/create-app-context'
 import { ToolHistoryStore } from './tool-history.store'
 import { CloudTranscriptStore, workspaceCloudTranscriptDeps } from './cloud-transcript.store.svelte'
 import { SessionLoader } from './session-loader'
-import { recordHomeOf } from './machine-references'
+import { CLOUD_COPY_READ_ONLY_REASON, recordHomeOf } from './machine-references'
 import { splitHostKey } from '@solus/client-core/host-key'
 import { browserStore } from '../browser/browser.store.svelte'
 import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
@@ -26,8 +26,8 @@ import { IssuesStore } from '../tasks/tasks.store.svelte'
 import { OutboxStore } from '../outbox/outbox.store.svelte'
 import type { PullRequestsContext } from '../prs/pull-requests.context.svelte'
 import type { PrReviewTab } from '../prs/pr-view.svelte'
+import { foldersStore } from '../projects/folders.store.svelte'
 import { projectsStore } from '../projects/projects.store.svelte'
-import { projectListStore } from '../project-list/project-list.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { presenceStore } from '../presence/presence.store.svelte'
@@ -98,7 +98,7 @@ import {
   reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
 import { z } from 'zod'
-import { checkoutGit, checkoutPlace, chooseCodebase, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedCodebase, checkoutHost } from './run-location'
+import { checkoutGit, checkoutPlace, chooseProject, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedProject, checkoutHost } from './run-location'
 
 export interface PullRequestOpenTarget {
   number: number
@@ -148,7 +148,7 @@ export interface CreateTabOptions {
   activate?: boolean
   focusInput?: boolean
   sessionId?: string
-  codebaseId?: string | null
+  projectId?: string | null
   initialSession?: Partial<Omit<Session, 'id' | 'run'>>
   target?: OpenTarget
   reveal?: boolean
@@ -346,7 +346,7 @@ export class WorkspaceContext implements SurfaceContext {
       refreshTurnSnapshots: (sessionId) => { void this.lifecycle.refreshTurnSnapshots(sessionId) },
       setGitStatus: (serverId, cwd, status) => this.environment.set(serverId, cwd, status),
       onWorktreeSetupDone: (sessionId) => { void this.opening.settleStandIn(sessionId) },
-      onSessionCodebase: (sessionId) => {
+      onSessionProject: (sessionId) => {
         const active = this.activeSession
         if (active?.id === sessionId) this.rememberLastProject(active.run)
       },
@@ -462,7 +462,7 @@ export class WorkspaceContext implements SurfaceContext {
   get projectPageScope(): ProjectPageScope {
     const scope = this.ui.projectPageScope
     if (scope.kind !== 'project' || !scope.checkout) return scope
-    const key = projectsStore.projectKeyFor(scope.checkout.serverId, scope.checkout.projectRoot)
+    const key = foldersStore.projectKeyFor(scope.checkout.serverId, scope.checkout.projectRoot)
     return key === scope.key ? scope : { ...scope, key }
   }
 
@@ -471,7 +471,7 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   readonly logicalProjects: LogicalProject[] = $derived.by(() =>
-    projectsStore.logicalProjects(),
+    foldersStore.logicalProjects(),
   )
 
   readonly projectScopeOptions: ListProjectOption[] = $derived.by(() =>
@@ -505,7 +505,7 @@ export class WorkspaceContext implements SurfaceContext {
   scopeOpenProjectPage(project: ProjectRef): void {
     this.setProjectPageScope({
       kind: 'project',
-      key: projectsStore.projectKeyFor(project.serverId, project.projectRoot),
+      key: foldersStore.projectKeyFor(project.serverId, project.projectRoot),
       checkout: project,
     })
   }
@@ -519,7 +519,7 @@ export class WorkspaceContext implements SurfaceContext {
 
   get currentProjectKey(): string | null {
     const project = this.currentProject
-    return project ? projectsStore.projectKeyFor(project.serverId, project.projectRoot) : null
+    return project ? foldersStore.projectKeyFor(project.serverId, project.projectRoot) : null
   }
 
   private get currentProject(): ProjectRef | null {
@@ -533,9 +533,9 @@ export class WorkspaceContext implements SurfaceContext {
     if (!place) return null
     const directory = checkoutGit(run)?.repoRoot ?? place.path
     if (!directory || directory === '~') return null
-    const repositoryKey = projectsStore.repositoryKeyFor(place.serverId, directory)
+    const repositoryKey = foldersStore.repositoryKeyFor(place.serverId, directory)
     if (!repositoryKey) return null
-    return projectListStore.items.flatMap((item) => item.repositories).find((repository) => repository.repositoryKey === repositoryKey)?.defaultBranch ?? null
+    return projectsStore.items.flatMap((item) => item.repositories).find((repository) => repository.repositoryKey === repositoryKey)?.defaultBranch ?? null
   }
 
   get activeCheckout(): ProjectRef | null {
@@ -551,7 +551,7 @@ export class WorkspaceContext implements SurfaceContext {
     const task = this.issuesStore.get(taskId)
     const repositoryKey = taskRepositoryKey(task)
     if (!repositoryKey || !task.serverId) return null
-    return projectsStore.checkoutsOf(repositoryKey)
+    return foldersStore.checkoutsOf(repositoryKey)
       .find((checkout) => checkout.serverId === task.serverId)?.projectRoot ?? null
   }
 
@@ -710,7 +710,8 @@ export class WorkspaceContext implements SurfaceContext {
   inheritedRunFor(sourceId: string): RunConfig | undefined {
     const session = this.sessionFor(sourceId)
     if (!session) return this.drafts.sessionDrafts.get(sourceId)?.run
-    return { ...session.run, location: usedCodebase(session.run.location) }
+    if (session.readOnlyReason === CLOUD_COPY_READ_ONLY_REASON) return undefined
+    return { ...session.run, location: usedProject(session.run.location) }
   }
 
   moveRun(sourceId: string, next: RunLocation): void {
@@ -914,7 +915,7 @@ export class WorkspaceContext implements SurfaceContext {
     void this.refreshThreadGoal(session.id)
   }
 
-  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase' | 'continuation' | 'workspace'>): void {
+  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'project' | 'continuation' | 'workspace'>): void {
     for (const question of watched.pendingQuestions ?? []) {
       if (!session.questionQueue.some((current) => current.questionId === question.questionId)) {
         session.questionQueue.push(question)
@@ -922,7 +923,7 @@ export class WorkspaceContext implements SurfaceContext {
     }
     if (watched.workspace) this.eventReducer.applySessionWorkspace(session, watched.workspace)
     if (watched.sessionFolders) session.sessionFolders = watched.sessionFolders
-    if (watched.codebase) this.eventReducer.applySessionCodebase(session, watched.codebase.codebaseId)
+    if (watched.project) this.eventReducer.applySessionProject(session, watched.project.projectId)
     this.continuations.applyWatchReply(session, watched.continuation)
   }
 
@@ -976,7 +977,7 @@ export class WorkspaceContext implements SurfaceContext {
       serverId: options.serverId,
     }, this.settings.modelOptionsByProvider)
     if (options.thread) Object.assign(run, this.config.threadRunFor(options.thread, run))
-    if (options.codebaseId !== undefined) run.location = chooseCodebase(run.location, options.codebaseId)
+    if (options.projectId !== undefined) run.location = chooseProject(run.location, options.projectId)
     const worktreeRequested = options.worktreeRequested ?? false
     if (worktreeRequested) run.location = chooseStart(run.location, { kind: 'new-worktree' })
     const session = makeSession(this.settings, {
@@ -1063,8 +1064,8 @@ export class WorkspaceContext implements SurfaceContext {
     if (
       last?.serverId === next.serverId &&
       last.directory === next.directory &&
-      last.codebaseId === next.codebaseId &&
-      last.noCodebase === next.noCodebase
+      last.projectId === next.projectId &&
+      last.noProject === next.noProject
     ) return
     this.settings.setLayout('lastProject', next)
   }
@@ -1080,7 +1081,7 @@ export class WorkspaceContext implements SurfaceContext {
       { serverId: this.fallbackServerId, directory: NEW_CHAT_DIRECTORY },
     )
     return {
-      location: folderLocation({ serverId: project.serverId, path: project.directory }, { codebaseId: project.codebaseId, noCodebase: project.noCodebase }),
+      location: folderLocation({ serverId: project.serverId, path: project.directory }, { projectId: project.projectId, noProject: project.noProject }),
       modelConfig: defaults.modelConfig,
       permissionMode: workPolicy(project.serverId).defaultMode(defaults.permissionMode),
       provider: configuredAgent(this.settings.activeAgent),
@@ -1207,10 +1208,24 @@ export class WorkspaceContext implements SurfaceContext {
     return true
   }
 
+  closeSurface(index: number): void {
+    const companion = this.router.companionPane
+    const closing = companion?.surfaces[index]
+    if (companion?.activeSurfaceIndex === index && closing?.name === 'browser' && closing.params.browserPageId) {
+      const key = browserStore.keyOf(closing.params.serverId ?? this.fallbackServerId, closing.params.browserPageId)
+      const sourcePageId = browserStore.pages.get(key)?.page.linkSource?.browserPageId
+      const sourceIndex = sourcePageId
+        ? companion.surfaces.findIndex((ref) => ref.name === 'browser' && ref.params.browserPageId === sourcePageId)
+        : -1
+      if (sourceIndex !== -1) this.router.activateSurface(sourceIndex)
+    }
+    this.router.closeSurface(index)
+  }
+
   closeFocusedSurface(): boolean {
     const companion = this.router.companionPane
     if (!companion || this.router.focusedPaneId !== companion.id) return false
-    this.router.closeSurface(companion.activeSurfaceIndex)
+    this.closeSurface(companion.activeSurfaceIndex)
     requestInputFocus()
     return true
   }
@@ -1696,7 +1711,10 @@ export class WorkspaceContext implements SurfaceContext {
     )
   }
 
-  openTasks(via: Via = 'click'): void {
+  issueSourceRequested = $state<string | null>(null)
+
+  openTasks(via: Via = 'click', sourceKey: string | null = null): void {
+    this.issueSourceRequested = sourceKey
     this.showPage({ name: 'tasks', params: {} }, via, 'tasks')
   }
 
@@ -1812,8 +1830,8 @@ export class WorkspaceContext implements SurfaceContext {
     return this.router.params('settings')?.projectCwd ?? null
   }
 
-  get settingsScopeCodebaseId(): string | null {
-    return this.settingsTab === 'mcp' ? this.router.params('settings')?.codebase ?? null : null
+  get settingsScopeProjectId(): string | null {
+    return this.settingsTab === 'mcp' ? this.router.params('settings')?.project ?? null : null
   }
 
   get settingsWebhooksView(): string {

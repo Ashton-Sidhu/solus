@@ -4,7 +4,7 @@ import type { HostApi } from "@solus/client-core/host-api";
 import type { HostEventSubscriber } from "@solus/client-core/host-event-subscriber";
 import { completeSessionTree, type SessionCompletionTarget } from "@solus/client-core/session-completion";
 import { HostUnreachableError } from "@solus/client-core/rpc-error";
-import { SessionListOutbox, waitsForHost } from "@solus/client-core/session-list-outbox";
+import { queuedChangeFor, SessionListOutbox, waitsForHost } from "@solus/client-core/session-list-outbox";
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChange, type SessionState, type SessionView } from "@solus/contracts/session-state";
 import { sessionExecutionStatus, type SessionExecution } from "@solus/contracts/session-execution";
@@ -281,16 +281,24 @@ export class ThreadListState {
     this.sendingTo.add(hostId);
     try {
       for (const { sessionId } of this.outbox.entriesFor(hostId)) {
+        const connection = this.connectionFor(hostId);
+        if (!connection) return;
         const entry = this.outbox.take(hostId, sessionId);
         if (!entry) continue;
         try {
-          if (entry.settled === true) await this.completeTree(hostId, sessionId);
-          else if (entry.settled === false) await this.setSettled(hostId, sessionId, false);
+          const record = await connection.api.sessionRecordGet(sessionId);
+          const change = queuedChangeFor(entry, record);
+          if (change.settled === true) await this.completeTree(hostId, sessionId);
+          else if (change.settled === false) await this.setSettled(hostId, sessionId, false);
+          if (change.archived !== undefined) await this.setArchived(hostId, sessionId, change.archived);
           if (this.outbox.pending(hostId, sessionId)) {
-            if (entry.archived !== undefined) this.outbox.queue(hostId, sessionId, { archived: entry.archived });
+            this.outbox.queue(hostId, sessionId, entry, entry.queuedAt);
             return;
           }
-          if (entry.archived !== undefined && await this.setArchived(hostId, sessionId, entry.archived) === "queued") return;
+          if (change.settled === undefined && change.archived === undefined) {
+            this.write(this.states, hostId, connection, sessionId, record?.state ?? UNSETTLED_SESSION_STATE);
+            this.write(this.views, hostId, connection, sessionId, record?.view ?? EMPTY_SESSION_VIEW);
+          }
         } catch (error) {
           if (waitsForHost(error)) this.outbox.queue(hostId, sessionId, entry, entry.queuedAt);
         }

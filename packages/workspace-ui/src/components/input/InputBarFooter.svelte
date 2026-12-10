@@ -2,15 +2,17 @@
   import {
     GitBranch as GitBranchIcon,
     GitFork as GitForkIcon,
+    LoaderCircle as LoaderIcon,
   } from "@lucide/svelte";
   import { mergeProps } from "bits-ui";
   import {
-    codebasesStore,
     getWorkspaceContext,
     getSessionEnvironmentStore,
     serversStore,
   } from "../../contexts";
-  import { memberAt, membersOnHost } from "../../contexts/codebases/host-members";
+  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
+  import { projectItemIdOf } from "../../contexts/projects/project-items";
+  import { memberAt, membersOnHost } from "../../contexts/projects/host-members";
   import { hasSessionStarted } from "../../lib/sessionUtils";
   import { projectDirLabel } from "../../lib/paths";
   import { isChat } from "@solus/contracts/chat";
@@ -24,14 +26,15 @@
   } from "@solus/contracts/types";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import type { ProjectRef } from "../../contexts";
+  import { requestOpenProject } from "../servers/lib/open-project-flow";
   import { worktreeBlockedReason } from "../servers/run-on";
   import {
     aimRunAtCheckout,
-    aimRunAtCodebase,
-    codebaseDecisions,
-    type CodebaseSelection,
+    aimRunAtProject,
+    projectDecisions,
+    type ProjectSelection,
   } from "./lib/project-selection";
-  import { useCodebaseStart } from "./lib/codebase-start.svelte";
+  import { useProjectStart } from "./lib/project-start.svelte";
   import { worktreeRepositoryChoice } from "./lib/worktree-repositories";
   import GitDropdown from "../GitDropdown.svelte";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
@@ -43,7 +46,7 @@
     shouldResetTaskForProjectChange,
     type TaskProjectScope,
   } from "./lib/task-project-scope";
-  import { checkoutGit, checkoutPlace, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, codebaseOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, projectIdOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
   interface Props {
     active: boolean;
     sourceId?: string;
@@ -89,13 +92,18 @@
 
   const hasGitRepository = $derived(!!env.checkout || !!env.repoRoot);
 
-  const codebaseId = $derived(codebaseOf(run));
-  useCodebaseStart({
+  const projectId = $derived(projectIdOf(run));
+  const runningSetUp = $derived.by(() => {
+    if (!projectId) return null;
+    const progress = projectsStore.setUpProgressOf(projectItemIdOf(projectsStore.projectOf(projectId) ?? { id: projectId }));
+    return progress?.isRunning && progress.cloneNames.length > 0 ? progress : null;
+  });
+  useProjectStart({
     get sourceId() { return source; },
     get run() { return run; },
     get isStarted() { return !!sess && hasSessionStarted(sess); },
-    store: codebasesStore,
-    decisions: codebaseDecisions,
+    store: projectsStore,
+    decisions: projectDecisions,
     applyLocation: (next) => applyLocation(next),
     get needsBaseBranch() { return active && isPlainFolder && startsNewWorktree && !newWorktreeBase; },
     openStartControl: () => { gitInitialView = "worktrees"; gitOpen = true; },
@@ -107,15 +115,15 @@
   const newWorktreeBase = $derived(worktreeBaseBranch(run));
 
   const workingFolder = $derived(gitHome.projectRoot ?? projectDir);
-  const codebaseMembers = $derived(
-    codebaseId ? membersOnHost(codebasesStore.membersOf(codebaseId), gitServerId).members : [],
+  const projectMemberFolders = $derived(
+    projectId ? membersOnHost(projectsStore.membersOf(projectId), gitServerId).members : [],
   );
   const isPlainFolder = $derived(
-    !hasGitRepository && !pendingDispatch && memberAt(codebaseMembers, workingFolder)?.state === "plain",
+    !hasGitRepository && !pendingDispatch && memberAt(projectMemberFolders, workingFolder)?.state === "plain",
   );
   const repositoryChoice = $derived(
-    codebaseId && !pendingDispatch
-      ? worktreeRepositoryChoice(codebaseMembers, workingFolder, worktreeRepositories(run))
+    projectId && !pendingDispatch
+      ? worktreeRepositoryChoice(projectMemberFolders, workingFolder, worktreeRepositories(run))
       : null,
   );
   const showsStartControl = $derived(hasGitRepository || isPlainFolder);
@@ -276,11 +284,8 @@
     const current = run ?? session.defaultRunConfig;
     return projectRoot(current) ? homeHost(current) : runHost(current);
   });
-  const projectHostIsLocal = $derived(
-    serversStore.hostFor(projectHost)?.local ?? true,
-  );
 
-  function selectProject(checkout: ProjectRef) {
+  function selectFolder(checkout: ProjectRef) {
     void aimRunAtCheckout(session, environmentStore, source, checkout).then(
       () => requestInputFocus(focusTarget),
       () => {},
@@ -295,8 +300,8 @@
     if (!(worktree && isPlainFolder)) requestInputFocus(focusTarget);
   }
 
-  function selectCodebase(selection: CodebaseSelection) {
-    void aimRunAtCodebase(session, environmentStore, source, selection).then(
+  function selectProject(selection: ProjectSelection) {
+    void aimRunAtProject(session, environmentStore, source, selection).then(
       () => requestInputFocus(focusTarget),
       () => {},
     );
@@ -313,49 +318,15 @@
   }
 
   function chooseFolderOn(serverId: string) {
-    window.dispatchEvent(
-      new CustomEvent("solus:open-directory-picker", {
-        detail: {
-          ...(draft ? { draftId: source } : { tabId: source }),
-          serverId,
-          intent: "open-project",
-        },
-      }),
-    );
+    requestOpenProject({ tabId: source, serverId, movesSource: true });
   }
 
   function browseProjects() {
-    if (!projectHostIsLocal) {
-      window.dispatchEvent(
-        new CustomEvent("solus:open-directory-picker", {
-          detail: {
-            ...(draft ? { draftId: source } : { tabId: source }),
-            serverId: projectHost,
-            intent: "open-project",
-          },
-        }),
-      );
-      return;
-    }
-    if (draft) {
-      window.dispatchEvent(
-        new CustomEvent("solus:open-directory-picker", {
-          detail: { draftId: source },
-        }),
-      );
-      return;
-    }
-    window.dispatchEvent(
-      new CustomEvent("solus:open-project", { detail: { tabId: source } }),
-    );
+    requestOpenProject({ tabId: source, serverId: projectHost, movesSource: true });
   }
 
   function newProject() {
-    window.dispatchEvent(
-      new CustomEvent("solus:open-project", {
-        detail: { tabId: source, serverId: runHost(run ?? session.defaultRunConfig), source: "new" },
-      }),
-    );
+    requestOpenProject({ tabId: source, serverId: runHost(run ?? session.defaultRunConfig), source: "new", movesSource: true });
   }
 
   function selectTask(next: TaskTarget) {
@@ -387,8 +358,8 @@
     run={run ?? session.defaultRunConfig}
     projectDir={projectPath}
     label={projectLabel}
-    onSelect={selectProject}
-    onSelectCodebase={selectCodebase}
+    onSelect={selectFolder}
+    onSelectProject={selectProject}
     onBrowse={browseProjects}
     onNewProject={newProject}
     onDismiss={() => {
@@ -459,6 +430,13 @@
       </TooltipUI.Trigger>
       <TooltipUI.Content value={branchTooltip} />
     </TooltipUI.Root>
+  {/if}
+
+  {#if runningSetUp}
+    <span class="ml-auto flex min-w-0 items-center gap-1.5 px-2 text-chrome-dense text-(--solus-text-tertiary)" role="status" title={runningSetUp.cloneNames.join(", ")}>
+      <LoaderIcon size={12} class="shrink-0 animate-spin motion-reduce:animate-none" />
+      <span class="truncate">Cloning {runningSetUp.cloneNames.length === 1 ? runningSetUp.cloneNames[0] : `${runningSetUp.cloneNames.length} folders`}</span>
+    </span>
   {/if}
 {/if}
 </div>

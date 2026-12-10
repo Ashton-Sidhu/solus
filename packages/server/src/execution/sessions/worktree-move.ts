@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
 import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import type { Codebase } from '@solus/contracts/codebases'
+import type { Project } from '@solus/contracts/projects'
 import { PROJECT_SETUP_SCRIPT_STEP } from '@solus/contracts/setup-card'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
 import type { GitCheckout, GitCheckoutBranchResult } from '@solus/contracts/types'
@@ -94,7 +94,7 @@ export interface WorktreeMoveRuntime {
   continueSession(sessionId: string, prompt: string): Promise<void>
   recordActivity(subject: ActivitySubject & { kind: 'session' }, actor: Actor, kind: ActivityKind): Promise<Activity>
   nameWorktreeBranch(sessionId: string, checkout: GitCheckout, prompt: string, actor: Actor | undefined, preferences?: ExecutionPreferences): Promise<void>
-  sessionCodebase(sessionId: string, actor: Actor): Promise<Codebase | null>
+  sessionProject(sessionId: string, actor: Actor): Promise<Project | null>
   readonly taskFolders: Pick<SessionTaskFolders, 'plansFor' | 'createForMove' | 'leave'>
   workspaceFolder(folder: string): Promise<string>
   moveChat(sessionId: string, folder: string, actor: Actor): Promise<void>
@@ -355,11 +355,11 @@ export class WorktreeMover {
   }
 
   private async projectSetupStep(request: Omit<WorktreeMoveRequest, 'target'>, directory: string, signal?: AbortSignal): Promise<MoveStep | null> {
-    const codebase = await this.runtime.sessionCodebase(request.sessionId, request.actor).catch(() => null)
-    if (!codebase || !projectSetupScriptOf(codebase)) return null
+    const project = await this.runtime.sessionProject(request.sessionId, request.actor).catch(() => null)
+    if (!project || !projectSetupScriptOf(project)) return null
     return {
       says: PROJECT_SETUP_SCRIPT_STEP.label.replace(/^./, (first) => first.toLowerCase()),
-      run: async () => setupScriptNote(await runProjectSetupScript(codebase, findTaskFolderContaining(directory)?.primaryPath ?? directory, { signal })),
+      run: async () => setupScriptNote(await runProjectSetupScript(project, findTaskFolderContaining(directory)?.primaryPath ?? directory, { signal })),
     }
   }
 

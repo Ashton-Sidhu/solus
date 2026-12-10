@@ -108,12 +108,12 @@ export const integrationSchema = z.object({
   usesHostCredentials: z.literal(true).optional(),
   launch: integrationLaunchSchema.optional(),
   idleStop: integrationIdleStopSchema.optional(),
-  projectKey: z.string().min(1).optional(),
+  folderKey: z.string().min(1).optional(),
+  folderName: z.string().min(1).optional(),
+  offInFolders: z.array(z.string().min(1)).optional(),
+  projectId: z.string().min(1).optional(),
   projectName: z.string().min(1).optional(),
   offInProjects: z.array(z.string().min(1)).optional(),
-  codebaseId: z.string().min(1).optional(),
-  codebaseName: z.string().min(1).optional(),
-  offInCodebases: z.array(z.string().min(1)).optional(),
   disabledTools: z.array(z.string()).default([]),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -201,7 +201,7 @@ export interface IntegrationResourceLists {
 export const integrationResourceListRequestSchema = z.object({
   integrationId: z.string().min(1).optional(),
   projectPath: z.string().min(1).max(4096).optional(),
-  codebaseId: z.string().min(1).max(200).optional(),
+  projectId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationResourceListRequest = z.infer<typeof integrationResourceListRequestSchema>
 
@@ -323,19 +323,19 @@ export type IntegrationAuthChoice = z.infer<typeof integrationAuthChoiceSchema>
 
 export const integrationPlaceSchema = z.union([
   z.object({ projectPath: z.string().min(1).max(4096) }).strict(),
-  z.object({ codebaseId: z.string().min(1).max(200) }).strict(),
+  z.object({ projectId: z.string().min(1).max(200) }).strict(),
 ])
 export type IntegrationPlace = z.infer<typeof integrationPlaceSchema>
 
 export interface IntegrationPlaceMember {
   path: string
   name: string
-  projectKey: string
+  folderKey: string
 }
 
 export type IntegrationPlaceKeys =
-  | { kind: 'project'; path: string; name: string; projectKey: string }
-  | { kind: 'codebase'; codebaseId: string; name: string; members: IntegrationPlaceMember[] }
+  | { kind: 'folder'; path: string; name: string; folderKey: string }
+  | { kind: 'project'; projectId: string; name: string; members: IntegrationPlaceMember[] }
 
 export const integrationUrlCreateRequestSchema = z.object({
   name: integrationNameSchema,
@@ -343,7 +343,7 @@ export const integrationUrlCreateRequestSchema = z.object({
   slug: integrationSlugInputSchema.optional(),
   auth: integrationAuthChoiceSchema.optional(),
   projectPath: z.string().min(1).max(4096).optional(),
-  codebaseId: z.string().min(1).max(200).optional(),
+  projectId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationUrlCreateRequest = z.infer<typeof integrationUrlCreateRequestSchema>
 
@@ -356,7 +356,7 @@ export const integrationCommandCreateRequestSchema = z.object({
   envNames: integrationEnvNamesSchema.default([]),
   slug: integrationSlugInputSchema.optional(),
   projectPath: z.string().min(1).max(4096).optional(),
-  codebaseId: z.string().min(1).max(200).optional(),
+  projectId: z.string().min(1).max(200).optional(),
 }).strict().refine((request) => (request.commandLine === undefined) !== (request.launch === undefined), 'Give a command line or a launch, not both')
 export type IntegrationCommandCreateRequest = z.infer<typeof integrationCommandCreateRequestSchema>
 

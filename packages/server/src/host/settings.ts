@@ -20,7 +20,7 @@ import { enforce, hostPolicies, hostPolicyStore } from './policy/host-policy-sto
 import { z } from 'zod'
 import { DEFAULT_EXECUTION_PREFERENCES, DEFAULT_TEXT_GENERATION_MODELS, type ExecutionPreferences } from '@solus/contracts/settings'
 import type { RemoteAccessMode } from '@solus/contracts/host-api'
-import { HOST_ACCOUNT_CONNECTIONS, type HostAccountConnection } from '@solus/contracts/host-account'
+import { HOST_ACCOUNT_CONNECTIONS, HOST_ADDRESS_SHARING_ANSWERS, type HostAccountConnection, type HostAddressSharingAnswer } from '@solus/contracts/host-account'
 import { machineKind } from './machine-kind'
 import { isApiMode } from './api-mode'
 
@@ -36,6 +36,7 @@ const persistedServerSettingsSchema = z.object({
   metricsRetentionDays: z.number().optional(),
   trustLocalNetwork: z.boolean().optional(),
   accountConnection: z.enum(HOST_ACCOUNT_CONNECTIONS).optional(),
+  addressSharing: z.enum(HOST_ADDRESS_SHARING_ANSWERS).optional(),
   insightsOptInOrganizationIds: z.array(z.string().min(1)).optional(),
   projectsBaseDirectory: z.string().optional(),
   voiceModel: voiceModelIdSchema.optional(),
@@ -52,6 +53,7 @@ export interface ServerSettings {
   insightsOptInOrganizationIds?: string[]
   trustLocalNetwork: boolean
   accountConnection: HostAccountConnection
+  addressSharing: HostAddressSharingAnswer
   projectsBaseDirectory?: string
   voiceModel?: VoiceModelId
   hostConfig: HostConfig
@@ -68,6 +70,7 @@ const DEFAULT_SETTINGS: ServerSettings = {
   metricsRetentionDays: 30,
   trustLocalNetwork: false,
   accountConnection: 'unasked',
+  addressSharing: 'unasked',
   hostConfig: DEFAULT_HOST_CONFIG,
 }
 
@@ -87,6 +90,7 @@ export function getServerSettings(): ServerSettings {
         metricsRetentionDays: normalizeMetricsRetentionDays(parsed?.metricsRetentionDays),
         trustLocalNetwork: parsed?.trustLocalNetwork === true,
         accountConnection: parsed.accountConnection ?? 'unasked',
+        addressSharing: parsed.addressSharing ?? 'unasked',
         insightsOptInOrganizationIds: parsed?.insightsOptInOrganizationIds ?? [],
         projectsBaseDirectory: normalizeProjectsBaseDirectory(parsed?.projectsBaseDirectory),
         voiceModel: parsed?.voiceModel,
@@ -236,6 +240,13 @@ export function setAccountConnection(accountConnection: HostAccountConnection): 
   _settings = { ...getServerSettings(), accountConnection }
   persistSettings(_settings)
   log.info('account_connection_changed', { accountConnection })
+  return _settings
+}
+
+export function setAddressSharing(addressSharing: HostAddressSharingAnswer): ServerSettings {
+  _settings = { ...getServerSettings(), addressSharing }
+  persistSettings(_settings)
+  log.info('address_sharing_changed', { addressSharing })
   return _settings
 }
 

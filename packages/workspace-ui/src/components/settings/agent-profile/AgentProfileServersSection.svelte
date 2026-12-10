@@ -125,8 +125,8 @@
 <SettingsSection
   label={integrations.length > 0 ? `MCP servers · ${integrations.length}` : "MCP servers"}
   description={showsStatus
-    ? `Added for you on every host the profile reaches. Your sign-in is not part of the profile; the status is for ${hostLabel}.`
-    : "Added for you on every host the profile reaches. Your sign-in is not part of the profile."}
+    ? `On every host your profile reaches. Sign-ins do not sync. Status is for ${hostLabel}.`
+    : "On every host your profile reaches. Sign-ins do not sync."}
 >
   {#snippet action()}
     {#if !isAdding}

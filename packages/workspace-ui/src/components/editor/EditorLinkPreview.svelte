@@ -3,6 +3,7 @@
     ExternalLink as ArrowSquareOutIcon,
     Link2 as LinkSimpleIcon,
     Pencil as PencilSimpleIcon,
+    Play as PlayIcon,
     Unlink as LinkBreakIcon,
   } from "@lucide/svelte";
   import { fly } from "svelte/transition";
@@ -14,13 +15,14 @@
   interface Props {
     anchorCoords: { left: number; top: number; bottom: number };
     href: string;
+    isVideo: boolean;
     onOpen: () => void;
     onEdit: () => void;
     onRemove: () => void;
     onClose: () => void;
   }
 
-  let { anchorCoords, href, onOpen, onEdit, onRemove, onClose }: Props = $props();
+  let { anchorCoords, href, isVideo, onOpen, onEdit, onRemove, onClose }: Props = $props();
 
   const layer = getPopoverLayer();
   let rootEl: HTMLDivElement | null = $state(null);
@@ -76,16 +78,16 @@
         type="button"
         class="flex min-h-10 w-full min-w-0 overflow-hidden cursor-pointer items-center gap-2.5 rounded-[0.625rem] px-2.5 text-left transition-[background-color,transform] duration-(--duration-quick,120ms) ease-(--ease-premium,cubic-bezier(0.16,1,0.3,1)) hover:bg-(--solus-surface-hover) active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)] motion-reduce:transition-none"
         onclick={onOpen}
-        title="Open link"
+        title={isVideo ? "Play video" : "Open link"}
       >
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-secondary)">
-          <LinkSimpleIcon size={15} />
+          {#if isVideo}<PlayIcon size={15} />{:else}<LinkSimpleIcon size={15} />{/if}
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-xs font-medium">{destination}</span>
           <span class="block truncate text-[0.6875rem] text-(--solus-text-tertiary)">{href}</span>
         </span>
-        <ArrowSquareOutIcon class="shrink-0 text-(--solus-text-tertiary)" size={14} />
+        {#if !isVideo}<ArrowSquareOutIcon class="shrink-0 text-(--solus-text-tertiary)" size={14} />{/if}
       </button>
 
       <div class="mt-1 flex items-center gap-1 border-t border-(--solus-container-border) pt-1">

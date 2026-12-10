@@ -10,7 +10,7 @@ import type {
   ManagedHostSpecRequest,
 } from '@solus/contracts/uplink'
 import { serversStore } from '../../contexts'
-import { projectListStore } from '../../contexts/project-list'
+import { projectsStore } from '../../contexts/projects/projects.store.svelte'
 import {
   computeChoices,
   createHostFailureMessage,
@@ -119,12 +119,12 @@ class CloudOnboardingStore {
       hasMachine: this.machines.length > 0,
       hasSignedInAgent: hasSignedInAgentOn(this.machines, hostSetupStore.readinessByHost),
       githubConnected: github === undefined ? null : github !== null,
-      hasProject: projectListStore.readAt !== null ? this.projectRepositories.length > 0 : null,
+      hasProject: projectsStore.readAt !== null ? this.projectRepositories.length > 0 : null,
     }
   }
 
   refreshGetStarted(): void {
-    void projectListStore.load()
+    void projectsStore.load()
     if (this.hasRefreshedGetStarted) void this.refreshGithub()
     this.hasRefreshedGetStarted = true
     void hostSetupStore.probeUnprobedOnline(this.machines)
@@ -215,7 +215,7 @@ class CloudOnboardingStore {
   }
 
   get projectRepositories(): { repositoryKey: string; displayName: string }[] {
-    return projectListStore.items.flatMap((item) => (item.sharedProject ? item.repositories.map((repository) => ({ repositoryKey: repository.repositoryKey, displayName: item.name })) : []))
+    return projectsStore.items.flatMap((item) => (item.sharedProject ? item.repositories.map((repository) => ({ repositoryKey: repository.repositoryKey, displayName: item.name })) : []))
   }
 
   get firstChosenRepositoryKey(): string | null {
@@ -237,7 +237,7 @@ class CloudOnboardingStore {
       for (const repositoryKey of this.chosenRepositoryKeys) {
         this.addingRepositoryKey = repositoryKey
         const known = this.projectRepositories.some((project) => project.repositoryKey === repositoryKey)
-        if (!known) await projectListStore.createForRepository({ repositoryKey, name: repositoryKey.split('/').pop() || repositoryKey, defaultBranch: null })
+        if (!known) await projectsStore.createForRepository({ repositoryKey, name: repositoryKey.split('/').pop() || repositoryKey, defaultBranch: null })
       }
       return true
     } catch (error) {

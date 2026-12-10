@@ -17,7 +17,9 @@ import { resolveRepoRoot } from '../../../git/git-helpers'
 import { realPathOf } from '../../../paths'
 import { planIsolatedWorkspace } from '../../sessions/isolated-workspace'
 import { createLogger } from '../../../logger'
+import { sameRepository } from '@solus/client-core/project-folders'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { isAbsoluteHostPath } from '@solus/contracts/host-path'
 import { PERMISSION_MODES } from '@solus/contracts/types'
 import type { AgentId, AgentTarget, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
 import { formatExchangeTag, ORCHESTRATION_LIMITS } from '@solus/contracts/session-exchange'
@@ -25,6 +27,7 @@ import { MAX_WAIT_MS, type SpawnedSession, type SpawnOrder } from '../../orchest
 import type { RemoteHost } from '../../orchestration/remote-hosts'
 import { providerSpent, seatOf, type ProviderSpent } from '../../sessions/provider-usage'
 import { chooseRunner, type Checked, type Runner } from './agent-runner'
+import { repositoryKeyOf } from './project-catalog'
 
 export { chooseRunner, type Checked, type Runner } from './agent-runner'
 
@@ -66,7 +69,7 @@ const sessionFields = {
     .trim()
     .min(1)
     .optional()
-    .describe('Working directory. Defaults to yours; on another host, a project path there.'),
+    .describe('Working directory. Defaults to yours. On another host, a path there or a repository, such as github.com/owner/name: Solus finds its folder on that host.'),
   isolation: z
     .enum(['shared', 'worktree'])
     .default('shared')
@@ -141,12 +144,12 @@ interface Caller {
   permissionMode: PermissionMode | undefined
   workerModel: PersonalSettings['workerModel']
   fallbackModel: PersonalSettings['fallbackModel']
-  codebaseId: string | null
+  projectId: string | null
 }
 
-async function codebaseOfCaller(sessionId: string | undefined): Promise<string | null> {
+async function projectOfCaller(sessionId: string | undefined): Promise<string | null> {
   if (!sessionId) return null
-  return await getSessionController()?.codebaseIdFor?.(sessionId) ?? null
+  return await getSessionController()?.projectIdFor?.(sessionId) ?? null
 }
 
 async function callerOf(deps: SessionToolDeps): Promise<Caller> {
@@ -163,7 +166,7 @@ async function callerOf(deps: SessionToolDeps): Promise<Caller> {
     workerModel: sessionSettings(sessionId)?.preferences?.workerModel ?? null,
     fallbackModel: sessionSettings(sessionId)?.preferences?.fallbackModel ?? null,
     permissionMode: sessionId ? controller?.permissionModeFor?.(sessionId) : undefined,
-    codebaseId: await codebaseOfCaller(sessionId),
+    projectId: await projectOfCaller(sessionId),
   }
 }
 
@@ -231,10 +234,10 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
   if ('error' in permission) return permission
   const permissionMode = permission.mode
   if (place.host && !permissionMode) return { error: 'The caller’s permission policy is unavailable. Remote work was not started.' }
-  const workspace = place.host ? remoteWorkspace(session) : await localWorkspace(session, deps.ctx?.cwd)
+  const workspace = place.host ? await remoteWorkspace(session, place.host) : await localWorkspace(session, deps.ctx?.cwd)
   if ('error' in workspace) return workspace
   const order: SpawnOrder = {
-    codebaseId: caller.codebaseId,
+    projectId: caller.projectId,
     ...workspace,
     prompt: session.prompt,
     independent: session.independent,
@@ -271,7 +274,7 @@ interface Workspace {
   cwd: string
   worktreeBaseBranch: string | null
   worktreeSiblingBaseBranch?: string | null
-  codebaseId?: null
+  projectId?: null
   isolation?: 'worktree'
 }
 
@@ -284,17 +287,32 @@ async function localWorkspace(session: SessionInput, callerCwd: string | undefin
   if ('error' in planned) return planned
   const workspace: Workspace = planned
   const isRepository = await resolveRepoRoot(cwd)
-  if (!isRepository && session.cwd && callerCwd && await realPathOf(planned.cwd) !== await realPathOf(resolveHomePath(callerCwd))) workspace.codebaseId = null
+  if (!isRepository && session.cwd && callerCwd && await realPathOf(planned.cwd) !== await realPathOf(resolveHomePath(callerCwd))) workspace.projectId = null
   return workspace
 }
 
-function remoteWorkspace(session: SessionInput): Checked<Workspace> {
+async function remoteWorkspace(session: SessionInput, host: RemoteHost): Promise<Checked<Workspace>> {
   if (session.isolation === 'shared' && session.worktree_base_branch) return { error: 'worktree_base_branch requires isolation=worktree.' }
   if (session.isolation === 'worktree' && !session.cwd) return { error: 'An isolated session on another host needs cwd on that host.' }
+  const checkout = session.cwd ? await remoteCheckout(host, session.cwd) : null
+  if (checkout && 'error' in checkout) return checkout
   // oxlint-disable-next-line solus/require-resolved-cwd -- a path on the other host is resolved there; here it would name this host's home.
-  const workspace: Workspace = { cwd: session.cwd || NEW_CHAT_DIRECTORY, worktreeBaseBranch: session.worktree_base_branch ?? null }
+  const workspace: Workspace = { cwd: checkout?.path || session.cwd || NEW_CHAT_DIRECTORY, worktreeBaseBranch: session.worktree_base_branch ?? null }
   if (session.isolation === 'worktree') workspace.isolation = 'worktree'
   return workspace
+}
+
+async function remoteCheckout(host: RemoteHost, cwd: string): Promise<Checked<{ path: string }> | null> {
+  if (cwd.startsWith('~') || isAbsoluteHostPath(cwd)) return null
+  const repository = repositoryKeyOf(cwd)
+  if (!repository) return null
+  try {
+    const folders = await host.call('its folder list', () => host.api.listFolders())
+    const folder = folders.find(({ repositoryKey }) => repositoryKey && sameRepository(repositoryKey, repository))
+    return folder ? { path: folder.path } : { error: `${host.label} has no folder of ${repository}. Use a host that has it, or add the folder to Solus there.` }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 function fallbackNote(runner: Runner, { provider, spent }: NonNullable<Choice['fallbackFrom']>): string {

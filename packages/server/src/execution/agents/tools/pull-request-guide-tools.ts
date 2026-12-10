@@ -36,7 +36,7 @@ async function guideSession(session: ToolSession): Promise<SessionCtx> {
   const record = session.sessionId ? await getSessionRecord(recordScopeOf(session.principal), session.sessionId) : null
   return {
     sessionId: '', provider: null, agentSessionId: null, status: 'idle',
-    workingDirectory: project, projectPath: project, codebaseId: null,
+    workingDirectory: project, projectPath: project, projectId: null,
     preferredModel: null, reasoningEffort: 'medium', contextWindow: null, fastMode: false, permissionMode: 'supervised',
     gitContext: null, worktreeBaseBranch: null, worktreeRepositories: null, readOnlyReason: null,
     organizationId: record?.organizationId ?? LOCAL_ORGANIZATION_ID,

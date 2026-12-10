@@ -95,12 +95,12 @@ export function worktreeBaseBranch(run: Located | null | undefined): string | nu
   return checkout.start.kind === 'new-worktree' ? checkout.start.baseBranch : null
 }
 
-export function codebaseOf(run: Located | null | undefined): string | null {
-  return run?.location.codebaseId ?? null
+export function projectIdOf(run: Located | null | undefined): string | null {
+  return run?.location.projectId ?? null
 }
 
-export function refusesCodebase(run: Located | null | undefined): boolean {
-  return run?.location.noCodebase === true
+export function refusesProject(run: Located | null | undefined): boolean {
+  return run?.location.noProject === true
 }
 
 export function worktreeRepositories(run: Located | null | undefined): string[] | null {
@@ -114,35 +114,35 @@ export function samePlace(a: Place, b: Place): boolean {
 
 
 export function newChatLocation(serverId: string): RunLocation {
-  return { checkout: { kind: 'new-chat', serverId }, project: null, codebaseId: null }
+  return { checkout: { kind: 'new-chat', serverId }, project: null, projectId: null }
 }
 
 export function folderLocation(
   place: Place,
-  opts: { git?: GitCheckout | null; newWorktree?: NewWorktreeRequest | null; project?: Place } & Partial<CodebaseChoice> = {},
+  opts: { git?: GitCheckout | null; newWorktree?: NewWorktreeRequest | null; project?: Place } & Partial<ProjectChoice> = {},
 ): RunLocation {
   if (place.path === NEW_CHAT_DIRECTORY) return newChatLocation(place.serverId)
   const git = opts.git ?? null
   const newWorktree = opts.newWorktree ? { baseBranch: opts.newWorktree.baseBranch, repositories: opts.newWorktree.repositories ?? null } : null
   return {
     checkout: { kind: 'folder', serverId: place.serverId, path: place.path, git, newWorktree },
-    project: opts.project ?? projectOf(place, git),
-    ...(opts.noCodebase ? { codebaseId: null, noCodebase: true as const } : { codebaseId: opts.codebaseId ?? null }),
+    project: opts.project ?? homeOf(place, git),
+    ...(opts.noProject ? { projectId: null, noProject: true as const } : { projectId: opts.projectId ?? null }),
   }
 }
 
 export function inheritedLocation(location: RunLocation, opts: { freshTask?: boolean } = {}): RunLocation {
   const { checkout } = location
   const project = location.project ?? undefined
-  const codebase = codebaseChoiceOf(location)
+  const choice = projectChoiceOf(location)
   if (checkout.kind === 'new-chat' || (checkout.kind === 'folder' && isChat(checkout.path))) return newChatLocation(checkout.serverId)
-  if (checkout.kind === 'clone') return project ? folderLocation(project, { project, ...codebase }) : newChatLocation(checkout.serverId)
+  if (checkout.kind === 'clone') return project ? folderLocation(project, { project, ...choice }) : newChatLocation(checkout.serverId)
   if (opts.freshTask) {
     const root = checkout.git?.repoRoot ?? (checkout.path !== '~' ? checkout.path : null)
-    if (root) return folderLocation({ serverId: checkout.serverId, path: root }, { project, ...codebase })
-    return folderLocation({ serverId: checkout.serverId, path: checkout.path }, { project, ...codebase })
+    if (root) return folderLocation({ serverId: checkout.serverId, path: root }, { project, ...choice })
+    return folderLocation({ serverId: checkout.serverId, path: checkout.path }, { project, ...choice })
   }
-  return folderLocation({ serverId: checkout.serverId, path: checkout.path }, { git: checkout.git ? { ...checkout.git } : null, project, ...codebase })
+  return folderLocation({ serverId: checkout.serverId, path: checkout.path }, { git: checkout.git ? { ...checkout.git } : null, project, ...choice })
 }
 
 export function remapHosts(location: RunLocation, remap: (serverId: string) => string): RunLocation {
@@ -150,7 +150,7 @@ export function remapHosts(location: RunLocation, remap: (serverId: string) => s
   return {
     checkout: { ...location.checkout, serverId: remap(location.checkout.serverId) },
     project: project && { ...project, serverId: remap(project.serverId) },
-    ...codebaseChoiceOf(location),
+    ...projectChoiceOf(location),
   }
 }
 
@@ -163,7 +163,7 @@ export function savedLocation(location: RunLocation): RunLocation {
 export function openFolder(
   location: RunLocation,
   place: Place,
-  opts: { git?: GitCheckout | null; keepProject?: boolean; keepCodebase?: boolean } = {},
+  opts: { git?: GitCheckout | null; keepProject?: boolean; keepProjectId?: boolean } = {},
 ): RunLocation {
   const next = folderLocation(place, {
     git: opts.git,
@@ -171,8 +171,8 @@ export function openFolder(
     project: opts.keepProject ? location.project ?? undefined : undefined,
   })
   if (next.checkout.kind === 'new-chat') return next
-  const keepsCodebase = opts.keepCodebase || (!!next.project && !!location.project && samePlace(next.project, location.project))
-  return keepsCodebase ? { ...next, ...codebaseChoiceOf(location) } : next
+  const keepsProjectId = opts.keepProjectId || (!!next.project && !!location.project && samePlace(next.project, location.project))
+  return keepsProjectId ? { ...next, ...projectChoiceOf(location) } : next
 }
 
 export function dispatchTo(location: RunLocation, serverId: string, repoKey: string): RunLocation {
@@ -188,7 +188,7 @@ export function dispatchTo(location: RunLocation, serverId: string, repoKey: str
       start: locationStartsWorktree(location) ? { kind: 'new-worktree', baseBranch: null } : { kind: 'default-branch' },
     },
     project: location.project,
-    ...codebaseChoiceOf(location),
+    ...projectChoiceOf(location),
   }
 }
 
@@ -245,28 +245,28 @@ function chooseFolderStart(checkout: FolderCheckout, choice: StartChoice): Folde
   }
 }
 
-export function chooseCodebase(location: RunLocation, codebaseId: string | null): RunLocation {
-  if ((location.codebaseId ?? null) === codebaseId) return location
+export function chooseProject(location: RunLocation, projectId: string | null): RunLocation {
+  if ((location.projectId ?? null) === projectId) return location
   const { checkout } = location
   const reset = checkout.kind === 'folder' && checkout.newWorktree
     ? { ...checkout, newWorktree: { baseBranch: checkout.newWorktree.baseBranch, repositories: null } }
     : checkout
-  const { noCodebase: _refused, ...kept } = location
-  return { ...(codebaseId ? kept : location), checkout: reset, codebaseId }
+  const { noProject: _refused, ...kept } = location
+  return { ...(projectId ? kept : location), checkout: reset, projectId }
 }
 
-export function refuseCodebase(location: RunLocation, refuses = true): RunLocation {
-  const cleared = chooseCodebase(location, null)
-  if ((cleared.noCodebase === true) === refuses) return cleared
-  const { noCodebase: _refused, ...allowed } = cleared
-  return refuses ? { ...cleared, noCodebase: true } : allowed
+export function refuseProject(location: RunLocation, refuses = true): RunLocation {
+  const cleared = chooseProject(location, null)
+  if ((cleared.noProject === true) === refuses) return cleared
+  const { noProject: _refused, ...allowed } = cleared
+  return refuses ? { ...cleared, noProject: true } : allowed
 }
 
-export function usedCodebase(location: RunLocation): RunLocation {
+export function usedProject(location: RunLocation): RunLocation {
   const { checkout } = location
-  if (location.codebaseId || location.noCodebase) return location
+  if (location.projectId || location.noProject) return location
   if (checkout.kind === 'new-chat' || (checkout.kind === 'folder' && isChat(checkout.path))) return location
-  return refuseCodebase(location)
+  return refuseProject(location)
 }
 
 export function chooseWorktreeRepositories(location: RunLocation, paths: string[] | null): RunLocation {
@@ -343,10 +343,10 @@ export function landClone(location: RunLocation, path: string): RunLocation {
 }
 
 
-type CodebaseChoice = Pick<RunLocation, 'codebaseId' | 'noCodebase'>
+type ProjectChoice = Pick<RunLocation, 'projectId' | 'noProject'>
 
-function codebaseChoiceOf(location: RunLocation): CodebaseChoice {
-  return location.noCodebase ? { codebaseId: null, noCodebase: true } : { codebaseId: location.codebaseId ?? null }
+function projectChoiceOf(location: RunLocation): ProjectChoice {
+  return location.noProject ? { projectId: null, noProject: true } : { projectId: location.projectId ?? null }
 }
 
 function withNewWorktree(checkout: FolderCheckout, root: string, baseBranch: string | undefined): FolderCheckout | null {
@@ -386,6 +386,6 @@ function locationStartsWorktree(location: RunLocation): boolean {
   return checkout.kind === 'folder' ? !!checkout.newWorktree : checkout.start.kind === 'new-worktree'
 }
 
-function projectOf(place: Place, git: GitCheckout | null): Place {
+function homeOf(place: Place, git: GitCheckout | null): Place {
   return { serverId: place.serverId, path: git?.repoRoot ?? worktreeProjectRoot(place.path) }
 }

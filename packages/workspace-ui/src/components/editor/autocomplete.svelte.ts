@@ -68,7 +68,7 @@ export interface AutocompleteDeps {
   sessionId?: () => string | undefined;
   projectItems?: () => MenuItem[];
   workingDirectory: () => string | undefined;
-  codebaseId?: () => string | null | undefined;
+  projectId?: () => string | null | undefined;
   otherFolders?: () => readonly string[];
   hosts: () => readonly FleetMachine[];
   useRelativeFilePaths: () => boolean;
@@ -258,7 +258,7 @@ export class UnifiedAutocompleteController {
   });
 
   #mcpPlace(): IntegrationPlace | undefined {
-    return mcpListPlace(this.deps.codebaseId?.(), this.deps.workingDirectory());
+    return mcpListPlace(this.deps.projectId?.(), this.deps.workingDirectory());
   }
 
   #resourceServerId(): string {

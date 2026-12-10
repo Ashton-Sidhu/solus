@@ -18,7 +18,7 @@
 
 <SettingsSection
   label="Changed on two devices"
-  description="This device and another changed the same entry. Pick the one to keep; the other devices and every host follow."
+  description="Two devices changed the same entry. Pick the one to keep everywhere."
   visible={conflicts.length > 0}
 >
   {#each conflicts as conflict (conflict.key)}

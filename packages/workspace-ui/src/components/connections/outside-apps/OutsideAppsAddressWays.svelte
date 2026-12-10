@@ -37,7 +37,7 @@
   const ownTest = $derived(connectionsStore.appAddressTestsFor(serverId).custom);
   const ownTestText = $derived(ownAddress ? appAddressTestText(ownTest, ownAddress.url) : null);
   const isOwnReachable = $derived(ownTest?.kind === "done" && ownTest.reachable);
-  const isRemoving = $derived(!!hostSettingsStore.states.get(serverId)?.saving);
+  const isRemoving = $derived(hostSettingsStore.isSaving(serverId, "publicAddress"));
 
   async function removeOwnAddress() {
     if (await outsideApps.saveAndTestPublicAddress(serverId, "")) isConfirmingRemove = false;

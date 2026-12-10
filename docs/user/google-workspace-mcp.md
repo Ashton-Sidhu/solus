@@ -59,7 +59,7 @@ See [Google's scope list](https://developers.google.com/workspace/guides/mcp-eli
 
 Solus uses the Google-hosted servers for these nine services. If you have an old custom connection for one of these services, connect its replacement with a new Google sign-in. The old entry stays in Settings until you remove it.
 
-1. In Solus desktop or web, open **Settings → Data connections → All**. Select the host and the project or codebase scope you want. For each Google product you use, select **Connect**, then sign in. If you use your own client, enter its client ID and secret first. Repeat for each account you want to use. If Solus asks for the redirect URL, copy the full address from the browser back into Solus.
+1. In Solus desktop or web, open **Settings → Data connections → All**. Select the host and the folder or project scope you want. For each Google product you use, select **Connect**, then sign in. If you use your own client, enter its client ID and secret first. Repeat for each account you want to use. If Solus asks for the redirect URL, copy the full address from the browser back into Solus.
 2. Check the tools on the new connection and reapply any tool switches or project exclusions from the old connection. Test a read in a new agent turn. Google may also ask for approval for sensitive operations. Agents use the connected host from desktop, web, and mobile.
 3. In **Settings → Data connections → Installed**, remove the old row marked **Built by Solus** for each product you switched. The hosted row shows a `googleapis.com` host. Update any automation or tool policy that names a tool from the old connection.
 

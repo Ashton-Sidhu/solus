@@ -445,7 +445,7 @@ export interface ComposerDraft {
 export interface ComposerDraftProject {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  readonly codebaseId?: string | null;
+  readonly solusProjectId?: string | null;
   readonly createdAt: string;
 }
 
@@ -491,7 +491,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
 const ComposerDraftProjectSchema = Schema.Struct({
   environmentId: EnvironmentIdSchema,
   projectId: ProjectIdSchema,
-  codebaseId: Schema.optional(Schema.NullOr(Schema.String)),
+  solusProjectId: Schema.optional(Schema.NullOr(Schema.String)),
   createdAt: Schema.String,
 });
 
@@ -2021,7 +2021,7 @@ export function retargetNewTaskDraft(
       stamp.environmentId === project.environmentId &&
       stamp.projectId === project.projectId
     ) {
-      if (stamp.codebaseId === project.codebaseId) return current;
+      if (stamp.solusProjectId === project.solusProjectId) return current;
       return {
         ...current,
         [draftKey]: { ...existing, project: { ...project, createdAt: stamp.createdAt } },
@@ -2213,7 +2213,7 @@ const composerDraftProjectAtom = Atom.family((draftKey: string) =>
 
 export function useComposerDraftProject(draftKey: string | undefined) {
   const project = useAtomValue(draftKey ? composerDraftProjectAtom(draftKey) : EMPTY_DRAFT_PROJECT_ATOM);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the saved codebase choice before the first prompt
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the saved project choice before the first prompt
   useEffect(() => {
     if (draftKey) ensureComposerDraftsLoaded();
   }, [draftKey]);

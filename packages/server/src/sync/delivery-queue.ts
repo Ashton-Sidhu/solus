@@ -3,7 +3,7 @@ import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
 import { cloudAccountOf, isHostUserKey } from '../host/host-user'
 import type { SessionRecordUpsert } from '@solus/contracts/types'
-import { deliveryKindSchema, type DeliveryKind } from './runner-protocol'
+import { deliveryKindSchema, wireRecordOf, type DeliveryKind, type PersonalSessionPayload, type SessionRecordUpsertWire } from './runner-protocol'
 
 const log = createLogger('main', 'delivery-queue')
 
@@ -74,7 +74,8 @@ export function appendDelivery(destination: DeliveryDestination, kind: DeliveryK
   return { count: items.length, lastSeq }
 }
 
-export function queueSessionFacts(destination: DeliveryDestination, record: SessionRecordUpsert): number {
+export function queueSessionFacts(destination: DeliveryDestination, facts: SessionRecordUpsert): number {
+  const record = wireRecordOf(facts)
   let seq = 0
   withTx(() => {
     const existing = z.object({ seq: z.number(), payload: z.string() }).nullish().parse(
@@ -82,7 +83,7 @@ export function queueSessionFacts(destination: DeliveryDestination, record: Sess
     )
     let merged = record
     if (existing) {
-      const queued = z.custom<SessionRecordUpsert>().parse(JSON.parse(existing.payload))
+      const queued = z.custom<SessionRecordUpsertWire>().parse(JSON.parse(existing.payload))
       merged = { ...queued, ...record, lastActivityAt: Math.max(queued.lastActivityAt, record.lastActivityAt) }
       if (queued.execution && (!record.execution || queued.execution.revision > record.execution.revision)) {
         merged.execution = queued.execution
@@ -95,6 +96,13 @@ export function queueSessionFacts(destination: DeliveryDestination, record: Sess
   })
   emitQueued()
   return seq
+}
+
+export function queuePersonalSession(destination: DeliveryDestination, payload: PersonalSessionPayload): void {
+  withTx(() => {
+    getDb().prepare("DELETE FROM delivery_queue WHERE kind = 'personal-session' AND key = ? AND error IS NULL").run(payload.record.sessionId)
+    appendDelivery(destination, 'personal-session', [{ key: payload.record.sessionId, payload: { ...payload, record: wireRecordOf(payload.record) } }])
+  })
 }
 
 const sizeRowSchema = z.object({ seq: z.number(), size: z.number() })

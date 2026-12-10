@@ -53,7 +53,9 @@
         ? "Shared with you"
         : section === "working"
           ? "Working"
-          : "Completed",
+          : section === "cloud"
+            ? "Cloud copies"
+            : "Completed",
       "text-muted-foreground",
       "hover:text-foreground",
     )}

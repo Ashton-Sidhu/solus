@@ -14,4 +14,4 @@ const registrar = new HostRegistrar({
   owner: () => null,
   isDesktopApp: () => true,
 })
-await registrar.register(request)
+void registrar.register(request)

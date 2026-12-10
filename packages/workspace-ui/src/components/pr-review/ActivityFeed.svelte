@@ -276,7 +276,7 @@
   );
   const timelineFiltered = $derived(filter !== "all" || unresolvedOnly);
   const timelineLoading = $derived(commitsLoading || commentsLoading);
-  const checks = $derived(pullRequests.checks.summaryFor(serverId, feedCtx(), pr.number));
+  const checks = $derived(pullRequests.projects.at(serverId, projectScopeOf(feedCtx().session))?.prs.get(pr.number)?.checks);
   const unresolvedCount = $derived(
     threads.reduce((count, thread) => count + (thread.isResolved ? 0 : 1), 0),
   );
@@ -346,8 +346,9 @@
       .loadViewer()
       .then((profile) => (viewer = profile))
       .catch(() => {});
-    void pullRequests.checks
-      .load(getApi(), serverId, feedCtx(), [n])
+    void pullRequests.projects
+      .get(getApi(), serverId, feedCtx())
+      .loadChecks([n])
       .catch(() => {});
     pullRequest(n)
       .loadDetail({ force })

@@ -22,10 +22,10 @@ const attachFolderFields = {
 export function attachOutcomeText(outcome: AttachOutcome, path: string, provider: AgentId): string {
   switch (outcome.kind) {
     case 'attached': {
-      const codebase = outcome.addedToCodebase ? ' The folder is now in the codebase of this session.' : ''
+      const project = outcome.addedToProject ? ' The folder is now in the project of this session.' : ''
       const codex = provider === 'codex' ? ' You can read there now. A write there needs an approval in this turn, and none from the next turn.' : ''
       const antigravity = provider === 'antigravity' ? ' You can read files there now through Solus. Antigravity adds the folder to its workspace when a new prompt starts a turn.' : ''
-      return `Attached "${outcome.folder}". This session can now work in that folder.${codebase}${codex}${antigravity}`
+      return `Attached "${outcome.folder}". This session can now work in that folder.${project}${codex}${antigravity}`
     }
     case 'available':
       return `"${path}" is already available: this session works in "${outcome.folder}".`

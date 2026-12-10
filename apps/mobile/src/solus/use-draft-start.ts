@@ -5,9 +5,9 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 
 import { useWorktreeRepositoryChoices } from "../state/use-worktree-repository-choices";
-import { readFolderCodebases } from "./codebase-folders";
+import { readFolderProjects } from "./project-folders";
 import { solus } from "./runtime";
-import { draftCodebase, resolveWorktreeRepositories } from "./session-repositories";
+import { draftProject, resolveWorktreeRepositories } from "./session-repositories";
 
 export function useDraftStart(store: ConversationStore) {
   const { controller } = store;
@@ -16,30 +16,30 @@ export function useDraftStart(store: ConversationStore) {
   const hostId = controller.hostId;
   const canChoose = meta.runOptions.canChooseStart;
   const projectDirectory = meta.run.projectDirectory;
-  const codebases = useListened(solus.codebases.changes, () =>
-    readFolderCodebases(hostId, projectDirectory),
+  const projects = useListened(solus.projects.changes, () =>
+    readFolderProjects(hostId, projectDirectory),
   );
-  const pickedId = meta.run.isCodebasePicked ? meta.run.codebaseId : null;
-  const isPickRemoved = useListened(solus.codebases.changes, () =>
-    pickedId !== null && (solus.codebases.isDeleted(pickedId) ||
-      (solus.codebases.codebaseOf(pickedId) !== undefined &&
-        !readFolderCodebases(hostId, projectDirectory).some((codebase) => codebase.id === pickedId))),
+  const pickedId = meta.run.isProjectPicked ? meta.run.projectId : null;
+  const isPickRemoved = useListened(solus.projects.changes, () =>
+    pickedId !== null && (solus.projects.isDeleted(pickedId) ||
+      (solus.projects.projectOf(pickedId) !== undefined &&
+        !readFolderProjects(hostId, projectDirectory).some((project) => project.id === pickedId))),
   );
-  const codebase = draftCodebase({
-    codebases,
-    isPicked: meta.run.isCodebasePicked,
-    codebaseId: meta.run.codebaseId,
+  const project = draftProject({
+    projects,
+    isPicked: meta.run.isProjectPicked,
+    solusProjectId: meta.run.projectId,
   });
-  const { automatic } = codebase;
+  const { automatic } = project;
   useEffect(() => {
-    if (canChoose) controller.followFolderCodebase(automatic, isPickRemoved);
+    if (canChoose) controller.followFolderProject(automatic, isPickRemoved);
   }, [automatic, canChoose, controller, isPickRemoved]);
   const choices = useWorktreeRepositoryChoices(
-    canChoose && codebase.codebaseId !== null
+    canChoose && project.solusProjectId !== null
       ? {
           environmentId: EnvironmentId.make(hostId),
           workspaceRoot: projectDirectory,
-          codebaseId: codebase.codebaseId,
+          solusProjectId: project.solusProjectId,
         }
       : null,
   );
@@ -47,5 +47,5 @@ export function useDraftStart(store: ConversationStore) {
     { repositories: choices.repositories, chosen: meta.run.worktreeRepositories },
     messages,
   );
-  return { meta, codebase, choices, selection };
+  return { meta, project, choices, selection };
 }

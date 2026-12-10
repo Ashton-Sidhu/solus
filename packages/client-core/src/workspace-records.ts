@@ -4,9 +4,10 @@ import type { Work, WorkListingMeta, SessionRecord, SessionRecordListFilter } fr
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { WorkspaceSessionSearchResult, WorkspaceWork } from '@solus/contracts/solus-api'
 import { SolusApiClient, WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 
-type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionTurnDiff' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
+type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionMove' | 'sessionTurnDiff' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
 type SessionSearchHitPart = Pick<WorkspaceSessionSearchResult['items'][number], 'snippet' | 'timestamp' | 'messageId' | 'rank' | 'reason' | 'target'>
 
 async function notFoundAsNull<T>(read: Promise<T>): Promise<T | null> {
@@ -94,7 +95,25 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
         throw error
       }
     },
-    sessionCloudList: async () => (await client.request('listMySessions')).items,
+    async sessionCloudList(sessionIds) {
+      const records: SessionRecord[] = []
+      if (sessionIds) {
+        for (let at = 0; at < sessionIds.length; at += WORKSPACE_SESSION_IDS_MAX) {
+          const ids = sessionIds.slice(at, at + WORKSPACE_SESSION_IDS_MAX).join(',')
+          const page = await client.request('listSessions', { query: { home: 'person', scope: 'all', sessionIds: ids, limit: WORKSPACE_SESSION_IDS_MAX } })
+          records.push(...page.items.map(sessionRecord))
+        }
+        return records
+      }
+      let cursor: string | undefined
+      do {
+        const page = await client.request('listSessions', { query: { home: 'person', order: 'activity', limit: 200, cursor } })
+        records.push(...page.items.map(sessionRecord))
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+      return records
+    },
+    sessionMove: async (sessionId) => sessionRecord(await client.request('moveSession', { id: sessionId, body: {} })),
     sessionTurnDiff: (sessionId, turnIndex) => client.request('sessionTurnDiff', { id: sessionId, params: { turnIndex: String(turnIndex) } }),
     sessionUpdate: (sessionId, change) => client.request('updateSession', { id: sessionId, body: change }),
     async sessionPullRequests(sessionId) {

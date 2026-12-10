@@ -24,21 +24,20 @@ export { getPlanStore } from './plans/plan.store.svelte'
 export { IssuesStore, isAgentRunningStatus } from './tasks/tasks.store.svelte'
 export { taskHostId, issueSourcesStore } from './tasks/task-sources.store.svelte'
 
-export { CHATS_GROUP_KEY, groupKeyFor, projectsStore } from './projects/projects.store.svelte'
+export { CHATS_GROUP_KEY, groupKeyFor, foldersStore } from './projects/folders.store.svelte'
 export { listenForProjectDirectory } from './projects/project-directory'
 export { getProjectConfigStore } from './projects/project-config.store.svelte'
 export { getPullRequestsContext } from './prs/pull-requests.context.svelte'
 export { getTextGenerationSettingsStore } from './projects/text-generation-settings.store.svelte'
-export { getOtelSettingsStore } from './projects/otel-settings.store.svelte'
 
-export { codebasesStore } from './codebases/codebases.store.svelte'
+export { projectsStore } from './projects/projects.store.svelte'
 export type {
-  CodebaseHost,
-  CodebaseHostMembers,
-  CodebaseHostPresence,
-  CodebaseHostStatus,
-  CodebaseRootMembers,
-} from './codebases/codebases.store.svelte'
+  ProjectHost,
+  ProjectHostFolders,
+  ProjectHostPresence,
+  ProjectHostStatus,
+  ProjectRootMembers,
+} from './projects/project-copies.svelte'
 
 export {
   normalizeProjectRoot,
