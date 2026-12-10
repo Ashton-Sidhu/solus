@@ -382,7 +382,8 @@
   },
   "patchedDependencies": {
     "@ff-labs/fff-node@0.11.0": "patches/@ff-labs%2Ffff-node@0.11.0.patch",
-    "app-builder-lib@26.15.3": "patches/app-builder-lib@26.15.3.patch"
+    "app-builder-lib@26.15.3": "patches/app-builder-lib@26.15.3.patch",
+    "@electron/notarize@2.5.0": "patches/@electron%2Fnotarize@2.5.0.patch"
   },
   "desktopName": "com.solus.app.desktop"
 }
