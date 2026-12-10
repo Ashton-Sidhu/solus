@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { solusIconSubset } from '../../scripts/vite-icon-collections'
+import { lucideImports } from '../../scripts/vite-lucide-imports'
 import { devServeRoots } from '../../scripts/vite-fs-allow'
 import { workspaceStartupChunk, workspaceStartupPreloads } from '../../scripts/vite-workspace-preloads'
 import { asyncEntryScript, bootSplash, nonBlockingStylesheets } from '../../scripts/vite-boot-splash'
@@ -32,7 +33,7 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
-  plugins: [solusIconSubset(), tailwindcss(), svelte(), workspaceStartupPreloads(['/apps/client/src/App.svelte']), bootSplash(), nonBlockingStylesheets(), asyncEntryScript()],
+  plugins: [solusIconSubset(), tailwindcss(), svelte(), lucideImports(), workspaceStartupPreloads(['/apps/client/src/App.svelte']), bootSplash(), nonBlockingStylesheets(), asyncEntryScript()],
   server: {
     host: '0.0.0.0',
     port: 5174,

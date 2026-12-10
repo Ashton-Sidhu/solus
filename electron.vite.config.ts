@@ -5,6 +5,7 @@ import { defineConfig, loadEnv, type UserConfig } from 'electron-vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { solusIconSubset } from './scripts/vite-icon-collections'
+import { lucideImports } from './scripts/vite-lucide-imports'
 import { devServeRoots } from './scripts/vite-fs-allow'
 import { workspaceStartupChunk, workspaceStartupPreloads } from './scripts/vite-workspace-preloads'
 import { bootSplash } from './scripts/vite-boot-splash'
@@ -137,6 +138,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       solusIconSubset(),
       svelte(),
+      lucideImports(),
       tailwindcss(),
       workspaceStartupPreloads(['/apps/desktop/src/renderer/App.svelte', '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte']),
       bootSplash()
