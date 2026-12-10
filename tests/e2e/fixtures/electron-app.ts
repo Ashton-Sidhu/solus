@@ -1,6 +1,6 @@
 import { test as base, _electron } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { join } from 'path'
+import { delimiter, join } from 'path'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 
@@ -23,6 +23,7 @@ export const test = base.extend<Fixtures>({
         ],
         env: {
           ...process.env,
+          PATH: [join(__dirname, 'bin'), process.env.PATH].join(delimiter),
           SOLUS_TEST_MODE: '1',
           SOLUS_SKIP_ONBOARDING: '1',
           SOLUS_DATA_DIR: join(userDataDir, 'solus-data'),

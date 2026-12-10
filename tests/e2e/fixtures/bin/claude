@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+  auth) echo '{"loggedIn":true}' ;;
+  --version) echo '2.0.0 (Claude Code)' ;;
+  *) exit 1 ;;
+esac
