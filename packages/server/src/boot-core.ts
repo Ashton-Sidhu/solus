@@ -83,14 +83,13 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   }).finally(() => sessionRuntime.continuations?.recover())
 
   let sessionIndexStarted = false
+  let shutdownPromise: Promise<void> | null = null
   const startSessionIndex = () => {
-    if (sessionIndexStarted) return
+    if (sessionIndexStarted || shutdownPromise) return
     sessionIndexStarted = true
     withHostScope(startSessionIndexer)
   }
   if (!opts.deferSessionIndex) startSessionIndex()
-
-  let shutdownPromise: Promise<void> | null = null
 
   return {
     booted,
