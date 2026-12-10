@@ -21,7 +21,7 @@ jobs:
     name: bundle (${{ matrix.bundle }})
     strategy:
       matrix:
-        bundle: [web, desktop]
+        bundle: [web, node, renderer]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -31,6 +31,7 @@ jobs:
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
+          SOLUS_DESKTOP_BUNDLE: ${{ matrix.bundle }}
         run: bun run build:${{ matrix.bundle == 'web' && 'client' || 'desktop' }}
       - name: Save the bundle
         uses: actions/upload-artifact@v4
@@ -98,7 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WAIT_FOR: bundle (web)|bundle (desktop)
+          WAIT_FOR: bundle (web)|bundle (node)|bundle (renderer)
         run: |
           while true; do
             state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
@@ -127,7 +128,8 @@ jobs:
             echo "::error::The $1 artifact is not available"
             return 1
           }
-          fetch_bundle bundle-desktop dist
+          fetch_bundle bundle-node dist
+          fetch_bundle bundle-renderer dist
           fetch_bundle bundle-web dist/client
       - name: Package and probe native runtime
         env:

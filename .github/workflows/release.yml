@@ -83,7 +83,7 @@ jobs:
     name: bundle (${{ matrix.bundle }})
     strategy:
       matrix:
-        bundle: [web, desktop, desktop-mac]
+        bundle: [web, node, renderer, node-mac, renderer-mac]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     environment: CD
@@ -96,11 +96,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Configure macOS analytics
-        if: matrix.bundle == 'desktop-mac' && github.ref_type == 'tag'
+        if: endsWith(matrix.bundle, '-mac') && github.ref_type == 'tag'
         run: echo "VITE_POSTHOG_KEY=${{ secrets.VITE_POSTHOG_KEY }}" > .env.production
       - name: Build
         env:
           NODE_OPTIONS: --max-old-space-size=12288 --max-semi-space-size=128
+          SOLUS_DESKTOP_BUNDLE: ${{ startsWith(matrix.bundle, 'node') && 'node' || 'renderer' }}
           SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
           SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
           SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
@@ -124,8 +125,8 @@ jobs:
     timeout-minutes: 60
     environment: CD
     env:
-      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop-mac)
-      DESKTOP_BUNDLE: bundle-desktop-mac
+      WAIT_FOR: prepare-release|bundle (web)|bundle (node-mac)|bundle (renderer-mac)
+      DESKTOP_BUNDLES: bundle-node-mac bundle-renderer-mac
       SUFFICIENT_STEP: Save the bundle
     steps:
       - name: Checkout
@@ -236,7 +237,7 @@ jobs:
             echo "::error::The $1 artifact is not available"
             return 1
           }
-          fetch_bundle "$DESKTOP_BUNDLE" dist
+          for bundle in $DESKTOP_BUNDLES; do fetch_bundle "$bundle" dist; done
           fetch_bundle bundle-web dist/client
 
       - name: Configure the macOS web bundle
@@ -359,8 +360,8 @@ jobs:
     timeout-minutes: 60
     environment: CD
     env:
-      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
-      DESKTOP_BUNDLE: bundle-desktop
+      WAIT_FOR: prepare-release|bundle (web)|bundle (node)|bundle (renderer)
+      DESKTOP_BUNDLES: bundle-node bundle-renderer
       SUFFICIENT_STEP: Save the bundle
     steps:
       - uses: actions/checkout@v4
@@ -463,8 +464,8 @@ jobs:
       contents: read
       id-token: write
     env:
-      WAIT_FOR: prepare-release|bundle (web)|bundle (desktop)
-      DESKTOP_BUNDLE: bundle-desktop
+      WAIT_FOR: prepare-release|bundle (web)|bundle (node)|bundle (renderer)
+      DESKTOP_BUNDLES: bundle-node bundle-renderer
       SUFFICIENT_STEP: Save the bundle
       SIGN_WINDOWS: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || inputs.sign_windows)) }}
       WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
