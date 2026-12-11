@@ -962,3 +962,24 @@ export function listProjectWorktrees(projectPath: string): WorktreeEntry[] {
     return []
   }
 }
+
+export async function listProjectWorktreesAsync(projectPath: string): Promise<WorktreeEntry[]> {
+  try {
+    const output = await runAsync('git', ['worktree', 'list', '--porcelain'], projectPath)
+    const candidates = parseWorktreeList(projectPath, output)
+      .filter((e): e is ListedWorktree & { branch: string } => !e.isBare && !!e.branch)
+    const entries = await Promise.all(candidates.map(async (e): Promise<WorktreeEntry | null> => {
+      try {
+        const info = await fsStat(e.path)
+        return { path: e.path, branch: e.branch, lastModified: info.mtimeMs }
+      } catch {
+        return null
+      }
+    }))
+    return entries
+      .filter((entry): entry is WorktreeEntry => entry !== null)
+      .sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0))
+  } catch {
+    return []
+  }
+}

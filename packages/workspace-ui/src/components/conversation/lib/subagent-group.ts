@@ -23,16 +23,6 @@ export interface SubagentRow {
   elapsedMs: number
 }
 
-export interface SubagentGroupSummary {
-  total: number
-  running: number
-  failed: number
-  done: number
-  elapsedMs: number
-  title: string
-  chip: string
-}
-
 export interface SubagentModelFallback {
   model: string
   effort: string
@@ -136,42 +126,4 @@ export function subagentModelMeta(message: Message, fallback: SubagentModelFallb
   const effortLabel = parsedEffort.success ? REASONING_EFFORT_LABELS[parsedEffort.data] : effort
 
   return [model, effortLabel].filter(Boolean)
-}
-
-export function subagentGroupSummary(
-  messages: Message[],
-  rows: SubagentRow[],
-  now: number,
-): SubagentGroupSummary {
-  let running = 0
-  let failed = 0
-  let startedAt = Infinity
-  let settledAt = -Infinity
-
-  for (const row of rows) {
-    if (row.state === 'running') running++
-    else if (row.state === 'failed') failed++
-  }
-  for (const message of messages) {
-    startedAt = Math.min(startedAt, message.timestamp)
-    settledAt = Math.max(settledAt, message.toolCompletedAt ?? message.timestamp)
-  }
-
-  const done = messages.length - running - failed
-  const chip =
-    running > 0
-      ? `${running} running`
-      : failed > 0
-        ? `${done} done · ${failed} failed`
-        : `${messages.length} done`
-
-  return {
-    total: messages.length,
-    running,
-    failed,
-    done,
-    elapsedMs: Math.max(0, (running > 0 ? now : settledAt) - startedAt),
-    title: `${messages.length} subagent${messages.length === 1 ? '' : 's'}`,
-    chip,
-  }
 }

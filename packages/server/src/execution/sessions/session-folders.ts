@@ -1,4 +1,4 @@
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { Project, ProjectMemberFolder, SessionAttachedFolder, SessionFolder, SessionFolderSource, TaskFolder } from '@solus/contracts/projects'
 import { projectFolders } from '@solus/client-core/project-folders'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
@@ -14,6 +14,7 @@ import { setSessionRecordFolders, storedSessionFolders } from '../../data/sessio
 import { getIndexedSession } from '../../db/session-indexer'
 import { folderStateOf, membersOf } from '../../files/project-members'
 import { findTaskFolderContaining } from '../../git/task-folder-store'
+import { sharedGitDirectoryOf } from '../../git/task-folders'
 import { readHostList } from '../../host/host-list'
 import { createLogger } from '../../logger'
 import { isInsideRoot, realPathOf } from '../../paths'
@@ -328,8 +329,9 @@ export class SessionFolders implements SessionFolderGate {
     const attached: SessionAttachedFolder = byName ? { path: folderPath, source, byName } : { path: folderPath, source }
     state.attached = [...state.attached.filter((entry) => resolve(entry.path) !== folderPath), attached]
     const reached = workingDirectory !== null && isInsideRoot(workingDirectory, realPath)
-    const entry: FolderEntry = { folder: attachedFolder(folderPath, folderState, source), realPath, reached }
-    this.setEntries(state, [...(state.entries ?? []).filter((each) => !isShownOnly(each)), entry])
+    const others = (state.entries ?? []).filter((each) => !isShownOnly(each))
+    const entry: FolderEntry = { folder: attachedFolder(folderPath, folderState, source, namesTaken(state.place, others)), realPath, reached }
+    this.setEntries(state, [...others, entry])
     await setSessionRecordFolders(sessionId, { attachedFolders: state.attached })
     log.info('session_folder_attached', { sessionId, path: folderPath, source, byName })
     return attached
@@ -425,6 +427,7 @@ export class SessionFolders implements SessionFolderGate {
     const automatic = await automaticAttachTarget(target.folder, this.temporaryPlaces)
     if ('refused' in automatic || await this.holderOf(state, automatic.folder, isObserved)) return
     if (isObserved && await folderStateOf(automatic.folder) !== 'git') return
+    if (isObserved && await holdsRepositoryOf(state.place, state.entries ?? [], automatic.folder)) return
     await this.attach(sessionId, automatic.folder, source, actor)
   }
 
@@ -565,15 +568,23 @@ export class SessionFolders implements SessionFolderGate {
       if (realPath === workingDirectory || realPath === repositoryRoot) continue
       if (!entries.has(realPath)) entries.set(realPath, { folder, realPath, reached: isReached(realPath) })
     }
-    for (const attached of state.attached) {
+    await this.addAttachedEntries(state, entries, workingDirectory)
+    this.setEntries(state, await outsideSolusData([...entries.values()]))
+  }
+
+  private async addAttachedEntries(state: SessionFoldersState, entries: Map<string, FolderEntry>, workingDirectory: string | null): Promise<void> {
+    const observedLast = [...state.attached].sort((a, b) => Number(a.source === 'observed') - Number(b.source === 'observed'))
+    for (const attached of observedLast) {
       const path = resolve(attached.path)
       const folderState = await folderStateOf(path)
       if (folderState === 'missing') continue
       const realPath = await realPathOf(path)
       if (realPath === workingDirectory || entries.has(realPath)) continue
-      entries.set(realPath, { folder: attachedFolder(path, folderState, attached.source), realPath, reached: isReached(realPath) })
+      const held = [...entries.values()]
+      if (attached.source === 'observed' && await holdsRepositoryOf(state.place, held, path)) continue
+      const reached = workingDirectory !== null && isInsideRoot(workingDirectory, realPath)
+      entries.set(realPath, { folder: attachedFolder(path, folderState, attached.source, namesTaken(state.place, held)), realPath, reached })
     }
-    this.setEntries(state, await outsideSolusData([...entries.values()]))
   }
 
   private setEntries(state: SessionFoldersState, entries: FolderEntry[]): void {
@@ -614,6 +625,22 @@ function folderOfMember(member: ProjectMemberFolder, state: SessionFolder['state
   return { path: worktreePath ?? repositoryPath, name: member.name, state, repositoryPath, source: 'codebase', granted: true }
 }
 
-function attachedFolder(path: string, state: SessionFolder['state'], source: SessionFolderSource): SessionFolder {
-  return { path, name: basename(path), state, repositoryPath: path, source, granted: source !== 'observed' }
+async function holdsRepositoryOf(place: SessionWorkingPlace | null, entries: readonly FolderEntry[], folder: string): Promise<boolean> {
+  const repository = await sharedGitDirectoryOf(folder)
+  if (!repository) return false
+  const held = entries.filter((entry) => entry.folder.state === 'git').map((entry) => entry.folder.path)
+  if (place) held.push(place.workingDirectory)
+  return (await Promise.all(held.map(sharedGitDirectoryOf))).includes(repository)
+}
+
+function namesTaken(place: SessionWorkingPlace | null, entries: readonly FolderEntry[]): Set<string> {
+  const names = new Set(entries.map((entry) => entry.folder.name))
+  if (place) names.add(basename(place.repositoryRoot ?? place.workingDirectory))
+  return names
+}
+
+function attachedFolder(path: string, state: SessionFolder['state'], source: SessionFolderSource, taken: ReadonlySet<string>): SessionFolder {
+  const name = basename(path)
+  const shownName = taken.has(name) ? `${name} (${basename(dirname(path))})` : name
+  return { path, name: shownName, state, repositoryPath: path, source, granted: source !== 'observed' }
 }

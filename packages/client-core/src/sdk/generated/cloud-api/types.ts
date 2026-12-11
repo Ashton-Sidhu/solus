@@ -789,7 +789,7 @@ export type PersonalSettings = {
    */
   fallbackModel?: WorkerModelSelection | null;
   /**
-   * @description The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.
+   * @description The model that writes session titles, worktree names, and the SQL of Insights questions, and commit and pull request text when sourceControlWriterModel is null.
    */
   textGenerationModel?: ModelSelection;
   /**
@@ -1337,7 +1337,7 @@ export type PolicyDocument = {
        */
       fallbackModel?: WorkerModelSelection | null;
       /**
-       * @description The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.
+       * @description The model that writes session titles, worktree names, and the SQL of Insights questions, and commit and pull request text when sourceControlWriterModel is null.
        */
       textGenerationModel?: ModelSelection;
       /**

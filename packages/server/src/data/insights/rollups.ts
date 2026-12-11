@@ -10,7 +10,7 @@ import {
   type MetricsTurnSummary,
   type MetricsTurnTrace,
 } from '@solus/contracts/observability-types'
-import { getMetricsDb } from './metrics-db'
+import { getReadOnlyMetricsDb } from './metrics-db'
 import { SPAN_KINDS } from './registries'
 import { isSpanTextName } from './span-table'
 import { visibleTrace, type InsightFilter } from './visibility'
@@ -28,7 +28,7 @@ import {
 const spanTextRowSchema = z.object({ span_id: z.string(), name: z.string(), text: z.string() })
 
 function traceTexts(trace: InsightFilter): Map<string, Array<{ name: string; text: string }>> {
-  const rows = spanTextRowSchema.array().parse(getMetricsDb().prepare(`
+  const rows = spanTextRowSchema.array().parse(getReadOnlyMetricsDb().prepare(`
     SELECT span_texts.span_id, span_texts.name, span_texts.text FROM span_texts
     WHERE span_texts.span_id IN (SELECT span_id FROM spans WHERE ${trace.sql})
   `).all(...trace.params))
@@ -252,7 +252,7 @@ export function gapSegments(root: MetricsSpan, children: MetricsSpan[]): Metrics
 
 export function turnTrace(traceId: string, visible: InsightFilter): MetricsTurnTrace {
   const trace = visibleTrace(traceId, visible)
-  const rows = spanRowSchema.array().parse(getMetricsDb().prepare(`
+  const rows = spanRowSchema.array().parse(getReadOnlyMetricsDb().prepare(`
     SELECT * FROM spans WHERE ${trace.sql} ORDER BY started_at, span_id
   `).all(...trace.params))
   const texts = traceTexts(trace)
@@ -261,7 +261,7 @@ export function turnTrace(traceId: string, visible: InsightFilter): MetricsTurnT
     span.attrs = withTexts(span.attrs, texts.get(row.span_id))
     return span
   })
-  const logEvents = logEventRowSchema.array().parse(getMetricsDb().prepare(`
+  const logEvents = logEventRowSchema.array().parse(getReadOnlyMetricsDb().prepare(`
     SELECT trace_id, span_id, occurred_at, level, name, tag, file, attrs
     FROM log_events WHERE ${trace.sql} ORDER BY occurred_at, event_id
   `).all(...trace.params)).map(toLogEvent)
@@ -291,7 +291,7 @@ function summaryPrompt(prompt: string | null): string | null {
 }
 
 export function sessionSummary(sessionId: string): MetricsSessionSummary {
-  const rows = promptSpanRowSchema.array().parse(getMetricsDb().prepare(`
+  const rows = promptSpanRowSchema.array().parse(getReadOnlyMetricsDb().prepare(`
     SELECT spans.*, prompt_text.text AS prompt FROM spans
     LEFT JOIN span_texts AS prompt_text ON prompt_text.span_id = spans.span_id AND prompt_text.name = 'prompt'
     WHERE kind = ? AND session_id = ?

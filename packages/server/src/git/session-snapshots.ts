@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
-import { copyFile, lstat, readlink, stat, utimes } from 'fs/promises'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
+import { copyFile, lstat, readdir, readFile, readlink, stat, unlink, utimes } from 'fs/promises'
 import { join, resolve } from 'path'
 import { createHash, randomUUID } from 'crypto'
+import { z } from 'zod'
 import { createLogger } from '../logger'
 import { isInsideRoot } from '../paths'
 import { gitOutputPath, runAsync } from './exec'
@@ -70,9 +71,166 @@ function tmpIndexPath(repoRoot: string): string {
   return join(solusDir(repoRoot), `tmp-index-${randomUUID()}`)
 }
 
+const STALE_TMP_INDEX_AGE_MS = 60 * 60 * 1000
+const SIDECAR_READ_BATCH_SIZE = 32
+
+interface RepoWorktreeIndex {
+  byWorkTree: Map<string, Set<string>>
+  workTreeOf: Map<string, string>
+  knownFiles: Set<string>
+  dirMtimeMs: number | null
+}
+
+interface RepoWorktreeIndexEntry {
+  index: RepoWorktreeIndex | null
+  loading: Promise<RepoWorktreeIndex> | null
+  pending: Map<string, string | undefined>
+}
+
+const worktreeIndexByRepo = new Map<string, RepoWorktreeIndexEntry>()
+const prunedTmpIndexesByRepo = new Set<string>()
+
+function indexSetWorkTree(index: RepoWorktreeIndex, sessionId: string, workTree: string | undefined): void {
+  index.knownFiles.add(`${sessionId}.json`)
+  const previous = index.workTreeOf.get(sessionId)
+  if (previous === workTree) return
+  if (previous) {
+    const prevSet = index.byWorkTree.get(previous)
+    if (prevSet) {
+      prevSet.delete(sessionId)
+      if (prevSet.size === 0) index.byWorkTree.delete(previous)
+    }
+    index.workTreeOf.delete(sessionId)
+  }
+  if (workTree) {
+    let set = index.byWorkTree.get(workTree)
+    if (!set) {
+      set = new Set<string>()
+      index.byWorkTree.set(workTree, set)
+    }
+    set.add(sessionId)
+    index.workTreeOf.set(sessionId, workTree)
+  }
+}
+
+function recordSidecarInIndex(repoRoot: string, sessionId: string, workTree: string | undefined): void {
+  const key = resolve(repoRoot)
+  const entry = worktreeIndexByRepo.get(key)
+  if (!entry) return
+  if (entry.index) {
+    indexSetWorkTree(entry.index, sessionId, workTree)
+    try {
+      entry.index.dirMtimeMs = statSync(join(solusDir(repoRoot), 'sessions')).mtimeMs
+    } catch {
+    }
+    return
+  }
+  if (entry.loading) entry.pending.set(sessionId, workTree)
+}
+
+const sidecarWorkTreeSchema = z.object({ workTree: z.string().optional() })
+
+async function readWorkTreeField(filePath: string): Promise<string | undefined> {
+  try {
+    const raw = await readFile(filePath, 'utf-8')
+    if (!raw.includes('"workTree"')) return undefined
+    const parsed = sidecarWorkTreeSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data.workTree : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function scanSidecarFiles(sessionsDir: string, names: string[], index: RepoWorktreeIndex): Promise<void> {
+  for (let i = 0; i < names.length; i += SIDECAR_READ_BATCH_SIZE) {
+    const batch = names.slice(i, i + SIDECAR_READ_BATCH_SIZE)
+    const results = await Promise.all(batch.map(async (name) => {
+      if (!name.endsWith('.json')) return null
+      const sessionId = name.slice(0, -'.json'.length)
+      const workTree = await readWorkTreeField(join(sessionsDir, name))
+      return { sessionId, workTree }
+    }))
+    for (const item of results) {
+      if (item) indexSetWorkTree(index, item.sessionId, item.workTree)
+    }
+  }
+}
+
+async function getWorktreeIndex(repoRoot: string): Promise<RepoWorktreeIndex> {
+  const key = resolve(repoRoot)
+  const sessionsDir = join(solusDir(repoRoot), 'sessions')
+  let entry = worktreeIndexByRepo.get(key)
+  if (!entry) {
+    entry = { index: null, loading: null, pending: new Map() }
+    worktreeIndexByRepo.set(key, entry)
+  }
+  if (entry.index) {
+    try {
+      const dirStat = await stat(sessionsDir)
+      if (entry.index.dirMtimeMs !== dirStat.mtimeMs) {
+        const names = await readdir(sessionsDir)
+        const unseen = names.filter((name) => name.endsWith('.json') && !entry.index!.knownFiles.has(name))
+        if (unseen.length > 0) await scanSidecarFiles(sessionsDir, unseen, entry.index)
+        entry.index.dirMtimeMs = dirStat.mtimeMs
+      }
+    } catch {
+    }
+    return entry.index
+  }
+  if (!entry.loading) {
+    const target = entry
+    target.loading = (async () => {
+      const built: RepoWorktreeIndex = {
+        byWorkTree: new Map(),
+        workTreeOf: new Map(),
+        knownFiles: new Set(),
+        dirMtimeMs: null,
+      }
+      try {
+        const [dirStat, names] = await Promise.all([stat(sessionsDir), readdir(sessionsDir)])
+        built.dirMtimeMs = dirStat.mtimeMs
+        await scanSidecarFiles(sessionsDir, names, built)
+      } catch {
+      }
+      for (const [sessionId, workTree] of target.pending) {
+        indexSetWorkTree(built, sessionId, workTree)
+      }
+      target.pending.clear()
+      target.index = built
+      target.loading = null
+      return built
+    })()
+  }
+  return entry.loading
+}
+
+function schedulePruneStaleTmpIndexes(repoRoot: string): void {
+  const key = resolve(repoRoot)
+  if (prunedTmpIndexesByRepo.has(key)) return
+  prunedTmpIndexesByRepo.add(key)
+  const dir = solusDir(repoRoot)
+  void (async () => {
+    try {
+      const cutoff = Date.now() - STALE_TMP_INDEX_AGE_MS
+      const names = await readdir(dir)
+      for (const name of names) {
+        if (!name.startsWith('tmp-index-')) continue
+        const full = join(dir, name)
+        try {
+          const info = await stat(full)
+          if (info.isFile() && info.mtimeMs < cutoff) await unlink(full)
+        } catch {
+        }
+      }
+    } catch {
+    }
+  })()
+}
+
 function ensureSolusDirs(repoRoot: string): void {
   const dir = join(solusDir(repoRoot), 'sessions')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  schedulePruneStaleTmpIndexes(repoRoot)
 }
 
 function readSidecar(repoRoot: string, sessionId: string): Sidecar | null {
@@ -82,6 +240,20 @@ function readSidecar(repoRoot: string, sessionId: string): Sidecar | null {
   } catch {
     return null
   }
+}
+
+async function readSidecarAsync(repoRoot: string, sessionId: string): Promise<Sidecar | null> {
+  try {
+    const raw = await readFile(sidecarPath(repoRoot, sessionId), 'utf-8')
+    return parseSidecarJson(raw)
+  } catch {
+    return null
+  }
+}
+
+function parseSidecarJson(raw: string): Sidecar {
+  // oxlint-disable-next-line anti-slop/require-safety-comment-for-type-assertion
+  return JSON.parse(raw) as Sidecar
 }
 
 export function getSessionBaseSha(repoRoot: string, sessionId: string): string | null {
@@ -101,7 +273,7 @@ export function getSessionSnapshotRange(
 }
 
 export async function getSessionPaths(repoRoot: string, sessionId: string): Promise<{ turnPaths: string[]; sessionChangedFiles: string[] } | null> {
-  const sidecar = readSidecar(repoRoot, sessionId)
+  const sidecar = await readSidecarAsync(repoRoot, sessionId)
   if (!sidecar) return null
   return { turnPaths: await turnPathsOf(repoRoot, sidecar), sessionChangedFiles: sidecar.sessionChangedFiles ?? [] }
 }
@@ -127,6 +299,7 @@ export function cleanTurnStartOf(repoRoot: string, sessionId: string): string | 
 function writeSidecar(repoRoot: string, sessionId: string, data: Sidecar): void {
   ensureSolusDirs(repoRoot)
   writeFileSync(sidecarPath(repoRoot, sessionId), JSON.stringify(data))
+  recordSidecarInIndex(repoRoot, sessionId, data.workTree)
 }
 
 export async function initSessionBase(repoRoot: string, sessionId: string, baseSha: string, workTree?: string): Promise<void> {
@@ -143,7 +316,7 @@ async function initSessionBaseQueued(repoRoot: string, sessionId: string, baseSh
   }
   await runAsync('git', ['update-ref', ref, baseSha], repoRoot)
   ensureSolusDirs(repoRoot)
-  if (!readSidecar(repoRoot, sessionId)) {
+  if (!await readSidecarAsync(repoRoot, sessionId)) {
     const latestTreeSha = await runAsync('git', ['rev-parse', `${baseSha}^{tree}`], repoRoot)
     const sidecar: Sidecar = { baseSha, turns: [], latestTreeSha, sessionChangedFiles: [] }
     if (workTree) sidecar.workTree = resolve(workTree)
@@ -198,7 +371,7 @@ export async function prepareTurnSnapshot(
   signal?: AbortSignal,
 ): Promise<boolean> {
   return inSnapshotQueue(repoRoot, async () => {
-    const sidecar = readSidecar(repoRoot, sessionId)
+    const sidecar = await readSidecarAsync(repoRoot, sessionId)
     if (!sidecar) return false
     const tree = await snapshotLiveTree(workTree, repoRoot)
     if (signal?.aborted) return false
@@ -223,7 +396,7 @@ export async function snapshotIndexTree(workTree: string, repoRoot: string): Pro
   } catch {
     return undefined
   } finally {
-    try { unlinkSync(indexPath) } catch {  }
+    void unlink(indexPath).catch(() => {})
   }
 }
 
@@ -277,7 +450,7 @@ async function writeEmptyTree(workTree: string, repoRoot: string): Promise<strin
     await runAsync('git', ['read-tree', '--empty'], workTree, { env })
     return await runAsync('git', ['write-tree'], workTree, { env })
   } finally {
-    try { unlinkSync(indexPath) } catch {  }
+    void unlink(indexPath).catch(() => {})
   }
 }
 
@@ -315,7 +488,7 @@ async function snapshotTurnQueued(
   opts: SnapshotOpts,
   lateStartTree: string | undefined,
 ): Promise<SnapshotTurnResult | null> {
-  const sidecar = readSidecar(repoRoot, sessionId)
+  const sidecar = await readSidecarAsync(repoRoot, sessionId)
   if (!sidecar) {
     log.warn('snapshot_skipped_no_base_ref', { sessionId })
     return null
@@ -494,7 +667,7 @@ async function ownLivePaths(
   sessionId: string,
   env: NodeJS.ProcessEnv,
 ): Promise<string[]> {
-  const sidecar = readSidecar(repoRoot, sessionId)
+  const sidecar = await readSidecarAsync(repoRoot, sessionId)
   const turnStart = cleanTurnStartOf(repoRoot, sessionId) ?? sidecar?.pendingTurnTreeSha
   const paths = new Set(sidecar ? await turnPathsOf(repoRoot, sidecar) : [])
   if (turnStart) {
@@ -520,12 +693,12 @@ export async function restorePaths(repoRoot: string, tree: string, from: string,
     }
     return await runAsync('git', ['write-tree'], repoRoot, { env })
   } finally {
-    try { unlinkSync(indexPath) } catch {  }
+    void unlink(indexPath).catch(() => {})
   }
 }
 
 async function resolveScope(repoRoot: string, sessionId: string, scope: DiffScope): Promise<{ from: string; to: string } | null> {
-  const sidecar = readSidecar(repoRoot, sessionId)
+  const sidecar = await readSidecarAsync(repoRoot, sessionId)
   if (!sidecar) return null
   if (scope.kind === 'session') {
     return {
@@ -610,27 +783,25 @@ async function writeTreeForPaths(
     await stagePaths(treeArgs, paths, repoRoot, indexEnv)
     return await runAsync('git', [...treeArgs, 'write-tree'], repoRoot, { env: indexEnv })
   } finally {
-    try { unlinkSync(indexPath) } catch {  }
+    void unlink(indexPath).catch(() => {})
   }
 }
 
 async function pathsOfSessionsSharing(workTree: string, repoRoot: string, sessionId: string): Promise<Set<string>> {
   const checkout = resolve(workTree)
   const others = new Set<string>()
-  let names: string[]
-  try {
-    names = readdirSync(join(solusDir(repoRoot), 'sessions'))
-  } catch {
-    return others
-  }
-  for (const name of names) {
-    if (!name.endsWith('.json') || name === `${sessionId}.json`) continue
-    const sidecar = readSidecar(repoRoot, name.slice(0, -'.json'.length))
+  const index = await getWorktreeIndex(repoRoot)
+  const sharing = index.byWorkTree.get(checkout)
+  if (!sharing || sharing.size === 0) return others
+  const peerIds = [...sharing].filter((id) => id !== sessionId)
+  if (peerIds.length === 0) return others
+  const peerSidecars = await Promise.all(peerIds.map((id) => readSidecarAsync(repoRoot, id)))
+  for (const sidecar of peerSidecars) {
     if (sidecar?.workTree !== checkout) continue
     for (const path of await turnPathsOf(repoRoot, sidecar)) others.add(path)
   }
   if (others.size === 0) return others
-  const own = readSidecar(repoRoot, sessionId)
+  const own = await readSidecarAsync(repoRoot, sessionId)
   if (own) for (const path of await turnPathsOf(repoRoot, own)) others.delete(path)
   return others
 }
@@ -717,7 +888,7 @@ async function withWorkingTreeIndex<T>(
     await runAsync('git', [...DISPOSABLE_ADD_CONFIG, '-c', 'core.splitIndex=false', 'add', '-N', '--', '.'], workTree, { env })
     return await fn(env, head)
   } finally {
-    try { unlinkSync(tmpIndex) } catch {  }
+    void unlink(tmpIndex).catch(() => {})
   }
 }
 
@@ -965,6 +1136,6 @@ export async function getDiffStats(
 }
 
 export async function listTurnSnapshots(repoRoot: string, sessionId: string): Promise<TurnSnapshot[]> {
-  const sidecar = readSidecar(repoRoot, sessionId)
+  const sidecar = await readSidecarAsync(repoRoot, sessionId)
   return sidecar?.turns ?? []
 }

@@ -5,6 +5,7 @@
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { sendRateLimitedNow } from "../../../lib/rate-limit-actions";
   import { canEditQueuedPrompt, queuedCaption, queuedEntryModel } from "../lib/queued-prompts";
+  import { Button } from "../../ui/button";
   import ProviderMark from "../../ui/ProviderMark.svelte";
   import QueueEntryEditor from './QueueEntryEditor.svelte';
   import { QueueEdit } from './lib/queue-edit.svelte';
@@ -57,7 +58,6 @@
     queuedCaption(prompts, { isRateLimited, resetsAt, rateLimitType, now }),
   );
   const lastPrompt = $derived(prompts.at(-1));
-  const captionModel = $derived(caption && lastPrompt?.queueId ? queuedEntryModel(lastPrompt) : null);
 
   $effect(() => {
     const open = edit;
@@ -121,11 +121,18 @@
 
 </script>
 
+{#snippet sendNow(send: () => void)}
+  <Button variant="ghost" size="xs" onclick={send} class="text-transcript-meta text-(--solus-text-secondary) hover:text-(--solus-text-primary) pointer-coarse:h-11"><ArrowUpIcon size={13} aria-hidden="true" />Send now</Button>
+{/snippet}
+
 {#if prompts.length > 0 || sess?.queueHeld}
   <div class="text-transcript-meta flex flex-col pt-[0.8125rem] pb-1.5">
     {#each prompts as prompt (`outbound-${prompt.clientPromptId}`)}
-      {@const model = queuedEntryModel(prompt)}
-      {#if edit && edit.source.queueId === prompt.queueId}
+      {@const model = prompt.queueId ? queuedEntryModel(prompt) : null}
+      {@const isEditing = !!edit && edit.source.queueId === prompt.queueId}
+      {@const entryCaption = prompt.clientPromptId === lastPrompt?.clientPromptId ? caption : null}
+      {@const hasActions = !!prompt.queueId && !isEditing}
+      {#if edit && isEditing}
         {#key edit}<QueueEntryEditor {tabId} {edit} onClose={() => edit = null} />{/key}
       {:else}
         <UserMessageBubble
@@ -141,60 +148,50 @@
           deliveryState={prompt.state}
           author={prompt.author}
           suggestedBy={prompt.suggestedBy}
-          actions={prompt.queueId ? queueActions : undefined}
         />
-        {#snippet queueActions()}
-          {#if !prompt.held && sess && isSteerableStatus(sess.status)}
-            <button type="button" onclick={() => change({ kind: 'steer', queueId: prompt.queueId!, revision: prompt.revision ?? 0 })} class="flex cursor-pointer items-center gap-1 text-transcript-meta text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11"><ArrowUpIcon size={13} aria-hidden="true" />Send now</button>
-            <span class="h-3 w-px shrink-0 bg-[color-mix(in_oklch,var(--foreground)_14%,transparent)]" aria-hidden="true"></span>
+      {/if}
+      {#if entryCaption || hasActions}
+        <div class="flex min-h-6 flex-wrap items-center justify-end gap-x-1.5 text-(--muted-foreground) {entryCaption ? '' : 'mb-2'}">
+          {#if model && !isEditing}
+            <ProviderMark mark={model.mark} size={11} />
+            <span class="truncate">{model.label}</span>
+            {#if entryCaption || prompt.held}<span class="opacity-45">·</span>{/if}
+          {:else if entryCaption?.detail}
+            <ClockIcon size={12} class="shrink-0 opacity-70" aria-hidden="true" />
           {/if}
-          {#if canEditQueuedPrompt(prompt)}<button type="button" onclick={() => beginEdit(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Edit queued message" title="Edit"><PencilIcon size={13} /></button>{/if}
-          <button type="button" onclick={() => handleRemove(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--destructive) focus-visible:text-(--destructive) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Remove queued message" title="Remove"><XIcon size={13} /></button>
-        {/snippet}
-        {#if prompt.queueId && (model || prompt.held) && !(caption && prompt.clientPromptId === lastPrompt?.clientPromptId)}
-          <div class="mt-1 flex items-center justify-end gap-1.5 text-(--solus-text-tertiary)">
-            {#if model}
-              <ProviderMark mark={model.mark} size={11} />
-              <span class="truncate">{model.label}</span>
+          {#if entryCaption}
+            <span class="font-medium">{entryCaption.label}</span>
+            {#if entryCaption.detail}
+              <span class="opacity-45">·</span>
+              <span>
+                {entryCaption.detail}{#if entryCaption.clock}{" "}<span class="text-(--foreground) tabular-nums">{entryCaption.clock}</span>{/if}
+              </span>
             {/if}
-            {#if prompt.held}{#if model}<span class="opacity-45">·</span>{/if}<span>Held</span>{/if}
-          </div>
-        {/if}
+          {:else if prompt.held}
+            <span>Held</span>
+          {/if}
+          {#if entryCaption?.canSendNow || hasActions}
+            <div class="-mr-1.5 flex items-center" role="group" aria-label="Queued prompt actions">
+              {#if entryCaption?.canSendNow}
+                {@render sendNow(handleSendNow)}
+              {:else if hasActions && !prompt.held && sess && isSteerableStatus(sess.status)}
+                {@render sendNow(() => change({ kind: 'steer', queueId: prompt.queueId!, revision: prompt.revision ?? 0 }))}
+              {/if}
+              {#if hasActions}
+                {#if canEditQueuedPrompt(prompt)}
+                  <Button variant="ghost" size="icon-xs" onclick={() => beginEdit(prompt)} aria-label="Edit queued message" title="Edit" class="text-(--solus-text-tertiary) hover:text-(--solus-text-primary) pointer-coarse:size-11"><PencilIcon size={13} /></Button>
+                {/if}
+                <Button variant="ghost" size="icon-xs" onclick={() => handleRemove(prompt)} aria-label="Remove queued message" title="Remove" class="text-(--solus-text-tertiary) hover:text-(--destructive) pointer-coarse:size-11"><XIcon size={13} /></Button>
+              {/if}
+            </div>
+          {/if}
+        </div>
       {/if}
       {#if prompt.error}<p role="alert" class="mt-1 text-right text-(--destructive)">{prompt.error}</p>{/if}
     {/each}
     {#if queueError}<p role="alert" class="mt-1 text-right text-(--destructive)">{queueError}</p>{/if}
     {#if sess?.queueHeld || prompts.some((prompt) => prompt.held)}
       <button type="button" onclick={() => change({ kind: 'resume' })} class="mt-1.5 cursor-pointer self-end font-medium text-(--foreground) underline decoration-[color-mix(in_oklch,var(--foreground)_28%,transparent)] underline-offset-[0.15625rem] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent-border-medium) pointer-coarse:min-h-11">Resume queue</button>
-    {/if}
-
-    {#if caption}
-      <div class="mt-1 flex items-center justify-end gap-1.5 text-(--muted-foreground)">
-        {#if captionModel}
-          <ProviderMark mark={captionModel.mark} size={11} />
-          <span class="truncate">{captionModel.label}</span>
-          <span class="opacity-45">·</span>
-        {:else if caption.detail}
-          <ClockIcon size={12} class="shrink-0 opacity-70" aria-hidden="true" />
-        {/if}
-        <span class="font-medium">{caption.label}</span>
-        {#if caption.detail}
-          <span class="opacity-45">·</span>
-          <span>
-            {caption.detail}{#if caption.clock}{" "}<span class="text-(--foreground) tabular-nums">{caption.clock}</span>{/if}
-          </span>
-        {/if}
-        {#if caption.canSendNow}
-          <span class="mx-0.5 h-3 w-px shrink-0 bg-[color-mix(in_oklch,var(--foreground)_14%,transparent)]" aria-hidden="true"></span>
-          <button
-            type="button"
-            onclick={handleSendNow}
-            class="cursor-pointer text-(--foreground) underline decoration-[color-mix(in_oklch,var(--foreground)_28%,transparent)] underline-offset-[0.15625rem] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent-border-medium)"
-          >
-            Send now
-          </button>
-        {/if}
-      </div>
     {/if}
   </div>
 {/if}

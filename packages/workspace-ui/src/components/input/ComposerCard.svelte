@@ -22,7 +22,7 @@
       ? "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_8px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)]"
       : focused
         ? "shadow-[shadow:0_0_0_0.0625rem_color-mix(in_oklch,var(--solus-accent)_34%,transparent),0_0_0_0.25rem_color-mix(in_oklch,var(--solus-accent)_9%,transparent)]"
-        : "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_12px_28px_-18px_rgb(0_0_0/40%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
+        : "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_6px_14px_-10px_rgb(0_0_0/25%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
     "[[data-composer-stash-drawer]+&]:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
   )}
   onfocusin={() => (focused = true)}

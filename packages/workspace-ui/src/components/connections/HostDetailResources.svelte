@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatResourceBytes, telemetryCpuShares, telemetrySummaryText, telemetryUnavailableText } from "@solus/client-core/host-resource-watch";
   import { hostResourcesStore } from "../../contexts/hosts/host-resources.store.svelte";
+  import HostDetailDiagnostics from "./HostDetailDiagnostics.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import { Sparkline } from "../ui/sparkline";
@@ -13,7 +14,8 @@
 
   $effect(() => hostResourcesStore.retain(serverId));
 
-  const telemetry = $derived(hostResourcesStore.viewFor(serverId).telemetry);
+  const view = $derived(hostResourcesStore.viewFor(serverId));
+  const telemetry = $derived(view.telemetry);
   const cpuShares = $derived(telemetry.state === "live" ? telemetryCpuShares(telemetry.history) : []);
 </script>
 
@@ -55,3 +57,9 @@
     </SettingsRow>
   {/if}
 </SettingsSection>
+
+{#if view.diagnostics}
+  {#key serverId}
+    <HostDetailDiagnostics {serverId} diagnostics={view.diagnostics} />
+  {/key}
+{/if}

@@ -144,12 +144,15 @@ export class DeviceSettingsStore {
     this.save()
   }
 
-  setLayout<K extends DeviceLayoutKey>(key: K, value: DeviceLayout[K]): void {
+  setLayout<K extends DeviceLayoutKey>(key: K, value: DeviceLayout[K]): boolean {
     this.layout[key] = value
     if (key === 'zoomFactor') this.layout.zoomFactor = clampZoomFactor(this.layout.zoomFactor)
     try {
       this.storage.setItem(DEVICE_LAYOUT_KEY, JSON.stringify($state.snapshot(this.layout)))
-    } catch {}
+      return true
+    } catch {
+      return false
+    }
   }
 
   private save(): void {

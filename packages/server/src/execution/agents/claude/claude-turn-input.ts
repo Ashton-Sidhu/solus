@@ -5,10 +5,15 @@ export class TurnInputChannel {
   private waiting: ((result: IteratorResult<SDKUserMessage>) => void) | null = null
   private isClosed = false
   private isSealed = false
+  private readyGate: Promise<void> | null = null
 
   /** @param previewText the opening message's text, for the git turn snapshot. */
   constructor(opening: SDKUserMessage, readonly previewText: string) {
     this.buffered.push(opening)
+  }
+
+  waitBeforeFirst(gate: Promise<void>): void {
+    this.readyGate = gate.catch(() => {})
   }
 
   get closed(): boolean {
@@ -46,10 +51,15 @@ export class TurnInputChannel {
   get stream(): AsyncIterable<SDKUserMessage> {
     return {
       [Symbol.asyncIterator]: () => ({
-        next: (): Promise<IteratorResult<SDKUserMessage>> => {
+        next: async (): Promise<IteratorResult<SDKUserMessage>> => {
+          if (this.readyGate) {
+            const gate = this.readyGate
+            this.readyGate = null
+            await gate
+          }
           const buffered = this.buffered.shift()
-          if (buffered) return Promise.resolve({ value: buffered, done: false })
-          if (this.isClosed) return Promise.resolve({ value: undefined, done: true })
+          if (buffered) return { value: buffered, done: false }
+          if (this.isClosed) return { value: undefined, done: true }
           return new Promise((resolve) => { this.waiting = resolve })
         },
       }),

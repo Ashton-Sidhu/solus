@@ -128,7 +128,7 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
       for (const item of items) hostUpdatesStore.markNoticeShown(item)
       const text = updateNoticeText(items.map((item) => ({ target: item.target, version: item.version, host: hostLabel(item.serverId) })))
       toasts.show({
-        id: UPDATES_TOAST_ID, message: text.message, description: text.description,
+        id: UPDATES_TOAST_ID, message: text.message, rows: text.rows,
         duration: 15_000, closeButton: true,
         onDismiss: () => { shownKey = null },
         actions: [

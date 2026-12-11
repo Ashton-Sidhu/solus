@@ -59,8 +59,11 @@ export async function startRun(
   const runStartedAt = Date.now()
   const promptSource = request.options.promptSource ?? 'typed'
   const requestedModel = request.input.model || undefined
-  const organizationId = await rt.turnOrganization(request.sessionId)
-  rt.restarts.saveRestartRun(request, await sessionIsOrganizationWork(request.sessionId))
+  const [organizationId, isOrganizationWork] = await Promise.all([
+    rt.turnOrganization(request.sessionId),
+    sessionIsOrganizationWork(request.sessionId),
+  ])
+  rt.restarts.saveRestartRun(request, isOrganizationWork)
   const account = insightsAccountOf(request.actor)
   let actor: { userId: string; email?: string } | undefined
   if (account) {
@@ -108,16 +111,19 @@ async function finishRunSetup(
   const startedExchanges = rt.runExchanges(request)
   const parkedBeforeStart = rt.activeSessions.get(request.sessionId)?.status === 'rate_limited'
   if (startedExchanges && !parkedBeforeStart) rt.orchestration?.received.runStarted(startedExchanges)
-  const turnTask = await rt.sessionEmitter.runDispatch(
-    request.sessionId,
-    'task_dimension',
-    { taskId: run.options.issueId ?? '', fn: 'taskOfTurn', file: 'run-task-context.ts' },
-    async (annotate) => {
-      const task = await taskOfTurn(run.actor ?? HOST_ACTOR, run)
-      annotate({ taskId: task?.id ?? '', title: task?.title ?? '' })
-      return task
-    },
-  )
+  const [turnTask, organizationId] = await Promise.all([
+    rt.sessionEmitter.runDispatch(
+      request.sessionId,
+      'task_dimension',
+      { taskId: run.options.issueId ?? '', fn: 'taskOfTurn', file: 'run-task-context.ts' },
+      async (annotate) => {
+        const task = await taskOfTurn(run.actor ?? HOST_ACTOR, run)
+        annotate({ taskId: task?.id ?? '', title: task?.title ?? '' })
+        return task
+      },
+    ),
+    rt.turnOrganization(request.sessionId),
+  ])
   rt.sessionEmitter.completeSetup(request.sessionId, {
     provider: run.input.provider,
     model: run.input.model,
@@ -132,7 +138,7 @@ async function finishRunSetup(
     taskTitle: turnTask?.title,
     branch: run.input.gitContext?.branch ?? undefined,
     isResume: !!run.input.agentSessionId,
-    organizationId: await rt.turnOrganization(request.sessionId),
+    organizationId,
   })
   if (request.servedEnqueuedAt !== undefined) {
     rt.sessionEmitter.recordQueueWait(request.sessionId, request.servedEnqueuedAt, runStartedAt)

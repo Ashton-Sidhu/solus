@@ -49,6 +49,21 @@ const messageRenderer: RendererObject = {
   },
 }
 
+export function splitSettledThought(text: string) {
+  let fence = false
+  let boundary = 0
+  let start = 0
+  for (;;) {
+    const end = text.indexOf('\n', start)
+    if (end < 0) break
+    const line = text.slice(start, end)
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) fence = !fence
+    else if (!fence && /^[ \t\r]*$/.test(line) && start > 0) boundary = end + 1
+    start = end + 1
+  }
+  return { settled: text.slice(0, boundary), tail: text.slice(boundary) }
+}
+
 export function settledMarkdownBlocks(source: string, extensions: MarkedExtension[]): SettledBlock[] | null {
   if (source.length > ENTRY_MAX_CHARS) return lexSettledBlocks(source, extensions)
   const key = cacheKey(source, extensions)

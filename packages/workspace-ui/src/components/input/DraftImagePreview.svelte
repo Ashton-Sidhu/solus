@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { ArrowUpRight, Eraser, Pencil, Type, Undo2 } from "@lucide/svelte";
   import MediaViewerBar from "../media/MediaViewerBar.svelte";
+  import { ignoreOpeningClicks } from "../media/lib/opening-click";
   import { Button } from "../ui/button";
   import { Toggle } from "../ui/toggle";
   import { DraftImageDrawing, LABEL_SIZE, labelBox, labelInputPlacement, drawingCanvasSize, type DrawingTool } from "./lib/draft-image-drawing";
@@ -180,6 +181,7 @@
 
 <dialog
   bind:this={dialog}
+  {@attach ignoreOpeningClicks}
   {@attach (element) => {
     element.showModal();
     return () => element.close();

@@ -7,6 +7,7 @@
   import { HostMediaUrl } from "../../lib/host-media-url.svelte";
   import MediaViewerBar from "../media/MediaViewerBar.svelte";
   import { mediaDragSource, mediaRequest } from "../media/lib/media-request";
+  import { ignoreOpeningClicks } from "../media/lib/opening-click";
   import { HostVideoPlayer, VideoPlayer } from "../ui/video-player";
   import PreviewImageAttachButton from "./PreviewImageAttachButton.svelte";
   import ImageFilePreview from "./ImageFilePreview.svelte";
@@ -84,6 +85,7 @@
 
 <dialog
   bind:this={dialog}
+  {@attach ignoreOpeningClicks}
   aria-label={label}
   class="no-drag @container m-0 size-full max-h-none max-w-none flex-col overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   {onclose}

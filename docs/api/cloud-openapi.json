@@ -9544,7 +9544,7 @@
             "description": "The provider, model, and reasoning for a session that solus_session_start starts with neither a provider nor a model while the provider of its default model is out of usage. Null: no fallback."
           },
           "textGenerationModel": {
-            "description": "The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.",
+            "description": "The model that writes session titles, worktree names, and the SQL of Insights questions, and commit and pull request text when sourceControlWriterModel is null.",
             "$ref": "#/components/schemas/ModelSelection"
           },
           "sourceControlWriterModel": {
@@ -9895,7 +9895,7 @@
                     "description": "The provider, model, and reasoning for a session that solus_session_start starts with neither a provider nor a model while the provider of its default model is out of usage. Null: no fallback."
                   },
                   "textGenerationModel": {
-                    "description": "The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.",
+                    "description": "The model that writes session titles, worktree names, and the SQL of Insights questions, and commit and pull request text when sourceControlWriterModel is null.",
                     "$ref": "#/components/schemas/ModelSelection"
                   },
                   "sourceControlWriterModel": {

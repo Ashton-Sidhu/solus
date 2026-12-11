@@ -2,6 +2,7 @@ import type { RunningServer, StopRunningServerResult } from '@solus/contracts/ru
 import { ServerDiscovery } from './discovery'
 
 const REFRESH_MS = 3000
+const IDLE_REFRESH_MS = 10_000
 const MIN_VISIBLE_AGE_MS = 15_000
 
 export type RunningServerScan = { at: number; servers: RunningServer[]; listeningPorts: ReadonlySet<number> } | { at: number; error: string }
@@ -22,6 +23,7 @@ export class RunningServerRegistry {
   private inFlight: Promise<RunningServer[]> | null = null
   private timer: (() => void) | null = null
   private scannedAt = -Infinity
+  private unchangedScans = 0
   private generation = 0
   private readonly scanObservers = new Set<(scan: RunningServerScan) => void>()
 
@@ -45,6 +47,7 @@ export class RunningServerRegistry {
   async watch(clientId: string, paths: string[] = []): Promise<RunningServer[]> {
     const changed = JSON.stringify(this.subscribers.get(clientId)?.paths ?? []) !== JSON.stringify(paths)
     this.subscribers.set(clientId, { paths })
+    if (changed) this.unchangedScans = 0
     if (changed && this.inFlight) await this.inFlight
     try {
       await this.list(changed)
@@ -68,7 +71,10 @@ export class RunningServerRegistry {
     const signature = JSON.stringify(this.watchedServers)
     if (signature !== this.watchedSignature) {
       this.watchedSignature = signature
+      this.unchangedScans = 0
       this.deps.publish([...this.subscribers.keys()], this.watchedServers, null)
+    } else {
+      this.unchangedScans += 1
     }
   }
 
@@ -118,10 +124,11 @@ export class RunningServerRegistry {
 
   private schedule(): void {
     if (this.timer || !this.subscribers.size) return
+    const delayMs = this.unchangedScans >= 2 ? IDLE_REFRESH_MS : REFRESH_MS
     this.timer = this.deps.schedule(async () => {
       this.timer = null
       await this.tick()
-    }, REFRESH_MS)
+    }, delayMs)
   }
 
   private async tick(): Promise<void> {

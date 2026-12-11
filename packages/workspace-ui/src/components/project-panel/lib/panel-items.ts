@@ -1,5 +1,5 @@
 import { DEFAULT_PERSONAL_SETTINGS } from "@solus/contracts/settings"
-
+import { QUOTA_PROVIDER_IDS } from "./usage-meters"
 
 export const PROJECT_PANEL_SECTIONS = [
   {
@@ -81,9 +81,50 @@ export function isDefaultPanelHiddenItems(hidden: readonly string[]): boolean {
   return defaults.every((id) => hidden.includes(id))
 }
 
-export function withPanelItemShown(hidden: readonly string[], id: ProjectPanelItemId, shown: boolean): string[] {
+function childItemIds(id: string): string[] {
+  if (id === "environment.usage") return QUOTA_PROVIDER_IDS.map(usageProviderItemId)
+  return PROJECT_PANEL_SECTIONS.find((section) => section.id === id)?.rows.map((row) => row.id) ?? []
+}
+
+function parentItemIds(id: string): string[] {
+  const parts = id.split(".")
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("."))
+}
+
+function withoutItem(hidden: readonly string[], id: string): string[] {
+  return hidden.filter((hiddenId) => hiddenId !== id && !hiddenId.startsWith(`${id}.`))
+}
+
+export function isPanelRowVisible(hidden: readonly string[], id: ProjectPanelItemId): boolean {
+  return ![id, ...parentItemIds(id)].some((itemId) => hidden.includes(itemId))
+}
+
+export function withPanelRowShown(hidden: readonly string[], id: ProjectPanelItemId, shown: boolean): string[] {
+  const parents = parentItemIds(id)
+  if (shown) {
+    const next = new Set(hidden)
+    for (const parent of parents) {
+      if (next.delete(parent)) for (const child of childItemIds(parent)) next.add(child)
+    }
+    return withoutItem([...next], id)
+  }
+  let next = [...withoutItem(hidden, id), id]
+  for (const parent of parents.reverse()) {
+    if (!childItemIds(parent).every((child) => next.includes(child))) break
+    next = [...withoutItem(next, parent), parent]
+  }
+  return next
+}
+
+export function withPanelSectionShown(
+  hidden: readonly string[],
+  id: PanelSectionId,
+  rowIds: readonly ProjectPanelItemId[],
+  shown: boolean,
+): string[] {
   const others = hidden.filter((hiddenId) => hiddenId !== id)
-  return shown ? others : [...others, id]
+  if (!shown) return [...others, id]
+  return rowIds.some((rowId) => isPanelRowVisible(others, rowId)) ? others : withoutItem(hidden, id)
 }
 
 const GIT_ACTION_ROW_IDS = new Map<string, PanelRowId>([
@@ -112,11 +153,6 @@ export function hasGitRowsBesideRepositories(hidden: readonly string[]): boolean
 
 export function allPanelItemsHidden(hidden: readonly string[], showDesktopSections: boolean): boolean {
   return projectPanelSections(showDesktopSections).every((section) => !isSectionShown(hidden, section.id))
-}
-
-export function shownRowCount(hidden: readonly string[], section: PanelSection): number {
-  const rows: readonly { id: string }[] = section.rows
-  return rows.filter((row) => !hidden.includes(row.id)).length
 }
 
 export type PanelMenuAnchor = HTMLElement | { getBoundingClientRect: () => DOMRect }

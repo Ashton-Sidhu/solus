@@ -1,11 +1,10 @@
-import { execFileSync, type ChildProcess } from 'node:child_process'
+import { execFile, execFileSync, type ChildProcess } from 'node:child_process'
 import { createLogger } from '../logger'
 
 const log = createLogger('ProcessTree', 'process-tree.ts')
 const STOP_GRACE_MS = 3_000
 
-export function descendantGroups(rootPid: number): Set<number> {
-  const table = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
+function parseDescendantGroups(table: string, rootPid: number): Set<number> {
   const groupOf = new Map<number, number>()
   const childrenOf = new Map<number, number[]>()
   for (const line of table.split('\n')) {
@@ -29,6 +28,11 @@ export function descendantGroups(rootPid: number): Set<number> {
   return groups
 }
 
+export function descendantGroups(rootPid: number): Set<number> {
+  const table = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
+  return parseDescendantGroups(table, rootPid)
+}
+
 function signalGroups(groups: Set<number>, signal: NodeJS.Signals): void {
   for (const group of groups) {
     try { process.kill(-group, signal) } catch {}
@@ -38,15 +42,25 @@ function signalGroups(groups: Set<number>, signal: NodeJS.Signals): void {
 export function endTreeAfterExit(child: ChildProcess, graceMs = STOP_GRACE_MS): void {
   const pid = child.pid
   if (process.platform === 'win32' || pid === undefined || child.exitCode !== null || child.signalCode !== null) return
-  let groups: Set<number>
-  try {
-    groups = descendantGroups(pid)
-  } catch (error) {
-    log.warn('process_tree_read_failed', { pid, error: error instanceof Error ? error.message : String(error) })
-    return
+  let groups: Set<number> | null = null
+  let exited = false
+  const terminate = () => {
+    if (!groups || !exited) return
+    const targets = groups
+    groups = null
+    signalGroups(targets, 'SIGTERM')
+    setTimeout(() => signalGroups(targets, 'SIGKILL'), graceMs).unref()
   }
   child.once('exit', () => {
-    signalGroups(groups, 'SIGTERM')
-    setTimeout(() => signalGroups(groups, 'SIGKILL'), graceMs).unref()
+    exited = true
+    terminate()
+  })
+  execFile('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' }, (error, stdout) => {
+    if (error) {
+      log.warn('process_tree_read_failed', { pid, error: error.message })
+      return
+    }
+    groups = parseDescendantGroups(stdout, pid)
+    terminate()
   })
 }

@@ -729,6 +729,8 @@ export const RPC_INVOKE_METHODS = [
   'runningServerStop',
   'hostTelemetrySubscribe',
   'hostTelemetryUnsubscribe',
+  'hostDiagnostics',
+  'hostCpuProfile',
 
   'browserRuntimeStatus',
   'browserRuntimeInstall',
@@ -805,6 +807,7 @@ export const RPC_INVOKE_METHODS = [
   'metricsTurnListingSummary',
   'metricsValidateSql',
   'metricsCompileNl',
+  'metricsStopRun',
   'metricsSchema',
   'metricsDistinctValues',
   'metricsListSavedQueries',

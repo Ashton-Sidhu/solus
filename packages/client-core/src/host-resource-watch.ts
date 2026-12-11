@@ -1,4 +1,4 @@
-import { MAX_TELEMETRY_HISTORY_POINTS, type HostDiskSpace, type HostTelemetry, type HostTelemetryEvent, type HostTelemetryPoint, type HostTelemetrySample, type HostTelemetryUnavailableReason } from '@solus/contracts/host-resources'
+import { MAX_TELEMETRY_HISTORY_POINTS, type HostCpuHotspot, type HostDiagnostics, type HostDiskSpace, type HostTelemetry, type HostTelemetryEvent, type HostTelemetryPoint, type HostTelemetrySample, type HostTelemetryUnavailableReason } from '@solus/contracts/host-resources'
 import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 
@@ -12,12 +12,13 @@ export type HostTelemetryView =
 
 export interface HostResourceView {
   telemetry: HostTelemetryView
+  diagnostics: HostDiagnostics | null
 }
 
-export const EMPTY_HOST_RESOURCE_VIEW: HostResourceView = { telemetry: { state: 'loading' } }
+export const EMPTY_HOST_RESOURCE_VIEW: HostResourceView = { telemetry: { state: 'loading' }, diagnostics: null }
 
 export interface HostResourceWatchOptions {
-  api: Pick<HostApi, 'hostTelemetrySubscribe' | 'hostTelemetryUnsubscribe'>
+  api: Pick<HostApi, 'hostTelemetrySubscribe' | 'hostTelemetryUnsubscribe' | 'hostDiagnostics'>
   events: HostEventSubscriber
   mayReadProcesses: () => boolean
   onChange: (view: HostResourceView) => void
@@ -34,8 +35,8 @@ export class HostResourceWatch {
   start(): void {
     if (this.timer) return
     this.stopEvents = this.options.events.subscribe('host.telemetry', (event) => this.receive(event))
-    this.timer = setInterval(() => void this.refreshTelemetry(), REFRESH_MS)
-    void this.refreshTelemetry()
+    this.timer = setInterval(() => this.refresh(), REFRESH_MS)
+    this.refresh()
   }
 
   stop(): void {
@@ -57,9 +58,20 @@ export class HostResourceWatch {
     this.options.onChange(this.view)
   }
 
+  private refresh(): void {
+    void this.refreshTelemetry()
+    void this.refreshDiagnostics()
+  }
+
+  private async refreshDiagnostics(): Promise<void> {
+    if (!this.options.mayReadProcesses()) return
+    const diagnostics = await this.options.api.hostDiagnostics().catch(() => null)
+    if (this.running) this.update({ diagnostics })
+  }
+
   private async refreshTelemetry(): Promise<void> {
     if (!this.options.mayReadProcesses()) {
-      this.update({ telemetry: { state: 'hidden' } })
+      this.update({ telemetry: { state: 'hidden' }, diagnostics: null })
       return
     }
     try {
@@ -123,6 +135,16 @@ export function telemetryUnavailableText(reason: HostTelemetryUnavailableReason)
   return reason === 'missing'
     ? 'This host has no resource monitor. Machine load shows above.'
     : 'The resource monitor stopped. Solus tries again while this page is open.'
+}
+
+export function diagnosticsSummaryText(diagnostics: HostDiagnostics): string {
+  const heap = `${formatResourceBytes(diagnostics.heapUsedBytes)} of ${formatResourceBytes(diagnostics.heapLimitBytes)} heap`
+  return `Main thread ${diagnostics.mainThreadPercent}% busy · ${heap} · ${diagnostics.gcPercent}% of time in garbage collection`
+}
+
+export function hotspotText(hotspot: HostCpuHotspot): string {
+  const call = hotspot.inside ? `${hotspot.name} → ${hotspot.inside}` : hotspot.name
+  return hotspot.place ? `${call} (${hotspot.place})` : call
 }
 
 export function telemetryCpuPeak(history: readonly HostTelemetryPoint[]): number {

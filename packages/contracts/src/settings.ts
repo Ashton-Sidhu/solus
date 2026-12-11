@@ -230,7 +230,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   delegationInstructions: z.string().max(MAX_INSTRUCTIONS).describe('Additional instructions for an agent when it delegates work.'),
   workerModel: workerModelSelectionSchema.nullable().describe('The default provider, model, and reasoning for child sessions. Applies when the caller specifies neither a provider nor a model.'),
   fallbackModel: workerModelSelectionSchema.nullable().describe('The provider, model, and reasoning for a session that solus_session_start starts with neither a provider nor a model while the provider of its default model is out of usage. Null: no fallback.'),
-  textGenerationModel: modelSelectionSchema.describe('The model that writes session titles and worktree names, and commit and pull request text when sourceControlWriterModel is null.'),
+  textGenerationModel: modelSelectionSchema.describe('The model that writes session titles, worktree names, and the SQL of Insights questions, and commit and pull request text when sourceControlWriterModel is null.'),
   sourceControlWriterModel: modelSelectionSchema.nullable().describe('The model that writes commit messages and pull request text. Null uses textGenerationModel.'),
   sourceControlWriting: z.object({
     mode: z.enum(['repo_conventions', 'conventional_commits', 'custom']),

@@ -5,7 +5,7 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
 import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
 import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
-import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
+import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktreesAsync, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
@@ -165,7 +165,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const dir = ctx.session.workingDirectory
     if (!dir || dir === '~') return []
     assertPathInScope('worktreeListProject', handlerCtx.principal, dir)
-    return listProjectWorktrees(dir)
+    return listProjectWorktreesAsync(dir)
   })
 
   const managedWorktreeHost = (handlerCtx: HandlerCtx): ManagedWorktreeHost => ({
@@ -446,7 +446,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     }
     const [state, worktrees, branches] = await Promise.all([
       computeGitState(cwd, options),
-      Promise.resolve().then(() => listProjectWorktrees(cwd)),
+      listProjectWorktreesAsync(cwd),
       listBranchRefs(cwd),
     ])
     return state ? { ...state, refs: { worktrees, branches } } : null

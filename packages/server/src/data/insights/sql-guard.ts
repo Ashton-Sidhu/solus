@@ -1,6 +1,7 @@
-import type { MetricsQueryResult, MetricsResultColumn, MetricsSqlValidation, MetricsValue } from '@solus/contracts/observability-types'
+import type { MetricsQueryResult, MetricsResultColumn, MetricsSqlValidation } from '@solus/contracts/observability-types'
 import { declaredColumnType, registeredViewNames } from './field-registry'
 import { getReadOnlyMetricsDb } from './metrics-db'
+import { readMetrics, type MetricsRows } from './metrics-reader'
 
 
 
@@ -121,46 +122,36 @@ function statementColumns(statement: PreparedColumns): string[] {
   return declared ?? statement.columnNames ?? []
 }
 
-type SqliteCell = string | number | bigint | boolean | Uint8Array | null
-type SqliteRow = Record<string, SqliteCell>
-
-function cellValue(value: SqliteCell): MetricsValue {
-  if (value === null || value === true || value === false) return value
-  const tag = Object.prototype.toString.call(value)
-  if (tag !== '[object String]' && tag !== '[object Number]') return String(value)
-  return value as MetricsValue
-}
-
-function toResult(names: string[], rows: SqliteRow[], sourceView: string | undefined): MetricsQueryResult {
+function toResult({ columns: names, rows }: MetricsRows, sourceView: string | undefined): MetricsQueryResult {
   const columns: MetricsResultColumn[] = names.map((name) => {
     const type = declaredColumnType(sourceView, name)
     return type === undefined ? { name } : { name, type }
   })
   const result: MetricsQueryResult = {
     columns,
-    rows: rows.map((row) => names.map((name) => cellValue(row[name] ?? null))),
+    rows: rows.map((row) => names.map((name) => row[name] ?? null)),
   }
   if (sourceView !== undefined) result.sourceView = sourceView
   return result
 }
 
-export function runCompiledSql(
+export async function runCompiledSql(
   sql: string,
   params: Array<string | number>,
   sourceView?: string,
-): MetricsQueryResult {
-  const statement = getReadOnlyMetricsDb().prepare(sql)
-  const rows = statement.all(...params) as SqliteRow[]
-  return toResult(statementColumns(statement), rows, sourceView)
+  stopSignal?: AbortSignal,
+): Promise<MetricsQueryResult> {
+  const [read] = await readMetrics([{ sql, params }], stopSignal)
+  return toResult(read, sourceView)
 }
 
-export function runGuardedSql(sql: string, rowCap = SQL_ROW_CAP): MetricsQueryResult {
+export async function runGuardedSql(sql: string, rowCap = SQL_ROW_CAP, stopSignal?: AbortSignal): Promise<MetricsQueryResult> {
   const scan = scanSql(sql)
   if (scan.error) throw new Error(scan.error)
   const body = scan.terminatorIndex === null
     ? sql
     : `${sql.slice(0, scan.terminatorIndex)} ${sql.slice(scan.terminatorIndex + 1)}`
-  return runCompiledSql(`SELECT * FROM (\n${body}\n) LIMIT ${rowCap}`, [], declaredSourceView(sql))
+  return runCompiledSql(`SELECT * FROM (\n${body}\n) LIMIT ${rowCap}`, [], declaredSourceView(sql), stopSignal)
 }
 
 interface SqliteErrorOffset {

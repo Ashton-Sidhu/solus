@@ -237,10 +237,18 @@ async function bootFromCatalog(intent?: BootIntent): Promise<void> {
       : null,
     deviceStorage: localStorage,
   }))
-  if (!servingHost) await Promise.all([directory, list])
-  const chosenId = serverConnections.chosenPrimaryId()
-  const catalog = serverConnections.catalogServerIds()
-  const firstId = catalog.find((serverId) => serverId === chosenId) ?? servingHost?.id ?? catalog[0]
+  const pickPrimary = () => {
+    const chosenId = serverConnections.chosenPrimaryId()
+    const catalog = serverConnections.catalogServerIds()
+    return catalog.find((serverId) => serverId === chosenId) ?? servingHost?.id ?? catalog[0]
+  }
+  let firstId = pickPrimary()
+  if (!servingHost && !firstId) {
+    await Promise.all([directory, list])
+    firstId = pickPrimary()
+  } else if (!servingHost) {
+    void Promise.all([directory, list]).then(() => serverConnections.startCatalogSupervisors())
+  }
   if (firstId) void connectToServer(firstId, intent)
   else if (webSession && intent?.hostlessPage) {
     const [{ default: AccountSettings }] = await Promise.all([import('./routes/AccountSettings.svelte'), pageStyled])

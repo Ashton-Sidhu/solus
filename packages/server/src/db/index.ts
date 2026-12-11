@@ -41,6 +41,9 @@ export function getDb(): DatabaseSync {
     openedDb.exec('PRAGMA foreign_keys = ON')
     openedDb.exec('PRAGMA busy_timeout = 5000')
     openedDb.exec('PRAGMA synchronous = NORMAL')
+    openedDb.exec('PRAGMA temp_store = MEMORY')
+    openedDb.exec('PRAGMA cache_size = -32000')
+    openedDb.exec('PRAGMA mmap_size = 134217728')
     runSqliteSchemaMigrations(openedDb, 'sqlite', 'solus.db')
     cacheStatements(openedDb)
   } catch (error) {

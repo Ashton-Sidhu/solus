@@ -317,7 +317,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
           ? await this.forkResumeId(sessionId, request.cwd)
           : null)
         : null
-      if (checkpointTarget) await beginTurnCheckpoint(checkpointTarget)
+      if (checkpointTarget) handle.input.waitBeforeFirst(beginTurnCheckpoint(checkpointTarget))
       const { events, result, stopTask } = this.agent.run({
         prompt: handle.input,
         cwd: resolveHomePath(request.cwd),

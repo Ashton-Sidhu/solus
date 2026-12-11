@@ -127,7 +127,7 @@
 </script>
 
 <div
-  class="flex max-h-[60vh] flex-col overflow-y-auto rounded-2xl bg-(--solus-input-pill-bg) py-2.5 pr-2.5 pl-4 shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_12px_28px_-18px_rgb(0_0_0/40%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]"
+  class="flex max-h-[60vh] flex-col overflow-y-auto rounded-2xl bg-(--solus-input-pill-bg) py-2.5 pr-2.5 pl-4 shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_6px_14px_-10px_rgb(0_0_0/25%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]"
   data-testid="cloud-copy-bar"
 >
   <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">

@@ -24,7 +24,7 @@ import {
   specProblem,
 } from './cloud-machine-tools'
 import type { DiscoveredServer, HostCapabilities } from '@solus/contracts/types'
-import type { HostResources } from '@solus/contracts/host-resources'
+import { HOST_CPU_PROFILE_MAX_SECONDS, type HostResources } from '@solus/contracts/host-resources'
 import { asPerson, personCall } from './person-rpc'
 import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
@@ -259,27 +259,37 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
 
 const checkFields = {
   host: z.string().max(200).optional().describe('The host: its id or exact name from solus_host_list. This host when absent.'),
+  diagnostics: z.boolean().optional().describe('Also read the Solus server process: how busy its main thread is, its heap and garbage collection, and its recent freezes with the code behind each one. Needs a host admin.'),
+  cpu_profile_seconds: z.number().int().min(1).max(HOST_CPU_PROFILE_MAX_SECONDS).optional().describe('Also record a CPU profile of the Solus server for this time. Returns the functions that used the most time and the profile file on the host.'),
 }
 
 export const checkHostAgentTool: AgentTool<typeof checkFields> = {
   name: 'solus_host_check',
-  description: 'Check the health of a host: its self test (can people and other hosts reach it) and its CPU, memory, and disk space now. This host when host is absent.',
+  description: 'Check the health of a host: its self test (can people and other hosts reach it) and its CPU, memory, and disk space now. To find why Solus is slow, add diagnostics or cpu_profile_seconds. This host when host is absent.',
   inputFields: checkFields,
   requiresApproval: false,
   async execute(input, context) {
     const named = input.host?.trim()
     if (!named || namesThisHost(named)) {
       return asPerson('solus_host_check', context, async (call) => {
-        const [selfTest, resources] = await Promise.all([call('hostSelfTest'), call('hostResources')])
-        return answered({ host: 'this host', selfTest, resources })
+        const [selfTest, resources, diagnostics, cpuProfile] = await Promise.all([
+          call('hostSelfTest'),
+          call('hostResources'),
+          input.diagnostics ? call('hostDiagnostics') : undefined,
+          input.cpu_profile_seconds ? call('hostCpuProfile', input.cpu_profile_seconds) : undefined,
+        ])
+        return answered({ host: 'this host', selfTest, resources, diagnostics, cpuProfile })
       })
     }
     const remote = await connectRemoteHost(named, toolReachCaller(context))
     if ('error' in remote) return failed(remote.error)
-    const [selfTest, resources] = await Promise.all([
+    const { diagnostics: wantsDiagnostics, cpu_profile_seconds: profileSeconds } = input
+    const [selfTest, resources, diagnostics, cpuProfile] = await Promise.all([
       remote.call('the self test', () => remote.api.hostSelfTest()),
       remote.call('the resources', () => remote.api.hostResources()),
+      wantsDiagnostics ? remote.call('the diagnostics', () => remote.api.hostDiagnostics()) : undefined,
+      profileSeconds ? remote.call('the CPU profile', () => remote.api.hostCpuProfile(profileSeconds)) : undefined,
     ])
-    return answered({ host: remote.label, selfTest, resources })
+    return answered({ host: remote.label, selfTest, resources, diagnostics, cpuProfile })
   },
 }

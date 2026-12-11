@@ -1,5 +1,7 @@
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
+import { resolveTextGenerationModel } from '../../host/settings'
 import { TextGenerator } from '../../execution/agents/text-generator'
+import { writingBackendFor } from '../../execution/agents/writing-backend'
 import { actingPreferences } from '../../execution/person-settings'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { productionLogFilePath } from '../../logger'
@@ -14,14 +16,14 @@ import {
   listSavedMetricsQueries,
   saveMetricsQuery,
 } from '../../data/insights/saved-queries'
-import { runCompiledSql, runGuardedSql, validateMetricsSql } from '../../data/insights/sql-guard'
+import { runCompiledSql, runGuardedSql, SQL_ROW_CAP, validateMetricsSql } from '../../data/insights/sql-guard'
 import { solusDir } from '../../platform/paths'
 import type { InsightPull } from '../../sync/insight-pull'
 import { createLogger } from '../../logger'
 import { clearTurnFlag, listTurnFlags, setTurnFlag } from '../../data/insights/turn-flags'
 import { turnPage, turnListingSummary } from '../../data/insights/turn-page'
 import { isTraceVisible, visibleInsights } from '../../data/insights/visibility'
-import type { SolusServer } from '../server'
+import type { HandlerCtx, SolusServer } from '../server'
 import { RpcAccessError } from '../../admission/access-policy'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 
@@ -39,6 +41,20 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
   insightPull: () => InsightPull | null
 }): void {
   const textGenerator = new TextGenerator(deps.sessionRuntime)
+  const runsInProgress = new Map<string, AbortController>()
+  const runKey = (ctx: HandlerCtx, runId: string) => `${ctx.clientId}:${runId}`
+
+  async function stoppable<T>(ctx: HandlerCtx, runId: string | undefined, work: (stopSignal?: AbortSignal) => Promise<T>): Promise<T> {
+    if (!runId) return work(ctx.abortSignal)
+    const key = runKey(ctx, runId)
+    const controller = new AbortController()
+    runsInProgress.set(key, controller)
+    try {
+      return await work(ctx.abortSignal ? AbortSignal.any([controller.signal, ctx.abortSignal]) : controller.signal)
+    } finally {
+      if (runsInProgress.get(key) === controller) runsInProgress.delete(key)
+    }
+  }
 
   server.register('metricsQuery', (args, ctx) => {
     const [spec] = args
@@ -46,10 +62,17 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
     return runCompiledSql(compiled.sql, compiled.params, compiled.sourceView)
   })
 
-  server.register('metricsRunSql', (args) => {
-    const [sql] = args
+  server.register('metricsRunSql', async (args, ctx) => {
+    const [sql, runId] = args
     if (!sql.trim()) throw new Error('metricsRunSql requires SQL text')
-    return runGuardedSql(sql)
+    return stoppable(ctx, runId, (stopSignal) => runGuardedSql(sql, SQL_ROW_CAP, stopSignal))
+  })
+
+  server.register('metricsStopRun', (args, ctx) => {
+    const [runId] = args
+    const run = runsInProgress.get(runKey(ctx, runId))
+    run?.abort()
+    return run !== undefined
   })
 
   server.register('metricsTurnPage', (args, ctx) => {
@@ -58,11 +81,12 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
     return turnPage(request, visibleInsights(ctx.actor))
   })
 
-  server.register('metricsTurnListingSummary', (args, ctx) => {
+  server.register('metricsTurnListingSummary', async (args, ctx) => {
     const [filter] = args
     const pull = deps.insightPull()
     void pull?.request()
-    return { ...turnListingSummary(filter, visibleInsights(ctx.actor)), pull: pull?.state() ?? null }
+    const summary = await turnListingSummary(filter, visibleInsights(ctx.actor))
+    return { ...summary, pull: pull?.state() ?? null }
   })
 
   server.register('metricsValidateSql', (args) => {
@@ -71,42 +95,53 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
   })
 
   server.register('metricsCompileNl', async (args, handlerCtx) => {
-    const [ctx, question] = args
+    const [ctx, question, runId] = args
     if (!question.trim()) {
       throw new Error('metricsCompileNl requires a question')
     }
-    const cwd = ctx.session.workingDirectory && ctx.session.workingDirectory !== '~'
-      ? ctx.session.workingDirectory
-      : solusDir()
-    const provider = ctx.session.provider ?? ctx.statusBar.activeAgent
-    const seat = await deps.sessionRuntime.seatForTurn(handlerCtx.actor, provider) ?? undefined
-    return compileNlToSql(question, {
-      generate: (prompt) => textGenerator.generate({
-        organizationId: ctx.session.organizationId ?? LOCAL_ORGANIZATION_ID,
-        provider,
-        model: ctx.statusBar.model,
-        seat,
-        cwd,
-        prompt,
-        systemPrompt: nlCompileSystemPrompt(),
-        executionPreferences: actingPreferences(ctx.session.organizationId),
-        service: SPAN_SERVICES.insights,
-        disableReasoning: true,
-        unattended: true,
-        maxTurns: 1,
-        timeoutMs: NL_TIMEOUT_MS,
-      }),
-      validate: validateMetricsSql,
+    return stoppable(handlerCtx, runId, async (stopSignal) => {
+      const cwd = ctx.session.workingDirectory && ctx.session.workingDirectory !== '~'
+        ? ctx.session.workingDirectory
+        : solusDir()
+      const executionPreferences = actingPreferences(ctx.session.organizationId)
+      const writer = await writingBackendFor(
+        resolveTextGenerationModel(executionPreferences),
+        (provider) => deps.sessionRuntime.seatForTurn(handlerCtx.actor, provider),
+        ctx.session.organizationId ?? LOCAL_ORGANIZATION_ID,
+      )
+      if (!writer) throw new Error('No agent login on this host can write the query. Connect one, or write the SQL yourself.')
+      return compileNlToSql(question, {
+        generate: (prompt) => {
+          stopSignal?.throwIfAborted()
+          return textGenerator.generate({
+            organizationId: writer.organizationId,
+            provider: writer.provider,
+            model: writer.model,
+            seat: writer.seat,
+            cwd,
+            prompt,
+            systemPrompt: nlCompileSystemPrompt(),
+            executionPreferences,
+            service: SPAN_SERVICES.insights,
+            disableReasoning: true,
+            unattended: true,
+            maxTurns: 1,
+            timeoutMs: NL_TIMEOUT_MS,
+            abortSignal: stopSignal,
+          })
+        },
+        validate: validateMetricsSql,
+      })
     })
   })
 
   server.register('metricsSchema', () => metricsSchema())
 
-  server.register('metricsDistinctValues', (args, ctx) => {
+  server.register('metricsDistinctValues', async (args, ctx) => {
     const [columnName] = args
     const query = distinctValuesSql(columnName, visibleInsights(ctx.actor))
     if (!query) throw new Error(`metricsDistinctValues does not serve column: ${columnName}`)
-    return runCompiledSql(query.sql, query.params).rows.map((row) => row[0])
+    return (await runCompiledSql(query.sql, query.params)).rows.map((row) => row[0])
   })
 
   server.register('metricsListSavedQueries', (_args, ctx) => listSavedMetricsQueries(createdBy(ctx.actor)))

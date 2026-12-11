@@ -387,7 +387,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   let combinedWatch: WatchSessionResult | undefined
   let watching: Promise<WatchSessionResult> | undefined
   if (usesCombinedOpen) {
-    ctx.eventReducer.holdEvents(session.id)
+    ctx.eventReducer.holdEvents(session.id, hostId)
     session.loadingHistory = session.messages.length === 0
   }
   const history = snapTab.agentSessionId
@@ -443,7 +443,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     session.agentSessionId = activeMember.providerSessionId
   }
   if (!watching && session.agentSessionId) {
-    ctx.eventReducer.holdEvents(session.id)
+    ctx.eventReducer.holdEvents(session.id, hostId)
     watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
     void watching.then((watched) => {
       if (ctx.sessionFor(snapTab.tabId) === session) ctx.applyWatchReply(session, watched)

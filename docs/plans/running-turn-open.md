@@ -99,7 +99,11 @@ prompt until the turn ended.
 - **Desktop and web** keep their page read beside a separate watch, because the
   page can come from a prefetch made on hover or press. The reducer holds the
   session's events from the watch until the page is on screen
-  (`holdEvents` / `releaseEvents`). The page and the watch fit when they name
+  (`holdEvents` / `releaseEvents`). A cold open starts its watch before the
+  client has a session, so the hold names the host, and the event binding
+  accepts events of a held session from that host. Without this, the client
+  dropped the replay and showed an empty conversation, because the page leaves
+  the running turn out. The page and the watch fit when they name
   the same `runningTurnStartedAt`. When a turn started or ended between the two
   reads they do not, and the client reads again with one opening read
   (`fitTranscriptToWatch`). A restored tab follows the same check.

@@ -16,7 +16,7 @@
   }: Props = $props()
 
   const sizeClass = $derived(
-    variant === 'keycap' ? 'text-micro' : size === 'md' ? 'text-workspace-chrome' : 'text-chrome-shelf',
+    variant === 'keycap' ? (size === 'md' ? 'text-chrome-dense' : 'text-micro') : size === 'md' ? 'text-workspace-chrome' : 'text-chrome-shelf',
   )
 
   const variantClass = $derived.by(() => {
@@ -27,7 +27,8 @@
       return 'h-4 min-w-4 rounded bg-(--solus-surface-hover) px-1 text-(--solus-text-tertiary)'
     }
     if (variant === 'keycap') {
-      return 'font-mono font-medium tracking-[0.04em] h-4 min-w-4 rounded-md bg-(--wash-2) px-[0.4375rem] text-muted-foreground shadow-[shadow:0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_12%,transparent),inset_0_-0.0625rem_0_color-mix(in_oklch,var(--foreground)_9%,transparent)]'
+      const boxClass = size === 'md' ? 'h-5 min-w-5 rounded-sm px-1.5 text-(--solus-text-secondary)' : 'h-4 min-w-4 rounded-md px-[0.4375rem] text-muted-foreground'
+      return `${boxClass} font-mono font-medium tracking-[0.04em] bg-(--wash-2) shadow-[shadow:0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_12%,transparent),inset_0_-0.0625rem_0_color-mix(in_oklch,var(--foreground)_9%,transparent)]`
     }
     if (variant === 'accent') {
       return 'h-[0.9375rem] min-w-3.5 rounded-[0.1875rem] bg-[color-mix(in_srgb,var(--solus-accent)_14%,transparent)] px-[0.1875rem] text-(--solus-accent)'

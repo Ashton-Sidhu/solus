@@ -9,7 +9,7 @@ import { SessionLoader } from './session-loader'
 import { CLOUD_COPY_READ_ONLY_REASON, recordHomeOf } from './machine-references'
 import { splitHostKey } from '@solus/client-core/host-key'
 import { browserStore } from '../browser/browser.store.svelte'
-import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
+import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, Message, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
 import { type RepoRef } from '@solus/contracts/providers'
 import { type ReviewGuideTarget } from '@solus/contracts/review'
 import type { SolusEventMap, Via } from '@solus/contracts/analytics-events'
@@ -1966,12 +1966,10 @@ export class WorkspaceContext implements SurfaceContext {
     })
   }
 
-  openSubagent(tabId: string, messageId: string): void {
-    const sessionId = this.tabs[tabId]?.sessionId
-    if (!sessionId) return
+  openSubagent(owner: { sessionId: string; serverId?: string }, call: Pick<Message, 'id' | 'toolId'>): void {
     this.router.navigate({
       name: 'subagent',
-      params: { sessionId, messageId, serverId: runHost(this.sessions.byId[sessionId]?.run) },
+      params: call.toolId ? { ...owner, toolId: call.toolId } : { ...owner, messageId: call.id },
     })
   }
 

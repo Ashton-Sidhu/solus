@@ -30,7 +30,6 @@
   import { requestFilePreview, type FilePreviewRequest } from "../../lib/filePreview";
   import MediaFileModal from "../files/MediaFileModal.svelte";
   import { formatMessageTime } from "../../lib/sessionUtils";
-  import { requestInputFocus } from "../../lib/inputFocus";
   import { formatWaited } from "./lib/queued-prompts";
   import { shouldCollapseUserMessage } from "./lib/user-message";
   import { collageCell, fileCardDetail, userMessageLayout } from "./lib/user-message-layout";
@@ -44,7 +43,6 @@
   import { toasts } from "../../lib/toasts";
   import type { Message, OutboundPromptState } from "@solus/contracts/types";
   import type { User } from "@solus/contracts/user";
-  import type { Snippet } from "svelte";
   import { runHost } from "../../contexts/workspace/run-location";
 
   const markdownRenderers = { table: TranscriptTable, link: MarkdownLink, codespan: CodeSpan, rawtext: MarkdownText, list: MarkdownList, blockquote: MarkdownBlockquote };
@@ -54,14 +52,12 @@
     content?: string;
     attachments?: Message['attachments'];
     deliveryState?: 'sent' | OutboundPromptState;
-    onEditSubmit?: (text: string) => void;
-    actions?: Snippet;
     tabId?: string;
     author?: User;
     suggestedBy?: User;
     burst?: UserBurst;
   }
-  let { message, content, attachments, deliveryState = 'sent', onEditSubmit, actions, tabId, author, suggestedBy, burst }: Props = $props();
+  let { message, content, attachments, deliveryState = 'sent', tabId, author, suggestedBy, burst }: Props = $props();
 
   const session = getSurfaceContext().workspace;
   const attachmentTabId = $derived(tabId ?? session?.focusedChatTabId ?? session?.activeTabId ?? "");
@@ -70,7 +66,6 @@
   const reviewSegments = $derived(parseReviewCommentMessageSegments(text));
   const isPending = $derived(deliveryState !== 'sent');
   const sender = $derived(message?.sender);
-  const hasControls = $derived(isPending && (!!onEditSubmit || !!actions));
   const canCollapse = $derived(!isPending && !sender && shouldCollapseUserMessage(text));
   const waitedLabel = $derived(
     message?.queuedWaitMs
@@ -78,42 +73,7 @@
       : '',
   );
 
-  let isEditing = $state(false);
   let isExpanded = $state(false);
-  let draft = $state("");
-  let editEl = $state<HTMLTextAreaElement | null>(null);
-
-  function startEdit() {
-    draft = text;
-    isEditing = true;
-  }
-
-  function commitEdit(refocus = true) {
-    if (!isEditing) return;
-    const next = draft.trim();
-    isEditing = false;
-    if (next && next !== text) onEditSubmit?.(next);
-    if (refocus) requestInputFocus();
-  }
-
-  function cancelEdit() {
-    isEditing = false;
-    requestInputFocus();
-  }
-
-  function handleEditKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      cancelEdit();
-    } else if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      commitEdit();
-    }
-  }
-
-  $effect(() => {
-    if (isEditing) editEl?.focus();
-  });
 
   const allAttachments = $derived(attachments ?? message?.attachments);
   const annotationAttachments = $derived(
@@ -304,19 +264,6 @@
   </div>
 {/snippet}
 
-{#snippet queuedControls()}
-  {#if onEditSubmit}
-    <button
-      type="button"
-      onclick={startEdit}
-      class="cursor-pointer text-transcript-meta text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none"
-    >
-      Edit
-    </button>
-  {/if}
-  {@render actions?.()}
-{/snippet}
-
 {#snippet bubbleBody()}
   {#if sentMarks.length > 0}
     <div class="flex flex-wrap justify-end gap-1.5" style="max-width:85%">
@@ -463,20 +410,9 @@
   {#if text}
     <div class="flex w-full items-center justify-end gap-2">
       <div
-        class="group/bubble relative max-w-[41.25rem] {isEditing ? 'w-full' : ''} {hasControls
- ? 'pointer-fine:max-w-[min(41.25rem,calc(100%-8rem))]'
- : ''}"
-      >
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div
         data-slot="user-message"
         data-delivery={deliveryState}
-        role={hasControls ? "group" : undefined}
-        aria-label={hasControls ? "Queued prompt" : undefined}
-        tabindex={hasControls ? 0 : undefined}
-        class="relative overflow-hidden outline-none {hasControls
- ? actions ? 'min-w-[10rem]' : 'min-w-[8.5rem]'
- : 'min-w-0'} {layout.bubbleMeetsMedia ? 'rounded-tr-md' : ''} {isPending
+        class="relative min-w-0 max-w-[41.25rem] overflow-hidden {layout.bubbleMeetsMedia ? 'rounded-tr-md' : ''} {isPending
  ? 'queued-bubble rounded-[0.875rem] py-2 pr-3.5 pl-3'
  : sender
  ? 'rounded-2xl bg-card shadow-[shadow:var(--solus-tx-hairline)]'
@@ -490,72 +426,20 @@
         {#if !burst?.continuesBurst}
           <TurnAuthorLabel author={author ?? message?.author} suggestedBy={suggestedBy ?? message?.suggestedBy} serverId={imageServerId} />
         {/if}
-        {#if isEditing}
-
-          <textarea
-            bind:this={editEl}
-            bind:value={draft}
-            onkeydown={handleEditKeydown}
-            onblur={() => commitEdit(false)}
-            aria-label="Edit queued prompt"
-            rows={Math.min(8, draft.split("\n").length + 1)}
-            class="block max-h-[12lh] w-full resize-none bg-transparent field-sizing-content {isPending ? 'text-transcript-card leading-(--text-transcript-card--line-height)' : 'text-sm leading-[1.55]'} text-(--solus-text-primary) outline-none"
-          ></textarea>
-          <div
-            class="mt-2 flex items-center gap-2.5 border-t border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] pt-1.5"
-          >
-            <span class="text-transcript-meta text-(--solus-text-tertiary) pointer-coarse:hidden">
-              Enter to save · Esc to cancel
-            </span>
-            <span class="flex-1"></span>
-            <button
-              type="button"
-              onmousedown={(e) => e.preventDefault()}
-              onclick={cancelEdit}
-              class="cursor-pointer text-transcript-meta text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onmousedown={(e) => e.preventDefault()}
-              onclick={() => commitEdit()}
-              class="cursor-pointer text-transcript-meta font-medium text-(--solus-text-primary) transition-opacity duration-100 hover:opacity-80 focus-visible:underline focus-visible:outline-none"
-            >
-              Save
-            </button>
-          </div>
-        {:else}
-          <div class="relative">
-            {@render prose()}
-          </div>
-          {#if canCollapse}
-            <button
-              type="button"
-              aria-expanded={isExpanded}
-              onclick={() => (isExpanded = !isExpanded)}
-              class="mt-0.5 flex min-h-10 w-full cursor-pointer items-center justify-end text-xs font-medium text-(--solus-text-tertiary) transition-[color,transform] duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none active:scale-[0.96]"
-            >
-              {isExpanded ? "Show less" : "Read more"}
-            </button>
-          {/if}
-        {/if}
-        {#if hasControls && !isEditing}
-          <div
-            class="mt-2 hidden items-center gap-2.5 border-t border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] pt-1.5 pointer-coarse:flex"
-          >
-            {@render queuedControls()}
-          </div>
-        {/if}
-        {/if}
-      </div>
-      {#if hasControls && !isEditing}
-        <div
-          class="pointer-events-none absolute right-full bottom-0 flex items-center gap-2.5 py-1.5 pr-2.5 whitespace-nowrap opacity-0 transition-opacity duration-150 ease-out group-hover/bubble:pointer-events-auto group-hover/bubble:opacity-100 group-focus-within/bubble:pointer-events-auto group-focus-within/bubble:opacity-100 pointer-coarse:hidden"
-        >
-          {@render queuedControls()}
+        <div class="relative">
+          {@render prose()}
         </div>
-      {/if}
+        {#if canCollapse}
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onclick={() => (isExpanded = !isExpanded)}
+            class="mt-0.5 flex min-h-10 w-full cursor-pointer items-center justify-end text-xs font-medium text-(--solus-text-tertiary) transition-[color,transform] duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none active:scale-[0.96]"
+          >
+            {isExpanded ? "Show less" : "Read more"}
+          </button>
+        {/if}
+        {/if}
       </div>
     </div>
     {#if waitedLabel}

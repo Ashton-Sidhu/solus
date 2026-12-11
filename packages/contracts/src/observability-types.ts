@@ -174,6 +174,7 @@ export type MetricsSqlValidation =
 
 export interface MetricsNlCompileResult {
   sql: string
+  columns?: string[]
   ok: boolean
   error?: string
   attempts: number

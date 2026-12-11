@@ -7,9 +7,11 @@ const log = createLogger('SessionRuntime', 'history-prewarm.ts')
 
 const FIRST_PAGE_TURN_LIMITS = [10, 5]
 const RECENT_SESSIONS = 36
+const IMMEDIATE_PREWARM = 4
 const OPEN_PREWARM_TARGET = 16
 const COMPLETED_PREWARM_TARGET = 16
-const CONCURRENCY = 3
+const CONCURRENCY = 2
+const IDLE_STEP_MS = 150
 const AFTER_TURN_MS = 1000
 
 export interface PrewarmCandidate {
@@ -52,19 +54,30 @@ export class HistoryPrewarm {
     for (const sessionId of queue) this.warming.add(sessionId)
     const startedAt = performance.now()
     const sessionCount = queue.length
-    const worker = async () => {
-      for (let sessionId = queue.shift(); sessionId; sessionId = queue.shift()) {
-        await new Promise((resolve) => setImmediate(resolve))
-        try {
-          await this.warmSession(sessionId)
-        } catch (error) {
-          log.warn('history_prewarm_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
-        } finally {
-          this.warming.delete(sessionId)
-        }
+    const immediate = queue.splice(0, IMMEDIATE_PREWARM)
+    const warmOne = async (sessionId: string) => {
+      try {
+        await this.warmSession(sessionId)
+      } catch (error) {
+        log.warn('history_prewarm_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      } finally {
+        this.warming.delete(sessionId)
       }
     }
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker))
+    const immediateWorker = async () => {
+      for (let sessionId = immediate.shift(); sessionId; sessionId = immediate.shift()) {
+        await new Promise((resolve) => setImmediate(resolve))
+        await warmOne(sessionId)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, immediate.length) }, immediateWorker))
+    for (const sessionId of queue) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, IDLE_STEP_MS)
+        timer.unref?.()
+      })
+      await warmOne(sessionId)
+    }
     log.info('history_prewarmed', { sessionCount, durationMs: performance.now() - startedAt })
   }
 

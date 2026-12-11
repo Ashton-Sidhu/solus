@@ -679,9 +679,7 @@ export class SessionListStore {
     if ((this.listedRecords.get(sessionId)?.size ?? 0) > 1) this.showListed(sessionId)
   }
 
-  get sessions(): ListedSession[] {
-    return [...this.listedBySession.values(), ...this.cloud.listedRows()]
-  }
+  readonly sessions: ListedSession[] = $derived.by(() => [...this.listedBySession.values(), ...this.cloud.listedRows()])
 
   sessionsInOrganization(organizationId: string | null): ListedSession[] {
     const cloudHostIds = hostCatalog.cloudHostIds()
@@ -736,14 +734,23 @@ export class SessionListStore {
   async snooze(target: SessionListTarget, until: number | null, note = ''): Promise<ListChangeDelivery> {
     const serverId = this.homeFor(target)
     this.watchHost(serverId)
+    const previousView = this.viewsBySession.get(target.sessionId)
+    this.writeView(target.sessionId, {
+      ...(previousView ?? EMPTY_SESSION_VIEW),
+      snoozedUntil: until,
+      snoozeNote: until === null ? null : note || null,
+    }, serverId)
     try {
       const { view } = await serverConnections.apiFor(serverId).sessionUpdate(target.sessionId, { snoozedUntil: until, snoozeNote: note })
       if (view) this.applyView(serverId, target.sessionId, view)
       return 'sent'
     } catch (error) {
-      if (!waitsForHost(error) || !this.outbox.queue(serverId, target.sessionId, { snooze: { until, note } })) throw error
-      this.writeView(target.sessionId, this.viewsBySession.get(target.sessionId) ?? EMPTY_SESSION_VIEW, serverId)
-      return 'queued'
+      if (waitsForHost(error) && this.outbox.queue(serverId, target.sessionId, { snooze: { until, note } })) {
+        this.writeView(target.sessionId, previousView ?? EMPTY_SESSION_VIEW, serverId)
+        return 'queued'
+      }
+      this.writeView(target.sessionId, previousView, serverId)
+      throw error
     }
   }
 

@@ -129,9 +129,10 @@ export class SettingsContext {
     if (key === 'fontSmoothing') applyFontSmoothing(this.device.values.fontSmoothing)
   }
 
-  setLayout<K extends DeviceLayoutKey>(key: K, value: DeviceLayout[K]): void {
-    this.device.setLayout(key, value)
+  setLayout<K extends DeviceLayoutKey>(key: K, value: DeviceLayout[K]): boolean {
+    const isSaved = this.device.setLayout(key, value)
     if (key === 'zoomFactor') applyZoomFactor(this.device.layout.zoomFactor)
+    return isSaved
   }
 
   setFont(key: FontPreferenceKey, family: string): void {

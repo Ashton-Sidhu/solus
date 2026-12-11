@@ -101,6 +101,17 @@ interface Connection {
   connectedAt: number
 }
 
+const serializedEventPayloads = new WeakMap<HostEvent, string>()
+
+function serializedEventPayload(event: HostEvent): string {
+  let json = serializedEventPayloads.get(event)
+  if (json === undefined) {
+    json = JSON.stringify(event)
+    serializedEventPayloads.set(event, json)
+  }
+  return json
+}
+
 class ClientEventLog {
   readonly epoch = randomBytes(8).toString('hex')
   private seq = 0
@@ -112,7 +123,7 @@ class ClientEventLog {
 
   append(event: HostEvent): string {
     const seq = ++this.seq
-    const frame = JSON.stringify({ t: 'event', seq, event } satisfies ServerFrameInput)
+    const frame = `{"t":"event","seq":${seq},"event":${serializedEventPayload(event)}}`
     const at = Date.now()
     this.entries.push({ seq, at, frame })
     while (this.entries.length > MAX_REPLAY_EVENTS || (this.entries[0] && this.entries[0].at < at - STREAM_TTL_MS)) this.entries.shift()

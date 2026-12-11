@@ -1113,16 +1113,31 @@ export class RunLauncher {
         this.rt.appModelContexts.systemSection(sessionId),
       ].filter(Boolean).join('\n\n')
       this.rt.sessionEmitter.recordSystemPrompt(request.sessionId, systemPrompt)
-      const promptImages = await resolvePromptImages(options)
-      const promptFiles = await resolvePromptFiles(options)
-      const seat = await this.rt.seatForTurn(request.actor, provider)
-      const organizationId = await organizationOfSession(sessionId)
       const turnStartedAt = Date.now()
-      const providerPrompt = await inlineSessionGuidePrompt(options.prompt, sessionId, effectiveCwd)
-      const runProjectId = await this.rt.sessionFolders.projectIdOf(sessionId)
-      const runProject = runProjectId ? await projectsFor(request.actor ?? HOST_ACTOR).get(runProjectId).catch(() => null) : null
-      const { tools: integrationTools, instructions: integrationInstructions, cliSkip } = await integrationToolbox(request.actor ?? HOST_ACTOR, effectiveCwd, runProjectId, sessionId)
-      const appTools = await appOperationAgentTools(request.actor ?? HOST_ACTOR, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
+      const actor = request.actor ?? HOST_ACTOR
+      const [
+        promptImages,
+        promptFiles,
+        seat,
+        organizationId,
+        providerPrompt,
+        projectAndIntegrations,
+      ] = await Promise.all([
+        resolvePromptImages(options),
+        resolvePromptFiles(options),
+        this.rt.seatForTurn(request.actor, provider),
+        organizationOfSession(sessionId),
+        inlineSessionGuidePrompt(options.prompt, sessionId, effectiveCwd),
+        this.rt.sessionFolders.projectIdOf(sessionId).then(async (runProjectId) => {
+          const [runProject, toolbox] = await Promise.all([
+            runProjectId ? projectsFor(actor).get(runProjectId).catch(() => null) : Promise.resolve(null),
+            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId),
+          ])
+          return { runProject, toolbox }
+        }),
+      ])
+      const { runProject, toolbox: { tools: integrationTools, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
+      const appTools = await appOperationAgentTools(actor, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
       releaseLaunch()

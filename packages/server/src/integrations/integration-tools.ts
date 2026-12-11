@@ -30,17 +30,44 @@ export function integrationGateway(): IntegrationGateway | null {
 }
 
 const reportedCollisions = new Set<string>()
+const FAILURE_COOLDOWN_MS = 30_000
+const failedListsByGateway = new WeakMap<IntegrationGateway, Map<string, number>>()
+
+function failureCacheFor(source: IntegrationGateway): Map<string, number> {
+  let cache = failedListsByGateway.get(source)
+  if (!cache) {
+    cache = new Map<string, number>()
+    failedListsByGateway.set(source, cache)
+    const clear = (integrationId: string) => {
+      for (const key of cache!.keys()) {
+        if (key.startsWith(`${integrationId}\0`)) cache!.delete(key)
+      }
+    }
+    source.onFactsChanged?.(clear)
+  }
+  return cache
+}
 
 export const RUN_LIST_TIMEOUT_MS = 10_000
 
 async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<UpstreamTool[] | null> {
+  const cache = failureCacheFor(source)
+  const key = `${integration.id}\0${personKey ?? ''}`
+  const failedAt = cache.get(key)
+  if (failedAt !== undefined && Date.now() - failedAt < FAILURE_COOLDOWN_MS) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RUN_LIST_TIMEOUT_MS) })
   try {
     const tools = await Promise.race([source.toolsFor(integration.id, personKey), late])
-    if (!tools) log.warn('integration_tools_late', { integrationId: integration.id, personKey })
+    if (!tools) {
+      cache.set(key, Date.now())
+      log.warn('integration_tools_late', { integrationId: integration.id, personKey })
+    } else {
+      cache.delete(key)
+    }
     return tools
   } catch (error) {
+    cache.set(key, Date.now())
     log.warn('integration_tools_unavailable', { integrationId: integration.id, personKey, error: error instanceof Error ? error.message : String(error) })
     return null
   } finally {

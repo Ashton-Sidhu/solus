@@ -1,6 +1,6 @@
 import type { WorkspaceInsight, WorkspaceInsightDetail } from '@solus/contracts/solus-api'
 import { z } from 'zod'
-import { getMetricsDb } from './metrics-db'
+import { getMetricsDb, getReadOnlyMetricsDb } from './metrics-db'
 import type { SpanStatus } from './registries'
 import { announceTurnRow, metricsTransaction, splitSpanTexts, upsertSpanTexts } from './span-table'
 import { storeTurnMeasures } from './turn-measures'
@@ -50,14 +50,14 @@ const newestRowSchema = z.object({ newest: z.number().nullable() })
 const awaitingRowSchema = z.object({ hostId: z.string(), organizationId: z.string().nullable() }).optional()
 
 export function newestPulledTurnStart(organizationId: string): number | null {
-  return newestRowSchema.parse(getMetricsDb().prepare(`
+  return newestRowSchema.parse(getReadOnlyMetricsDb().prepare(`
     SELECT MAX(started_at) AS newest FROM spans
     WHERE kind = 'turn' AND span_id = trace_id AND host_id IS NOT NULL AND organization_id = ?
   `).get(organizationId)).newest
 }
 
 export function pulledTurnAwaitingTree(traceId: string): { hostId: string; organizationId: string } | null {
-  const row = awaitingRowSchema.parse(getMetricsDb().prepare(`
+  const row = awaitingRowSchema.parse(getReadOnlyMetricsDb().prepare(`
     SELECT root.host_id AS hostId, root.organization_id AS organizationId FROM spans AS root
     WHERE root.span_id = ? AND root.span_id = root.trace_id AND root.host_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM spans AS child WHERE child.trace_id = root.trace_id AND child.span_id != root.span_id)

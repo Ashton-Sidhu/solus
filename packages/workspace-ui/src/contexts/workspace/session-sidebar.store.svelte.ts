@@ -1369,15 +1369,26 @@ export class SessionSidebarStore {
     }
     const listed = sessionListStore.listed(sessionId)
     if (!listed) return
-    await serverConnections.apiFor(row.serverId).togglePinnedSession({
+    const pin: PinnedSession = {
       sessionId,
       serverId: row.serverId,
       provider: listed.opensWith.provider,
       title: row.title,
       cwd: listed.opensWith.cwd,
       pinnedAt: Date.now(),
-    })
-    await this.loadPinnedSessions()
+    }
+    this.pinnedSessions.push(pin)
+    saveCachedPinnedSessions(this.pinnedSessions)
+    try {
+      await serverConnections.apiFor(row.serverId).togglePinnedSession(pin)
+    } catch (error) {
+      const index = this.pinnedSessions.findIndex((entry) => entry.sessionId === pin.sessionId && entry.serverId === pin.serverId)
+      if (index !== -1) {
+        this.pinnedSessions.splice(index, 1)
+        saveCachedPinnedSessions(this.pinnedSessions)
+      }
+      throw error
+    }
     await this.placePinOnTop(sessionId, row.serverId)
   }
 
@@ -1397,9 +1408,10 @@ export class SessionSidebarStore {
     if (!tab || !session?.agentSessionId || !this.canPinSession(session.id)) return
 
     const pinServerId = serverConnections.resolveId(runHost(session.run))
-    const existing = this.pinnedSessions.find((row) =>
+    const existingIndex = this.pinnedSessions.findIndex((row) =>
       row.sessionId === session.id && row.serverId === pinServerId,
     )
+    const existing = existingIndex !== -1 ? this.pinnedSessions[existingIndex] : undefined
     const pin: PinnedSession = {
       sessionId: session.id,
       serverId: pinServerId,
@@ -1408,8 +1420,21 @@ export class SessionSidebarStore {
       cwd: workingPlace(session.run)?.path ?? runDirectoryName(session.run),
       pinnedAt: existing?.pinnedAt ?? Date.now(),
     }
-    await serverConnections.apiFor(pinServerId).togglePinnedSession(pin)
-    await this.loadPinnedSessions()
+    if (existing) this.pinnedSessions.splice(existingIndex, 1)
+    else this.pinnedSessions.push(pin)
+    saveCachedPinnedSessions(this.pinnedSessions)
+    try {
+      await serverConnections.apiFor(pinServerId).togglePinnedSession(pin)
+    } catch (error) {
+      if (existing) {
+        this.pinnedSessions.splice(existingIndex, 0, existing)
+      } else {
+        const addedIndex = this.pinnedSessions.findIndex((row) => row.sessionId === pin.sessionId && row.serverId === pin.serverId)
+        if (addedIndex !== -1) this.pinnedSessions.splice(addedIndex, 1)
+      }
+      saveCachedPinnedSessions(this.pinnedSessions)
+      throw error
+    }
     if (existing) void this.offerUnpinUndo(pin, pinServerId)
     else await this.placePinOnTop(session.id, pinServerId)
   }
@@ -1419,10 +1444,16 @@ export class SessionSidebarStore {
     toasts.undo(`Unpinned ${pin.title || 'session'}`, () => {
       void (async () => {
         if (this.isPinned(pin.sessionId, serverId)) return
+        this.pinnedSessions.push(pin)
+        saveCachedPinnedSessions(this.pinnedSessions)
         try {
           await serverConnections.apiFor(serverId).togglePinnedSession(pin)
-          await this.loadPinnedSessions()
         } catch {
+          const idx = this.pinnedSessions.findIndex((row) => row.sessionId === pin.sessionId && row.serverId === pin.serverId)
+          if (idx !== -1) {
+            this.pinnedSessions.splice(idx, 1)
+            saveCachedPinnedSessions(this.pinnedSessions)
+          }
           toasts.error("Couldn't restore the pin")
         }
       })()
@@ -1433,7 +1464,16 @@ export class SessionSidebarStore {
     const sessionId = this.session.sessionFor(tabId)?.id
     await this.session.metadata.renameTab(tabId, title)
     const serverId = runHost(this.session.sessionFor(tabId)?.run)
-    if (sessionId && this.isPinned(sessionId, serverId)) await this.loadPinnedSessions()
+    if (!sessionId || !serverId) return
+    const resolved = serverConnections.resolveId(serverId)
+    const pin = this.pinnedSessions.find((entry) => entry.sessionId === sessionId && entry.serverId === resolved)
+    if (pin) {
+      const nextTitle = title.trim()
+      if (nextTitle && pin.title !== nextTitle) {
+        pin.title = nextTitle
+        saveCachedPinnedSessions(this.pinnedSessions)
+      }
+    }
   }
 
   async regeneratePinnedSessionTitle(pin: PinnedSession): Promise<void> {

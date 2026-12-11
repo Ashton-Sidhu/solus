@@ -44,7 +44,7 @@ async function pin(row: RowRef, wanted: boolean) {
   const session = solus.threads.thread(row.hostId, row.sessionId);
   if (!session) return false;
   if (!!solus.threadList.facts().pins?.has(session.key) === wanted) return true;
-  return change(row, () => solus.threadList.togglePin(session), "all");
+  return change(row, () => solus.threadList.togglePin(session));
 }
 
 async function updateList(row: SessionRow, run: () => Promise<boolean>, action?: "snooze" | "unpin") {
