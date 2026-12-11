@@ -14,7 +14,8 @@ import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
-import { accountDocumentCall, webAccountDocumentSend, type AccountDocumentCall } from '@solus/client-core/account-documents'
+import { webCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { accountDocumentCall, type AccountDocumentCall } from '@solus/client-core/account-documents'
 import { cloudAccount, configureCloudAccount, webCloudAccount } from '@solus/client-core/cloud-account'
 import { appPairLink, pairServer } from '@solus/client-core/pairing'
 import { defaultDeviceLabel } from '@solus/client-core/device-label'
@@ -219,7 +220,7 @@ async function adoptCloudDirectory(): Promise<void> {
 
 function webAccountDocuments(): AccountDocumentCall | null {
   const account = cloudAccount()
-  return account ? accountDocumentCall(webAccountDocumentSend(account.consoleUrl, account.session)) : null
+  return account ? accountDocumentCall(webCloudApi(account.consoleUrl, account.session)) : null
 }
 
 async function bootFromCatalog(intent?: BootIntent): Promise<void> {

@@ -135,8 +135,11 @@ last error of a push, retryable or not, so every error is in one column.
 
 `transport/session-repository-routes.ts`:
 
-- The token request gets `format: 2`. A request without it gets
-  `503 storage_unavailable`.
+- The token request gets `format: 2`. A request without it gets `400`.
+- Each refusal of the token, code, and head routes is `{ code }`
+  (`sessionRepositoryRefusalSchema`). The host waits an hour only after `404` or
+  `storage_unavailable`. After each other `503`, such as a busy or a restarting API,
+  it tries again with the usual backoff.
 - A new route, `POST /runner/session-repositories/code`, with
   `{ hostId, sessionId, sha256, bytes, access }`. It uses the same `admit` as the
   token route. It answers a URL that lasts 15 minutes. For `write`, it refuses

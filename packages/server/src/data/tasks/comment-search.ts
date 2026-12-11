@@ -5,7 +5,8 @@ import type { IssueCommentHit, IssueCommentSearchQuery } from '@solus/contracts/
 import { SearchQuery } from '@solus/contracts/search-query'
 import { getDatabase } from '../../db/database'
 import { commentThreads } from '../comments/schema'
-import { listTasks, type TaskReader } from './task-store'
+import type { Actor } from '../../admission/actor'
+import { listedIssue } from './task-store'
 
 const commentRowSchema = z.object({
   thread_id: z.string(),
@@ -17,7 +18,7 @@ const commentRowSchema = z.object({
 const MAX_COMMENTS = 2000
 const MAX_HITS = 200
 
-export async function searchTaskComments(reader: TaskReader, input: IssueCommentSearchQuery): Promise<IssueCommentHit[]> {
+export async function searchTaskComments(actor: Actor, input: IssueCommentSearchQuery): Promise<IssueCommentHit[]> {
   const query = new SearchQuery(input.query)
   if (query.isEmpty) return []
   const like = (word: string) => `%${word.replace(/[\\%_]/g, (character) => `\\${character}`)}%`
@@ -25,7 +26,7 @@ export async function searchTaskComments(reader: TaskReader, input: IssueComment
   const rows = commentRowSchema.array().parse(await getDatabase().all(sql`
     SELECT ${commentThreads}.thread_id, ${commentThreads}.subject_id AS issue_id, ${commentThreads}.body, ${commentThreads}.created_at
     FROM ${commentThreads}
-    WHERE ${commentThreads}.subject_kind = 'issue' AND (${anyWord})
+    WHERE ${commentThreads}.subject_kind = 'issue' AND (${anyWord}) AND ${listedIssue(actor, sql`${commentThreads}.subject_id`)}
     ORDER BY ${commentThreads}.created_at DESC
     LIMIT ${MAX_COMMENTS}
   `))
@@ -35,10 +36,8 @@ export async function searchTaskComments(reader: TaskReader, input: IssueComment
     if (held) held.push(row)
     else byTask.set(row.issue_id, [row])
   }
-  const visible = new Set((await listTasks(reader, [...byTask.keys()])).map((task) => task.id))
   const hits: IssueCommentHit[] = []
   for (const [taskId, comments] of byTask) {
-    if (!visible.has(taskId)) continue
     if (!query.exactPhrase && !query.holdsEveryWord(comments.map((comment) => comment.body).join('\n'))) continue
     let best = 0
     let bestCount = -1

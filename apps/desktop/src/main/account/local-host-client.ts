@@ -2,20 +2,19 @@ import type { AccountState } from '@solus/contracts/account-types'
 import type { LocalClient } from '@solus/server/transport/local-client'
 import { createLogger } from '@solus/server/logger'
 import type { AccountSession } from './account-session'
-import { issueEnrollmentTicket } from './uplink-client'
 
 const log = createLogger('main', 'local-host-client')
 
 export function presentAccountToLocalHost(
-  session: Pick<AccountSession, 'current' | 'onChange' | 'accessToken' | 'cloudOrigin' | 'cloudRequest'>,
+  session: Pick<AccountSession, 'current' | 'onChange' | 'accessToken' | 'cloudOrigin' | 'cloud'>,
   host: LocalClient,
 ): () => void {
   let isSignedIn: boolean | null = null
   const register = async (): Promise<void> => {
-    const ticket = await issueEnrollmentTicket(session)
-    if (!ticket || !isSignedIn) return
-    await host.register({ ticket: ticket.ticket, directoryUrl: ticket.directoryUrl }).catch((error: unknown) => {
-      log.warn('local_host_registration_failed', { error: error instanceof Error ? error.message : String(error) })
+    const issued = await session.cloud().createEnrollmentTicket({ body: {} })
+    if (issued.kind !== 'ok' || !isSignedIn) return
+    await host.register({ ticket: issued.value.ticket, directoryUrl: session.cloudOrigin }).catch((cause: unknown) => {
+      log.warn('local_host_registration_failed', { error: cause instanceof Error ? cause.message : String(cause) })
     })
   }
   const present = async (): Promise<void> => {

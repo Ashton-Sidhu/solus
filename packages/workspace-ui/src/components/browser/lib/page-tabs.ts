@@ -65,6 +65,8 @@ export function browserTab(serverId: string, browserPageId: string): { title: st
 
 export function closeBrowserPage(serverId: string, browserPageId: string): void {
   const key = browserStore.keyOf(serverId, browserPageId)
+  const entry = browserStore.pages.get(key)
+  if (entry && browserStore.watchNotice(entry)) return
   const label = browserTab(serverId, browserPageId)?.title ?? 'this page'
   const failed = (error: Error) => void toasts.error("Couldn't close that browser page", { description: error.message })
   void browserStore

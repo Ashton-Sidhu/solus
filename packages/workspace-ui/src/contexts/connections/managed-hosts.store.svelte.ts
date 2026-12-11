@@ -114,7 +114,7 @@ export class ManagedHostsStore {
 
   updateSetup(serverId: string, change: ManagedHostSpecChangeRequest): Promise<boolean> {
     return this.run(serverId, 'setup', async (source, hostId) => {
-      return (await source.updateManagedHostSpec(hostId, change)) !== null || 'Solus Cloud did not change the machine. Only an organization owner can.'
+      return (await source.updateManagedHostSpec(hostId, change)) || 'Solus Cloud did not change the machine. Only an organization owner or admin can.'
     })
   }
 
@@ -122,7 +122,7 @@ export class ManagedHostsStore {
     if (this.createdServerId === serverId) this.createdServerId = null
     if (this.startingServerId === serverId) this.startingServerId = null
     return this.run(serverId, 'delete', async (source, hostId) => {
-      if (!(await source.deleteManagedHost(hostId))) return 'Solus Cloud did not remove the machine. Only an organization owner can.'
+      if (!(await source.removeHost(hostId))) return 'Solus Cloud did not remove the machine. Only an organization owner or admin can.'
       await serversStore.remove(serverId, { discardUnsent: true })
       return true
     })

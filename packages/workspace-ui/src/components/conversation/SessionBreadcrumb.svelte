@@ -45,6 +45,7 @@
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import ShareButton from "../sharing/ShareButton.svelte";
   import SessionPresence from "../presence/SessionPresence.svelte";
+  import { failedWriteText } from "../../contexts/outbox/issue-writes";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { needsLabel } from "../presence/lib/actor-name";
@@ -156,10 +157,13 @@
     ),
   );
   const taskSyncOps = $derived(
-    crumbTaskId ? session.outboxStore.pendingOpsFor("tasks", crumbTaskId) : [],
+    crumbTaskId ? session.outboxStore.undeliveredWritesOf(crumbTaskId) : [],
   );
-  const taskSyncFailed = $derived(
-    taskSyncOps.some((op) => op.state === "failed"),
+  const failedTaskSyncOps = $derived(taskSyncOps.filter((op) => op.state === "failed"));
+  const taskSyncLabel = $derived(
+    failedTaskSyncOps.length
+      ? failedTaskSyncOps.map(failedWriteText).join("\n")
+      : `${taskSyncOps.length} issue update${taskSyncOps.length === 1 ? "" : "s"} waiting to sync`,
   );
   const currentStatus = $derived(sidebarStatusFor(current?.attention ?? null));
   const currentLive = $derived(current ? sidebarStore.liveFactsOf(current, current.attention) : {});
@@ -496,13 +500,12 @@
                   >
                   {#if taskSyncOps.length}
                     <span
-                      class="ml-1 size-1.5 shrink-0 rounded-full {taskSyncFailed
+                      class="ml-1 size-1.5 shrink-0 rounded-full {failedTaskSyncOps.length
                         ? 'bg-red-500'
                         : 'bg-amber-500'}"
-                      title={taskSyncFailed
-                        ? "Some issue updates failed to sync"
-                        : `${taskSyncOps.length} issue update${taskSyncOps.length === 1 ? "" : "s"} waiting to sync`}
-                      aria-label="Issue updates waiting to sync"
+                      title={taskSyncLabel}
+                      role="img"
+                      aria-label={taskSyncLabel}
                     ></span>
                   {/if}
                 </button>

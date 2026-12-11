@@ -10,10 +10,10 @@
   import { consolePageUrl } from "../session/lib/account-menu";
   import { organizationSearchWords as searchWords } from "./lib/settings-search-data";
   import {
-    canManageOrganization,
     changedHostRules,
     organizationConsoleUrl,
     INSIGHTS_VISIBILITY_CHOICES,
+    ORGANIZATION_ROLE_LABELS,
     type OrganizationConsolePage,
   } from "./organization/lib/organization-settings";
   import { organizationSettingsStore as store } from "./organization/organization-settings.store.svelte";
@@ -35,7 +35,7 @@
   );
   const view = $derived(origin && organizationId ? store.viewFor(origin, organizationId) : undefined);
   const ready = $derived(view?.status === "ready" ? view : null);
-  const isOwner = $derived(ready ? canManageOrganization(ready.settings) : false);
+  const administers = $derived(ready?.settings.administers ?? false);
 
   const matches = $derived(!searchQuery || searchWords.some((word) => word.includes(searchQuery.toLowerCase())));
 
@@ -81,7 +81,7 @@
   {:else}
     <SettingsSection
       {...settingsDefinitions["organization.section-organization"]}
-      description={ready ? (isOwner ? "You are an owner." : "Only an owner can change these settings.") : undefined}
+      description={ready && !administers ? "Only an owner or an admin can change these settings." : undefined}
     >
       {#if organizations.length > 1}
         <SettingsRow label="Organization" description="Does not change the organization of this window.">
@@ -98,7 +98,7 @@
       {#if ready}
         <SettingsRow {...settingsDefinitions["organization.name"]}>
           {#snippet control()}
-            {#if isOwner}
+            {#if administers}
               <Input
                 class="w-56"
                 aria-label="Organization name"
@@ -122,7 +122,7 @@
         </SettingsRow>
         <SettingsRow {...settingsDefinitions["organization.role"]}>
           {#snippet control()}
-            <span class="text-foreground">{isOwner ? "Owner" : "Member"}</span>
+            <span class="text-foreground">{ORGANIZATION_ROLE_LABELS[ready.settings.role]}</span>
           {/snippet}
         </SettingsRow>
       {/if}
@@ -144,19 +144,22 @@
         <p class="text-workspace-chrome text-destructive" role="alert">{ready.saveError}</p>
       {/if}
 
-      <SettingsSection label="{settingsDefinitions['organization.section-members'].label} ({ready.settings.members.length})">
+      <SettingsSection label="{settingsDefinitions['organization.section-members'].label}{ready.members ? ` (${ready.members.length})` : ''}">
         {#snippet action()}
-          {#if isOwner}
+          {#if administers}
             <div class="flex items-center gap-2">
               <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("invite")}>Invite people</Button>
               <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("members")}>Manage</Button>
             </div>
           {/if}
         {/snippet}
-        {#each ready.settings.members as person (person.userId)}
+        {#if !ready.members}
+          <p class="px-4 py-3 text-workspace-chrome text-muted-foreground" role="alert">Solus could not read the members.</p>
+        {/if}
+        {#each ready.members ?? [] as person (person.userId)}
           <SettingsRow label={person.name || person.email || "Unnamed"} description={person.name ? person.email : undefined}>
             {#snippet control()}
-              <span class="text-chrome-dense text-muted-foreground">{person.role === "owner" ? "Owner" : "Member"}</span>
+              <span class="text-chrome-dense text-muted-foreground">{ORGANIZATION_ROLE_LABELS[person.role]}</span>
             {/snippet}
           </SettingsRow>
         {/each}
@@ -166,9 +169,9 @@
         <SettingsRow {...settingsDefinitions["organization.allow-cloud-hosts"]}>
           {#snippet control()}
             <Switch
-              checked={ready.settings.hostRules.allowCloudHosts}
-              disabled={!isOwner || ready.isSaving}
-              onCheckedChange={(next) => void saveRules({ allowCloudHosts: next })}
+              checked={ready.settings.hostRules.allowsCloudHosts}
+              disabled={!administers || ready.isSaving}
+              onCheckedChange={(next) => void saveRules({ allowsCloudHosts: next })}
               aria-label="Allow cloud hosts"
             />
           {/snippet}
@@ -191,7 +194,7 @@
               value={ready.settings.insightsVisibility}
               onSelect={(value) => origin && organizationId && void store.setInsightsVisibility(origin, organizationId, value)}
               ariaLabel="Which turns members see"
-              disabled={!ready.settings.administers || ready.isSaving}
+              disabled={!administers || ready.isSaving}
             />
             <Button
               variant="outline"
@@ -201,7 +204,7 @@
             >
           {/snippet}
         </SettingsRow>
-        {#if isOwner}
+        {#if administers}
           <SettingsRow label="Audit log" description="Who changed what. In the Solus console.">
             {#snippet control()}
               <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("audit")}>Audit log</Button>
@@ -216,7 +219,7 @@
             <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("leave")}>Leave…</Button>
           {/snippet}
         </SettingsRow>
-        {#if isOwner}
+        {#if ready.settings.role === "owner"}
           <SettingsRow {...settingsDefinitions["organization.delete"]}>
             {#snippet control()}
               <Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("delete")}>Delete…</Button>

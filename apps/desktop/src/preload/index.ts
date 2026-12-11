@@ -6,11 +6,11 @@ import type { DesktopUpdateStatus } from '@solus/contracts/desktop-update-types'
 import type { ClientNotificationRequest, NotificationSoundLog } from '@solus/contracts/notification-types'
 import type { ShareDialogLog } from '@solus/contracts/sharing'
 import type { AccountSettingsPatchRequest } from '@solus/contracts/settings'
-import type { HostPolicyAssignRequest, HostPolicyCreateRequest, OrganizationSettingsPatchRequest, PolicyWriteRequest } from '@solus/contracts/policy-api'
-import type { OrganizationInsightsFilter, OrganizationInsightsPageRequest, OrganizationInsightsTraceRequest } from '@solus/contracts/organization-insights'
-import type { AccountAgentProfilePatchRequest } from '@solus/contracts/agent-profile'
+import type { HostPolicyAssignRequest, HostPolicyCreateRequest, PolicyWriteRequest, UpdateOrganizationRequest } from '@solus/contracts/policy-api'
+import type { OrganizationInsightsFilter, OrganizationInsightsPageRequest } from '@solus/contracts/organization-insights'
+import type { AgentProfileEntriesWrite } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
-import type { VaultSaveKeyRequest, VaultConnectRequest, VaultDisconnectRequest } from '@solus/contracts/vault'
+import type { VaultSaveKeyRequest, VaultConnectRequest } from '@solus/contracts/vault'
 import type { ManagedHostSpecChangeRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
 import { isAppFullscreenElement } from '../main/html-fullscreen'
 
@@ -33,9 +33,8 @@ const localConnectionPromise: Promise<LocalConnectionInfo | null> = ipcRenderer.
 
 function channelFanOut<Args extends unknown[]>(channel: string): (cb: (...args: Args) => void) => () => void {
   const callbacks = new Set<(...args: Args) => void>()
-  ipcRenderer.on(channel, (_event: IpcRendererEvent, ...args: unknown[]) => {
-    const payload = args as Args
-    for (const cb of callbacks) cb(...payload)
+  ipcRenderer.on(channel, (_event: IpcRendererEvent, ...args: Args) => {
+    for (const cb of callbacks) cb(...args)
   })
   return (cb) => {
     callbacks.add(cb)
@@ -121,41 +120,42 @@ const nativeApi: NativeSolusAPI = {
   uplinkStopManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-stop-managed-host', hostId),
   uplinkRestartManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-restart-managed-host', hostId),
   uplinkUpdateManagedHostSpec: (hostId: string, change: ManagedHostSpecChangeRequest) => ipcRenderer.invoke('solus:uplink-update-managed-host-spec', hostId, change),
-  uplinkDeleteManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-delete-managed-host', hostId),
   uplinkCreateManagedHost: (organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }) => ipcRenderer.invoke('solus:uplink-create-managed-host', organizationId, options),
   uplinkReadAccount: () => ipcRenderer.invoke('solus:uplink-read-account'),
   uplinkRemoveHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-remove-host', hostId),
   uplinkRenameHost: (hostId: string, label: string) => ipcRenderer.invoke('solus:uplink-rename-host', hostId, label),
   accountSettingsGet: () => ipcRenderer.invoke('solus:account-settings-get'),
-  accountSettingsPatch: (request: AccountSettingsPatchRequest) => ipcRenderer.invoke('solus:account-settings-patch', request),
+  accountSettingsPatch: (version: string, request: AccountSettingsPatchRequest) => ipcRenderer.invoke('solus:account-settings-patch', version, request),
   accountSettingsDelete: () => ipcRenderer.invoke('solus:account-settings-delete'),
   accountAgentProfileGet: () => ipcRenderer.invoke('solus:account-agent-profile-get'),
-  accountAgentProfilePatch: (request: AccountAgentProfilePatchRequest) => ipcRenderer.invoke('solus:account-agent-profile-patch', request),
+  accountAgentProfilePatch: (version: string, request: AgentProfileEntriesWrite) => ipcRenderer.invoke('solus:account-agent-profile-patch', version, request),
   accountAgentProfileDelete: () => ipcRenderer.invoke('solus:account-agent-profile-delete'),
   accountDocument: (request: AccountDocumentRequest) => ipcRenderer.invoke('solus:account-document', request),
   accountVault: () => ipcRenderer.invoke('solus:account-vault'),
   accountVaultConnect: (request: VaultConnectRequest) => ipcRenderer.invoke('solus:account-vault-connect', request),
   accountVaultSaveKey: (request: VaultSaveKeyRequest) => ipcRenderer.invoke('solus:account-vault-save-key', request),
-  accountVaultDisconnect: (request: VaultDisconnectRequest) => ipcRenderer.invoke('solus:account-vault-disconnect', request),
+  accountVaultDisconnect: (credentialKey: string) => ipcRenderer.invoke('solus:account-vault-disconnect', credentialKey),
   organizationPolicyGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-policy-get', organizationId),
-  organizationPolicyPut: (organizationId: string, request: PolicyWriteRequest) => ipcRenderer.invoke('solus:organization-policy-put', organizationId, request),
+  organizationPolicyPut: (organizationId: string, version: string, request: PolicyWriteRequest) =>
+    ipcRenderer.invoke('solus:organization-policy-put', organizationId, version, request),
   hostPoliciesGet: (organizationId: string) => ipcRenderer.invoke('solus:host-policies-get', organizationId),
+  organizationHostsGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-hosts-get', organizationId),
   hostPolicyCreate: (organizationId: string, request: HostPolicyCreateRequest) => ipcRenderer.invoke('solus:host-policy-create', organizationId, request),
-  hostPolicyPut: (organizationId: string, policyId: string, request: PolicyWriteRequest) =>
-    ipcRenderer.invoke('solus:host-policy-put', organizationId, policyId, request),
+  hostPolicyPut: (organizationId: string, policyId: string, version: string, request: PolicyWriteRequest) =>
+    ipcRenderer.invoke('solus:host-policy-put', organizationId, policyId, version, request),
   hostPolicyDelete: (organizationId: string, policyId: string) => ipcRenderer.invoke('solus:host-policy-delete', organizationId, policyId),
   hostPolicyAssign: (organizationId: string, hostId: string, request: HostPolicyAssignRequest) =>
     ipcRenderer.invoke('solus:host-policy-assign', organizationId, hostId, request),
   hostPolicyUnassign: (organizationId: string, hostId: string) => ipcRenderer.invoke('solus:host-policy-unassign', organizationId, hostId),
-  organizationSettingsGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-settings-get', organizationId),
-  organizationSettingsPatch: (organizationId: string, request: OrganizationSettingsPatchRequest) =>
-    ipcRenderer.invoke('solus:organization-settings-patch', organizationId, request),
+  organizationGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-get', organizationId),
+  organizationPatch: (organizationId: string, version: string, request: UpdateOrganizationRequest) =>
+    ipcRenderer.invoke('solus:organization-patch', organizationId, version, request),
   organizationInsightsSummary: (organizationId: string, filter: OrganizationInsightsFilter) =>
     ipcRenderer.invoke('solus:organization-insights-summary', organizationId, filter),
   organizationInsightsTurns: (organizationId: string, request: OrganizationInsightsPageRequest) =>
     ipcRenderer.invoke('solus:organization-insights-turns', organizationId, request),
-  organizationInsightsTrace: (organizationId: string, request: OrganizationInsightsTraceRequest) =>
-    ipcRenderer.invoke('solus:organization-insights-trace', organizationId, request),
+  organizationInsightsTurn: (organizationId: string, turnId: string) =>
+    ipcRenderer.invoke('solus:organization-insights-turn', organizationId, turnId),
   uplinkOrganizationDirectory: (organizationId: string) => ipcRenderer.invoke('solus:uplink-organization-directory', organizationId),
   updateStatus: () => ipcRenderer.invoke('solus:update-status'),
   checkForUpdate: () => ipcRenderer.invoke('solus:update-check'),

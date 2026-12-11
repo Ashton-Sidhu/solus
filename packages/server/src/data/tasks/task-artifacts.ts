@@ -1,10 +1,10 @@
 import type { Attribution } from '@solus/contracts/user'
 import type { IssueDetails } from '@solus/contracts/task-types'
 import { renderArtifactPreview } from '../works/artifact-preview'
-import { loadWork } from '../works/works'
+import { Work } from '../works/work'
 import { createLogger } from '../../logger'
 import { writeAssetUpload } from '../assets/assets'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import { taskAdapters } from './providers/registry'
 import { cachedTask, commentOnTask } from './task'
 import { taskHomeOf } from './task-store'
@@ -36,14 +36,14 @@ export function artifactFileBase(title: string): string {
 }
 
 export async function attachArtifactToTask(
-  scope: RecordScope,
+  actor: Actor,
   taskId: string,
   workId: string,
   by: Attribution,
 ): Promise<IssueDetails> {
-  await cachedTask(taskId)
+  await cachedTask(actor, taskId)
   const home = await taskHomeOf(taskId)
-  const work = await loadWork(scope, workId)
+  const work = await Work.readableBy(actor, workId)
   if (!work) throw new Error('This artifact no longer exists.')
   if (work.type !== 'artifact') throw new Error(`"${work.title}" is a ${work.type}, not an artifact.`)
   if (!work.content.trim()) throw new Error(`"${work.title}" is empty; there is nothing to render.`)
@@ -68,7 +68,7 @@ export async function attachArtifactToTask(
     includeSource,
   })
   log.info('task_artifact_attached', { taskId, workId, provider: home?.provider ?? null, includeSource })
-  return commentOnTask(scope, taskId, { body, by })
+  return commentOnTask(actor, taskId, { body, by })
 }
 
 export function sourceTravelsTo(home: TaskHome, sourceUri: string, sourceFileName: string): boolean {

@@ -1,12 +1,10 @@
 import { z } from 'zod'
-import { MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH, organizationDirectorySchema } from '@solus/contracts/uplink'
+import { MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH } from '@solus/contracts/uplink'
 import {
   MAX_ORGANIZATION_NAME_LENGTH,
-  organizationSettingsPath,
-  organizationSettingsResponseSchema,
   type OrganizationHostRules,
-  type OrganizationSettingsPatchRequest,
-  type OrganizationSettingsResponse,
+  type OrganizationResponse,
+  type UpdateOrganizationRequest,
 } from '@solus/contracts/policy-api'
 import { cloudMachinePackagesProblem, type CloudMachineOrganization } from '@solus/contracts/cloud-machine-card'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
@@ -39,12 +37,11 @@ async function personAndOrganization(context: AgentToolContext, named: string | 
   return { person, organization: chosen.organization }
 }
 
-const policyFacts = (settings: OrganizationSettingsResponse) => ({
+const policyFacts = (settings: OrganizationResponse) => ({
   organizationId: settings.organizationId,
   name: settings.name,
   yourRole: settings.role,
   hostRules: settings.hostRules,
-  revision: settings.hostRulesRevision,
 })
 
 export const listOrganizationMembersAgentTool: AgentTool<{ organization: typeof organizationField }> = {
@@ -56,7 +53,7 @@ export const listOrganizationMembersAgentTool: AgentTool<{ organization: typeof 
   async execute(input, context) {
     const found = await personAndOrganization(context, input.organization)
     if ('ok' in found) return found
-    const directory = await cloudRequest(found.person, `/v1/orgs/${encodeURIComponent(found.organization.id)}/directory`, organizationDirectorySchema)
+    const directory = await cloudRequest(found.person, (cloud) => cloud.getOrganizationDirectory({ path: { organizationId: found.organization.id } }))
     if (!directory.ok) return failed(directory.text)
     const { organizationId, name, members, teams } = directory.value
     return answered({
@@ -77,7 +74,7 @@ export const readOrganizationPolicyAgentTool: AgentTool<{ organization: typeof o
   async execute(input, context) {
     const found = await personAndOrganization(context, input.organization)
     if ('ok' in found) return found
-    const settings = await cloudRequest(found.person, organizationSettingsPath(found.organization.id), organizationSettingsResponseSchema)
+    const settings = await cloudRequest(found.person, (cloud) => cloud.getOrganization({ path: { organizationId: found.organization.id } }))
     return settings.ok ? answered(policyFacts(settings.value)) : failed(settings.text)
   },
 }
@@ -92,17 +89,15 @@ const updatePolicyFields = {
 
 function mergedRules(rules: OrganizationHostRules, input: z.output<z.ZodObject<typeof updatePolicyFields>>): OrganizationHostRules {
   return {
-    allowCloudHosts: input.allow_cloud_hosts ?? rules.allowCloudHosts,
+    allowsCloudHosts: input.allow_cloud_hosts ?? rules.allowsCloudHosts,
     defaultPackages: input.default_packages ?? rules.defaultPackages,
     defaultSetupScript: input.default_setup_script === undefined ? rules.defaultSetupScript : input.default_setup_script,
   }
 }
 
-const conflictSchema = z.object({ document: organizationSettingsResponseSchema })
-
 export const updateOrganizationPolicyAgentTool: AgentTool<typeof updatePolicyFields> = {
   name: 'update_organization_policy',
-  description: 'Rename an organization or change its host rules. Give only what the person asked to change; the other rules stay. It applies to every member and host of the organization at once. Organization owners only.',
+  description: 'Rename an organization or change its host rules. Give only what the person asked to change; the other rules stay. It applies to every member and host of the organization at once. Organization owners and admins only.',
   inputFields: updatePolicyFields,
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
@@ -117,21 +112,18 @@ export const updateOrganizationPolicyAgentTool: AgentTool<typeof updatePolicyFie
     const changesRules = input.allow_cloud_hosts !== undefined
       || input.default_packages !== undefined || input.default_setup_script !== undefined
     if (!changesRules && input.name === undefined) return failed('Give a name or a host rule to change.')
-    const path = organizationSettingsPath(organization.id)
-    const current = await cloudRequest(person, path, organizationSettingsResponseSchema)
+    const path = { organizationId: organization.id }
+    const current = await cloudRequest(person, (cloud) => cloud.getOrganization({ path }))
     if (!current.ok) return failed(current.text)
-    if (current.value.role !== 'owner') return failed('Only an organization owner can change its settings.')
-    const patch: OrganizationSettingsPatchRequest = {}
+    if (!current.value.administers) return failed('Only an organization owner or admin can change its settings.')
+    const patch: UpdateOrganizationRequest = {}
     if (input.name !== undefined) patch.name = input.name
-    if (changesRules) {
-      patch.hostRules = mergedRules(current.value.hostRules, input)
-      patch.expectedRevision = current.value.hostRulesRevision
-    }
-    const written = await cloudRequest(person, path, organizationSettingsResponseSchema, { method: 'PATCH', body: patch })
+    if (changesRules) patch.hostRules = mergedRules(current.value.hostRules, input)
+    const written = await cloudRequest(person, (cloud) => cloud.updateOrganization({ path, version: current.value.version, body: patch }))
     if (written.ok) return answered({ changed: true, ...policyFacts(written.value) })
-    if (written.status === 409) {
-      const newer = conflictSchema.safeParse(written.body)
-      return failed(`Another owner changed these settings since they were read. Nothing was written. The current settings: ${JSON.stringify(newer.success ? policyFacts(newer.data.document) : null)}. Ask the person again with these.`)
+    if (written.code === 'stale_version') {
+      const newer = await cloudRequest(person, (cloud) => cloud.getOrganization({ path }))
+      return failed(`Another person changed these settings since they were read. Nothing was written. The current settings: ${JSON.stringify(newer.ok ? policyFacts(newer.value) : null)}. Ask the person again with these.`)
     }
     return failed(written.text)
   },

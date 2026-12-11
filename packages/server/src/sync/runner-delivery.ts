@@ -1,4 +1,4 @@
-import { uplinkErrorBodySchema, type HostRegistration } from '@solus/contracts/uplink'
+import type { HostRegistration } from '@solus/contracts/uplink'
 import type { SessionRecord, SessionRecordUpsert } from '@solus/contracts/types'
 import { createLogger } from '../logger'
 import {
@@ -23,7 +23,8 @@ import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import type { FetchLike } from '../admission/access-tokens'
 import { DelegationError } from './delegations'
 import { personOfMirrorScope } from '../data/sessions/mirror-scope'
-import { RUNNER_BATCH_BYTES, RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, runnerDeliverResponseSchema, unknownKindError, type DeliveryKind, type RunnerDeliverRequest } from './runner-protocol'
+import { RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, RUNNER_REQUEST_INVALID, runnerDeliverRefusalSchema, runnerDeliverResponseSchema, unknownKindError, type RunnerDeliverRequest } from '@solus/contracts/runner-delivery'
+import { RUNNER_BATCH_BYTES, type DeliveryKind } from './runner-protocol'
 
 const ROLLOUT_KINDS: ReadonlySet<DeliveryKind> = new Set(['webhooks', 'turn-diff', 'personal-session'])
 
@@ -263,7 +264,7 @@ export class RunnerDelivery {
       if (items.length === 0) return 'ok'
       const body: RunnerDeliverRequest = { hostId, items }
       const answered = await this.post(apiUrl, token, destination.organizationId, body)
-      if (answered.kind === 'refused' && answered.status === 400 && answered.error === 'invalid_request') {
+      if (answered.kind === 'refused' && answered.status === 400 && answered.error === RUNNER_REQUEST_INVALID) {
         const newer = [...new Set(items.map((item) => item.kind))].filter((kind) => ROLLOUT_KINDS.has(kind))
         if (!newer.length) return 'failed'
         for (const kind of newer) markKindUnsupported(destination.organizationId, kind)
@@ -319,8 +320,8 @@ export class RunnerDelivery {
       return { kind: 'unauthorized' }
     }
     if (!response.ok) {
-      const detail = uplinkErrorBodySchema.safeParse(await response.json().catch(() => ({})))
-      const error = detail.success ? String(detail.data.error) : null
+      const detail = runnerDeliverRefusalSchema.safeParse(await response.json().catch(() => ({})))
+      const error = detail.success ? detail.data.error : null
       this.fail('runner_delivery_refused', new Error(`${RUNNER_DELIVER_PATH} answered ${response.status}${error ? ` ${error}` : ''}`))
       return { kind: 'refused', status: response.status, error }
     }

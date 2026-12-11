@@ -3,7 +3,9 @@ import { dirname } from 'node:path'
 import { z } from 'zod'
 import { agentActivityRowStatus, liveActivityRegistrationSchema, type LiveActivityRegistration } from '@solus/contracts/live-activity'
 import type { SessionStatus } from '@solus/contracts/types'
-import { agentActivityRowSchema, isLiveAgentActivityPhase, type AgentActivityRow, type HostRegistration, type LiveActivityReport } from '@solus/contracts/uplink'
+import { agentActivityRowSchema, isLiveAgentActivityPhase, type AgentActivityRow, type HostRegistration } from '@solus/contracts/uplink'
+import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
 import type { FetchLike } from '../admission/access-tokens'
 import type { HostCredential } from './host-credential'
 import { createLogger } from '../logger'
@@ -191,28 +193,11 @@ export class LiveActivityRelay {
     const credential = registration ? this.deps.credential() : null
     if (!card) return true
     if (!registration || !credential) return false
-    const report: LiveActivityReport = {
-      pushToken,
-      environment: card.environment,
-      generation: card.generation,
-      card: card.card,
-      rows: card.rows,
-    }
-    const body = JSON.stringify(report)
-    try {
-      const token = await credential.hostAccessToken()
-      const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/live-activities`, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-      if (!response.ok) log.warn('live_activity_report_refused', { status: response.status })
-      return response.ok
-    } catch (error) {
-      log.warn('live_activity_report_failed', { error: error instanceof Error ? error.message : String(error) })
-      return false
-    }
+    const cloud = cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => credential.hostAccessToken(), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
+    const { environment, generation, card: activityCard, rows } = card
+    const answer = await cloud.reportLiveActivity({ path: { hostId: registration.hostId }, body: { pushToken, environment, generation, card: activityCard, rows } })
+    if (answer.kind !== 'ok') log.warn(answer.kind === 'unreachable' ? 'live_activity_report_failed' : 'live_activity_report_refused', { error: failureError(answer).message })
+    return answer.kind === 'ok'
   }
 
   private now(): number {

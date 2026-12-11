@@ -19,6 +19,7 @@ import {
 import type { Attribution } from '@solus/contracts/user'
 import { HOST_ADDRESS_REACH, HOST_ADDRESS_SOURCES, type HostAddress, type HostAddressSource } from '@solus/contracts/host-addresses'
 import { createLogger } from '../../logger'
+import type { Actor } from '../../admission/actor'
 import { creatorKeyOf } from '../../data/automations/automations-store'
 import {
   addLostRequests,
@@ -28,6 +29,7 @@ import {
   listWebhooks,
   loadWebhook,
   saveWebhook,
+  visibleWebhook,
   type WebhookRecord,
 } from '../../data/webhooks/webhook-store'
 import {
@@ -200,8 +202,8 @@ export function createWebhookService(deps: WebhookServiceDeps) {
       return views(await listWebhooks(where))
     },
 
-    async read(id: string): Promise<Webhook | null> {
-      const record = await loadWebhook(id)
+    async read(actor: Actor, id: string): Promise<Webhook | null> {
+      const record = await loadWebhook(id, undefined, visibleWebhook(actor))
       return record ? view(record) : null
     },
 

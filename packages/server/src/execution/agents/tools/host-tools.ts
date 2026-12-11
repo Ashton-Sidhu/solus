@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { managedHostIdleTimeoutSchema, managedHostSpecChangeResponseSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
+import { managedHostIdleTimeoutSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
 import type { ListedRemoteHost } from '../../orchestration/remote-hosts'
 import {
   NOT_THIS_HOST,
@@ -11,7 +11,6 @@ import {
   cloudRequest,
   failed,
   hostField,
-  hostPath,
   isThisHost,
   machineFacts,
   namesThisHost,
@@ -172,7 +171,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     return answered({
       thisHost: { id: self, machine: ownMachine, actions: ['solus_host_check'], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
-      ...(nearby ? { nearby } : {}),
+      nearby,
       ...(directory ? {
         organizations: organizationsOf(directory),
         sizes: catalog?.sizes.map(({ id, label, detail }) => ({ id, label, detail, isDefault: id === catalog.defaultSize })) ?? [],
@@ -225,9 +224,12 @@ async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, co
     change = specChange(onCard.packages, onCard.setupScript, onCard.idleTimeoutMinutes)
     if (!change) return answered({ changed: false, note: 'The person chose nothing to change.' })
   }
-  const result = await cloudRequest(person, hostPath(host.hostId, 'spec'), managedHostSpecChangeResponseSchema, { method: 'PATCH', body: change })
-  if (!result.ok) return failed(result.text)
-  if (!result.value.changed) return answered({ changed: false, note: 'The machine has these already. Nothing changed.' })
+  const path = { hostId: host.hostId }
+  const before = await cloudRequest(person, (cloud) => cloud.getHostSpec({ path }))
+  if (!before.ok) return failed(before.text)
+  const after = await cloudRequest(person, (cloud) => cloud.updateHostSpec({ path, body: change }))
+  if (!after.ok) return failed(after.text)
+  if (JSON.stringify(before.value) === JSON.stringify(after.value)) return answered({ changed: false, note: 'The machine has these already. Nothing changed.' })
   const running = host.managedState === 'ready' || host.managedState === 'starting'
   return answered({ changed: true, machine: machineFacts(host), note: running ? 'The machine restarts to take the change.' : 'The machine takes the change when it next starts.' })
 }

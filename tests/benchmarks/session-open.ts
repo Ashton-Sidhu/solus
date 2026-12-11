@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import { join } from 'node:path'
 import { chromium, type CDPSession, type Page } from 'playwright'
+import { httpClient } from '@solus/client-core/http-request'
+import { solusApi } from '@solus/client-core/sdk/solus-api'
 import { copyRealSessions, writeFixtures, type Fixture } from './session-open-fixtures'
 
 const argv = process.argv.slice(2)
@@ -458,38 +460,24 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
 
 async function createFixtureWorks(base: string, credentials: string): Promise<void> {
   const [{ token: sessionToken }]: Array<{ token: string }> = JSON.parse(credentials)
+  const api = solusApi(httpClient({ baseUrl: base, token: async () => sessionToken }))
   const until = Date.now() + 60_000
   for (;;) {
-    const listed = await (await fetch(`${base}/v1/sessions?scope=all&limit=200`, { headers: { Authorization: `Bearer ${sessionToken}` } })).json() as { items: Array<{ id: string }> }
+    const listed = await api.listSessions({ query: { scope: 'all', limit: 200 } })
     const ids = new Set(listed.items.map((item) => item.id))
     if (fixtures.every((fixture) => ids.has(fixture.sessionId))) break
     if (Date.now() > until) throw new Error(`the host never indexed ${fixtures.filter((fixture) => !ids.has(fixture.sessionId)).map((fixture) => fixture.key).join(', ')}`)
     await Bun.sleep(1000)
   }
   for (const fixture of fixtures) {
-    for (const settled of [true, false]) {
-      const activated = await fetch(`${base}/v1/sessions/${fixture.sessionId}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${sessionToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settled }),
-      })
-      if (!activated.ok) throw new Error(`session activate failed: ${activated.status} ${await activated.text()}`)
-    }
-    if (!fixture.title) {
-      const record = await (await fetch(`${base}/v1/sessions/${fixture.sessionId}`, { headers: { Authorization: `Bearer ${sessionToken}` } })).json() as { title?: string | null }
-      fixture.title = (record.title ?? '').trim().slice(0, 24)
-    }
+    const path = { sessionId: fixture.sessionId }
+    for (const settled of [true, false]) await api.updateSession({ path, body: { settled } })
+    if (!fixture.title) fixture.title = ((await api.getSession({ path })).title ?? '').trim().slice(0, 24)
   }
   for (const work of fixtures.flatMap((fixture) => fixture.works)) {
-    const created = await fetch(`${base}/v1/works`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${sessionToken}`, 'Content-Type': 'application/json', 'Idempotency-Key': work.workId },
-      body: JSON.stringify({ id: work.workId, title: work.title, type: 'artifact', content: work.html }),
-    })
-    if (!created.ok) throw new Error(`work create failed: ${created.status} ${await created.text()}`)
+    await api.createWork({ idempotencyKey: work.workId, body: { id: work.workId, title: work.title, type: 'artifact', content: work.html } })
   }
 }
-
 
 
 const median = (values: number[]): number => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : NaN }

@@ -118,7 +118,40 @@ A credential is stored and used again, as in any API service. A client keeps a r
 - A test that a session event reaches only clients in the session's room, and that an unshare removes a client from it.
 - The query counts again with the PlanetScale query monitor, for the same kind of 30-minute use. Expected: the five sources in §1 fall by about 1,600 queries (over 40%), and the idle baseline falls to almost zero.
 
-## 8. Risks
+## 8. Repairs of 2026-12-10
+
+An audit of every read found paths that did not follow decision 1. They are repaired. These are the shared fragments, and a new query uses one of them.
+
+| Fragment | File | Decides |
+| --- | --- | --- |
+| `visibleTo(actor, kind, columns, now, action)` | `admission/access.ts` | A session, work, automation, webhook, turn, notification, or other record on a host and in the Solus API. The end date of a share counts for each kind of subject. A custom share counts only when it holds the action |
+| `visibleSessionId(actor, id, organization)` | `data/links/visible-links.ts` | A record that names a session (a link, a child session, an artifact, a browser page). `visibleSessionIds(actor, ids)` in `data/sessions/session-records.ts` answers for a list of ids in one query |
+| `readVisibleSessionTree(actor, rootId)` | `data/sessions/visible-session-tree.ts` | A session and its child sessions, in one recursive query. It leaves out a child that the person cannot see, and everything below it |
+| `workspaceResourceVisibility` | `data/tasks/resource-visibility.ts` | A work, also through a session that holds it |
+| `memberOf(subject, organizationId, role)` | solus-cloud `organizations.ts` | Any record of an organization in Solus Cloud: a member, or with `'admin'` an owner or an admin. It includes the delegation of a host that acts for the person |
+| `visibleProject(subject, organizationId)` | solus-cloud `projects.ts` | A shared project: its creator, its team, or an owner or admin |
+
+A query runs first with its fragment. Only when it answers no row, a second read chooses the error: hidden or missing (a refusal, with the same answer for both), or visible and empty (an empty answer).
+
+`RECORD_READS_DECIDED_IN_QUERY` and `SESSION_READS_DECIDED_IN_QUERY` (`admission/access-policy.ts`) name the RPC methods that the gate does not check, because their query decides. Each other method of `RESOURCE_LOCATORS` keeps the gate.
+
+These paths keep a separate access read:
+
+- **Writes.** `visibleTo` decides only what a person sees. It has no rule for `edit`, `drive`, or `own`.
+- **Session transcript reads on a host.** A new session has no row yet, and its state is in memory.
+- **Methods that read no session row** (diff, MCP apps, plans): decision 2.
+- **Attention and notifications** that name a session: a live session can have no row.
+- **Agent tools.** `TOOL_ACCESS` is one table for reads and writes. A read tool also passes its actor to the query.
+
+The session tree, session artifacts, and session links ask for `read.transcript`, as the session itself does. A browser page asks for the same on the session that owns it; a person who passes can watch the page, and only the owner of the page uses it (`browser/page-audience.ts`).
+
+A write that waits for another host (`outbox_ops`) has an owner and an organization on its row. `outboxList` and `outboxAck` (`sync/outbox/outbox-store.ts`) put both in the query, so each person reads and changes only their own rows. A host administrator is not an exception. `outboxApply` uses the rights of the caller, and never the rights of the host owner. A refused write keeps its reason on the row. The migration `0041_outbox_owner` deletes the rows from before the change, because nothing says who made them. See `docs/issue-writes-between-hosts.md`.
+
+The hook of Solus Cloud denies a `/v1` request early from the facts in its credential and its path (the README of `solus-cloud`). It reads no database for access and it never grants, so each query keeps all of its conditions.
+
+In Solus Cloud, the audit log of an organization and its export use `memberOf(subject, organizationId, 'admin')`.
+
+## 9. Risks
 
 - **A missed condition is a data leak.** Decision 1 and the tests of stage A step 4 control this.
 - **One process.** Decisions 8 and 9 depend on it. If the cloud ever runs more than one process, the signal must go between processes; that is work for that change, not for this plan.

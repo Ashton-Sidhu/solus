@@ -243,7 +243,8 @@ In the same change (maintainer, 2026-11-26). Each one uses a route that exists;
 | `read_organization_policy` | `GET /v1/orgs/:id/settings` (name, role, host rules, revision) | member | no |
 | `update_organization_policy` | `PATCH /v1/orgs/:id/settings` (name, host rules) | owner | yes |
 
-- `GET /v1/orgs/:id/members` and `GET /v1/vault/seats` admit only the host
+- The member list of the host Worker (an internal route of solus-cloud, not below
+  `/v1`) and `GET /v1/vault/seats` admit only the host
   Worker's service credential, not a person, so the tools do not use them.
 - No `list_provider_seats`: `list_agent_targets` with `host` already gives the
   providers and models of a cloud machine.

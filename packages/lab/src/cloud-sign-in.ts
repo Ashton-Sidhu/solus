@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { OAuthSession, type BrowserAuthorizer, type StoredGrant, type TokenStore } from '@solus/client-core/oauth-session'
 import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
-import { enrollmentTicketResponseSchema, type EnrollmentTicketRequest, type HostRegistrationRequest, type UplinkStatus } from '@solus/contracts/uplink'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, valueOf, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import type { HostRegistrationRequest, OrganizationRole, UplinkStatus } from '@solus/contracts/uplink'
 import type { CloudHost, CloudScenarioContext } from './cloud-mode'
 import { LabClient } from './client'
 import { accountCall, cookieOf, type CloudPersona, type LocalCloudStack } from './local-cloud'
@@ -83,18 +85,18 @@ export function localOwnerClient(host: HostAddress, persona: CloudPersona): LabC
   })
 }
 
+export function accountCloud(stack: LocalCloudStack, signedIn: SignedIn): SolusCloudApi {
+  return cloudApi(httpClient({
+    baseUrl: stack.origin,
+    token: (refused) => signedIn.oauth.accessToken({ kind: 'account' }, refused),
+    headers: () => ({ connection: 'close' }),
+    redirect: 'manual',
+  }))
+}
+
 export async function registerHost(ctx: CloudScenarioContext, host: CloudHost, owner: SignedIn, cloudMachine?: { organizationId: string; address?: string }): Promise<UplinkStatus> {
   const { stack } = ctx
-  const accountToken = await owner.oauth.accessToken({ kind: 'account' })
-  if (!accountToken) throw new Error(`${owner.persona.name} got no account token`)
-  const ticketRequest: EnrollmentTicketRequest = cloudMachine ? { organizationId: cloudMachine.organizationId } : {}
-  const response = await fetch(`${stack.origin}/v1/enrollment-tickets`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${accountToken}`, 'content-type': 'application/json', accept: 'application/json', connection: 'close' },
-    body: JSON.stringify(ticketRequest),
-  })
-  if (!response.ok) throw new Error(`The enrollment ticket answered ${response.status}: ${await response.text()}`)
-  const ticket = enrollmentTicketResponseSchema.parse(await response.json())
+  const ticket = valueOf(await accountCloud(stack, owner).createEnrollmentTicket({ body: cloudMachine ? { organizationId: cloudMachine.organizationId } : {} }))
   const request: HostRegistrationRequest = { ticket: ticket.ticket, directoryUrl: stack.origin }
   if (cloudMachine?.address) request.address = cloudMachine.address
   if (!cloudMachine) await ctx.restartHost(host, request)
@@ -108,7 +110,7 @@ export async function registerHost(ctx: CloudScenarioContext, host: CloudHost, o
   }
 }
 
-export function hostClient(host: HostAddress, signedIn: SignedIn, hostId: string, options: { asOwner: boolean; organizationId?: string; organizationRole?: 'owner' | 'member' }): LabClient {
+export function hostClient(host: HostAddress, signedIn: SignedIn, hostId: string, options: { asOwner: boolean; organizationId?: string; organizationRole?: OrganizationRole }): LabClient {
   const persona = signedIn.persona
   return new LabClient({
     persona: options.asOwner

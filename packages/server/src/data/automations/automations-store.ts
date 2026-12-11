@@ -348,6 +348,12 @@ export function automationHomeOf(id: string): { ownerKey: string; organizationId
   return row ? { ownerKey: row.created_by, organizationId: row.organization_id } : null
 }
 
+export async function readAutomation(actor: Actor, id: string): Promise<Automation | null> {
+  const visible = visibleAutomations(actor)
+  const row = automationRowSchema.nullish().parse(database().prepare(`SELECT * FROM automations WHERE id = ? AND ${visible.text}`).get(id, ...visible.params))
+  return row ? { ...automationFromRow(row), role: roleOf(actor, automationResource(row.id, { ownerKey: row.created_by, organizationId: row.organization_id })) } : null
+}
+
 export async function loadAutomation(id: string): Promise<Automation | null> {
   const row = automationRowSchema.nullish().parse(
     database().prepare('SELECT * FROM automations WHERE id = ?').get(id),
@@ -479,13 +485,14 @@ export function nextAutomationDueAt(isRunning?: (automationId: string) => boolea
 }
 
 
-export async function listRuns(id: string): Promise<AutomationRun[]> {
+export async function listRuns(actor: Actor, id: string): Promise<AutomationRun[]> {
+  const visible = visibleAutomations(actor)
   const rows = automationRunRowSchema.array().parse(database().prepare(`
     SELECT *
     FROM automation_runs
-    WHERE automation_id = ?
+    WHERE automation_id = ? AND automation_id IN (SELECT id FROM automations WHERE ${visible.text})
     ORDER BY started_at DESC, rowid DESC
-  `).all(id))
+  `).all(id, ...visible.params))
   return rows.map(runFromRow)
 }
 
@@ -508,7 +515,7 @@ export async function listRecentRuns(perAutomation: number, actor: Actor): Promi
     automationId: row.automation_id,
     startedAt: isoTime(row.started_at),
     status: row.status,
-    ...(row.finished_at === null ? {} : { finishedAt: isoTime(row.finished_at) }),
+    finishedAt: row.finished_at === null ? undefined : isoTime(row.finished_at),
   }))
 }
 
@@ -619,7 +626,7 @@ export async function finishRun(
         eventId: `automation.finished:${runId}`,
         recipients: [recipient],
         facts: { kind: 'automation.finished', status: outcome.status },
-        resource: { kind: 'automation', automationId, runId, ...(finished.sessionId ? { sessionId: finished.sessionId } : {}) },
+        resource: { kind: 'automation', automationId, runId, sessionId: finished.sessionId || undefined },
         by: { kind: 'automation', automationId, name: responsible.name },
         summary: { title: responsible.name.slice(0, 300) },
       })
@@ -632,12 +639,13 @@ export async function finishRun(
   if (responsible) announceNotifications(responsible.organizationId ?? LOCAL_ORGANIZATION_ID, result.notified)
 }
 
-export async function loadRun(automationId: string, runId: string): Promise<AutomationRun | null> {
+export async function loadRun(actor: Actor, automationId: string, runId: string): Promise<AutomationRun | null> {
+  const visible = visibleAutomations(actor)
   const row = automationRunRowSchema.nullish().parse(database().prepare(`
     SELECT *
     FROM automation_runs
-    WHERE automation_id = ? AND id = ?
-  `).get(automationId, runId))
+    WHERE automation_id = ? AND id = ? AND automation_id IN (SELECT id FROM automations WHERE ${visible.text})
+  `).get(automationId, runId, ...visible.params))
   return row ? runFromRow(row) : null
 }
 

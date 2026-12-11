@@ -1,4 +1,4 @@
-import type { SolusApiClient } from '@solus/contracts/solus-api/client'
+import { pages, type SolusApi } from '@solus/client-core/sdk/solus-api'
 import type { WorkspaceSession, WorkspaceTranscriptPart } from '@solus/contracts/solus-api/schemas'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { SessionMeta } from '@solus/contracts/types'
@@ -16,14 +16,14 @@ export interface RemoteSession {
 
 export interface OrganizationApi {
   organizationId: string
-  client: SolusApiClient
+  client: SolusApi
 }
 
 export function organizationApisOf(
   principal: Principal | null,
   people: readonly { userId: string; organizations: readonly { organizationId: string }[] }[],
   ownerId: string | null,
-  clientOf: (userId: string, organizationId: string) => SolusApiClient,
+  clientOf: (userId: string, organizationId: string) => SolusApi,
 ): OrganizationApi[] {
   const owner = !principal || principal.kind === 'owner'
   return people.flatMap((person) => person.organizations.flatMap(({ organizationId }) => {
@@ -69,7 +69,7 @@ async function sessionOnHost(host: RemoteHost, sessionId: string): Promise<Remot
 async function sessionOnApi(api: OrganizationApi, sessionId: string): Promise<RemoteSession | null> {
   let session: WorkspaceSession
   try {
-    session = await api.client.request('getSession', { id: sessionId })
+    session = await api.client.getSession({ path: { sessionId } })
   } catch (error) {
     log.info('remote_session_lookup_failed', { organizationId: api.organizationId, error: error instanceof Error ? error.message : String(error) })
     return null
@@ -103,14 +103,12 @@ function apiSessionMeta(session: WorkspaceSession): SessionMeta {
   return meta
 }
 
-async function apiTranscript(client: SolusApiClient, sessionId: string): Promise<SessionLoadMessage[]> {
+async function apiTranscript(client: SolusApi, sessionId: string): Promise<SessionLoadMessage[]> {
   const parts: WorkspaceTranscriptPart[] = []
-  let cursor: string | undefined
-  for (let page = 0; page < TRANSCRIPT_PAGE_LIMIT; page++) {
-    const answer = await client.request('listSessionMessages', { id: sessionId, query: cursor ? { limit: 200, cursor } : { limit: 200 } })
-    parts.push(...answer.items)
-    if (!answer.nextCursor) break
-    cursor = answer.nextCursor
+  let pageCount = 0
+  for await (const page of pages((cursor) => client.listSessionMessages({ path: { sessionId }, query: { limit: 200, cursor } }))) {
+    parts.push(...page.items)
+    if (++pageCount === TRANSCRIPT_PAGE_LIMIT) break
   }
   const messages: SessionLoadMessage[] = []
   for (const part of parts) {

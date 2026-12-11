@@ -26,15 +26,12 @@ import { encodePathAsFolder } from '../utils'
 import { loadAllAnnotations } from '../../../plans/annotations'
 import { ANY_ORGANIZATION } from '../../../admission/principal'
 import {
-  isPlanIndexComplete,
-  listIndexedPlans,
   loadIndexedPlanContent,
   replaceIndexedPlansForProvider,
   type IndexedPlanInput,
 } from '../../../plans/plan-index'
 import { activeThreadOf } from '../../../data/sessions/session-lineage'
 import { createLogger } from '../../../logger'
-import { recordOtelDuration } from '../../../otel'
 import { resolveHomePath } from '../../../platform/paths'
 import { listTaskFolders } from '../../../git/task-folder-store'
 import { beginTurnCheckpoint, endTurnCheckpoint } from '../../../git/turn-checkpoints'
@@ -57,7 +54,6 @@ import type {
   PlanDescriptor,
   PluginCommandsResult,
   PromptOptions,
-  SessionMeta,
 } from '@solus/contracts/types'
 import type { ClaudeRunResult } from './claude-agent'
 import type { SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
@@ -672,9 +668,6 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 
   async listPlans(projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
-    if (await isPlanIndexComplete('claude-code')) {
-      return listIndexedPlans(ANY_ORGANIZATION, 'claude-code', projectPath, allProjects)
-    }
     const cacheKey = `${allProjects ? 'all' : projectPath || process.cwd()}`
 
     const projectsRoot = join(homedir(), '.claude', 'projects')

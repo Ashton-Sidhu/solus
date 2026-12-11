@@ -15,7 +15,7 @@ export function keepSharedProjectCopies(projects: readonly SharedProject[]): voi
   let isChanged = false
   for (const project of projects) {
     const held = copies.get(project.id)
-    if (!held || held.revision !== project.revision || held.updatedAt !== project.updatedAt) isChanged = true
+    if (!held || held.version !== project.version) isChanged = true
     copies.set(project.id, project)
   }
   if (isChanged) announce()

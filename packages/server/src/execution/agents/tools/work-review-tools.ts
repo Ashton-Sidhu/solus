@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { SolusApiError } from '../../../admission/workspace-error'
@@ -32,11 +33,11 @@ export const requestWorkReviewAgentTool: AgentTool<typeof requestWorkReviewField
         reviewerIds: args.reviewer_ids,
         message: args.message,
         expectedContentVersion: args.expected_content_version,
-      })
+      }, randomUUID())
       const waiting = review.reviewers.filter((reviewer) => reviewer.isAwaiting).map((reviewer) => reviewer.displayName)
       return { ok: true, text: `Review requested from ${waiting.join(', ')}. Review state: ${review.state.replace('_', ' ')}.` }
     } catch (error) {
-      if (error instanceof SolusApiError && error.code === 'STALE_VERSION') {
+      if (error instanceof SolusApiError && error.code === 'stale_version') {
         return { ok: false, text: `Stale request: the work changed after you read it at content_version ${args.expected_content_version}. Nothing was requested. Call read_work again and pass its content_version.` }
       }
       return { ok: false, text: `Could not request a review: ${error instanceof Error ? error.message : String(error)}` }

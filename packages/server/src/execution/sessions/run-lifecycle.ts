@@ -113,7 +113,7 @@ async function finishRunSetup(
     'task_dimension',
     { taskId: run.options.issueId ?? '', fn: 'taskOfTurn', file: 'run-task-context.ts' },
     async (annotate) => {
-      const task = await taskOfTurn(run)
+      const task = await taskOfTurn(run.actor ?? HOST_ACTOR, run)
       annotate({ taskId: task?.id ?? '', title: task?.title ?? '' })
       return task
     },

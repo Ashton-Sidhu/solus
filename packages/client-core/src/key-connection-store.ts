@@ -1,5 +1,6 @@
 import type { NativeSolusAPI, SolusAPI, AccountVaultResult } from '@solus/contracts/host-api'
 import type { VaultKeyRef } from '@solus/contracts/vault-keys'
+import { refKeyOf } from '@solus/contracts/vault'
 
 type HostKeys = Pick<SolusAPI, 'vaultKeyStatus' | 'vaultKeySave' | 'vaultKeyDisconnect'>
 type AccountKeys = Pick<NativeSolusAPI, 'accountVault' | 'accountVaultSaveKey' | 'accountVaultDisconnect'>
@@ -63,7 +64,7 @@ export class KeyConnectionStore {
         const result = action === 'save'
           ? await account.accountVaultSaveKey({ ref: this.ref, key: key!.trim() })
           : action === 'disconnect'
-            ? await account.accountVaultDisconnect({ ref: this.ref })
+            ? await account.accountVaultDisconnect(refKeyOf(this.ref))
             : await account.accountVault()
         if (!current()) return false
         this.#applyAccount(result)

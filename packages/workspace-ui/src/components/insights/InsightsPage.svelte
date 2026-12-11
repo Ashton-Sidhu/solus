@@ -106,7 +106,7 @@
 
   const organizationId = $derived(params.organizationId ?? null);
   const isOrganization = $derived(organizationId !== null);
-  const listingSummary = $derived(isOrganization ? organization.summary : store.turnListingSummary);
+  const listingSummary = $derived(isOrganization ? organization.listingSummary : store.turnListingSummary);
   const hostRow = (hostId: string | null, label: string) =>
     hostRowForId(hostId === null ? store.serverId : turnHostServerId(hostId, serversStore.servers), label, serversStore);
   const hostChoices = $derived(
@@ -182,7 +182,7 @@
     if (!workspace.router.at("insights")) store.reset();
   });
 
-  const rows = $derived(isOrganization ? (organization.page?.rows ?? []) : toTurnRows(store.result));
+  const rows = $derived(isOrganization ? organization.rows : toTurnRows(store.result));
   const pagedTurns = $derived(isOrganization || store.hasPagedTurnListing);
   const rendering = $derived<ResultRendering>(
     isOrganization ? { rendering: "turns" } : resultRendering(store.result, store.schema, measure),

@@ -27,14 +27,14 @@ import type { Db } from '../db/database'
 import { createLogger } from '../logger'
 import { isHostOwner, isOrganizationSpace, organizationForNew, type Principal } from '../admission/principal'
 import { actorFor, ownerKeyOf, type Actor } from '../admission/actor'
-import { roleOf, roleThroughSession, standingOf, visibleTo, type AccessResource, type AclEntry } from '../admission/access'
+import { roleOf, roleThroughSession, standingOf, type AccessResource, type AclEntry } from '../admission/access'
 import { aclEntry } from './schema'
 import { cloudKeyOf, hostKeyOf, hostUserKey, keyForReader } from '../host/host-user'
 import { LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import { session } from '../data/sessions/schema'
 import { claimSessionOwner, machineSessionHome, type SessionHome } from '../data/sessions/session-identity'
 import { works } from '../data/works/schema'
-import { sessionIdsOfWorks, visibleThroughSession } from '../data/works/session-access'
+import { sessionIdsOfWorks } from '../data/works/session-access'
 import { automationHomeOf } from '../data/automations/automations-store'
 import { notifications } from '../data/notifications/schema'
 import { announceNotifications, recordNotification } from '../data/notifications/store'
@@ -136,7 +136,6 @@ const openedLinkRowSchema = entryRowSchema.extend({
   runner_host_id: z.string().nullable(),
 })
 const accessRowSchema = z.object({ id: z.string(), owner: z.string(), organization_id: z.string() })
-const idRowSchema = z.object({ id: z.string() })
 
 function aclEntryOf(row: EntryRow): AclEntry {
   return {
@@ -215,7 +214,6 @@ export function hashLinkSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex')
 }
 
-const ID_CHUNK = 500
 
 export class ShareManager {
   private readonly listeners = new Set<(change: ShareChange) => void>()
@@ -407,25 +405,6 @@ export class ShareManager {
 
   private roleIn(principal: Principal, access: ResourceAccess): ResourceRole {
     return this.standingIn(principal, access).role
-  }
-
-  async filterVisible<T>(principal: Principal, kind: ShareResourceKind, items: T[], idOf: (item: T) => string): Promise<T[]> {
-    if (principal.kind === 'system') return items
-    const ids = [...new Set(items.map(idOf))]
-    const { table, id, owner } = RESOURCE_TABLES[kind]
-    const actor = actorFor(principal)
-    const own = visibleTo(actor, kind, { id: sql`${table}.${id}`, organization: sql`${table}.organization_id`, owner: sql`${table}.${owner}` }, this.now())
-    const predicate = kind === 'work' ? sql`(${own} OR ${visibleThroughSession(actor, sql`${table}.${id}`)})` : own
-    const visible = new Set<string>()
-    for (let start = 0; start < ids.length; start += ID_CHUNK) {
-      const chunk = ids.slice(start, start + ID_CHUNK)
-      const rows = idRowSchema.array().parse(await this.deps.db.all(sql`
-        SELECT ${table}.${id} AS id FROM ${table}
-        WHERE ${table}.${id} IN (${sql.join(chunk.map((value) => sql`${value}`), sql`, `)}) AND ${predicate}
-      `))
-      for (const row of rows) visible.add(row.id)
-    }
-    return items.filter((item) => visible.has(idOf(item)))
   }
 
 

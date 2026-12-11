@@ -1,0 +1,1 @@
+ALTER TABLE "personal_documents" ALTER COLUMN "account_revision" SET DATA TYPE text;

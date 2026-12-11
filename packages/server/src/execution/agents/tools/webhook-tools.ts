@@ -15,8 +15,7 @@ import { createLogger } from '../../../logger'
 import { sql } from 'drizzle-orm'
 import { roleOf, visibleTo } from '../../../admission/access'
 import { actorFor, type Actor } from '../../../admission/actor'
-import { INTERNAL_PRINCIPAL } from '../../../admission/principal'
-import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
+import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 import { cloudOrganizationId, LOCAL_ORGANIZATION_ID } from '../../../host/machine-kind'
 import { organizationOfSession } from '../../../data/sessions/session-records'
 import { listDeliveries, loadWebhook, readDelivery } from '../../../data/webhooks/webhook-store'
@@ -139,7 +138,7 @@ const READ_DESC = 'Read the webhooks on this host. list: each webhook with its i
 
 
 function toolActor(): Actor {
-  return actorFor(workspaceToolAuthority() ?? INTERNAL_PRINCIPAL)
+  return actorFor(requireToolPrincipal())
 }
 
 async function reachable(id: string, verb: ResourceVerb) {
@@ -251,12 +250,12 @@ async function readDeliveries(id: string, deliveryId: string | undefined): Promi
   const webhook = await reachable(id, 'read')
   if (!webhook) return notFound(id)
   if (!deliveryId) {
-    const deliveries = await listDeliveries(webhook.id, { limit: 20 })
+    const deliveries = await listDeliveries(toolActor(), webhook.id, { limit: 20 })
     const lost = webhook.lostCount ? `\n${webhook.lostCount} requests were lost while this host was offline (not verified).` : ''
     if (!deliveries.length) return { ok: true, text: `No deliveries yet.${lost}` }
     return { ok: true, text: `Deliveries (newest first):\n${deliveries.map((delivery) => `- ${delivery.id} — ${new Date(delivery.arrivedAt).toISOString()} ${delivery.source} ${delivery.outcome}${delivery.reason ? ` (${delivery.reason})` : ''}${delivery.replayOf ? ` replay of ${delivery.replayOf}` : ''}`).join('\n')}${lost}` }
   }
-  const delivery = await readDelivery(deliveryId)
+  const delivery = await readDelivery(toolActor(), deliveryId)
   if (!delivery || delivery.webhookId !== webhook.id) return { ok: false, text: `No delivery "${deliveryId}" on webhook "${webhook.id}".` }
   const failure = delivery.verificationFailure ? `\nVerification failed at: ${delivery.verificationFailure.step}${delivery.verificationFailure.detail ? ` (${delivery.verificationFailure.detail})` : ''}` : ''
   return {
@@ -270,7 +269,7 @@ async function readDeliveries(id: string, deliveryId: string | undefined): Promi
 }
 
 async function dryRun(input: z.output<z.ZodObject<typeof readFields>>): Promise<AgentToolResult> {
-  const webhook = input.webhook_id ? await reachable(input.webhook_id, 'read') : null
+  const webhook = input.webhook_id ? await reachable(input.webhook_id, input.sample?.verify ? 'edit' : 'read') : null
   if (input.webhook_id && !webhook) return notFound(input.webhook_id)
   const actions = input.actions ? z.array(webhookActionSchema).min(1).max(WEBHOOK_MAX_ACTIONS).parse(input.actions) : webhook?.actions
   if (!actions?.length) return { ok: false, text: 'dry_run needs actions or a webhook_id.' }

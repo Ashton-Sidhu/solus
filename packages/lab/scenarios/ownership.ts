@@ -12,10 +12,10 @@ export default scenario('ownership: the creator owns a work and a session, and o
   const work = await bob.records.createWork('Bob\'s doc', 'doc', 'mine', 'mine', undefined, 'claude-code', ctx.cwd)
   const resource = { kind: 'work', id: work.id } as const
   await checkOwnership(ctx, resource, bobUserId, { bob: true, cara: true, alice: true })
-  await expectOk(ctx, 'the organization owner opens it', alice.api.request('getWork', { id: work.id }))
+  await expectOk(ctx, 'the organization owner opens it', alice.api.getWork({ path: { workId: work.id } }))
 
   ctx.step('only the owner deletes; an editor through membership cannot')
-  await expectRefused(ctx, 'cara, an editor through membership, cannot delete', cara.records.deleteWork(work.id), 'NOT_FOUND')
+  await expectRefused(ctx, 'cara, an editor through membership, cannot delete', cara.records.deleteWork(work.id), 'not_found')
   await checkOwnership(ctx, resource, bobUserId, { bob: true, cara: true, alice: true })
 
   ctx.step('a session is owned by whoever started it; members may watch and stop it')

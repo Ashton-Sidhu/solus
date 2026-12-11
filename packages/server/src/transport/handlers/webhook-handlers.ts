@@ -1,15 +1,16 @@
-import { sql } from 'drizzle-orm'
 import {
   hostWebhookSettingsPatchSchema,
   webhookDryRunRequestSchema,
   type HostWebhookSettings,
   type WebhookDryRunResult,
 } from '@solus/contracts/webhooks'
-import type { SolusServer } from '../server'
+import type { RpcMethod } from '@solus/contracts/rpc'
+import type { HandlerCtx, SolusServer } from '../server'
 import { organizationForNew } from '../../admission/principal'
 import { attributionOf, ownerKeyOf } from '../../admission/actor'
-import { roleOf, visibleTo } from '../../admission/access'
-import { listDeliveries, loadWebhook, readDelivery } from '../../data/webhooks/webhook-store'
+import { roleOf } from '../../admission/access'
+import { RpcAccessError } from '../../admission/access-policy'
+import { listDeliveries, loadWebhook, readDelivery, visibleWebhook } from '../../data/webhooks/webhook-store'
 import { readWebhookSecrets, verificationSecretOf } from '../../data/webhooks/webhook-secrets'
 import { requestData } from '../../execution/webhooks/request-data'
 import { verifyRequest } from '../../execution/webhooks/verification'
@@ -41,11 +42,18 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
   }
 
   server.register('webhookList', async (_args, ctx) =>
-    webhooks.list(visibleTo(ctx.actor, 'webhook', { id: sql`id`, organization: sql`organization_id`, owner: sql`created_by` })))
+    webhooks.list(visibleWebhook(ctx.actor)))
+
+  const hiddenWebhook = (method: RpcMethod, ctx: HandlerCtx) =>
+    new RpcAccessError(method, ctx.principal.kind, 'This webhook is not shared with you')
+
+  const assertReadable = async (method: RpcMethod, ctx: HandlerCtx, id: string): Promise<void> => {
+    if (!await loadWebhook(id, undefined, visibleWebhook(ctx.actor))) throw hiddenWebhook(method, ctx)
+  }
 
   server.register('webhookRead', async ([id], ctx) => {
-    const webhook = await webhooks.read(id)
-    if (!webhook) return null
+    const webhook = await webhooks.read(ctx.actor, id)
+    if (!webhook) throw hiddenWebhook('webhookRead', ctx)
     return ownerKeyOf(ctx.actor) === webhook.ownerKey ? webhooks.readWithUrl(id) : webhook
   })
 
@@ -58,23 +66,29 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
 
   server.register('webhookRotate', async ([id]) => webhooks.rotate(id))
 
-  server.register('webhookListDeliveries', async ([id, query]) => listDeliveries(id, query ?? {}))
-
-  server.register('webhookReadDelivery', async ([id, deliveryId]) => {
-    const delivery = await readDelivery(deliveryId)
-    return delivery?.webhookId === id ? delivery : null
+  server.register('webhookListDeliveries', async ([id, query], ctx) => {
+    const deliveries = await listDeliveries(ctx.actor, id, query ?? {})
+    if (!deliveries.length) await assertReadable('webhookListDeliveries', ctx, id)
+    return deliveries
   })
 
-  server.register('webhookReplay', async ([id, deliveryId, actionId]) => {
-    const webhook = await loadWebhook(id)
-    if (!webhook) throw new Error('That webhook does not exist.')
-    return actions.replay(webhook, deliveryId, actionId)
+  server.register('webhookReadDelivery', async ([id, deliveryId], ctx) => {
+    const delivery = await readDelivery(ctx.actor, deliveryId)
+    if (delivery?.webhookId === id) return delivery
+    await assertReadable('webhookReadDelivery', ctx, id)
+    return null
   })
 
-  server.register('webhookSendTest', async ([id]) => {
+  server.register('webhookReplay', async ([id, deliveryId, actionId], ctx) => {
     const webhook = await loadWebhook(id)
     if (!webhook) throw new Error('That webhook does not exist.')
-    return sendTestDelivery(receiver, webhook)
+    return actions.replay(ctx.actor, webhook, deliveryId, actionId)
+  })
+
+  server.register('webhookSendTest', async ([id], ctx) => {
+    const webhook = await loadWebhook(id)
+    if (!webhook) throw new Error('That webhook does not exist.')
+    return sendTestDelivery(ctx.actor, receiver, webhook)
   })
 
   server.register('webhookDryRun', async ([rawRequest], ctx): Promise<WebhookDryRunResult> => {

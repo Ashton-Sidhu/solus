@@ -24,6 +24,7 @@ import { AutomationsStore } from '../automations/automations.store.svelte'
 import { automationDraftSessionRequest } from '../automations/automation-draft-session'
 import { IssuesStore } from '../tasks/tasks.store.svelte'
 import { OutboxStore } from '../outbox/outbox.store.svelte'
+import { issueOfWrite } from '../outbox/issue-writes'
 import type { PullRequestsContext } from '../prs/pull-requests.context.svelte'
 import type { PrReviewTab } from '../prs/pr-view.svelte'
 import { foldersStore } from '../projects/folders.store.svelte'
@@ -97,7 +98,6 @@ import type { WorkspaceFileRef } from '../../components/files/lib/save-file-as-w
 import {
   reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
-import { z } from 'zod'
 import { checkoutGit, checkoutPlace, chooseProject, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedProject, checkoutHost } from './run-location'
 
 export interface PullRequestOpenTarget {
@@ -109,7 +109,6 @@ export interface PullRequestOpenTarget {
 }
 
 const devSessionLogging = Boolean(import.meta.env.DEV)
-const outboxTaskPayloadSchema = z.object({ issueId: z.string().optional() })
 
 export interface PersistedSessionDrafts {
   version: 2
@@ -268,12 +267,7 @@ export class WorkspaceContext implements SurfaceContext {
     })
     this.outboxStore.registerOwnerResolver('tasks', (taskId) => this.issuesStore.get(taskId).ownerHost())
     this.outboxStore.registerOwnerResolver('works', (_workId, ops) => {
-      const taskId = ops
-        .flatMap((op) => {
-          const parsed = outboxTaskPayloadSchema.safeParse(op.payload)
-          return parsed.success && parsed.data.issueId ? [parsed.data.issueId] : []
-        })
-        .at(0)
+      const taskId = ops.map(issueOfWrite).find((issueId) => issueId !== undefined)
       return taskId ? this.issuesStore.get(taskId).ownerHost() : Promise.resolve(undefined)
     })
     this.goalSync = new GoalSync({

@@ -114,19 +114,18 @@ export function createWebhookActionRunner(deps: WebhookActionDeps) {
     }))
     const { outcome, reason } = deliveryOutcome(results)
     try {
-      await finishDelivery(deliveryId, outcome, reason, results)
+      const summary = await finishDelivery(deliveryId, outcome, reason, results)
+      if (summary) emitWebhookDelivery(summary)
     } catch (err) {
       log.error('webhook_delivery_record_failed', { webhookId: webhook.id, deliveryId, error: (err instanceof Error ? err.message : String(err)) })
     }
-    const summary = await readDelivery(deliveryId).catch(() => null)
-    if (summary) emitWebhookDelivery(summaryOf(summary))
     log.info('webhook_delivery_finished', { webhookId: webhook.id, deliveryId, outcome })
     return results
   }
 
-  async function replay(webhook: WebhookRecord, deliveryId: string, actionId?: string): Promise<WebhookDeliverySummary> {
+  async function replay(actor: Actor, webhook: WebhookRecord, deliveryId: string, actionId?: string): Promise<WebhookDeliverySummary> {
     if (!webhook.enabled || deps.isPausedByAdmin(webhook.id)) throw new Error('This webhook is paused. Resume it to replay a delivery.')
-    const original = await readDelivery(deliveryId)
+    const original = await readDelivery(actor, deliveryId)
     if (!original || original.webhookId !== webhook.id) throw new Error('That delivery is not in the log.')
     if (actionId !== undefined && !webhook.actions.some((action) => action.id === actionId)) throw new Error('That action is not on this webhook.')
     const now = Date.now()
@@ -146,7 +145,7 @@ export function createWebhookActionRunner(deps: WebhookActionDeps) {
     })
     log.info('webhook_delivery_replayed', { webhookId: webhook.id, deliveryId: id, replayOf: original.id })
     await runDelivery({ webhook, deliveryId: id, data: requestDataFromStored(original.request) }, actionId)
-    const replayed = await readDelivery(id)
+    const replayed = await readDelivery(actor, id)
     if (!replayed) throw new Error('The replay was not recorded.')
     return summaryOf(replayed)
   }

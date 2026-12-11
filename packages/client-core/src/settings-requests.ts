@@ -1,82 +1,31 @@
-import {
-  ACCOUNT_SETTINGS_PATH,
-  accountSettingsConflictBodySchema,
-  accountSettingsResponseSchema,
-  type AccountSettingsPatchRequest,
-  type AccountSettingsResponse,
-} from '@solus/contracts/settings'
-import {
-  hostPoliciesPath,
-  hostPoliciesResponseSchema,
-  hostPolicyAssignmentPath,
-  hostPolicyPath,
-  hostPolicySummarySchema,
-  organizationPolicyPath,
-  organizationPolicyResponseSchema,
-  organizationSettingsPath,
-  organizationSettingsResponseSchema,
-  policyConflictBodySchema,
-  policyHostSchema,
-  policyRejectedBodySchema,
-  type HostPolicyAssignRequest,
-  type HostPolicyCreateRequest,
-  type OrganizationSettingsPatchRequest,
-  type PolicyWriteRequest,
-} from '@solus/contracts/policy-api'
+import type { PolicyKind } from '@solus/contracts/policy'
+import type { PolicyWriteRequest } from '@solus/contracts/policy-api'
+import { accountSettingsPatchRequestSchema, accountSettingsResponseSchema, type AccountSettingsResponse } from '@solus/contracts/settings'
 import type { AccountSettingsResult, NativeSolusAPI, PolicyApiResult, SettingsRequestFailure } from '@solus/contracts/host-api'
-import { uplinkErrorBodySchema } from '@solus/contracts/uplink'
-import { z } from 'zod'
-import type { WebTokenSession } from './web-token-session'
-import { httpClient, sentOf } from './http-request'
+import { accountFailure, type ApiResult, type SolusCloudApi } from './sdk/cloud-api'
+import type { AccountSettings } from './sdk/generated/cloud-api/types'
 
 export type { AccountSettingsResult, PolicyApiResult, SettingsRequestFailure }
 
-
-export const POLICY_REQUEST_METHODS = [
-  'organizationPolicyGet',
-  'organizationPolicyPut',
-  'hostPoliciesGet',
-  'hostPolicyCreate',
-  'hostPolicyPut',
-  'hostPolicyDelete',
-  'hostPolicyAssign',
-  'hostPolicyUnassign',
-  'organizationSettingsGet',
-  'organizationSettingsPatch',
-] as const satisfies readonly (keyof NativeSolusAPI)[]
-export type PolicyCloudRequests = Pick<NativeSolusAPI, (typeof POLICY_REQUEST_METHODS)[number]>
+export type PolicyCloudRequests = Pick<NativeSolusAPI,
+  | 'organizationPolicyGet'
+  | 'organizationPolicyPut'
+  | 'hostPoliciesGet'
+  | 'organizationHostsGet'
+  | 'hostPolicyCreate'
+  | 'hostPolicyPut'
+  | 'hostPolicyDelete'
+  | 'hostPolicyAssign'
+  | 'hostPolicyUnassign'
+  | 'organizationGet'
+  | 'organizationPatch'>
 
 export type SettingsCloudRequests = Pick<NativeSolusAPI,
   | 'accountSettingsGet'
   | 'accountSettingsPatch'
   | 'accountSettingsDelete'> & PolicyCloudRequests
 
-export interface SettingsHttpRequest {
-  method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE'
-  path: string
-  body?: AccountSettingsPatchRequest | PolicyWriteRequest | HostPolicyCreateRequest | HostPolicyAssignRequest | OrganizationSettingsPatchRequest
-}
-
-export function settingsCloudRequests(
-  send: (request: SettingsHttpRequest) => Promise<Response | null | 'signed-out'>,
-  takeStartupSettings?: () => Promise<AccountSettingsResponse | null>,
-): SettingsCloudRequests {
-  const account = async (request: SettingsHttpRequest): Promise<AccountSettingsResult> => {
-    const response = await send(request)
-    if (response === 'signed-out') return { kind: 'signed-out' }
-    if (!response) return { kind: 'offline' }
-    const result = await accountSettingsResult(response)
-    if (request.method === 'DELETE' && result.kind === 'error' && result.code === 'invalid_response' && response.ok) {
-      return account({ method: 'GET', path: ACCOUNT_SETTINGS_PATH })
-    }
-    return result
-  }
-  const policy = async <Value>(request: SettingsHttpRequest, schema: z.ZodType<Value>): Promise<PolicyApiResult<Value>> => {
-    const response = await send(request)
-    if (response === 'signed-out') return { kind: 'signed-out' }
-    if (!response) return { kind: 'offline' }
-    return policyApiResult(response, schema)
-  }
+export function settingsCloudRequests(cloud: SolusCloudApi, takeStartupSettings?: () => Promise<AccountSettingsResponse | null>): SettingsCloudRequests {
   return {
     accountSettingsGet: async () => {
       try {
@@ -85,78 +34,61 @@ export function settingsCloudRequests(
       } catch {
         return { kind: 'error', code: 'invalid_response', message: null }
       }
-      return account({ method: 'GET', path: ACCOUNT_SETTINGS_PATH })
+      return settingsResult(await cloud.getAccountSettings())
     },
-    accountSettingsPatch: async (body) => {
+    accountSettingsPatch: async (version, body) => {
       await takeStartupSettings?.().catch(() => null)
-      return account({ method: 'PATCH', path: ACCOUNT_SETTINGS_PATH, body })
+      const change = accountSettingsPatchRequestSchema.safeParse(body)
+      if (!change.success) return { kind: 'error', code: 'invalid_request', message: null }
+      return settingsResult(await cloud.updateAccountSettings({ version, body: change.data }))
     },
     accountSettingsDelete: async () => {
       await takeStartupSettings?.().catch(() => null)
-      return account({ method: 'DELETE', path: ACCOUNT_SETTINGS_PATH })
+      return settingsResult(await cloud.clearAccountSettings())
     },
-    organizationPolicyGet: (organizationId) => policy({ method: 'GET', path: organizationPolicyPath(organizationId) }, organizationPolicyResponseSchema),
-    organizationPolicyPut: (organizationId, body) => policy({ method: 'PUT', path: organizationPolicyPath(organizationId), body }, organizationPolicyResponseSchema),
-    hostPoliciesGet: (organizationId) => policy({ method: 'GET', path: hostPoliciesPath(organizationId) }, hostPoliciesResponseSchema),
-    hostPolicyCreate: (organizationId, body) => policy({ method: 'POST', path: hostPoliciesPath(organizationId), body }, hostPolicySummarySchema),
-    hostPolicyPut: (organizationId, policyId, body) => policy({ method: 'PUT', path: hostPolicyPath(organizationId, policyId), body }, hostPolicySummarySchema),
-    hostPolicyDelete: (organizationId, policyId) => policy({ method: 'DELETE', path: hostPolicyPath(organizationId, policyId) }, noBodySchema),
-    hostPolicyAssign: (organizationId, hostId, body) => policy({ method: 'PUT', path: hostPolicyAssignmentPath(organizationId, hostId), body }, policyHostSchema),
-    hostPolicyUnassign: (organizationId, hostId) => policy({ method: 'DELETE', path: hostPolicyAssignmentPath(organizationId, hostId) }, policyHostSchema),
-    organizationSettingsGet: (organizationId) => policy({ method: 'GET', path: organizationSettingsPath(organizationId) }, organizationSettingsResponseSchema),
-    organizationSettingsPatch: (organizationId, body) => policy({ method: 'PATCH', path: organizationSettingsPath(organizationId), body }, organizationSettingsResponseSchema),
+    organizationPolicyGet: async (organizationId) => policyResult(await cloud.getOrganizationPolicy({ path: { organizationId } })),
+    organizationPolicyPut: async (organizationId, version, body) => {
+      const checked = await checkedPolicy('organization', body)
+      return checked.ok ? policyResult(await cloud.updateOrganizationPolicy({ path: { organizationId }, version, body: { document: checked.document } })) : invalidPolicy(checked.issues)
+    },
+    hostPoliciesGet: async (organizationId) => policyResult(await cloud.listHostPolicies({ path: { organizationId } })),
+    organizationHostsGet: async (organizationId) => policyResult(await cloud.listOrganizationHosts({ path: { organizationId } })),
+    hostPolicyCreate: async (organizationId, body) => {
+      const checked = await checkedPolicy('host', body)
+      return checked.ok ? policyResult(await cloud.createHostPolicy({ path: { organizationId }, body: { name: body.name, document: checked.document } })) : invalidPolicy(checked.issues)
+    },
+    hostPolicyPut: async (organizationId, policyId, version, body) => {
+      const checked = await checkedPolicy('host', body)
+      return checked.ok ? policyResult(await cloud.updateHostPolicy({ path: { organizationId, policyId }, version, body: { document: checked.document } })) : invalidPolicy(checked.issues)
+    },
+    hostPolicyDelete: async (organizationId, policyId) => policyResult(await cloud.deleteHostPolicy({ path: { organizationId, policyId } })),
+    hostPolicyAssign: async (organizationId, hostId, body) => policyResult(await cloud.assignHostPolicy({ path: { organizationId, hostId }, body })),
+    hostPolicyUnassign: async (organizationId, hostId) => policyResult(await cloud.unassignHostPolicy({ path: { organizationId, hostId } })),
+    organizationGet: async (organizationId) => policyResult(await cloud.getOrganization({ path: { organizationId } })),
+    organizationPatch: async (organizationId, version, body) => policyResult(await cloud.updateOrganization({ path: { organizationId }, version, body })),
   }
 }
 
-export async function accountSettingsResult(response: Response): Promise<AccountSettingsResult> {
-  const body: unknown = await response.json().catch(() => null)
-  if (response.status === 401) return { kind: 'signed-out' }
-  if (response.status === 409) {
-    const conflict = accountSettingsConflictBodySchema.safeParse(body)
-    return conflict.success
-      ? { kind: 'conflict', reason: conflict.data.error, current: conflict.data.current }
-      : refusal(response.status, uplinkErrorBodySchema.safeParse(body))
-  }
-  if (!response.ok) return refusal(response.status, uplinkErrorBodySchema.safeParse(body))
-  const parsed = accountSettingsResponseSchema.safeParse(body)
-  return parsed.success ? { kind: 'ok', settings: parsed.data } : { kind: 'error', code: 'invalid_response', message: null }
+async function checkedPolicy(kind: PolicyKind, { document }: PolicyWriteRequest) {
+  const { policyDocumentSchema, policyValidation } = await import('@solus/contracts/policy')
+  return policyValidation(policyDocumentSchema(kind).safeParse(document))
 }
 
-const noBodySchema = z.unknown().transform(() => null)
+const invalidPolicy = (issues: string[]) => ({ kind: 'rejected', reason: 'policy_invalid', issues } as const)
 
-export async function policyApiResult<Value>(response: Response, schema: z.ZodType<Value>): Promise<PolicyApiResult<Value>> {
-  const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
-  if (response.status === 401) return { kind: 'signed-out' }
-  if (response.status === 403 || response.status === 404) return { kind: 'forbidden' }
-  if (response.status === 409) {
-    const conflict = policyConflictBodySchema.safeParse(body)
-    return conflict.success
-      ? { kind: 'conflict', revision: conflict.data.revision, document: conflict.data.document }
-      : refusal(response.status, uplinkErrorBodySchema.safeParse(body))
-  }
-  if (response.status === 422) {
-    const rejected = policyRejectedBodySchema.safeParse(body)
-    return rejected.success
-      ? { kind: 'rejected', reason: rejected.data.error, issues: rejected.data.issues }
-      : refusal(response.status, uplinkErrorBodySchema.safeParse(body))
-  }
-  if (!response.ok) return refusal(response.status, uplinkErrorBodySchema.safeParse(body))
-  const parsed = schema.safeParse(body)
-  return parsed.success ? { kind: 'ok', value: parsed.data } : { kind: 'error', code: 'invalid_response', message: null }
+function settingsResult(result: ApiResult<AccountSettings>): AccountSettingsResult {
+  if (result.kind === 'ok') return { kind: 'ok', settings: accountSettingsResponseSchema.parse(result.value) }
+  return result.kind === 'problem' && result.status === 412 ? { kind: 'conflict' } : accountFailure(result)
 }
 
-function refusal(status: number, parsed: z.ZodSafeParseResult<z.infer<typeof uplinkErrorBodySchema>>): SettingsRequestFailure {
-  return parsed.success
-    ? { kind: 'error', code: parsed.data.error, message: parsed.data.message ?? null }
-    : { kind: 'error', code: `http_${status}`, message: null }
-}
-
-export function webSettingsRequests(
-  origin: string,
-  session: Pick<WebTokenSession, 'accessToken'>,
-  fetchImpl: typeof fetch = fetch,
-  takeShellSettings?: () => Promise<AccountSettingsResponse | null>,
-): SettingsCloudRequests {
-  const cloud = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), fetch: fetchImpl })
-  return settingsCloudRequests(async (request) => sentOf(await cloud.request(request.path, { method: request.method, body: request.body })), takeShellSettings)
+function policyResult<Value>(result: ApiResult<Value>): PolicyApiResult<Value> {
+  if (result.kind === 'ok') return result
+  if (result.kind !== 'problem') return accountFailure(result)
+  if (result.status === 403 || result.status === 404) return { kind: 'forbidden' }
+  if (result.status === 412) return { kind: 'conflict' }
+  if (result.code === 'policy_invalid' || result.code === 'host_owned_by_other_organization') {
+    const issues = result.errors.map(({ detail }) => detail)
+    return { kind: 'rejected', reason: result.code, issues: issues.length || !result.detail ? issues : [result.detail] }
+  }
+  return accountFailure(result)
 }

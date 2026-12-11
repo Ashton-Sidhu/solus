@@ -2,24 +2,20 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { join } from 'path'
 import { z } from 'zod'
 import {
-  hookDrainResponseSchema,
   hostTunnelSchema,
-  hostWebhookHoldSchema,
-  linkHostResponseSchema,
   uplinkDesiredStateSchema,
-  uplinkErrorBodySchema,
   type HostLinkResponse,
   type HostLinkStatus,
   type HostRegistration,
   type HostRegistrationRequest,
-  type HookDrainRequest,
   type LostWebhookRequests,
   type HostTunnel,
-  type LinkHostRequest,
   type LinkHostResponse,
   type UplinkLinkState,
   type UplinkObservedState,
 } from '@solus/contracts/uplink'
+import { cloudApi, failureError, type ApiFailure, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
 import { createLogger } from '../../logger'
 import { solusDir } from '../../platform/paths'
 import { secretStore } from '../../platform/secrets'
@@ -120,17 +116,10 @@ export class UplinkLinkManager {
     if (!this.deps.proxiedPort()) {
       throw new UplinkLinkError('link-rejected', 'The tunnel listener is not running on this host; restart Solus and try again.')
     }
-    const body: LinkHostRequest = { proxiedPort: this.deps.proxiedPort() }
-    const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${await this.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!response.ok) {
-      const detail = uplinkErrorBodySchema.safeParse(await response.json().catch(() => ({})))
-      throw new UplinkLinkError('link-rejected', linkRejectionMessage(response.status, detail.data?.error, detail.data?.message))
-    }
-    const linked = linkHostResponseSchema.parse(await response.json())
+    const answer = await this.cloud(registration).linkHost({ path: { hostId: registration.hostId }, body: { proxiedPort: this.deps.proxiedPort() } })
+    if (answer.kind === 'problem') throw new UplinkLinkError('link-rejected', linkRejectionMessage(answer.status, answer.code, answer.detail))
+    if (answer.kind !== 'ok') throw linkFailure(answer)
+    const linked = answer.value
     this.storeLink(registration.hostId, linked.tunnel, linked.connectorToken, linked.forwarderSecret)
     return this.status()
   }
@@ -149,35 +138,25 @@ export class UplinkLinkManager {
   async setHoldWebhooks(hold: boolean): Promise<boolean> {
     const registration = this.deps.registration()
     if (!registration || !this.persisted || !this.currentTunnel()) throw new UplinkLinkError('not-linked', 'This host is not linked.')
-    const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link/hooks`, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${await this.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ holdWebhooks: hold }),
-    })
-    if (response.status === 409) throw new UplinkLinkError('not-linked', 'Solus cloud says this host is not linked.')
-    if (!response.ok) throw new UplinkLinkError('link-rejected', `Solus cloud refused the change (${response.status}).`)
-    const answer = hostWebhookHoldSchema.parse(await response.json())
-    this.setPersisted({ ...this.persisted, holdWebhooks: answer.holdWebhooks })
-    log.info('uplink_webhook_hold_changed', { holdWebhooks: answer.holdWebhooks })
-    return answer.holdWebhooks
+    const answer = await this.cloud(registration).updateHostLink({ path: { hostId: registration.hostId }, body: { holdWebhooks: hold } })
+    if (answer.kind === 'problem' && answer.status === 409) throw new UplinkLinkError('not-linked', 'Solus cloud says this host is not linked.')
+    if (answer.kind === 'problem') throw new UplinkLinkError('link-rejected', `Solus cloud refused the change (${answer.status}).`)
+    if (answer.kind !== 'ok') throw linkFailure(answer)
+    const holdWebhooks = answer.value.holdWebhooks ?? hold
+    this.setPersisted({ ...this.persisted, holdWebhooks })
+    log.info('uplink_webhook_hold_changed', { holdWebhooks })
+    return holdWebhooks
   }
 
   async drainWebhooks(): Promise<WebhookDrainResult | null> {
     const registration = this.deps.registration()
     if (!registration || !this.currentTunnel()) return null
-    const body: HookDrainRequest = {}
-    const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/hooks/drain`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${await this.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (response.status === 404) return null
-    if (response.status === 503) {
-      const seconds = Number(response.headers.get('retry-after'))
-      return { kind: 'retry', afterMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000 }
-    }
-    if (!response.ok) throw new UplinkLinkError('link-rejected', `Solus cloud refused the drain (${response.status}).`)
-    return { kind: 'drained', lost: hookDrainResponseSchema.parse(await response.json()).lost }
+    const answer = await this.cloud(registration).drainHostWebhooks({ path: { hostId: registration.hostId } })
+    if (answer.kind === 'ok') return { kind: 'drained', lost: answer.value.lost }
+    if (answer.kind !== 'problem') throw linkFailure(answer)
+    if (answer.status === 404) return null
+    if (answer.status === 503) return { kind: 'retry', afterMs: (answer.retryAfter ?? 60) * 1000 }
+    throw new UplinkLinkError('link-rejected', `Solus cloud refused the drain (${answer.status}).`)
   }
 
   async unlink(): Promise<HostLinkStatus> {
@@ -287,18 +266,10 @@ export class UplinkLinkManager {
     if (!persisted) return
     const registration = this.deps.registration()
     if (registration?.hostId === persisted.hostId) {
-      let done = false
-      try {
-        const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link`, {
-          method: 'DELETE',
-          headers: { authorization: `Bearer ${await this.controlToken()}` },
-        })
-        done = response.status === 204 || response.status === 401 || response.status === 404
-        if (!done) log.warn('uplink_unlink_rejected', { status: response.status })
-      } catch (err) {
-        done = err instanceof UplinkLinkError && err.code === 'not-registered'
-        if (!done) log.warn('uplink_unlink_deferred', { error: err instanceof Error ? err.message : String(err) })
-      }
+      const answer = await this.cloud(registration).unlinkHost({ path: { hostId: registration.hostId } })
+      const done = answer.kind === 'ok' || (answer.kind === 'problem' && (answer.status === 401 || answer.status === 404))
+        || (answer.kind === 'unreachable' && answer.error instanceof UplinkLinkError && answer.error.code === 'not-registered')
+      if (!done) log.warn(answer.kind === 'problem' ? 'uplink_unlink_rejected' : 'uplink_unlink_deferred', { error: failureError(answer).message })
       if (!done) return
     }
     this.forgetLink('uplink_unlinked')
@@ -322,11 +293,8 @@ export class UplinkLinkManager {
     }
   }
 
-  private request(url: string, init: RequestInit): Promise<Response> {
-    const fetchImpl: FetchLike = this.deps.fetchImpl ?? fetch
-    return fetchImpl(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch((err) => {
-      throw new UplinkLinkError('control-plane-unreachable', `Solus cloud is not reachable: ${err instanceof Error ? err.message : String(err)}`)
-    })
+  private cloud(registration: HostRegistration): SolusCloudApi {
+    return cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => this.controlToken(), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
   }
 
   private loadTokens(): UplinkTokens | null {
@@ -380,11 +348,15 @@ export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' |
   }
 }
 
-function linkRejectionMessage(status: number, code: string | undefined, message: string | undefined): string {
+function linkFailure(failure: ApiFailure): Error {
+  if (failure.kind !== 'unreachable' || failure.error instanceof UplinkLinkError) return failureError(failure)
+  return new UplinkLinkError('control-plane-unreachable', `Solus cloud is not reachable: ${failure.error.message}`)
+}
+
+function linkRejectionMessage(status: number, code: string, message: string | null): string {
   switch (code) {
     case 'invalid_host_credential': return 'Solus cloud no longer accepts this host’s registration. Sign in again to register it.'
     case 'tunnel_not_configured': return 'Solus cloud is not set up for tunnels yet.'
-    case 'tunnel_account_limit': return 'Solus cloud cannot allocate another tunnel right now.'
     case 'tunnel_provisioning_failed': return `Solus cloud could not set up the tunnel${message ? `: ${message}` : ''}.`
     case 'machine_address_invalid': return 'The address of this machine is not valid. Give an `https://` address with no path, for example `--address https://machine.example.com`.'
     default: return `Solus cloud refused the link (${status}).`

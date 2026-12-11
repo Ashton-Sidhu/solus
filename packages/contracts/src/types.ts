@@ -488,10 +488,15 @@ export interface ModelProfilesStatus {
 
 const CLAUDE_STANDARD_CONTEXT_WINDOW = 200_000
 
+export interface RuntimeModelVariant {
+  modelId: string
+  contextWindow: number | null
+}
+
 export function runtimeModelVariant(
   provider: string | null | undefined,
   runtimeModelId: string,
-): { modelId: string; contextWindow: number | null } {
+): RuntimeModelVariant {
   if (provider !== 'claude-code') return { modelId: runtimeModelId, contextWindow: null }
   return runtimeModelId.endsWith('[1m]')
     ? { modelId: runtimeModelId.slice(0, -4), contextWindow: 1_000_000 }
@@ -1949,7 +1954,7 @@ export interface SessionRecordSearchQuery {
   namesOnly?: boolean
   activeSince?: number
   limit?: number
-  offset?: number
+  cursor?: string
 }
 
 export interface SessionRecordSearchResult extends SessionSearchHit {
@@ -1960,6 +1965,7 @@ export interface SessionRecordSearchResult extends SessionSearchHit {
 export interface SessionRecordSearch {
   results: SessionRecordSearchResult[]
   total: number
+  nextCursor: string | null
   indexing: boolean
 }
 

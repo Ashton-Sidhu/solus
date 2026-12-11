@@ -48,7 +48,7 @@ export function registerCloudUploadHandlers(server: SolusServer, deps: { shares:
     const organizationId = principal.organizationId
     return timeShareCall('workUpload', { kind: 'work', id: transfer.work.id }, async () => {
       const existing = await Work.find(ANY_ORGANIZATION, transfer.work.id)
-      if (existing && existing.organizationId !== organizationId) throw new Error('This work already belongs to another organization.')
+      if (existing && existing.organizationId !== organizationId) throw new Error('The cloud already has a different version. Open it before sharing.')
       const work = await importWorkFromHost(organizationId, transfer, principal.userId)
       await (await Work.byId(organizationId, work.id)).flushStorage()
       await deps.shares.shareWithOrganization({ kind: 'work', id: work.id }, principal)

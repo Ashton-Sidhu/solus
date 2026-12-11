@@ -23,8 +23,8 @@ export async function createWithReceipt<T extends { id: string }>(
   return getDatabase().transaction(async db => {
     const claim = await claimApiCreate(db, authority, kind, key, requestHash, Date.now())
     switch (claim.outcome) {
-      case 'different-input': throw new SolusApiError(409, 'IDEMPOTENCY_CONFLICT', 'This key was used with different input.')
-      case 'incomplete': throw new SolusApiError(409, 'CONFLICT', 'The original operation has not completed.')
+      case 'different-input': throw new SolusApiError(409, 'idempotency_conflict', 'This key was used with different input.')
+      case 'incomplete': throw new SolusApiError(409, 'conflict', 'The original operation has not completed.')
       case 'duplicate': return read(claim.resultId)
       case 'claimed': {
         const result = await create()

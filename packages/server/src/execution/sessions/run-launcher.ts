@@ -25,8 +25,8 @@ import { SessionShelf } from '../../data/sessions/session-states'
 import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
-import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
-import { setForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
+import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
+import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { recordPromptSender, type PromptTurnRecord, type RecordedPromptSender } from '../../data/activity/prompt-senders'
 import { ANSWERING_ANOTHER_SESSION } from '../orchestration/session-orchestrator'
@@ -1051,7 +1051,7 @@ export class RunLauncher {
         fn: 'sessionTaskPreparer',
         file: 'run-launcher.ts',
       }, async (annotate) => {
-        const prepared = await this.rt.sessionTaskPreparer(LOCAL_ORGANIZATION_ID, {
+        const prepared = await this.rt.sessionTaskPreparer(request.actor ?? HOST_ACTOR, LOCAL_ORGANIZATION_ID, {
           existingAgentSessionId: isForkingSession
             ? null
             : effectiveInput.agentSessionId ?? pendingHandoff?.fromSessionId ?? null,
@@ -1067,13 +1067,13 @@ export class RunLauncher {
         fn: 'taskSystemContext',
         file: 'run-launcher.ts',
       }, async (annotate) => {
-        const composed = await taskSystemContext(options.issueId!, options.taskSnapshot ?? null, sessionId)
+        const composed = await taskSystemContext(request.actor ?? HOST_ACTOR, options.issueId!, options.taskSnapshot ?? null, sessionId)
         annotate({ contextChars: composed.length })
         return composed
       })
       options.systemPrompt = [options.systemPrompt, context].filter(Boolean).join('\n\n')
     } else {
-      setForeignTaskSnapshot(sessionId, null)
+      clearForeignTaskSnapshot(sessionId)
     }
     if (request.exchangeIds?.length) {
       options.systemPrompt = [options.systemPrompt, ANSWERING_ANOTHER_SESSION].filter(Boolean).join('\n\n')
@@ -1214,7 +1214,7 @@ export class RunLauncher {
 }
 
 async function admitTurnAtHome(sessionId: string): Promise<void> {
-  const home = await workspaceToolContext(sessionId).catch(() => null)
+  const home = await workspaceToolContext(sessionId, INTERNAL_PRINCIPAL).catch(() => null)
   if (!home?.remote) return
   await home.operations.admitSessionTurn(home.context, sessionId).catch((error) => {
     log.warn('session_turn_admission_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })

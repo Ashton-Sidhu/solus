@@ -1,6 +1,6 @@
 import type { WorkspaceOperations } from './operations'
-import { workspaceToolAuthority } from '../../admission/workspace-tool-authority'
-import { INTERNAL_PRINCIPAL, organizationForNew, recordScopeOf } from '../../admission/principal'
+import { requireToolPrincipal } from '../../admission/workspace-tool-authority'
+import { organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
 import { SolusApiError } from '../../admission/workspace-error'
 import { machineKind } from '../../host/machine-kind'
@@ -24,14 +24,13 @@ export interface WorkspaceToolContext {
   deliveryActor?: string
 }
 
-export async function workspaceToolContext(sessionId?: string): Promise<WorkspaceToolContext> {
+export async function workspaceToolContext(sessionId?: string, principal: Principal = requireToolPrincipal()): Promise<WorkspaceToolContext> {
   if (!installed) throw new Error('Workspace operations are not initialized.')
-  const principal = workspaceToolAuthority() ?? INTERNAL_PRINCIPAL
   const identity = sessionId ? await sessionIdentityOf(sessionId) : null
   const home = isOrganizationWork(identity) ? identity : null
   if (sessionId && home && machineKind() === 'cloud') {
     const operations = installed.remote?.(sessionId)
-    if (!operations) throw new SolusApiError(503, 'CAPABILITY_UNAVAILABLE', 'This organization session holds no authority for its Solus API right now. Send the next message from Solus to continue; nothing was saved on this machine.')
+    if (!operations) throw new SolusApiError(503, 'unavailable', 'This organization session holds no authority for its Solus API right now. Send the next message from Solus to continue; nothing was saved on this machine.')
     return { operations, remote: true, deliveryActor: home.ownerKey ?? '', context: {
       principal, home: { kind: 'organization', serviceId: 'remote', organizationId: home.organizationId },
       scopes: ['issues:read', 'issues:write', 'works:read', 'works:write', 'sessions:read', 'sessions:write'],

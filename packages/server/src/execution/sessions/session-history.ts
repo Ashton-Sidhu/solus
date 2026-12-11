@@ -9,7 +9,9 @@ import { getIndexedSession } from '../../db/session-indexer'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { copyCachedRowsDigest } from '../../data/sessions/history-blocks'
 import { withPromptSenders } from '../../data/activity/prompt-senders'
-import { ANY_ORGANIZATION } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { ANY_ORGANIZATION, isAnyOrganization, recordScopeOf } from '../../admission/principal'
+import { isPlanIndexComplete, listIndexedPlans } from '../../plans/plan-index'
 import { getSessionRecord } from '../../data/sessions/session-records'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import type { AgentId, AgentUsageLimits, IpcContext, PlanDescriptor, PluginCommandsResult, SessionLineageResolution, SessionMeta, SessionDescription, ThreadGoal, ThreadGoalSetRequest } from '@solus/contracts/types'
@@ -65,10 +67,8 @@ const AGENT_DISPLAY_NAMES = new Map<AgentId, string>([
 export class SessionHistory {
   constructor(private readonly rt: SessionRuntime) {}
 
-  async listPlansForProviders(agentIds: AgentId[], projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
-    const settled = await Promise.allSettled(
-      agentIds.map((agentId) => this.rt.backendFor(agentId).listPlans(projectPath, allProjects)),
-    )
+  async listPlansForProviders(actor: Actor, agentIds: AgentId[], projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
+    const settled = await Promise.allSettled(agentIds.map((agentId) => this.listPlans(actor, agentId, projectPath, allProjects)))
     const plans = settled.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
     plans.sort((a, b) => b.timestamp - a.timestamp)
     return plans
@@ -349,7 +349,9 @@ export class SessionHistory {
     })
   }
 
-  listPlans(agentId: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
+  async listPlans(actor: Actor, agentId: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
+    const readsWholeHost = isAnyOrganization(recordScopeOf(actor.principal))
+    if (!readsWholeHost || await isPlanIndexComplete(agentId)) return listIndexedPlans(actor, agentId, projectPath, allProjects)
     return this.rt.backendFor(agentId).listPlans(projectPath, allProjects)
   }
 

@@ -14,7 +14,7 @@ export async function readLinkedSessions(actor: Actor, target: LinkedSessionTarg
   const scope = recordScopeOf(actor.principal)
   const pr = target.kind === 'pull-request' ? pullRequestIdentityOf(target.url) : null
   const candidates = target.kind === 'issue'
-    ? Object.values(await taskSessions(scope, target.taskId)).flatMap(rows => rows.map(row => row.sessionId))
+    ? Object.values(await taskSessions(actor, target.taskId)).flatMap(rows => rows.map(row => row.sessionId))
     : pr ? await sessionsOfPullRequest(pr.repository, pr.number, scope) : []
   const ids = [...new Set(candidates)]
   const columns = { id: sql`session_records.session_id`, organization: sql`session_records.organization_id`, owner: sql`session_records.created_by` }

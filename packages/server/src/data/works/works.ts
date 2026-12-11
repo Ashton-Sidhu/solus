@@ -9,7 +9,7 @@ import type { AgentId, Work, WorkMeta, WorkPrevious, WorkType } from '@solus/con
 import { attributionSchema, type Attribution } from '@solus/contracts/user'
 import { documentContentHash } from '../../docs/content-hash'
 import { workRevisions, works } from './schema'
-import { type RecordScope } from '../../admission/principal'
+import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
 import { Work as WorkEntity } from './work'
 import { workLiveBridge } from './work-live-bridge'
@@ -55,6 +55,7 @@ const workRefRowSchema = z.object({
 })
 
 const database = getDatabase
+
 
 async function insertOriginMembership(db: Db, organizationId: string, workId: string, sessionId: string, ownerKey: string, author: Attribution | null, now: number): Promise<void> {
   await ensureSessionRow(sessionId, db)

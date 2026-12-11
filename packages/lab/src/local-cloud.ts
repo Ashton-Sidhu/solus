@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
+import { organizationRoleSchema } from '@solus/contracts/uplink'
 import { bootLabHost } from './host'
 import { bootLabSolusApi } from './solus-api'
 
@@ -19,7 +20,7 @@ const personaFactsSchema = z.object({
   name: z.string(),
   userId: z.string(),
   organizationId: z.string(),
-  organizationRole: z.enum(['owner', 'member']),
+  organizationRole: organizationRoleSchema,
 })
 export type CloudPersona = z.infer<typeof personaFactsSchema>
 
@@ -74,7 +75,7 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number, what: s
   throw new Error(`Timed out waiting for ${what}`)
 }
 
-function startDetached(name: string, command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log: string }): { name: string; pid: number; log: string } {
+function startDetached(name: string, command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log: string }): LocalCloudStack['processes'][number] {
   const output = openSync(options.log, 'w')
   const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ['ignore', output, output], detached: true })
   if (!child.pid) throw new Error(`${name} did not start`)
@@ -126,9 +127,9 @@ export async function startLocalCloud(): Promise<LocalCloudStack> {
   const evidenceDir = join(LAB_CLOUD_DIR, 'evidence', startedAt.replace(/[:.]/g, '-'))
   mkdirSync(evidenceDir, { recursive: true })
   const processes: LocalCloudStack['processes'] = []
-  const abandon = (error: unknown): never => {
+  const abandon = (cause: unknown): never => {
     stopProcesses(processes)
-    throw error
+    throw cause
   }
   try {
     const pgPort = await freePort()

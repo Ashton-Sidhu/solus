@@ -4,6 +4,7 @@ import { createServer, type Server } from 'http'
 import { z } from 'zod'
 import type { AtlassianOAuthCompleted } from '@solus/contracts/atlassian'
 import { createLogger } from '../logger'
+import { requestUrl } from '../transport/request-url'
 import { currentPersonKey, requireActingScope, withActingScope, type ActingScope } from '../connection-credentials/acting-scope'
 import { ATLASSIAN_CLIENT_ID } from './client-id'
 import { ATLASSIAN_CLIENT_SECRET } from './client-secret'
@@ -173,8 +174,8 @@ function stopListening(): void {
 function listenForCallback(): Promise<void> {
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
-      const url = new URL(request.url ?? '/', REGISTERED_REDIRECT_URI)
-      if (url.pathname !== ATLASSIAN_CALLBACK_PATH) {
+      const url = requestUrl(request, REGISTERED_REDIRECT_URI)
+      if (url?.pathname !== ATLASSIAN_CALLBACK_PATH) {
         response.writeHead(404).end('Not found')
         return
       }

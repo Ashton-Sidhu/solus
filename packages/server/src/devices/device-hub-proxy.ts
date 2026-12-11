@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { DEVICE_PLATFORMS, type DevicePlatform } from '@solus/contracts/device-types'
 import { getAssetSigningSecret, readSignedToken, signToken } from '../admission/signed-token'
 import { createLogger } from '../logger'
+import { requestUrl } from '../transport/request-url'
+import { refuseUpgrade } from '../transport/upgrade-refusal'
 import type { DeviceControlTarget } from './device-control'
 
 const log = createLogger('devices', 'device-hub-proxy.ts')
@@ -102,13 +104,13 @@ export class DeviceHubProxy {
   }
 
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
-    const url = new URL(request.url ?? '/', 'http://proxy')
-    if (!url.pathname.startsWith(DEVICE_HUB_PREFIX)) return false
+    const url = requestUrl(request, 'http://proxy')
+    if (!url?.pathname.startsWith(DEVICE_HUB_PREFIX)) return false
     const [token = '', route = ''] = url.pathname.slice(DEVICE_HUB_PREFIX.length).split('/')
     const payload = this.read(token)
     const path = payload && route === 'socket' ? this.upstreamPath(payload, route) : null
     if (!payload || !path) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return true
     }
     this.server.handleUpgrade(request, socket, head, (client) => this.pipe(client, payload, path, url.searchParams.get('video') === '0'))

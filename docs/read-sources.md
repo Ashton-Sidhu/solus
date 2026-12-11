@@ -100,7 +100,7 @@ size of their output and not the output, and turn diffs.
 | Projects of a host | Fan out to hosts that run work | None | `projects.store.svelte.ts` |
 | Projects of an organization | Solus Cloud, through the host | None | `projects.store.svelte.ts` |
 | Settings, agent profile | The account | None; each host pulls from the account | `account-sync.store.svelte.ts` |
-| Host directory | The account (`GET /v1/hosts`) | None | `client-core/src/host-catalog.ts` |
+| Host directory | The account (`GET /v1/host-directory`) | None | `client-core/src/host-catalog.ts` |
 | Facts of a host | One host | None | `client-core/src/host-facts.ts` |
 
 An agent reads too. `solus_session_read` reads its own host first. On a miss it asks

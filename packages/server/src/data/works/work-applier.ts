@@ -4,10 +4,15 @@ import { workPreview } from '@solus/contracts/work-preview'
 import { linkSessionOutput, linkTask } from '../tasks/task-attachments'
 import { PermanentApplyError, registerOutboxApplier } from '../../sync/outbox/outbox-store'
 import { createLogger } from '../../logger'
-import { agentAttribution } from '../stored-attribution'
+import { attributionOf, ownerKeyOf, type Actor } from '../../admission/actor'
+import { authorize } from '../../admission/access-policy'
+import { ANY_ORGANIZATION, organizationForNew, recordScopeOf } from '../../admission/principal'
+import type { ShareManager } from '../../sharing/share-manager'
+import { getSessionRecord } from '../sessions/session-records'
 import type { OutboxOp, WorkUpdateOpPayload } from '@solus/contracts/outbox-types'
 import { z } from 'zod'
-import { agentIdSchema } from '@solus/contracts/types'
+import { agentIdSchema, type AgentId } from '@solus/contracts/types'
+import type { ShareResource } from '@solus/contracts/sharing'
 
 const log = createLogger('folio', 'work-applier.ts')
 const workCreatePayloadSchema = z.object({
@@ -37,27 +42,39 @@ async function permanentOnRefusal<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
-export function registerWorkOutboxApplier(): void {
-  registerOutboxApplier('works', async (op: OutboxOp, { organizationId, ownerKey }) => {
+export function registerWorkOutboxApplier(shares: ShareManager): void {
+  const mayEdit = async (actor: Actor, resource: ShareResource) =>
+    !await authorize(actor.principal, 'edit', resource, { name: 'outboxApply', resources: shares })
+
+  registerOutboxApplier('works', async (op: OutboxOp, actor: Actor) => {
+    const work: ShareResource = { kind: 'work', id: op.resourceId }
+    const noEditableWork = () => new PermanentApplyError(`No work "${op.resourceId}" that you can edit is on this host.`)
+    const agent = (provider?: AgentId) => attributionOf(actor, op.sessionId ? { sessionId: op.sessionId, provider } : undefined)
     if (op.name === 'create') {
       const payload = workCreatePayloadSchema.parse(op.payload)
-      const existing = await loadWork(organizationId, op.resourceId)
-      if (!existing) {
+      const namedSessionId = payload.originSessionId ?? op.sessionId
+      const isSessionOfAnother = !!namedSessionId && !!await getSessionRecord(ANY_ORGANIZATION, namedSessionId)
+        && !await mayEdit(actor, { kind: 'session', id: namedSessionId })
+      const originSessionId = isSessionOfAnother ? undefined : namedSessionId
+      const organizationId = organizationForNew(actor.principal)
+      if (await loadWork(ANY_ORGANIZATION, op.resourceId)) {
+        if (!await mayEdit(actor, work)) throw noEditableWork()
+      } else {
         await permanentOnRefusal(() => createWork(
           organizationId,
           payload.title,
           payload.docType,
           payload.content,
           workPreview(payload.docType, payload.content),
-          payload.originSessionId ?? op.sessionId,
+          originSessionId,
           payload.agentProvider ?? 'claude-code',
           payload.cwd ?? '~',
           op.resourceId,
-          agentAttribution(payload.originSessionId ?? op.sessionId, payload.agentProvider),
-          ownerKey,
+          agent(payload.agentProvider),
+          ownerKeyOf(actor) ?? undefined,
         ))
+        await shares.shareWithOrganization(work, actor.principal)
       }
-      const originSessionId = payload.originSessionId ?? op.sessionId
       const link = payload.issueId
         ? linkTask(organizationId, payload.issueId, {
             kind: 'work',
@@ -65,9 +82,9 @@ export function registerWorkOutboxApplier(): void {
             targetKey: op.resourceId,
             title: payload.title,
             originSessionId: originSessionId ?? null,
-          }, agentAttribution(op.sessionId))
+          }, agent(payload.agentProvider))
         : payload.linkToSessionTask && originSessionId
-          ? linkSessionOutput(organizationId, originSessionId, { kind: 'work', targetKey: op.resourceId, title: payload.title })
+          ? linkSessionOutput(recordScopeOf(actor.principal), originSessionId, { kind: 'work', targetKey: op.resourceId, title: payload.title })
           : null
       await link?.catch((error) => {
         log.warn('work_op_task_link_failed', {
@@ -83,15 +100,13 @@ export function registerWorkOutboxApplier(): void {
       const parsed = workUpdatePayloadSchema.safeParse(op.payload)
       if (!parsed.success) throw new PermanentApplyError(`The update of work ${op.resourceId} names no content version it read.`)
       const payload: WorkUpdateOpPayload = parsed.data
-      const work = await Work.find(organizationId, op.resourceId)
-      if (!work) {
-        throw new PermanentApplyError(`Work ${op.resourceId} no longer exists on its owner host.`)
-      }
-      await permanentOnRefusal(() => work.updateContent({
+      const stored = await mayEdit(actor, work) ? await Work.find(recordScopeOf(actor.principal), op.resourceId) : null
+      if (!stored) throw noEditableWork()
+      await permanentOnRefusal(() => stored.updateContent({
         content: payload.content,
         title: payload.title,
         expectedContentVersion: payload.expectedContentVersion,
-        author: agentAttribution(op.sessionId),
+        author: agent(),
         reason: 'agent',
       }))
       return

@@ -3,6 +3,7 @@
   "ignorePatterns": [
     "src/main/agents/codex/generated/**",
     "client/src/demo/**",
+    "packages/client-core/src/sdk/generated/**",
     "**/tests/**"
   ],
   "jsPlugins": [

@@ -3,13 +3,10 @@ import { join } from 'path'
 import { z } from 'zod'
 import type { HostOperatingSystem } from '@solus/contracts/types'
 import {
-  enrollHostResponseSchema,
-  hostLinkResponseSchema,
   hostRegistrationSchema,
   isOrganizationTicket,
   parseLinkCode,
   tokenEndpoint,
-  uplinkErrorBodySchema,
   type EnrollHostRequest,
   type HostLinkResponse,
   type HostOwnerIdentity,
@@ -18,6 +15,8 @@ import {
   type HostRegistrationStatus,
   type LinkHostResponse,
 } from '@solus/contracts/uplink'
+import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
 import type { FetchLike } from '../admission/access-tokens'
 import { getHostId } from '../admission/auth'
 import { createLogger } from '../logger'
@@ -235,23 +234,18 @@ export class HostRegistrar {
   async check(): Promise<HostLinkResponse | null> {
     const registration = this.current()
     if (!registration || !this.credential()) return null
-    let token: string
-    try {
-      token = await this.controlToken()
-    } catch (error) {
-      log.warn('host_registration_check_failed', { error: error instanceof Error ? error.message : String(error) })
-      return null
-    }
-    const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link`, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-    }).catch(() => null)
-    if (!response) return null
-    if (response.status === 401 || response.status === 404) {
+    const cloud = cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => this.controlToken(), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
+    const answer = await cloud.getHostLink({ path: { hostId: registration.hostId } })
+    if (answer.kind === 'problem' && (answer.status === 401 || answer.status === 404)) {
       this.forget()
       return null
     }
-    if (!response.ok) return null
-    const record = hostLinkResponseSchema.parse(await response.json())
+    if (answer.kind === 'invalid-response') throw failureError(answer)
+    if (answer.kind !== 'ok') {
+      log.warn('host_registration_check_failed', { error: failureError(answer).message })
+      return null
+    }
+    const record = answer.value
     if (record.generation > registration.generation) {
       this.forget()
       return null
@@ -267,12 +261,6 @@ export class HostRegistrar {
     this.setPersisted(null)
   }
 
-  private request(url: string, init: RequestInit): Promise<Response> {
-    return (this.deps.fetchImpl ?? fetch)(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch((err) => {
-      throw new HostRegistrationError('control-plane-unreachable', `Solus cloud is not reachable: ${err instanceof Error ? err.message : String(err)}`)
-    })
-  }
-
   private setPersisted(next: PersistedRegistration | null): void {
     const changed = this.persisted?.registration.hostId !== next?.registration.hostId || this.persisted?.registration.generation !== next?.registration.generation
     this.persisted = next
@@ -282,7 +270,7 @@ export class HostRegistrar {
   }
 }
 
-async function enroll(request: HostRegistrationRequest, machine: MachineFacts, privateJwk: PrivateJwk, fetchImpl: FetchLike = fetch, proxiedPort?: number): Promise<Enrollment> {
+async function enroll(request: HostRegistrationRequest, machine: MachineFacts, privateJwk: PrivateJwk, fetchImpl?: FetchLike, proxiedPort?: number): Promise<Enrollment> {
   const body: EnrollHostRequest = {
     ticket: request.ticket,
     hostId: machine.hostId,
@@ -292,20 +280,13 @@ async function enroll(request: HostRegistrationRequest, machine: MachineFacts, p
   }
   if (request.address && isOrganizationTicket(request.ticket)) body.address = request.address
   if (proxiedPort !== undefined && isOrganizationTicket(request.ticket)) body.proxiedPort = proxiedPort
-  const response = await fetchImpl(`${normalizeOrigin(request.directoryUrl)}/v1/hosts/enroll`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  }).catch((err) => {
-    throw new HostRegistrationError('control-plane-unreachable', `Solus cloud is not reachable: ${err instanceof Error ? err.message : String(err)}`)
-  })
-  if (response.status >= 500) throw new HostRegistrationError('control-plane-unreachable', `Solus cloud could not register this host (${response.status}).`)
-  if (!response.ok) {
-    const detail = uplinkErrorBodySchema.safeParse(await response.json().catch(() => ({})))
-    throw new HostRegistrationError('register-rejected', registerRejectionMessage(response.status, detail.data?.error))
-  }
-  const enrolled = enrollHostResponseSchema.parse(await response.json())
+  const cloud = cloudApi(httpClient({ baseUrl: new URL(request.directoryUrl).origin, timeoutMs: REQUEST_TIMEOUT_MS, fetch: fetchImpl }))
+  const answer = await cloud.enrollHost({ body })
+  if (answer.kind === 'problem' && answer.status >= 500) throw new HostRegistrationError('control-plane-unreachable', `Solus cloud could not register this host (${answer.status}).`)
+  if (answer.kind === 'problem') throw new HostRegistrationError('register-rejected', registerRejectionMessage(answer.status, answer.code))
+  if (answer.kind === 'unreachable') throw new HostRegistrationError('control-plane-unreachable', `Solus cloud is not reachable: ${answer.error.message}`)
+  if (answer.kind !== 'ok') throw failureError(answer)
+  const enrolled = answer.value
   const result: Enrollment = {
     registration: enrolled.registration,
     key: { clientId: enrolled.oauthClient.clientId, privateJwk },
@@ -362,19 +343,15 @@ export async function enrollAtBoot(input: { code: BootLinkCode; machine: Machine
   }
 }
 
-function registerRejectionMessage(status: number, code: string | undefined): string {
+function registerRejectionMessage(status: number, code: string): string {
   switch (code) {
     case 'invalid_ticket': return 'The registration ticket is invalid or has expired. Try again.'
     case 'not_a_member': return 'The account that made the code is no longer a member of that organization.'
     case 'refused_by_host_policy': return 'That organization does not allow cloud machines.'
     case 'machine_address_invalid': return 'The address of this machine is not valid. Give an `https://` address with no path, for example `--address https://machine.example.com`.'
-    case 'tunnel_not_configured': return 'This Solus cloud has no tunnels. Give the HTTPS address of this machine with `--address`.'
+    case 'machine_address_required': return 'This Solus cloud has no tunnels. Give the HTTPS address of this machine with `--address`.'
     default: return `Solus cloud refused to register this host (${status}).`
   }
-}
-
-function normalizeOrigin(directoryUrl: string): string {
-  return new URL(directoryUrl).origin
 }
 
 export function isSecureOrigin(url: string): boolean {

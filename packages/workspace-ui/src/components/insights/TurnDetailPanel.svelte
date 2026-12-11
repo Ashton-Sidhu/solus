@@ -83,7 +83,7 @@
 
   const organizationRead = $derived(organization?.read);
   const trace = $derived(
-    organization ? (organizationRead?.status === "ready" ? organizationRead.value.trace : null) : insightsStore.trace(traceId),
+    organization ? (organizationRead?.status === "ready" ? organizationRead.value : null) : insightsStore.trace(traceId),
   );
   const isReading = $derived(organization ? !organizationRead || organizationRead.status === "loading" : loading);
   const view = $derived(buildTraceView(trace));

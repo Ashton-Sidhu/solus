@@ -127,7 +127,7 @@ export interface HostEventMap {
   'connection.memberWorkspaceReady': { userId: string }
   'browser.pageChanged': { page: BrowserPage }
   'browser.pageClosed': { browserPageId: string }
-  'browser.surfaceRequested': { browserPageId: string; sessionId?: string }
+  'browser.surfaceRequested': { browserPageId: string; ownerKey: string | null; sessionId?: string }
   'browser.profilesChanged': { ownerKey: string; profiles: BrowserProfileSet }
   'device.stateChanged': { state: DeviceState }
   'host.sshProgress': SshAddProgress

@@ -1,12 +1,12 @@
 import { z } from 'zod'
-import { integrationAuthSchema } from './integration-types'
+import { apiCompleteListSchema, apiDatetimeSchema } from './api-fields'
+import { integrationAuthSchema, keySchemeSchema } from './integration-types'
 import { oauthClientSchema, oauthTokenSchema } from './integrations/oauth-protocol'
 import { atlassianApiTokenCredentialSchema } from './atlassian-api-token'
 
 
 
-export const VAULT_PATH = '/v1/vault'
-export const VAULT_CONNECT_PATH = '/v1/vault/connect'
+export const vaultCredentialPath = (credentialKey: string): string => `/v1/vault/credentials/${encodeURIComponent(credentialKey)}`
 export const VAULT_SIGN_IN_START_PATH = '/oauth/vault/start'
 export const VAULT_SIGN_IN_CALLBACK_PATH = '/oauth/vault/callback'
 export const VAULT_SIGN_IN_MESSAGE_TYPE = 'solus:vault-sign-in'
@@ -35,6 +35,9 @@ export const credentialRefSchema = z.discriminatedUnion('kind', [providerRefSche
 export type CredentialRef = z.infer<typeof credentialRefSchema>
 export type ProviderRef = z.infer<typeof providerRefSchema>
 export type McpRef = z.infer<typeof mcpRefSchema>
+
+export const credentialKeySchema = z.string().regex(/^(provider:(github|atlassian|linear)|mcp:[a-z0-9][a-z0-9-]{0,39})$/)
+  .meta({ description: 'The key of a credential: `provider:` and the name of the provider, or `mcp:` and the slug of the MCP server.' })
 
 export function refKeyOf(ref: CredentialRef): string {
   switch (ref.kind) {
@@ -73,9 +76,6 @@ export const mcpOAuthMaterialSchema = z.object({
 }).strict()
 export type McpOAuthMaterial = z.infer<typeof mcpOAuthMaterialSchema>
 
-export const keySchemeSchema = z.enum(['bearer', 'basic', 'other', 'unspecified'])
-export type KeyScheme = z.infer<typeof keySchemeSchema>
-
 export const keyMaterialSchema = z.object({
   kind: z.literal('key'),
   key: z.string().min(1).max(4096),
@@ -108,7 +108,7 @@ export const githubDeliverySchema = z.object({ accessToken: z.string(), scope: z
 export const atlassianDeliverySchema = z.object({
   accessToken: z.string(),
   refreshToken: z.literal(''),
-  expiresAt: z.number(),
+  expiresAt: apiDatetimeSchema,
   scopes: z.array(z.string()),
   siteUrl: z.string(),
   cloudId: z.string(),
@@ -117,7 +117,7 @@ export const atlassianDeliverySchema = z.object({
 })
 export const atlassianTokenDeliverySchema = atlassianApiTokenCredentialSchema
 export const atlassianProviderDeliverySchema = z.union([atlassianTokenDeliverySchema, atlassianDeliverySchema])
-export const mcpDeliverySchema = z.object({ authorization: z.string().min(1), expiresAt: z.number().nullable(), label: z.string().nullable() })
+export const mcpDeliverySchema = z.object({ authorization: z.string().min(1), expiresAt: apiDatetimeSchema.nullable(), label: z.string().nullable() })
 export const linearDeliverySchema = z.object({ key: z.string().min(1) })
 export type LinearDelivery = z.infer<typeof linearDeliverySchema>
 
@@ -148,35 +148,35 @@ export function deliverySchemaOf(ref: CredentialRef): z.ZodType<VaultDelivery> {
 
 
 
-export const vaultReadRequestSchema = z.object({ ref: credentialRefSchema, refused: z.literal(true).optional() }).strict()
-export type VaultReadRequest = z.infer<typeof vaultReadRequestSchema>
+export const vaultDeliveryRequestSchema = z.object({
+  refresh: z.boolean().default(false).meta({ description: 'Get a new access token first. Send true when the server refused the last one.' }),
+}).strict()
 
 export const vaultUploadRequestSchema = z.object({
   ref: credentialRefSchema,
   material: uploadMaterialSchema,
-  expectedVersion: z.number().int().positive().nullable(),
   label: z.string().max(256).nullable().optional(),
 }).strict().refine(
   ({ ref, material }) => ref.kind === 'provider' || materialKindsOf(ref).includes(material.kind),
   'material_does_not_fit_ref',
 )
 export type VaultUploadRequest = z.infer<typeof vaultUploadRequestSchema>
-export const vaultUploadResponseSchema = z.object({ version: z.number().int().positive() })
 
 
 export const vaultCredentialStatusSchema = z.enum(['connected', 'needs-sign-in'])
 export type VaultCredentialStatus = z.infer<typeof vaultCredentialStatusSchema>
 
 export const vaultConnectionSchema = z.object({
+  credentialKey: credentialKeySchema,
   ref: credentialRefSchema,
   material: vaultMaterialKindSchema,
   status: vaultCredentialStatusSchema,
   label: z.string().nullable(),
-  updatedAt: z.number(),
+  updatedAt: apiDatetimeSchema,
 })
 export type VaultConnection = z.infer<typeof vaultConnectionSchema>
 
-export const vaultConnectionListSchema = z.object({ connections: z.array(vaultConnectionSchema) })
+export const vaultConnectionListSchema = apiCompleteListSchema(vaultConnectionSchema)
 
 export const vaultConnectRequestSchema = z.object({
   ref: credentialRefSchema,
@@ -198,13 +198,10 @@ export const vaultSaveKeyRequestSchema = z.object({
 }).strict()
 export type VaultSaveKeyRequest = z.infer<typeof vaultSaveKeyRequestSchema>
 
-export const vaultDisconnectRequestSchema = z.object({ ref: credentialRefSchema }).strict()
-export type VaultDisconnectRequest = z.infer<typeof vaultDisconnectRequestSchema>
-
 
 export const vaultErrorCodeSchema = z.enum([
   'invalid_request',
-  'unauthorized',
+  'unauthenticated',
   'not_connected',
   'reconnect_required',
   'credential_held',
@@ -215,8 +212,3 @@ export const vaultErrorCodeSchema = z.enum([
   'sign_in_unavailable',
 ])
 export type VaultErrorCode = z.infer<typeof vaultErrorCodeSchema>
-
-export const vaultErrorBodySchema = z.object({ error: vaultErrorCodeSchema, message: z.string().optional() })
-export type VaultErrorBody = z.infer<typeof vaultErrorBodySchema>
-export const vaultCredentialHeldBodySchema = z.object({ error: z.literal('credential_held'), currentVersion: z.number().int().nullable() })
-export type VaultCredentialHeldBody = z.infer<typeof vaultCredentialHeldBodySchema>

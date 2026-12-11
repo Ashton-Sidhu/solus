@@ -1,6 +1,7 @@
 import {
   organizationPolicyTemplate,
-  validatePolicyDocument,
+  policyDocumentSchema,
+  policyValidation,
   type PolicyDocument,
   type PolicyKind,
 } from '@solus/contracts/policy'
@@ -18,7 +19,7 @@ export function checkPolicyText(text: string, kind: PolicyKind): PolicyTextCheck
   } catch (error) {
     return { ok: false, issues: [`Not valid JSON: ${error instanceof Error ? error.message : String(error)}`] }
   }
-  return validatePolicyDocument(input, kind)
+  return policyValidation(policyDocumentSchema(kind).safeParse(input))
 }
 
 export function policyText(document: PolicyDocument): string {
@@ -26,15 +27,15 @@ export function policyText(document: PolicyDocument): string {
 }
 
 export interface ReadPolicy {
-  revision: number
+  version: string
   text: string
   document: PolicyDocument | null
 }
 
-export function readPolicy(response: Pick<OrganizationPolicyResponse, 'revision' | 'document'>, kind: PolicyKind): ReadPolicy {
-  const decoded = validatePolicyDocument(response.document, kind)
+export function readPolicy(response: Pick<OrganizationPolicyResponse, 'version' | 'document'>, kind: PolicyKind): ReadPolicy {
+  const decoded = policyValidation(policyDocumentSchema(kind).safeParse(response.document))
   return {
-    revision: response.revision,
+    version: response.version,
     text: `${JSON.stringify(response.document, null, 2)}\n`,
     document: decoded.ok ? decoded.document : null,
   }
@@ -128,7 +129,7 @@ export function policyHostDetail(host: PolicyHost, organizationId: string, polic
 }
 
 function holdsHostSection(policy: HostPolicySummary): boolean {
-  const decoded = validatePolicyDocument(policy.document, 'host')
+  const decoded = policyValidation(policyDocumentSchema('host').safeParse(policy.document))
   return !decoded.ok || decoded.document.host !== undefined
 }
 

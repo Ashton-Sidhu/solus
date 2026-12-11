@@ -8,7 +8,7 @@ export interface PersonalDocumentRow {
   personKey: string
   kind: PersonalDocumentKind
   content: string
-  accountRevision: number | null
+  accountVersion: string | null
   updatedAt: number
 }
 
@@ -16,13 +16,13 @@ const rowSchema = z.object({
   person_key: z.string(),
   kind: z.enum(PERSONAL_DOCUMENT_KINDS),
   content: z.string(),
-  account_revision: z.coerce.number().nullable(),
+  account_revision: z.string().nullable(),
   updated_at: z.coerce.number(),
 }).transform((row): PersonalDocumentRow => ({
   personKey: row.person_key,
   kind: row.kind,
   content: row.content,
-  accountRevision: row.account_revision,
+  accountVersion: row.account_revision,
   updatedAt: row.updated_at,
 }))
 
@@ -59,7 +59,7 @@ export async function readPersonalDocument(scope: string, personKey: string, kin
 export async function writePersonalDocument(scope: string, row: PersonalDocumentRow): Promise<void> {
   await getDatabase().run(sql`
     INSERT INTO ${personalDocuments} (organization_id, person_key, kind, content, account_revision, updated_at)
-    VALUES (${scope}, ${row.personKey}, ${row.kind}, ${row.content}, ${row.accountRevision}, ${row.updatedAt})
+    VALUES (${scope}, ${row.personKey}, ${row.kind}, ${row.content}, ${row.accountVersion}, ${row.updatedAt})
     ON CONFLICT (organization_id, person_key, kind) DO UPDATE SET
       content = excluded.content,
       account_revision = excluded.account_revision,

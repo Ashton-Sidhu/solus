@@ -2,54 +2,42 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { AGENT_PROFILE_PATH, accountAgentProfileResponseSchema, type AgentProfileIntegrationEntry } from '@solus/contracts/agent-profile'
-import { VAULT_PATH, type CredentialRef, type McpRef, type VaultDisconnectRequest, type VaultSaveKeyRequest } from '@solus/contracts/vault'
+import { failureError, valueOf, type ApiResult } from '@solus/client-core/sdk/cloud-api'
+import type { AgentProfileIntegrationEntry } from '@solus/contracts/agent-profile'
+import { refKeyOf, type CredentialRef } from '@solus/contracts/vault'
 import type { RpcInvokeMethod } from '@solus/contracts/rpc'
 import type { SolusAPI } from '@solus/contracts/host-api'
-import { uplinkStatusSchema, type UplinkStatus } from '@solus/contracts/uplink'
+import { uplinkStatusSchema, type DirectoryResponse, type UplinkStatus } from '@solus/contracts/uplink'
 import { clientCredential, privateJwkSchema, type PrivateJwk } from '@solus/server/host/host-credential'
 import { startFakeServers, type FakeServers } from './fake-servers'
 import type { LabClient } from './client'
-import { hostClient, localOwnerClient, registerHost, signIn, type HostAddress, type SignedIn } from './cloud-sign-in'
+import { accountCloud, hostClient, localOwnerClient, registerHost, signIn, type HostAddress, type SignedIn } from './cloud-sign-in'
 import type { CloudHost, CloudScenarioContext } from './cloud-mode'
 import type { CloudPersona, LocalCloudStack } from './local-cloud'
 
 
-export async function accountApi(stack: LocalCloudStack, signedIn: SignedIn, path: string, init: { method?: string; body?: object } = {}): Promise<Response> {
-  const token = await signedIn.oauth.accessToken({ kind: 'account' })
-  if (!token) throw new Error(`${signedIn.persona.name} got no account token`)
-  const headers: { [name: string]: string } = { authorization: `Bearer ${token}`, accept: 'application/json', connection: 'close' }
-  if (init.body) headers['content-type'] = 'application/json'
-  return fetch(`${stack.origin}${path}`, { method: init.method ?? (init.body ? 'POST' : 'GET'), headers, body: init.body ? JSON.stringify(init.body) : undefined, redirect: 'manual' })
-}
+export type DirectoryEntry = DirectoryResponse['hosts'][number]
 
-const directorySchema = z.object({
-  hosts: z.array(z.object({
-    hostId: z.string(),
-    kind: z.string(),
-    routes: z.array(z.object({ kind: z.string(), url: z.string() })),
-    organizationIds: z.array(z.string()),
-    hasManagedCompute: z.boolean().optional(),
-    managedState: z.string().optional(),
-  })),
-  sessionCloudSync: z.boolean().optional(),
-})
-export type DirectoryEntry = z.infer<typeof directorySchema>['hosts'][number]
+export const readDirectory = async (stack: LocalCloudStack, signedIn: SignedIn) => valueOf(await accountCloud(stack, signedIn).getHostDirectory())
 
 export async function cloudKeepsSessions(stack: LocalCloudStack, signedIn: SignedIn): Promise<boolean> {
-  const response = await accountApi(stack, signedIn, '/v1/hosts')
-  if (!response.ok) throw new Error(`The directory answered ${response.status}`)
-  return directorySchema.parse(await response.json()).sessionCloudSync !== false
+  return (await readDirectory(stack, signedIn)).sessionCloudSync !== false
 }
 
 export async function directory(stack: LocalCloudStack, signedIn: SignedIn): Promise<DirectoryEntry[]> {
-  const response = await accountApi(stack, signedIn, '/v1/hosts')
-  if (!response.ok) throw new Error(`The directory answered ${response.status}`)
-  return directorySchema.parse(await response.json()).hosts
+  return (await readDirectory(stack, signedIn)).hosts
 }
 
-export async function removeHost(stack: LocalCloudStack, signedIn: SignedIn, hostId: string): Promise<number> {
-  return (await accountApi(stack, signedIn, `/v1/hosts/${hostId}`, { method: 'DELETE' })).status
+export function statusOf(result: ApiResult<unknown>): number | string {
+  if (result.kind === 'ok') return 200
+  return result.kind === 'problem' ? result.status : result.kind
+}
+
+export async function removeHost(stack: LocalCloudStack, signedIn: SignedIn, hostId: string): Promise<'removed' | 'not-found'> {
+  const result = await accountCloud(stack, signedIn).deleteHost({ path: { hostId } })
+  if (result.kind === 'ok') return 'removed'
+  if (result.kind === 'problem' && result.status === 404) return 'not-found'
+  throw failureError(result)
 }
 
 type RpcArgs<M extends RpcInvokeMethod> = Parameters<SolusAPI[M]>
@@ -120,8 +108,7 @@ export async function ownedRegisteredHost(ctx: CloudScenarioContext, options: { 
   if (!status.registration.registered) throw new Error('The host did not register')
   const hostId = status.registration.registration.hostId
   ctx.defer('alice removes the host from her account', () => asSignedIn(ctx, alice, async (signedIn) => {
-    const removed = await removeHost(ctx.stack, signedIn, hostId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, signedIn, hostId)
   }))
   const owner = hostClient(host, alice, hostId, { asOwner: true })
   ctx.defer('alice closes her socket', async () => owner.close())
@@ -151,38 +138,26 @@ export async function profileMcpServer(ctx: CloudScenarioContext, alice: SignedI
   const slug = `lab-mcp-${randomBytes(3).toString('hex')}`
   const profileKey = `integration:${slug}`
   const entry: AgentProfileIntegrationEntry = { kind: 'integration', slug, name: `Lab MCP ${slug}`, url: fake.mcpUrl, auth: { kind: 'bearer', scheme: 'bearer' }, disabledTools: [] }
-  const readProfile = async (as: SignedIn = alice) => {
-    const response = await accountApi(ctx.stack, as, AGENT_PROFILE_PATH)
-    const body: unknown = await response.json().catch(() => null)
-    const parsed = accountAgentProfileResponseSchema.safeParse(body)
-    if (!parsed.success) throw new Error(`Reading the profile answered ${response.status}: ${JSON.stringify(body)}`)
-    return parsed.data
-  }
-  const before = await readProfile()
-  const patched = await accountApi(ctx.stack, alice, AGENT_PROFILE_PATH, { method: 'PATCH', body: { generation: before.generation, expectedRevision: before.revision, set: { [profileKey]: entry }, reset: [] } })
-  if (!patched.ok) throw new Error(`Adding the server to the profile answered ${patched.status}: ${await patched.text()}`)
+  const before = valueOf(await accountCloud(ctx.stack, alice).getAgentProfile())
+  valueOf(await accountCloud(ctx.stack, alice).updateAgentProfile({ version: before.version, body: { set: { [profileKey]: entry }, reset: [] } }))
   ctx.defer('the server leaves alice\'s profile', () => asSignedIn(ctx, alice, async (as) => {
-    const current = await readProfile(as)
-    const reset = await accountApi(ctx.stack, as, AGENT_PROFILE_PATH, { method: 'PATCH', body: { generation: current.generation, expectedRevision: current.revision, set: {}, reset: [profileKey] } })
-    if (!reset.ok) throw new Error(`Removing the server from the profile answered ${reset.status}`)
+    const cloud = accountCloud(ctx.stack, as)
+    const current = valueOf(await cloud.getAgentProfile())
+    valueOf(await cloud.updateAgentProfile({ version: current.version, body: { set: {}, reset: [profileKey] } }))
   }))
   return { fake, key, slug, url: fake.mcpUrl, entry }
 }
 
 export function deferVaultRemoval(ctx: CloudScenarioContext, alice: SignedIn, label: string, ref: CredentialRef): void {
   ctx.defer(label, () => asSignedIn(ctx, alice, async (as) => {
-    const disconnect: VaultDisconnectRequest = { ref }
-    const removed = await accountApi(ctx.stack, as, VAULT_PATH, { method: 'DELETE', body: disconnect })
-    if (removed.status !== 204 && removed.status !== 404) throw new Error(`Removing the connection answered ${removed.status}`)
+    valueOf(await accountCloud(ctx.stack, as).deleteVaultCredential({ path: { credentialKey: refKeyOf(ref) } }))
   }))
 }
 
 export async function accountMcpServer(ctx: CloudScenarioContext, alice: SignedIn): Promise<AccountMcp> {
   const mcp = await profileMcpServer(ctx, alice)
-  const ref: McpRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
-  const saveKey: VaultSaveKeyRequest = { ref, key: mcp.key }
-  const connected = await accountApi(ctx.stack, alice, VAULT_PATH, { method: 'PUT', body: saveKey })
-  if (!connected.ok) throw new Error(`Connecting the key answered ${connected.status}: ${await connected.text()}`)
+  const ref: CredentialRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
+  valueOf(await accountCloud(ctx.stack, alice).saveVaultApiKey({ body: { ref, key: mcp.key } }))
   deferVaultRemoval(ctx, alice, 'alice\'s connection leaves her vault', ref)
   return mcp
 }

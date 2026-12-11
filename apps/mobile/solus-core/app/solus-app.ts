@@ -17,7 +17,7 @@ import type { AttachmentIo } from '../features/conversation/lib/attachments'
 import { ConversationStore } from '../features/conversation/conversation-store'
 import type { RunSettings } from '../features/conversation/lib/ipc-context'
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { HostConnections, type HostConnection, type HostTransport } from '../features/hosts/host-connections'
 import { KeyboardCommands } from '../features/keyboard/keyboard-commands'
 import { HostRegistry } from '../features/hosts/host-registry'
@@ -149,7 +149,7 @@ export class SolusApp {
     const page = connection.api.sessionDirectoryOpen().then(result => {
       if ('error' in result) {
         const { status, code, message, retryAfter } = result.error
-        throw new WorkspaceRequestError(status, code, message, retryAfter)
+        throw new ApiRequestError(status, code, message, retryAfter)
       }
       return result
     }, error => {

@@ -1,6 +1,9 @@
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
-import type { SolusServer } from '../server'
+import type { HandlerCtx, SolusServer } from '../server'
+import type { RpcMethod } from '@solus/contracts/rpc'
+import type { Automation } from '@solus/contracts/types'
+import { RpcAccessError } from '../../admission/access-policy'
 import { knownExecutionPreferences } from '@solus/contracts/settings'
 import { organizationForNew, recordScopeOf, type RecordScope } from '../../admission/principal'
 import { attributionOf } from '../../admission/actor'
@@ -8,6 +11,7 @@ import {
   createAutomation,
   listAutomations,
   loadAutomation,
+  readAutomation,
   updateAutomation,
   deleteAutomation,
   listRuns,
@@ -52,10 +56,13 @@ export function registerAutomationHandlers(server: SolusServer): void {
 
   server.register('automationList', async (_args, ctx) => listAutomations(ctx.actor))
 
-  server.register('automationRead', async (args, ctx) => {
-    const [id] = args
-    return withAutomationRole(ctx.actor, await loadAutomation(id))
-  })
+  const readable = async (method: RpcMethod, ctx: HandlerCtx, id: string): Promise<Automation> => {
+    const automation = await readAutomation(ctx.actor, id)
+    if (!automation) throw new RpcAccessError(method, ctx.principal.kind, 'This automation is not shared with you')
+    return automation
+  }
+
+  server.register('automationRead', ([id], ctx) => readable('automationRead', ctx, id))
 
   server.register('automationUpdate', async (args, ctx) => {
     const [id, patch] = args
@@ -95,9 +102,10 @@ export function registerAutomationHandlers(server: SolusServer): void {
     return cancelAutomationRun(id)
   })
 
-  server.register('automationListRuns', async (args) => {
-    const [id] = args
-    return listRuns(id)
+  server.register('automationListRuns', async ([id], ctx) => {
+    const runs = await listRuns(ctx.actor, id)
+    if (!runs.length) await readable('automationListRuns', ctx, id)
+    return runs
   })
 
   server.register('automationRecentRuns', async (args, ctx) => {
@@ -105,8 +113,9 @@ export function registerAutomationHandlers(server: SolusServer): void {
     return listRecentRuns(perAutomation, ctx.actor)
   })
 
-  server.register('automationReadRun', async (args) => {
-    const [automationId, runId] = args
-    return loadRun(automationId, runId)
+  server.register('automationReadRun', async ([automationId, runId], ctx) => {
+    const run = await loadRun(ctx.actor, automationId, runId)
+    if (!run) await readable('automationReadRun', ctx, automationId)
+    return run
   })
 }

@@ -288,6 +288,7 @@ export interface BrowserPage {
   appearance: BrowserAppearance
   profileId: string
   ownerKey: string | null
+  openedBySessionId?: string
   hostKind: BrowserHostKind
   loadState: BrowserLoadState
   agentUse?: BrowserAgentUse
@@ -308,6 +309,13 @@ export interface BrowserPage {
   automaticLabel?: boolean
   label: string
   createdAt: number
+}
+
+export function browserWatchNotice(page: Pick<BrowserPage, 'ownerKey'>, personKey: string | null | undefined): string | null {
+  if (personKey === undefined || page.ownerKey === personKey) return null
+  return page.ownerKey === null
+    ? 'This browser page belongs to work of the host itself. You can watch it, but you cannot use it.'
+    : 'This browser page is signed in as another person. You can watch it, but only they can use it.'
 }
 
 export interface BrowserLinkSource {

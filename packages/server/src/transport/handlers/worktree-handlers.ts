@@ -38,8 +38,8 @@ import { listManagedWorktrees, managedWorktreeSizes, removeManagedWorktree, type
 import { findTaskFolderContaining, listTaskFolders } from '../../git/task-folder-store'
 import { listFolders } from '../../project-config/projects-manifest'
 import { projectsVisibleTo } from './setup-handlers'
-import { getSessionRecords } from '../../data/sessions/session-records'
-import { recordScopeOf, type Principal } from '../../admission/principal'
+import { readVisibleSessionRecords } from '../../data/sessions/session-records'
+import { INTERNAL_PRINCIPAL, type Principal } from '../../admission/principal'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { projectsFor } from '../../data/projects/projects'
 import { membersOf } from '../../files/project-members'
@@ -172,7 +172,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     boundDirectories: () => sessionRuntime.sessionCheckouts.sessionCheckoutPaths.entries(),
     isSessionBusy: (sessionId) => sessionRuntime.statuses.isSessionBusy(sessionId),
     sessionTitles: async (sessionIds) => {
-      const records = await getSessionRecords(recordScopeOf(handlerCtx.principal), sessionIds)
+      const records = await readVisibleSessionRecords(handlerCtx.actor, sessionIds)
       const titles = new Map<string, string>()
       for (const [sessionId, record] of records) {
         const title = record.customTitle || record.title
@@ -477,8 +477,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 }
 
 async function linkOnHome(sessionId: string, url: string): Promise<void> {
-  const home = await workspaceToolContext(sessionId).catch(() => null)
+  const home = await workspaceToolContext(sessionId, INTERNAL_PRINCIPAL).catch(() => null)
   const identity = pullRequestIdentityOf(url)
   if (!home?.remote || home.context.home.kind !== 'organization' || !identity) return
-  await home.operations.putLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
+  await home.operations.createLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
 }

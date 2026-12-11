@@ -12,7 +12,9 @@ import type { IssuePrSnapshot } from '@solus/contracts/task-types'
 import type { Attribution } from '@solus/contracts/user'
 import { attributionJson, parseStoredAttribution } from '../stored-attribution'
 import { getDatabase } from '../../db/database'
+import type { Actor } from '../../admission/actor'
 import type { RecordScope } from '../../admission/principal'
+import { visibleSessionId } from '../links/visible-links'
 import { scopeClause } from '../scope'
 import { resourceLinks } from '../links/schema'
 import { creatorOf, pullRequestStateSchema, sessionOwner } from '../links/resource-links'
@@ -232,16 +234,18 @@ export async function readSessionPullRequestStates(
   scope: RecordScope,
   sessionIds: readonly string[] | undefined,
   includeDismissed: boolean,
+  actor?: Actor,
 ): Promise<Map<string, SessionPullRequestState>> {
   const bySession = new Map<string, SessionPullRequestState>()
   if (sessionIds && !sessionIds.length) return bySession
   const onlySessions = sessionIds
     ? sql` AND resource_links.source_id IN (${sql.join(sessionIds.map((sessionId) => sql`${sessionId}`), sql`, `)})`
     : sql``
+  const readable = actor ? sql` AND ${visibleSessionId(actor, sql`resource_links.source_id`, sql`resource_links.organization_id`)}` : sql``
   const rows = rowSchema.array().parse(await getDatabase().all(sql`
     SELECT ${ROW_COLUMNS} FROM ${resourceLinks} ${OBSERVATION_JOIN}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${SESSION_PR}
-      AND ${includeDismissed ? sql`resource_links.status IN ('active', 'dismissed')` : sql`resource_links.status = 'active'`}${onlySessions}
+      AND ${includeDismissed ? sql`resource_links.status IN ('active', 'dismissed')` : sql`resource_links.status = 'active'`}${onlySessions}${readable}
     ORDER BY resource_links.created_at DESC, resource_links.repository, resource_links.number DESC
   `))
   for (const row of rows) {

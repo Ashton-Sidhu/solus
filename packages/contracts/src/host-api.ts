@@ -21,10 +21,10 @@ import type { HostLoad, HostResources, HostTelemetry } from './host-resources'
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
-import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
+import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
-import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionLink, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSourceState, IssueSummary, IssueUpdatePatch } from './task-types'
+import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSummary, IssueUpdatePatch } from './task-types'
 import type { OutboxApplyResult, OutboxOp } from './outbox-types'
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from './session-pull-requests'
 import type { SessionArtifacts } from './session-artifacts'
@@ -43,7 +43,7 @@ import type { ClientNotificationRequest, NotificationSoundLog } from './notifica
 import type { ShareDialogLog } from './sharing'
 import type { NotificationCount, NotificationHubCapability, NotificationListRequest, NotificationPage, NotificationSetArchived, NotificationSetRead, NotificationStateResult } from './notification-hub'
 import type { BrowserAnnotateOp, BrowserAnnotationState, BrowserAnnotationTool, BrowserAppearance, BrowserBasicAuthAnswer, BrowserDialogAnswer, BrowserPageDialog, BrowserCaptureRequest, BrowserCaptureAttachment, BrowserCloseResult, BrowserCookieImportRequest, BrowserCookieImportResult, BrowserCookieSourceScan, BrowserDetachReason, BrowserDiscoveredTarget, BrowserEvidence, BrowserEvidenceOptions, BrowserFrameCaps, BrowserInteractOp, BrowserInteractResult, BrowserNavigateOp, BrowserOpenRequest, BrowserPage, BrowserProfileSet, BrowserRecordingResult, BrowserRecordingState, BrowserRecordingStopRequest, BrowserSnapshot, BrowserSnapshotOptions, BrowserSurfaceReport, BrowserViewportRequest } from './browser-types'
-import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceSigningTeam, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest, SshDeviceHostConfig } from './device-types'
+import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceSigningTeam, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest } from './device-types'
 import type { AtlassianApiTokenConnectResult, AtlassianApiTokenInput, AtlassianJiraProject, AtlassianOAuthStartResult, AtlassianStatus } from './atlassian'
 import type { AtlassianCliSetup, AtlassianCliSetupRequest } from './atlassian-cli'
 import type { McpAppCallRequest, McpAppLiveDocument, McpAppLiveRequest, McpAppModelContextRequest, McpAppRequest, McpAppResourceRequest, McpAppSnapshot, McpAppToolInfo, McpAppToolRequest } from './mcp-apps'
@@ -72,8 +72,8 @@ import type {
 import type { CodeIntelDocsRequest, CodeIntelDocsResult, CodeIntelInstallRequest, CodeIntelInstallResult, CodeIntelReferencesRequest, CodeIntelReferencesResult, CodeIntelReindexRequest, CodeIntelReindexResult, CodeIntelStatus, CodeIntelStatusRequest, CodeIntelSymbolRequest, CodeIntelSymbolResult } from './code-intel'
 import type { HostConfigPatch, HostConfigSnapshot } from './host-config'
 import type { AccountSettingsPatchRequest, AccountSettingsResponse, ExecutionPreferences, HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatchResult } from './settings'
-import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTrace, OrganizationInsightsTraceRequest } from './organization-insights'
-import type { HostPoliciesResponse, HostPolicyAssignRequest, HostPolicyCreateRequest, HostPolicySummary, OrganizationPolicyResponse, OrganizationSettingsPatchRequest, OrganizationSettingsResponse, PolicyHost, PolicyWriteRequest } from './policy-api'
+import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTurnDetail } from './organization-insights'
+import type { HostPolicyAssignRequest, HostPolicyCreateRequest, HostPolicyList, HostPolicySummary, OrganizationPolicyResponse, OrganizationResponse, PolicyHost, PolicyHostList, PolicyWriteRequest, UpdateOrganizationRequest } from './policy-api'
 import type { PolicySet } from './policy'
 
 import type { AccountState, CreateManagedHostOutcome, SignInEnd } from './account-types'
@@ -104,7 +104,7 @@ import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecCh
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
 import type { HostListing, HostListWriteMode } from './host-list'
-import type { AccountDocumentName, AccountDocumentRequest, AccountDocumentResult } from './account-documents'
+import type { AccountDocumentRequest, AccountDocumentResult } from './account-documents'
 import type { ForwardedHost, SshAddRequest, SshAddResult, SshTargetCandidate, WslAddRequest, WslDistroList } from './remote-machines'
 import type { WorkLiveAwarenessRequest, WorkLiveCloseRequest, WorkLiveOpenRequest, WorkLiveOpenResult, WorkLivePushRequest, WorkLivePushResult } from './work-live'
 import type { WorkReview, WorkReviewDecide, WorkReviewInboxItem, WorkReviewRequest, WorkReviewStateEntry } from './work-review'
@@ -118,8 +118,8 @@ import type { IntegrationResourceWatchListRequest, IntegrationResourceWatchStopR
 import type { CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationConnectCancelRequest, IntegrationConnection, IntegrationConnectStartRequest, IntegrationConnectStartResult, IntegrationConnectSubmitRequest, IntegrationCreateRequest, IntegrationFacts, IntegrationFoundAddRequest, IntegrationFoundAddResult, IntegrationFoundChangeRequest, IntegrationFoundChangeResult, IntegrationDiscoverRequest, IntegrationFoundListRequest, IntegrationDiscovery, IntegrationFoundTestRequest, IntegrationFoundTestResult, FoundServerList, IntegrationIdRequest, IntegrationProcessStartRequest, IntegrationProbeRequest, IntegrationProbeResult, IntegrationResourceAttachRequest, IntegrationResourceListRequest, IntegrationResourceLists, IntegrationToolSummary, IntegrationUpdateRequest, IntegrationPlace, IntegrationPlaceKeys } from './integration-types'
 import type { IntegrationPromptGetRequest, IntegrationPromptList, IntegrationPromptListRequest, IntegrationPromptText } from './integrations/prompts'
 import type { SeatConnectCodeRequest, SeatConnectStartRequest, SeatConnectStartResult, SeatConnectTokenRequest, SeatProviderRequest, SeatRemoveRequest, SeatStatus } from './seats'
-import type { AccountAgentProfilePatchRequest, AccountAgentProfileResponse, AgentProfileCopy, AgentProfileDocumentPatch, AgentProfileStatus, HostAgentProfileDocument } from './agent-profile'
-import type { VaultSaveKeyRequest, VaultConnectRequest, VaultConnectResult, VaultConnection, VaultDisconnectRequest } from './vault'
+import type { AccountAgentProfileResponse, AgentProfileCopy, AgentProfileDocumentPatch, AgentProfileEntriesWrite, AgentProfileStatus, HostAgentProfileDocument } from './agent-profile'
+import type { VaultSaveKeyRequest, VaultConnectRequest, VaultConnectResult, VaultConnection } from './vault'
 import type { PresenceSetComposingRequest, PresenceSetEditingRequest, PresenceSetFocusRequest, PresenceSnapshotResult } from './presence'
 import type { User } from './user'
 import type { RpcPlane } from './rpc-planes'
@@ -341,7 +341,7 @@ export interface SolusAPI {
   sessionRecordGet(sessionId: string): Promise<SessionRecord | null>
   sessionRecordSearch(query: SessionRecordSearchQuery): Promise<SessionRecordSearch>
   sessionCloudList(sessionIds?: readonly string[]): Promise<SessionRecord[]>
-  sessionMove(sessionId: string): Promise<SessionRecord>
+  sessionMove(sessionId: string, organizationId: string): Promise<SessionRecord>
   sessionTurnDiff(sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   sessionUpdate(sessionId: string, change: SessionChange): Promise<SessionChanged>
   sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
@@ -354,7 +354,7 @@ export interface SolusAPI {
   projectScanFolder(path: string): Promise<ProjectFolderScan>
   sharedProjectDirectory(organizationId: string, options?: { refresh?: boolean }): Promise<SharedProjectDirectory>
   sharedProjectCreate(organizationId: string, draft: SharedProjectDraft): Promise<SharedProject>
-  sharedProjectUpdate(organizationId: string, projectId: string, expectedRevision: number, draft: SharedProjectDraft): Promise<SharedProjectSaveResult>
+  sharedProjectUpdate(organizationId: string, projectId: string, version: string, draft: SharedProjectDraft): Promise<SharedProjectSaveResult>
   sharedProjectDelete(organizationId: string, projectId: string): Promise<void>
   projectSetUp(request: ProjectSetUpRequest): Promise<ProjectSetUpResult>
   sessionAttachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
@@ -1028,12 +1028,12 @@ export type SettingsRequestFailure =
 
 export type AccountSettingsResult =
   | { kind: 'ok'; settings: AccountSettingsResponse }
-  | { kind: 'conflict'; reason: 'settings_conflict' | 'settings_generation_changed'; current: AccountSettingsResponse }
+  | { kind: 'conflict' }
   | SettingsRequestFailure
 
 export type AccountAgentProfileResult =
   | { kind: 'ok'; profile: AccountAgentProfileResponse }
-  | { kind: 'conflict'; reason: 'profile_conflict' | 'profile_generation_changed'; current: AccountAgentProfileResponse }
+  | { kind: 'conflict' }
   | SettingsRequestFailure
 
 export type AccountVaultResult =
@@ -1046,7 +1046,7 @@ export type AccountVaultConnectResult =
 
 export type PolicyApiResult<Value> =
   | { kind: 'ok'; value: Value }
-  | { kind: 'conflict'; revision: number; document: unknown }
+  | { kind: 'conflict' }
   | { kind: 'rejected'; reason: 'policy_invalid' | 'host_owned_by_other_organization'; issues: string[] }
   | { kind: 'forbidden' }
   | SettingsRequestFailure
@@ -1123,36 +1123,36 @@ export interface NativeSolusAPI {
   uplinkStartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   uplinkStopManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   uplinkRestartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
-  uplinkUpdateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean | null>
-  uplinkDeleteManagedHost(hostId: string): Promise<boolean>
+  uplinkUpdateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean>
   uplinkCreateManagedHost(organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }): Promise<CreateManagedHostOutcome>
   uplinkReadAccount(): Promise<AccountResponse | null>
   uplinkRemoveHost(hostId: string): Promise<boolean>
   uplinkRenameHost(hostId: string, label: string): Promise<boolean>
   accountSettingsGet(): Promise<AccountSettingsResult>
-  accountSettingsPatch(request: AccountSettingsPatchRequest): Promise<AccountSettingsResult>
+  accountSettingsPatch(version: string, request: AccountSettingsPatchRequest): Promise<AccountSettingsResult>
   accountSettingsDelete(): Promise<AccountSettingsResult>
   accountAgentProfileGet(): Promise<AccountAgentProfileResult>
-  accountAgentProfilePatch(request: AccountAgentProfilePatchRequest): Promise<AccountAgentProfileResult>
+  accountAgentProfilePatch(version: string, request: AgentProfileEntriesWrite): Promise<AccountAgentProfileResult>
   accountAgentProfileDelete(): Promise<AccountAgentProfileResult>
-  accountDocument<N extends AccountDocumentName>(request: AccountDocumentRequest<N>): Promise<AccountDocumentResult<N>>
+  accountDocument(request: AccountDocumentRequest): Promise<AccountDocumentResult>
   accountVault(): Promise<AccountVaultResult>
   accountVaultConnect(request: VaultConnectRequest): Promise<AccountVaultConnectResult>
   accountVaultSaveKey(request: VaultSaveKeyRequest): Promise<AccountVaultResult>
-  accountVaultDisconnect(request: VaultDisconnectRequest): Promise<AccountVaultResult>
+  accountVaultDisconnect(credentialKey: string): Promise<AccountVaultResult>
   organizationPolicyGet(organizationId: string): Promise<PolicyApiResult<OrganizationPolicyResponse>>
-  organizationPolicyPut(organizationId: string, request: PolicyWriteRequest): Promise<PolicyApiResult<OrganizationPolicyResponse>>
-  hostPoliciesGet(organizationId: string): Promise<PolicyApiResult<HostPoliciesResponse>>
+  organizationPolicyPut(organizationId: string, version: string, request: PolicyWriteRequest): Promise<PolicyApiResult<OrganizationPolicyResponse>>
+  hostPoliciesGet(organizationId: string): Promise<PolicyApiResult<HostPolicyList>>
+  organizationHostsGet(organizationId: string): Promise<PolicyApiResult<PolicyHostList>>
   hostPolicyCreate(organizationId: string, request: HostPolicyCreateRequest): Promise<PolicyApiResult<HostPolicySummary>>
-  hostPolicyPut(organizationId: string, policyId: string, request: PolicyWriteRequest): Promise<PolicyApiResult<HostPolicySummary>>
-  hostPolicyDelete(organizationId: string, policyId: string): Promise<PolicyApiResult<null>>
+  hostPolicyPut(organizationId: string, policyId: string, version: string, request: PolicyWriteRequest): Promise<PolicyApiResult<HostPolicySummary>>
+  hostPolicyDelete(organizationId: string, policyId: string): Promise<PolicyApiResult<void>>
   hostPolicyAssign(organizationId: string, hostId: string, request: HostPolicyAssignRequest): Promise<PolicyApiResult<PolicyHost>>
-  hostPolicyUnassign(organizationId: string, hostId: string): Promise<PolicyApiResult<PolicyHost>>
-  organizationSettingsGet(organizationId: string): Promise<PolicyApiResult<OrganizationSettingsResponse>>
-  organizationSettingsPatch(organizationId: string, request: OrganizationSettingsPatchRequest): Promise<PolicyApiResult<OrganizationSettingsResponse>>
+  hostPolicyUnassign(organizationId: string, hostId: string): Promise<PolicyApiResult<void>>
+  organizationGet(organizationId: string): Promise<PolicyApiResult<OrganizationResponse>>
+  organizationPatch(organizationId: string, version: string, request: UpdateOrganizationRequest): Promise<PolicyApiResult<OrganizationResponse>>
   organizationInsightsSummary(organizationId: string, filter: OrganizationInsightsFilter): Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>
   organizationInsightsTurns(organizationId: string, request: OrganizationInsightsPageRequest): Promise<OrganizationInsightsResult<OrganizationInsightsPage>>
-  organizationInsightsTrace(organizationId: string, request: OrganizationInsightsTraceRequest): Promise<OrganizationInsightsResult<OrganizationInsightsTrace>>
+  organizationInsightsTurn(organizationId: string, turnId: string): Promise<OrganizationInsightsResult<OrganizationInsightsTurnDetail>>
   updateStatus(): Promise<DesktopUpdateStatus>
   checkForUpdate(): Promise<void>
   downloadUpdate(): Promise<void>

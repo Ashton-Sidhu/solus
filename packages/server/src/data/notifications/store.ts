@@ -266,28 +266,32 @@ async function visible(reader: NotificationReader, rows: readonly Row[]): Promis
   return parsed.filter((_, index) => allowed[index])
 }
 
+async function newestVisible(reader: NotificationReader, where: SQL, wanted: number, after: { at: number; id: string } | null, db: Db): Promise<HubNotification[]> {
+  const items: HubNotification[] = []
+  let from = after
+  let exhausted = false
+  while (items.length < wanted && !exhausted) {
+    const rows = z.array(rowSchema).parse(await db.all(sql`
+      SELECT ${COLUMNS} FROM ${notifications}
+      WHERE ${visibleRows(reader)} AND ${where}
+        ${from ? sql`AND (created_at < ${from.at} OR (created_at = ${from.at} AND id < ${from.id}))` : sql``}
+      ORDER BY created_at DESC, id DESC
+      LIMIT ${wanted}
+    `))
+    exhausted = rows.length < wanted
+    const last = rows.at(-1)
+    if (last) from = { at: last.created_at, id: last.id }
+    items.push(...await visible(reader, rows))
+  }
+  return items
+}
+
 export async function listNotifications(reader: NotificationReader, input: NotificationListRequest, db: Db = getDatabase()): Promise<NotificationPage> {
   const request = notificationListRequestSchema.parse(input)
   const bound = binding(reader, request.filter)
   const after = request.cursor ? decodeCursor(request.cursor) : null
   if (after && after.b !== bound) throw new NotificationCursorError()
-  const items: HubNotification[] = []
-  let from = after
-  let exhausted = false
-  const batch = request.limit + 1
-  while (items.length <= request.limit && !exhausted) {
-    const rows = z.array(rowSchema).parse(await db.all(sql`
-      SELECT ${COLUMNS} FROM ${notifications}
-      WHERE ${visibleRows(reader)} AND ${viewClause(request.filter)}
-        ${from ? sql`AND (created_at < ${from.at} OR (created_at = ${from.at} AND id < ${from.id}))` : sql``}
-      ORDER BY created_at DESC, id DESC
-      LIMIT ${batch}
-    `))
-    exhausted = rows.length < batch
-    const last = rows.at(-1)
-    if (last) from = { b: bound, at: last.created_at, id: last.id }
-    items.push(...await visible(reader, rows))
-  }
+  const items = await newestVisible(reader, viewClause(request.filter), request.limit + 1, after, db)
   const page = items.slice(0, request.limit)
   const tail = page.at(-1)
   return {
@@ -297,14 +301,8 @@ export async function listNotifications(reader: NotificationReader, input: Notif
 }
 
 export async function countNotifications(reader: NotificationReader, db: Db = getDatabase()): Promise<NotificationCount> {
-  const rows = z.array(rowSchema).parse(await db.all(sql`
-    SELECT ${COLUMNS} FROM ${notifications}
-    WHERE ${visibleRows(reader)} AND read_at IS NULL AND archived_at IS NULL
-    ORDER BY created_at DESC, id DESC
-    LIMIT ${NOTIFICATION_COUNT_CAP + 1}
-  `))
-  const counted = await visible(reader, rows)
-  return { unread: Math.min(counted.length, NOTIFICATION_COUNT_CAP), isCapped: rows.length > NOTIFICATION_COUNT_CAP }
+  const counted = await newestVisible(reader, sql`read_at IS NULL AND archived_at IS NULL`, NOTIFICATION_COUNT_CAP + 1, null, db)
+  return { unread: Math.min(counted.length, NOTIFICATION_COUNT_CAP), isCapped: counted.length > NOTIFICATION_COUNT_CAP }
 }
 
 export async function getNotification(reader: NotificationReader, id: string, db: Db = getDatabase()): Promise<HubNotification | null> {

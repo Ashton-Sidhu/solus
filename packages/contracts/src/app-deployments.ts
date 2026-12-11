@@ -126,9 +126,12 @@ export const APP_WEBHOOK_PATH_PREFIX = '/_solus/hooks/'
 
 
 export const APP_SIGN_IN_ENTER_PATH = '/apps/enter'
-export const APP_SIGN_IN_ENTRY_PATH = '/v1/apps/entry'
 
-export const appSignInEntryRequestSchema = z.object({ app: z.string().min(1).max(100), code: z.string().min(20).max(200), verifier: z.string().min(43).max(128) })
+export const appSignInEntryRequestSchema = z.strictObject({
+  app: z.uuid().meta({ description: 'The `app` of the sign-in settings that Solus Cloud gave.' }),
+  code: z.string().min(20).max(200).meta({ description: 'The code that Solus Cloud gave to the visitor. It works one time.' }),
+  verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/).meta({ description: 'The PKCE verifier of the challenge.' }),
+})
 export type AppSignInEntryRequest = z.infer<typeof appSignInEntryRequestSchema>
 
 export const appSignInEntrySchema = z.object({ user: appCallerUserSchema, role: appCallerRoleSchema })
@@ -246,7 +249,7 @@ export interface AppPublishPlaces {
 export const appTailscaleKeySetRequestSchema = z.object({ value: z.string().trim().min(1).max(500).nullable() })
 export type AppTailscaleKeySetRequest = z.infer<typeof appTailscaleKeySetRequestSchema>
 
-const hostedAppIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+export const hostedAppIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 
 export const appContainerRunRequestSchema = z.object({
   appId: hostedAppIdSchema,

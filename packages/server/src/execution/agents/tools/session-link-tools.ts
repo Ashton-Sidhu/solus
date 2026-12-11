@@ -20,11 +20,23 @@ import { linkSessionItem, unlinkSessionItem } from '../../../data/sessions/sessi
 import { taskKeyNamed } from '../../../data/tasks/task-store'
 import { readOwnSessionArtifacts } from '../../../data/sessions/session-artifacts'
 import { linkedAppNamed } from './app-tools'
-import type { WorkspaceLinkTarget } from '@solus/contracts/solus-api'
+import type { WorkspaceLinkTarget, WorkspaceSessionLink } from '@solus/contracts/solus-api'
+import { linkIdOf } from '@solus/contracts/solus-api/records'
 import { toolAgentAttribution } from './agent-attribution'
 import { APP_NEEDS_SESSION_ID, findSession } from './session-tools'
 
 type ToolHome = Awaited<ReturnType<typeof workspaceToolContext>>
+
+async function sessionLinks({ operations, context }: ToolHome, sessionId: string): Promise<WorkspaceSessionLink[]> {
+  const links: WorkspaceSessionLink[] = []
+  let cursor: string | undefined
+  do {
+    const page = await operations.listSessionLinks(context, sessionId, { limit: 200, cursor })
+    links.push(...page.items)
+    cursor = page.nextCursor ?? undefined
+  } while (cursor)
+  return links
+}
 
 export async function linkCallerItem(ctx: SessionLinkCtx, input: { kind: 'work' | 'automation' | 'file'; target_id?: string; path?: string; title?: string }): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
@@ -41,7 +53,7 @@ export async function linkCallerItem(ctx: SessionLinkCtx, input: { kind: 'work' 
     to = { kind: 'automation', id: input.target_id?.trim() ?? '', hostId: await executionHostId(home, sessionId) }
     title ??= (await loadAutomation(to.id))?.name
   }
-  await home.operations.putLink(home.context, { from: { kind: 'session', id: sessionId }, to, title })
+  await home.operations.createLink(home.context, { from: { kind: 'session', id: sessionId }, to, title })
   return { ok: true, text: `Linked ${input.kind} to this session.` }
 }
 
@@ -90,7 +102,7 @@ async function putSessionPullRequest(
   home: ToolHome, sessionId: string, url: string, title: string | undefined, ctx: SessionLinkCtx, source: 'agent' | 'created' = 'agent',
 ): Promise<void> {
   if (home.remote && source === 'agent') await linkSessionPullRequest(sessionId, { url, title, source, by: await toolAgentAttribution(ctx) })
-  await home.operations.putLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url }, title })
+  await home.operations.createLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url }, title })
   if (source === 'created') await linkSessionPullRequest(sessionId, { url, title, source, by: await toolAgentAttribution(ctx) })
 }
 
@@ -119,7 +131,7 @@ export async function linkCallerPullRequests(
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'link with kind=pr needs a calling session, and this session has no id yet.' }
   const home = await toolContext()
-  const shown = new Set((await home.operations.listSessionPullRequests(home.context, sessionId)).items.map(link => pullRequestKey(link)))
+  const shown = new Set((await home.operations.getSession(home.context, sessionId)).pullRequests.map(link => pullRequestKey(link)))
   const linked: PullRequestIdentity[] = []
   const alreadyLinked: PullRequestIdentity[] = []
   const invalid: string[] = []
@@ -165,7 +177,7 @@ export async function unlinkCallerPullRequestsInStates(
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'unlink with kind=pr needs a calling session, and this session has no id yet.' }
   const home = await toolContext()
-  const links = (await home.operations.listSessionPullRequests(home.context, sessionId)).items
+  const links = (await home.operations.getSession(home.context, sessionId)).pullRequests
   const removed = new Map<PullRequestState, PullRequestIdentity[]>()
   let unknown = 0
   for (const link of links) {
@@ -188,7 +200,7 @@ export async function unlinkCallerPullRequestsInStates(
 }
 
 async function removeSessionPullRequest(home: Awaited<ReturnType<typeof workspaceToolContext>>, sessionId: string, identity: PullRequestIdentity): Promise<void> {
-  await home.operations.deleteLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
+  await home.operations.deleteLink(home.context, linkIdOf({ from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } }))
   if (home.remote) await unlinkSessionPullRequest(sessionId, identity.repository, identity.number)
 }
 
@@ -212,8 +224,8 @@ async function changeCallerIssueLinks(ctx: SessionLinkCtx, verb: 'link' | 'unlin
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: `${verb} needs a calling session id.` }
   const home = await workspaceToolContext(sessionId)
-  const shown = new Set((await home.operations.listSessionLinks(home.context, sessionId)).items
-    .flatMap((item) => item.target.kind === 'issue' ? [item.target.id] : []))
+  const shown = new Set((await sessionLinks(home, sessionId))
+    .flatMap(({ from }) => from.kind === 'issue' ? [from.id] : []))
   const to = { kind: 'session' as const, id: sessionId }
   const changed: string[] = []
   const unchanged: string[] = []
@@ -225,11 +237,11 @@ async function changeCallerIssueLinks(ctx: SessionLinkCtx, verb: 'link' | 'unlin
     if (verb === 'link') {
       if (shown.has(issueId)) { unchanged.push(issueId); continue }
       shown.add(issueId)
-      await home.operations.putLink(home.context, { from, to, role: 'working', originSessionId: sessionId })
+      await home.operations.createLink(home.context, { from, to, role: 'working', originSessionId: sessionId })
     } else {
       if (!shown.has(issueId)) { unchanged.push(issueId); continue }
       shown.delete(issueId)
-      await home.operations.deleteLink(home.context, { from, to })
+      await home.operations.deleteLink(home.context, linkIdOf({ from, to }))
     }
     changed.push(issueId)
   }
@@ -249,16 +261,15 @@ async function unlinkCallerIssuesInStates(ctx: SessionLinkCtx, states: readonly 
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'unlink with kind=issue needs a calling session, and this session has no id yet.' }
   const home = await workspaceToolContext(sessionId)
-  const linked = (await home.operations.listSessionLinks(home.context, sessionId)).items.filter((item) => item.target.kind === 'issue')
+  const linked = (await sessionLinks(home, sessionId)).filter(({ from }) => from.kind === 'issue')
   const removed: string[] = []
   let unknown = 0
   for (const item of linked) {
-    if (item.target.kind !== 'issue') continue
     const state = ISSUE_CATEGORIES.find((category) => category === item.state)
     if (!state) unknown++
     if (!state || !states.includes(state)) continue
-    await home.operations.deleteLink(home.context, { from: { kind: 'issue', id: item.target.id }, to: { kind: 'session', id: sessionId } })
-    removed.push(item.reference ?? item.target.id)
+    await home.operations.deleteLink(home.context, item.id)
+    removed.push(item.reference ?? item.from.id)
   }
   const lines = [`Removed ${countOf(removed.length, 'issue')} in state ${states.join(' or ')} from this session.`]
   if (removed.length) lines.push(`removed: ${removed.join(', ')}`)
@@ -274,9 +285,8 @@ const listLinkKind = z.enum(['work', 'automation', 'pr', 'file', 'app', 'issue']
 
 async function listCallerLinks(ctx: SessionLinkCtx, kind?: z.infer<typeof listLinkKind>): Promise<AgentToolResult> {
   if (!ctx.sessionId) return { ok: false, text: 'list_links needs a calling session id.' }
-  const { operations, context } = await workspaceToolContext(ctx.sessionId)
-  const { items } = await operations.listSessionLinks(context, ctx.sessionId)
-  const lines = items.filter(item => !kind || item.target.kind === kind).map(item => {
+  const links = await sessionLinks(await workspaceToolContext(ctx.sessionId), ctx.sessionId)
+  const lines = links.map(item => ({ ...item, target: item.from.kind === 'issue' ? item.from : item.to })).filter(({ target }) => !kind || target.kind === kind).map(item => {
     const { target } = item
     if (target.kind === 'pr') {
       const identity = pullRequestIdentityOf(target.url)
@@ -422,6 +432,6 @@ export const unlinkAgentTool = sessionLinkTool('unlink', UNLINK_DESC, {
       target = { kind: 'automation', id: input.target_id!.trim(), hostId }
     }
   }
-  await home.operations.deleteLink(home.context, { from: { kind: 'session', id: ctx.sessionId }, to: target })
+  await home.operations.deleteLink(home.context, linkIdOf({ from: { kind: 'session', id: ctx.sessionId }, to: target }))
   return { ok: true, text: `Removed ${input.kind} link from this session.` }
 })

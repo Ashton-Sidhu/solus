@@ -92,7 +92,6 @@ const timestampRowSchema = z.object({
   last_timestamp: z.number().nullable(),
 })
 const sessionIdRowSchema = z.object({ session_id: z.string() })
-const projectRootRowSchema = z.object({ project_root: z.string(), count: z.number() })
 
 type SessionRow = z.infer<typeof sessionRowSchema>
 
@@ -882,19 +881,4 @@ export function getCodexSessionsWithMessages(sessionIds: string[]): Set<string> 
     for (const row of rows) withMessages.add(row.session_id)
   }
   return withMessages
-}
-
-export function listProjectRoots(): Array<{ projectRoot: string; name: string; count: number }> {
-  const rows = projectRootRowSchema.array().parse(getDb().prepare(`
-    SELECT project_root, COUNT(*) AS count
-    FROM transcript_index
-    WHERE project_root IS NOT NULL AND project_root <> ''
-    GROUP BY project_root
-    ORDER BY MAX(last_timestamp) DESC
-  `).all())
-  return rows.map((row) => ({
-    projectRoot: row.project_root,
-    name: basename(row.project_root),
-    count: row.count,
-  }))
 }

@@ -1,9 +1,8 @@
 import type { PolicyApiResult } from '@solus/contracts/host-api'
-import type { InsightsVisibility, OrganizationHostRules, OrganizationSettingsResponse } from '@solus/contracts/policy-api'
+import type { InsightsVisibility, OrganizationHostRules } from '@solus/contracts/policy-api'
+import type { OrganizationRole } from '@solus/contracts/uplink'
 
-export function canManageOrganization(settings: Pick<OrganizationSettingsResponse, 'role'>): boolean {
-  return settings.role === 'owner'
-}
+export const ORGANIZATION_ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } satisfies Record<OrganizationRole, string>
 
 export function packagesFromText(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).filter(Boolean))]
@@ -15,7 +14,7 @@ export function changedHostRules(rules: OrganizationHostRules, change: Partial<O
 }
 
 export function sameHostRules(rules: OrganizationHostRules, next: OrganizationHostRules): boolean {
-  return rules.allowCloudHosts === next.allowCloudHosts &&
+  return rules.allowsCloudHosts === next.allowsCloudHosts &&
     rules.defaultSetupScript === next.defaultSetupScript &&
     rules.defaultPackages.join(' ') === next.defaultPackages.join(' ')
 }
@@ -23,9 +22,9 @@ export function sameHostRules(rules: OrganizationHostRules, next: OrganizationHo
 export function organizationSettingsMessage(result: PolicyApiResult<unknown>): string | null {
   switch (result.kind) {
     case 'ok': return null
-    case 'conflict': return 'Another owner saved first. Their settings are shown. Make your change again.'
+    case 'conflict': return 'Another person saved first. Their settings are shown. Make your change again.'
     case 'rejected': return `Not saved: ${result.issues.join('; ')}.`
-    case 'forbidden': return 'Only an owner of this organization can change its settings.'
+    case 'forbidden': return 'Only an owner or an admin of this organization can change its settings.'
     case 'signed-out': return 'Sign in to Solus again to change these settings.'
     case 'offline': return 'Solus could not reach your account. Nothing was saved.'
     case 'error': return result.message ?? `Solus Cloud did not accept the change (${result.code}).`

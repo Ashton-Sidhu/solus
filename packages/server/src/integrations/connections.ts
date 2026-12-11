@@ -69,7 +69,7 @@ function keyAuthorization(integration: Integration, key: string): string {
 }
 
 export class IntegrationConnections implements IntegrationCredentials {
-  private readonly accountUpdates = new Map<string, number>()
+  private readonly accountUpdates = new Map<string, string>()
 
   constructor(private readonly deps: IntegrationConnectionsDeps) {}
 

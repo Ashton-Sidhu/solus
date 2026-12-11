@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright'
 import { z } from 'zod'
 import { bootLabSolusApi } from '@solus/lab/solus-api'
+import { PROBLEM_CONTENT_TYPE, problemOf } from '@solus/contracts/problem'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import { LabClient } from '@solus/lab/client'
 import { LabIssuer } from '@solus/lab/issuer'
@@ -31,8 +32,8 @@ function startOrigin(): Promise<{ server: Server; origin: string }> {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (url.pathname.startsWith('/v1/')) {
       response.statusCode = 401
-      response.setHeader('content-type', 'application/json')
-      response.end('{"error":"unauthorized"}')
+      response.setHeader('content-type', PROBLEM_CONTENT_TYPE)
+      response.end(JSON.stringify(problemOf({ status: 401, code: 'unauthenticated', detail: 'The request has no credential that this operation accepts.' })))
       return
     }
     const relative = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '')
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
   let browser: Browser | null = null
   try {
     if (!(await alice.connect()).ok) throw new Error('Owner could not connect')
-    const work = await alice.rpc('createWork', 'Cloud guest proof', 'doc', '# Available with no runner', '', undefined, 'claude-code', service.dataDir)
+    const work = await alice.records.createWork('Cloud guest proof', 'doc', '# Available with no runner', '', undefined, 'claude-code', service.dataDir)
     const resource = { kind: 'work', id: work.id } as const
     const link = (await alice.rpc('shareSetLink', { resource, role: 'viewer' }))!
     browser = await chromium.launch({ headless: true })

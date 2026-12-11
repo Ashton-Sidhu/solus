@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import type { BrowserAuthorization, BrowserAuthorizer } from '@solus/client-core/oauth-session'
+import { requestUrl } from '@solus/server/transport/request-url'
 
 
 export const LOOPBACK_TIMEOUT_MS = 10 * 60_000
@@ -49,8 +50,8 @@ export function loopbackAuthorizer(deps: LoopbackAuthorizerDeps): BrowserAuthori
       })
       let expectedState: string | null = null
       server.on('request', (request: IncomingMessage, response: ServerResponse) => {
-        const url = new URL(request.url ?? '/', redirectUri)
-        if (request.method !== 'GET' || url.pathname !== '/callback' || !expectedState || url.searchParams.get('state') !== expectedState) {
+        const url = requestUrl(request, redirectUri)
+        if (request.method !== 'GET' || url?.pathname !== '/callback' || !expectedState || url.searchParams.get('state') !== expectedState) {
           response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found')
           return
         }

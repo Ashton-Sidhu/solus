@@ -6,15 +6,9 @@ import { activitySchema } from '@solus/contracts/activity'
 import { sessionPlaceSchema, sessionStarterSchema } from '@solus/contracts/session-starter'
 import { sessionAttachedFolderSchema } from '@solus/contracts/projects'
 import { agentIdSchema } from '@solus/contracts/types'
-import { workspaceSessionStateSchema, workspaceSessionViewSchema } from '@solus/contracts/solus-api'
+import type { SessionState, SessionView } from '@solus/contracts/session-state'
 
-
-export const RUNNER_DELIVER_PATH = '/runner/deliver'
-
-export const RUNNER_BATCH_LIMIT = 100
 export const RUNNER_BATCH_BYTES = 8 * 1024 * 1024
-
-const seqSchema = z.number().int().positive()
 
 const upsertFields = z.object({
   sessionId: z.string().min(1),
@@ -64,34 +58,32 @@ export function wireRecordOf({ projectId, ...record }: SessionRecordUpsert): Ses
   return projectId === undefined ? record : { ...record, codebaseId: projectId }
 }
 
+const epochMs = z.number().int().min(0).nullable()
+const sessionStateWireSchema: z.ZodType<SessionState> = z.object({
+  autoSettleDisabledAt: z.number().int().optional(),
+  settledAt: epochMs,
+  settledBy: z.enum(['person', 'pull-request', 'issue', 'idle']).nullable(),
+})
+const sessionViewWireSchema: z.ZodType<SessionView> = z.object({
+  pinOrderKey: z.string().max(256).optional(),
+  activeOrderKey: z.string().max(256).optional(),
+  settledAt: epochMs.default(null),
+  archivedAt: epochMs,
+  snoozedUntil: epochMs,
+  snoozeNote: z.string().max(1000).nullable(),
+  viewedAt: z.number().int().optional(),
+})
+
 export const personalSessionPayloadSchema = z.object({
   record: sessionRecordUpsertWireSchema,
-  state: workspaceSessionStateSchema.strip().nullable(),
-  view: workspaceSessionViewSchema.strip().nullable(),
+  state: sessionStateWireSchema.nullable(),
+  view: sessionViewWireSchema.nullable(),
 })
 export type PersonalSessionPayload = z.infer<typeof personalSessionPayloadSchema>
 
 export const DELIVERY_KINDS = ['session', 'personal-session', 'transcript', 'turn-diff', 'activity', 'shares', 'insights', 'webhooks'] as const
 export const deliveryKindSchema = z.enum(DELIVERY_KINDS)
 export type DeliveryKind = z.infer<typeof deliveryKindSchema>
-
-export const runnerDeliverItemSchema = z.object({ seq: seqSchema, kind: z.string().min(1).max(64), payload: z.unknown() })
-export function unknownKindError(kind: string): string {
-  return `unknown_kind:${kind}`
-}
-export type RunnerDeliverItem = z.infer<typeof runnerDeliverItemSchema>
-
-export const runnerDeliverRequestSchema = z.object({
-  hostId: z.string().min(1),
-  items: z.array(runnerDeliverItemSchema).max(RUNNER_BATCH_LIMIT),
-})
-export type RunnerDeliverRequest = z.infer<typeof runnerDeliverRequestSchema>
-
-export const runnerDeliverResponseSchema = z.object({
-  lastSeq: z.number().int().nonnegative(),
-  failed: z.array(z.object({ seq: seqSchema, error: z.string() })),
-})
-export type RunnerDeliverResponse = z.infer<typeof runnerDeliverResponseSchema>
 
 export const transcriptMirrorPayloadSchema = z.union([
   z.object({ sessionId: z.string().min(1), position: z.number().int().nonnegative(), message: z.unknown() }),

@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto'
 import { existsSync, realpathSync } from 'fs'
 import { extname, join, sep } from 'path'
+import type { Principal } from '../admission/principal'
+import { browserPageVisibleTo, pageForViewer, visibleBrowserPages } from './page-audience'
 import type { CheckoutService } from '../git/checkout-service'
 import { browserPageForCheckout } from '@solus/contracts/browser-checkout'
 import { z } from 'zod'
@@ -18,6 +20,7 @@ import {
   isBrowserZoomLevel,
   presetById,
   browserProfilePartition,
+  browserWatchNotice,
   resolveViewport,
   viewportFor,
   type BrowserAgentUse,
@@ -114,7 +117,6 @@ interface PageRecord {
   closing: boolean
   livenessTimer: NodeJS.Timeout | null
   loadStartedAt: number | null
-  openedBySessionId?: string
 }
 
 export const RECORDER_WATCHER_ID = 'solus:recorder'
@@ -127,7 +129,8 @@ export interface BrowserRecordingSink {
 export interface BrowserEventSink {
   pageChanged(page: BrowserPage): void
   pageClosed(browserPageId: string): void
-  surfaceRequested(browserPageId: string, sessionId: string | undefined): void
+  audienceChanged(pages: readonly BrowserPage[], hideFrom: (browserPageId: string, clientId: string) => Promise<void>): Promise<void>
+  surfaceRequested(page: Pick<BrowserPage, 'browserPageId' | 'ownerKey'>, sessionId: string | undefined): void
 }
 
 export class BrowserRegistry {
@@ -148,6 +151,10 @@ export class BrowserRegistry {
 
   list(): BrowserPage[] {
     return [...this.records.values()].map((record) => this.projectPage(record.page))
+  }
+
+  async listFor(principal: Principal): Promise<BrowserPage[]> {
+    return (await visibleBrowserPages(principal, this.list())).map((page) => pageForViewer(principal, page))
   }
 
   get(browserPageId: string): BrowserPage | null {
@@ -190,6 +197,7 @@ export class BrowserRegistry {
       automaticLabel: request.label == null,
       createdAt: Date.now(),
     }
+    if (requestingSessionId) page.openedBySessionId = requestingSessionId
     if (link) {
       page.viewport = { ...link.source.viewport }
       if (link.source.zoomFactor) page.zoomFactor = link.source.zoomFactor
@@ -203,7 +211,6 @@ export class BrowserRegistry {
       closing: false,
       livenessTimer: null,
       loadStartedAt: null,
-      openedBySessionId: requestingSessionId,
     })
     if (request.target.kind === 'url' && request.target.worktreePath && this.checkouts) {
       void this.checkouts.refresh(request.target.worktreePath).catch((error) => {
@@ -211,7 +218,7 @@ export class BrowserRegistry {
       })
     }
     this.events.pageChanged(this.projectPage(page))
-    if (request.requestSurface) this.events.surfaceRequested(page.browserPageId, requestingSessionId)
+    if (request.requestSurface) this.events.surfaceRequested(page, requestingSessionId)
     log.info('browser_page_opened', {
       browserPageId: page.browserPageId,
       targetKind: page.target.kind,
@@ -226,7 +233,7 @@ export class BrowserRegistry {
     }
     if (!sessionId) return
     let opened = 0
-    for (const record of this.records.values()) if (record.openedBySessionId === sessionId) opened++
+    for (const record of this.records.values()) if (record.page.openedBySessionId === sessionId && !record.page.openerPageId) opened++
     if (opened >= BROWSER_PAGES_PER_SESSION) {
       throw new Error(`This session has ${BROWSER_PAGES_PER_SESSION} browser pages open, the most one session may open. Close one you no longer need with browser_close, or navigate an open page with browser_navigate.`)
     }
@@ -737,7 +744,7 @@ export class BrowserRegistry {
       this.open(
         { target: { ...source.target, url }, appearance: source.appearance, profileId: source.profileId },
         source.ownerKey,
-        record.openedBySessionId,
+        source.openedBySessionId,
         { source, isBackground },
       )
     } catch (error) {
@@ -776,6 +783,7 @@ export class BrowserRegistry {
       createdAt: Date.now(),
     }
     if (openerPage.zoomFactor) page.zoomFactor = openerPage.zoomFactor
+    if (openerPage.openedBySessionId) page.openedBySessionId = openerPage.openedBySessionId
     const record: PageRecord = {
       page,
       driver: popup.driver,
@@ -971,8 +979,9 @@ export class BrowserRegistry {
     })
   }
 
-  async subscribeFrames(browserPageId: string, clientId: string, caps?: BrowserFrameCaps): Promise<void> {
+  async subscribeFrames(browserPageId: string, viewer: Principal, clientId: string, caps?: BrowserFrameCaps): Promise<void> {
     const record = this.require(browserPageId)
+    if (!await browserPageVisibleTo(viewer, record.page)) throw new Error(`No browser page ${browserPageId}`)
     if (!this.frames) throw new Error('This host cannot stream browser frames.')
     let watchers = this.frameWatchers.get(browserPageId)
     if (!watchers) {
@@ -1188,10 +1197,18 @@ export class BrowserRegistry {
     )
   }
 
-  assertDrivableBy(browserPageId: string, personKey: string | null): void {
+  async assertDrivableBy(browserPageId: string, personKey: string | null, principal: Principal | undefined): Promise<void> {
     const page = this.records.get(browserPageId)?.page
-    if (!page || page.ownerKey === personKey) return
-    throw new Error('This browser page is signed in as another person. You can watch it, but only they can use it.')
+    const notice = page ? browserWatchNotice(page, personKey) : null
+    if (!page || !notice) return
+    throw new Error(principal && await browserPageVisibleTo(principal, page) ? notice : `No browser page ${browserPageId}`)
+  }
+
+  async sessionAudienceChanged(sessionId: string): Promise<void> {
+    await this.events.audienceChanged(
+      this.list().filter((page) => page.openedBySessionId === sessionId),
+      (browserPageId, clientId) => this.dropWatcher(browserPageId, clientId, true),
+    )
   }
 
   pagesOnPartition(partition: string): BrowserPage[] {
@@ -1523,10 +1540,10 @@ function withDialogNote(
   return { ...result, message: result.message ? `${result.message} ${note}` : note }
 }
 
-function withOpenDialog(error: unknown, dialogs: BrowserDialogState): unknown {
+function withOpenDialog(cause: unknown, dialogs: BrowserDialogState): Error {
   const { open } = dialogs
-  if (!open) return error
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = cause instanceof Error ? cause.message : String(cause)
+  if (!open) return cause instanceof Error ? cause : new Error(reason)
   return new Error(`${reason} A ${open.type} dialog is open: "${open.message}". Answer it with browser_dialog.`)
 }
 

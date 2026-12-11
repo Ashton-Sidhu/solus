@@ -1,12 +1,14 @@
 import { HostPolicies, type PolicyRefusal } from '@solus/contracts/host-policies'
 import {
-  validatePolicyDocument,
+  policyDocumentSchema,
+  policyValidation,
   type OrganizationPolicies,
   type PolicyRefusalCode,
   type PolicySet,
   type PolicySource,
 } from '@solus/contracts/policy'
 import { createLogger } from '../../logger'
+import type { HostOrganization } from '@solus/contracts/uplink'
 import type { HostStanding } from '../organizations'
 import type { MdmPolicy } from './mdm-policy'
 
@@ -77,20 +79,20 @@ export function buildPolicySet(mdm: MdmPolicy | null, standing: HostStanding | n
     organizations: {},
   }
   for (const organization of standing?.organizations ?? []) {
-    set.organizations[organization.organizationId] = decodeOrganization(organization.organizationId, organization.name, organization.policy, organization.hostPolicy)
+    set.organizations[organization.organizationId] = decodeOrganization(organization)
   }
   return set
 }
 
-function decodeOrganization(organizationId: string, name: string, policy: unknown, hostPolicy: { policyId: string; document: unknown } | null): OrganizationPolicies {
-  const decodedPolicy = validatePolicyDocument(policy, 'organization')
+function decodeOrganization({ organizationId, name, policy, hostPolicy }: HostOrganization): OrganizationPolicies {
+  const decodedPolicy = policyValidation(policyDocumentSchema('organization').safeParse(policy))
   if (!decodedPolicy.ok) {
     log.warn('organization_policy_unenforceable', { organizationId, issues: decodedPolicy.issues })
     return { state: 'unenforceable', organizationName: name, reason: decodedPolicy.issues.join('; ') }
   }
   let decodedHost: PolicySource | null = null
   if (hostPolicy) {
-    const result = validatePolicyDocument(hostPolicy.document, 'host')
+    const result = policyValidation(policyDocumentSchema('host').safeParse(hostPolicy.document))
     if (!result.ok) {
       log.warn('host_policy_unenforceable', { organizationId, policyId: hostPolicy.policyId, issues: result.issues })
       return { state: 'unenforceable', organizationName: name, reason: result.issues.join('; ') }

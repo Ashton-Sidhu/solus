@@ -63,6 +63,10 @@ function pageTakesInput(page: BrowserPage): boolean {
   return !page.basicAuthChallenge && !page.devToolsOpen && page.hostKind !== "none";
 }
 
+function statusLine(page: BrowserPage, watchNotice: string | null, inputError: string | null) {
+  return watchNotice ?? inputError ?? browserPageStatusLabel(page);
+}
+
 type StreamStatus = "connecting" | "streaming" | "error";
 
 function showPageRequests(status: StreamStatus, waitingForSignIn: boolean, connected: boolean) {
@@ -131,7 +135,11 @@ function PreviewStreamDocumentView({
   const [selectOffer, setSelectOffer] = useState<BrowserSelectMenu | null>(null);
   const clickSequence = useRef(0);
   const { browserPageId } = page;
-  const takesInput = interactive && pageTakesInput(page);
+  const watchNotice = useListened(app.connections.changes, () =>
+    app.browser.watchNotice(hostId, page),
+  );
+  const canInteract = interactive && watchNotice === null;
+  const takesInput = canInteract && pageTakesInput(page);
   const connected = useListened(
     app.connections.changes,
     () => app.connections.readiness(hostId).readiness === "ready",
@@ -260,7 +268,7 @@ function PreviewStreamDocumentView({
       {!compact ? (
         <View className="flex-row items-center gap-2 border-b border-secondary-border px-3 py-2">
           <AppText numberOfLines={2} className="flex-1 text-xs text-foreground-muted">
-            {inputError ?? browserPageStatusLabel(page)}
+            {statusLine(page, watchNotice, inputError)}
           </AppText>
         </View>
       ) : null}
@@ -340,7 +348,7 @@ function PreviewStreamDocumentView({
           }}
         />
       </View>
-      {!compact && interactive && showPageRequests(status, waitingForSignIn, connected) ? (
+      {!compact && canInteract && showPageRequests(status, waitingForSignIn, connected) ? (
         <BrowserPageRequests hostId={hostId} page={page} />
       ) : null}
       {selectMenu ? (

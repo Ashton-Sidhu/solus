@@ -8,7 +8,8 @@ import type {
   IssueSessionRole,
 } from '@solus/contracts/task-types'
 import type { Attribution } from '@solus/contracts/user'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import { createLogger } from '../../logger'
 import { resolvePullRequestUrl } from '../../providers/pull-request-url'
 import { activityFor } from '../activity/activity'
@@ -18,7 +19,7 @@ import { sessionIdentityOf } from '../sessions/session-identity'
 import { linkSessionPullRequest, unlinkSessionPullRequest } from '../sessions/session-pull-requests'
 import { agentAttribution } from '../stored-attribution'
 import { readSessionOutputs } from './session-outputs'
-import { TASK_ACTIVITY_LIMIT } from './task-activity'
+import { TASK_ACTIVITY_LIMIT, visibleTaskActivity } from './task-activity'
 import { claimSessionOutputLink, deleteTaskLink, readTaskLinks, setTaskLinkPin, writeTaskLink, type TaskLinkWrite } from './task-links'
 import { deleteSessionLink, emitSessionIssuesChanged, taskSessions, writeSessionLink, type SessionLinkDetails } from './task-sessions'
 import { assertTaskKey, database, emitChanged, normalizedOptional } from './task-store'
@@ -65,12 +66,12 @@ export interface TaskPullRequestInput {
   automatic?: boolean
 }
 
-export async function taskAttachments(scope: RecordScope, taskId: string): Promise<IssueAttachments> {
+export async function taskAttachments(actor: Actor, taskId: string): Promise<IssueAttachments> {
   assertTaskKey(taskId)
   const db = database()
   return {
-    links: await readTaskLinks(db, scope, taskId),
-    activity: await activityFor(scope, { kind: 'issue', id: taskId }, { limit: TASK_ACTIVITY_LIMIT, db }),
+    links: await readTaskLinks(db, actor, taskId),
+    activity: await activityFor(recordScopeOf(actor.principal), { kind: 'issue', id: taskId }, { limit: TASK_ACTIVITY_LIMIT, visible: visibleTaskActivity(actor, db), db }),
   }
 }
 
@@ -201,17 +202,17 @@ export async function linkTaskPullRequest(
 }
 
 export async function unlinkTask(
-  scope: RecordScope,
+  actor: Actor,
   taskId: string,
   kind: IssueLinkKind,
   targetKey: string,
   targetScope: string,
   by: Attribution,
 ): Promise<void> {
-  let removed = await database().transaction((db) => deleteTaskLink(db, scope, taskId, kind, targetKey, targetScope, by))
+  let removed = await database().transaction((db) => deleteTaskLink(db, recordScopeOf(actor.principal), taskId, kind, targetKey, targetScope, by))
   const number = Number(targetKey)
   if (!removed && kind === 'pr' && Number.isSafeInteger(number)) {
-    const owners = (await taskSessions(scope, taskId))[taskId] ?? []
+    const owners = (await taskSessions(actor, taskId))[taskId] ?? []
     for (const owner of owners) {
       if (owner.role === 'referenced') continue
       if (await unlinkSessionPullRequest(owner.sessionId, targetScope, number)) removed = true
@@ -288,13 +289,13 @@ export async function linkSessionOutput(
 }
 
 export async function linkWorkingSessionPullRequest(
-  scope: RecordScope,
+  actor: Actor,
   taskId: string,
   sessionId: string,
   input: { url: string; title?: string },
   by: Attribution,
 ): Promise<boolean> {
-  const works = ((await taskSessions(scope, taskId))[taskId] ?? []).some((link) =>
+  const works = ((await taskSessions(actor, taskId))[taskId] ?? []).some((link) =>
     link.role !== 'referenced' && link.sessionId === sessionId)
   if (!works) return false
   await linkSessionPullRequest(sessionId, { ...input, source: 'agent', by })

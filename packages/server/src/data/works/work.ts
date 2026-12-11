@@ -13,7 +13,9 @@ import type { Attribution } from '@solus/contracts/user'
 import { workPreview } from '@solus/contracts/work-preview'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
 import { documentContentHash } from '../../docs/content-hash'
-import { type RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
+import { workspaceResourceVisibility } from '../tasks/resource-visibility'
 import { workRevisions, works, workLiveDocs } from './schema'
 import { resourceLinks } from '../links/schema'
 import { creatorOf, deleteEdgesOf, edgeClause, provenanceOf, sessionOwner } from '../links/resource-links'
@@ -30,6 +32,7 @@ import { removeNotificationsFor } from '../notifications/store'
 import { hostAttribution } from '../stored-attribution'
 import {
   REVISION_SUMMARY_COLUMNS,
+  WORK_ACCESS_COLUMNS,
   authorJson,
   insertRevision,
   isoTime,
@@ -210,6 +213,20 @@ export class Work implements WorkRecord {
     await workLiveBridge()?.flush(workId)
     const row = await workRow(getDatabase(), scope, workId)
     return row ? new Work(row) : null
+  }
+
+  static async readableBy(actor: Actor, workId: string, scope: RecordScope = recordScopeOf(actor.principal)): Promise<Work | null> {
+    await workLiveBridge()?.flush(workId)
+    const row = await workRow(getDatabase(), scope, workId, false, workspaceResourceVisibility(actor.principal, 'work', WORK_ACCESS_COLUMNS))
+    return row ? new Work(row) : null
+  }
+
+  static async openFor(actor: Actor, workId: string): Promise<Work | null> {
+    const work = await Work.readableBy(actor, workId)
+    if (work) return work
+    const location = await workLocation(getDatabase(), recordScopeOf(actor.principal), workId, workspaceResourceVisibility(actor.principal, 'work', WORK_ACCESS_COLUMNS))
+    if (location) throw new WorkMovedError(workId, location)
+    return null
   }
 
   record(): WorkRecord {

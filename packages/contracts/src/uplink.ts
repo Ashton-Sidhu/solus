@@ -2,6 +2,8 @@
 import { z } from 'zod'
 import { hostRouteSchema } from './host-routes'
 
+const datetime = z.iso.datetime({ offset: true })
+
 export const ACCESS_TOKEN_TTL_SECONDS = 8 * 60 * 60
 
 export const HOST_ID_PATTERN = /^[a-z0-9]{16,32}$/
@@ -110,8 +112,12 @@ export function isSolusApiId(id: string | null | undefined): boolean {
 export const grantAccessSchema = z.enum(['owner', 'org-member'])
 export type GrantAccess = z.infer<typeof grantAccessSchema>
 
-export const organizationRoleSchema = z.enum(['owner', 'member'])
+export const organizationRoleSchema = z.enum(['owner', 'admin', 'member'])
 export type OrganizationRole = z.infer<typeof organizationRoleSchema>
+
+export function administersOrganization(role: OrganizationRole): boolean {
+  return role !== 'member'
+}
 
 export const MAX_TEAM_IDS_PER_GRANT = 32
 export const MAX_DISPLAY_NAME_LENGTH = 40
@@ -129,7 +135,7 @@ export const organizationMembershipClaimSchema = z.object({
 })
 export type OrganizationMembershipClaim = z.infer<typeof organizationMembershipClaimSchema>
 
-const accessTokenBaseShape = {
+const accessTokenBaseFields = {
   iss: z.string().min(1),
   aud: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
   sub: z.string().min(1),
@@ -146,15 +152,15 @@ const accessTokenBaseShape = {
 }
 
 export const personAccessTokenClaimsSchema = z.object({
-  ...accessTokenBaseShape,
+  ...accessTokenBaseFields,
   grant_id: z.string().min(1),
   organizations: z.array(organizationMembershipClaimSchema).optional(),
   act: z.undefined().optional(),
 })
 export type PersonAccessTokenClaims = z.infer<typeof personAccessTokenClaimsSchema>
 
-const delegatedBaseShape = {
-  ...accessTokenBaseShape,
+const delegatedBaseFields = {
+  ...accessTokenBaseFields,
   act: tokenActorSchema,
   grant_id: z.string().min(1),
   organizations: z.undefined().optional(),
@@ -162,14 +168,14 @@ const delegatedBaseShape = {
 
 export const delegatedAccessTokenClaimsSchema = z.union([
   z.object({
-    ...delegatedBaseShape,
+    ...delegatedBaseFields,
     access: z.literal('owner'),
     organizationId: z.undefined().optional(),
     organizationRole: z.undefined().optional(),
     teamIds: z.undefined().optional(),
   }),
   z.object({
-    ...delegatedBaseShape,
+    ...delegatedBaseFields,
     access: z.literal('org-member'),
     organizationId: z.string().min(1),
     organizationRole: organizationRoleSchema,
@@ -192,7 +198,7 @@ export function normalizeDisplayName(value: string | undefined): string | null {
   return cleaned.length > 0 ? cleaned : null
 }
 
-const hostOperatingSystemSchema = z.enum(['macos', 'windows', 'linux'])
+export const hostOperatingSystemSchema = z.enum(['macos', 'windows', 'linux'])
 
 export const hostRegistrationSchema = z.object({
   hostId: z.string().min(1),
@@ -279,7 +285,7 @@ export type EnrollmentTicketRequest = z.infer<typeof enrollmentTicketRequestSche
 
 export const enrollmentTicketResponseSchema = z.object({
   ticket: z.string().min(1),
-  expiresAt: z.number(),
+  expiresAt: datetime,
   organizationId: z.string().min(1).optional(),
 })
 export type EnrollmentTicketResponse = z.infer<typeof enrollmentTicketResponseSchema>
@@ -335,13 +341,10 @@ export const enrollHostResponseSchema = z.object({
 })
 export type EnrollHostResponse = z.infer<typeof enrollHostResponseSchema>
 
-export const managedHostStartResponseSchema = z.object({
+export const managedHostLifecycleResponseSchema = z.object({
   lifecycle: managedHostLifecycleSchema.nullable(),
 })
-
-export const managedHostStopResponseSchema = managedHostStartResponseSchema
-
-export const managedHostRestartResponseSchema = managedHostStartResponseSchema
+export type ManagedHostLifecycleResponse = z.infer<typeof managedHostLifecycleResponseSchema>
 
 
 
@@ -384,10 +387,6 @@ export const managedHostSpecChangeRequestSchema = managedHostSpecRequestSchema
   .strict()
 export type ManagedHostSpecChangeRequest = z.infer<typeof managedHostSpecChangeRequestSchema>
 
-export const managedHostSpecChangeResponseSchema = z.object({
-  changed: z.boolean(),
-})
-
 export const managedHostSpecResponseSchema = z.object({
   size: z.string().min(1).nullable(),
   packages: z.array(z.string()),
@@ -420,15 +419,16 @@ export type ManagedHostCatalog = z.infer<typeof managedHostCatalogSchema>
 
 export const HOST_CLOUD_LABEL_MAX_LENGTH = 120
 
-export const renameHostRequestSchema = z.object({
+export const updateHostRequestSchema = z.object({
   label: z.string().trim().min(1).max(HOST_CLOUD_LABEL_MAX_LENGTH),
 }).strict()
-export type RenameHostRequest = z.infer<typeof renameHostRequestSchema>
+export type UpdateHostRequest = z.infer<typeof updateHostRequestSchema>
 
-export const renameHostResponseSchema = z.object({
+export const updateHostResponseSchema = z.object({
+  hostId: z.string().min(1),
   label: z.string().min(1),
 })
-export type RenameHostResponse = z.infer<typeof renameHostResponseSchema>
+export type UpdateHostResponse = z.infer<typeof updateHostResponseSchema>
 
 export const createManagedHostRequestSchema = z.object({
   organizationId: z.string().min(1),
@@ -454,7 +454,7 @@ export type AccountOrganization = z.infer<typeof accountOrganizationSchema>
 
 export const accountResponseSchema = z.object({
   userId: z.string().min(1),
-  onboardingCompletedAt: z.number().nullable(),
+  onboardingCompletedAt: datetime.nullable(),
   activeOrganizationId: z.string().min(1).nullable(),
   organizations: z.array(accountOrganizationSchema),
   managedHostCatalog: managedHostCatalogSchema.optional().catch(undefined),
@@ -514,7 +514,7 @@ export type HostOrganizationsResponse = z.infer<typeof hostOrganizationsResponse
 
 export const hostActivityReportSchema = z.object({
   busy: z.boolean(),
-  nextWakeAt: z.number().int().nonnegative().nullable(),
+  nextWakeAt: datetime.nullable(),
 })
 export type HostActivityReport = z.infer<typeof hostActivityReportSchema>
 export const HOST_ACTIVITY_REPORT_TTL_MS = 90 * 60_000
@@ -634,13 +634,10 @@ export const hostAddressRequestSchema = z.object({
 }).strict()
 export type HostAddressRequest = z.infer<typeof hostAddressRequestSchema>
 
-export const hostWebhookHoldSchema = z.object({
+export const updateHostLinkRequestSchema = z.object({
   holdWebhooks: z.boolean(),
-})
-export type HostWebhookHold = z.infer<typeof hostWebhookHoldSchema>
-
-export const hookDrainRequestSchema = z.object({})
-export type HookDrainRequest = z.infer<typeof hookDrainRequestSchema>
+}).strict()
+export type UpdateHostLinkRequest = z.infer<typeof updateHostLinkRequestSchema>
 
 export const lostWebhookRequestsSchema = z.record(z.string().min(1), z.number().int().nonnegative())
 export type LostWebhookRequests = z.infer<typeof lostWebhookRequestsSchema>
@@ -669,9 +666,8 @@ export const hostDelegationTokenRequestSchema = z.object({
 export type HostDelegationTokenRequest = z.infer<typeof hostDelegationTokenRequestSchema>
 
 export const hostDelegationTokenResponseSchema = z.object({
-  access_token: z.string().min(1),
-  token_type: z.literal('Bearer'),
-  expires_in: z.number().int().positive(),
+  accessToken: z.string().min(1),
+  expiresIn: z.number().int().positive(),
 })
 export type HostDelegationTokenResponse = z.infer<typeof hostDelegationTokenResponseSchema>
 
@@ -692,7 +688,8 @@ export const hostDelegationSchema = z.object({
 export type HostDelegation = z.infer<typeof hostDelegationSchema>
 
 export const hostDelegationsResponseSchema = z.object({
-  delegations: z.array(hostDelegationSchema),
+  items: z.array(hostDelegationSchema),
+  nextCursor: z.null(),
 })
 export type HostDelegationsResponse = z.infer<typeof hostDelegationsResponseSchema>
 
@@ -714,44 +711,6 @@ export const delegationRefusalBodySchema = z.object({
   error_description: z.string().optional(),
   solus_refusal: delegationRefusalSchema.optional(),
 })
-
-export const uplinkErrorCodeSchema = z.enum([
-  'invalid_request',
-  'unauthorized',
-  'invalid_ticket',
-  'invalid_host_credential',
-  'cross_origin',
-  'host_not_found',
-  'not_a_member',
-  'organization_not_found',
-  'rate_limited',
-  'tunnel_provisioning_failed',
-  'tunnel_not_configured',
-  'host_not_linked',
-  'hook_inbox_unavailable',
-  'tunnel_account_limit',
-  'managed_hosts_not_configured',
-  'managed_provisioning_failed',
-  'machine_address_invalid',
-  'refused_by_host_policy',
-  'workspace_not_configured',
-  'host_not_in_organization',
-  'invalid_user_grant',
-  'settings_conflict',
-  'settings_generation_changed',
-  'not_settings_manager',
-  'push_not_configured',
-  'push_delivery_failed',
-  'acting_host_is_target',
-  'outside_delegation',
-])
-export type UplinkErrorCode = z.infer<typeof uplinkErrorCodeSchema>
-
-export const uplinkErrorBodySchema = z.object({
-  error: uplinkErrorCodeSchema.or(z.string()),
-  message: z.string().optional(),
-})
-
 
 export interface HostRegistrationRequest {
   ticket: string

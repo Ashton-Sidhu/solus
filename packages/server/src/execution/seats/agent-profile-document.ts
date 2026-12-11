@@ -65,6 +65,6 @@ export async function patchActingAgentProfileDocument(change: AgentProfileDocume
   if (agentProfileByteLength(entries) > AGENT_PROFILE_MAX_TOTAL_BYTES) throw new Error('Your agent profile is larger than a host keeps. Remove an entry first.')
   if (ignored.length) log.info('agent_profile_document_entries_ignored', { keys: ignored.sort() })
   const updatedAt = Date.now()
-  await writePersonalDocument(SCOPE, { personKey, kind: 'agent-profile', content: JSON.stringify(entries), accountRevision: null, updatedAt })
+  await writePersonalDocument(SCOPE, { personKey, kind: 'agent-profile', content: JSON.stringify(entries), accountVersion: null, updatedAt })
   return { entries, updatedAt }
 }

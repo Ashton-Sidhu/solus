@@ -1,6 +1,8 @@
 import type { HostAddressSharing, HostAddressSharingAnswer } from '@solus/contracts/host-account'
 import type { HostAddress } from '@solus/contracts/host-addresses'
-import { uplinkErrorBodySchema, type HostAddressRequest, type HostRegistration } from '@solus/contracts/uplink'
+import type { HostRegistration } from '@solus/contracts/uplink'
+import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
 import type { FetchLike } from '../admission/access-tokens'
 import { createLogger } from '../logger'
 
@@ -119,17 +121,10 @@ export class AddressSharing {
   private async send(address: string | null): Promise<void> {
     const registration = this.deps.registration()
     if (!registration || this.sent === address) return
-    const body: HostAddressRequest = { address }
-    const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/address`, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${await this.deps.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }).catch((error) => { throw new Error(`Solus Cloud is not reachable: ${messageOf(error)}`) })
-    if (!response.ok) {
-      const refusal = uplinkErrorBodySchema.safeParse(await response.json().catch(() => ({})))
-      throw new Error(`Solus Cloud did not take the address (${refusal.success ? refusal.data.error : response.status}).`)
-    }
+    const cloud = cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => this.deps.controlToken(), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
+    const answer = await cloud.setHostAddress({ path: { hostId: registration.hostId }, body: { address } })
+    if (answer.kind === 'unreachable') throw new Error(`Solus Cloud is not reachable: ${answer.error.message}`)
+    if (answer.kind !== 'ok') throw new Error(`Solus Cloud did not take the address (${failureError(answer).message}).`)
     this.sent = address
     log.info('host_address_sent', { hostId: registration.hostId, isShared: address !== null })
   }
@@ -160,6 +155,6 @@ export class AddressSharing {
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause)
 }

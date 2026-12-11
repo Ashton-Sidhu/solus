@@ -2,13 +2,12 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { integrationEnvValueSchema, type Integration, type IntegrationEnvValue } from '@solus/contracts/integration-types'
 import { oauthTokenSchema, type OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
+import { keysIn } from '@solus/contracts/keys'
 import { parseUserKey } from '@solus/contracts/user'
 import {
-  VAULT_PATH,
   mcpDeliverySchema,
   linearDeliverySchema,
-  vaultCredentialHeldBodySchema,
-  vaultUploadResponseSchema,
+  refKeyOf,
   type CredentialRef,
   type LinearRef,
   type McpDelivery,
@@ -17,9 +16,8 @@ import {
   type UploadMaterial,
   type VaultDelivery,
   type VaultProvider,
-  type VaultReadRequest,
-  type VaultUploadRequest,
 } from '@solus/contracts/vault'
+import { failureError, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { isApiMode } from '../host/api-mode'
 import { machineKind } from '../host/machine-kind'
 import { account } from '../host/account'
@@ -91,8 +89,8 @@ export type CloudCredentialRead =
   | { kind: 'unreachable' }
 
 export type CloudCredentialUpload =
-  | { kind: 'uploaded'; version: number }
-  | { kind: 'held'; currentVersion: number | null }
+  | { kind: 'uploaded' }
+  | { kind: 'held' }
   | { kind: 'refused' }
   | { kind: 'no-executor' }
   | { kind: 'unreachable' }
@@ -102,9 +100,6 @@ export type AccountCredentialRead = CloudCredentialRead | { kind: 'cached'; deli
 export type McpCredential =
   | { location: 'host'; token: OAuthToken }
   | { location: 'account'; read: AccountCredentialRead }
-
-type AccountCall = { kind: 'response'; response: Response } | { kind: 'no-executor' } | { kind: 'unreachable' }
-
 
 const PROVIDER_HOST_KEYS = {
   github: 'github-oauth',
@@ -136,7 +131,7 @@ export function readHostCredential<T>(provider: VaultProvider, schema: z.ZodType
 }
 
 export interface VaultDeps {
-  reads?: Pick<AccountReads, 'fetch'>
+  reads?: Pick<AccountReads, 'cloud'>
   secrets?: SecretStore
   now?: () => number
 }
@@ -200,7 +195,7 @@ export class ConnectionCredentials {
   }
 
   async settleLinked(personKey: string): Promise<void> {
-    for (const provider of Object.keys(PROVIDER_HOST_KEYS) as VaultProvider[])
+    for (const provider of keysIn(PROVIDER_HOST_KEYS))
       if (provider !== 'linear') this.removeHost(PROVIDER_HOST_KEYS[provider])
     const hostKey = PROVIDER_HOST_KEYS.linear
     const held = this.loadHost(hostKey, linearDeliverySchema)
@@ -224,24 +219,16 @@ export class ConnectionCredentials {
   }
 
   async upload(personKey: string, ref: McpCredentialRef | LinearRef, material: UploadMaterial, label: string | null): Promise<CloudCredentialUpload> {
-    const body: VaultUploadRequest = { ref: cloudRefOf(ref), material, expectedVersion: null, label }
-    const call = await this.callAccount(personKey, 'PUT', VAULT_PATH, body)
-    if (call.kind !== 'response') return call
-    const response = call.response
-    const answer: unknown = await response.json().catch(() => null)
-    if (response.status === 201 || response.status === 200) {
-      const parsed = vaultUploadResponseSchema.safeParse(answer)
-      if (parsed.success) {
-        log.info('vault_credential_uploaded', { personKey, kind: ref.kind, version: parsed.data.version })
-        return { kind: 'uploaded', version: parsed.data.version }
-      }
+    const cloud = await this.accountOf(personKey)
+    if ('kind' in cloud) return cloud
+    const answer = await cloud.createVaultCredential({ body: { ref: cloudRefOf(ref), material, label } })
+    if (answer.kind === 'ok') {
+      log.info('vault_credential_uploaded', { personKey, kind: ref.kind })
+      return { kind: 'uploaded' }
     }
-    if (response.status === 409) {
-      const parsed = vaultCredentialHeldBodySchema.safeParse(answer)
-      return { kind: 'held', currentVersion: parsed.success ? parsed.data.currentVersion : null }
-    }
-    if (response.status === 422) return { kind: 'refused' }
-    log.warn('vault_credential_upload_failed', { personKey, kind: ref.kind, status: response.status })
+    if (answer.kind === 'problem' && answer.code === 'credential_held') return { kind: 'held' }
+    if (answer.kind === 'problem' && answer.code === 'credential_refused') return { kind: 'refused' }
+    log.warn('vault_credential_upload_failed', { personKey, kind: ref.kind, error: failureError(answer).message })
     return { kind: 'unreachable' }
   }
 
@@ -288,17 +275,14 @@ export class ConnectionCredentials {
       const delivery = await accountCredentialSource(location.accountId, ref)
       return delivery ? schema.parse(delivery) : null
     }
-    const body: VaultReadRequest = { ref }
-    const response = await this.reads().fetch(location.accountId, null, VAULT_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!(response instanceof Response)) throw new Error(response.message)
-    if (response.status === 404) return null
-    if (response.status === 409) throw new Error('Your account connection needs you to sign in again. Open Connections on the account website.')
-    if (!response.ok) throw new Error('Your account connection is unavailable. Open Connections on the account website.')
-    return schema.parse(await response.json())
+    const cloud = await this.reads().cloud(location.accountId, null)
+    if ('refused' in cloud) throw new Error(cloud.message)
+    const answer = await cloud.deliverVaultCredential({ path: { credentialKey: refKeyOf(ref) }, body: {} })
+    if (answer.kind === 'ok') return schema.parse(answer.value)
+    if (answer.kind === 'unreachable') throw new Error(`Solus Cloud is unreachable: ${answer.error.message}`)
+    if (answer.kind === 'problem' && answer.status === 404) return null
+    if (answer.kind === 'problem' && answer.status === 409) throw new Error('Your account connection needs you to sign in again. Open Connections on the account website.')
+    throw new Error('Your account connection is unavailable. Open Connections on the account website.')
   }
 
 
@@ -312,7 +296,7 @@ export class ConnectionCredentials {
     const read = await this.readAccountMcp(personKey, { kind: 'mcp', slug: ref.slug, serverUrl: ref.serverUrl })
     if (read.kind === 'unreachable') {
       const cached = this.cache.get(cacheKey(personKey, ref))
-      if (cached && (cached.expiresAt === null || cached.expiresAt > this.now())) return { location: 'account', read: { kind: 'cached', delivery: cached } }
+      if (cached && this.lifetimeOf(cached) > 0) return { location: 'account', read: { kind: 'cached', delivery: cached } }
     }
     return { location: 'account', read }
   }
@@ -320,7 +304,7 @@ export class ConnectionCredentials {
   private readAccountMcp(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
     const key = cacheKey(personKey, ref)
     const cached = this.cache.get(key)
-    if (cached && (cached.expiresAt === null || cached.expiresAt - this.now() > RENEWAL_MARGIN_MS)) {
+    if (cached && this.lifetimeOf(cached) > RENEWAL_MARGIN_MS) {
       return Promise.resolve({ kind: 'ok', delivery: cached })
     }
     const pending = this.reading.get(key)
@@ -332,49 +316,43 @@ export class ConnectionCredentials {
 
   private async fetchDelivery(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
     const key = cacheKey(personKey, ref)
-    const request: VaultReadRequest = { ref }
-    const refused = this.refusedDeliveries.delete(key)
-    if (refused) request.refused = true
-    const call = await this.callAccount(personKey, 'POST', VAULT_PATH, request)
-    if (call.kind !== 'response') {
-      if (refused) this.refusedDeliveries.add(key)
-      return call
+    const refresh = this.refusedDeliveries.delete(key)
+    const cloud = await this.accountOf(personKey)
+    if ('kind' in cloud) {
+      if (refresh) this.refusedDeliveries.add(key)
+      return cloud
     }
-    const response = call.response
-    const body: unknown = await response.json().catch(() => null)
-    if (response.ok) {
-      const parsed = mcpDeliverySchema.safeParse(body)
-      if (parsed.success) {
-        this.cache.set(key, parsed.data)
-        return { kind: 'ok', delivery: parsed.data }
+    const answer = await cloud.deliverVaultCredential({ path: { credentialKey: refKeyOf(ref) }, body: { refresh } })
+    if (answer.kind === 'ok') {
+      const delivery = mcpDeliverySchema.safeParse(answer.value)
+      if (delivery.success) {
+        this.cache.set(key, delivery.data)
+        return { kind: 'ok', delivery: delivery.data }
       }
       log.warn('integration_credential_unreadable', { personKey })
       return { kind: 'unreachable' }
     }
-    if (response.status === 404) {
+    if (answer.kind === 'problem' && (answer.status === 404 || answer.status === 409)) {
       this.cache.delete(key)
-      return { kind: 'not-connected' }
+      return { kind: answer.status === 404 ? 'not-connected' : 'reconnect-required' }
     }
-    if (response.status === 409) {
-      this.cache.delete(key)
-      return { kind: 'reconnect-required' }
-    }
-    log.warn('integration_credential_read_failed', { personKey, status: response.status })
+    if (refresh && answer.kind === 'unreachable') this.refusedDeliveries.add(key)
+    log.warn('integration_credential_read_failed', { personKey, error: failureError(answer).message })
     return { kind: 'unreachable' }
   }
 
-  private async callAccount(personKey: string, method: 'POST' | 'PUT', path: string, body: VaultReadRequest | VaultUploadRequest): Promise<AccountCall> {
+  private async accountOf(personKey: string): Promise<SolusCloudApi | { kind: 'no-executor' } | { kind: 'unreachable' }> {
     const location = credentialLocationOf(personKey)
     if (location.kind !== 'account') return { kind: 'no-executor' }
-    const response = await this.reads().fetch(location.accountId, null, path, {
-      method,
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (response instanceof Response) return { kind: 'response', response }
-    if (response.refused !== 'UNREACHABLE') return { kind: 'no-executor' }
-    log.warn('vault_cloud_unreachable', { error: response.message })
+    const cloud = await this.reads().cloud(location.accountId, null)
+    if (!('refused' in cloud)) return cloud
+    if (cloud.refused !== 'UNREACHABLE') return { kind: 'no-executor' }
+    log.warn('vault_cloud_unreachable', { error: cloud.message })
     return { kind: 'unreachable' }
+  }
+
+  private lifetimeOf({ expiresAt }: McpDelivery): number {
+    return expiresAt === null ? Number.POSITIVE_INFINITY : Date.parse(expiresAt) - this.now()
   }
 
 
@@ -382,7 +360,7 @@ export class ConnectionCredentials {
     return this.deps.secrets ?? secretStore()
   }
 
-  private reads(): Pick<AccountReads, 'fetch'> {
+  private reads(): Pick<AccountReads, 'cloud'> {
     return this.deps.reads ?? accountReads()
   }
 

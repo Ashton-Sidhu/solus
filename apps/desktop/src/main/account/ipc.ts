@@ -3,37 +3,27 @@ import { app, ipcMain, safeStorage, shell } from 'electron'
 import { z } from 'zod'
 import type { AccountState } from '@solus/contracts/account-types'
 import type { SettingsRequestFailure } from '@solus/contracts/host-api'
-import { accountAgentProfilePatchRequestSchema } from '@solus/contracts/agent-profile'
-import { vaultSaveKeyRequestSchema, vaultConnectRequestSchema, vaultDisconnectRequestSchema } from '@solus/contracts/vault'
+import { agentProfileEntriesWriteSchema } from '@solus/contracts/agent-profile'
+import { credentialKeySchema, vaultSaveKeyRequestSchema, vaultConnectRequestSchema } from '@solus/contracts/vault'
 import { accountSettingsPatchRequestSchema } from '@solus/contracts/settings'
-import { createManagedHostRequestSchema, managedHostSpecChangeRequestSchema, renameHostRequestSchema } from '@solus/contracts/uplink'
+import { createManagedHostRequestSchema, managedHostSpecChangeRequestSchema, updateHostRequestSchema } from '@solus/contracts/uplink'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { CloudAddressChange, CloudAddressState } from '@solus/contracts/cloud-address'
-import { hostPolicyAssignRequestSchema, hostPolicyCreateRequestSchema, organizationSettingsPatchRequestSchema, policyWriteRequestSchema } from '@solus/contracts/policy-api'
-import { desktopAgentProfileRequests } from './agent-profile-client'
+import { hostPolicyAssignRequestSchema, hostPolicyCreateRequestSchema, policyWriteRequestSchema, updateOrganizationRequestSchema } from '@solus/contracts/policy-api'
+import { agentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
+import { settingsCloudRequests } from '@solus/client-core/settings-requests'
+import { organizationInsightsRequests } from '@solus/client-core/organization-insights-requests'
 import { accountDocumentCall } from '@solus/client-core/account-documents'
-import { parseAccountDocumentRequest } from '@solus/contracts/account-documents'
+import { accountDocumentRequestSchema } from '@solus/contracts/account-documents'
 import { secureStorage } from '../secure-storage'
 import { AccountStore } from './account-store'
 import { AccountSession } from './account-session'
 import { DeviceCloudAddress } from './cloud-address'
 import { hostDisplayName } from '@solus/server/platform/host-display-name'
 import { loopbackAuthorizer } from './loopback-authorizer'
-import { desktopOrganizationInsightsRequests, desktopSettingsRequests } from './settings-client'
-import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema, organizationInsightsTraceRequestSchema } from '@solus/contracts/organization-insights'
-import {
-  createManagedHost,
-  deleteManagedHost,
-  listDirectory,
-  loadOrganizationDirectory,
-  readAccount,
-  removeHost,
-  renameHost,
-  restartManagedHost,
-  startManagedHost,
-  stopManagedHost,
-  updateManagedHostSpec,
-} from './uplink-client'
+import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema } from '@solus/contracts/organization-insights'
+import { workspaceInsightIdSchema } from '@solus/contracts/solus-api/schemas'
+import { desktopUplinkRequests } from './uplink-client'
 
 export const ACCOUNT_CHANNELS = {
   state: 'solus:account-state',
@@ -51,7 +41,6 @@ export const ACCOUNT_CHANNELS = {
   uplinkStopManagedHost: 'solus:uplink-stop-managed-host',
   uplinkRestartManagedHost: 'solus:uplink-restart-managed-host',
   uplinkUpdateManagedHostSpec: 'solus:uplink-update-managed-host-spec',
-  uplinkDeleteManagedHost: 'solus:uplink-delete-managed-host',
   uplinkCreateManagedHost: 'solus:uplink-create-managed-host',
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
@@ -71,16 +60,17 @@ export const ACCOUNT_CHANNELS = {
   organizationPolicyGet: 'solus:organization-policy-get',
   organizationPolicyPut: 'solus:organization-policy-put',
   hostPoliciesGet: 'solus:host-policies-get',
+  organizationHostsGet: 'solus:organization-hosts-get',
   hostPolicyCreate: 'solus:host-policy-create',
   hostPolicyPut: 'solus:host-policy-put',
   hostPolicyDelete: 'solus:host-policy-delete',
   hostPolicyAssign: 'solus:host-policy-assign',
   hostPolicyUnassign: 'solus:host-policy-unassign',
-  organizationSettingsGet: 'solus:organization-settings-get',
-  organizationSettingsPatch: 'solus:organization-settings-patch',
+  organizationGet: 'solus:organization-get',
+  organizationPatch: 'solus:organization-patch',
   organizationInsightsSummary: 'solus:organization-insights-summary',
   organizationInsightsTurns: 'solus:organization-insights-turns',
-  organizationInsightsTrace: 'solus:organization-insights-trace',
+  organizationInsightsTurn: 'solus:organization-insights-turn',
 } as const
 
 const INVALID_REQUEST: SettingsRequestFailure = { kind: 'error', code: 'invalid_request', message: null }
@@ -88,6 +78,7 @@ const INVALID_REQUEST: SettingsRequestFailure = { kind: 'error', code: 'invalid_
 const hostIdSchema = z.string().min(1).max(64)
 const organizationIdSchema = z.string().min(1).max(128)
 const policyIdSchema = z.string().min(1).max(128)
+const versionSchema = z.string().min(1).max(256)
 const createManagedHostOptionsSchema = createManagedHostRequestSchema.omit({ organizationId: true }).strict()
 const INVALID_CREATE: CreateManagedHostOutcome = { ok: false, code: 'invalid_request', message: null }
 const cloudAddressInputSchema = z.string().max(2048).nullable()
@@ -122,7 +113,8 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     if (change.ok) broadcast(ACCOUNT_CHANNELS.cloudAddressChanged, change.address)
     return change
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkDirectory, () => listDirectory(session))
+  const uplink = desktopUplinkRequests(session)
+  ipcMain.handle(ACCOUNT_CHANNELS.uplinkDirectory, () => uplink.listDirectory())
   ipcMain.handle(ACCOUNT_CHANNELS.accountAccessToken, (_event, rawResource, rawOptions) => {
     const resource = connectionTokenResourceSchema.safeParse(rawResource)
     const options = z.object({ refused: z.string().min(1).max(16_384).optional() }).strict().optional().safeParse(rawOptions)
@@ -131,71 +123,62 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkStartManagedHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
-    return hostId.success ? startManagedHost(session, hostId.data) : null
+    return hostId.success ? uplink.startManagedHost(hostId.data) : null
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkStopManagedHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
-    return hostId.success ? stopManagedHost(session, hostId.data) : null
+    return hostId.success ? uplink.stopManagedHost(hostId.data) : null
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRestartManagedHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
-    return hostId.success ? restartManagedHost(session, hostId.data) : null
+    return hostId.success ? uplink.restartManagedHost(hostId.data) : null
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkUpdateManagedHostSpec, (_event, rawHostId, rawChange) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
     const change = managedHostSpecChangeRequestSchema.safeParse(rawChange)
-    return hostId.success && change.success ? updateManagedHostSpec(session, hostId.data, change.data) : null
-  })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkDeleteManagedHost, (_event, rawHostId) => {
-    const hostId = hostIdSchema.safeParse(rawHostId)
-    return hostId.success ? deleteManagedHost(session, hostId.data) : false
+    return hostId.success && change.success ? uplink.updateManagedHostSpec(hostId.data, change.data) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkCreateManagedHost, (_event, rawOrganizationId, rawOptions) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     const options = createManagedHostOptionsSchema.safeParse(rawOptions ?? {})
-    return organizationId.success && options.success ? createManagedHost(session, organizationId.data, options.data) : INVALID_CREATE
+    return organizationId.success && options.success ? uplink.createManagedHost(organizationId.data, options.data) : INVALID_CREATE
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkReadAccount, () => readAccount(session))
+  ipcMain.handle(ACCOUNT_CHANNELS.uplinkReadAccount, () => uplink.readAccount())
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRemoveHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
-    return hostId.success ? removeHost(session, hostId.data) : false
+    return hostId.success ? uplink.removeHost(hostId.data) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRenameHost, (_event, rawHostId, rawLabel) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
-    const body = renameHostRequestSchema.safeParse({ label: rawLabel })
-    return hostId.success && body.success ? renameHost(session, hostId.data, body.data.label) : false
+    const body = updateHostRequestSchema.safeParse({ label: rawLabel })
+    return hostId.success && body.success ? uplink.renameHost(hostId.data, body.data.label) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkOrganizationDirectory, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    return organizationId.success ? loadOrganizationDirectory(session, organizationId.data) : null
+    return organizationId.success ? uplink.loadOrganizationDirectory(organizationId.data) : null
   })
 
-  const settings = desktopSettingsRequests(session)
+  const cloud = session.cloud()
+  const settings = settingsCloudRequests(cloud, () => session.takeStartupSettings())
   ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsGet, () => settings.accountSettingsGet())
-  ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsPatch, (_event, rawRequest) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsPatch, (_event, rawVersion, rawRequest) => {
+    const version = versionSchema.safeParse(rawVersion)
     const request = accountSettingsPatchRequestSchema.safeParse(rawRequest)
-    return request.success ? settings.accountSettingsPatch(request.data) : INVALID_REQUEST
+    return version.success && request.success ? settings.accountSettingsPatch(version.data, request.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsDelete, () => settings.accountSettingsDelete())
-  const agentProfile = desktopAgentProfileRequests(session)
+  const agentProfile = agentProfileCloudRequests(cloud)
   ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfileGet, () => agentProfile.accountAgentProfileGet())
-  ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfilePatch, (_event, rawRequest) => {
-    const request = accountAgentProfilePatchRequestSchema.safeParse(rawRequest)
-    return request.success ? agentProfile.accountAgentProfilePatch(request.data) : INVALID_REQUEST
+  ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfilePatch, (_event, rawVersion, rawRequest) => {
+    const version = versionSchema.safeParse(rawVersion)
+    const request = agentProfileEntriesWriteSchema.safeParse(rawRequest)
+    return version.success && request.success ? agentProfile.accountAgentProfilePatch(version.data, request.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfileDelete, () => agentProfile.accountAgentProfileDelete())
-  const accountDocument = accountDocumentCall(async (request) => {
-    if (!session.isSignedIn) return 'signed-out'
-    return session.cloudRequest(request.path, {
-      method: request.method,
-      headers: request.body !== undefined ? { 'content-type': 'application/json' } : {},
-      body: request.body !== undefined ? JSON.stringify(request.body) : undefined,
-      signal: AbortSignal.timeout(15_000),
-    })
-  })
+  const accountDocument = accountDocumentCall(cloud)
   ipcMain.handle(ACCOUNT_CHANNELS.accountDocument, (_event, rawRequest) => {
-    const request = parseAccountDocumentRequest(rawRequest)
-    return request ? accountDocument(request) : INVALID_REQUEST
+    const request = accountDocumentRequestSchema.safeParse(rawRequest)
+    return request.success ? accountDocument(request.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.accountVault, () => agentProfile.accountVault())
   ipcMain.handle(ACCOUNT_CHANNELS.accountVaultConnect, (_event, rawRequest) => {
@@ -206,34 +189,42 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const request = vaultSaveKeyRequestSchema.safeParse(rawRequest)
     return request.success ? agentProfile.accountVaultSaveKey(request.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.accountVaultDisconnect, (_event, rawRequest) => {
-    const request = vaultDisconnectRequestSchema.safeParse(rawRequest)
-    return request.success ? agentProfile.accountVaultDisconnect(request.data) : INVALID_REQUEST
+  ipcMain.handle(ACCOUNT_CHANNELS.accountVaultDisconnect, (_event, rawCredentialKey) => {
+    const credentialKey = credentialKeySchema.safeParse(rawCredentialKey)
+    return credentialKey.success ? agentProfile.accountVaultDisconnect(credentialKey.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.organizationPolicyGet, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     return organizationId.success ? settings.organizationPolicyGet(organizationId.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.organizationPolicyPut, (_event, rawOrganizationId, rawRequest) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationPolicyPut, (_event, rawOrganizationId, rawVersion, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
+    const version = versionSchema.safeParse(rawVersion)
     const request = policyWriteRequestSchema.safeParse(rawRequest)
-    return organizationId.success && request.success ? settings.organizationPolicyPut(organizationId.data, request.data) : INVALID_REQUEST
+    return organizationId.success && version.success && request.success
+      ? settings.organizationPolicyPut(organizationId.data, version.data, request.data)
+      : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.hostPoliciesGet, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     return organizationId.success ? settings.hostPoliciesGet(organizationId.data) : INVALID_REQUEST
+  })
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationHostsGet, (_event, rawOrganizationId) => {
+    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
+    return organizationId.success ? settings.organizationHostsGet(organizationId.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.hostPolicyCreate, (_event, rawOrganizationId, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     const request = hostPolicyCreateRequestSchema.safeParse(rawRequest)
     return organizationId.success && request.success ? settings.hostPolicyCreate(organizationId.data, request.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.hostPolicyPut, (_event, rawOrganizationId, rawPolicyId, rawRequest) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.hostPolicyPut, (_event, rawOrganizationId, rawPolicyId, rawVersion, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     const policyId = policyIdSchema.safeParse(rawPolicyId)
+    const version = versionSchema.safeParse(rawVersion)
     const request = policyWriteRequestSchema.safeParse(rawRequest)
-    return organizationId.success && policyId.success && request.success
-      ? settings.hostPolicyPut(organizationId.data, policyId.data, request.data)
+    return organizationId.success && policyId.success && version.success && request.success
+      ? settings.hostPolicyPut(organizationId.data, policyId.data, version.data, request.data)
       : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.hostPolicyDelete, (_event, rawOrganizationId, rawPolicyId) => {
@@ -254,16 +245,19 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const hostId = hostIdSchema.safeParse(rawHostId)
     return organizationId.success && hostId.success ? settings.hostPolicyUnassign(organizationId.data, hostId.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.organizationSettingsGet, (_event, rawOrganizationId) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationGet, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    return organizationId.success ? settings.organizationSettingsGet(organizationId.data) : INVALID_REQUEST
+    return organizationId.success ? settings.organizationGet(organizationId.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.organizationSettingsPatch, (_event, rawOrganizationId, rawRequest) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationPatch, (_event, rawOrganizationId, rawVersion, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    const request = organizationSettingsPatchRequestSchema.safeParse(rawRequest)
-    return organizationId.success && request.success ? settings.organizationSettingsPatch(organizationId.data, request.data) : INVALID_REQUEST
+    const version = versionSchema.safeParse(rawVersion)
+    const request = updateOrganizationRequestSchema.safeParse(rawRequest)
+    return organizationId.success && version.success && request.success
+      ? settings.organizationPatch(organizationId.data, version.data, request.data)
+      : INVALID_REQUEST
   })
-  const insights = desktopOrganizationInsightsRequests(session)
+  const insights = organizationInsightsRequests(cloud)
   ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsSummary, (_event, rawOrganizationId, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     const filter = organizationInsightsFilterSchema.safeParse(rawRequest)
@@ -274,10 +268,10 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const request = organizationInsightsPageRequestSchema.safeParse(rawRequest)
     return organizationId.success && request.success ? insights.organizationInsightsTurns(organizationId.data, request.data) : INVALID_REQUEST
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsTrace, (_event, rawOrganizationId, rawRequest) => {
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsTurn, (_event, rawOrganizationId, rawTurnId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    const request = organizationInsightsTraceRequestSchema.safeParse(rawRequest)
-    return organizationId.success && request.success ? insights.organizationInsightsTrace(organizationId.data, request.data) : INVALID_REQUEST
+    const turnId = workspaceInsightIdSchema.safeParse(rawTurnId)
+    return organizationId.success && turnId.success ? insights.organizationInsightsTurn(organizationId.data, turnId.data) : INVALID_REQUEST
   })
 
   void app.whenReady().then(() => {

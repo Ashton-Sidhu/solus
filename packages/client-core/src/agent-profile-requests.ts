@@ -1,22 +1,7 @@
-import {
-  AGENT_PROFILE_PATH,
-  accountAgentProfileConflictBodySchema,
-  accountAgentProfileResponseSchema,
-  type AccountAgentProfilePatchRequest,
-} from '@solus/contracts/agent-profile'
-import {
-  VAULT_CONNECT_PATH,
-  VAULT_PATH,
-  vaultConnectResultSchema,
-  vaultConnectionListSchema,
-  type VaultSaveKeyRequest,
-  type VaultConnectRequest,
-  type VaultDisconnectRequest,
-} from '@solus/contracts/vault'
-import type { AccountAgentProfileResult, AccountVaultConnectResult, AccountVaultResult, NativeSolusAPI, SettingsRequestFailure } from '@solus/contracts/host-api'
-import { uplinkErrorBodySchema } from '@solus/contracts/uplink'
-import type { WebTokenSession } from './web-token-session'
-import { httpClient, sentOf } from './http-request'
+import { accountAgentProfileResponseSchema } from '@solus/contracts/agent-profile'
+import type { AccountAgentProfileResult, AccountVaultResult, NativeSolusAPI } from '@solus/contracts/host-api'
+import { accountFailure, type ApiResult, type SolusCloudApi } from './sdk/cloud-api'
+import type { AgentProfile } from './sdk/generated/cloud-api/types'
 
 
 export type AgentProfileCloudRequests = Pick<NativeSolusAPI,
@@ -28,86 +13,36 @@ export type AgentProfileCloudRequests = Pick<NativeSolusAPI,
   | 'accountVaultSaveKey'
   | 'accountVaultDisconnect'>
 
-export interface AgentProfileHttpRequest {
-  method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE'
-  path: string
-  body?: AccountAgentProfilePatchRequest | VaultConnectRequest | VaultSaveKeyRequest | VaultDisconnectRequest
-}
-
-type Sent = Response | null | 'signed-out'
-
-export function agentProfileCloudRequests(send: (request: AgentProfileHttpRequest) => Promise<Sent>): AgentProfileCloudRequests {
-  const document = async (request: AgentProfileHttpRequest): Promise<AccountAgentProfileResult> => {
-    const response = await send(request)
-    if (response === 'signed-out') return { kind: 'signed-out' }
-    if (!response) return { kind: 'offline' }
-    const result = await accountAgentProfileResult(response)
-    if (request.method === 'DELETE' && result.kind === 'error' && result.code === 'invalid_response' && response.ok) {
-      return document({ method: 'GET', path: AGENT_PROFILE_PATH })
-    }
-    return result
-  }
+export function agentProfileCloudRequests(cloud: SolusCloudApi): AgentProfileCloudRequests {
   const vault = async (): Promise<AccountVaultResult> => {
-    const response = await send({ method: 'GET', path: VAULT_PATH })
-    if (response === 'signed-out') return { kind: 'signed-out' }
-    if (!response) return { kind: 'offline' }
-    const body: unknown = await response.json().catch(() => null)
-    if (response.status === 401) return { kind: 'signed-out' }
-    if (!response.ok) return failure(response, uplinkErrorBodySchema.safeParse(body))
-    const parsed = vaultConnectionListSchema.safeParse(body)
-    return parsed.success ? { kind: 'ok', connections: parsed.data.connections } : { kind: 'error', code: 'invalid_response', message: null }
-  }
-  const write = async (request: AgentProfileHttpRequest): Promise<AccountVaultResult> => {
-    const response = await send(request)
-    if (response === 'signed-out') return { kind: 'signed-out' }
-    if (!response) return { kind: 'offline' }
-    if (response.status === 401) return { kind: 'signed-out' }
-    if (!response.ok) return failure(response, uplinkErrorBodySchema.safeParse(await response.json().catch(() => null)))
-    return vault()
+    const result = await cloud.listVaultCredentials()
+    return result.kind === 'ok' ? { kind: 'ok', connections: result.value.items } : accountFailure(result)
   }
   return {
-    accountAgentProfileGet: () => document({ method: 'GET', path: AGENT_PROFILE_PATH }),
-    accountAgentProfilePatch: (body) => document({ method: 'PATCH', path: AGENT_PROFILE_PATH, body }),
-    accountAgentProfileDelete: () => document({ method: 'DELETE', path: AGENT_PROFILE_PATH }),
+    accountAgentProfileGet: async () => profileResult(await cloud.getAgentProfile()),
+    accountAgentProfilePatch: async (version, body) => profileResult(await cloud.updateAgentProfile({ version, body })),
+    accountAgentProfileDelete: async () => profileResult(await cloud.clearAgentProfile()),
     accountVault: vault,
-    accountVaultConnect: async (body): Promise<AccountVaultConnectResult> => {
-      const response = await send({ method: 'POST', path: VAULT_CONNECT_PATH, body })
-      if (response === 'signed-out') return { kind: 'signed-out' }
-      if (!response) return { kind: 'offline' }
-      const answer: unknown = await response.json().catch(() => null)
-      if (response.status === 401) return { kind: 'signed-out' }
-      if (response.status === 404 || response.status === 400 || response.status === 502) {
-        const refused = uplinkErrorBodySchema.safeParse(answer)
-        return { kind: 'refused', message: refused.success && refused.data.message ? refused.data.message : 'Solus Cloud cannot sign in to this server. It must be a public HTTPS address.' }
+    accountVaultConnect: async (body) => {
+      const result = await cloud.startVaultSignIn({ body })
+      if (result.kind === 'ok') return { kind: 'ok', start: result.value }
+      if (result.kind === 'problem' && (result.status === 404 || result.status === 400 || result.status === 502)) {
+        return { kind: 'refused', message: result.detail ?? 'Solus Cloud cannot sign in to this server. It must be a public HTTPS address.' }
       }
-      if (!response.ok) return failure(response, uplinkErrorBodySchema.safeParse(answer))
-      const parsed = vaultConnectResultSchema.safeParse(answer)
-      return parsed.success ? { kind: 'ok', start: parsed.data } : { kind: 'error', code: 'invalid_response', message: null }
+      return accountFailure(result)
     },
-    accountVaultSaveKey: (body) => write({ method: 'PUT', path: VAULT_PATH, body }),
-    accountVaultDisconnect: (body) => write({ method: 'DELETE', path: VAULT_PATH, body }),
+    accountVaultSaveKey: async (body) => {
+      const result = await cloud.saveVaultApiKey({ body })
+      return result.kind === 'ok' ? vault() : accountFailure(result)
+    },
+    accountVaultDisconnect: async (credentialKey) => {
+      const result = await cloud.deleteVaultCredential({ path: { credentialKey } })
+      return result.kind === 'ok' ? vault() : accountFailure(result)
+    },
   }
 }
 
-function failure(response: Response, parsed: ReturnType<typeof uplinkErrorBodySchema.safeParse>): SettingsRequestFailure {
-  return { kind: 'error', code: parsed.success ? parsed.data.error : `http_${response.status}`, message: parsed.success ? parsed.data.message ?? null : null }
-}
-
-export async function accountAgentProfileResult(response: Response): Promise<AccountAgentProfileResult> {
-  const body: unknown = await response.json().catch(() => null)
-  if (response.status === 401) return { kind: 'signed-out' }
-  if (response.status === 409) {
-    const conflict = accountAgentProfileConflictBodySchema.safeParse(body)
-    return conflict.success
-      ? { kind: 'conflict', reason: conflict.data.error, current: conflict.data.current }
-      : { kind: 'error', code: 'invalid_response', message: null }
-  }
-  if (!response.ok) return failure(response, uplinkErrorBodySchema.safeParse(body))
-  const profile = accountAgentProfileResponseSchema.safeParse(body)
-  return profile.success ? { kind: 'ok', profile: profile.data } : { kind: 'error', code: 'invalid_response', message: null }
-}
-
-export function webAgentProfileRequests(origin: string, session: Pick<WebTokenSession, 'accessToken'>, fetchImpl: typeof fetch = fetch): AgentProfileCloudRequests {
-  const cloud = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), fetch: fetchImpl })
-  return agentProfileCloudRequests(async (request) => sentOf(await cloud.request(request.path, { method: request.method, body: request.body })))
+function profileResult(result: ApiResult<AgentProfile>): AccountAgentProfileResult {
+  if (result.kind === 'ok') return { kind: 'ok', profile: accountAgentProfileResponseSchema.parse(result.value) }
+  return result.kind === 'problem' && result.status === 412 ? { kind: 'conflict' } : accountFailure(result)
 }

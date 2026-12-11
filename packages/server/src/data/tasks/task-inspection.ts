@@ -26,7 +26,7 @@ import {
 } from './providers/github-issue-metadata'
 import type { ProviderTaskDetails } from './providers/types'
 import { getTask } from './task'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import { emitChanged } from './task-store'
 
 const emptyInspection = (reason: string): TaskProviderData => ({
@@ -213,9 +213,8 @@ export async function taskTemplates(source: IssueSource): Promise<TaskTemplate[]
 }
 
 export async function resolveTaskUrl(
-  scope: RecordScope,
+  actor: Actor,
   address: string,
-  personKey: string,
   detailsOnly = false
 ): Promise<TaskExternalIssue> {
   const url = new URL(z.string().max(2048).parse(address))
@@ -253,7 +252,7 @@ export async function resolveTaskUrl(
       .fetch({ provider: 'jira', cloudId: site.cloudId, id: match[1] })
   }
   const taskId = issueKey(resolved.task.ref)
-  const details = await getTask(scope, taskId, personKey, { resolved })
+  const details = await getTask(actor, taskId, { resolved })
   if (detailsOnly) return { details, readOnly: true }
   const metadata = details.providerMetadata
   const inspection = metadata?.events ? providerDataFromMetadata(metadata) : await inspectTask(taskId)

@@ -1,6 +1,6 @@
+import { insightIdentity } from '@solus/contracts/insight-identity'
 import type { InsightPullState } from '@solus/contracts/observability-types'
-import type { WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceInsightTree } from '@solus/contracts/solus-api'
-import { insightIdentity } from '../data/insights/api-turns'
+import type { WorkspaceInsightDetail, WorkspaceInsightPage, WorkspaceInsightQuery } from '@solus/contracts/solus-api'
 import { newestPulledTurnStart, pulledTurnAwaitingTree, writePulledTree, writePulledTurns } from '../data/insights/pulled-turns'
 import { createLogger } from '../logger'
 import { getHostId } from '../admission/auth'
@@ -15,7 +15,7 @@ const PAGE_LIMIT = 200
 
 export interface InsightSource {
   listInsights(query: WorkspaceInsightQuery): Promise<WorkspaceInsightPage>
-  getInsightSpans(insightId: string): Promise<WorkspaceInsightTree>
+  getInsight(insightId: string): Promise<WorkspaceInsightDetail>
 }
 
 export interface InsightPullDeps {
@@ -58,9 +58,9 @@ export class InsightPull {
     const pulled = pulledTurnAwaitingTree(traceId)
     if (!userId || !pulled) return false
     const api = await this.deps.source(userId, pulled.organizationId)
-    const tree = await api.getInsightSpans(insightIdentity(pulled.hostId, traceId))
-    writePulledTree(pulled.organizationId, pulled.hostId, tree)
-    log.info('insight_tree_pulled', { traceId, hostId: pulled.hostId, spans: tree.spans.length })
+    const insight = await api.getInsight(insightIdentity(pulled.hostId, traceId))
+    writePulledTree(pulled.organizationId, insight)
+    log.info('insight_tree_pulled', { traceId, hostId: pulled.hostId, spans: insight.spans.length })
     return true
   }
 

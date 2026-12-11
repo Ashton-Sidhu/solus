@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import type { IpcContext, SessionCtx, SessionRecord, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
+import type { SessionRecord } from '@solus/contracts/types'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import { LabClient } from '../src/client'
 import { bootLabHost, type LabHost } from '../src/host'
 import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
 import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
+import { sessionContext } from '../src/session-context'
 import { bootLabSolusApi } from '../src/solus-api'
 
 
@@ -23,16 +24,9 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, t
   return last
 }
 
-function promptContext(ctx: ScenarioContext, sessionId: string, organizationId: string | null): IpcContext {
-  const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: organizationId ?? undefined }
-  const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
-  const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  return { session, settings, statusBar } as IpcContext
-}
-
 async function prompt(client: LabClient, ctx: ScenarioContext, sessionId: string, text: string, organizationId: string | null) {
   await client.rpc('watchSession', { sessionId })
-  return client.rpc('prompt', promptContext(ctx, sessionId, organizationId), { prompt: text, clientPromptId: `${sessionId}-${randomUUID()}` })
+  return client.rpc('prompt', sessionContext(ctx.cwd, { sessionId, organizationId: organizationId ?? undefined }), { prompt: text, clientPromptId: `${sessionId}-${randomUUID()}` })
 }
 
 async function listed(client: LabClient, sessionId: string): Promise<SessionRecord | undefined> {
@@ -51,12 +45,12 @@ async function pullRequestResource(ctx: ScenarioContext, tag: string, writer: La
   ctx.step(`${tag} the pull request resource: PUT, GET, DELETE`)
   await expectOk(ctx, `${tag} PUT links the pull request`, writer.records.sessionPullRequestPut(sessionId, MANUAL_PR))
   await expectOk(ctx, `${tag} PUT again is idempotent`, writer.records.sessionPullRequestPut(sessionId, MANUAL_PR))
-  const read = await expectOk(ctx, `${tag} GET reads the links`, reader.records.sessionPullRequests(sessionId))
+  const read = (await expectOk(ctx, `${tag} GET reads the links`, reader.records.sessionPullRequests(sessionId)))?.items
   ctx.check(`${tag} the link is there once, as a manual link`, read?.filter((link) => link.url === MANUAL_PR).length === 1 && read.find((link) => link.url === MANUAL_PR)?.source === 'manual', JSON.stringify(read))
   const inList = await anyListing(reader, sessionId)
   ctx.check(`${tag} the list carries the session's pull requests`, inList?.pullRequests?.some((link) => link.url === MANUAL_PR) === true, urlsOf(inList?.pullRequests))
   await expectOk(ctx, `${tag} DELETE removes the link`, writer.records.sessionPullRequestDelete(sessionId, { repository: 'github.com/lab/solus', number: 9 }))
-  const after = await expectOk(ctx, `${tag} GET reads the links again`, reader.records.sessionPullRequests(sessionId))
+  const after = (await expectOk(ctx, `${tag} GET reads the links again`, reader.records.sessionPullRequests(sessionId)))?.items
   ctx.check(`${tag} the removed link is gone`, after?.every((link) => link.url !== MANUAL_PR) === true, urlsOf(after))
 }
 
@@ -88,7 +82,7 @@ async function archivePersonal(ctx: ScenarioContext, alice: LabClient, sessionId
   const tag = '[machine]'
   ctx.step(`${tag} alice archives it: it leaves her list, and the full list still has it`)
   const place = await expectOk(ctx, `${tag} PATCH /sessions archives`, alice.records.sessionUpdate(sessionId, { archived: true }))
-  ctx.check(`${tag} the answer is the archived view`, place?.view.archivedAt != null, JSON.stringify(place))
+  ctx.check(`${tag} the answer is the archived view`, place?.view?.archivedAt != null, JSON.stringify(place))
   await expectOk(ctx, `${tag} alice hears her view change`, alice.waitForEvent('session.viewChanged', (event) => event.payload.sessionId === sessionId && event.payload.view.archivedAt != null))
   ctx.check(`${tag} the session left her list`, !(await listed(alice, sessionId)))
   const full = await anyListing(alice, sessionId)
@@ -109,7 +103,7 @@ async function shelvePersonal(ctx: ScenarioContext, alice: LabClient, sessionId:
   await expectOk(ctx, `${tag} alice hears her view change`, alice.waitForEvent('session.viewChanged', (event) => event.payload.sessionId === sessionId && event.payload.view.settledAt != null))
   const wake = Date.now() + 3_600_000
   const snoozed = await expectOk(ctx, `${tag} PATCH /sessions snoozes`, alice.records.sessionUpdate(sessionId, { snoozedUntil: wake, snoozeNote: 'later' }))
-  ctx.check(`${tag} the answer is the snoozed view, with the settle kept`, snoozed?.view.snoozedUntil === wake && snoozed.view.snoozeNote === 'later' && snoozed.view?.settledAt != null, JSON.stringify(snoozed))
+  ctx.check(`${tag} the answer is the snoozed view, with the settle kept`, snoozed?.view?.snoozedUntil === wake && snoozed.view?.snoozeNote === 'later' && snoozed.view?.settledAt != null, JSON.stringify(snoozed))
   const shelved = await listed(alice, sessionId)
   ctx.check(`${tag} a snoozed, settled session stays in the list with its view`, shelved?.view?.settledAt != null && shelved.view?.snoozedUntil === wake, JSON.stringify({ state: shelved?.state, view: shelved?.view }))
   await pullRequestResource(ctx, tag, alice, alice, sessionId)
@@ -165,11 +159,11 @@ async function runnerStep(proof: OrganizationProof, member: LabClient, alice: La
   ctx.check(`${tag} the turn reached the home and returned the session to alice's list`, back?.listed === true && back.view?.archivedAt == null, JSON.stringify(back?.view))
   const bobView = (await listed(bob, sessionId))?.view
   ctx.check(`${tag} alice's prompt left bob's snooze as it was`, bobView?.snoozedUntil === bobWake, JSON.stringify(bobView))
-  const links = await until(() => bob.records.sessionPullRequests(sessionId), (rows) => rows.some((row) => row.url === AGENT_PR), 15_000)
+  const { items: links } = await until(() => bob.records.sessionPullRequests(sessionId), ({ items }) => items.some((row) => row.url === AGENT_PR), 15_000)
   ctx.check(`${tag} the agent's link reached the Solus API through the outbox, as an agent link`, links.find((row) => row.url === AGENT_PR)?.source === 'agent', JSON.stringify(links))
 
   ctx.step(`${tag} only a host acting for a person may report a turn`)
-  await expectRefused(ctx, `${tag} alice cannot post a turn with her own token`, alice.api.request('admitSessionTurn', { id: sessionId, body: {} }))
+  await expectRefused(ctx, `${tag} alice cannot post a turn with her own token`, alice.api.admitSessionTurn({ path: { sessionId } }), 'forbidden')
 }
 
 async function organizationHome(ctx: ScenarioContext): Promise<void> {

@@ -10,6 +10,8 @@ import { prSavedViewsSchema } from './pr-views'
 
 
 import { z } from 'zod'
+import { apiDatetimeSchema, apiVersionSchema } from './api-fields'
+import { keysIn } from './keys'
 import { issueSavedViewsSchema } from './task-views'
 import { DEFAULT_VOICE_DICTIONARY, voiceDictionarySchema } from './voice-dictionary'
 import type { SavedLens } from './review'
@@ -19,7 +21,7 @@ import {
   notificationPreferencesPatchSchema,
 } from './notification-types'
 import {
-  AGENT_IDS,
+  agentIdSchema,
   DEFAULT_SOURCE_CONTROL_WRITING,
   SESSION_AGENT_IDS,
   SOLUS_TOOL_AGENT_IDS,
@@ -101,13 +103,15 @@ export const FONT_PRESETS = {
   promptFontFamily: ['interface', ...APP_FONT_PRESETS, ...APP_CODE_FONT_PRESETS],
 } as const satisfies Record<FontPreferenceKey, readonly string[]>
 
-export const FONT_PREFERENCE_KEYS = Object.keys(FONT_PRESETS) as readonly FontPreferenceKey[]
+export const FONT_PREFERENCE_KEYS = keysIn(FONT_PRESETS)
 
 export function isFontPreset(key: FontPreferenceKey, value: string): boolean {
-  return (FONT_PRESETS[key] as readonly string[]).includes(value)
+  return FONT_PRESETS[key].some((preset) => preset === value)
 }
 
 const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const satisfies readonly ReasoningEffort[]
+export const reasoningEffortSchema = z.enum(REASONING_EFFORTS)
+export const permissionModeSchema = z.enum(PERMISSION_MODES)
 const MAX_INSTRUCTIONS = 20_000
 const MAX_MODEL_ID = 200
 const MAX_PROJECT_PANEL_ITEM_ID = 64
@@ -122,22 +126,22 @@ export const MAX_SIDEBAR_ROW_LINES = 4
 
 const MAX_SIDEBAR_ROW_CHOICE_IDS = 32
 const sidebarRowChoiceIdsSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_CHOICE_IDS)
-const sidebarRowChoicesSchema = z.object({
+export const sidebarRowChoicesSchema = z.object({
   shown: sidebarRowChoiceIdsSchema,
   hidden: sidebarRowChoiceIdsSchema,
 }).partial().strict()
 
 const sidebarRowLineSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_TOKENS)
 
-const modelSelectionSchema = z.object({
+export const modelSelectionSchema = z.object({
   provider: z.enum(SOLUS_TOOL_AGENT_IDS),
   model: z.string().trim().min(1).max(MAX_MODEL_ID),
 }).strict()
 
-const workerModelSelectionSchema = z.object({
+export const workerModelSelectionSchema = z.object({
   provider: z.enum(SESSION_AGENT_IDS),
   model: z.string().trim().min(1).max(MAX_MODEL_ID),
-  reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
 }).strict().transform((selection) => ({ provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort }))
 
 export type WorkerModelSelection = z.output<typeof workerModelSelectionSchema>
@@ -150,19 +154,19 @@ export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
-  activeAgent: z.enum(AGENT_IDS).describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
-  defaultPermissionMode: z.enum(PERMISSION_MODES),
+  activeAgent: agentIdSchema.describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
+  defaultPermissionMode: permissionModeSchema,
   notifications: notificationPreferencesPatchSchema.transform((patch) => mergeNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES, patch)),
   defaultModels: z.record(z.string().max(MAX_MODEL_ID), z.string().max(MAX_MODEL_ID)).refine((value) => Object.keys(value).length <= 50).transform(models => Object.fromEntries(Object.entries(models).filter(([, model]) => model !== 'auto'))).describe('The model that a new session starts on, by agent id.'),
-  modelOptionsByProvider: z.partialRecord(z.enum(AGENT_IDS), z.record(z.string().max(MAX_MODEL_ID), z.object({
-    reasoningEffort: z.enum(REASONING_EFFORTS),
+  modelOptionsByProvider: z.partialRecord(agentIdSchema, z.record(z.string().max(MAX_MODEL_ID), z.object({
+    reasoningEffort: reasoningEffortSchema,
     contextWindow: z.number().int().positive().nullable(),
     fastMode: z.boolean(),
   }).strict())).describe('The reasoning effort, context window (tokens; null is the model default), and fast mode last chosen for each agent and model. They come back when that model is chosen again.'),
   handoffHistoryTokens: z.number().int().min(1_024).max(1_000_000).describe('When a session moves to another provider: the maximum of earlier conversation it takes, in tokens. It is also limited to fit the context of the new model.'),
-  reviewAgent: z.enum(AGENT_IDS),
+  reviewAgent: agentIdSchema,
   reviewModel: z.string().max(MAX_MODEL_ID),
-  reviewReasoning: z.enum(REASONING_EFFORTS),
+  reviewReasoning: reasoningEffortSchema,
   reviewGuideInstructions: z.string().max(MAX_INSTRUCTIONS),
   savedLenses: z.array(z.object({
     id: z.string().min(1).max(200),
@@ -240,7 +244,8 @@ export const personalSettingsSchema = z.object(PERSONAL_SETTING_SCHEMAS).strict(
 export type PersonalSettings = z.output<typeof personalSettingsSchema>
 export type PersonalSettingKey = keyof PersonalSettings
 
-export const PERSONAL_SETTING_KEYS = Object.keys(PERSONAL_SETTING_SCHEMAS) as readonly PersonalSettingKey[]
+export const PERSONAL_SETTING_KEYS = keysIn(PERSONAL_SETTING_SCHEMAS)
+export const personalSettingKeySchema = z.enum(PERSONAL_SETTING_KEYS)
 
 export const personalSettingsDocumentSchema = personalSettingsSchema.partial().strict().extend({ modelRouting: z.unknown().optional() }).transform(({ modelRouting: _removed, ...settings }) => settings)
 export type PersonalSettingsDocument = z.output<typeof personalSettingsDocumentSchema>
@@ -327,44 +332,40 @@ export function personalSettingsWithDefaults(document: PersonalSettingsDocument,
 }
 
 export const MAX_PERSONAL_SETTINGS_BYTES = 128 * 1024
-export const PERSONAL_SETTINGS_SCHEMA_VERSION = 1
 
 export function personalSettingsByteLength(document: PersonalSettingsDocument): number {
   return new TextEncoder().encode(JSON.stringify(document)).byteLength
 }
 
 
-export const EXECUTION_PREFERENCE_KEYS = [
-  'defaultPermissionMode',
-  'handoffHistoryTokens',
-  'responseStreamingMode',
-  'rateLimitBehavior',
-  'autoRenameSessions',
-  'extraInstructions',
-  'modelInstructions',
-  'issueSources',
-  'delegationInstructions',
-  'workerModel',
-  'fallbackModel',
-  'textGenerationModel',
-  'sourceControlWriterModel',
-  'sourceControlWriting',
-  'worktreeBranchNaming',
-  'codebaseNaming',
-  'reviewAgent',
-  'reviewModel',
-  'reviewReasoning',
-  'reviewGuideInstructions',
-] as const satisfies readonly PersonalSettingKey[]
+const executionPreferencesSchema = personalSettingsSchema.pick({
+  defaultPermissionMode: true,
+  handoffHistoryTokens: true,
+  responseStreamingMode: true,
+  rateLimitBehavior: true,
+  autoRenameSessions: true,
+  extraInstructions: true,
+  modelInstructions: true,
+  issueSources: true,
+  delegationInstructions: true,
+  workerModel: true,
+  fallbackModel: true,
+  textGenerationModel: true,
+  sourceControlWriterModel: true,
+  sourceControlWriting: true,
+  worktreeBranchNaming: true,
+  codebaseNaming: true,
+  reviewAgent: true,
+  reviewModel: true,
+  reviewReasoning: true,
+  reviewGuideInstructions: true,
+}).strip()
+export const EXECUTION_PREFERENCE_KEYS = executionPreferencesSchema.keyof().options
 export type ExecutionPreferenceKey = (typeof EXECUTION_PREFERENCE_KEYS)[number]
 
 export type ExecutionPreferences = Partial<Pick<PersonalSettings, ExecutionPreferenceKey>>
 
-export const DEFAULT_EXECUTION_PREFERENCES = executionPreferenceDefaultsOf()
-
-function executionPreferenceDefaultsOf(): Pick<PersonalSettings, ExecutionPreferenceKey> {
-  return Object.fromEntries(EXECUTION_PREFERENCE_KEYS.map((key) => [key, DEFAULT_PERSONAL_SETTINGS[key]])) as Pick<PersonalSettings, ExecutionPreferenceKey>
-}
+export const DEFAULT_EXECUTION_PREFERENCES = executionPreferencesSchema.parse(DEFAULT_PERSONAL_SETTINGS)
 
 function isExecutionPreferenceKey(key: string): key is ExecutionPreferenceKey {
   return EXECUTION_PREFERENCE_KEYS.some((known) => known === key)
@@ -390,12 +391,15 @@ function isPersonalSettingKey(key: string): key is PersonalSettingKey {
   return Object.hasOwn(PERSONAL_SETTING_SCHEMAS, key)
 }
 
+export const sentPersonalSettingsSchema = z.looseObject({})
+export type SentPersonalSettings = z.output<typeof sentPersonalSettingsSchema>
+
 export interface KnownPersonalSettings {
   settings: PersonalSettingsDocument
   ignored: string[]
 }
 
-export function knownPersonalSettings(sent: PersonalSettingsDocument): KnownPersonalSettings {
+export function knownPersonalSettings(sent: SentPersonalSettings): KnownPersonalSettings {
   const settings: PersonalSettingsDocument = {}
   const ignored: string[] = []
   for (const [key, value] of Object.entries(sent)) {
@@ -414,9 +418,7 @@ export function executionPreferencesOf(settings: PersonalSettingsDocument): Exec
   return preferences
 }
 
-export const storedExecutionPreferencesSchema = z.object(personalSettingsSchema
-  .pick(Object.fromEntries(EXECUTION_PREFERENCE_KEYS.map((key) => [key, true])) as { [K in ExecutionPreferenceKey]: true })
-  .partial().shape) satisfies z.ZodType<ExecutionPreferences, unknown>
+export const storedExecutionPreferencesSchema = executionPreferencesSchema.partial() satisfies z.ZodType<ExecutionPreferences, unknown>
 
 export interface ExecutionPreferenceSnapshot {
   capturedAt: number
@@ -438,7 +440,7 @@ export interface HostPersonalSettings {
   settings: PersonalSettingsDocument
   source: PersonalSettingsSource
   followsAccount: boolean
-  accountRevision: number | null
+  accountVersion: string | null
   updatedAt: number | null
   syncSettings: boolean
 }
@@ -534,25 +536,18 @@ export function effectiveFontFamily(key: FontPreferenceKey, personal: Pick<Perso
 
 
 export const accountSettingsResponseSchema = z.object({
-  schemaVersion: z.literal(PERSONAL_SETTINGS_SCHEMA_VERSION),
-  generation: z.number().int().nonnegative(),
-  revision: z.number().int().positive().nullable(),
-  settings: personalSettingsDocumentSchema,
-  updatedAt: z.number().nullable(),
+  version: apiVersionSchema,
+  generation: z.number().int().nonnegative().meta({ description: 'It goes up when the document is deleted. A copy with an older generation is not valid.' }),
+  settings: z.preprocess((sent) => {
+    const document = sentPersonalSettingsSchema.safeParse(sent)
+    return document.success ? knownPersonalSettings(document.data).settings : sent
+  }, personalSettingsDocumentSchema),
+  updatedAt: apiDatetimeSchema.nullable(),
 })
 export type AccountSettingsResponse = z.infer<typeof accountSettingsResponseSchema>
 
 export const accountSettingsPatchRequestSchema = z.object({
-  generation: z.number().int().nonnegative(),
-  expectedRevision: z.number().int().positive().nullable(),
   set: personalSettingsDocumentSchema,
-  reset: z.array(z.enum(PERSONAL_SETTING_KEYS as [PersonalSettingKey, ...PersonalSettingKey[]])).max(PERSONAL_SETTING_KEYS.length).default([]),
+  reset: z.array(personalSettingKeySchema).max(PERSONAL_SETTING_KEYS.length).default([]),
 }).strict()
 export type AccountSettingsPatchRequest = z.input<typeof accountSettingsPatchRequestSchema>
-
-export const accountSettingsConflictBodySchema = z.object({
-  error: z.enum(['settings_conflict', 'settings_generation_changed']),
-  current: accountSettingsResponseSchema,
-})
-
-export const ACCOUNT_SETTINGS_PATH = '/v1/account/settings'

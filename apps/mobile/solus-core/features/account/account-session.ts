@@ -3,20 +3,22 @@ import type { DiscoveredServer } from '@solus/contracts/types'
 import { SOLUS_CLIENT_IDS, type AccountIdentity } from '@solus/contracts/auth/clients'
 import { OAuthSession, type BrowserAuthorizer, type OAuthSessionDeps } from '@solus/client-core/oauth-session'
 import { ACTIVE_ORGANIZATION_KEY, OrganizationSelection } from '@solus/client-core/organization-selection'
-import type { AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
-import type { SettingsCloudRequests } from '@solus/client-core/settings-requests'
+import { accountDocumentCall } from '@solus/client-core/account-documents'
+import { agentProfileCloudRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, type ApiFailure, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { settingsCloudRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import type { SyncAccount } from '@solus/client-core/document-sync'
 import { AccountUser } from '@solus/client-core/account-user'
 import { managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
 import type { HostDirectoryReader } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
-import { organizationIdFor } from '@solus/client-core/uplink-session'
-import type { AccountOrganization, DirectoryWorkspace, UplinkDirectory } from '@solus/contracts/uplink'
+import { organizationIdFor, uplinkRequests, type UplinkRequests } from '@solus/client-core/uplink-session'
+import type { AccountOrganization, AccountResponse, DirectoryWorkspace, UplinkDirectory } from '@solus/contracts/uplink'
 import { cloudUnreachableText, parseCloudAddress, type CloudAddressChange, type CloudAddressState } from '@solus/contracts/cloud-address'
 import { Listeners } from '../../lib/listeners'
 import type { KeyValueStore, SecretStore } from '../../platform/ports'
 import type { HostRegistry } from '../hosts/host-registry'
-import { AccountUnauthorizedError, CloudAccountClient } from './account-client'
 import { KeychainTokenStore } from './keychain-token-store'
 
 
@@ -54,7 +56,8 @@ export class AccountSession implements HostDirectoryReader {
   readonly changes = new Listeners()
   readonly organizations: OrganizationSelection
   readonly user = new AccountUser()
-  private readonly client: CloudAccountClient
+  private readonly cloud: SolusCloudApi
+  private readonly uplink: UplinkRequests
   private readonly tokens: KeychainTokenStore
   private readonly oauth: OAuthSession
   private identity: AccountIdentity | null = null
@@ -68,7 +71,14 @@ export class AccountSession implements HostDirectoryReader {
     const chosen = parseCloudAddress(deps.storage.getItem(CLOUD_ADDRESS_KEY) ?? '')
     const cloudOrigin = chosen.ok ? chosen.origin : deps.cloudOrigin
     this.cloudAddress = this.addressOf(cloudOrigin)
-    this.client = new CloudAccountClient(cloudOrigin, deps.fetch)
+    this.cloud = cloudApi({
+      request: (path, init) => httpClient({
+        baseUrl: this.cloudAddress.origin,
+        token: (options) => this.oauth.accessToken({ kind: 'account' }, options),
+        fetch: deps.fetch,
+      }).request(path, init),
+    })
+    this.uplink = uplinkRequests(this.cloud, () => this.cloudAddress.origin)
     this.tokens = new KeychainTokenStore(deps.secrets)
     this.oauth = new OAuthSession({
       cloudOrigin,
@@ -120,7 +130,6 @@ export class AccountSession implements HostDirectoryReader {
       origin = parsed.origin
     }
     if (!this.oauth.useCloudOrigin(origin)) return { ok: false, refusal: 'signed-in' }
-    this.client.origin = origin
     if (origin === this.deps.cloudOrigin) this.deps.storage.removeItem(CLOUD_ADDRESS_KEY)
     else this.deps.storage.setItem(CLOUD_ADDRESS_KEY, origin)
     this.cloudAddress = this.addressOf(origin)
@@ -137,11 +146,11 @@ export class AccountSession implements HostDirectoryReader {
   }
 
   settingsRequests(): SettingsCloudRequests {
-    return this.client.settingsRequests(() => this.oauth.accessToken({ kind: 'account' }), () => this.recheckGrant(), () => this.oauth.takeStartupSettings())
+    return settingsCloudRequests(this.cloud, () => this.oauth.takeStartupSettings())
   }
 
   agentProfileRequests(): AgentProfileCloudRequests {
-    return this.client.agentProfileRequests(() => this.oauth.accessToken({ kind: 'account' }), () => this.recheckGrant())
+    return agentProfileCloudRequests(this.cloud)
   }
 
   async startSignIn(): Promise<void> {
@@ -168,9 +177,8 @@ export class AccountSession implements HostDirectoryReader {
     const generation = this.generation
     const previous = this.directory
     this.setDirectory({ kind: 'loading' })
-    const [account] = await Promise.allSettled([this.readAccount(), this.deps.registry.refreshDirectory()])
+    const [account] = await Promise.all([this.readAccount(), this.deps.registry.refreshDirectory()])
     if (generation !== this.generation) return
-    if (account.status === 'rejected' && account.reason instanceof AccountUnauthorizedError) this.recheckGrant()
     if (this.directoryError) {
       this.setDirectory({ kind: 'error', message: this.directoryError })
       return
@@ -180,9 +188,7 @@ export class AccountSession implements HostDirectoryReader {
     }
     const workspaces = [...this.deps.registry.workspaces()]
     this.organizations.reconcile(workspaces)
-    const organizations = account.status === 'fulfilled'
-      ? account.value.organizations
-      : previous.kind === 'loaded' ? previous.organizations : []
+    const organizations = account?.organizations ?? (previous.kind === 'loaded' ? previous.organizations : [])
     this.setDirectory({ kind: 'loaded', organizations, workspaces })
   }
 
@@ -191,29 +197,19 @@ export class AccountSession implements HostDirectoryReader {
       const generation = this.generation
       this.directoryError = null
       if (!this.identity) return null
-      try {
-        const directory = await this.readDirectory()
-        if (generation === this.generation) return directory
-      } catch (error) {
-        if (generation !== this.generation) continue
-        if (error instanceof AccountUnauthorizedError) this.recheckGrant()
-        this.directoryError = errorText(error)
-        return null
-      }
+      await this.oauth.accessToken({ kind: 'account' })
+      const startup = this.oauth.takeStartupDirectory()
+      const result = startup ? { kind: 'ok' as const, value: startup } : await this.cloud.getHostDirectory()
+      if (generation !== this.generation) continue
+      if (result.kind === 'ok') return { directoryUrl: this.cloudAddress.origin, ...result.value }
+      this.directoryError = directoryErrorText(result)
+      return null
     }
   }
 
-  private async readDirectory(): Promise<UplinkDirectory> {
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) throw new Error('Solus Cloud did not answer. Check your connection and try again.')
-    const startup = this.oauth.takeStartupDirectory()
-    return startup ? { directoryUrl: this.client.origin, ...startup } : this.client.directory(token)
-  }
-
-  private async readAccount() {
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) throw new Error('Solus Cloud did not answer. Check your connection and try again.')
-    return this.oauth.takeStartupAccount() ?? this.client.account(token)
+  private async readAccount(): Promise<AccountResponse | null> {
+    await this.oauth.accessToken({ kind: 'account' })
+    return this.oauth.takeStartupAccount() ?? this.uplink.readAccount()
   }
 
   selectOrganization(organizationId: string): void {
@@ -248,53 +244,24 @@ export class AccountSession implements HostDirectoryReader {
 
   async startManagedHost(host: KnownHost): Promise<boolean> {
     if (!this.identity || !host.uplink || !managedHostNeedsStart(host.uplink.managedState)) return false
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) return false
-    try {
-      await this.client.startManagedHost(token, host.uplink.hostId)
-      await this.refreshDirectory()
-      return true
-    } catch (error) {
-      if (error instanceof AccountUnauthorizedError) this.recheckGrant()
-      return false
-    }
+    if (!await this.uplink.startManagedHost(host.uplink.hostId)) return false
+    await this.refreshDirectory()
+    return true
   }
 
   async removeHost(host: KnownHost): Promise<boolean> {
     if (!this.identity || !host.uplink) return false
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) return false
-    try {
-      await this.client.removeHost(token, host.uplink.hostId)
-      await this.refreshDirectory()
-      return true
-    } catch (error) {
-      if (error instanceof AccountUnauthorizedError) this.recheckGrant()
-      return false
-    }
+    if (!await this.uplink.removeHost(host.uplink.hostId)) return false
+    await this.refreshDirectory()
+    return true
   }
 
   async renameHost(hostId: string, label: string): Promise<boolean> {
-    if (!this.identity) return false
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) return false
-    try {
-      await this.client.renameHost(token, hostId, label)
-      return true
-    } catch (error) {
-      if (error instanceof AccountUnauthorizedError) this.recheckGrant()
-      return false
-    }
+    return this.identity !== null && this.uplink.renameHost(hostId, label)
   }
 
   async signOut(): Promise<void> {
     await this.oauth.signOut()
-  }
-
-  private recheckGrant(): void {
-    void this.oauth.accessToken({ kind: 'account' }).then((refused) => {
-      if (refused) void this.oauth.accessToken({ kind: 'account' }, { refused })
-    })
   }
 
   private follow(state: AccountState): void {
@@ -338,7 +305,7 @@ export class AccountSession implements HostDirectoryReader {
     if (account === this.hostListAccount) return
     this.hostListAccount = account
     const accountDocuments = this.identity
-      ? this.client.accountDocuments(() => this.oauth.accessToken({ kind: 'account' }), () => this.recheckGrant())
+      ? accountDocumentCall(this.cloud)
       : null
     this.hostListRead = this.deps.registry.useListSource(hostListSourceFor({ accountDocuments, deviceHost: null, deviceStorage: this.deps.storage }))
     if (!account) void this.deps.registry.refreshDirectory().then(() => this.deps.registry.refreshDirectory())
@@ -368,6 +335,11 @@ function signInEndMessage(end: Exclude<SignInEnd, 'approved' | 'cancelled'>): st
   return 'Sign-in did not finish. Check your connection and try again.'
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function directoryErrorText(failure: ApiFailure): string {
+  switch (failure.kind) {
+    case 'signed-out': return 'Solus Cloud did not answer. Check your connection and try again.'
+    case 'unreachable': return 'The account website did not answer.'
+    case 'invalid-response': return 'The host directory response was not understood.'
+    case 'problem': return failure.status === 401 ? 'The Solus account refused the access token.' : `The account website answered ${failure.status}.`
+  }
 }

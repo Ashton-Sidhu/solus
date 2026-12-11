@@ -17,7 +17,7 @@ import { registerWorkLiveHandlers } from '../handlers/work-live-handlers'
 import type { WorkLiveManager } from '../../work-live/work-live-manager'
 import { registerCapabilityHandlers } from '../handlers/capability-handlers'
 import type { RecordScope } from '../../admission/principal'
-import { readVisibleSessionRecord } from '../../data/sessions/session-records'
+import { readVisibleSessionRecord, readVisibleSessionRecords } from '../../data/sessions/session-records'
 import { findTranscriptHistory, readTranscript, readTranscriptPage } from '../../data/sessions/transcript-reads'
 import { personMirrorScope, readerMirrorScope } from '../../data/sessions/mirror-scope'
 import { turnDiffsEndedIn, turnDiffsOfPage } from '../../data/sessions/turn-diffs'
@@ -36,7 +36,7 @@ import { registerAuthHandlers } from '../handlers/auth-handlers'
 import { registerPersonHistoryHandlers } from '../handlers/person-history-handlers'
 
 export const SESSION_READS_DECIDED_IN_QUERY: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
-  'getSessionInfo', 'getSessionInfos', 'describeSession', 'watchSession',
+  'getSessionInfo', 'describeSession', 'watchSession',
   'loadSession', 'loadSessionPage', 'loadSessionPreview', 'loadSessionToolInputs',
 ])
 
@@ -52,7 +52,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   shares: ShareManager; events: HostEventPublisher; workLive: WorkLiveManager; serviceId: string; host: string; port(): number
 }): void {
   registerSharingHandlers(server, { shares: deps.shares })
-  registerTasksHandlers(server, { attachmentsOnly: true })
+  registerTasksHandlers(server, { attachmentsOnly: true, resources: deps.shares })
   registerFolioHandlers(server, { shares: deps.shares })
   registerCloudUploadHandlers(server, { shares: deps.shares })
   registerWorkReviewHandlers(server, { shares: deps.shares })
@@ -90,10 +90,13 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return record ? sessionMetaFromRecord(record) : null
   })
-  server.register('getSessionInfos', ([sessionIds], ctx) => Promise.all(sessionIds.map(async sessionId => {
-    const record = await readVisibleSessionRecord(ctx.actor, sessionId)
-    return record ? sessionMetaFromRecord(record) : null
-  })))
+  server.register('getSessionInfos', async ([sessionIds], ctx) => {
+    const records = await readVisibleSessionRecords(ctx.actor, sessionIds)
+    return sessionIds.map((sessionId) => {
+      const record = records.get(sessionId)
+      return record ? sessionMetaFromRecord(record) : null
+    })
+  })
   server.register('describeSession', async ([sessionId], ctx) => {
     const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return { lineage: null, meta: record ? sessionMetaFromRecord(record) : null }

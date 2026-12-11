@@ -293,7 +293,7 @@ class CloudOnboardingStore {
   async complete(): Promise<void> {
     this.reopenedAt = null
     if (this.account?.onboardingCompletedAt) return
-    if (this.account) this.account.onboardingCompletedAt = Date.now()
+    if (this.account) this.account.onboardingCompletedAt = new Date().toISOString()
     await cloudAccount()?.completeOnboarding()
   }
 }

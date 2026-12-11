@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { integrationSlug, integrationUrlSchema, type CatalogEntry, type Integration, type IntegrationCustomServerNeeded, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { SetupHandoff, setupNeedOfUndetermined } from '@solus/contracts/integrations/setup-handoff'
-import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, type Principal } from '../admission/principal'
-import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
+import { ANY_ORGANIZATION, type Principal } from '../admission/principal'
+import { requireToolPrincipal } from '../admission/workspace-tool-authority'
 import { reportIntegrationConnection } from '../connections/connection-tools'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { createLogger } from '../logger'
@@ -84,7 +84,7 @@ async function connectIntegration(service: string, sessionId: string | undefined
   if (sameServer) return reportIntegrationConnection(sameServer, sessionId)
 
   try {
-    const integration = await deps.create(workspaceToolAuthority() ?? INTERNAL_PRINCIPAL, personKey, { name: chosen.name, url: chosen.url })
+    const integration = await deps.create(requireToolPrincipal(), personKey, { name: chosen.name, url: chosen.url })
     log.info('integration_added_by_agent', { integrationId: integration.id, sessionId })
     return reportIntegrationConnection(integration, sessionId, { added: true })
   } catch (error) {

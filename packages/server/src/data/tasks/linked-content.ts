@@ -1,16 +1,16 @@
 import { createLogger } from '../../logger'
-import { loadWork } from '../works/works'
+import type { Actor } from '../../admission/actor'
+import { Work } from '../works/work'
 import { findSession, getSessionController } from '../../execution/agents/tools/session-tools'
 import type { IssueLinkedItemSnapshot, IssueSnapshot } from '@solus/contracts/task-types'
-import type { RecordScope } from '../../admission/principal'
 
 const log = createLogger('main', 'linked-content.ts')
 
-export async function attachLinkedContent(scope: RecordScope, snapshot: IssueSnapshot): Promise<IssueSnapshot> {
+export async function attachLinkedContent(actor: Actor, snapshot: IssueSnapshot): Promise<IssueSnapshot> {
   const linked: IssueLinkedItemSnapshot[] = []
   for (const link of snapshot.details.links) {
     if (link.kind === 'work') {
-      const work = await loadWork(scope, link.targetKey).catch(() => null)
+      const work = await Work.readableBy(actor, link.targetKey).catch(() => null)
       if (!work) {
         log.warn('linked_work_unreadable', { taskId: snapshot.details.task.id, workId: link.targetKey })
         continue

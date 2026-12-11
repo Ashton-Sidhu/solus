@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { WEBHOOK_TEST_HEADER, type WebhookDeliverySummary, type WebhookValueSource, type WebhookVerification } from '@solus/contracts/webhooks'
+import type { Actor } from '../../admission/actor'
 import { readDelivery, type WebhookRecord } from '../../data/webhooks/webhook-store'
 import { readWebhookSecrets, verificationSecretOf } from '../../data/webhooks/webhook-secrets'
 import { summaryOf } from './action-runner'
@@ -70,14 +71,14 @@ export function testRequest(webhook: Pick<WebhookRecord, 'name' | 'verification'
   return { headers: [...headers], body }
 }
 
-export async function sendTestDelivery(receiver: WebhookReceiver, webhook: Pick<WebhookRecord, 'id' | 'name' | 'verification'>, now = Date.now()): Promise<WebhookDeliverySummary> {
+export async function sendTestDelivery(actor: Actor, receiver: WebhookReceiver, webhook: Pick<WebhookRecord, 'id' | 'name' | 'verification'>, now = Date.now()): Promise<WebhookDeliverySummary> {
   const secrets = readWebhookSecrets(webhook.id)
   if (!secrets) throw new WebhookTestError('That webhook does not exist.')
   const request = testRequest(webhook, verificationSecretOf(secrets), now)
   const answer = await receiver.receive({ method: 'POST', via: 'self', webhookId: webhook.id, token: secrets.token, headers: request.headers, query: [], body: request.body })
   const deliveryId = answer.body.deliveryId
   if (!deliveryId) throw new WebhookTestError(answer.body.error ?? 'The receiver did not take the test.')
-  const delivery = await readDelivery(deliveryId)
+  const delivery = await readDelivery(actor, deliveryId)
   if (!delivery) throw new WebhookTestError('The test was not recorded.')
   return summaryOf(delivery)
 }

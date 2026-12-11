@@ -1,10 +1,10 @@
-import { z } from 'zod'
 import {
   AGENT_PROFILE_MAX_TOTAL_BYTES,
   agentProfileEntriesWriteSchema,
   agentProfileByteLength,
   agentProfileSchema,
   agentProfileKeySchema,
+  isAgentProfileKey,
   type AccountAgentProfileResponse,
   type AgentProfile,
   type AgentProfileKey,
@@ -37,14 +37,12 @@ export interface AgentProfileSyncPorts extends Omit<DocumentSyncPorts<AgentProfi
 }
 
 function entryKeys(...documents: AgentProfile[]): AgentProfileKey[] {
-  const keys = new Set<string>()
-  for (const document of documents) for (const key of Object.keys(document)) keys.add(key)
-  return [...keys] as AgentProfileKey[]
+  return [...new Set(documents.flatMap(Object.keys))].filter(isAgentProfileKey)
 }
 
 const AGENT_PROFILE_CONTRACT: SyncedDocumentContract<AgentProfile, AgentProfileKey> = {
   storageKey: (accountKey) => `solus.agent-profile-sync.v1:${accountKey}`,
-  keySchema: agentProfileKeySchema as z.ZodType<AgentProfileKey>,
+  keySchema: agentProfileKeySchema,
   documentSchema: agentProfileSchema,
   keysOf: entryKeys,
   empty: () => ({}),
@@ -54,24 +52,17 @@ const AGENT_PROFILE_CONTRACT: SyncedDocumentContract<AgentProfile, AgentProfileK
 }
 
 function syncedProfile(response: AccountAgentProfileResponse): SyncedDocument<AgentProfile> {
-  return { generation: response.generation, revision: response.revision, document: response.entries, updatedAt: response.updatedAt }
+  return { generation: response.generation, version: response.version, document: response.entries }
 }
 
 function profileResult(result: AccountAgentProfileResult): DocumentSyncResult<AgentProfile> {
-  switch (result.kind) {
-    case 'ok':
-      return { kind: 'ok', document: syncedProfile(result.profile) }
-    case 'conflict':
-      return { kind: 'conflict', reason: result.reason === 'profile_conflict' ? 'revision' : 'generation', code: result.reason, current: syncedProfile(result.current) }
-    default:
-      return result
-  }
+  return result.kind === 'ok' ? { kind: 'ok', document: syncedProfile(result.profile) } : result
 }
 
 export function agentProfileDocumentRequests(requests: AgentProfileSyncPorts['requests']): DocumentSyncRequests<AgentProfile, AgentProfileKey> {
   return {
     get: async () => profileResult(await requests.accountAgentProfileGet()),
-    patch: async (request) => profileResult(await requests.accountAgentProfilePatch(request)),
+    patch: async (version, change) => profileResult(await requests.accountAgentProfilePatch(version, change)),
     delete: async () => profileResult(await requests.accountAgentProfileDelete()),
   }
 }
@@ -99,8 +90,6 @@ export interface AgentProfileHomeHostPorts {
   storage: DocumentSyncStorage
 }
 
-const pendingProfileSchema = agentProfileEntriesWriteSchema.transform((change) => ({ set: change.set, reset: change.reset as AgentProfileKey[] })) as z.ZodType<AgentProfileChange>
-
 export function agentProfileHomeHost(ports: AgentProfileHomeHostPorts): HomeHostDocument<AgentProfile, AgentProfileKey> {
   return new HomeHostDocument<AgentProfile, AgentProfileKey>({
     homeHostId: () => ports.homeHostId(),
@@ -115,6 +104,6 @@ export function agentProfileHomeHost(ports: AgentProfileHomeHostPorts): HomeHost
     adopt: (entries) => ports.adopt(entries),
     storage: ports.storage,
     storageKey: (hostId) => `solus.agent-profile.pending.v1:${hostId}`,
-    pendingSchema: pendingProfileSchema,
+    pendingSchema: agentProfileEntriesWriteSchema,
   }, () => ({}))
 }

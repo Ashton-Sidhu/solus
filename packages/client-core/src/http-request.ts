@@ -1,10 +1,9 @@
-
 const DEFAULT_TIMEOUT_MS = 15_000
 
 export type HttpResult =
   | { kind: 'response'; response: Response }
   | { kind: 'signed-out' }
-  | { kind: 'unreachable' }
+  | { kind: 'unreachable'; error: Error }
 
 export type HttpTokenSource = (options: { refused?: string }) => Promise<string | null>
 
@@ -12,7 +11,9 @@ export interface HttpClientOptions {
   baseUrl: string
   token?: HttpTokenSource
   timeoutMs?: number
-  fetch?: typeof fetch
+  headers?: () => HeadersInit
+  redirect?: RequestRedirect
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>
 }
 
 export interface HttpRequest {
@@ -20,58 +21,51 @@ export interface HttpRequest {
   body?: unknown
   headers?: HeadersInit
   signal?: AbortSignal
+  timeoutMs?: number
 }
 
 export interface HttpClient {
   request(path: string, init?: HttpRequest): Promise<HttpResult>
 }
 
-export function sentOf(result: HttpResult): Response | null | 'signed-out' {
-  if (result.kind === 'response') return result.response
-  return result.kind === 'signed-out' ? 'signed-out' : null
-}
-
 export function httpClient(options: HttpClientOptions): HttpClient {
   const fetchImpl = options.fetch ?? fetch
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
-  const send = async (url: string, init: HttpRequest, token: string | null): Promise<Response | null> => {
-    const headers = new Headers(init.headers)
+  const send = async (url: string, init: HttpRequest, token: string | null): Promise<HttpResult> => {
+    const headers = new Headers(options.headers?.())
+    new Headers(init.headers).forEach((value, name) => headers.set(name, value))
     if (!headers.has('accept')) headers.set('accept', 'application/json')
     if (token) headers.set('authorization', `Bearer ${token}`)
     if (init.body !== undefined) headers.set('content-type', 'application/json')
-    const timeout = AbortSignal.timeout(timeoutMs)
+    const timeout = AbortSignal.timeout(init.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    const request: RequestInit = {
+      method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    }
+    if (options.redirect) request.redirect = options.redirect
     try {
-      return await fetchImpl(url, {
-        method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
-        headers,
-        body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        credentials: 'omit',
-        cache: 'no-store',
-        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
-      })
-    } catch {
-      return null
+      return { kind: 'response', response: await fetchImpl(url, request) }
+    } catch (error) {
+      return { kind: 'unreachable', error: error instanceof Error ? error : new Error(String(error)) }
     }
   }
 
   return {
     async request(path, init = {}) {
       const url = `${options.baseUrl.replace(/\/+$/, '')}${path}`
-      if (!options.token) {
-        const response = await send(url, init, null)
-        return response ? { kind: 'response', response } : { kind: 'unreachable' }
-      }
+      if (!options.token) return send(url, init, null)
       const token = await options.token({})
       if (!token) return { kind: 'signed-out' }
       const first = await send(url, init, token)
-      if (!first) return { kind: 'unreachable' }
-      if (first.status !== 401) return { kind: 'response', response: first }
+      if (first.kind !== 'response' || first.response.status !== 401) return first
       const fresh = await options.token({ refused: token })
-      if (!fresh || fresh === token) return { kind: 'response', response: first }
-      await first.body?.cancel().catch(() => undefined)
-      const second = await send(url, init, fresh)
-      return second ? { kind: 'response', response: second } : { kind: 'unreachable' }
+      if (!fresh || fresh === token) return first
+      await first.response.body?.cancel().catch(() => undefined)
+      return send(url, init, fresh)
     },
   }
 }

@@ -13,6 +13,7 @@ import { workspaceToolAuthority } from '../../../admission/workspace-tool-author
 import { linkedPullRequestRepository, readLinkedMetadata, threadPullRequestPage } from './thread-pull-requests'
 import { assertPathInScope } from '../../../data/sessions/guest-path-scope'
 import { completeTasksForMergedPullRequest } from '../../../data/tasks/done-on-merge'
+import { sessionPullRequest } from '@solus/contracts/solus-api/records'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { runAsync } from '../../../git/exec'
 import { parsePatch } from '../../../git/interdiff'
@@ -108,8 +109,8 @@ async function toolSession(admission: AdmittedToolSession, input: { repository?:
   if (!input.repository || input.number === undefined || matchesRepository(session, input.repository)) return session
   if (!admission.sessionId) throw new Error(SESSION_REQUIRED)
   const { operations, context } = await workspaceToolContext(admission.sessionId)
-  const { items } = await operations.listSessionPullRequests(context, admission.sessionId)
-  const repo = linkedPullRequestRepository(items, session.repo, input.repository, input.number)
+  const { pullRequests } = await operations.getSession(context, admission.sessionId)
+  const repo = linkedPullRequestRepository(pullRequests.map(sessionPullRequest), session.repo, input.repository, input.number)
   const provider = repo && providerForRepo(repo)
   if (!repo || !provider) throw new Error('This pull request does not belong to the selected project. Use a session in that repository or link the PR to this session.')
   const other = { repo, provider }
@@ -293,7 +294,7 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
       })
       if (permission) throw new Error(permission.detail)
       const { operations, context } = await workspaceToolContext(callerSessionId ?? sessionId)
-      const links = (await operations.listSessionPullRequests(context, sessionId)).items
+      const links = (await operations.getSession(context, sessionId)).pullRequests.map(sessionPullRequest)
       const checkout = links.length && admitted ? await toolCodeHost(admitted.cwd) : null
       const metadata = await readLinkedMetadata(links, checkout?.scoped)
       return { ok: true, text: JSON.stringify(threadPullRequestPage(links, metadata, input)), format: 'json' }

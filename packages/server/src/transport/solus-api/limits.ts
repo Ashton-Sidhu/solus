@@ -11,10 +11,10 @@ export class WorkspaceRequestBudgets {
   private total = 0
 
   enter(actor: string): () => void {
-    if (this.total >= MAX_ACTIVE) throw new SolusApiError(503, 'CAPABILITY_UNAVAILABLE', 'The service is busy. Try again shortly.', 1)
+    if (this.total >= MAX_ACTIVE) throw new SolusApiError(503, 'unavailable', 'The service is busy. Try again shortly.', 1)
     const running = this.active.get(actor) ?? 0
     if (running >= MAX_ACTIVE_PER_ACTOR || !this.minute.allow(actor)) {
-      throw new SolusApiError(429, 'RATE_LIMITED', 'The request budget is exhausted. Try again shortly.', 1)
+      throw new SolusApiError(429, 'rate_limited', 'The request budget is exhausted. Try again shortly.', 1)
     }
     this.total++
     this.active.set(actor, running + 1)

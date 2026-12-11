@@ -2,13 +2,11 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, open, rename, stat, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { Readable } from 'node:stream'
 import { z } from 'zod'
-import { SESSION_CODE_CHECKSUM_HEADER } from '@solus/contracts/session-repositories'
+import { SESSION_CODE_CHECKSUM_HEADER, SESSION_CODE_OBJECT_PATH, sessionCodeObjectKeySchema, sessionCodeObjectParamsSchema, type SessionCodeObjectRefusal } from '@solus/contracts/session-repositories'
+import { webStreamOf } from '../../files/web-stream'
 import { readSignedToken, signToken } from '../../admission/signed-token'
-import { encodeObjectKey, isSessionCodeKey, OBJECT_URL_TTL_SECONDS, type ObjectStore } from './object-store'
-
-export const LOCAL_OBJECT_PATH = '/runner/session-code'
+import { encodeObjectKey, OBJECT_URL_TTL_SECONDS, type ObjectStore } from './object-store'
 
 const tokenSchema = z.strictObject({
   purpose: z.literal('session-code'),
@@ -20,7 +18,7 @@ const tokenSchema = z.strictObject({
 })
 type ObjectToken = z.infer<typeof tokenSchema>
 
-const refused = (status: 400 | 403 | 404, code: string) => Response.json({ code }, { status })
+const refused = (status: 400 | 403 | 404, code: SessionCodeObjectRefusal['code']) => Response.json({ code } satisfies SessionCodeObjectRefusal, { status })
 
 export class LocalObjectStore implements ObjectStore {
   readonly storageScope: string
@@ -29,14 +27,15 @@ export class LocalObjectStore implements ObjectStore {
   }
 
   async signedUrl(key: string, access: 'read' | 'write', facts: { bytes: number; sha256: string }): Promise<string> {
-    if (!isSessionCodeKey(key)) throw new Error('Invalid session code key.')
+    if (!sessionCodeObjectKeySchema.safeParse(key).success) throw new Error('Invalid session code key.')
     const token: ObjectToken = { purpose: 'session-code', key, access, bytes: facts.bytes, sha256: facts.sha256, expiresAt: this.now() + OBJECT_URL_TTL_SECONDS * 1000 }
-    return `${LOCAL_OBJECT_PATH}/${encodeObjectKey(key)}?${new URLSearchParams({ token: signToken(token, this.secret) })}`
+    return `${SESSION_CODE_OBJECT_PATH}/${encodeObjectKey(key)}?${new URLSearchParams({ token: signToken(token, this.secret) })}`
   }
 
   private admit(key: string, token: string, access: 'read' | 'write'): ObjectToken | null {
+    if (!sessionCodeObjectParamsSchema.safeParse({ key, token }).success) return null
     const payload = readSignedToken(token, this.secret, tokenSchema)
-    if (!payload || payload.key !== key || payload.access !== access || payload.expiresAt <= this.now() || !isSessionCodeKey(key)) return null
+    if (!payload || payload.key !== key || payload.access !== access || payload.expiresAt <= this.now()) return null
     return payload
   }
 
@@ -86,7 +85,7 @@ export class LocalObjectStore implements ObjectStore {
     const path = this.path(key)
     const file = await stat(path).catch(() => null)
     if (!file?.isFile()) return refused(404, 'not_found')
-    return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
+    return new Response(webStreamOf(createReadStream(path)), {
       headers: { 'content-type': 'application/octet-stream', 'content-length': String(file.size) },
     })
   }

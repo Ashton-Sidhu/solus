@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { cloudEndedDelegation, cloudModeScenario } from '../../src/cloud-mode'
-import { accountApi, accountMcpServer, localRpc, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
-import { hostClient } from '../../src/cloud-sign-in'
+import { accountMcpServer, localRpc, ownedRegisteredHost, pullAndRead, statusOf } from '../../src/cloud-fixtures'
+import { accountCloud, hostClient } from '../../src/cloud-sign-in'
 
 
 const tokenErrorSchema = z.object({ error: z.string() })
@@ -33,7 +33,7 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
     const refusal = tokenErrorSchema.safeParse(await refreshed.json().catch(() => null))
     ctx.check(`a refresh for ${resource} is refused (invalid_grant)`, refreshed.status === 400 && refusal.data?.error === 'invalid_grant', `${refreshed.status} ${refusal.data?.error}`)
   }
-  const pull = await localRpc(host, persona, 'agentProfilePull').then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
+  const pull = await localRpc(host, persona, 'agentProfilePull').then(() => 'ok', (cause: unknown) => cause instanceof Error ? cause.message : String(cause))
   ctx.check('an account read with the delegation is refused at once (the grant is checked live)', pull.includes('401'), pull)
 
   ctx.step('the host\'s next delegation refresh is refused, and it forgets the delegation')
@@ -45,7 +45,7 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
   ctx.check('the refresh is refused as GRANT_REVOKED, or the delegation list leaves her out', refused !== undefined, JSON.stringify(refused))
   ctx.check('the host forgets her delegation', revoked?.left === true, JSON.stringify(revoked))
   ctx.check('within one access-token life of the sign-out', Date.now() - signedOutAt <= tokenLifeMs, `${Math.round((Date.now() - signedOutAt) / 1000)} s of ${ctx.stack.accessTokenTtlSeconds} s`)
-  const noToken = await localRpc(host, persona, 'agentProfilePull').then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
+  const noToken = await localRpc(host, persona, 'agentProfilePull').then(() => 'ok', (cause: unknown) => cause instanceof Error ? cause.message : String(cause))
   ctx.check('the host now has no way to read her account', noToken.includes('Sign in again'), noToken)
 
   ctx.step('no credential from the ended grant survives on the host')
@@ -59,8 +59,8 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
   ctx.check('the restarted host made no delegation for her', !restarted.log().some((entry) => entry.msg === 'delegation_held'))
 
   ctx.step('the mobile grant goes on')
-  const directory = await accountApi(ctx.stack, mobile, '/v1/hosts')
-  ctx.check('mobile reads the directory', directory.status === 200, String(directory.status))
+  const directory = statusOf(await accountCloud(ctx.stack, mobile).getHostDirectory())
+  ctx.check('mobile reads the directory', directory === 200, String(directory))
   const viaMobile = hostClient(restarted, mobile, hostId, { asOwner: true })
   ctx.defer('the mobile socket closes', async () => viaMobile.close())
   const dialed = await viaMobile.connect()

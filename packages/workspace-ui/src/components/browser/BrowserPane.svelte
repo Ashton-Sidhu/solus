@@ -43,6 +43,7 @@
   import BrowserStage from "./BrowserStage.svelte";
   import { fillSize, type StageSize } from "./lib/stage-math";
   import BrowserToolbar from "./BrowserToolbar.svelte";
+  import BrowserWatchBar from "./BrowserWatchBar.svelte";
   import BrowserTargetPicker from "./BrowserTargetPicker.svelte";
   import { checkoutGit } from "../../contexts/workspace/run-location";
 
@@ -61,6 +62,7 @@
       : null,
   );
   const entry = $derived(activeKey ? browserStore.pages.get(activeKey) : null);
+  const watchNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
   const statedViewport = $derived(
     browserStore.requestedViewport(activeKey) ?? entry?.page.viewport,
   );
@@ -371,7 +373,7 @@
   });
 
   $effect(() => {
-    if (entry?.page.annotationTool) annotating = true;
+    if (entry?.page.annotationTool && !watchNotice) annotating = true;
   });
 
   function leaveAnnotationMode(key: string): Promise<void> {
@@ -607,6 +609,9 @@
   {/if}
 
   {#if entry && activeKey && !isOpeningTarget}
+    {#if watchNotice}
+    <BrowserWatchBar page={entry.page} notice={watchNotice} />
+    {:else}
     <BrowserToolbar
       pageKey={activeKey}
       page={entry.page}
@@ -659,6 +664,7 @@
         />
       {/snippet}
     </BrowserToolbar>
+    {/if}
     <BrowserStage
       pageKey={activeKey}
       serverId={entry.serverId}
@@ -666,6 +672,7 @@
       statedViewport={statedViewport ?? entry.page.viewport}
       active={surfaceVisible}
       maximized={actions.maximized}
+      watchOnly={watchNotice !== null}
       {captureCount}
       onViewport={setViewport}
       onScale={(value) => (stageScale = value)}

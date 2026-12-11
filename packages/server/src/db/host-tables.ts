@@ -129,6 +129,8 @@ export const asyncQuestions = defineTable('async_questions', {
 
 export const outboxOps = defineTable('outbox_ops', {
   id: text({ primaryKey: true }),
+  organization_id: text({ notNull: true }),
+  created_by: text({ notNull: true }),
   domain: text({ notNull: true }),
   resource_id: text({ notNull: true }),
   name: text({ notNull: true }),
@@ -139,7 +141,7 @@ export const outboxOps = defineTable('outbox_ops', {
   error: text(),
 }, {
   indexes: [
-    { name: 'outbox_ops_by_resource', columns: ['domain', 'resource_id', 'id'] },
+    { name: 'outbox_ops_by_creator', columns: ['created_by', 'domain', 'resource_id', 'id'] },
   ],
 })
 

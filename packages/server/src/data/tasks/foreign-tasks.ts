@@ -1,4 +1,4 @@
-import { pendingOutboxOpsFor, pendingOutboxOpsForDomain } from '../../sync/outbox/outbox-store'
+import { pendingOutboxOps, type OutboxOwner } from '../../sync/outbox/outbox-store'
 import type {
   OutboxOp,
   TaskCommentOpPayload,
@@ -45,16 +45,12 @@ const issueIdPayloadSchema = z.object({ issueId: z.string() })
 
 const snapshotsBySession = new Map<string, IssueSnapshot>()
 
-export function setForeignTaskSnapshot(sessionId: string, snapshot: IssueSnapshot | null): void {
-  if (!snapshot) {
-    snapshotsBySession.delete(sessionId)
-    return
-  }
+export async function setForeignTaskSnapshot(sessionId: string, snapshot: IssueSnapshot, owner: OutboxOwner): Promise<void> {
   const overlaid = structuredClone(snapshot)
-  for (const op of pendingOutboxOpsFor('tasks', snapshot.details.task.id)) {
-    applyOpToSnapshot(overlaid, op)
+  for (const op of await pendingOutboxOps(owner, 'tasks')) {
+    if (op.resourceId === snapshot.details.task.id) applyOpToSnapshot(overlaid, op)
   }
-  for (const op of pendingOutboxOpsForDomain('works')) {
+  for (const op of await pendingOutboxOps(owner, 'works')) {
     const payload = issueIdPayloadSchema.safeParse(op.payload)
     if (payload.success && payload.data.issueId === snapshot.details.task.id) applyWorkOpToSnapshot(overlaid, op)
   }
@@ -154,6 +150,7 @@ function applyOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
       body: payload.body,
       ...(payload.audience && { audience: payload.audience }),
       createdAt: op.recordedAt,
+      unsent: true,
     })
     return
   }

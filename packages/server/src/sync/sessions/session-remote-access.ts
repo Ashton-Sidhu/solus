@@ -1,6 +1,6 @@
 import {
   SESSION_CODE_URL_PATH, SESSION_REPOSITORY_HEAD_PATH, SESSION_REPOSITORY_TOKEN_PATH,
-  sessionCodeUrlResponseSchema, sessionRepositoryHeadResponseSchema, sessionRepositoryTokenResponseSchema,
+  sessionCodeUrlResponseSchema, sessionRepositoryHeadResponseSchema, sessionRepositoryRefusalSchema, sessionRepositoryTokenResponseSchema,
   type SessionCloudScope, type SessionCodeUrlRequest, type SessionRepositoryHeadRequest, type SessionRepositoryTokenRequest, type SessionRepositoryTokenResponse,
 } from '@solus/contracts/session-repositories'
 import type { HostRegistration } from '@solus/contracts/uplink'
@@ -19,6 +19,12 @@ export interface SessionRemoteAccess {
   remote(sessionId: string, identity: SessionCloudIdentity, access: 'read' | 'write'): Promise<SessionRemoteResult>
   report(request: SessionRepositoryHeadRequest, identity: SessionCloudIdentity): Promise<'accepted' | 'unavailable' | 'conflict'>
   codeUrl(request: { sessionId: string; sha256: string; bytes: number; access: 'read' | 'write' }, identity: SessionCloudIdentity): Promise<{ status: 'ready'; url: string } | { status: 'unavailable' }>
+}
+
+async function isCloudStorageMissing(response: Response): Promise<boolean> {
+  if (response.status !== 503) return response.status === 404
+  const refusal = sessionRepositoryRefusalSchema.safeParse(await response.json().catch(() => null))
+  return refusal.success && refusal.data.code === 'storage_unavailable'
 }
 
 export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
@@ -44,7 +50,7 @@ export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
     const registration = this.registration()
     if (!registration) return { status: 'unavailable' }
     const response = await this.request(identity, SESSION_REPOSITORY_TOKEN_PATH, { hostId: registration.hostId, sessionId, access, format: 2 })
-    if (response.status === 404 || response.status === 503) return { status: 'unavailable' }
+    if (await isCloudStorageMissing(response)) return { status: 'unavailable' }
     if (!response.ok) throw new Error(`Session repository token request failed (${response.status}).`)
     return { status: 'ready', remote: sessionRepositoryTokenResponseSchema.parse(await response.json()) }
   }
@@ -53,14 +59,14 @@ export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
     const registration = this.registration()
     if (!registration?.apiUrl) return { status: 'unavailable' }
     const response = await this.request(identity, SESSION_CODE_URL_PATH, { hostId: registration.hostId, ...request })
-    if (response.status === 404 || response.status === 503) return { status: 'unavailable' }
+    if (await isCloudStorageMissing(response)) return { status: 'unavailable' }
     if (!response.ok) throw new Error(`Session code URL request failed (${response.status}).`)
     return { status: 'ready', url: new URL(sessionCodeUrlResponseSchema.parse(await response.json()).url, registration.apiUrl).toString() }
   }
 
   async report(request: SessionRepositoryHeadRequest, identity: SessionCloudIdentity): Promise<'accepted' | 'unavailable' | 'conflict'> {
     const response = await this.request(identity, SESSION_REPOSITORY_HEAD_PATH, request)
-    if (response.status === 404 || response.status === 503) return 'unavailable'
+    if (await isCloudStorageMissing(response)) return 'unavailable'
     if (response.status === 409) return 'conflict'
     if (!response.ok) throw new Error(`Session repository head request failed (${response.status}).`)
     sessionRepositoryHeadResponseSchema.parse(await response.json())

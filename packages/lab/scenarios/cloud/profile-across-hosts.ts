@@ -2,38 +2,28 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, sep } from 'node:path'
-import { accountAgentProfileResponseSchema, agentProfileKeyOf, type AgentProfileFileEntry } from '@solus/contracts/agent-profile'
+import { valueOf } from '@solus/client-core/sdk/cloud-api'
+import { agentProfileKeyOf, type AgentProfileFileEntry } from '@solus/contracts/agent-profile'
 import { integrationToolName } from '@solus/contracts/integration-types'
-import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
 import type { LabClient } from '../../src/client'
 import { cloudModeScenario, type CloudHost, type CloudScenarioContext } from '../../src/cloud-mode'
-import { accountApi, accountMcpServer, ownedRegisteredHost, pullAndRead, type AccountMcp } from '../../src/cloud-fixtures'
-import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
+import { accountMcpServer, ownedRegisteredHost, pullAndRead, type AccountMcp } from '../../src/cloud-fixtures'
+import { accountCloud, hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import { recordedRuns } from '../../src/oracle'
+import { sessionContext } from '../../src/session-context'
 
-
-const PROFILE_PATH = '/v1/agent-profile'
-
-function promptContext(sessionId: string, cwd: string): IpcContext {
-  const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: cwd, projectPath: cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null }
-  const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
-  const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  return { session, settings, statusBar } as IpcContext
-}
 
 async function profileFile(ctx: CloudScenarioContext, alice: SignedIn): Promise<{ skill: string; content: string }> {
   const skill = `lab-skill-${randomBytes(3).toString('hex')}`
   const content = `# ${skill}\n\nA skill from alice's account, applied on each of her hosts.\n`
   const entry: AgentProfileFileEntry = { kind: 'file', provider: 'claude-code', path: `skills/${skill}/SKILL.md`, contentBase64: Buffer.from(content).toString('base64'), hash: createHash('sha256').update(content).digest('hex') }
   const key = agentProfileKeyOf(entry)
-  const readProfile = async () => accountAgentProfileResponseSchema.parse(await (await accountApi(ctx.stack, alice, PROFILE_PATH)).json())
-  const profile = await readProfile()
-  const added = await accountApi(ctx.stack, alice, PROFILE_PATH, { method: 'PATCH', body: { generation: profile.generation, expectedRevision: profile.revision, set: { [key]: entry }, reset: [] } })
-  if (!added.ok) throw new Error(`Adding the file to the profile answered ${added.status}: ${await added.text()}`)
+  const cloud = accountCloud(ctx.stack, alice)
+  const profile = valueOf(await cloud.getAgentProfile())
+  valueOf(await cloud.updateAgentProfile({ version: profile.version, body: { set: { [key]: entry }, reset: [] } }))
   ctx.defer('the file leaves alice\'s profile', async () => {
-    const current = await readProfile()
-    const removed = await accountApi(ctx.stack, alice, PROFILE_PATH, { method: 'PATCH', body: { generation: current.generation, expectedRevision: current.revision, set: {}, reset: [key] } })
-    if (!removed.ok) throw new Error(`Removing the file from the profile answered ${removed.status}`)
+    const current = valueOf(await cloud.getAgentProfile())
+    valueOf(await cloud.updateAgentProfile({ version: current.version, body: { set: {}, reset: [key] } }))
   })
   return { skill, content }
 }
@@ -55,7 +45,7 @@ async function promptNewSession(client: LabClient, host: CloudHost, text: string
   const cwd = join(host.dataDir, 'project')
   mkdirSync(cwd, { recursive: true })
   await client.rpc('watchSession', { sessionId })
-  return client.rpc('prompt', promptContext(sessionId, cwd), { prompt: text, clientPromptId: `${sessionId}-1` }).then(() => 'ok', (error: unknown) => error instanceof Error ? error.message : String(error))
+  return client.rpc('prompt', sessionContext(cwd, { sessionId }), { prompt: text, clientPromptId: `${sessionId}-1` }).then(() => 'ok', (cause: unknown) => cause instanceof Error ? cause.message : String(cause))
 }
 
 export default cloudModeScenario('profile across hosts: one profile on two hosts, and a remote run gets its person\'s MCP tools', async (ctx) => {

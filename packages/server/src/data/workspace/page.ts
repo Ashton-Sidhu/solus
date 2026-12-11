@@ -14,13 +14,23 @@ export interface RecordPage<T> { items: T[]; nextCursor: string | null }
 
 export function readCursor(cursor: string | undefined): PageCursor | undefined {
   if (cursor === undefined) return undefined
-  const parsed = cursorSchema.safeParse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8').trim() || 'null'))
-  if (!parsed.success) throw new SolusApiError(400, 'INVALID_CURSOR', 'Invalid cursor.')
-  return parsed.data
+  try {
+    return cursorSchema.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')))
+  } catch {
+    throw new SolusApiError(400, 'invalid_cursor', 'The cursor is not valid. Start again from the first page.')
+  }
 }
 
 export function writeCursor(position: PageCursor): string {
   return Buffer.from(JSON.stringify(position)).toString('base64url')
+}
+
+export function readOffset(cursor: string | undefined): number {
+  return readCursor(cursor)?.offset ?? 0
+}
+
+export function offsetPageOf<T>(items: T[], offset: number, count: number, hasMore: boolean): RecordPage<T> {
+  return { items, nextCursor: hasMore ? writeCursor({ time: 0, id: '', offset: offset + count }) : null }
 }
 
 export function seekClause(time: SQL, id: SQL, after: PageCursor | undefined): SQL {

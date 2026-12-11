@@ -50,7 +50,7 @@ export function deliverRecording(workspace: WorkspaceContext, serverId: string, 
 
 export function browserRecordingCommands(workspace: WorkspaceContext): Command[] {
   const entry = browserStore.activeEntry
-  if (!entry) return []
+  if (!entry || browserStore.watchNotice(entry)) return []
   const hint = comboHint('browser-pane.toggle-recording')
   if (entry.page.recording) {
     return [{

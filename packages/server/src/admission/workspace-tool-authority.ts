@@ -10,6 +10,12 @@ const authority = new AsyncLocalStorage<Principal>()
 export function withWorkspaceToolAuthority<T>(principal: Principal, run: () => T): T { return authority.run(principal, run) }
 export function workspaceToolAuthority(): Principal | undefined { return authority.getStore() }
 
+export function requireToolPrincipal(): Principal {
+  const principal = workspaceToolAuthority()
+  if (!principal) throw new Error('This tool needs the person that its turn works for.')
+  return principal
+}
+
 export function toolCallActor(): Actor | undefined {
   const principal = workspaceToolAuthority()
   return principal && principal.kind !== 'system' ? actorFor(principal) : undefined
@@ -38,14 +44,12 @@ const COMMAND_ARGS = {
 export type ToolCommand = keyof typeof COMMAND_ARGS
 
 export async function assertToolMay(command: ToolCommand, sessionId = ''): Promise<void> {
-  const principal = workspaceToolAuthority()
-  if (!principal) return
-  await assertRpcAccess(command, principal, COMMAND_ARGS[command](sessionId), resourceAccess ?? undefined)
+  await assertRpcAccess(command, requireToolPrincipal(), COMMAND_ARGS[command](sessionId), resourceAccess ?? undefined)
 }
 
 export async function toolMayRead(resource: ShareResource): Promise<boolean> {
   const principal = workspaceToolAuthority()
-  if (!principal || !roleOfResource) return true
+  if (!principal || !roleOfResource) return false
   return (await roleOfResource(principal, resource)) !== 'none'
 }
 

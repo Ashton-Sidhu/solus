@@ -46,6 +46,10 @@ export function uploadFolderName(bucketId: string): string {
   return `${label}-${digest}`
 }
 
+export function sessionIdOfUploadFolder(folder: string): string {
+  return folder.replace(/-[0-9a-f]{12}$/, '')
+}
+
 export async function removeAttachmentFolder(bucketId: string, attachmentsDir = attachmentsRoot()): Promise<void> {
   await rm(join(attachmentsDir, uploadFolderName(bucketId)), { recursive: true, force: true })
 }

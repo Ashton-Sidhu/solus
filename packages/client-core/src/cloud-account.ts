@@ -1,21 +1,9 @@
-import {
-  accountResponseSchema,
-  createManagedHostResponseSchema,
-  uplinkErrorBodySchema,
-  type AccountResponse,
-  type CreateManagedHostRequest,
-  type ManagedHostSpecRequest,
-} from '@solus/contracts/uplink'
+import type { AccountResponse, CreateManagedHostRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { AccountSettingsResponse } from '@solus/contracts/settings'
-import {
-  VAULT_CONNECT_PATH,
-  vaultConnectResultSchema,
-  type VaultConnectResult,
-  type VaultOAuthProvider,
-} from '@solus/contracts/vault'
+import type { VaultConnectResult, VaultOAuthProvider } from '@solus/contracts/vault'
 import type { WebTokenSession } from './web-token-session'
-import { httpClient, type HttpRequest } from './http-request'
+import { webCloudApi, type SolusCloudApi } from './sdk/cloud-api'
 
 
 export type CloudAccountSession = Pick<WebTokenSession, 'accessToken' | 'signOut' | 'state' | 'onChange'>
@@ -36,48 +24,33 @@ export interface CloudAccount {
   readonly consoleUrl: string
 }
 
-export function createManagedHostBody(
+export async function createManagedHost(
+  cloud: SolusCloudApi,
   organizationId: string,
-  options: { label?: string; spec?: ManagedHostSpecRequest } = {},
-): CreateManagedHostRequest {
-  const { label, spec } = options
+  { label, spec }: { label?: string; spec?: ManagedHostSpecRequest } = {},
+): Promise<CreateManagedHostOutcome> {
   const body: CreateManagedHostRequest = { organizationId }
   if (label) body.label = label
   if (spec && Object.keys(spec).length > 0) body.spec = spec
-  return body
-}
-
-export async function createManagedHostOutcome(response: Response | null): Promise<CreateManagedHostOutcome> {
-  if (!response) return { ok: false, code: null, message: null }
-  const answer = await response.json().catch(() => null)
-  if (!response.ok) {
-    const refusal = uplinkErrorBodySchema.safeParse(answer)
-    return refusal.success
-      ? { ok: false, code: refusal.data.error, message: refusal.data.message ?? null }
-      : { ok: false, code: `http_${response.status}`, message: null }
+  const result = await cloud.createManagedHost({ body })
+  switch (result.kind) {
+    case 'ok': return { ok: true, hostId: result.value.hostId }
+    case 'problem': return { ok: false, code: result.code, message: result.detail }
+    case 'invalid-response': return { ok: false, code: 'invalid_response', message: null }
+    default: return { ok: false, code: null, message: null }
   }
-  const parsed = createManagedHostResponseSchema.safeParse(answer)
-  return parsed.success
-    ? { ok: true, hostId: parsed.data.hostId }
-    : { ok: false, code: 'invalid_response', message: null }
 }
 
-export function webCloudAccount(origin: string, session: CloudAccountSession, fetchImpl: typeof fetch = fetch, shellSettingsJson?: string): CloudAccount {
+export function webCloudAccount(origin: string, session: CloudAccountSession, fetchImpl?: typeof fetch, shellSettingsJson?: string): CloudAccount {
   let unreadShellSettings = shellSettingsJson
-  const cloud = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), fetch: fetchImpl })
-  const call = async (path: string, init?: HttpRequest, client = cloud): Promise<Response | null> => {
-    const result = await client.request(path, init)
-    return result.kind === 'response' ? result.response : null
-  }
+  const cloud = webCloudApi(origin, session, { fetch: fetchImpl })
   return {
     session,
     connectionsUrl: `${origin}/connections`,
     consoleUrl: origin,
     async readAccount() {
-      const response = await call('/v1/account')
-      if (!response?.ok) return null
-      const parsed = accountResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data : null
+      const result = await cloud.getAccount()
+      return result.kind === 'ok' ? result.value : null
     },
     async takeShellSettings() {
       const json = unreadShellSettings
@@ -87,22 +60,16 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
       return accountSettingsResponseSchema.parse(JSON.parse(json))
     },
     async startConnection(provider) {
-      const response = await call(VAULT_CONNECT_PATH, { method: 'POST', body: { ref: { kind: 'provider', provider } } })
-      if (!response?.ok) return null
-      const parsed = vaultConnectResultSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data : null
+      const result = await cloud.startVaultSignIn({ body: { ref: { kind: 'provider', provider } } })
+      return result.kind === 'ok' ? result.value : null
     },
     signOut: () => session.signOut(),
-    async completeOnboarding() {
-      const response = await call('/v1/account/onboarding', { method: 'POST' })
-      return !!response?.ok
-    },
-    async createManagedHost(organizationId, options = {}) {
-      return createManagedHostOutcome(await call('/v1/hosts', { method: 'POST', body: createManagedHostBody(organizationId, options) }))
-    },
+    completeOnboarding: async () => (await cloud.completeOnboarding()).kind === 'ok',
+    createManagedHost: (organizationId, options) => createManagedHost(cloud, organizationId, options),
     async renameOrganization(organizationId, name) {
-      const response = await call(`/v1/orgs/${encodeURIComponent(organizationId)}/settings`, { method: 'PATCH', body: { name } })
-      return !!response?.ok
+      const organization = await cloud.getOrganization({ path: { organizationId } })
+      if (organization.kind !== 'ok') return false
+      return (await cloud.updateOrganization({ path: { organizationId }, version: organization.value.version, body: { name } })).kind === 'ok'
     },
   }
 }

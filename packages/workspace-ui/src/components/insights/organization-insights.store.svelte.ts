@@ -2,22 +2,27 @@ import { SvelteMap } from 'svelte/reactivity'
 import { cloudAccount } from '@solus/client-core/cloud-account'
 import { localApi } from '@solus/client-core/local-api'
 import {
-  webOrganizationInsightsRequests,
+  organizationInsightsRequests,
   type OrganizationInsightsRequests,
   type OrganizationInsightsResult,
 } from '@solus/client-core/organization-insights-requests'
+import { webCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { uplinkAccountSource } from '@solus/client-core/uplink-account'
+import { insightIdentity } from '@solus/contracts/insight-identity'
+import type { MetricsTurnTrace } from '@solus/contracts/observability-types'
 import type {
   OrganizationInsightsFilter,
   OrganizationInsightsPage,
+  OrganizationInsightsPageRequest,
   OrganizationInsightsSummary,
-  OrganizationInsightsTrace,
 } from '@solus/contracts/organization-insights'
 import type { AccountResponse } from '@solus/contracts/uplink'
 import {
   insightsOrganizations,
+  organizationListingSummary,
+  organizationTurnRow,
+  organizationTurnTrace,
   ORGANIZATION_DEFAULT_RANGE,
-  ORGANIZATION_SORT_FIELDS,
   type InsightsOrganization,
 } from './lib/organization-insights'
 import { resolveRange, type ResolvedRange, type TimeRange } from './lib/time-range'
@@ -29,7 +34,7 @@ export type OrganizationInsightsStatus = 'idle' | 'loading' | 'ready' | 'signed-
 
 export type TurnTraceRead =
   | { status: 'loading' }
-  | { status: 'ready'; value: OrganizationInsightsTrace }
+  | { status: 'ready'; value: MetricsTurnTrace }
   | { status: 'failed'; message: string }
 
 export interface OrganizationTurn {
@@ -50,7 +55,7 @@ const DEFAULT_PORTS: OrganizationInsightsPorts = {
   requests: () => {
     if (localApi.organizationInsightsSummary !== undefined) return localApi
     const account = cloudAccount()
-    return account ? webOrganizationInsightsRequests(account.consoleUrl, account.session) : null
+    return account ? organizationInsightsRequests(webCloudApi(account.consoleUrl, account.session)) : null
   },
   readAccount: () => uplinkAccountSource()?.readAccount() ?? null,
   now: () => Date.now(),
@@ -79,10 +84,12 @@ export class OrganizationInsightsStore {
   status = $state<OrganizationInsightsStatus>('idle')
   errorMessage = $state<string | null>(null)
   summary = $state.raw<OrganizationInsightsSummary | null>(null)
-  page = $state.raw<OrganizationInsightsPage | null>(null)
+  readonly listingSummary = $derived(this.summary && organizationListingSummary(this.summary))
+  rows = $state.raw<TurnRow[]>([])
   pageLoading = $state(false)
   readonly traces = new SvelteMap<string, TurnTraceRead>()
 
+  private pageCursors: (string | undefined)[] = [undefined]
   private appliedSearch = ''
   private generation = 0
   private pageGeneration = 0
@@ -121,7 +128,7 @@ export class OrganizationInsightsStore {
   setRange(range: TimeRange): Promise<void> {
     this.range = range
     this.selection = null
-    this.pageIndex = 0
+    this.returnToFirstPage()
     return this.refresh()
   }
 
@@ -143,11 +150,13 @@ export class OrganizationInsightsStore {
 
   setSort(sort: TurnSort): Promise<void> {
     this.sort = sort
+    this.returnToFirstPage()
     return this.setPage(0)
   }
 
   setPageSize(pageSize: number): Promise<void> {
     this.pageSize = pageSize
+    this.returnToFirstPage()
     return this.setPage(0)
   }
 
@@ -162,7 +171,7 @@ export class OrganizationInsightsStore {
   }
 
   async setPage(pageIndex: number): Promise<void> {
-    if (!this.organizationId || pageIndex < 0) return
+    if (!this.organizationId || pageIndex < 0 || pageIndex >= this.pageCursors.length) return
     this.pageIndex = pageIndex
     const organizationId = this.organizationId
     const requests = this.ports.requests()
@@ -172,7 +181,7 @@ export class OrganizationInsightsStore {
     const result = await requests.organizationInsightsTurns(organizationId, this.pageRequest())
     if (read !== this.pageGeneration || organizationId !== this.organizationId) return
     this.pageLoading = false
-    if (result.kind === 'ok') this.page = result.value
+    if (result.kind === 'ok') this.showPage(result.value)
     else this.fail(result)
   }
 
@@ -190,19 +199,19 @@ export class OrganizationInsightsStore {
       return
     }
     this.traces.set(key, { status: 'loading' })
-    const result = await requests.organizationInsightsTrace(organizationId, { hostId, traceId })
+    const result = await requests.organizationInsightsTurn(organizationId, insightIdentity(hostId, traceId))
     if (organizationId !== this.organizationId) return
     this.traces.set(
       key,
       result.kind === 'ok'
-        ? { status: 'ready', value: result.value }
+        ? { status: 'ready', value: organizationTurnTrace(result.value) }
         : { status: 'failed', message: result.kind === 'forbidden' ? TURN_NOT_VISIBLE : failureMessage(result) },
     )
   }
 
   filter(): OrganizationInsightsFilter {
     const listed = this.selection ?? this.window
-    const filter: OrganizationInsightsFilter = { from: listed.from, to: listed.to }
+    const filter: OrganizationInsightsFilter = { since: new Date(listed.from).toISOString(), until: new Date(listed.to).toISOString() }
     if (this.statusFilter) filter.status = this.statusFilter
     if (this.appliedSearch) filter.search = this.appliedSearch
     if (this.hostId) filter.hostId = this.hostId
@@ -210,19 +219,30 @@ export class OrganizationInsightsStore {
     return filter
   }
 
-  private pageRequest() {
+  private pageRequest(): OrganizationInsightsPageRequest {
     return {
       ...this.filter(),
-      pageIndex: this.pageIndex,
-      pageSize: this.pageSize,
-      sortField: ORGANIZATION_SORT_FIELDS[this.sort.key],
-      sortDir: this.sort.dir,
+      cursor: this.pageCursors[this.pageIndex],
+      limit: this.pageSize,
+      sort: this.sort.key,
+      direction: this.sort.dir,
     }
+  }
+
+  private showPage(page: OrganizationInsightsPage): void {
+    this.rows = page.items.map(organizationTurnRow)
+    this.pageCursors.length = this.pageIndex + 1
+    if (page.nextCursor) this.pageCursors.push(page.nextCursor)
+  }
+
+  private returnToFirstPage(): void {
+    this.pageIndex = 0
+    this.pageCursors = [undefined]
   }
 
   private narrow(change: () => void): Promise<void> {
     change()
-    this.pageIndex = 0
+    this.returnToFirstPage()
     return this.readAll()
   }
 
@@ -244,7 +264,7 @@ export class OrganizationInsightsStore {
     if (summary.kind !== 'ok') return this.fail(summary)
     if (page.kind !== 'ok') return this.fail(page)
     this.summary = summary.value
-    if (pageRead === this.pageGeneration) this.page = page.value
+    if (pageRead === this.pageGeneration) this.showPage(page.value)
     this.status = 'ready'
     this.errorMessage = null
   }
@@ -255,7 +275,7 @@ export class OrganizationInsightsStore {
     this.errorMessage = failureMessage(result)
     if (result.kind === 'signed-out' || result.kind === 'forbidden') {
       this.summary = null
-      this.page = null
+      this.rows = []
     }
   }
 
@@ -270,9 +290,9 @@ export class OrganizationInsightsStore {
     this.hostId = null
     this.userId = null
     this.sort = { key: 'startedAt', dir: 'desc' }
-    this.pageIndex = 0
+    this.returnToFirstPage()
     this.summary = null
-    this.page = null
+    this.rows = []
     this.status = 'idle'
     this.errorMessage = null
     this.traces.clear()

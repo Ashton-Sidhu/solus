@@ -26,6 +26,8 @@ import { createLogger } from '../logger'
 import { dataDir, resolveHomePath } from '../platform/paths'
 import { writeAssetUpload } from '../data/assets/assets'
 import { agentReadablePath } from '../data/assets/attachment-store'
+import { actorFor } from '../admission/actor'
+import { requireToolPrincipal, workspaceToolAuthority } from '../admission/workspace-tool-authority'
 import { attachEvidence, stopAndFileRecording } from './browser-evidence'
 import { browserRecorder } from './browser-recorder'
 import { browserProfiles, profileForOpen } from './browser-profiles'
@@ -59,6 +61,7 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
   ) => Promise<AgentToolResult>
 }): AgentTool {
   const deadlineMs = spec.deadlineMs ?? VERB_DEADLINE_MS
+  const inputSchema = z.object(spec.inputFields)
   return {
     name: spec.name,
     description: spec.description,
@@ -66,11 +69,11 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
     requiresApproval: false,
     execute: async (input, context) => {
       let timer: ReturnType<typeof setTimeout> | undefined
-      const parsed = input as z.output<z.ZodObject<Fields>>
       let releaseAgentUse: (() => void) | null = null
       try {
+        const parsed = inputSchema.parse(input)
         if (spec.pageOf) {
-          browserRegistry().assertDrivableBy(spec.pageOf(parsed), currentPersonKey())
+          await browserRegistry().assertDrivableBy(spec.pageOf(parsed), currentPersonKey(), workspaceToolAuthority())
           releaseAgentUse = browserRegistry()
             .beginAgentUse(spec.pageOf(parsed), spec.name, context.sessionId())
         }
@@ -242,7 +245,7 @@ export const browserCloseAgentTool = browserTool({
   inputFields: { browserPageId: z.string() },
   execute: async (input, context) => {
     const registry = browserRegistry()
-    registry.assertDrivableBy(input.browserPageId, currentPersonKey())
+    await registry.assertDrivableBy(input.browserPageId, currentPersonKey(), workspaceToolAuthority())
     const user = registry.get(input.browserPageId)?.agentUse?.sessionId
     const own = !user || user === context.sessionId()
     const result = await registry.close(input.browserPageId, { force: own })
@@ -380,7 +383,7 @@ async function fileCapture(
   if (!page) return 'The browser page closed before the capture could be filed.'
   try {
     const by = await toolAgentAttribution({ sessionId: context.sessionId(), agentProvider: context.provider })
-    const attached = await attachEvidence(assetId, target, { page, caption: input.caption, by })
+    const attached = await attachEvidence(assetId, target, { page, caption: input.caption, by, actor: actorFor(requireToolPrincipal()) })
     return `Filed on ${attached.attachedTo}.${attached.publishedUrl ? ` Published at ${attached.publishedUrl}` : ''}`
   } catch (error) {
     return `The capture was stored but not filed: ${error instanceof Error ? error.message : String(error)}`
@@ -437,7 +440,7 @@ export const browserRecordStopAgentTool = browserTool({
     const target = evidenceTargetFrom(input, context)
     if (target) request.attach = target
     if (input.caption) request.caption = input.caption
-    const result = await stopAndFileRecording(browserRecorder(), request, await toolAgentAttribution({ sessionId: context.sessionId(), agentProvider: context.provider }))
+    const result = await stopAndFileRecording(browserRecorder(), request, await toolAgentAttribution({ sessionId: context.sessionId(), agentProvider: context.provider }), actorFor(requireToolPrincipal()))
     const { recording } = result
     context.emit({
       type: 'browser_recording_captured',
@@ -644,7 +647,7 @@ export const browserDialogAgentTool = browserTool({
   execute: async (input) => {
     const answer: BrowserDialogAnswer = { accept: input.accept }
     if (input.promptText !== undefined) answer.promptText = input.promptText
-    browserRegistry().assertDrivableBy(input.browserPageId, currentPersonKey())
+    await browserRegistry().assertDrivableBy(input.browserPageId, currentPersonKey(), workspaceToolAuthority())
     const answered = await browserRegistry().answerDialog(input.browserPageId, answer)
     const verb = input.accept ? 'Accepted' : 'Dismissed'
     return ok(answered

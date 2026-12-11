@@ -269,7 +269,7 @@
           : isCloud ? `Remove ${host.label} from the organization? Its operator must set it up again to bring it back.`
             : `Remove ${host.label}? You will need to pair with it again.`
         : hasManagedCompute ? "Deletes the machine and its disk. Its sessions stay in your history."
-          : isCloud ? "Removes it from the organization. Only an organization owner can. Solus keeps running on it until its operator stops it."
+          : isCloud ? "Removes it from the organization. Only an organization owner or admin can. Solus keeps running on it until its operator stops it."
             : isShared ? "The owner keeps it. You can add it again from the organization."
               : "Removes it here and from your Solus account. Solus keeps running on it."}
     >

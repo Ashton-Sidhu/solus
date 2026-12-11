@@ -58,7 +58,7 @@ function accessSectionOf(item: ProjectItem, context: Pick<ProjectRowContext, 'or
 
 function changedAtOf(item: ProjectItem): number | null {
   if (item.folder) return Math.max(0, ...item.folder.checkouts.map((checkout) => checkout.lastSeenAt)) || null
-  return item.sharedProject?.updatedAt ?? item.saved?.updatedAt ?? null
+  return item.sharedProject ? Date.parse(item.sharedProject.updatedAt) : item.saved?.updatedAt ?? null
 }
 
 interface HereFacts {

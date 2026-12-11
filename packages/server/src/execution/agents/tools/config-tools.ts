@@ -28,7 +28,7 @@ import {
 import { agentDeviceSettingsPatchSchema, type AgentPersonalReply, type AgentPersonalRequest } from '@solus/contracts/agent-personal-request'
 import { seatProviderSchema } from '@solus/contracts/seats'
 import type { AgentTool, AgentToolResult } from './agent-tool'
-import { toolActionRefusal, workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
+import { toolActionRefusal, requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 import { startsAtHome } from '../../../files/host-path'
 import { getHostConfig, setHostConfig } from '../../../host/settings'
 import { projectsBaseDirectoryFor } from '../../../workspace'
@@ -85,7 +85,7 @@ const profileChangeSchema = z.object({
     entries.push(file)
   }
   if (entries.length === 0 && change.remove.length === 0) return null
-  return { set: agentProfileFrom(entries), reset: change.remove as AgentProfileKey[] }
+  return { set: agentProfileFrom(entries), reset: change.remove }
 })
 
 interface ProfileChange {
@@ -137,7 +137,7 @@ class HostConfigOwner {
     const { config } = getHostConfig()
     return {
       ...Object.fromEntries(AGENT_VISIBLE_HOST_KEYS.map((key) => [key, config[key]])),
-      ...projectsBaseDirectoryFor(workspaceToolAuthority()),
+      ...projectsBaseDirectoryFor(requireToolPrincipal()),
     }
   }
 
@@ -289,9 +289,8 @@ export const updateConfigAgentTool: AgentTool = {
   execute: async (input, context) => {
     const parsed = updateConfigInputSchema.safeParse(input)
     if (parsed.success) {
-      const principal = workspaceToolAuthority()
-      const refusal = principal && (parsed.data.host || parsed.data.deviceManager)
-        ? await toolActionRefusal('solus_config_update', principal, 'host.admin', null)
+      const refusal = parsed.data.host || parsed.data.deviceManager
+        ? await toolActionRefusal('solus_config_update', requireToolPrincipal(), 'host.admin', null)
         : null
       if (refusal) return { ok: false, text: refusal }
       return new AgentSettings(toolHost, context.sessionId()).write(parsed.data)

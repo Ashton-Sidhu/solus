@@ -5,7 +5,7 @@ import { isLiveProject } from '@solus/client-core/projects'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { sessionRecordStatusOf } from '@solus/contracts/types'
 import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
@@ -392,8 +392,8 @@ export class ThreadDirectory {
         },
       }
     } catch (error) {
-      denied = (error instanceof WorkspaceRequestError && (error.status === 403 || error.status === 401)) || (error instanceof Error && ['FORBIDDEN','UNAUTHORIZED'].includes(rpcErrorCode(error) ?? ''))
-      if (error instanceof WorkspaceRequestError && error.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+      denied = (error instanceof ApiRequestError && (error.status === 403 || error.status === 401)) || (error instanceof Error && ['FORBIDDEN','UNAUTHORIZED'].includes(rpcErrorCode(error) ?? ''))
+      if (error instanceof ApiRequestError && error.status === 429 && attempt < RATE_LIMIT_RETRIES) {
         retryAfterMs = (error.retryAfter ?? 1) * 1000
         next = { kind: 'loading', previous }
       } else {

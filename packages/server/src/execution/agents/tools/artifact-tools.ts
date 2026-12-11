@@ -3,6 +3,7 @@ import { serializeWorkEmbed } from '@solus/contracts/work-embed'
 import { cutText } from '@solus/contracts/text-cut'
 import { join } from 'node:path'
 import { createLogger } from '../../../logger'
+import { WAITING_WRITE_NOTE } from '../../../sync/outbox/outbox-store'
 import { writeAssetUpload } from '../../../data/assets/assets'
 import { agentReadablePath } from '../../../data/assets/attachment-store'
 import {
@@ -14,7 +15,7 @@ import {
 } from '../../../data/works/artifact-preview'
 import { artifactLayoutStore } from '../../../data/works/artifact-layout'
 import type { ArtifactLayout } from '@solus/contracts/artifact-page'
-import { dataDir } from '../../../platform/paths'
+import { dataDir, resolveHomePath } from '../../../platform/paths'
 import { agentToolImageFromDataUrl, type AgentTool, type AgentToolResult } from './agent-tool'
 import { createAgentWork, type WorkCreateCtx } from './work-tools'
 import { readWorkFile } from './work-file'
@@ -152,7 +153,7 @@ export async function executeArtifactTool(
     const layout = await artifactLayoutStore.keepVersionLayout(created.workId, NEW_WORK_CONTENT_VERSION, checked)
     deps.onArtifact?.({ html, workId: created.workId, title: created.title, organizationId: created.organizationId, layout })
     const syncNote = created.foreignTaskId
-      ? ` It syncs to the task's host and keeps its originating session.`
+      ? ` It belongs on the host of issue ${created.foreignTaskId}. ${WAITING_WRITE_NOTE}`
       : created.organizationId
         ? ' It is saved in the organization’s Solus API and associated with this session.'
         : ' It is associated with this session.'
@@ -189,7 +190,7 @@ export const renderArtifactAgentTool: AgentTool = {
     ctx: {
       sessionId: context.sessionId(),
       agentProvider: context.provider,
-      cwd: context.cwd,
+      cwd: resolveHomePath(context.cwd),
     },
     onArtifact: (artifact) => context.emit({
       type: 'artifact_created',

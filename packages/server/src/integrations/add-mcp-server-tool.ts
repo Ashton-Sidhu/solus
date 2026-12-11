@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import type { FoundServer, Integration, IntegrationFacts } from '@solus/contracts/integration-types'
 import { foundUnsupportedText } from '@solus/contracts/integrations/found-server-labels'
-import { INTERNAL_PRINCIPAL, type Principal } from '../admission/principal'
-import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
+import type { Principal } from '../admission/principal'
+import { requireToolPrincipal } from '../admission/workspace-tool-authority'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
@@ -31,7 +31,7 @@ async function addMcpServer(name: string, cwd: string, sessionId: string | undef
   const personKey = currentPersonKey()
   if (personKey === null) return { ok: false, text: 'An MCP server is added for a person, and this turn acts for none.' }
   if (!deps) return { ok: false, text: 'Integrations are not available on this host.' }
-  const principal = workspaceToolAuthority() ?? INTERNAL_PRINCIPAL
+  const principal = requireToolPrincipal()
 
   const list = await deps.found.list(principal, personKey, { projectPath: cwd, refresh: true })
   const matches = list.servers.filter((server) => server.foundIn.some((place) => place.kind === 'file' && place.name === name))

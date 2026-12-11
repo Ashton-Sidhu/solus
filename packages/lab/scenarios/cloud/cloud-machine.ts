@@ -5,8 +5,8 @@ import { z } from 'zod'
 import { decodeJwtClaims } from '@solus/client-core/oauth-session'
 import { ACCESS_TOKEN_TTL_SECONDS, ACCESS_TOKEN_TYPE, HOST_ID_ENV, LINK_CODE_ENV, hostAudience, hostRegistrationSchema, isOrganizationTicket, parseLinkCode, TOKEN_EXCHANGE_GRANT_TYPE, uplinkStatusSchema } from '@solus/contracts/uplink'
 import { cloudModeScenario } from '../../src/cloud-mode'
-import { accountApi, directory, hostKeyOf, type DirectoryEntry } from '../../src/cloud-fixtures'
-import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
+import { directory, hostKeyOf, type DirectoryEntry } from '../../src/cloud-fixtures'
+import { accountCloud, hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import { accountCall } from '../../src/local-cloud'
 
 
@@ -55,11 +55,10 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
   ctx.check('bob is a member of the organization', accepted.ok, String(accepted.status))
 
   ctx.step('bob creates the managed host through the cloud\'s route')
-  const made = await accountApi(ctx.stack, bob, '/v1/hosts', { body: { organizationId, label: `Lab machine ${stamp}` } })
-  const madeBody: unknown = await made.json().catch(() => null)
-  ctx.check('the cloud creates the machine (201)', made.status === 201, `${made.status} ${JSON.stringify(madeBody)}`)
-  const hostId = z.object({ hostId: z.string() }).safeParse(madeBody).data?.hostId
-  if (!hostId) return
+  const made = await accountCloud(ctx.stack, bob).createManagedHost({ body: { organizationId, label: `Lab machine ${stamp}` } })
+  ctx.check('the cloud creates the machine', made.kind === 'ok', JSON.stringify(made))
+  if (made.kind !== 'ok') return
+  const { hostId } = made.value
 
   ctx.step('the Lab boots the machine with the link code its provider was given')
   const code = await ctx.until(async () => bootLinkCode(cloudLog, hostId), (value) => value !== null, 20_000)

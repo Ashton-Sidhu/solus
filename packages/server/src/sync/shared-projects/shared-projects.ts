@@ -1,13 +1,11 @@
-import { z } from 'zod'
-import {
-  sharedProjectSchema,
-  type ProjectTeam,
-  type SharedProject,
-  type SharedProjectDirectory,
-  type SharedProjectDraft,
-  type SharedProjectSaveResult,
+import type {
+  ProjectTeam,
+  SharedProject,
+  SharedProjectDirectory,
+  SharedProjectDraft,
+  SharedProjectSaveResult,
 } from '@solus/contracts/shared-projects'
-import { uplinkErrorBodySchema } from '@solus/contracts/uplink'
+import type { ApiResult, SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { forgetSharedProjectCopies, keepSharedProjectCopies } from '../../data/shared-projects/copies'
 import type { AccountReads } from '../../connection-credentials/account-reads'
 import { isHostOwner, type Principal } from '../../admission/principal'
@@ -28,7 +26,7 @@ export interface SharedProjectOwner {
 }
 
 export interface SharedProjectsDeps {
-  reads: Pick<AccountReads, 'fetch'>
+  reads: Pick<AccountReads, 'cloud'>
   owner: () => SharedProjectOwner | null
   now: () => number
 }
@@ -40,21 +38,15 @@ interface HeldDirectory {
   error: string | null
 }
 
-type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; body: unknown; text: string }
-
-const projectListSchema = z.object({
-  projects: z.array(sharedProjectSchema),
-  teams: z.array(z.object({ id: z.string().min(1), name: z.string(), isMember: z.boolean() })),
-})
-const conflictSchema = z.object({ error: z.literal('project_conflict'), current: sharedProjectSchema })
+type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; text: string }
 
 export const SIGNED_OUT_DIRECTORY: SharedProjectDirectory = { organizationId: null, projects: [], teams: [], readAt: null, error: null }
 
-const keyOf = (reader: SharedProjectReader): string => `${reader.userId}\0${reader.organizationId}`
-const projectsPath = (organizationId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/projects`
-const projectPath = (organizationId: string, projectId: string): string => `${projectsPath(organizationId)}/${encodeURIComponent(projectId)}`
+const UNREACHABLE = 'Solus Cloud is unreachable. Try again later.'
 
-function refusalText(status: number, code: string | null, message: string | null): string {
+const keyOf = (reader: SharedProjectReader): string => `${reader.userId}\0${reader.organizationId}`
+
+function refusalText(code: string, detail: string | null): string {
   switch (code) {
     case 'not_a_member':
       return 'You are not a member of this organization.'
@@ -65,11 +57,11 @@ function refusalText(status: number, code: string | null, message: string | null
     case 'project_not_found':
       return 'This project does not exist, or you cannot see it.'
     case 'invalid_request':
-      return `Solus Cloud refused the project${message ? `: ${message}` : ''}.`
-    case 'unauthorized':
+      return `Solus Cloud refused the project${detail ? `: ${detail.replace(/\.$/, '')}` : ''}.`
+    case 'unauthenticated':
       return 'Sign in again to see the projects of your organization.'
     default:
-      return `Solus Cloud refused the request (${code ?? `HTTP ${status}`}).`
+      return `Solus Cloud refused the request (${code}).`
   }
 }
 
@@ -113,28 +105,30 @@ export class SharedProjects {
 
   async create(reader: SharedProjectReader | null, draft: SharedProjectDraft): Promise<SharedProject> {
     const signedIn = this.requireReader(reader)
-    const answer = await this.request(signedIn, projectsPath(signedIn.organizationId), sharedProjectSchema, { method: 'POST', body: draft })
+    const answer = await this.request(signedIn, (cloud) => cloud.createProject({ path: { organizationId: signedIn.organizationId }, body: draft }))
     if (!answer.ok) throw new SharedProjectRefused(answer.text)
     this.hold(signedIn, answer.value)
     return answer.value
   }
 
-  async update(reader: SharedProjectReader | null, projectId: string, expectedRevision: number, draft: SharedProjectDraft): Promise<SharedProjectSaveResult> {
+  async update(reader: SharedProjectReader | null, projectId: string, version: string, draft: SharedProjectDraft): Promise<SharedProjectSaveResult> {
     const signedIn = this.requireReader(reader)
-    const answer = await this.request(signedIn, projectPath(signedIn.organizationId, projectId), sharedProjectSchema, { method: 'PATCH', body: { expectedRevision, draft } })
+    const path = { organizationId: signedIn.organizationId, projectId }
+    const answer = await this.request(signedIn, (cloud) => cloud.updateProject({ path, version, body: draft }))
     if (answer.ok) {
       this.hold(signedIn, answer.value)
       return { kind: 'saved', project: answer.value }
     }
-    const conflict = answer.status === 409 ? conflictSchema.safeParse(answer.body) : null
-    if (!conflict?.success) throw new SharedProjectRefused(answer.text)
-    this.hold(signedIn, conflict.data.current)
-    return { kind: 'conflict', current: conflict.data.current }
+    if (answer.status !== 412) throw new SharedProjectRefused(answer.text)
+    const current = await this.request(signedIn, (cloud) => cloud.getProject({ path }))
+    if (!current.ok) throw new SharedProjectRefused(current.text)
+    this.hold(signedIn, current.value)
+    return { kind: 'conflict', current: current.value }
   }
 
   async remove(reader: SharedProjectReader | null, projectId: string): Promise<void> {
     const signedIn = this.requireReader(reader)
-    const answer = await this.request(signedIn, projectPath(signedIn.organizationId, projectId), z.null(), { method: 'DELETE' })
+    const answer = await this.request(signedIn, (cloud) => cloud.deleteProject({ path: { organizationId: signedIn.organizationId, projectId } }))
     if (!answer.ok && answer.status !== 404) throw new SharedProjectRefused(answer.text)
     for (const directory of this.held.values()) directory.projects = directory.projects.filter((project) => project.id !== projectId)
     forgetSharedProjectCopies([projectId])
@@ -175,14 +169,21 @@ export class SharedProjects {
     const key = keyOf(reader)
     this.readers.set(key, reader)
     const before = this.held.get(key)
-    const answer = await this.request(reader, projectsPath(reader.organizationId), projectListSchema)
+    const path = { organizationId: reader.organizationId }
+    const [answer, people] = await Promise.all([
+      this.request(reader, (cloud) => cloud.listProjects({ path })),
+      this.request(reader, (cloud) => cloud.getOrganizationDirectory({ path })),
+    ])
     if (!answer.ok) {
       log.info('shared_projects_read_failed', { organizationId: reader.organizationId, status: answer.status, error: answer.text })
       const kept: HeldDirectory = { projects: before?.projects ?? [], teams: before?.teams ?? [], readAt: before?.readAt ?? null, error: answer.text }
       this.held.set(key, kept)
       return kept
     }
-    const next: HeldDirectory = { projects: answer.value.projects, teams: answer.value.teams, readAt: this.deps.now(), error: null }
+    const teams = people.ok
+      ? people.value.teams.map(({ teamId, name, memberUserIds }) => ({ id: teamId, name, isMember: memberUserIds.includes(reader.userId) }))
+      : before?.teams ?? []
+    const next: HeldDirectory = { projects: answer.value.items, teams, readAt: this.deps.now(), error: null }
     this.held.set(key, next)
     const seen = new Set(next.projects.map((project) => project.id))
     const stillHeld = new Set([...this.held.values()].flatMap((directory) => directory.projects.map((project) => project.id)))
@@ -191,34 +192,17 @@ export class SharedProjects {
     return next
   }
 
-  private async request<T>(
-    reader: SharedProjectReader,
-    path: string,
-    schema: z.ZodType<T>,
-    init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
-  ): Promise<CloudAnswer<T>> {
-    const request: RequestInit = { method: init.method ?? 'GET' }
-    if (init.body !== undefined) {
-      request.body = JSON.stringify(init.body)
-      request.headers = { 'content-type': 'application/json' }
-    }
-    const response = await this.deps.reads.fetch(reader.userId, reader.organizationId, path, request)
-    if (!(response instanceof Response)) {
-      const text = response.refused === 'NOT_LINKED'
+  private async request<T>(reader: SharedProjectReader, send: (cloud: SolusCloudApi) => Promise<ApiResult<T>>): Promise<CloudAnswer<T>> {
+    const cloud = await this.deps.reads.cloud(reader.userId, reader.organizationId)
+    if ('refused' in cloud) {
+      const text = cloud.refused === 'NOT_LINKED'
         ? 'This host is not linked to Solus Cloud.'
-        : response.refused === 'NO_DELEGATION'
-          ? 'This host cannot read your projects right now. Sign in again.'
-          : 'Solus Cloud is unreachable. Try again later.'
-      return { ok: false, status: null, body: null, text }
+        : cloud.refused === 'NO_DELEGATION' ? 'This host cannot read your projects right now. Sign in again.' : UNREACHABLE
+      return { ok: false, status: null, text }
     }
-    const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
-    if (!response.ok) {
-      const refusal = uplinkErrorBodySchema.safeParse(body)
-      return { ok: false, status: response.status, body, text: refusalText(response.status, refusal.success ? refusal.data.error : null, refusal.success ? refusal.data.message ?? null : null) }
-    }
-    const parsed = schema.safeParse(body)
-    return parsed.success
-      ? { ok: true, value: parsed.data }
-      : { ok: false, status: response.status, body, text: 'Solus Cloud gave an answer that this host cannot read. Update Solus, then try again.' }
+    const answer = await send(cloud)
+    if (answer.kind === 'ok') return { ok: true, value: answer.value }
+    if (answer.kind === 'problem') return { ok: false, status: answer.status, text: refusalText(answer.code, answer.detail) }
+    return { ok: false, status: null, text: answer.kind === 'unreachable' ? UNREACHABLE : 'Solus Cloud gave an answer that this host cannot read. Update Solus, then try again.' }
   }
 }

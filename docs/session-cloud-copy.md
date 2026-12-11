@@ -198,8 +198,8 @@ from the cloud copy bar.
    the Solus API of that organization. A dialog says that the organization will
    own the session, that its rules apply, that the session stays private, and
    that the move cannot be undone.
-2. **The Solus API moves the copy** (`moveSession`,
-   `POST /v1/sessions/{sessionId}/move`, `movePersonalSession`). One
+2. **The Solus API moves the copy** (`updateSession`,
+   `PATCH /v1/sessions/{sessionId}` with `organizationId`, `movePersonalSession`). One
    transaction moves the record, the transcript, the turn diffs, the activity,
    and the session repository, also for the child sessions. The code bundles
    stay where they are: the repository name tells `sessionCodeScope` their

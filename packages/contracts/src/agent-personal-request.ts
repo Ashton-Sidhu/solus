@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { agentProfileEntrySchema, agentProfileKeySchema, agentProfileSchema, AGENT_PROFILE_MAX_ENTRIES, type AgentProfileKey } from './agent-profile'
+import { agentProfileEntrySchema, agentProfileKeySchema, agentProfileSchema, AGENT_PROFILE_MAX_ENTRIES } from './agent-profile'
 import { seatProviderSchema } from './seats'
 import { FONT_FAMILY_PREFERENCE_MAX_LENGTH, personalSettingsDocumentSchema } from './settings'
 import { EDITOR_IDS, TERMINAL_APP_IDS } from './types'
@@ -7,11 +7,10 @@ import { ZOOM_FACTOR_MAX, ZOOM_FACTOR_MIN } from './zoom'
 
 export const AGENT_PERSONAL_REQUEST = 'personal.agentRequest'
 
-const profileKeySchema = z.custom<AgentProfileKey>((value) => agentProfileKeySchema.safeParse(value).success, 'Not an agent profile key.')
 
 export const agentProfileWriteSchema = z.object({
   set: agentProfileSchema,
-  reset: z.array(profileKeySchema).max(AGENT_PROFILE_MAX_ENTRIES).default([]),
+  reset: z.array(agentProfileKeySchema).max(AGENT_PROFILE_MAX_ENTRIES).default([]),
 }).strict()
 export type AgentProfileWrite = z.output<typeof agentProfileWriteSchema>
 

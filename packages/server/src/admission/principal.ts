@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { hostKindSchema, organizationRoleSchema, type AccessTokenClaims, type HostKind } from '@solus/contracts/uplink'
+import { administersOrganization, hostKindSchema, organizationRoleSchema, type AccessTokenClaims, type HostKind, type OrganizationRole } from '@solus/contracts/uplink'
 import { shareResourceSchema, shareRoleSchema, type ShareResource, type ShareRole } from '@solus/contracts/sharing'
 import { sessionActionLeafSchema, type SessionActionLeaf } from '@solus/contracts/permissions'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
@@ -20,7 +20,7 @@ export type Principal =
       kind: 'org-member'
       userId: string
       organizationId: string
-      organizationRole: 'owner' | 'member'
+      organizationRole: OrganizationRole
       teamIds: string[]
       hostKind: HostKind
       displayName: string
@@ -146,7 +146,7 @@ export function readsWholeDisk(principal: Principal): boolean {
 
 export function isHostAdmin(principal: Principal): boolean {
   if (isHostOwner(principal)) return true
-  return isOrganizationSpace(principal) && principal.organizationRole === 'owner'
+  return isOrganizationSpace(principal) && administersOrganization(principal.organizationRole)
 }
 
 export function isOrganizationSpace(principal: Principal): principal is Extract<Principal, { kind: 'org-member' }> {

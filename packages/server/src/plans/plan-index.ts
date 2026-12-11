@@ -3,7 +3,9 @@ import { z } from 'zod'
 import type { AgentId, PlanDescriptor, PlanRevisionSummary } from '@solus/contracts/types'
 import { projectRootOfPath } from '../git/task-folder-store'
 import { getDatabase, type Db } from '../db/database'
+import type { Actor } from '../admission/actor'
 import type { RecordScope } from '../admission/principal'
+import { visibleSessionId } from '../data/links/visible-links'
 import { LOCAL_ORGANIZATION_ID, cloudOrganizationId } from '../host/machine-kind'
 import { scopeClause } from '../data/scope'
 import { organizationOfSession, organizationsOfSessions } from '../data/sessions/session-records'
@@ -201,7 +203,7 @@ function rowsToDescriptors(rows: IndexedPlanRow[]): PlanDescriptor[] {
 }
 
 export async function listIndexedPlans(
-  scope: RecordScope,
+  actor: Actor,
   provider: AgentId,
   projectPath: string | undefined,
   allProjects: boolean,
@@ -231,7 +233,7 @@ export async function listIndexedPlans(
       ON plan_annotations.session_id = indexed_plans.session_id
      AND plan_annotations.plan_tool_use_id = indexed_plans.plan_tool_use_id
      AND plan_annotations.organization_id = indexed_plans.organization_id
-    WHERE ${scopeClause(scope, sql`indexed_plans.organization_id`)}
+    WHERE ${visibleSessionId(actor, sql`indexed_plans.session_id`, sql`indexed_plans.organization_id`)}
       AND indexed_plans.provider = ${provider}
       ${projectFilter}
     ORDER BY indexed_plans.timestamp DESC

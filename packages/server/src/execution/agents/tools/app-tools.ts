@@ -8,8 +8,7 @@ import type { AppModelCallView } from '@solus/contracts/app-models'
 import { integrationToolName } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import { actorFor, type Actor } from '../../../admission/actor'
-import { INTERNAL_PRINCIPAL } from '../../../admission/principal'
-import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
+import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 import { AppBuildError, type AppBuilder } from '../../../apps/app-builder'
 import { AppProjectError } from '../../../apps/app-project'
 import type { AppModelCalls } from '../../../apps/app-model-calls'
@@ -66,7 +65,7 @@ export async function appSecretTarget(idOrSlug: string, secret: string): Promise
 }
 
 function toolAuthority(): AppAuthority {
-  const principal = workspaceToolAuthority() ?? INTERNAL_PRINCIPAL
+  const principal = requireToolPrincipal()
   return { principal, actor: actorFor(principal) }
 }
 

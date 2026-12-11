@@ -10,7 +10,7 @@ export function withWorkspaceBudget<A extends unknown[], R>(operation: (...args:
       for (let depth = 0; depth < 4; depth++) {
         const parsed = z.object({ code: z.string() }).safeParse(cause)
         if (parsed.success && ['57014', '55P03', '25P03'].includes(parsed.data.code)) {
-          throw new SolusApiError(503, 'CAPABILITY_UNAVAILABLE', 'The database request exceeded its time budget. Try again shortly.', 1)
+          throw new SolusApiError(503, 'unavailable', 'The database request exceeded its time budget. Try again shortly.', 1)
         }
         if (!(cause instanceof Error)) break
         cause = cause.cause

@@ -20,7 +20,7 @@ import type { InsightPull } from '../../sync/insight-pull'
 import { createLogger } from '../../logger'
 import { clearTurnFlag, listTurnFlags, setTurnFlag } from '../../data/insights/turn-flags'
 import { turnPage, turnListingSummary } from '../../data/insights/turn-page'
-import { traceVisible, visibleInsights } from '../../data/insights/visibility'
+import { isTraceVisible, visibleInsights } from '../../data/insights/visibility'
 import type { SolusServer } from '../server'
 import { RpcAccessError } from '../../admission/access-policy'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
@@ -135,13 +135,14 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
     if (!traceId.trim()) {
       throw new Error('metricsTurnTrace requires a trace id')
     }
-    if (!traceVisible(traceId, visibleInsights(ctx.actor))) throw new RpcAccessError('metricsTurnTrace', ctx.principal.kind, 'This turn is not yours to open.')
+    const visible = visibleInsights(ctx.actor)
+    if (!isTraceVisible(traceId, visible)) throw new RpcAccessError('metricsTurnTrace', ctx.principal.kind, 'This turn is not yours to open.')
     try {
       await deps.insightPull()?.fetchTree(traceId)
     } catch (error) {
       log.warn('insight_tree_pull_failed', { traceId, error: error instanceof Error ? error.message : String(error) })
     }
-    return turnTrace(traceId)
+    return turnTrace(traceId, visible)
   })
 
   server.register('metricsListTurnFlags', (_args, ctx) => listTurnFlags(createdBy(ctx.actor)))

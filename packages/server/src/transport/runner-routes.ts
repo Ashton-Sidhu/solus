@@ -3,7 +3,7 @@ import type { TokenVerdict } from '../admission/access-tokens'
 import { runnerPrincipalFor, type Principal } from '../admission/principal'
 import { createLogger } from '../logger'
 import { personMirrorScope } from '../data/sessions/mirror-scope'
-import { RUNNER_DELIVER_PATH, runnerDeliverRequestSchema, type RunnerDeliverRequest, type RunnerDeliverResponse } from '../sync/runner-protocol'
+import { RUNNER_DELIVER_PATH, RUNNER_REQUEST_INVALID, runnerDeliverRequestSchema, type RunnerDeliverRefusal, type RunnerDeliverRequest, type RunnerDeliverResponse } from '@solus/contracts/runner-delivery'
 
 const log = createLogger('main', 'runner-routes')
 
@@ -44,10 +44,10 @@ export function registerRunnerRoutes<E extends Env>(app: Hono<E>, opts: {
 
   app.post(RUNNER_DELIVER_PATH, async (c) => {
     const principal = await admitRunner(c)
-    if (!principal) return c.json({ error: 'Unauthorized' }, 401)
+    if (!principal) return c.json({ error: 'Unauthorized' } satisfies RunnerDeliverRefusal, 401)
     const parsed = runnerDeliverRequestSchema.safeParse(await c.req.json().catch(() => null))
-    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400)
-    if (parsed.data.hostId !== principal.hostId) return c.json({ error: 'forbidden' }, 403)
+    if (!parsed.success) return c.json({ error: RUNNER_REQUEST_INVALID } satisfies RunnerDeliverRefusal, 400)
+    if (parsed.data.hostId !== principal.hostId) return c.json({ error: 'forbidden' } satisfies RunnerDeliverRefusal, 403)
     return c.json(await runner.deliver(principal, parsed.data))
   })
 }

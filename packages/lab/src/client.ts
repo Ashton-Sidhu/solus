@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto'
-import { SolusApiClient, SolusApiHttp } from '@solus/contracts/solus-api/client'
+import { SOLUS_API_ORGANIZATION_HEADER } from '@solus/contracts/solus-api/request'
+import { httpClient } from '@solus/client-core/http-request'
+import { solusApi, solusApiOverSocket, type SolusApi } from '@solus/client-core/sdk/solus-api'
 import { workspaceRecordMethods } from '@solus/client-core/workspace-records'
 import { dialHostSocket, type DialedHostSocket } from '@solus/client-core/host-socket'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { RpcInvokeMethod } from '@solus/contracts/rpc'
-import type { HostEvent } from '@solus/contracts/host-events'
+import { isHostEvent, type HostEvent } from '@solus/contracts/host-events'
 import { type HandshakeCredential, type HostKind, type SocketHandshake } from '@solus/contracts/uplink'
 import type { LabIssuer } from './issuer'
 import type { Persona } from './personas'
@@ -53,10 +55,10 @@ type RpcResult<M extends RpcInvokeMethod> = Awaited<ReturnType<SolusAPI[M]>>
 
 export class LabClient {
   readonly persona: Persona
-  readonly api: SolusApiClient
+  readonly api: SolusApi
   readonly records: ReturnType<typeof workspaceRecordMethods>
   private socket: DialedHostSocket | null = null
-  private readonly events: HostEvent[] = []
+  readonly events: HostEvent[] = []
   private readonly eventWaiters: Array<(event: HostEvent) => void> = []
   private disconnectedAt: number | null = null
   private readonly disconnectWaiters: Array<() => void> = []
@@ -64,15 +66,15 @@ export class LabClient {
 
   constructor(private readonly options: LabClientOptions) {
     this.persona = options.persona
-    this.api = new SolusApiClient(options.persona.kind === 'guest' ? {
-      contextKey: () => options.persona.id,
-      send: request => this.rpc('solusApiRequest', request),
-    } : new SolusApiHttp({
-      baseUrl: () => options.hostUrl,
-      contextKey: () => options.persona.id,
-      acquireSource: async () => options.credentialFree ? (await options.localOwnerToken?.()) ?? null : this.grant(),
-      organizationId: () => options.persona.kind === 'org-member' ? options.persona.organizationId : null,
-    }))
+    const { persona } = options
+    this.api = persona.kind === 'guest'
+      ? solusApiOverSocket({ contextKey: () => persona.id, send: (request) => this.rpc('solusApiRequest', request) })
+      : solusApi(httpClient({
+        baseUrl: options.hostUrl,
+        timeoutMs: 30_000,
+        token: async () => options.credentialFree ? (await options.localOwnerToken?.()) ?? null : this.grant(),
+        headers: () => persona.kind === 'org-member' ? [[SOLUS_API_ORGANIZATION_HEADER, persona.organizationId]] : [],
+      }))
     this.records = workspaceRecordMethods(this.api)
   }
 
@@ -119,8 +121,8 @@ export class LabClient {
     if (!dialed.ok) return outcome
     const socket = dialed.socket
     this.socket = socket
-    socket.onEvent((wire) => {
-      const event = wire as HostEvent
+    socket.onEvent((event) => {
+      if (!isHostEvent(event)) return
       this.events.push(event)
       this.timeline({ kind: 'event', method: event.type, detail: event.payload })
       for (const waiter of Array.from(this.eventWaiters)) waiter(event)
@@ -160,14 +162,13 @@ export class LabClient {
         if (index >= 0) this.eventWaiters.splice(index, 1)
         reject(new Error(`${this.persona.id} did not receive ${type} within ${timeoutMs} ms`))
       }, timeoutMs)
+      const isAwaited = (event: HostEvent): event is Extract<HostEvent, { type: K }> => event.type === type
       const waiter = (event: HostEvent) => {
-        if (event.type !== type) return
-        const typed = event as Extract<HostEvent, { type: K }>
-        if (!matches(typed)) return
+        if (!isAwaited(event) || !matches(event)) return
         clearTimeout(timeout)
         const index = this.eventWaiters.indexOf(waiter)
         if (index >= 0) this.eventWaiters.splice(index, 1)
-        resolveEvent(typed)
+        resolveEvent(event)
       }
       this.eventWaiters.push(waiter)
     })

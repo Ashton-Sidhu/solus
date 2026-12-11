@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { LabClient } from '../src/client'
 import { bootLabHost, type LabHost } from '../src/host'
 import { bootLabSolusApi } from '../src/solus-api'
@@ -110,23 +110,23 @@ export default scenario('work Git storage: local restart, publication, shared ed
     }
     await archived(cloudDb, local.id, provider)
     await source.rpc('workMarkMoved', local.id, transfer.fingerprint, ORGANIZATION_ID)
-    const moved = await source.records.loadWork(local.id).then(() => false, error => error instanceof WorkspaceRequestError && error.code === 'MOVED')
+    const moved = await source.records.loadWork(local.id).then(() => false, error => error instanceof ApiRequestError && error.code === 'moved')
     ctx.check('publication moves the local work only after archive acceptance', moved)
     ctx.check('Bob reads the published content', (await bob.records.loadWork(local.id))?.content === 'Ready to publish')
     ctx.check('Bob reads the published original revision', (await bob.rpc('loadWorkRevision', local.id, 1)).content === 'Before publication')
-    await expectRefused(ctx, 'another organization cannot read the work', carol.api.request('getWork', { id: local.id }), 'NOT_FOUND')
+    await expectRefused(ctx, 'another organization cannot read the work', carol.api.getWork({ path: { workId: local.id } }), 'not_found')
     const resource = { kind: 'work', id: local.id } as const
     const link = await alice.rpc('shareSetLink', { resource, role: 'viewer' })
     const guest = cloudClient('maya', link!.secret)
     ctx.check('guest opens the published work', (await guest.connect()).ok)
     const viewed = (await guest.records.loadWork(local.id))!
     ctx.check('guest reads published content', viewed.content === 'Ready to publish')
-    await expectRefused(ctx, 'viewer cannot save', guest.records.saveWork(local.id, { content: 'Forbidden' }, viewed), 'NOT_FOUND')
+    await expectRefused(ctx, 'viewer cannot save', guest.records.saveWork(local.id, { content: 'Forbidden' }, viewed), 'not_found')
     await alice.rpc('shareSetLink', { resource, role: 'editor' })
     await guest.records.saveWork(local.id, { content: 'Guest edit on Git history' }, viewed)
     await archived(cloudDb, local.id, provider)
     ctx.check('Bob sees the guest edit', (await bob.records.loadWork(local.id))?.content === 'Guest edit on Git history')
-    await expectRefused(ctx, 'stale draft cannot replace the guest edit', alice.records.saveWork(local.id, { content: 'Stale' }, viewed), 'STALE_VERSION')
+    await expectRefused(ctx, 'stale draft cannot replace the guest edit', alice.records.saveWork(local.id, { content: 'Stale' }, viewed), 'stale_version')
     await alice.rpc('shareSetLink', { resource, role: 'viewer', regenerate: true })
     const revoked = cloudClient('maya', link!.secret)
     ctx.check('the old share link cannot reconnect', !(await revoked.connect()).ok)

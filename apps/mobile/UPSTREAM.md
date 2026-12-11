@@ -1077,6 +1077,12 @@ browser screen follows a popup page that the shown page opens, and returns to it
 when the popup closes (`followOpenedPage` in `src/solus/browser/browserPages.ts`). The same
 function follows a page that a link on the shown page opens in a new tab (2026-12-09).
 
+Approved difference (maintainer, 2026-12-10): a person can watch the browser page of
+another person when they can read the session that opened it. The host decides. The
+browser screen and the loopback preview then show the sentence from
+`browserWatchNotice` in the status row, and they send no input. The browser screen hides
+the tab menu. T3 has no page of another person.
+
 The session header opens the Solus Running servers sheet. Its 55% sheet height,
 native header action, and scroll insets follow the T3 linked pull requests sheet in the saved fork
 revision `c64d1f0ab74698d6d03006cf255e995cb0159176`. The sheet uses the shared

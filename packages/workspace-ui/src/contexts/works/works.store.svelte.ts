@@ -8,7 +8,7 @@ import { workPreview } from '@solus/contracts/work-preview'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostApi } from '@solus/client-core/host-api'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { hosts } from '../hosts/hosts.svelte'
 import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { LOCAL_ORGANIZATION_ID, recordVisibleInWindow } from '../../lib/organization-filter'
@@ -612,7 +612,7 @@ function applyRecord(work: Work, next: Work): void {
 }
 
 function isMovedError(error: Parameters<typeof String>[0]): boolean {
-  if (error instanceof WorkspaceRequestError) return error.code === 'MOVED'
+  if (error instanceof ApiRequestError) return error.code === 'moved'
   return error instanceof Error && rpcErrorCode(error) === 'MOVED'
 }
 

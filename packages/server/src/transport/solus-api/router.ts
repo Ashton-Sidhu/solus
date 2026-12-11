@@ -4,8 +4,11 @@ import { createLogger } from '../../logger'
 import { createHash, randomUUID } from 'node:crypto'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
-import { solusApiOperations as routes, workspaceIdSchema, workspaceVersionSchema, type WorkspaceCapabilities } from '@solus/contracts/solus-api'
+import { solusApiOperations, workspaceIdSchema, workspaceLinkIdSchema, workspaceVersionSchema } from '@solus/contracts/solus-api'
+import type { ApiOperation } from '@solus/contracts/openapi-document'
+import { PROBLEM_CONTENT_TYPE, problemFieldErrors, problemOf, type Problem } from '@solus/contracts/problem'
 import { SolusApiError } from '../../admission/workspace-error'
 import { SOLUS_API_ORGANIZATION_HEADER, solusApiRequestHeaders, solusApiRequestSchema, solusApiResponseOf, type SolusApiRequest, type SolusApiResponse } from '@solus/contracts/solus-api/request'
 import type { Principal } from '../../admission/principal'
@@ -21,42 +24,71 @@ type ApiContext = Context<ApiEnvironment>
 interface SolusApiRouterOptions {
   admission: WorkspaceAdmission
   operations: WorkspaceOperations
-  capabilities: WorkspaceCapabilities
   openApi: () => string
 }
 
+type RoutedOperation<Query, Body> = Omit<ApiOperation, 'query' | 'body'> & { query: z.ZodType<Query>; body: z.ZodType<Body> }
+interface ApiCall<Query, Body> {
+  c: ApiContext
+  authority: WorkspaceRequestContext
+  query: Query
+  body: () => Body
+}
+interface ApiAnswer { body?: object; entityTag?: string; id?: string }
+
 const WORK_BODY_BYTES = 16 * 1024 * 1024
+const BODY_BYTES = 16 * 1024
+const NO_INPUT = { query: z.strictObject({}), body: z.undefined() }
+const turnIndexSchema = z.string().regex(/^\d{1,15}$/, 'The turn index must be a number.').transform(Number)
+const insightIdSchema = z.string().min(1).max(1024)
+const idempotencyKeySchema = z.string().min(16).max(128)
 
 function bearer(c: ApiContext): string {
   const header = c.req.header('Authorization') ?? ''
   return header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
 }
-function query<T extends z.ZodType>(c: ApiContext, schema: T): z.output<T> {
-  if (Object.values(c.req.queries()).some(items => items.length !== 1)) throw new SolusApiError(400, 'INVALID_REQUEST', 'Duplicate query parameters are not allowed.')
+
+function queryOf<Query>(c: ApiContext, schema: z.ZodType<Query>): Query {
+  if (Object.values(c.req.queries()).some(items => items.length !== 1)) throw new SolusApiError(400, 'invalid_request', 'Send each query parameter one time.')
   return schema.parse(c.req.query())
 }
+
 function version(c: ApiContext): string {
   const value = c.req.header('If-Match')
-  if (!value || !/^"[^"\r\n]+"$/.test(value)) throw new SolusApiError(400, 'INVALID_REQUEST', 'A quoted If-Match resource version is required.')
+  if (!value) throw new SolusApiError(428, 'version_required', 'Send the version of the record in If-Match.')
+  if (!/^"[^"\r\n]+"$/.test(value)) throw new SolusApiError(400, 'invalid_request', 'If-Match must have one version in double quotation marks.')
   return workspaceVersionSchema.parse(value.slice(1, -1))
 }
-function idempotencyKey(c: ApiContext): string { return z.string().min(16).max(128).parse(c.req.header('Idempotency-Key')) }
-function id(c: ApiContext, name: string): string { return workspaceIdSchema.parse(c.req.param(name)) }
-function etag(c: ApiContext, value: string): void { c.header('ETag', JSON.stringify(value)) }
-const limitBody = (maxSize: number) => bodyLimit({ maxSize, onError: () => { throw new SolusApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.') } })
 
-async function body<T extends z.ZodType>(c: ApiContext, schema: T): Promise<z.output<T>> {
-  if (!c.req.header('Content-Type')?.toLowerCase().startsWith('application/json')) throw new SolusApiError(400, 'INVALID_REQUEST', 'Content-Type must be application/json.')
-  let json: unknown
-  try { json = await c.req.json() }
-  catch { throw new SolusApiError(400, 'INVALID_REQUEST', 'Invalid JSON body.') }
-  return schema.parse(json)
+function idempotencyKey(c: ApiContext): string {
+  const key = idempotencyKeySchema.safeParse(c.req.header('Idempotency-Key'))
+  if (!key.success) throw new SolusApiError(400, 'invalid_request', 'Send an Idempotency-Key header of 16 to 128 characters.')
+  return key.data
+}
+
+function pathValue<T>(c: ApiContext, name: string, schema: z.ZodType<T>): T {
+  const value = schema.safeParse(c.req.param(name))
+  if (value.success) return value.data
+  throw new z.ZodRealError(value.error.issues.map(issue => ({ ...issue, path: [name, ...issue.path] })))
+}
+
+function id(c: ApiContext, name: 'workId' | 'sessionId'): string { return pathValue(c, name, workspaceIdSchema) }
+
+async function bodyReader<Body>(c: ApiContext, schema: z.ZodType<Body>): Promise<() => Body> {
+  const nothing = schema.safeParse(undefined)
+  if (nothing.success) return () => nothing.data
+  if (!c.req.header('Content-Type')?.toLowerCase().startsWith('application/json')) throw new SolusApiError(400, 'invalid_request', 'Content-Type must be application/json.')
+  const sent = await c.req.json().catch(() => { throw new SolusApiError(400, 'invalid_request', 'The body is not valid JSON.') })
+  return () => schema.parse(sent)
 }
 
 export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRouter {
   const app = new Hono<ApiEnvironment>()
   const { operations } = options
   const budgets = new WorkspaceRequestBudgets()
+
+  const problem = (c: ApiContext, facts: Omit<Problem, 'type' | 'title' | 'requestId' | 'status'> & { status: ContentfulStatusCode }) =>
+    c.body(JSON.stringify(problemOf({ ...facts, requestId: c.get('requestId') })), facts.status, { 'Content-Type': PROBLEM_CONTENT_TYPE })
 
   app.use('*', async (c, next) => {
     c.set('requestId', randomUUID())
@@ -65,133 +97,106 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     await next()
   })
   app.onError((error, c) => {
-    if (error instanceof z.ZodError) return c.json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request.', requestId: c.get('requestId'), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.map(String), message: issue.message })) } }, 400)
+    if (error instanceof z.ZodError) return problem(c, { status: 400, code: 'invalid_request', detail: 'The request is not valid.', errors: problemFieldErrors(error.issues) })
     if (error instanceof SolusApiError) {
       if (error.retryAfter) c.header('Retry-After', String(error.retryAfter))
-      return c.json({ error: { code: error.code, message: error.message, requestId: c.get('requestId') } }, error.status)
+      return problem(c, { status: error.status, code: error.code, detail: error.message })
     }
     log.error('workspace_request_failed', { requestId: c.get('requestId'), error: error instanceof Error ? error.message : String(error) })
-    return c.json({ error: { code: 'INTERNAL_ERROR', message: 'The request could not be completed.', requestId: c.get('requestId') } }, 500)
+    return problem(c, { status: 500, code: 'internal_error', detail: 'The request could not be completed.' })
   })
-  app.notFound(c => c.json({ error: { code: 'NOT_FOUND', message: 'Resource not found.', requestId: c.get('requestId') } }, 404))
+  app.notFound(c => problem(c, { status: 404, code: 'not_found', detail: 'Resource not found.' }))
 
-  app.get(routes.openApi.path, c => c.body(options.openApi(), 200, { 'Content-Type': 'application/json' }))
+  app.get(solusApiOperations.getOpenApiDocument.path, c => c.body(options.openApi(), 200, { 'Content-Type': 'application/json' }))
 
   app.use('*', async (c, next) => {
     const socketPrincipal = c.env?.socketPrincipal
     const authority = socketPrincipal
       ? await options.admission.socket(socketPrincipal)
       : await options.admission.bearer(bearer(c), c.req.header(SOLUS_API_ORGANIZATION_HEADER) || undefined)
-    if (!authority) throw new SolusApiError(401, 'UNAUTHENTICATED', 'A valid API credential is required.')
+    if (!authority) throw new SolusApiError(401, 'unauthenticated', 'A valid API credential is required.')
     c.set('authority', authority)
     const actor = actorFor(authority.principal)
     const release = budgets.enter(ownerKeyOf(actor) ?? 'unowned')
     try { await withActorScope(actor, next) } finally { release() }
   })
-  const authority = (c: ApiContext) => c.get('authority')
 
-  app.get(routes.capabilities.path, c => { query(c, routes.capabilities.query); return c.json(options.capabilities) })
+  const route = <Query, Body>(operation: RoutedOperation<Query, Body>, answer: (call: ApiCall<Query, Body>) => Promise<ApiAnswer>, maxBytes = BODY_BYTES) => {
+    const limit = bodyLimit({ maxSize: maxBytes, onError: () => { throw new SolusApiError(413, 'payload_too_large', 'The request body is too large.') } })
+    app.on(operation.method, operation.path, limit, async c => {
+      const query = queryOf(c, operation.query)
+      const result = await answer({ c, authority: c.get('authority'), query, body: await bodyReader(c, operation.body) })
+      if (result.entityTag !== undefined) {
+        const entityTag = JSON.stringify(result.entityTag)
+        c.header('ETag', entityTag)
+        if (operation.ifNoneMatch && c.req.header('If-None-Match') === entityTag) return c.body(null, 304)
+      }
+      if (operation.location && result.id) c.header('Location', `/v1${operation.path}/${encodeURIComponent(result.id)}`)
+      return result.body && operation.status !== 204 ? c.json(result.body, operation.status) : c.body(null, 204)
+    })
+  }
 
-  app.get(routes.sessionTurnDiff.path, async c => {
-    query(c, routes.sessionTurnDiff.query)
-    const turnIndex = Number(c.req.param('turnIndex'))
-    if (!Number.isSafeInteger(turnIndex) || turnIndex < 0) throw new SolusApiError(400, 'INVALID_REQUEST', 'Invalid turn index.')
-    return c.json(await operations.sessionTurnDiff(authority(c), id(c, 'sessionId'), turnIndex))
-  })
-
-  app.put(routes.putLink.path, limitBody(16 * 1024), async c => {
-    query(c, routes.putLink.query)
-    await operations.putLink(authority(c), await body(c, routes.putLink.body)); return c.body(null, 204)
-  })
-  app.delete(routes.deleteLink.path, limitBody(16 * 1024), async c => {
-    query(c, routes.deleteLink.query)
-    await operations.deleteLink(authority(c), await body(c, routes.deleteLink.body)); return c.body(null, 204)
-  })
-
-  app.get(routes.listWorks.path, async c => c.json(await operations.listWorks(authority(c), query(c, routes.listWorks.query))))
-  app.post(routes.requestWorkReview.path, limitBody(16 * 1024), async c => {
-    query(c, routes.requestWorkReview.query)
-    return c.json(await operations.requestWorkReview(authority(c), id(c, 'workId'), await body(c, routes.requestWorkReview.body)))
-  })
-  app.get(routes.searchWorks.path, async c => c.json(await operations.searchWorks(authority(c), query(c, routes.searchWorks.query))))
-  app.get(routes.getWork.path, async c => {
-    query(c, routes.getWork.query)
-    const unchanged = c.req.header('If-None-Match')
-    if (unchanged && unchanged === JSON.stringify(await operations.getWorkVersion(authority(c), id(c, 'workId')))) {
-      c.header('ETag', unchanged); return c.body(null, 304)
+  route({ ...NO_INPUT, ...solusApiOperations.listWorks }, async ({ authority, query }) => ({ body: await operations.listWorks(authority, query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.searchWorks }, async ({ authority, query }) => ({ body: await operations.searchWorks(authority, query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.createWork }, async ({ c, authority, body }) => {
+    const key = idempotencyKey(c)
+    const work = await operations.createWork(authority, body(), key)
+    return { body: work, entityTag: work.version, id: work.id }
+  }, WORK_BODY_BYTES)
+  route({ ...NO_INPUT, ...solusApiOperations.getWork }, async ({ c, authority }) => {
+    const workId = id(c, 'workId')
+    const known = c.req.header('If-None-Match')
+    if (known) {
+      const current = await operations.getWorkVersion(authority, workId)
+      if (known === JSON.stringify(current)) return { entityTag: current }
     }
-    const work = await operations.getWork(authority(c), id(c, 'workId'))
-    etag(c, work.version); return c.json(work)
+    const work = await operations.getWork(authority, workId)
+    return { body: work, entityTag: work.version }
   })
-  app.post(routes.createWork.path, limitBody(WORK_BODY_BYTES), async c => {
-    query(c, routes.createWork.query)
-    const work = await operations.createWork(authority(c), await body(c, routes.createWork.body), idempotencyKey(c))
-    c.header('Location', '/v1/works/' + encodeURIComponent(work.id)); etag(c, work.version); return c.json(work, 201)
+  route({ ...NO_INPUT, ...solusApiOperations.updateWork }, async ({ c, authority, body }) => {
+    const [workId, current] = [id(c, 'workId'), version(c)]
+    const work = await operations.updateWork(authority, workId, body(), current)
+    return { body: work, entityTag: work.version }
+  }, WORK_BODY_BYTES)
+  route({ ...NO_INPUT, ...solusApiOperations.deleteWork }, async ({ c, authority }) => {
+    await operations.deleteWork(authority, id(c, 'workId'), version(c))
+    return {}
   })
-  app.patch(routes.updateWork.path, limitBody(WORK_BODY_BYTES), async c => {
-    query(c, routes.updateWork.query)
-    const work = await operations.updateWork(authority(c), id(c, 'workId'), await body(c, routes.updateWork.body), version(c))
-    etag(c, work.version); return c.json(work)
-  })
-  app.get(routes.listWorkActivity.path, async c => c.json(await operations.listWorkActivity(authority(c), id(c, 'workId'), query(c, routes.listWorkActivity.query))))
-  app.delete(routes.deleteWork.path, async c => { query(c, routes.deleteWork.query); await operations.deleteWork(authority(c), id(c, 'workId'), version(c)); return c.body(null, 204) })
-
-  app.get(routes.listSessions.path, async c => {
-    const page = await operations.listSessions(authority(c), query(c, routes.listSessions.query))
-    const json = JSON.stringify(page)
-    const tag = JSON.stringify(createHash('sha256').update(json).digest('hex'))
-    c.header('ETag', tag)
-    if (c.req.header('If-None-Match') === tag) return c.body(null, 304)
-    return c.body(json, 200, { 'Content-Type': 'application/json' })
-  })
-  app.get(routes.searchSessions.path, async c => c.json(await operations.searchSessions(authority(c), query(c, routes.searchSessions.query))))
-  app.post(routes.admitSession.path, limitBody(16 * 1024), async c => {
-    query(c, routes.admitSession.query)
-    return c.json(await operations.admitSession(authority(c), await body(c, routes.admitSession.body)), 201)
-  })
-  app.get(routes.getSession.path, async c => {
-    const { includeProviderHistory, includePullRequestDismissals } = query(c, routes.getSession.query)
-    return c.json(await operations.getSession(authority(c), id(c, 'sessionId'), includeProviderHistory === 'true', includePullRequestDismissals === 'true'))
-  })
-  app.patch(routes.updateSession.path, limitBody(4 * 1024), async c => {
-    query(c, routes.updateSession.query)
-    return c.json(await operations.updateSession(authority(c), id(c, 'sessionId'), await body(c, routes.updateSession.body)))
-  })
-  app.post(routes.moveSession.path, limitBody(1024), async c => {
-    query(c, routes.moveSession.query)
-    await body(c, routes.moveSession.body)
-    return c.json(await operations.moveSession(authority(c), id(c, 'sessionId')))
-  })
-  app.post(routes.admitSessionTurn.path, limitBody(1024), async c => {
-    query(c, routes.admitSessionTurn.query)
-    await body(c, routes.admitSessionTurn.body)
-    await operations.admitSessionTurn(authority(c), id(c, 'sessionId')); return c.body(null, 204)
-  })
-  app.get(routes.listSessionLinks.path, async c => {
-    query(c, routes.listSessionLinks.query)
-    return c.json(await operations.listSessionLinks(authority(c), id(c, 'sessionId')))
-  })
-  app.get(routes.listSessionPullRequests.path, async c => {
-    const { includePullRequestDismissals } = query(c, routes.listSessionPullRequests.query)
-    return c.json(await operations.listSessionPullRequests(authority(c), id(c, 'sessionId'), includePullRequestDismissals === 'true'))
-  })
-  app.get(routes.listSessionMessages.path, async c => c.json(await operations.listSessionMessages(authority(c), id(c, 'sessionId'), query(c, routes.listSessionMessages.query))))
-  app.get(routes.listSessionActivity.path, async c => c.json(await operations.listSessionActivity(authority(c), id(c, 'sessionId'), query(c, routes.listSessionActivity.query))))
-  app.get(routes.listMyActivity.path, async c => c.json(await operations.listMyActivity(authority(c), query(c, routes.listMyActivity.query))))
-  app.get(routes.countMyNotifications.path, async c => { query(c, routes.countMyNotifications.query); return c.json(await operations.countMyNotifications(authority(c))) })
-  app.get(routes.listMyNotifications.path, async c => c.json(await operations.listMyNotifications(authority(c), query(c, routes.listMyNotifications.query))))
-  app.post(routes.setMyNotificationRead.path, limitBody(4 * 1024), async c => {
-    query(c, routes.setMyNotificationRead.query)
-    return c.json(await operations.setMyNotificationRead(authority(c), id(c, 'notificationId'), await body(c, routes.setMyNotificationRead.body)))
-  })
-  app.post(routes.setMyNotificationArchived.path, limitBody(4 * 1024), async c => {
-    query(c, routes.setMyNotificationArchived.query)
-    return c.json(await operations.setMyNotificationArchived(authority(c), id(c, 'notificationId'), await body(c, routes.setMyNotificationArchived.body)))
+  route({ ...NO_INPUT, ...solusApiOperations.requestWorkReview }, async ({ c, authority, body }) => {
+    const [workId, key] = [id(c, 'workId'), idempotencyKey(c)]
+    return { body: await operations.requestWorkReview(authority, workId, body(), key) }
   })
 
-  app.get(routes.listInsights.path, async c => c.json(await operations.listInsights(authority(c), query(c, routes.listInsights.query))))
-  app.get(routes.getInsightSpans.path, async c => { query(c, routes.getInsightSpans.query); return c.json(await operations.getInsightSpans(authority(c), z.string().min(1).max(1024).parse(c.req.param('insightId')))) })
-  app.get(routes.getInsight.path, async c => { query(c, routes.getInsight.query); return c.json(await operations.getInsight(authority(c), z.string().min(1).max(1024).parse(c.req.param('insightId')))) })
+  route({ ...NO_INPUT, ...solusApiOperations.listSessions }, async ({ authority, query }) => {
+    const page = await operations.listSessions(authority, query)
+    return { body: page, entityTag: createHash('sha256').update(JSON.stringify(page)).digest('hex') }
+  })
+  route({ ...NO_INPUT, ...solusApiOperations.searchSessions }, async ({ authority, query }) => ({ body: await operations.searchSessions(authority, query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.getSession }, async ({ c, authority, query }) => ({ body: await operations.getSession(authority, id(c, 'sessionId'), query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.updateSession }, async ({ c, authority, body }) => ({ body: await operations.updateSession(authority, id(c, 'sessionId'), body()) }))
+  route({ ...NO_INPUT, ...solusApiOperations.listSessionMessages }, async ({ c, authority, query }) => ({ body: await operations.listSessionMessages(authority, id(c, 'sessionId'), query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.getSessionTurnDiff }, async ({ c, authority }) => ({
+    body: await operations.getSessionTurnDiff(authority, id(c, 'sessionId'), pathValue(c, 'turnIndex', turnIndexSchema)),
+  }))
+
+  route({ ...NO_INPUT, ...solusApiOperations.listSessionLinks }, async ({ c, authority, query }) => ({ body: await operations.listSessionLinks(authority, id(c, 'sessionId'), query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.createLink }, async ({ authority, body }) => {
+    const link = await operations.createLink(authority, body())
+    return { body: link, id: link.id }
+  })
+  route({ ...NO_INPUT, ...solusApiOperations.deleteLink }, async ({ c, authority }) => {
+    await operations.deleteLink(authority, pathValue(c, 'linkId', workspaceLinkIdSchema))
+    return {}
+  })
+
+  route({ ...NO_INPUT, ...solusApiOperations.admitSession }, async ({ c, authority, body }) => ({ body: await operations.admitSession(authority, id(c, 'sessionId'), body()) }))
+  route({ ...NO_INPUT, ...solusApiOperations.admitSessionTurn }, async ({ c, authority }) => {
+    await operations.admitSessionTurn(authority, id(c, 'sessionId'))
+    return {}
+  })
+
+  route({ ...NO_INPUT, ...solusApiOperations.listInsights }, async ({ authority, query }) => ({ body: await operations.listInsights(authority, query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.getInsight }, async ({ c, authority }) => ({ body: await operations.getInsight(authority, pathValue(c, 'insightId', insightIdSchema)) }))
   return app
 }
 

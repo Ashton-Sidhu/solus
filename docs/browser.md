@@ -19,6 +19,28 @@ browser input path.
 Multi-select lists and CSS base-select pickers are drawn inside the page.
 Local desktop webviews use Chromium's own menus.
 
+## Watch the browser page of another person
+
+A browser page belongs to the person who opened it. Only that person can use it:
+click, type, navigate, close, or record it. When the agent of a session opened
+the page, the page also belongs to that session. You can watch the page when the
+session is shared with you and the share lets you read the conversation. A page
+that a person opened by hand belongs to no session, so only that person sees it.
+
+A page that you can watch is in the page list with the label **Watch only**, and
+the Browser pane shows this text: "This browser page is signed in as another
+person. You can watch it, but only they can use it." The live picture has no
+controls. The downloads of the page are not shown to you, and only the owner
+takes a screenshot or a recording of the page.
+
+When the share ends, the picture stops and the page goes away from your list.
+When you close the tab of a page that you watch, the page stays open for its
+owner. A person who cannot see a page gets the same answer as for a page that
+does not exist.
+
+A guest with a share link sees no browser pages. A host administrator can read
+each session on the host, so they can also watch the pages of each session.
+
 ## Sign in to a streamed page
 
 When a main document asks for HTTP Basic Auth on a standalone host, the

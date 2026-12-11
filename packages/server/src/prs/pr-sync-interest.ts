@@ -1,4 +1,5 @@
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
+import { HOST_ACTOR } from '../admission/actor'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { sessionIdOfThread } from '../data/sessions/session-lineage'
 import { readSessionPullRequestInterests } from '../data/sessions/session-pull-requests'
@@ -24,7 +25,7 @@ export interface LiveTaskSessions {
 }
 
 export async function liveTaskSessions(): Promise<LiveTaskSessions> {
-  const sessions = await taskSessions(ANY_ORGANIZATION)
+  const sessions = await taskSessions(HOST_ACTOR)
   const finished = await finishedTaskIds(Object.keys(sessions))
   const checkouts: LiveCheckout[] = []
   const sessionIds = new Set<string>()

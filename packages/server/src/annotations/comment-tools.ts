@@ -4,6 +4,7 @@ import { createLogger } from '../logger'
 import type { AgentTool } from '../execution/agents/tools/agent-tool'
 import { loadWork } from '../data/works/works'
 import { applyWorkComment, loadWorkAnnotations } from '../data/works/work-annotations'
+import { actorFor } from '../admission/actor'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { applyPlanComment, loadAnnotations } from '../plans/annotations'
 import { getDatabase } from '../db/database'
@@ -15,7 +16,7 @@ import { notifyAnnotationsChanged } from './annotation-events'
 import type { PlanAnnotations, PlanComment, SessionMeta } from '@solus/contracts/types'
 import { attributionLabel, type Attribution } from '@solus/contracts/user'
 import { toolAgentAttribution } from '../execution/agents/tools/agent-attribution'
-import { toolMayRead } from '../admission/workspace-tool-authority'
+import { requireToolPrincipal, toolMayRead } from '../admission/workspace-tool-authority'
 
 const log = createLogger('annotations', 'comment-tools.ts')
 
@@ -284,7 +285,7 @@ async function latestPlanToolUseId(
   controller: NonNullable<ReturnType<typeof getSessionController>>,
   meta: SessionMeta,
 ): Promise<string | null> {
-  const plans = await controller.listPlans(meta.provider, meta.projectPath || meta.cwd, false)
+  const plans = await controller.listPlans(actorFor(requireToolPrincipal()), meta.provider, meta.projectPath || meta.cwd, false)
   const mine = plans.filter((plan) => plan.sessionId === meta.sessionId)
   if (!mine.length) return null
   return mine.reduce((latest, plan) => (plan.timestamp > latest.timestamp ? plan : latest)).planToolUseId

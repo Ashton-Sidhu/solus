@@ -4,8 +4,8 @@
 
 import { z } from 'zod'
 import { CONFIGURABLE_SOLUS_TOOL_NAMES, withRenamedSolusTools } from './agent-tools'
-import { PERSONAL_SETTING_SCHEMAS } from './settings'
-import { AGENT_LABELS, PERMISSION_MODES, agentIdSchema, type AgentId, type PermissionMode } from './types'
+import { PERSONAL_SETTING_SCHEMAS, permissionModeSchema } from './settings'
+import { AGENT_LABELS, agentIdSchema, type AgentId, type PermissionMode } from './types'
 import { OUTSIDE_APP_IDS, OUTSIDE_APP_NAMES, type OutsideAppId } from './outside-apps'
 
 
@@ -105,7 +105,7 @@ export type ProviderLaunchPin = z.infer<typeof providerLaunchPinSchema>
 
 export const sessionLimitsSchema = z.object({
   sessionCloudSync: z.boolean().optional(),
-  maxPermissionMode: z.enum(PERMISSION_MODES).optional(),
+  maxPermissionMode: permissionModeSchema.optional(),
   providers: z.object({
     allowed: z.array(agentIdSchema).nonempty().optional(),
     launch: z.partialRecord(agentIdSchema, providerLaunchPinSchema).optional(),
@@ -166,37 +166,30 @@ function crossKeyIssues(document: z.output<typeof policyDocumentFields>, kind: P
   return [...issues, ...lockedModelIssues(document)]
 }
 
-export function policyDocumentSchema(kind: PolicyKind) {
-  return policyDocumentFields.superRefine((document, ctx) => {
-    for (const issue of crossKeyIssues(document, kind)) ctx.addIssue({ code: 'custom', ...issue })
-  })
-}
-
 export type PolicyDocument = z.output<typeof policyDocumentFields>
 
 export type PolicyValidation = { ok: true; document: PolicyDocument } | { ok: false; issues: string[] }
 
 const documentWithToolSwitches = z.looseObject({ host: z.looseObject({ solusTools: z.record(z.string(), z.boolean()) }) })
 
-function withRenamedPolicyTools(input: unknown): unknown {
-  const document = documentWithToolSwitches.safeParse(input)
-  if (!document.success) return input
-  return { ...document.data, host: { ...document.data.host, solusTools: withRenamedSolusTools(document.data.host.solusTools) } }
+export function policyDocumentSchema(kind: PolicyKind) {
+  return z.preprocess((sent) => {
+    const { success, data } = documentWithToolSwitches.safeParse(sent)
+    return success ? { ...data, host: { ...data.host, solusTools: withRenamedSolusTools(data.host.solusTools) } } : sent
+  }, policyDocumentFields.superRefine((document, ctx) => {
+    for (const issue of crossKeyIssues(document, kind)) ctx.addIssue({ code: 'custom', ...issue })
+  }))
 }
 
-export function validatePolicyDocument(input: unknown, kind: PolicyKind): PolicyValidation {
-  const parsed = policyDocumentSchema(kind).safeParse(withRenamedPolicyTools(input))
+export function policyValidation(parsed: z.ZodSafeParseResult<PolicyDocument>): PolicyValidation {
   if (parsed.success) return { ok: true, document: parsed.data }
   return { ok: false, issues: parsed.error.issues.map((issue) => `${issue.path.length ? issue.path.join('.') : '(document)'}: ${issue.message}`) }
 }
 
-export function canonicalPolicyJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalPolicyJson).join(',')}]`
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${canonicalPolicyJson(child)}`).join(',')}}`
-  }
-  return JSON.stringify(value)
+export function canonicalPolicyJson(json: string): string {
+  return JSON.stringify(JSON.parse(json), (_key, value) => value instanceof Object && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : value)
 }
 
 export function organizationPolicyTemplate(name: string): PolicyDocument {

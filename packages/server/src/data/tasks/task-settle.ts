@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { ANY_ORGANIZATION } from '../../admission/principal'
+import { HOST_ACTOR } from '../../admission/actor'
 import { resourceLinks } from '../links/schema'
 import { SessionShelf } from '../sessions/session-states'
 import { issues } from './schema'
@@ -12,7 +12,7 @@ export async function settleTaskSessions(changes: readonly TaskCategoryChange[])
     const wasFinished = change.from === 'done'
     const isFinished = change.to === 'done'
     if (wasFinished === isFinished) continue
-    const working = ((await taskSessions(ANY_ORGANIZATION, change.taskId))[change.taskId] ?? [])
+    const working = ((await taskSessions(HOST_ACTOR, change.taskId))[change.taskId] ?? [])
       .filter((link) => link.role !== 'referenced')
       .map((link) => link.sessionId)
     for (const sessionId of working) {

@@ -1,41 +1,100 @@
-import { z } from 'zod'
 import * as schemas from './schemas'
-import { SESSION_TURN_DIFF_OPERATION_PATH, sessionTurnDiffSchema } from '../session-repositories'
 import * as queries from './queries'
+import { sessionTurnDiffSchema } from '../session-repositories'
+import type { ApiOperation } from '../openapi-document'
 
-const empty = z.strictObject({})
 export const solusApiOperations = {
-  capabilities: { method: 'get', path: '/capabilities', query: empty, response: schemas.workspaceCapabilitiesSchema, status: 200 },
-  openApi: { method: 'get', path: '/openapi.json', query: empty, status: 200 },
-  listWorks: { method: 'get', path: '/works', scope: 'works:read', query: queries.workspaceWorkQuerySchema, response: schemas.workspaceWorkPageSchema, status: 200 },
-  requestWorkReview: { method: 'post', path: '/works/:workId/review-requests', scope: 'works:write', query: empty, body: schemas.workspaceRequestWorkReviewSchema, response: schemas.workspaceWorkReviewSchema, status: 200 },
-  searchWorks: { method: 'get', path: '/works/search', scope: 'works:read', query: queries.workspaceWorkSearchQuerySchema, response: schemas.workspaceWorkSearchResultSchema, status: 200 },
-  getWork: { method: 'get', path: '/works/:workId', scope: 'works:read', query: empty, response: schemas.workspaceWorkSchema, status: 200 },
-  listWorkActivity: { method: 'get', path: '/works/:workId/activity', scope: 'works:read', query: queries.workspaceActivityQuerySchema, response: schemas.workspaceActivityListSchema, status: 200 },
-  createWork: { method: 'post', path: '/works', scope: 'works:write', query: empty, body: schemas.workspaceCreateWorkSchema, response: schemas.workspaceWorkSchema, status: 201, idempotent: true },
-  updateWork: { method: 'patch', path: '/works/:workId', scope: 'works:write', query: empty, body: schemas.workspaceUpdateWorkSchema, response: schemas.workspaceWorkSchema, status: 200, conditional: true },
-  deleteWork: { method: 'delete', path: '/works/:workId', scope: 'works:write', query: empty, status: 204, conditional: true },
-  sessionTurnDiff: { method: 'get', path: SESSION_TURN_DIFF_OPERATION_PATH, scope: 'sessions:read', query: empty, response: sessionTurnDiffSchema, status: 200 },
-  listSessions: { method: 'get', path: '/sessions', scope: 'sessions:read', query: queries.workspaceSessionQuerySchema, response: schemas.workspaceSessionPageSchema, status: 200 },
-  searchSessions: { method: 'get', path: '/sessions/search', scope: 'sessions:read', query: queries.workspaceSessionSearchQuerySchema, response: schemas.workspaceSessionSearchResultSchema, status: 200 },
-  getSession: { method: 'get', path: '/sessions/:sessionId', scope: 'sessions:read', query: queries.workspaceSessionGetQuerySchema, response: schemas.workspaceSessionSchema, status: 200 },
-  admitSession: { method: 'post', path: '/session-admissions', scope: 'sessions:admit', query: empty, body: schemas.workspaceSessionAdmissionRequestSchema, response: schemas.workspaceSessionAdmissionSchema, status: 201 },
-  moveSession: { method: 'post', path: '/sessions/:sessionId/move', scope: 'sessions:write', query: empty, body: empty, response: schemas.workspaceSessionSchema, status: 200 },
-  admitSessionTurn: { method: 'post', path: '/sessions/:sessionId/turns', scope: 'sessions:admit', query: empty, body: empty, status: 204 },
-  updateSession: { method: 'patch', path: '/sessions/:sessionId', scope: 'sessions:write', query: empty, body: schemas.workspaceUpdateSessionSchema, response: schemas.workspaceSessionChangedSchema, status: 200 },
-  listSessionLinks: { method: 'get', path: '/sessions/:sessionId/links', scope: 'sessions:read', query: empty, response: schemas.workspaceSessionLinkListSchema, status: 200 },
-  listSessionPullRequests: { method: 'get', path: '/sessions/:sessionId/pull-requests', scope: 'sessions:read', query: queries.workspaceSessionPullRequestQuerySchema, response: schemas.workspaceSessionPullRequestListSchema, status: 200 },
-  putLink: { method: 'put', path: '/links', query: empty, body: schemas.workspaceLinkSchema, status: 204 },
-  deleteLink: { method: 'delete', path: '/links', query: empty, body: schemas.workspaceLinkDeleteSchema, status: 204 },
-  listSessionMessages: { method: 'get', path: '/sessions/:sessionId/messages', scope: 'sessions:read', query: queries.workspacePageQuerySchema, response: schemas.workspaceTranscriptPageSchema, status: 200 },
-  listSessionActivity: { method: 'get', path: '/sessions/:sessionId/activity', scope: 'sessions:read', query: queries.workspaceActivityQuerySchema, response: schemas.workspaceActivityListSchema, status: 200 },
-  listMyActivity: { method: 'get', path: '/me/activity', query: queries.workspaceMyActivityQuerySchema, response: schemas.workspaceActivityListSchema, status: 200 },
-  listMyNotifications: { method: 'get', path: '/me/notifications', query: queries.workspaceNotificationQuerySchema, response: schemas.workspaceNotificationPageSchema, status: 200 },
-  countMyNotifications: { method: 'get', path: '/me/notifications/count', query: empty, response: schemas.workspaceNotificationCountSchema, status: 200 },
-  setMyNotificationRead: { method: 'post', path: '/me/notifications/:notificationId/read', query: empty, body: schemas.workspaceNotificationReadSchema, response: schemas.workspaceNotificationSchema, status: 200 },
-  setMyNotificationArchived: { method: 'post', path: '/me/notifications/:notificationId/archive', query: empty, body: schemas.workspaceNotificationArchivedSchema, response: schemas.workspaceNotificationSchema, status: 200 },
-  listInsights: { method: 'get', path: '/insights', scope: 'insights:read', query: queries.workspaceInsightQuerySchema, response: schemas.workspaceInsightPageSchema, status: 200 },
-  getInsight: { method: 'get', path: '/insights/:insightId', scope: 'insights:read', query: empty, response: schemas.workspaceInsightSchema, status: 200 },
-  getInsightSpans: { method: 'get', path: '/insights/:insightId/spans', scope: 'insights:read', query: empty, response: schemas.workspaceInsightTreeSchema, status: 200 },
-} as const
+  getOpenApiDocument: {
+    method: 'get', path: '/openapi.json', tag: 'Meta', summary: 'Get the OpenAPI document of this API',
+    responseType: 'application/json', status: 200, security: [],
+  },
+
+  listWorks: {
+    method: 'get', path: '/works', tag: 'Works', summary: 'List works, newest first', scope: 'works:read',
+    query: queries.workspaceWorkQuerySchema, response: schemas.workspaceWorkPageSchema, status: 200,
+  },
+  searchWorks: {
+    method: 'get', path: '/works/search', tag: 'Works', summary: 'Search works by their title and content, best match first', scope: 'works:read',
+    query: queries.workspaceWorkSearchQuerySchema, response: schemas.workspaceWorkSearchPageSchema, status: 200,
+  },
+  createWork: {
+    method: 'post', path: '/works', tag: 'Works', summary: 'Create a work', scope: 'works:write',
+    body: schemas.workspaceCreateWorkSchema, response: schemas.workspaceWorkSchema, status: 201, idempotencyKey: 'required', entityTag: true, location: true,
+  },
+  getWork: {
+    method: 'get', path: '/works/:workId', tag: 'Works', summary: 'Get a work with its content', scope: 'works:read',
+    response: schemas.workspaceWorkSchema, status: 200, ifNoneMatch: true,
+  },
+  updateWork: {
+    method: 'patch', path: '/works/:workId', tag: 'Works', summary: 'Change the title or the content of a work', scope: 'works:write',
+    body: schemas.workspaceUpdateWorkSchema, response: schemas.workspaceWorkSchema, status: 200, ifMatch: 'required', entityTag: true,
+  },
+  deleteWork: {
+    method: 'delete', path: '/works/:workId', tag: 'Works', summary: 'Delete a work', scope: 'works:write',
+    status: 204, ifMatch: 'required',
+  },
+  requestWorkReview: {
+    method: 'post', path: '/works/:workId/review-requests', tag: 'Works', summary: 'Ask members of the organization to review a work', scope: 'works:write',
+    description: 'A reviewer who cannot open the work becomes a commenter of it.',
+    body: schemas.workspaceRequestWorkReviewSchema, response: schemas.workspaceWorkReviewSchema, status: 201, idempotencyKey: 'required', errors: [412],
+  },
+
+  listSessions: {
+    method: 'get', path: '/sessions', tag: 'Sessions', summary: 'List sessions, newest first', scope: 'sessions:read',
+    query: queries.workspaceSessionQuerySchema, response: schemas.workspaceSessionPageSchema, status: 200, ifNoneMatch: true,
+  },
+  searchSessions: {
+    method: 'get', path: '/sessions/search', tag: 'Sessions', summary: 'Search sessions by their names and messages, best match first', scope: 'sessions:read',
+    query: queries.workspaceSessionSearchQuerySchema, response: schemas.workspaceSessionSearchPageSchema, status: 200,
+  },
+  getSession: {
+    method: 'get', path: '/sessions/:sessionId', tag: 'Sessions', summary: 'Get a session', scope: 'sessions:read',
+    query: queries.workspaceSessionGetQuerySchema, response: schemas.workspaceSessionSchema, status: 200,
+  },
+  updateSession: {
+    method: 'patch', path: '/sessions/:sessionId', tag: 'Sessions', summary: 'Change the state of a session, or move it to the organization', scope: 'sessions:write',
+    body: schemas.workspaceUpdateSessionSchema, response: schemas.workspaceSessionSchema, status: 200, errors: [409],
+  },
+  listSessionMessages: {
+    method: 'get', path: '/sessions/:sessionId/messages', tag: 'Sessions', summary: 'List the text messages of a session, oldest first', scope: 'sessions:read',
+    query: queries.workspacePageQuerySchema, response: schemas.workspaceTranscriptPageSchema, status: 200,
+  },
+  getSessionTurnDiff: {
+    method: 'get', path: '/sessions/:sessionId/turns/:turnIndex/diff', tag: 'Sessions', summary: 'Get the file changes of one turn', scope: 'sessions:read',
+    response: sessionTurnDiffSchema, status: 200,
+  },
+  listSessionLinks: {
+    method: 'get', path: '/sessions/:sessionId/links', tag: 'Links', summary: 'List the links of a session', scope: 'sessions:read',
+    query: queries.workspacePageQuerySchema, response: schemas.workspaceSessionLinkPageSchema, status: 200,
+  },
+
+  createLink: {
+    method: 'post', path: '/links', tag: 'Links', summary: 'Link an issue or a session to an item',
+    description: 'You can send the same request again: the same two ends always give the same link. The scope is `issues:write` for a link from an issue, and `sessions:write` for a link from a session.',
+    body: schemas.workspaceCreateLinkSchema, response: schemas.workspaceLinkSchema, status: 201, location: true, errors: [404],
+  },
+  deleteLink: {
+    method: 'delete', path: '/links/:linkId', tag: 'Links', summary: 'Delete a link', description: 'The two items stay.', status: 204,
+  },
+
+  admitSession: {
+    method: 'put', path: '/session-admissions/:sessionId', tag: 'Session admissions', summary: 'Let a host run a new session of the organization', scope: 'sessions:admit',
+    description: 'Only a host that acts for a person uses this operation. You can send the same request again.',
+    body: schemas.workspaceAdmitSessionSchema, response: schemas.workspaceSessionAdmissionSchema, status: 200, errors: [409],
+  },
+  admitSessionTurn: {
+    method: 'post', path: '/session-admissions/:sessionId/turns', tag: 'Session admissions', summary: 'Report that a person sent a prompt to a session', scope: 'sessions:admit',
+    description: 'Only a host that acts for a person uses this operation. The session becomes active again. You can send the same request again.',
+    status: 204,
+  },
+
+  listInsights: {
+    method: 'get', path: '/insights', tag: 'Insights', summary: 'List the measurements of agent turns, newest first', scope: 'insights:read',
+    query: queries.workspaceInsightQuerySchema, response: schemas.workspaceInsightPageSchema, status: 200, errors: [501],
+  },
+  getInsight: {
+    method: 'get', path: '/insights/:insightId', tag: 'Insights', summary: 'Get the measurements of one agent turn with all its steps', scope: 'insights:read',
+    response: schemas.workspaceInsightDetailSchema, status: 200, errors: [501],
+  },
+} as const satisfies Record<string, ApiOperation & { scope?: schemas.SolusApiScope }>
 export type SolusApiOperation = keyof typeof solusApiOperations

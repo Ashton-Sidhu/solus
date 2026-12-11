@@ -8,6 +8,7 @@ import type { HostEventPublisher } from '../events/host-event-publisher'
 import { browserUploadBucket, initBrowserRegistry, type BrowserRegistry } from '../../browser/browser-registry'
 import { createUploadToken } from './attachment-handlers'
 import type { BrowserFrameChannel } from '../../browser/browser-frame-channel'
+import { BrowserPagePublisher, type BrowserClients } from '../../browser/page-audience'
 import { discoverBrowserTargets } from '../../browser/target-scanner'
 import { captureEvidence, evidenceOptions, stopAndFileRecording } from '../../browser/browser-evidence'
 import { initBrowserRecorder } from '../../browser/browser-recorder'
@@ -39,16 +40,18 @@ const basicAuthArgsSchema = z.tuple([z.string(), z.object({
 
 export function registerBrowserHandlers(
   server: SolusServer,
-  deps: { events: HostEventPublisher; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
+  deps: { events: HostEventPublisher; clients: BrowserClients; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
 ): BrowserRegistry {
+  const publisher = new BrowserPagePublisher(deps.events, deps.clients)
   const runtimeInstaller = new BrowserRuntimeInstaller()
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
   server.register('browserRuntimeInstall', async () => runtimeInstaller.install())
   const registry = initBrowserRegistry({
-    pageChanged: (page) => deps.events.broadcast('browser.pageChanged', { page }),
+    pageChanged: (page) => publisher.changed(page),
+    audienceChanged: (pages, hideFrom) => publisher.audienceChanged(pages, hideFrom),
     pageClosed: (browserPageId) => deps.events.broadcast('browser.pageClosed', { browserPageId }),
-    surfaceRequested: (browserPageId, sessionId) =>
-      deps.events.broadcast('browser.surfaceRequested', sessionId ? { browserPageId, sessionId } : { browserPageId }),
+    surfaceRequested: ({ browserPageId, ownerKey }, sessionId) =>
+      deps.events.broadcast('browser.surfaceRequested', sessionId ? { browserPageId, ownerKey, sessionId } : { browserPageId, ownerKey }),
   }, deps.frames, deps.checkouts)
   const recorder = initBrowserRecorder(registry)
   startRecordingSweep()
@@ -70,8 +73,8 @@ export function registerBrowserHandlers(
     return ctx.clientId
   }
 
-  function drives(browserPageId: string): void {
-    registry.assertDrivableBy(browserPageId, currentPersonKey())
+  function drives(browserPageId: string, ctx: HandlerCtx): Promise<void> {
+    return registry.assertDrivableBy(browserPageId, currentPersonKey(), ctx.principal)
   }
 
   function profileOwner(): string {
@@ -84,7 +87,7 @@ export function registerBrowserHandlers(
     return discoverBrowserTargets()
   })
 
-  server.register('browserListPages', async () => registry.list())
+  server.register('browserListPages', async (_args, ctx) => registry.listFor(ctx.principal))
 
   server.register('browserOpen', async (args) => {
     const [request] = args
@@ -105,35 +108,35 @@ export function registerBrowserHandlers(
     }, ownerKey)
   })
 
-  server.register('browserClose', async (args) => {
-    drives(args[0])
+  server.register('browserClose', async (args, ctx) => {
+    await drives(args[0], ctx)
     return registry.close(args[0], { force: args[1] === true })
   })
-  server.register('browserNavigate', async (args) => { drives(args[0]); return registry.navigate(args[0], args[1]) })
-  server.register('browserSetViewport', async (args) => { drives(args[0]); return registry.setViewport(args[0], args[1]) })
-  server.register('browserSetAppearance', async (args) => { drives(args[0]); return registry.setAppearance(args[0], args[1]) })
-  server.register('browserSetZoom', async (args) => { drives(args[0]); return registry.setZoom(args[0], args[1]) })
+  server.register('browserNavigate', async (args, ctx) => { await drives(args[0], ctx); return registry.navigate(args[0], args[1]) })
+  server.register('browserSetViewport', async (args, ctx) => { await drives(args[0], ctx); return registry.setViewport(args[0], args[1]) })
+  server.register('browserSetAppearance', async (args, ctx) => { await drives(args[0], ctx); return registry.setAppearance(args[0], args[1]) })
+  server.register('browserSetZoom', async (args, ctx) => { await drives(args[0], ctx); return registry.setZoom(args[0], args[1]) })
   server.register('browserAnswerBasicAuth', async (args, ctx) => {
     if (ctx.principal.kind === 'system') return false
     const parsed = basicAuthArgsSchema.safeParse(args)
     if (!parsed.success) return false
     const [pageId, answer] = parsed.data
-    drives(pageId)
+    await drives(pageId, ctx)
     return registry.answerBasicAuth(pageId, answer)
   })
-  server.register('browserAnswerDialog', async (args) => { drives(args[0]); return registry.answerDialog(args[0], args[1]) })
-  server.register('browserFileUploadToken', async (args) => {
-    drives(args[0])
+  server.register('browserAnswerDialog', async (args, ctx) => { await drives(args[0], ctx); return registry.answerDialog(args[0], args[1]) })
+  server.register('browserFileUploadToken', async (args, ctx) => {
+    await drives(args[0], ctx)
     if (!registry.get(args[0])?.fileChooser) throw new Error('This page is not asking for files now.')
     return createUploadToken(browserUploadBucket(args[0]), args[1], { keepName: true })
   })
-  server.register('browserAnswerFileChooser', async (args) => { drives(args[0]); return registry.answerFileChooser(args[0], args[1]) })
-  server.register('browserSnapshot', async (args) => { drives(args[0]); return registry.snapshot(args[0], args[1]) })
-  server.register('browserInteract', async (args, ctx) => { drives(args[0]); return registry.interact(args[0], args[1], ctx.clientId) })
-  server.register('browserAttachSurface', async (args) => { drives(args[0]); return registry.attachSurface(args[0], args[1]) })
-  server.register('browserDetachSurface', async (args) => { drives(args[0]); return registry.detachSurface(args[0], args[1]) })
-  server.register('browserReportSurface', async (args) => {
-    drives(args[0])
+  server.register('browserAnswerFileChooser', async (args, ctx) => { await drives(args[0], ctx); return registry.answerFileChooser(args[0], args[1]) })
+  server.register('browserSnapshot', async (args, ctx) => { await drives(args[0], ctx); return registry.snapshot(args[0], args[1]) })
+  server.register('browserInteract', async (args, ctx) => { await drives(args[0], ctx); return registry.interact(args[0], args[1], ctx.clientId) })
+  server.register('browserAttachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.attachSurface(args[0], args[1]) })
+  server.register('browserDetachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.detachSurface(args[0], args[1]) })
+  server.register('browserReportSurface', async (args, ctx) => {
+    await drives(args[0], ctx)
     registry.reportSurface(args[0], args[1])
   })
   server.register('browserClearProfile', async (args) => {
@@ -143,7 +146,7 @@ export function registerBrowserHandlers(
     await registry.clearProfile(browserProfilePartition(projectRoot, profileId, ownerKey))
   })
   server.register('browserSubscribeFrames', async (args, ctx) =>
-    registry.subscribeFrames(args[0], requireClientId(ctx), args[1]),
+    registry.subscribeFrames(args[0], ctx.principal, requireClientId(ctx), args[1]),
   )
   server.register('browserUnsubscribeFrames', async (args, ctx) => {
     await registry.unsubscribeFrames(args[0], requireClientId(ctx))
@@ -152,11 +155,11 @@ export function registerBrowserHandlers(
     registry.setFrameCaps(args[0], requireClientId(ctx), args[1]),
   )
   server.register('browserCaptureEvidence', async ([request], ctx) => {
-    drives(request.browserPageId)
+    await drives(request.browserPageId, ctx)
     if (request.sessionId !== undefined) {
       await assertRpcAccess('browserAttachCapture', ctx.principal, [captureSessionId.parse(request.sessionId)], deps.resources)
     }
-    return captureEvidence(request, attributionOf(ctx.actor))
+    return captureEvidence(request, ctx.actor)
   })
   server.register('browserAttachCapture', async (args) => {
     const [sessionId, assetId, token] = z.tuple([
@@ -164,22 +167,22 @@ export function registerBrowserHandlers(
     ]).parse(args)
     return stageBrowserCapture(sessionId, assetId, token)
   })
-  server.register('browserEvidenceOptions', async (args) => evidenceOptions(args[0]))
+  server.register('browserEvidenceOptions', async (args, ctx) => evidenceOptions(args[0], ctx.principal))
   server.register('browserRecordingStart', async ([browserPageId, sessionId], ctx) => {
-    drives(browserPageId)
+    await drives(browserPageId, ctx)
     if (sessionId !== undefined) {
       await assertRpcAccess('browserAttachCapture', ctx.principal, [captureSessionId.parse(sessionId)], deps.resources)
     }
     return recorder.start(browserPageId, 'user', sessionId)
   })
   server.register('browserRecordingStop', async (args, ctx) => {
-    drives(args[0].browserPageId)
-    return stopAndFileRecording(recorder, args[0], attributionOf(ctx.actor))
+    await drives(args[0].browserPageId, ctx)
+    return stopAndFileRecording(recorder, args[0], attributionOf(ctx.actor), ctx.actor)
   })
-  server.register('browserOpenDevTools', async (args) => { drives(args[0]); return registry.openDevTools(args[0]) })
-  server.register('browserSetAnnotationTool', async (args) => { drives(args[0]); return registry.setAnnotationTool(args[0], args[1]) })
-  server.register('browserAnnotationState', async (args) => { drives(args[0]); return registry.annotationState(args[0]) })
-  server.register('browserAnnotate', async (args) => { drives(args[0]); return registry.annotate(args[0], args[1]) })
+  server.register('browserOpenDevTools', async (args, ctx) => { await drives(args[0], ctx); return registry.openDevTools(args[0]) })
+  server.register('browserSetAnnotationTool', async (args, ctx) => { await drives(args[0], ctx); return registry.setAnnotationTool(args[0], args[1]) })
+  server.register('browserAnnotationState', async (args, ctx) => { await drives(args[0], ctx); return registry.annotationState(args[0]) })
+  server.register('browserAnnotate', async (args, ctx) => { await drives(args[0], ctx); return registry.annotate(args[0], args[1]) })
 
   function publishProfiles(ownerKey: string, profiles: BrowserProfileSet): BrowserProfileSet {
     deps.events.broadcast('browser.profilesChanged', { ownerKey, profiles })

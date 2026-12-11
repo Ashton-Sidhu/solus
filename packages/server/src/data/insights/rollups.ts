@@ -1,17 +1,19 @@
-import type {
-  MetricsSpanAttrs,
-  MetricsGapCategory,
-  MetricsGapSegment,
-  MetricsLogEvent,
-  MetricsLogLevel,
-  MetricsSessionSummary,
-  MetricsSpan,
-  MetricsTurnSummary,
-  MetricsTurnTrace,
+import { z } from 'zod'
+import {
+  isMetricsSpanAttrs,
+  type MetricsSpanAttrs,
+  type MetricsGapCategory,
+  type MetricsGapSegment,
+  type MetricsLogEvent,
+  type MetricsSessionSummary,
+  type MetricsSpan,
+  type MetricsTurnSummary,
+  type MetricsTurnTrace,
 } from '@solus/contracts/observability-types'
 import { getMetricsDb } from './metrics-db'
 import { SPAN_KINDS } from './registries'
 import { isSpanTextName } from './span-table'
+import { visibleTrace, type InsightFilter } from './visibility'
 import {
   blockingIntervals,
   effectiveTraceSpans,
@@ -23,18 +25,13 @@ import {
 
 
 
-interface SpanTextRow {
-  span_id: string
-  name: string
-  text: string
-}
+const spanTextRowSchema = z.object({ span_id: z.string(), name: z.string(), text: z.string() })
 
-function traceTexts(traceId: string): Map<string, Array<{ name: string; text: string }>> {
-  const rawRows: unknown = getMetricsDb().prepare(`
+function traceTexts(trace: InsightFilter): Map<string, Array<{ name: string; text: string }>> {
+  const rows = spanTextRowSchema.array().parse(getMetricsDb().prepare(`
     SELECT span_texts.span_id, span_texts.name, span_texts.text FROM span_texts
-    WHERE span_texts.span_id IN (SELECT span_id FROM spans WHERE trace_id = ?)
-  `).all(traceId)
-  const rows = rawRows as SpanTextRow[]
+    WHERE span_texts.span_id IN (SELECT span_id FROM spans WHERE ${trace.sql})
+  `).all(...trace.params))
   const bySpan = new Map<string, Array<{ name: string; text: string }>>()
   for (const row of rows) {
     const texts = bySpan.get(row.span_id) ?? []
@@ -52,42 +49,45 @@ function withTexts(attrs: MetricsSpanAttrs, texts: Array<{ name: string; text: s
   return attrs
 }
 
-interface SpanRow {
-  span_id: string
-  parent_span_id: string | null
-  trace_id: string
-  kind: string
-  name: string
-  service: string
-  session_id: string | null
-  provider: string | null
-  model: string | null
-  project_root: string | null
-  origin: string | null
-  started_at: number
-  ended_at: number | null
-  duration_ms: number | null
-  status: string
-  attrs: string
-  host_id?: string | null
-}
+const spanRowSchema = z.object({
+  span_id: z.string(),
+  parent_span_id: z.string().nullable(),
+  trace_id: z.string(),
+  kind: z.string(),
+  name: z.string(),
+  service: z.string(),
+  session_id: z.string().nullable(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  project_root: z.string().nullable(),
+  origin: z.string().nullable(),
+  started_at: z.number(),
+  ended_at: z.number().nullable(),
+  duration_ms: z.number().nullable(),
+  status: z.string(),
+  attrs: z.string(),
+  host_id: z.string().nullable(),
+})
+type SpanRow = z.output<typeof spanRowSchema>
+const promptSpanRowSchema = spanRowSchema.extend({ prompt: z.string().nullable() })
 
-interface LogEventRow {
-  trace_id: string
-  span_id: string
-  occurred_at: number
-  level: MetricsLogLevel
-  name: string
-  tag: string
-  file: string
-  attrs: string
-}
+const logEventRowSchema = z.object({
+  trace_id: z.string(),
+  span_id: z.string(),
+  occurred_at: z.number(),
+  level: z.enum(['debug', 'info', 'warn', 'error']),
+  name: z.string(),
+  tag: z.string(),
+  file: z.string(),
+  attrs: z.string(),
+})
+type LogEventRow = z.output<typeof logEventRowSchema>
+const logAttrsSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 
 function parseAttrs(raw: string): MetricsSpanAttrs {
   try {
-    const parsed: unknown = JSON.parse(raw)
-    if (Object.prototype.toString.call(parsed) !== '[object Object]') return {}
-    return parsed as MetricsSpanAttrs
+    const parsed: z.core.util.JSONType = JSON.parse(raw)
+    return isMetricsSpanAttrs(parsed) ? parsed : {}
   } catch {
     return {}
   }
@@ -111,17 +111,14 @@ function toSpan(row: SpanRow): MetricsSpan {
     durationMs: row.duration_ms,
     status: row.status,
     attrs: parseAttrs(row.attrs),
-    hostId: row.host_id ?? null,
+    hostId: row.host_id,
   }
 }
 
 function toLogEvent(row: LogEventRow): MetricsLogEvent {
   let attrs: MetricsLogEvent['attrs'] = {}
   try {
-    const parsed: unknown = JSON.parse(row.attrs)
-    if (Object.prototype.toString.call(parsed) === '[object Object]') {
-      attrs = parsed as MetricsLogEvent['attrs']
-    }
+    attrs = logAttrsSchema.parse(JSON.parse(row.attrs))
   } catch {}
   return {
     traceId: row.trace_id,
@@ -253,22 +250,21 @@ export function gapSegments(root: MetricsSpan, children: MetricsSpan[]): Metrics
   })
 }
 
-export function turnTrace(traceId: string): MetricsTurnTrace {
-  const rawRows: unknown = getMetricsDb().prepare(`
-    SELECT * FROM spans WHERE trace_id = ? ORDER BY started_at, span_id
-  `).all(traceId)
-  const rows = rawRows as SpanRow[]
-  const texts = traceTexts(traceId)
+export function turnTrace(traceId: string, visible: InsightFilter): MetricsTurnTrace {
+  const trace = visibleTrace(traceId, visible)
+  const rows = spanRowSchema.array().parse(getMetricsDb().prepare(`
+    SELECT * FROM spans WHERE ${trace.sql} ORDER BY started_at, span_id
+  `).all(...trace.params))
+  const texts = traceTexts(trace)
   const spans = rows.map((row) => {
     const span = toSpan(row)
     span.attrs = withTexts(span.attrs, texts.get(row.span_id))
     return span
   })
-  const rawLogRows: unknown = getMetricsDb().prepare(`
+  const logEvents = logEventRowSchema.array().parse(getMetricsDb().prepare(`
     SELECT trace_id, span_id, occurred_at, level, name, tag, file, attrs
-    FROM log_events WHERE trace_id = ? ORDER BY occurred_at, event_id
-  `).all(traceId)
-  const logEvents = (rawLogRows as LogEventRow[]).map(toLogEvent)
+    FROM log_events WHERE ${trace.sql} ORDER BY occurred_at, event_id
+  `).all(...trace.params)).map(toLogEvent)
   const root = spans.find((span) => span.kind === SPAN_KINDS.turn && span.parentSpanId === null)
   const rawChildren = root ? spans.filter((span) => span !== root) : []
   const children = root ? effectiveTraceSpans(root, rawChildren) : []
@@ -295,13 +291,12 @@ function summaryPrompt(prompt: string | null): string | null {
 }
 
 export function sessionSummary(sessionId: string): MetricsSessionSummary {
-  const rawRows: unknown = getMetricsDb().prepare(`
+  const rows = promptSpanRowSchema.array().parse(getMetricsDb().prepare(`
     SELECT spans.*, prompt_text.text AS prompt FROM spans
     LEFT JOIN span_texts AS prompt_text ON prompt_text.span_id = spans.span_id AND prompt_text.name = 'prompt'
     WHERE kind = ? AND session_id = ?
     ORDER BY started_at, span_id
-  `).all(SPAN_KINDS.turn, sessionId)
-  const rows = rawRows as Array<SpanRow & { prompt: string | null }>
+  `).all(SPAN_KINDS.turn, sessionId))
 
   const rowsWithAttrs = rows.map((row) => ({ row, attrs: parseAttrs(row.attrs) }))
   const firstTaskId = rowsWithAttrs

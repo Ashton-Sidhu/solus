@@ -30,6 +30,7 @@ import { hasInstalledVoiceModel } from '../../model-downloader'
 import { setProjectsBaseDirectory } from '../../host/settings'
 import { memberFoldersFor, projectsBaseDirectoryFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { isInsideRoot } from '../../paths'
+import { pathScopeOf } from '../../data/sessions/guest-path-scope'
 import { listFolders, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
 import { formContainerProjects } from '../../execution/sessions/session-project-formation'
 import { resolveProjectKey } from '../../project-config/project-config'
@@ -188,6 +189,9 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
   }
 }
 
+const commandOutputSchema = z.union([z.string(), z.instanceof(Buffer)]).optional().catch(undefined)
+const commandFailureSchema = z.object({ stdout: commandOutputSchema, stderr: commandOutputSchema, message: z.string().optional().catch(undefined) }).catch({})
+
 export function whichAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
   if (bin === 'agy') return resolveHostAntigravity()
@@ -274,6 +278,10 @@ function ensureProjectsBaseDirectoryFor(principal: Principal | undefined) {
 }
 
 export function projectsVisibleTo<T extends { path: string }>(principal: Principal | undefined, projects: T[], hostRoot = setupProjectsRoot()): T[] {
+  if (principal?.kind === 'guest') {
+    const checkout = pathScopeOf(principal)
+    return checkout ? projects.filter((project) => isInsideRoot(checkout, project.path)) : []
+  }
   if (principal?.kind !== 'org-member') return projects
   const roots = [projectsRootFor(principal, hostRoot), ...memberProjectPaths(principal.userId)]
   return projects.filter((project) => roots.some((root) => isInsideRoot(root, project.path)))
@@ -460,7 +468,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       output = execFileSync(run.file, run.args, { encoding: 'utf8', env: run.env, timeout: SSH_COMMAND_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] })
       return { host: target, ok: true, message: output.trim() || `Connected to ${target}.` }
     } catch (err) {
-      const failure = err as { stdout?: string | Buffer; stderr?: string | Buffer; message?: string }
+      const failure = commandFailureSchema.parse(err)
       output = [failure.stdout, failure.stderr].map((part) => part?.toString() ?? '').join('\n').trim()
       const ok = /successfully authenticated/i.test(output)
       return { host: target, ok, message: output || failure.message || `Couldn’t reach ${target} over SSH.` }

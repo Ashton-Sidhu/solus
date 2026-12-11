@@ -63,10 +63,8 @@ export async function completeApiCreate(db: Db, authority: string, kind: ApiCrea
 }
 
 
-const APPLIED_OPERATION = { scope: 'courier-owner', namespace: 'applied-operation' } as const
-
-export async function claimAppliedOperation(db: Db, opId: string, resourceId: string): Promise<boolean> {
-  return claim(db, { ...APPLIED_OPERATION, key: opId, requestHash: null, resultId: resourceId, expiresAt: null }, Date.now())
+export async function claimAppliedOperation(db: Db, ownerKey: string, opId: string, resourceId: string): Promise<boolean> {
+  return claim(db, { scope: ownerKey, namespace: 'applied-operation', key: opId, requestHash: null, resultId: resourceId, expiresAt: null }, Date.now())
 }
 
 

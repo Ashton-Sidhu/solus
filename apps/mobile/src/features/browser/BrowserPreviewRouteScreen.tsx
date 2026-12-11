@@ -130,8 +130,16 @@ function BrowserPreviewScreen({
   }, [tab]);
   const live = (focused && foreground) || pictureInPicture.active;
 
-  const ready = streaming && !!tab && !tab.devToolsOpen && tab.hostKind !== "none";
+  const watchNotice = useListened(solus.connections.changes, () =>
+    tab ? solus.browser.watchNotice(environmentId, tab) : null,
+  );
+  const ready =
+    streaming && !!tab && watchNotice === null && !tab.devToolsOpen && tab.hostKind !== "none";
   const navigate = (op: import("@solus/contracts/browser-types").BrowserNavigateOp) => {
+    if (watchNotice) {
+      Dialog.alert(m(msg("Could not use this page")), watchNotice);
+      return;
+    }
     const work = tab
       ? solus.browser.navigate(environmentId, tab.browserPageId, op)
       : op.kind === "goto"
@@ -203,7 +211,7 @@ function BrowserPreviewScreen({
                   />
                 </Menu>
               ) : null}
-              {tab ? (
+              {tab && watchNotice === null ? (
                 <BrowserTabMenu
                   hostId={environmentId}
                   page={tab}

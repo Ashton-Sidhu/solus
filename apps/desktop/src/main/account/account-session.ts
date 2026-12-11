@@ -1,7 +1,10 @@
 import type { AccountState, SignInEnd } from '@solus/contracts/account-types'
 import { SOLUS_CLIENT_IDS, type TokenResource } from '@solus/contracts/auth/clients'
 import { OAuthSession, type BrowserAuthorizer } from '@solus/client-core/oauth-session'
-import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
+import { httpClient, type HttpRequest, type HttpResult } from '@solus/client-core/http-request'
+import { cloudApi, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import type { AccountSettingsResponse } from '@solus/contracts/settings'
+import type { AccountResponse, DirectoryResponse } from '@solus/contracts/uplink'
 import { createLogger } from '@solus/server/logger'
 import type { AccountStore } from './account-store'
 
@@ -82,44 +85,39 @@ export class AccountSession {
     return this.oauth.accessToken(resource, options)
   }
 
-  async cloudRequest(path: string, init: RequestInit = {}): Promise<Response | null> {
-    const method = init.method?.toUpperCase() ?? 'GET'
-    if (method === 'GET') {
-      if (path === '/v1/account') {
-        const startup = this.oauth.takeStartupAccount()
-        if (startup) return Response.json(startup)
-      }
-      if (path === '/v1/hosts') {
-        const startup = this.oauth.takeStartupDirectory()
-        if (startup) return Response.json(startup)
-      }
-      if (path === ACCOUNT_SETTINGS_PATH) {
-        try {
-          const startup = await this.oauth.takeStartupSettings()
-          if (startup) return Response.json(startup)
-        } catch {
-          return Response.json({ error: 'invalid_response' }, { status: 500 })
-        }
-      }
-    } else {
+  cloud(timeoutMs?: number): SolusCloudApi {
+    return cloudApi({ request: (path, init = {}) => this.requestCloud(path, { ...init, timeoutMs: init.timeoutMs ?? timeoutMs }) })
+  }
+
+  private async requestCloud(path: string, init: HttpRequest): Promise<HttpResult> {
+    const method = init.method ?? 'GET'
+    if (method !== 'GET') {
       this.oauth.takeStartupAccount()
       this.oauth.takeStartupDirectory()
       await this.oauth.takeStartupSettings().catch(() => null)
     }
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) {
+    if (!this.isSignedIn) return { kind: 'signed-out' }
+    const client = httpClient({ baseUrl: this.oauth.cloudOrigin, token: (options) => this.oauth.accessToken({ kind: 'account' }, options), fetch: this.deps.fetch })
+    const result = await client.request(path, init)
+    if (result.kind === 'signed-out') {
       log.info('cloud_request_skipped_no_token', { path, state: this.current().kind })
-      return null
+      return this.isSignedIn ? { kind: 'unreachable', error: new Error('Solus Cloud gave no token for this account.') } : result
     }
-    try {
-      return await this.deps.fetch(`${this.oauth.cloudOrigin}${path}`, {
-        ...init,
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json', ...init.headers },
-      })
-    } catch (error) {
-      log.warn('cloud_request_failed', { path, error: error instanceof Error ? error.message : String(error) })
-      return null
-    }
+    if (result.kind === 'unreachable') log.warn('cloud_request_failed', { method, path, error: result.error.message })
+    else if (method !== 'GET' || !result.response.ok) log.info('cloud_request_answered', { method, path, status: result.response.status })
+    return result
+  }
+
+  takeStartupAccount(): AccountResponse | null {
+    return this.oauth.takeStartupAccount()
+  }
+
+  takeStartupDirectory(): DirectoryResponse | null {
+    return this.oauth.takeStartupDirectory()
+  }
+
+  takeStartupSettings(): Promise<AccountSettingsResponse | null> {
+    return this.oauth.takeStartupSettings()
   }
 
   async signIn(): Promise<SignInEnd> {

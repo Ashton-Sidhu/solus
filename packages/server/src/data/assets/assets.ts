@@ -1,11 +1,12 @@
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { isInsideRoot } from '../../paths'
-import { attachmentsRoot, uploadFolderName } from './attachment-store'
+import type { Actor } from '../../admission/actor'
+import { isSessionHiddenFrom } from '../sessions/session-records'
+import { attachmentsRoot, sessionIdOfUploadFolder, uploadFolderName } from './attachment-store'
 import { createHash, randomBytes } from 'crypto'
 import { createReadStream, existsSync } from 'fs'
 import { chmod, copyFile, mkdir, open, realpath, rename, stat, unlink, writeFile } from 'fs/promises'
-import { basename, extname, isAbsolute, join, sep } from 'path'
-import { Readable } from 'stream'
+import { basename, extname, isAbsolute, join, relative, sep } from 'path'
 import { z } from 'zod'
 import {
   MAX_ATTACHMENT_UPLOAD_BYTES,
@@ -25,6 +26,7 @@ import { parseByteRange } from './byte-range'
 import { resolveCheckoutLink } from '../../files/checkout-links'
 import { resolveProjectPathBySuffix } from '../../files/path-suffix-match'
 import { projectRootForRequest, resolvePreviewPath } from '../../files/file-preview'
+import { webStreamOf } from '../../files/web-stream'
 import { getAssetSigningSecret, readSignedToken, signToken } from '../../admission/signed-token'
 
 export const ASSET_URL_TTL_MS = 60 * 60 * 1000
@@ -196,7 +198,7 @@ export async function writeAssetFile(
     await copyFile(sourcePath, temporary)
     await chmod(temporary, 0o600)
     const hash = createHash('sha256')
-    for await (const chunk of createReadStream(temporary)) hash.update(chunk as Buffer)
+    for await (const chunk of createReadStream(temporary)) hash.update(chunk)
     const id = `${hash.digest('hex')}.${extension}`
     if (!ASSET_ID.test(id)) throw new Error('The asset extension is invalid.')
     const target = join(root, id)
@@ -216,7 +218,14 @@ export async function imageFrame(target: string, mime: string | undefined) {
   return { imageDimensions: (orientation ?? 0) >= 5 ? { width: height, height: width } : { width, height } }
 }
 
+async function assertUploadReadable(actor: Actor, target: string): Promise<void> {
+  const root = await realpath(attachmentsRoot()).catch(() => null)
+  if (!root || !isInsideRoot(root, target)) return
+  if (await isSessionHiddenFrom(actor, sessionIdOfUploadFolder(relative(root, target).split(sep)[0]))) throw new Error('This file is not on this host.')
+}
+
 export async function createAssetUrl(
+  actor: Actor,
   ctx: IpcContext | undefined,
   request: AssetCreateUrlRequest,
   options: { secret?: Buffer; now?: number; ttlMs?: number; assetsDir?: string } = {},
@@ -234,6 +243,7 @@ export async function createAssetUrl(
       throw new Error('The session has no project directory.')
     }
     target = await realpath(resolvePreviewPath(requestedPath!, root ?? undefined))
+    await assertUploadReadable(actor, target)
   }
   const targetStat = await stat(target)
   if (!targetStat.isFile()) throw new Error('Only files can be served as assets.')
@@ -323,6 +333,7 @@ async function mayDownloadFile(
 }
 
 export async function createFileDownloadUrl(
+  actor: Actor,
   ctx: IpcContext | undefined,
   request: Pick<AssetCreateUrlRequest, 'path' | 'name' | 'cwd'>,
   options: { scope: string | null; secret?: Buffer; now?: number },
@@ -341,6 +352,7 @@ export async function createFileDownloadUrl(
     if (!match) throw error
     return realpath(match)
   })
+  await assertUploadReadable(actor, target)
   const scope = options.scope ? await realpath(options.scope).catch(() => '') : options.scope
   if (!await mayDownloadFile(target, path, root, checkout, scope)) {
     throw new Error('This file is outside the shared checkout.')
@@ -354,13 +366,14 @@ export async function createFileDownloadUrl(
 }
 
 export async function findAssetUrl(
+  actor: Actor,
   ctx: IpcContext | undefined,
   request: AssetFindUrlRequest,
-  options: Parameters<typeof createAssetUrl>[2] = {},
+  options: Parameters<typeof createAssetUrl>[3] = {},
 ): Promise<AssetFindUrlResult | null> {
   for (const path of request.paths.slice(0, MAX_ASSET_FIND_CANDIDATES)) {
     try {
-      return { ...(await createAssetUrl(ctx, { path }, options)), path }
+      return { ...(await createAssetUrl(actor, ctx, { path }, options)), path }
     } catch {}
   }
   return null
@@ -440,7 +453,7 @@ export async function serveAssetToken(
   } else {
     stream = createReadStream(payload.path, streamRange)
   }
-  return new Response(Readable.toWeb(stream), {
+  return new Response(webStreamOf(stream), {
     status: range ? 206 : 200,
     headers,
   })

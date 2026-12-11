@@ -38,6 +38,7 @@ import { createLogger } from '../logger'
 import { ResponseReceiptBudget, ResponseReceiptCache } from './response-receipt-cache'
 import type { z } from 'zod'
 import { couldBeForgedByWebPage, isProxiedRequest } from './web-page-requests'
+import { refuseUpgrade } from './upgrade-refusal'
 
 const log = createLogger('main', 'ws-transport')
 const STREAM_TTL_MS = 6 * 60_000
@@ -184,11 +185,11 @@ export function attachWebSocketTransport(
 
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     if (opts.allowRemoteAddress?.(request.socket.remoteAddress) === false) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
     if (opts.isVerifyingUpdate?.()) {
-      socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
       return
     }
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'

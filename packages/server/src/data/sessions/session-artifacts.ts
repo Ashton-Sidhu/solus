@@ -2,20 +2,20 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { artifactLinkedAt, isImagePath, type SessionArtifact, type SessionArtifacts } from '@solus/contracts/session-artifacts'
 import { getDatabase } from '../../db/database'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
+import { visibleSessionId } from '../links/visible-links'
 import { scopeClause } from '../scope'
 import { apps } from '../apps/schema'
 import { resourceLinks } from '../links/schema'
 import { works } from '../works/schema'
 import { workTypeSchema } from '../works/work-rows'
 import { readArtifactStills, requestArtifactStills } from '../works/artifact-stills'
-import { readSessionPullRequests } from './session-pull-requests'
+import { readSessionPullRequestStates } from './session-pull-requests'
 import { readSessionIssues } from '../tasks/task-sessions'
-import { ancestorsOf, readSessionMetadataPage } from './session-records'
-import type { SessionRecord } from '@solus/contracts/types'
+import { ancestorsOf } from './session-records'
+import { readVisibleSessionTree } from './visible-session-tree'
 
-
-const MAX_DELEGATED_SESSIONS = 200
 
 type ChangeListener = (sessionId: string) => void
 const listeners = new Set<ChangeListener>()
@@ -54,11 +54,15 @@ const linkRowSchema = z.object({
   linked_at: z.number(),
 })
 
+function readableBy(actor: Actor | undefined): SQL {
+  return actor ? sql`AND ${visibleSessionId(actor, sql`resource_links.source_id`, sql`resource_links.organization_id`)}` : sql``
+}
+
 function inList(ids: readonly string[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `)
 }
 
-async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string[], into: Map<string, SessionArtifact[]>): Promise<void> {
+async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string[], into: Map<string, SessionArtifact[]>, actor?: Actor): Promise<void> {
   const rows = workRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.source_id AS session_id, resource_links.created_at AS linked_at, works.id, works.title, works.type,
       works.pinned, works.updated_at, works.preview, works.content_hash
@@ -66,7 +70,7 @@ async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string
     JOIN ${works} ON works.id = resource_links.target_key AND works.organization_id = resource_links.organization_id
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND resource_links.source_kind = 'session' AND resource_links.target_kind = 'work'
       AND resource_links.relation = 'member' AND resource_links.status = 'active' AND works.location IS NULL
-      AND resource_links.source_id IN (${inList(sessionIds)})
+      AND resource_links.source_id IN (${inList(sessionIds)}) ${readableBy(actor)}
   `))
   for (const row of rows) {
     const stills = row.type === 'artifact' ? await readArtifactStills(row.id, row.content_hash) : null
@@ -81,13 +85,13 @@ async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string
   }
 }
 
-async function readLinkArtifacts(scope: RecordScope, sessionIds: readonly string[], into: Map<string, SessionArtifact[]>): Promise<void> {
+async function readLinkArtifacts(scope: RecordScope, sessionIds: readonly string[], into: Map<string, SessionArtifact[]>, actor?: Actor): Promise<void> {
   const rows = linkRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.source_id AS session_id, resource_links.target_kind, resource_links.target_scope AS host_id, resource_links.target_key,
       resource_links.title, resource_links.created_at AS linked_at
     FROM ${resourceLinks}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND resource_links.source_kind = 'session'
-      AND resource_links.target_kind IN ('file', 'automation', 'app') AND resource_links.source_id IN (${inList(sessionIds)})
+      AND resource_links.target_kind IN ('file', 'automation', 'app') AND resource_links.source_id IN (${inList(sessionIds)}) ${readableBy(actor)}
   `))
   const appIds = [...new Set(rows.filter((row) => row.target_kind === 'app').map((row) => row.target_key))]
   const slugs = new Map(appIds.length === 0 ? [] : appSlugRowSchema.array().parse(await getDatabase().all(sql`SELECT id, slug FROM ${apps} WHERE id IN (${inList(appIds)})`)).map((row) => [row.id, row.slug]))
@@ -105,44 +109,29 @@ async function readLinkArtifacts(scope: RecordScope, sessionIds: readonly string
   }
 }
 
-export async function readArtifactsBySession(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionArtifact[]>> {
+export async function readArtifactsBySession(scope: RecordScope, sessionIds: readonly string[], actor?: Actor): Promise<Map<string, SessionArtifact[]>> {
   const bySession = new Map<string, SessionArtifact[]>(sessionIds.map((id) => [id, []]))
-  const pullRequests = await readSessionPullRequests(scope, sessionIds)
-  for (const [sessionId, links] of Object.entries(pullRequests)) {
-    bySession.get(sessionId)?.push(...links.map((link): SessionArtifact => ({ kind: 'pull-request', link })))
+  for (const [sessionId, links] of await readSessionPullRequestStates(scope, sessionIds, false, actor)) {
+    bySession.get(sessionId)?.push(...links.items.map((link): SessionArtifact => ({ kind: 'pull-request', link })))
   }
-  for (const [sessionId, links] of await readSessionIssues(scope, sessionIds)) {
+  for (const [sessionId, links] of await readSessionIssues(scope, sessionIds, actor)) {
     bySession.get(sessionId)?.push(...links.map((link): SessionArtifact => ({ kind: 'issue', link })))
   }
-  await readWorkArtifacts(scope, sessionIds, bySession)
-  await readLinkArtifacts(scope, sessionIds, bySession)
+  await readWorkArtifacts(scope, sessionIds, bySession, actor)
+  await readLinkArtifacts(scope, sessionIds, bySession, actor)
   for (const items of bySession.values()) items.sort((a, b) => artifactLinkedAt(b) - artifactLinkedAt(a))
   return bySession
 }
 
-async function readDelegatedSessions(scope: RecordScope, sessionId: string): Promise<SessionRecord[]> {
-  const found: SessionRecord[] = []
-  const seen = new Set([sessionId])
-  let level = [sessionId]
-  while (level.length > 0 && found.length < MAX_DELEGATED_SESSIONS) {
-    const children = (await readSessionMetadataPage(
-      sql`${scopeClause(scope, sql`session_records.organization_id`)} AND session_records.parent_session_id IN (${inList(level)})`,
-      MAX_DELEGATED_SESSIONS - found.length,
-    )).reverse().filter((child) => !seen.has(child.sessionId))
-    for (const child of children) seen.add(child.sessionId)
-    found.push(...children)
-    level = children.map((child) => child.sessionId)
-  }
-  return found
+export async function readOwnSessionArtifacts(scope: RecordScope, sessionId: string, actor?: Actor): Promise<SessionArtifact[]> {
+  return (await readArtifactsBySession(scope, [sessionId], actor)).get(sessionId) ?? []
 }
 
-export async function readOwnSessionArtifacts(scope: RecordScope, sessionId: string): Promise<SessionArtifact[]> {
-  return (await readArtifactsBySession(scope, [sessionId])).get(sessionId) ?? []
-}
-
-export async function readSessionArtifacts(scope: RecordScope, sessionId: string): Promise<SessionArtifacts> {
-  const children = await readDelegatedSessions(scope, sessionId)
-  const bySession = await readArtifactsBySession(scope, [sessionId, ...children.map((child) => child.sessionId)])
+export async function readSessionArtifacts(actor: Actor, sessionId: string, assertReadable: () => Promise<void>): Promise<SessionArtifacts> {
+  const tree = await readVisibleSessionTree(actor, sessionId)
+  if (tree.length === 0) await assertReadable()
+  const children = tree.slice(1)
+  const bySession = await readArtifactsBySession(recordScopeOf(actor.principal), [sessionId, ...children.map((child) => child.sessionId)])
   return {
     own: bySession.get(sessionId) ?? [],
     children: children.map((child) => ({

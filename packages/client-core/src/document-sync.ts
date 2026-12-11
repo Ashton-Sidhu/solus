@@ -28,28 +28,18 @@ export interface SyncedDocumentContract<D extends object, K extends DocumentKey<
 
 export interface SyncedDocument<D> {
   generation: number
-  revision: number | null
+  version: string
   document: D
-  updatedAt: number | null
-}
-
-export interface DocumentPatchRequest<D, K extends string> {
-  generation: number
-  expectedRevision: number | null
-  set: D
-  reset: K[]
 }
 
 export type DocumentSyncResult<D> =
   | { kind: 'ok'; document: SyncedDocument<D> }
-  | { kind: 'conflict'; reason: 'revision' | 'generation'; code: string; current: SyncedDocument<D> }
-  | { kind: 'signed-out' }
-  | { kind: 'offline' }
-  | { kind: 'error'; code: string; message: string | null }
+  | { kind: 'conflict' }
+  | DocumentSyncUnavailable
 
 export interface DocumentSyncRequests<D, K extends string> {
   get(): Promise<DocumentSyncResult<D>>
-  patch(request: DocumentPatchRequest<D, K>): Promise<DocumentSyncResult<D>>
+  patch(version: string, change: DocumentChange<D, K>): Promise<DocumentSyncResult<D>>
   delete(): Promise<DocumentSyncResult<D>>
 }
 
@@ -130,11 +120,12 @@ export const DOCUMENT_SYNC_DEBOUNCE_MS = 1_500
 export const DOCUMENT_SYNC_POLL_MS = 300_000
 export const DOCUMENT_SYNC_MAX_ATTEMPTS = 4
 const START_MAX_ATTEMPTS = 3
+const CONFLICT_FAILURE = { kind: 'error', code: 'stale_version', message: null } as const
 
 
 interface SyncRecord<D, K extends string> {
   generation: number | null
-  revision: number | null
+  version: string | null
   base: D
   pendingSet: D
   pendingReset: K[]
@@ -143,16 +134,15 @@ interface SyncRecord<D, K extends string> {
 }
 
 function recordSchema<D extends object, K extends DocumentKey<D>>(contract: SyncedDocumentContract<D, K>): z.ZodType<SyncRecord<D, K>> {
-  const record = z.object({
+  return z.object({
     generation: z.number().int().nonnegative().nullable(),
-    revision: z.number().int().positive().nullable(),
+    version: z.string().nullable().default(null),
     base: contract.documentSchema,
     pendingSet: contract.documentSchema,
     pendingReset: z.array(contract.keySchema),
     conflicts: z.array(z.object({ key: contract.keySchema, mine: contract.documentSchema, theirs: contract.documentSchema })),
     lastSyncedAt: z.number().nullable(),
   })
-  return record as z.ZodType<SyncRecord<D, K>>
 }
 
 
@@ -294,10 +284,9 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const accountEpoch = this.accountEpoch
     const result = await this.busy(() => this.ports.requests.delete())
     if (accountEpoch !== this.accountEpoch) return { kind: 'cancelled' }
-    if (result.kind !== 'ok' && result.kind !== 'conflict') return this.unavailable(result)
-    const cleared = result.kind === 'ok' ? result.document : result.current
-    await this.startFrom(cleared)
-    return { kind: 'cleared', generation: cleared.generation }
+    if (result.kind !== 'ok') return this.unavailable(result)
+    await this.startFrom(result.document)
+    return { kind: 'cleared', generation: result.document.generation }
   }
 
 
@@ -383,7 +372,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       if (!(await this.startFrom(result.document))) return
       return this.send()
     }
-    if (read) {
+    if (read || this.record.version === null) {
       const result = await this.ports.requests.get()
       if (!isCurrent()) return
       if (result.kind !== 'ok') return this.noteFailure(result)
@@ -406,10 +395,10 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     const startEpoch = this.startEpoch
     for (let attempt = 0; attempt < DOCUMENT_SYNC_MAX_ATTEMPTS; attempt += 1) {
       const sent = this.record
-      if (this.pendingKeys(sent).length === 0 || sent.generation === null) return
+      if (this.pendingKeys(sent).length === 0 || sent.version === null) return
       const set = structuredClone(sent.pendingSet)
       const reset = [...sent.pendingReset]
-      const result = await this.ports.requests.patch({ generation: sent.generation, expectedRevision: sent.revision, set, reset })
+      const result = await this.patch(sent.version, { set, reset })
       if (accountEpoch !== this.accountEpoch) return
       if (startEpoch !== this.startEpoch) {
         if (result.kind === 'ok') this.mutate((record) => { record.lastSyncedAt = this.ports.clock.now() })
@@ -428,7 +417,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
         continue
       }
       if (result.kind === 'conflict') {
-        if (result.reason === 'generation') {
+        if (result.current.generation !== sent.generation) {
           await this.startFrom(result.current)
           return
         }
@@ -442,6 +431,14 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }
   }
 
+  private async patch(version: string, change: DocumentChange<D, K>): Promise<Exclude<DocumentSyncResult<D>, { kind: 'conflict' }> | { kind: 'conflict'; current: SyncedDocument<D> }> {
+    const result = await this.ports.requests.patch(version, change)
+    if (result.kind !== 'conflict') return result
+    const latest = await this.ports.requests.get()
+    if (latest.kind === 'ok') return { kind: 'conflict', current: latest.document }
+    return latest.kind === 'conflict' ? CONFLICT_FAILURE : latest
+  }
+
   private async startFrom(remote: SyncedDocument<D>, attempt = 0): Promise<boolean> {
     this.startEpoch += 1
     const accountEpoch = this.accountEpoch
@@ -453,7 +450,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     this.mutate((record) => {
       Object.assign(record, this.freshRecord(), { generation: remote.generation, lastSyncedAt: record.lastSyncedAt })
     })
-    const hasRemote = remote.revision !== null && this.hasContent(remote.document)
+    const hasRemote = this.hasContent(remote.document)
     const local = await this.busy(() => Promise.resolve(this.ports.localCopy(hasRemote ? 'replace' : 'seed')))
     if (!isCurrent()) return false
     if (hasRemote) {
@@ -475,11 +472,11 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
     }
     const seed = parsed.data
     if (!this.hasContent(seed)) {
-      this.mutate((record) => { record.revision = remote.revision; record.lastSyncedAt = this.ports.clock.now() })
+      this.mutate((record) => { record.version = remote.version; record.lastSyncedAt = this.ports.clock.now() })
       this.setFailure(null)
       return true
     }
-    const result = await this.busy(() => this.ports.requests.patch({ generation: remote.generation, expectedRevision: remote.revision, set: seed, reset: [] }))
+    const result = await this.busy(() => this.patch(remote.version, { set: seed, reset: [] }))
     if (!isCurrent()) return false
     if (result.kind === 'conflict') {
       if (attempt + 1 >= START_MAX_ATTEMPTS) {
@@ -501,10 +498,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
   }
 
   private noteFailure(result: Exclude<DocumentSyncResult<D>, { kind: 'ok' }>): void {
-    if (result.kind === 'conflict') {
-      this.setFailure({ kind: 'error', code: result.code, message: null })
-      return
-    }
+    if (result.kind === 'conflict') return this.setFailure(CONFLICT_FAILURE)
     if (result.kind === 'signed-out') {
       this.isAuthLost = true
       this.cancelTimers()
@@ -516,7 +510,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
 
 
   private freshRecord(): SyncRecord<D, K> {
-    return { generation: null, revision: null, base: this.contract.empty(), pendingSet: this.contract.empty(), pendingReset: [], conflicts: [], lastSyncedAt: null }
+    return { generation: null, version: null, base: this.contract.empty(), pendingSet: this.contract.empty(), pendingReset: [], conflicts: [], lastSyncedAt: null }
   }
 
   private hasContent(document: D): boolean {
@@ -588,7 +582,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
       if (!sameValue(valueOf(before, key), remoteValue)) this.addToChange(change, after, key)
     }
     record.base = structuredClone(after)
-    record.revision = remote.revision
+    record.version = remote.version
     return change
   }
 
@@ -670,7 +664,7 @@ export class DocumentSync<D extends object, K extends DocumentKey<D>> {
   }
 
   private unavailable(result: Exclude<DocumentSyncResult<D>, { kind: 'ok' }>): DocumentSyncUnavailable {
-    if (result.kind === 'conflict') return { kind: 'error', code: result.code, message: null }
+    if (result.kind === 'conflict') return CONFLICT_FAILURE
     if (result.kind === 'signed-out') {
       this.isAuthLost = true
       this.afterChange()

@@ -2,12 +2,13 @@ import { workReviewDecideSchema, workReviewRequestSchema } from '@solus/contract
 import { userKey } from '@solus/contracts/user'
 import { recordScopeOf } from '../../admission/principal'
 import { getDatabase } from '../../db/database'
-import { decideWorkReview, loadWorkReview, removeWorkReviewer, requestWorkReview, shareWithReviewers, workReviewInbox, workReviewStates } from '../../data/works/work-reviews'
+import { readableWork } from './folio-handlers'
+import { decideWorkReview, removeWorkReviewer, requestWorkReview, reviewOfWork, shareWithReviewers, workReviewInbox, workReviewStates } from '../../data/works/work-reviews'
 import type { ShareManager } from '../../sharing/share-manager'
 import type { SolusServer } from '../server'
 
 export function registerWorkReviewHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
-  server.register('workReviewGet', ([workId], ctx) => loadWorkReview(recordScopeOf(ctx.principal), workId))
+  server.register('workReviewGet', async ([workId], ctx) => reviewOfWork(await readableWork('workReviewGet', ctx, workId)))
 
   server.register('workReviewRequest', async ([workId, rawRequest], ctx) => {
     const request = workReviewRequestSchema.parse(rawRequest)
@@ -29,12 +30,8 @@ export function registerWorkReviewHandlers(server: SolusServer, deps: { shares?:
   server.register('workReviewInbox', async (_args, ctx) => {
     const reviewer = ctx.actor.user
     if (!reviewer) return []
-    const items = await workReviewInbox(recordScopeOf(ctx.principal), userKey(reviewer.id))
-    return deps.shares ? deps.shares.filterVisible(ctx.principal, 'work', items, (item) => item.workId) : items
+    return workReviewInbox(ctx.actor, userKey(reviewer.id))
   })
 
-  server.register('workReviewStates', async (_args, ctx) => {
-    const states = await workReviewStates(recordScopeOf(ctx.principal))
-    return deps.shares ? deps.shares.filterVisible(ctx.principal, 'work', states, (entry) => entry.workId) : states
-  })
+  server.register('workReviewStates', (_args, ctx) => workReviewStates(ctx.actor))
 }
