@@ -17,7 +17,6 @@ import {
   foldersOfGoneHosts,
   hostRootsKey,
   isContainerRoot,
-  isLiveProject,
   liveProjects,
   mergeProjects,
   NEW_PROJECT_NEEDS_FOLDERS,
@@ -101,6 +100,10 @@ export class ProjectCopies {
   private readonly memberReadings = new Map<string, MemberReading>()
   private readonly membersFollowed = new Set<string>()
   private readonly memberFollowers = new Map<string, () => void>()
+  readonly projects: Project[] = $derived(
+    liveProjects([...this.newest.values()].map((project) => withoutGoneHosts(project, this.access.isGone))),
+  )
+  private readonly projectsById: ReadonlyMap<string, Project> = $derived(new Map(this.projects.map((project) => [project.id, project])))
   private watchCount = 0
   private stopWatching: (() => void) | null = null
 
@@ -130,9 +133,7 @@ export class ProjectCopies {
     }
   }
 
-  get hosts(): ProjectHost[] {
-    return this.access.machines().map((machine) => ({ ...machine, status: this.hostStatus.get(machine.serverId) ?? null }))
-  }
+  readonly hosts: ProjectHost[] = $derived.by(() => this.access.machines().map((machine) => ({ ...machine, status: this.hostStatus.get(machine.serverId) ?? null })))
 
   hostOf(hostId: string): ProjectHost | null {
     const hosts = this.hosts
@@ -142,14 +143,8 @@ export class ProjectCopies {
       ?? null
   }
 
-  get projects(): Project[] {
-    return liveProjects([...this.newest.values()].map((project) => withoutGoneHosts(project, this.access.isGone)))
-  }
-
   projectOf(projectId: string): Project | undefined {
-    const stored = this.newest.get(projectId)
-    const project = stored && withoutGoneHosts(stored, this.access.isGone)
-    return project && isLiveProject(project) ? project : undefined
+    return this.projectsById.get(projectId)
   }
 
   isDeleted(projectId: string): boolean {

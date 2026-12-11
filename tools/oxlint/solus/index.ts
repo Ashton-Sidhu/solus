@@ -6,6 +6,7 @@ import { hostPathSeparatorsRule } from './rules/host-path-separators.ts'
 import { noBroadUnknownRecordsRule } from './rules/no-broad-unknown-records.ts'
 import { noGithubTaskEscapesRule } from './rules/no-github-task-escapes.ts'
 import { noHostApiEscapesRule } from './rules/no-host-api-escapes.ts'
+import { noListBuildingGettersRule } from './rules/no-list-building-getters.ts'
 import { noPassThroughWrappersRule } from './rules/no-pass-through-wrappers.ts'
 import { noPierreDiffEscapesRule } from './rules/no-pierre-diff-escapes.ts'
 import { noPrivatePathToMemberRule } from './rules/no-private-path-to-member.ts'
@@ -23,6 +24,7 @@ const solusPlugin = definePlugin({
     'no-broad-unknown-records': noBroadUnknownRecordsRule,
     'no-github-task-escapes': noGithubTaskEscapesRule,
     'no-host-api-escapes': noHostApiEscapesRule,
+    'no-list-building-getters': noListBuildingGettersRule,
     'no-pass-through-wrappers': noPassThroughWrappersRule,
     'no-pierre-diff-escapes': noPierreDiffEscapesRule,
     'no-private-path-to-member': noPrivatePathToMemberRule,

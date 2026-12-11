@@ -125,6 +125,10 @@ class ServersStore {
 
   constructor() {
     hostCatalog.onChange(() => this.followCatalog())
+    const followReadiness = () => { this.readinessVersion += 1 }
+    serverConnections.onReadinessChange(followReadiness)
+    serverConnections.onConnectionCreated(followReadiness)
+    serverConnections.onDialOutcome(followReadiness)
   }
 
   get cloudHostIds(): ReadonlySet<string> {
@@ -132,8 +136,8 @@ class ServersStore {
     return hostCatalog.cloudHostIds()
   }
 
-  get cloudConnections(): ServerItem[] {
-    return this.workspaces.map((workspace) => {
+  readonly cloudConnections: ServerItem[] = $derived(
+    this.workspaces.map((workspace) => {
       const target = workspaceTarget(workspace)
       return {
         id: target.id,
@@ -143,8 +147,8 @@ class ServersStore {
         readiness: this.readinessFor(target.id).readiness,
         routes: target.routes ?? [],
       }
-    })
-  }
+    }),
+  )
 
   get unreadHosts(): UnreadHosts[] {
     const unread: UnreadHosts[] = []
@@ -170,7 +174,7 @@ class ServersStore {
     return hostCatalog.rename(serverId, label)
   }
 
-  get servers(): ServerItem[] {
+  readonly servers: ServerItem[] = $derived.by(() => {
     const rows: ServerItem[] = []
     for (const server of this.knownHosts) {
       const row: ServerItem = server.local
@@ -198,15 +202,11 @@ class ServersStore {
       rows.push(row)
     }
     return rows.filter((server) => !this.pendingRemovals.has(server.id))
-  }
+  })
 
-  get executionServers(): ServerItem[] {
-    return this.servers.filter((server) => hosts.hasExecution(server.id))
-  }
+  readonly executionServers: ServerItem[] = $derived(this.servers.filter((server) => hosts.hasExecution(server.id)))
 
-  get connectedRemotes(): ServerItem[] {
-    return this.executionServers.filter((server) => !server.local && isHostAvailable(this.readinessFor(server.id)))
-  }
+  readonly connectedRemotes: ServerItem[] = $derived(this.executionServers.filter((server) => !server.local && isHostAvailable(this.readinessFor(server.id))))
 
   get activeOrganizationId(): string | null {
     return organizationSelection.activeOrganizationId
@@ -219,14 +219,14 @@ class ServersStore {
       : null
   }
 
-  get organizations(): OrganizationChoice[] {
-    return this.workspaces.map((workspace) => ({
+  readonly organizations: OrganizationChoice[] = $derived(
+    this.workspaces.map((workspace) => ({
       organizationId: workspace.organizationId,
       name: workspace.label,
       hostRules: workspace.hostRules,
       isActive: workspace.organizationId === this.activeOrganizationId,
-    }))
-  }
+    })),
+  )
 
   savesSessionsToCloud(organizationId: string): boolean {
     void this.workspaces
@@ -272,14 +272,14 @@ class ServersStore {
     return serverId ? serverConnections.connectionFor(serverId)?.target ?? null : null
   }
 
-  get nearbyHosts(): NearbyHost[] {
+  readonly nearbyHosts: NearbyHost[] = $derived.by(() => {
     const registeredHostIds = new Set(
       this.servers.flatMap((server) => server.hostId ? [server.hostId] : []),
     )
     return [...this.nearby.values()]
       .filter((host) => !registeredHostIds.has(host.server.hostId))
       .sort(compareNearbyHosts)
-  }
+  })
 
   trackConnections(onActiveChange?: () => void): void {
     if (this.connectionsTracked) return
@@ -289,11 +289,8 @@ class ServersStore {
     onActiveChange?.()
 
     serverConnections.onReadinessChange((serverId) => {
-      this.readinessVersion += 1
       if (serverId === serverConnections.defaultServerId()) onActiveChange?.()
     })
-    serverConnections.onConnectionCreated(() => { this.readinessVersion += 1 })
-    serverConnections.onDialOutcome(() => { this.readinessVersion += 1 })
   }
 
 

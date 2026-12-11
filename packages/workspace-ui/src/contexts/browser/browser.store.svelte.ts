@@ -86,9 +86,7 @@ export class BrowserStore {
 
   onSurfaceRequested: ((key: string, sessionId: string | undefined) => void) | null = null
 
-  get entries(): BrowserPageEntry[] {
-    return [...this.pages.values()].map((entry) => this.projectEntry(entry)).sort((a, b) => a.page.createdAt - b.page.createdAt)
-  }
+  readonly entries: BrowserPageEntry[] = $derived([...this.pages.values()].map((entry) => this.projectEntry(entry)).sort((a, b) => a.page.createdAt - b.page.createdAt))
 
   get activeEntry(): BrowserPageEntry | null {
     const entry = this.activeKey ? this.pages.get(this.activeKey) : undefined
