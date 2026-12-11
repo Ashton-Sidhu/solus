@@ -1751,12 +1751,16 @@ export class WorkspaceContext implements SurfaceContext {
     this.showInsights(spanId ? { organizationId, hostId, traceId, spanId } : { organizationId, hostId, traceId }, via)
   }
 
+  replaceWithOrganizationInsightsTurn(organizationId: string, hostId: string, traceId: string, spanId?: string): void {
+    this.showInsights(spanId ? { organizationId, hostId, traceId, spanId } : { organizationId, hostId, traceId }, 'click', undefined, true)
+  }
+
   openInsightsSession(sessionId: string, via: Via = 'click', target?: OpenTarget): void {
     this.showInsights({ sessionId }, via, target)
   }
 
-  replaceWithInsightsTurn(traceId: string): void {
-    this.showInsights({ traceId }, 'click', undefined, true)
+  replaceWithInsightsTurn(traceId: string, spanId?: string): void {
+    this.showInsights(spanId ? { traceId, spanId } : { traceId }, 'click', undefined, true)
   }
 
   private showInsights(params: RouteParams['insights'], via: Via, target?: OpenTarget, replace = false): void {

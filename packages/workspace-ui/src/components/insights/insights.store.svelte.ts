@@ -41,12 +41,15 @@ import {
 import type { QuestionStep } from './lib/answer-status'
 import { toTurnRows, type TurnRow } from './lib/turn-rows'
 import { repoFileLoader } from '../diff/lib/repo-file-loader'
+import { loadDiffFiles } from '../../lib/diff-file-loader'
+import type { FileDiffContentsLoader } from '@pierre/diffs'
 
 
 const HISTORY_LIMIT = 24
 const VALUES_TTL_MS = 60_000
 const RANGE_KEY = 'solus.insights.timeRange'
 const SOLUS_INTERNALS_KEY = 'solus.insights.showSolusInternals'
+const TURN_PANEL_KEY = 'solus.insights.turnPanelOpen'
 const TURNS_CHANGED_DEBOUNCE_MS = 300
 
 export type QueryForm = 'nl' | 'sql'
@@ -120,6 +123,13 @@ export class InsightsStore {
   range = $state.raw<TimeRange>(readRangePreference())
 
   showSolusInternals = $state(globalThis.localStorage?.getItem(SOLUS_INTERNALS_KEY) === 'true')
+
+  turnPanelOpen = $state(globalThis.localStorage?.getItem(TURN_PANEL_KEY) !== 'false')
+
+  setTurnPanelOpen(next: boolean): void {
+    this.turnPanelOpen = next
+    globalThis.localStorage?.setItem(TURN_PANEL_KEY, String(next))
+  }
 
   setShowSolusInternals(next: boolean): void {
     this.showSolusInternals = next
@@ -817,6 +827,13 @@ export class InsightsStore {
 
   repoFileLoader(ctx: IpcContext): (repoRoot: string) => Promise<readonly string[] | null> {
     return repoFileLoader(() => this.api, () => ctx)
+  }
+
+  turnFileContents(ctx: IpcContext, traceId: string): FileDiffContentsLoader | undefined {
+    const change = this.turnChanges.get(traceId)
+    if (change?.status !== 'ready') return undefined
+    const scope = { kind: 'turn' as const, index: change.snapshot.index }
+    return (fileDiff) => loadDiffFiles(this.api, ctx, scope, fileDiff)
   }
 
   async loadTurnChange(ctx: IpcContext, traceId: string): Promise<void> {
