@@ -122,7 +122,7 @@ const codexErrorInfoSchema = z.union([
 const codexErrorPayloadSchema = z.object({
   message: z.string().optional(),
   code: z.string().optional(),
-  codexErrorInfo: codexErrorInfoSchema.nullable().optional(),
+  codexErrorInfo: codexErrorInfoSchema.nullable().optional().catch(undefined),
   additionalDetails: z.string().nullable().optional(),
 })
 
