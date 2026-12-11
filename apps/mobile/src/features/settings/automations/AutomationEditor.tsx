@@ -48,6 +48,8 @@ export function TaskEditor({
     selectedFolders.find((folder) => folder.hostId === id)?.folderPath ??
     folderChoices.choicesOf(id)[0]?.folder.path ??
     "";
+  const [gateScript, setGateScript] = useState(task?.action.gateScript ?? "");
+  const [gateTimeout, setGateTimeout] = useState(String(task?.action.gateTimeoutSeconds ?? 60));
   const [cwd, setCwd] = useState(task?.action.cwd ?? defaultCwd(host));
   const [title, setTitle] = useState(task?.name ?? ""),
     [prompt, setPrompt] = useState(task?.action.prompt ?? "");
@@ -174,6 +176,8 @@ export function TaskEditor({
       );
       const action = {
         prompt: prompt.trim(),
+        gateScript: gateScript.trim() || null,
+        gateTimeoutSeconds: Number(gateTimeout),
         agentProvider: provider,
         modelId: model || null,
         reasoningEffort,
@@ -353,6 +357,14 @@ export function TaskEditor({
         )}
         {mode === "once" && <OnceScheduleFields runAt={once} onChange={change(setOnce)} />}
       </SettingsSection>
+      {mode !== "manual" && (
+        <SettingsSection title="Shell gate" footer="Exit 0 starts the agent. Other exit codes skip. Use SOLUS_GATE_STATE_FILE to keep state between checks.">
+          <FormField label="Shell script (optional)" multiline value={gateScript} onChange={change(setGateScript)} disabled={busy || !canSave || (task?.role !== undefined && task.role !== "owner")} />
+          {gateScript.trim() !== "" && (
+            <FormField label="Timeout (seconds)" value={gateTimeout} keyboardType="number-pad" onChange={change(setGateTimeout)} disabled={busy || !canSave || (task?.role !== undefined && task.role !== "owner")} />
+          )}
+        </SettingsSection>
+      )}
       <Button
         label={busy ? "Saving…" : task ? "Save changes" : "Create scheduled task"}
         disabled={

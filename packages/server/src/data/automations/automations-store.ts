@@ -34,7 +34,7 @@ const MAX_RUNS_PER_AUTOMATION = 50
 const MAX_RUN_OUTPUT_CHARS = 20_000
 
 const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
-const runStatusSchema = z.enum(['running', 'succeeded', 'failed', 'cancelled'])
+const runStatusSchema = z.enum(['skipped', 'running', 'succeeded', 'failed', 'cancelled'])
 const automationTriggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('manual') }),
   z.object({ type: z.literal('once'), runAt: z.string() }),
@@ -42,6 +42,8 @@ const automationTriggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cron'), expr: z.string(), timezone: z.string().optional(), endsAt: z.string().optional() }),
 ])
 const automationActionSchema = z.object({
+  gateScript: z.string().max(32768).nullish(),
+  gateTimeoutSeconds: z.number().int().min(1).max(600).optional(),
   prompt: z.string(),
   agentProvider: agentIdSchema,
   modelId: z.string().nullable(),
@@ -272,6 +274,7 @@ function pruneRuns(db: DatabaseSync, automationId: string): void {
 const database = getDb
 
 function assertValidAction(action: AutomationAction): void {
+  automationActionSchema.parse(action)
   if (!SESSION_AGENT_IDS.some((agent) => agent === action.agentProvider)) {
     throw new Error(`Unsupported automation agent provider: ${action.agentProvider}`)
   }
@@ -362,9 +365,19 @@ export async function loadAutomation(id: string): Promise<Automation | null> {
   return row ? automationFromRow(row) : null
 }
 
+type AutomationPatch = { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger; executionPreferences?: ExecutionPreferences }
+
+function checkGateOwner(actor: Actor | null, row: AutomationRow, patch: AutomationPatch, saved: AutomationAction, next: AutomationAction): void {
+  if (!next.gateScript?.trim() && !saved.gateScript?.trim()) return
+  if (!patch.action && !patch.trigger && patch.enabled !== true && patch.archived !== false) return
+  const home = { organizationId: row.organization_id, ownerKey: row.created_by }
+  if (!actor || roleOf(actor, automationResource(row.id, home)) !== 'owner') throw new Error('Only the automation owner can change or enable a shell gate.')
+}
+
 export async function updateAutomation(
   id: string,
-  patch: { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger; executionPreferences?: ExecutionPreferences },
+  patch: AutomationPatch,
+  actor: Actor | null,
 ): Promise<Automation | null> {
   const db = database()
   const row = automationRowSchema.nullish().parse(
@@ -373,6 +386,7 @@ export async function updateAutomation(
   if (!row) return null
   const existing = automationFromRow(row)
   const nextAction = patch.action ? { ...existing.action, ...patch.action } : existing.action
+  checkGateOwner(actor, row, patch, existing.action, nextAction)
   const nextTrigger = patch.trigger ?? existing.trigger
   assertValidAction(nextAction)
   assertValidTrigger(nextTrigger)
@@ -407,7 +421,7 @@ export async function pauseAutomationsOf(userId: string, organizationId: string)
   const personKey = hostKeyOf(userId)
   for (const automation of everyAutomation()) {
     if (!automation.enabled || automation.organizationId !== organizationId || await creatorKeyOf(automation.createdBy) !== personKey) continue
-    const updated = await updateAutomation(automation.id, { enabled: false })
+    const updated = await updateAutomation(automation.id, { enabled: false }, null)
     if (updated) paused.push(updated)
   }
   return paused
@@ -590,7 +604,7 @@ function firstLine(text: string | undefined): string | undefined {
 export async function finishRun(
   automationId: string,
   runId: string,
-  outcome: Pick<AutomationRun, 'status' | 'output' | 'sessionId' | 'error' | 'branch'>,
+  outcome: Pick<AutomationRun, 'status' | 'output' | 'sessionId' | 'error' | 'branch' | 'worktreePath'>,
 ): Promise<void> {
   if (outcome.output && outcome.output.length > MAX_RUN_OUTPUT_CHARS) {
     outcome = { ...outcome, output: `${outcome.output.slice(0, MAX_RUN_OUTPUT_CHARS)}\n… [output truncated]` }
@@ -627,7 +641,7 @@ export async function finishRun(
       }
       writeAutomation(db, automation)
     }
-    if (finished && responsible && outcome.status !== 'running') {
+    if (finished && responsible && outcome.status !== 'running' && outcome.status !== 'skipped') {
       const organizationId = responsible.organizationId ?? LOCAL_ORGANIZATION_ID
       const subject = { kind: 'automation' as const, automationId, runId, sessionId: finished.sessionId || undefined }
       if (outcome.status === 'succeeded') await resolve(tx, organizationId, subjectKey(subject))

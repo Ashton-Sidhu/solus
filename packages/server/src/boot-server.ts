@@ -1262,8 +1262,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerAutomationHandlers(server)
   setAutomationBackgroundSessionDispatcher(({ automationId, automationName, runId, ...o }) => opts.sessionRuntime.dispatch.startUnattendedSession({ ...o, startedBy: { kind: 'automation', automationId, runId }, automationName }))
   setAutomationStandingReader(() => hostOrganizations.fresh())
-  setAutomationWorktreeCreator((prompt, cwd, abortSignal, preferences, organizationId) => (
-    opts.sessionRuntime.checkouts.createNamed(cwd, prompt, opts.sessionRuntime, abortSignal, preferences, organizationId)
+  setAutomationWorktreeCreator((prompt, cwd, abortSignal, preferences, organizationId, skipModelNaming) => (
+    skipModelNaming
+      ? opts.sessionRuntime.checkouts.create(cwd, undefined, { signal: abortSignal, naming: preferences.worktreeBranchNaming })
+      : opts.sessionRuntime.checkouts.createNamed(cwd, prompt, opts.sessionRuntime, abortSignal, preferences, organizationId)
   ))
   setSessionOrchestration(orchestrator)
   const introducedHosts = new IntroducedHosts(fetch, Date.now, {

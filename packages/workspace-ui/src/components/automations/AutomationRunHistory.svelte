@@ -22,6 +22,7 @@
     running: Clock,
     succeeded: CircleCheck,
     failed: CircleX,
+    skipped: CircleStop,
     cancelled: CircleStop,
   };
   const COLLAPSED_RUN_COUNT = 5;
@@ -66,7 +67,7 @@
               <StatusIcon size={16} aria-hidden="true" />
               <span class="sr-only">{status.label}</span>
             </span>
-            <span class="{VALUE} flex-1 {error ? 'text-(--failure)' : ''}">{error || runDuration(run)}</span>
+            <span class="{VALUE} flex-1 {error ? 'text-(--failure)' : ''}">{run.status === "skipped" ? status.label : error || runDuration(run)}</span>
             <span class="shrink-0 text-xs tabular-nums text-(--solus-text-tertiary)">
               {runDate(run.startedAt) || relativeTime(run.startedAt)}
             </span>

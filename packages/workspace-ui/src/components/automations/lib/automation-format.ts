@@ -266,7 +266,7 @@ export interface RunHealth {
   rateTone: SuccessRateTone
 }
 
-const CLEAN_STATUSES: AutomationRunStatus[] = ['succeeded']
+const CLEAN_STATUSES: AutomationRunStatus[] = ['succeeded', 'skipped']
 
 export function successRateTone(rate: number): SuccessRateTone {
   if (rate >= 90) return 'good'
@@ -305,6 +305,7 @@ export const RUN_STATUS_META = {
   running: { label: 'Running', tone: 'running' },
   succeeded: { label: 'Succeeded', tone: 'success' },
   failed: { label: 'Failed', tone: 'error' },
+  skipped: { label: 'Skipped', tone: 'cancelled' },
   cancelled: { label: 'Cancelled', tone: 'cancelled' },
 } satisfies Record<AutomationRunStatus, RunStatusMeta>
 

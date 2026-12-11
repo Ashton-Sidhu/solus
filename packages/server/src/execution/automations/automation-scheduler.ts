@@ -59,7 +59,7 @@ async function tick(): Promise<void> {
     const due = await claimDueAutomations(new Date(), hasActiveRun)
     for (const a of due) {
       log.info('automation_scheduled_fire', { automationId: a.id, automationName: a.name, triggerType: a.trigger.type })
-      triggerAutomationRun(a).catch((err) => {
+      triggerAutomationRun(a, { scheduled: true }).catch((err) => {
         log.error('automation_scheduled_fire_failed', { automationId: a.id, error: err instanceof Error ? err.message : String(err) })
         arm()
       })

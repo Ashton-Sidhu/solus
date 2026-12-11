@@ -56,7 +56,7 @@ export function automationEditPatch(
     enabled: boolean;
     trigger: AutomationTrigger;
     action: Pick<AutomationAction, "prompt" | "modelId" | "agentProvider" | "cwd" | "useWorktree"> &
-      Partial<Pick<AutomationAction, "reasoningEffort" | "fastMode">>;
+      Partial<Pick<AutomationAction, "reasoningEffort" | "fastMode" | "gateScript" | "gateTimeoutSeconds">>;
   },
 ) {
   const { action } = edit;
@@ -67,6 +67,8 @@ export function automationEditPatch(
       trigger: edit.trigger,
     }),
     action: {
+      ...((action.gateScript ?? null) !== (saved.action.gateScript ?? null) && { gateScript: action.gateScript }),
+      ...(action.gateTimeoutSeconds !== (saved.action.gateTimeoutSeconds ?? 60) && { gateTimeoutSeconds: action.gateTimeoutSeconds }),
       ...(action.prompt !== saved.action.prompt && { prompt: action.prompt }),
       ...(action.modelId !== saved.action.modelId && { modelId: action.modelId }),
       ...(action.agentProvider !== saved.action.agentProvider && {

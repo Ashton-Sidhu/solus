@@ -72,7 +72,7 @@ export function registerAutomationHandlers(server: SolusServer): void {
       const next = { ...current?.action, ...rest.action }
       if (current && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
     }
-    const automation = await updateAutomation(id, executionPreferences === undefined ? rest : { ...rest, executionPreferences: knownExecutionPreferences(executionPreferences).preferences })
+    const automation = await updateAutomation(id, executionPreferences === undefined ? rest : { ...rest, executionPreferences: knownExecutionPreferences(executionPreferences).preferences }, ctx.actor)
     await linkAutomationToSessionTask(recordScopeOf(ctx.principal), automation)
     return withAutomationRole(ctx.actor, automation)
   })
@@ -84,7 +84,7 @@ export function registerAutomationHandlers(server: SolusServer): void {
 
   server.register('automationSetEnabled', async (args, ctx) => {
     const [id, enabled] = args
-    const automation = await updateAutomation(id, { enabled })
+    const automation = await updateAutomation(id, { enabled }, ctx.actor)
     await linkAutomationToSessionTask(recordScopeOf(ctx.principal), automation)
     return withAutomationRole(ctx.actor, automation)
   })

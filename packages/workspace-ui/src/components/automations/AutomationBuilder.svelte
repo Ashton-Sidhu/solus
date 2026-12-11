@@ -151,6 +151,7 @@
   );
   const automationRef = $derived(current ? { kind: "automation" as const, id: current.id, role: current.role } : null);
   const canEdit = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("edit", automationRef) ?? true));
+  const canEditGate = $derived(canEdit && (!current?.role || current.role === "owner"));
   const canRun = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("drive", automationRef) ?? true));
 
 
@@ -176,6 +177,8 @@
         checkoutGit(session.activeRun)?.repoRoot ?? session.galleryProjectPath,
       ),
   );
+  let gateScript = $state(initial?.action.gateScript ?? "");
+  let gateTimeoutSeconds = $state(initial?.action.gateTimeoutSeconds ?? 60);
   let useWorktree = $state(initial?.action.useWorktree ?? false);
   let enabled = $state(initial?.enabled ?? true);
 
@@ -224,6 +227,7 @@
     const status = lastRun?.status ?? current.lastRunStatus;
     const duration = lastRun ? runDuration(lastRun) : "";
     if (status === "running") return `${day} · still running`;
+    if (status === "skipped") return `${day} · skipped`;
     if (status === "cancelled") return `${day} · cancelled`;
     if (status === "failed") return duration ? `${day} · failed after ${duration}` : `${day} · failed`;
     return duration ? `${day} · finished in ${duration}` : day;
@@ -247,6 +251,8 @@
       ...(selection.fastMode || current?.action.fastMode ? { fastMode: selection.fastMode } : {}),
       cwd: cwd.trim() || "~",
       useWorktree,
+      gateScript: gateScript.trim() || null,
+      gateTimeoutSeconds: gateTimeoutSeconds ?? 60,
       planRefs: planRefs.length ? planRefs : undefined,
       workRefs: workRefs.length ? workRefs : undefined,
     };
@@ -638,6 +644,25 @@
         onCommit={commitTrigger}
         disabled={!canEdit}
       />
+      {#if schedule.kind !== "manual"}
+        <div class="flex flex-col gap-2 px-2.5 py-2 text-xs">
+          <label class="flex flex-col gap-1">
+            Shell gate (optional)
+            <textarea class="rounded border border-border bg-transparent p-2 font-mono" rows="3"
+              disabled={!canEditGate} bind:value={gateScript}
+              onblur={() => { if (gateScript.trim() !== (current?.action.gateScript ?? "")) commitAction(); }}></textarea>
+          </label>
+          <span class="text-muted-foreground">Exit 0 starts the agent. Other exit codes skip. Use SOLUS_GATE_STATE_FILE to keep state between checks.</span>
+          {#if gateScript.trim()}
+            <label class="flex items-center justify-between gap-2">
+              Timeout (seconds)
+              <input class="w-16 rounded border border-border bg-transparent p-1" type="number" min="1" max="600" step="1"
+                disabled={!canEditGate} bind:value={gateTimeoutSeconds}
+                onblur={() => { if (gateTimeoutSeconds !== (current?.action.gateTimeoutSeconds ?? 60)) commitAction(); }} />
+            </label>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     <div class="mx-2.5 h-px shrink-0 bg-(--solus-menu-hairline) @max-[65rem]:hidden"></div>

@@ -1,12 +1,14 @@
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { chatFolderFor } from '../../workspace'
-import { expandHome } from '../../files/host-path'
+import { resolveHomePath } from '../../platform/paths'
+import { runAutomationGate } from './automation-gate'
 import { createLogger } from '../../logger'
 import { captureServerEvent } from '../../analytics'
-import { startRun, attachRunSession, finishRun, creatorKeyOf } from '../../data/automations/automations-store'
+import { startRun, attachRunSession, finishRun, creatorKeyOf, loadAutomation, automationHomeOf } from '../../data/automations/automations-store'
 import { HOST_ACTOR, unattendedActorFor, type Actor } from '../../admission/actor'
 import { LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { withActorScope } from '../seats/acting-identity'
+import { isHostUserKey } from '../../host/host-user'
 import { parseUserKey, type User } from '@solus/contracts/user'
 import { DEFAULT_EXECUTION_PREFERENCES, type ExecutionPreferences } from '@solus/contracts/settings'
 import { composeAutomationPrompt } from './compose-prompt'
@@ -36,7 +38,7 @@ export function setAutomationBackgroundSessionDispatcher(dispatcher: AutomationB
   backgroundSessionDispatcher = dispatcher
 }
 
-export type AutomationWorktreeCreator = (prompt: string, cwd: string, signal: AbortSignal, preferences: ExecutionPreferences, organizationId: string) => Promise<GitCheckout>
+export type AutomationWorktreeCreator = (prompt: string, cwd: string, signal: AbortSignal, preferences: ExecutionPreferences, organizationId: string, skipModelNaming: boolean) => Promise<GitCheckout>
 let freshStanding: (() => Promise<void>) | null = null
 export function setAutomationStandingReader(read: () => Promise<void>): void {
   freshStanding = read
@@ -89,6 +91,7 @@ function prependAutomationRunContext(prompt: string, run: AutomationRun, context
 }
 
 export interface AutomationRunOptions {
+  scheduled?: boolean
   context?: string
 }
 
@@ -111,7 +114,7 @@ export async function triggerAutomationRun(automation: Automation, options: Auto
     done: Promise.resolve(),
   }
   activeRuns.set(run.id, entry)
-  entry.done = executeRun(automation, run, entry, options.context).finally(() => {
+  entry.done = executeRun(automation, run, entry, options).finally(() => {
     activeRuns.delete(run.id)
     runSettledListener?.()
   })
@@ -139,8 +142,9 @@ async function automationActor(automation: Automation): Promise<Actor> {
     : (createdBy.kind === 'agent' || createdBy.kind === 'automation') && createdBy.for ? createdBy.for
     : null
   if (!user) {
-    const key = await creatorKeyOf(createdBy)
-    if (!key) return HOST_ACTOR
+    const key = automation.action.gateScript ? automationHomeOf(automation.id)?.ownerKey : await creatorKeyOf(createdBy)
+    if (!key && automation.action.gateScript) throw new Error('Cannot identify the shell gate owner.')
+    if (!key || isHostUserKey(key)) return HOST_ACTOR
     user = { id: parseUserKey(key), displayName: key }
   }
   const actor = unattendedActorFor(user, automation.organizationId ?? LOCAL_ORGANIZATION_ID, 'Automation')
@@ -148,7 +152,7 @@ async function automationActor(automation: Automation): Promise<Actor> {
   return actor
 }
 
-async function executeRun(automation: Automation, run: AutomationRun, entry: ActiveRun, context: string | undefined): Promise<void> {
+async function executeRun(automation: Automation, run: AutomationRun, entry: ActiveRun, options: AutomationRunOptions): Promise<void> {
   let actor: Actor
   try {
     if (automation.organizationId && automation.organizationId !== LOCAL_ORGANIZATION_ID) await freshStanding?.()
@@ -157,28 +161,48 @@ async function executeRun(automation: Automation, run: AutomationRun, entry: Act
     await finishRun(automation.id, run.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) })
     return
   }
-  return withActorScope(actor, () => executeRunAs(automation, run, entry, actor, context))
+  const gate = options.scheduled ? automation.action.gateScript?.trim() : undefined
+  return withActorScope(actor, () => executeRunAs(automation, run, entry, actor, options.context, gate))
 }
 
-async function executeRunAs(automation: Automation, run: AutomationRun, entry: ActiveRun, actor: Actor, context: string | undefined): Promise<void> {
+async function createRunCheckout(automation: Automation, cwd: string, signal: AbortSignal, preferences: ExecutionPreferences, skipModelNaming: boolean): Promise<GitCheckout> {
+  if (!worktreeCreator) throw new Error('The checkout service is not available')
+  const checkout = await worktreeCreator(automation.action.prompt, cwd, signal, preferences, automation.organizationId ?? LOCAL_ORGANIZATION_ID, skipModelNaming)
+  if (!checkout.branch || !checkout.worktreePath) throw new Error('The automation checkout has no branch or path.')
+  return checkout
+}
+
+async function shouldStartSession(automation: Automation, script: string, cwd: string, signal: AbortSignal): Promise<boolean> {
+  if ((await loadAutomation(automation.id))?.updatedAt !== automation.updatedAt) return false
+  const passed = await runAutomationGate(automation.id, script, cwd, automation.action.gateTimeoutSeconds ?? 60, signal)
+  const saved = await loadAutomation(automation.id)
+  signal.throwIfAborted()
+  return passed && saved?.updatedAt === automation.updatedAt
+}
+
+async function executeRunAs(automation: Automation, run: AutomationRun, entry: ActiveRun, actor: Actor, context: string | undefined, gate: string | undefined): Promise<void> {
   const { action } = automation
   const runId = run.id
   let sessionId: string | undefined
   let branch: string | undefined
+  let worktreePath: string | undefined
 
   try {
-    const cwd = action.cwd === NEW_CHAT_DIRECTORY ? chatFolderFor(runId, actor.principal) : expandHome(action.cwd)
+    const cwd = action.cwd === NEW_CHAT_DIRECTORY ? chatFolderFor(runId, actor.principal) : resolveHomePath(action.cwd)
     const preferences = automationPreferences(automation)
-    let gitContext: GitCheckout | null = null
-    if (action.useWorktree) {
-      if (!worktreeCreator) throw new Error('The checkout service is not available')
-      gitContext = await worktreeCreator(action.prompt, cwd, entry.abort.signal, preferences, automation.organizationId ?? LOCAL_ORGANIZATION_ID)
-      if (!gitContext.branch) throw new Error('Created automation worktree has no branch')
-      branch = gitContext.branch
+    const gitContext = action.useWorktree
+      ? await createRunCheckout(automation, cwd, entry.abort.signal, preferences, !!gate)
+      : null
+    branch = gitContext?.branch ?? undefined
+    worktreePath = gitContext?.worktreePath ?? undefined
+    if (gate && !await shouldStartSession(automation, gate, worktreePath ?? cwd, entry.abort.signal)) {
+      await finishRun(automation.id, runId, { status: 'skipped', branch, worktreePath })
+      return
     }
 
     const prompt = prependAutomationRunContext(await composeAutomationPrompt(action), run, context)
 
+    entry.abort.signal.throwIfAborted()
     if (!backgroundSessionDispatcher) {
       throw new Error('Isolated automations require the app to be running with an active control plane.')
     }
@@ -218,7 +242,7 @@ async function executeRunAs(automation: Automation, run: AutomationRun, entry: A
     captureServerEvent('automation_run_succeeded', {})
   } catch (err: any) {
     if (entry.cancelled) {
-      await finishRun(automation.id, runId, { status: 'cancelled', sessionId, branch })
+      await finishRun(automation.id, runId, { status: 'cancelled', sessionId, branch, worktreePath })
       log.info('automation_run_cancelled', { automationId: automation.id, runId })
       return
     }
@@ -226,6 +250,7 @@ async function executeRunAs(automation: Automation, run: AutomationRun, entry: A
       status: 'failed',
       sessionId,
       branch,
+      worktreePath,
       error: String(err?.message ?? err),
     })
     log.error('automation_run_failed', { automationId: automation.id, runId, error: err instanceof Error ? err.message : String(err) })

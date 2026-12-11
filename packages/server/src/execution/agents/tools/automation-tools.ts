@@ -18,11 +18,11 @@ import {
   listRuns,
   loadRun,
 } from '../../../data/automations/automations-store'
-import { roleAllows, type ResourceVerb } from '@solus/contracts/permissions'
-import { roleOf } from '../../../admission/access'
+import { standingAllows, type ResourceVerb } from '@solus/contracts/permissions'
+import { standingOf } from '../../../admission/access'
 import { actorFor, type Actor } from '../../../admission/actor'
 import { ANY_ORGANIZATION } from '../../../admission/principal'
-import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
+import { requireToolPrincipal, toolActionRefusal } from '../../../admission/workspace-tool-authority'
 import { scheduleHasEnded, validateTrigger } from '../../../data/automations/automation-schedule'
 import { hasActiveRun, triggerAutomationRun } from '../../automations/automation-runner'
 import { linkSessionOutput } from '../../../data/tasks/task-attachments'
@@ -65,6 +65,8 @@ function manageFields(actions: readonly [AutomationToolAction, ...AutomationTool
     name: z.string().optional().describe('create: required. A short, human-readable name.'),
     prompt: z.string().optional().describe('create: required. The instruction the agent gets at each run.'),
     cwd: z.string().optional().describe('Exact working directory for the run. create: defaults to the active project root.'),
+    gate_script: z.string().max(32768).nullable().optional().describe('Shell check for scheduled runs. Exit 0 starts the agent. Other exit codes skip. Use SOLUS_GATE_STATE_FILE for persistent state. Set null to remove.'),
+    gate_timeout_seconds: z.number().int().min(1).max(600).optional().describe('Gate timeout in seconds. Default 60. A timeout fails the run.'),
     use_worktree: z.boolean().optional().describe('True: each run makes an isolated worktree from cwd. Defaults to false.'),
     agent_provider: z.enum(SESSION_AGENT_IDS).optional().describe("Which agent runs it. Defaults to 'claude-code'."),
     model_id: z.string().nullable().optional().describe('Omit or null for the default model.'),
@@ -82,6 +84,8 @@ interface AutomationToolArgs {
   name?: string
   prompt?: string
   cwd?: string
+  gate_script?: string | null
+  gate_timeout_seconds?: number
   use_worktree?: boolean
   agent_provider?: AgentId
   model_id?: string | null
@@ -194,7 +198,7 @@ function toolActor(): Actor {
 
 function mayReach(id: string, verb: ResourceVerb): boolean {
   const home = automationHomeOf(id)
-  return !!home && roleAllows(roleOf(toolActor(), { kind: 'automation', id, ...home, acl: [] }), verb)
+  return !!home && standingAllows(standingOf(toolActor(), { kind: 'automation', id, ...home, acl: [] }), verb)
 }
 
 export async function executeAutomationTool(
@@ -235,7 +239,7 @@ export async function executeAutomationTool(
       if (!name_) return { ok: false, text: 'create needs a name.' }
       if (!prompt.trim()) return { ok: false, text: 'create needs a non-empty prompt.' }
 
-      const cwd = resolveAutomationCwd(args.cwd, deps.ctx?.cwd)
+      const cwd = resolveHomePath(resolveAutomationCwd(args.cwd, deps.ctx?.cwd))
       const automationAction: AutomationAction = {
         prompt,
         agentProvider: agentProvider(args.agent_provider ?? deps.ctx?.agentProvider, 'claude-code'),
@@ -243,13 +247,22 @@ export async function executeAutomationTool(
         reasoningEffort: reasoning(args.reasoning_effort, 'medium'),
         cwd,
       }
+      if (args.gate_script !== undefined) automationAction.gateScript = args.gate_script
+      if (args.gate_timeout_seconds !== undefined) automationAction.gateTimeoutSeconds = args.gate_timeout_seconds
       if (args.use_worktree === true) automationAction.useWorktree = true
       const enabled = args.enabled ?? true
       const triggerResult = toTrigger(args.trigger)
       if (!triggerResult.ok) return { ok: false, text: `create: ${triggerResult.error}` }
       const preferences = sessionSettings(deps.ctx?.sessionId)?.preferences
       enforce(hostPolicies().forWork(deps.ctx?.sessionId ? await organizationOfSession(deps.ctx.sessionId) : LOCAL_ORGANIZATION_ID).selectionDenial(automationAction.agentProvider, automationAction.modelId))
-      const created = await createAutomation(name_, automationAction, await toolAgentAttribution(deps.ctx), enabled, triggerResult.trigger, preferences)
+      const attribution = await toolAgentAttribution(deps.ctx)
+      if (automationAction.gateScript?.trim()) {
+        const actor = toolActor()
+        const denial = await toolActionRefusal('manage_automations', actor.principal, 'host.terminal', null)
+        if (denial) throw new Error(denial)
+        if (actor.user && attribution.kind === 'agent') attribution.for = actor.user
+      }
+      const created = await createAutomation(name_, automationAction, attribution, enabled, triggerResult.trigger, preferences)
       const when =
         created.trigger.type === 'manual'
           ? 'Start it with manage_automations run.'
@@ -284,6 +297,8 @@ export async function executeAutomationTool(
 
       const actionPatch: Partial<AutomationAction> = {}
       if (args.prompt !== undefined) actionPatch.prompt = args.prompt
+      if (args.gate_script !== undefined) actionPatch.gateScript = args.gate_script
+      if (args.gate_timeout_seconds !== undefined) actionPatch.gateTimeoutSeconds = args.gate_timeout_seconds
       if (args.cwd !== undefined) actionPatch.cwd = args.cwd
       if (args.use_worktree !== undefined) actionPatch.useWorktree = args.use_worktree
       if (args.agent_provider !== undefined) actionPatch.agentProvider = agentProvider(args.agent_provider, existing.action.agentProvider)
@@ -309,7 +324,7 @@ export async function executeAutomationTool(
         const next = { ...current?.action, ...automationPatch.action }
         if (current && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
       }
-      const updated = await updateAutomation(id, automationPatch)
+      const updated = await updateAutomation(id, automationPatch, toolActor())
       if (updated && deps.ctx?.sessionId) {
         await linkSessionOutput(ANY_ORGANIZATION, deps.ctx.sessionId, {
           kind: 'automation',

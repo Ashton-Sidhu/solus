@@ -64,6 +64,7 @@ function TaskList({
               </AppText>
               <AppText className="text-foreground-muted">
                 {automationScheduleText(task.trigger)}
+                {task.lastRunStatus && " · Last run " + task.lastRunStatus}
                 {!task.enabled
                   ? " · Paused"
                   : task.nextRunAt

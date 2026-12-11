@@ -2531,7 +2531,7 @@ export interface GitCheckoutBranchResult {
 
 
 
-export type AutomationRunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type AutomationRunStatus = 'skipped' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 
 export type AutomationTrigger =
   | { type: 'manual' }
@@ -2542,6 +2542,8 @@ export type AutomationTrigger =
 export type AutomationTriggerType = AutomationTrigger['type']
 
 export interface AutomationAction {
+  gateScript?: string | null
+  gateTimeoutSeconds?: number
   prompt: string
   agentProvider: AgentId
   modelId: string | null
