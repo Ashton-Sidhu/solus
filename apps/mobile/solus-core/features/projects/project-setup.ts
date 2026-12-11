@@ -1,6 +1,7 @@
 import type { HostReadiness } from '@solus/client-core/host-readiness'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
 import { hostPathBaseName } from '@solus/contracts/host-path'
+import type { SharedProjectDirectory } from '@solus/contracts/shared-projects'
 import type { Permission } from '@solus/contracts/permissions'
 import { isContainerScan } from '@solus/contracts/projects'
 import type { HostReadiness as HostSetupFacts, SetupAdoptProjectResult } from '@solus/contracts/types'
@@ -51,6 +52,7 @@ export function folderAt(folders: readonly SolusFolderShell[], hostId: string, p
 
 export class ProjectSetup {
   readonly changes = new Listeners()
+  readonly sharedDirectory: HostQuery<string, SharedProjectDirectory>
   readonly hostFacts: HostQuery<null, HostSetupFacts>
   readonly folderListings: HostQuery<{ readonly path: string }, readonly HostFolder[]>
   private shown: readonly SetupHost[] = []
@@ -60,6 +62,16 @@ export class ProjectSetup {
 
   constructor(private readonly deps: ProjectSetupDeps) {
     const { connectionFor, connectionChanges, scope } = deps
+    this.sharedDirectory = new HostQuery<string, SharedProjectDirectory>({
+      connectionFor,
+      connectionChanges,
+      scope,
+      follow: (connection, changed) => connection.events.subscribe('sharedProjects.changed', () => changed()),
+      read: (connection, organizationId) => {
+        if (organizationId !== deps.organizationId() || !deps.may(connection.hostId, 'host.use')) throw new Error('The project host is unavailable.')
+        return connection.api.sharedProjectDirectory(organizationId)
+      },
+    })
     this.hostFacts = new HostQuery({
       connectionFor,
       connectionChanges,
@@ -153,11 +165,13 @@ export class ProjectSetup {
   }
 
   forgetHost(hostId: string): void {
+    this.sharedDirectory.forgetHost(hostId)
     this.hostFacts.forgetHost(hostId)
     this.folderListings.forgetHost(hostId)
   }
 
   forgetScope(): void {
+    this.sharedDirectory.forgetScope()
     this.hostFacts.forgetScope()
     this.folderListings.forgetScope()
   }

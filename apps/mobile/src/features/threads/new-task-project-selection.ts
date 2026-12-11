@@ -1,7 +1,5 @@
-import { isChat } from "@solus/contracts/chat";
 import { sameHostPath } from "@solus/contracts/host-path";
 import type { FolderEntry } from "@solus/contracts/types";
-import type { SolusFolderShell } from "@solus-mobile/features/threads/thread-directory";
 import type { HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
 import { msg } from "gt-react-native";
 
@@ -11,42 +9,6 @@ import { isHostsUnavailable } from "../home/home-empty-state";
 export interface NewTaskFolderRef {
   readonly hostId: string;
   readonly folderPath: string;
-}
-
-function usedAt(choice: SolusFolderShell): number {
-  const parsed = Date.parse(choice.folder.lastUsedAt || choice.folder.addedAt);
-  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
-}
-
-function byCodeUnit(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export function newTaskFolderRows(
-  choices: readonly SolusFolderShell[],
-  hostFilter: string | undefined,
-): readonly SolusFolderShell[] {
-  return choices
-    .filter((choice) => !isChat(choice.folder.path) && (!hostFilter || choice.hostId === hostFilter))
-    .sort(
-      (a, b) =>
-        usedAt(b) - usedAt(a) ||
-        byCodeUnit(a.folder.folderName, b.folder.folderName) ||
-        byCodeUnit(a.key, b.key),
-    );
-}
-
-export function searchNewTaskFolderRows(
-  rows: readonly SolusFolderShell[],
-  searchText: string,
-): readonly SolusFolderShell[] {
-  const query = searchText.trim().toLowerCase();
-  if (!query) return rows;
-  return rows.filter(
-    (row) =>
-      row.folder.folderName.toLowerCase().includes(query) ||
-      row.folder.path.toLowerCase().includes(query),
-  );
 }
 
 function sameFolder(left: NewTaskFolderRef, right: NewTaskFolderRef | undefined): boolean {

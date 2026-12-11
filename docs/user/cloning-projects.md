@@ -25,6 +25,18 @@ name of the selected folder in the same way.
 In a project that exists, or in a session, a repository clones at once, and the
 folder is added when the clone finishes. You can close the dialog during a clone.
 
+## Choose a project on a phone or tablet
+
+Open **Choose project** from a draft. **Your projects** shows pinned projects
+first, then the projects and folders you used most recently. The picker omits
+folders that belong to a project. If two hosts have the same Git
+repository, you see one entry. Solus uses the selected host when possible
+and shows the host name when it must use another host.
+
+Select **No project** to keep the current folder and clear the project.
+Select **Switch to chat** to leave the folder. Use **Open project** to browse
+folders or clone a repository.
+
 ## Make a new project
 
 Select **New project** on the Projects page, in the project picker, or in **Open
